@@ -56,13 +56,30 @@ class FailedRequestsSession implements CheckSession {
     if (!this.seen.has(entry.target)) this.seen.set(entry.target, entry);
   }
 
+  /** Cross-origin scripts and stylesheets break the page; other cross-origin failures (beacons, analytics, images) stay ignored (R2). */
+  private addCrossOrigin(req: { method(): string; url(): string; resourceType(): string }, outcome: string, extra: { status?: number; failure?: string }): void {
+    const type = req.resourceType();
+    if (type !== 'script' && type !== 'stylesheet') return;
+    this.add({
+      target: `${req.method()} ${req.url()} ${outcome}`,
+      message: `Cross-origin ${type} ${req.url()} failed: ${outcome}`,
+      severity: 'medium',
+      gating: true,
+      request: { method: req.method(), url: req.url(), resourceType: type, ...extra },
+      phase: this.ctx.phase(),
+    });
+  }
+
   async setup(page: Page): Promise<void> {
     page.on('response', (res) => {
       const status = res.status();
       if (status < 400) return;
       const req = res.request();
       if (isPrefetch(req)) return;
-      if (new URL(req.url()).origin !== this.ctx.origin) return;
+      if (new URL(req.url()).origin !== this.ctx.origin) {
+        this.addCrossOrigin(req, `${status}`, { status });
+        return;
+      }
       const path = pathOf(req.url());
       const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
       const type = req.resourceType();
@@ -77,9 +94,12 @@ class FailedRequestsSession implements CheckSession {
     });
     page.on('requestfailed', (req) => {
       if (isPrefetch(req)) return;
-      if (new URL(req.url()).origin !== this.ctx.origin) return;
       const failure = req.failure()?.errorText ?? 'failed';
       if (failure.includes('ERR_ABORTED')) return;
+      if (new URL(req.url()).origin !== this.ctx.origin) {
+        this.addCrossOrigin(req, failure, { failure });
+        return;
+      }
       const path = pathOf(req.url());
       const type = req.resourceType();
       this.add({

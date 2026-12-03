@@ -7,7 +7,7 @@ describe('failed-requests check', () => {
   let env: Env;
   let other: TestServer;
   beforeAll(async () => {
-    other = await startServer({ routes: { '/data': respond.json(200, { ok: true }) } });
+    other = await startServer({ routes: { '/data': respond.json(200, { ok: true }), '/missing.js': respond.status(404), '/missing.css': respond.status(404), '/missing.png': respond.status(404), '/beacon': respond.status(500) } });
     env = await createEnv({
       routes: {
         '/api/boom': respond.json(500, { error: 'boom' }),
@@ -16,6 +16,10 @@ describe('failed-requests check', () => {
         '/api/slow': respond.delay(3000, respond.json(200, {})),
         '/ok.svg': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>', 'image/svg+xml'),
         '/favicon.ico': respond.status(404),
+        '/failed-requests/trigger-cross-origin-script.html': (req, res) =>
+          respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title><script src="${other.url}/missing.js"></script><link rel="stylesheet" href="${other.url}/missing.css"></head><body><main><h1>Page</h1></main></body></html>`)(req, res),
+        '/failed-requests/clean-cross-origin-fetch-image.html': (req, res) =>
+          respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><img src="${other.url}/missing.png" alt="x" width="1" height="1"><script>fetch('${other.url}/beacon', { mode: 'no-cors' }).catch(function () {});</script></main></body></html>`)(req, res),
         '/failed-requests/trigger-cors.html': respond.html(
           `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><script>fetch('${other.url}/data').catch(function () {});</script></main></body></html>`,
         ),
@@ -70,6 +74,22 @@ describe('failed-requests check', () => {
   it.each(['clean-ok', 'clean-aborted', 'clean-third-party', 'clean-prefetch-404'])('raises nothing on %s', async (name) => {
     const r = await run(`${name}.html`);
     expect(summarize(r), name).toEqual([]);
+  });
+
+  it('flags a cross-origin script and stylesheet that fail, with the full URL in the target (R2)', async () => {
+    const r = await run('trigger-cross-origin-script.html');
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => [f.target, f.severity, f.gating]).sort()).toEqual([
+      [`GET ${other.url}/missing.css 404`, 'medium', true],
+      [`GET ${other.url}/missing.js 404`, 'medium', true],
+    ]);
+  });
+
+  it('ignores a cross-origin fetch and image that fail (analytics and beacons), while a same-origin 404 still shows (positive control)', async () => {
+    const r = await run('clean-cross-origin-fetch-image.html');
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([]);
+    expect((await run('trigger-image-404.html')).findings).toHaveLength(1);
   });
 
   it('keeps an allowed 401 as a suppressed, non-gating finding; without the allow it gates', async () => {
