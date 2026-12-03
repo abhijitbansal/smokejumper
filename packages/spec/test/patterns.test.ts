@@ -51,3 +51,77 @@ describe('matchesPathGlobs', () => {
     expect(matchesPathGlobs([], '/x')).toBe(false);
   });
 });
+
+describe('request pattern grammar details', () => {
+  it('parses a lone path, a method and path, and trailing statuses', () => {
+    expect(parseRequestPattern('/api/x')).toEqual({ pathGlob: '/api/x' });
+    expect(parseRequestPattern('  POST   /api/x  ')).toEqual({ method: 'POST', pathGlob: '/api/x' });
+    expect(parseRequestPattern('/api/x 404')).toEqual({ pathGlob: '/api/x', statuses: [404] });
+    expect(parseRequestPattern('DELETE /api/x 401,403,404')).toEqual({ method: 'DELETE', pathGlob: '/api/x', statuses: [401, 403, 404] });
+  });
+
+  it('does not treat a lowercase word or an unknown capitalised word as a method', () => {
+    expect(() => parseRequestPattern('get /api/x')).toThrow(/invalid request pattern/);
+    expect(() => parseRequestPattern('FETCH /api/x')).toThrow(/invalid request pattern/);
+  });
+
+  it('rejects malformed status lists', () => {
+    for (const bad of ['/api/x 40', '/api/x 4040', '/api/x 404,', '/api/x 404,40', '/api/x abc']) {
+      expect(() => parseRequestPattern(bad), bad).toThrow(/invalid request pattern/);
+    }
+  });
+
+  it('explains what was wrong in the message', () => {
+    expect(() => parseRequestPattern('   ')).toThrow('request pattern is empty');
+    expect(() => parseRequestPattern('api/x')).toThrow('the path glob must start with "/"');
+    expect(() => parseRequestPattern('GET /a b')).toThrow('expected [METHOD ]<path-glob>[ <status>[,<status>...]], for example "GET /api/orders 401"');
+  });
+
+  it('matches a request only when method, status and path all agree', () => {
+    const p = parseRequestPattern('GET /api/x 404,410');
+    expect(matchesRequestPattern(p, { method: 'get', url: 'http://h/api/x', status: 410 })).toBe(true);
+    expect(matchesRequestPattern(p, { method: 'GET', url: 'http://h/api/x' })).toBe(false);
+    expect(matchesRequestPattern(p, { method: 'GET', url: 'http://h/api/x', status: 200 })).toBe(false);
+    expect(matchesRequestPattern(p, { method: 'GET', url: 'http://h/api/y', status: 404 })).toBe(false);
+    expect(matchesRequestPattern(parseRequestPattern('/api/x'), { method: 'PUT', url: 'http://h/api/x', status: 500 })).toBe(true);
+  });
+
+  it('matches dot-files and nested wildcards, and a relative or malformed URL does not throw', () => {
+    expect(matchesRequestPattern(parseRequestPattern('/api/**'), { method: 'GET', url: 'http://h/api/.hidden/a' })).toBe(true);
+    expect(matchesRequestPattern(parseRequestPattern('/api/x'), { method: 'GET', url: '/api/x' })).toBe(true);
+    expect(matchesRequestPattern(parseRequestPattern('/api/x'), { method: 'GET', url: 'http://[bad' })).toBe(false);
+  });
+});
+
+describe('text pattern details', () => {
+  it('an invalid /regex/ matches nothing instead of throwing', () => {
+    expect(matchesTextPattern('/(/', 'anything (')).toBe(false);
+  });
+  it('a regex with slashes inside, and one with no flags, work', () => {
+    expect(matchesTextPattern('/a\\/b/', 'a/b')).toBe(true);
+    expect(matchesTextPattern('/^abc$/', 'abc')).toBe(true);
+    expect(matchesTextPattern('/^abc$/', 'xabc')).toBe(false);
+  });
+});
+
+describe('blanket pattern guards (D28)', () => {
+  it('rejects whitespace-padded and capitalised blanket selectors and globs in a spec', async () => {
+    const { parseSpec } = await import('../src/index');
+    const spec = (checks: string) => `---\nroute: /x\npurpose: p\nchecks:\n${checks}---\n`;
+    for (const sel of ['" BODY "', '" Html"', '":ROOT"']) {
+      expect(() => parseSpec(spec(`  overflow:\n    ignore: [${sel}]\n`), '/r/x.md', '/r'), sel).toThrow(/D28/);
+    }
+    for (const glob of ['" /** "', '"**"', '"/*"']) {
+      expect(() => parseSpec(spec(`  broken-links:\n    ignore: [${glob}]\n`), '/r/x.md', '/r'), glob).toThrow(/D28/);
+    }
+  });
+
+  it('rejects empty and whitespace-only console patterns, regexes matching the empty string, and invalid regexes', async () => {
+    const { parseSpec } = await import('../src/index');
+    const spec = (p: string) => `---\nroute: /x\npurpose: p\nchecks:\n  console:\n    ignore: [${p}]\n---\n`;
+    expect(() => parseSpec(spec('"   "'), '/r/x.md', '/r')).toThrow('pattern is empty');
+    expect(() => parseSpec(spec('"/a*/"'), '/r/x.md', '/r')).toThrow(/D28/);
+    expect(() => parseSpec(spec('"/(/"'), '/r/x.md', '/r')).toThrow(/invalid regular expression/);
+    expect(() => parseSpec(spec('"/abc/"'), '/r/x.md', '/r')).not.toThrow();
+  });
+});

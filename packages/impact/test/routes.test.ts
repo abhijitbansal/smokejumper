@@ -24,6 +24,23 @@ describe('servingRoute', () => {
   });
 });
 
+describe('servingRoute precedence is independent of the order of the page routes', () => {
+  it.each([
+    [['/a/[...x]', '/a/[[...x]]'], '/a/b', '/a/[...x]'],
+    [['/a/[[...x]]', '/a/[...x]'], '/a/b', '/a/[...x]'],
+    [['/[...rest]', '/[id]'], '/z', '/[id]'],
+    [['/[id]', '/[...rest]'], '/z', '/[id]'],
+    [['/[id]/edit', '/[id]/[tab]'], '/9/edit', '/[id]/edit'],
+    [['/[id]/[tab]', '/[id]/edit'], '/9/edit', '/[id]/edit'],
+    [['/(shop)/cart', '/[...all]'], '/cart', '/(shop)/cart'],
+    [['/[...all]', '/(shop)/cart'], '/cart', '/(shop)/cart'],
+    [['/docs/[[...slug]]', '/docs'], '/docs', '/docs'],
+    [['/docs', '/docs/[[...slug]]'], '/docs', '/docs'],
+  ])('%j serves %s from %s', (pages, path, expected) => {
+    expect(servingRoute(path, pages)).toBe(expected);
+  });
+});
+
 describe('selectSpecsForRoute', () => {
   const pages = ['/', '/about', '/blog/featured', '/blog/[...slug]', '/products/[id]'];
   const specs = [

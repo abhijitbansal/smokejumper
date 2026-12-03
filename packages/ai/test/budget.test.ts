@@ -164,4 +164,35 @@ describe('Budget', () => {
       expect(budget(0).reserve(0)).not.toBeNull();
     });
   });
+
+  describe('error messages and release accounting', () => {
+    it('names the offending value in each RangeError', () => {
+      const b = new Budget({ maxUsd: 1, deadline: Number.POSITIVE_INFINITY });
+      expect(() => b.reserve(-2)).toThrow('Budget.reserve needs a finite, non-negative estimate (got -2)');
+      expect(() => b.charge(Number.NaN)).toThrow('Budget.charge needs a finite, non-negative amount (got NaN)');
+      const r = b.reserve(0.5)!;
+      expect(() => r.settle(-3)).toThrow('Reservation.settle needs a finite, non-negative amount (got -3)');
+    });
+
+    it('releasing two reservations frees exactly their own estimates, never below zero', () => {
+      const b = new Budget({ maxUsd: 10, deadline: Number.POSITIVE_INFINITY });
+      const a = b.reserve(3)!;
+      const c = b.reserve(4)!;
+      a.release();
+      expect(b.reservedUsd).toBe(4);
+      a.release();
+      expect(b.reservedUsd).toBe(4);
+      c.release();
+      expect(b.reservedUsd).toBe(0);
+    });
+
+    it('a second release does not free anything that was reserved by another call', () => {
+      const b = new Budget({ maxUsd: 10, deadline: Number.POSITIVE_INFINITY });
+      const a = b.reserve(3)!;
+      a.release();
+      b.reserve(5);
+      a.release();
+      expect(b.reservedUsd).toBe(5);
+    });
+  });
 });

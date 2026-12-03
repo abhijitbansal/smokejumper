@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import { parseSpec, type Spec } from '@smokejumper/spec';
+import { buildReport, exitCodeFor, type FlowResult, type ImpactSummary, type Judgment, type ReportMeta, type RunOutcome } from '../src/index';
+
+const meta: ReportMeta = { toolVersion: '1.2.3', runId: 'r1', mode: 'run', baseURL: 'http://x', devServer: true, judge: 'advisory', modelCalls: 4, costUsd: 0.25 };
+const spec = (id: string, status: 'draft' | 'approved'): Spec =>
+  parseSpec(`---\nroute: /${id}\npurpose: p\nstatus: ${status}\n---\n`, `/r/${id}.md`, '/r').spec;
+
+type Raw = RunOutcome['findings'][number];
+const raw = (over: Partial<Raw> = {}): Raw => ({
+  checkId: 'overflow', severity: 'high', gating: true, message: 'm', target: 't', route: '/a', url: 'http://x/a', viewport: 375, specId: 'a', evidence: {}, ...over,
+});
+const outcome = (over: Partial<RunOutcome> = {}): RunOutcome => ({
+  pages: [], findings: [], flows: [], judgments: [], warnings: ['w1'], startedAt: '2026-12-03T12:00:00.000Z', durationMs: 77, budgetExhausted: false, ...over,
+});
+const flow = (status: FlowResult['status']): FlowResult => ({ specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status, attempts: 1, steps: [], modelCalls: 0, durationMs: 1 });
+const judgment = (verdict: Judgment['verdict']): Judgment => ({ specId: 'a', route: '/a', invariant: 'i', verdict, reason: 'r', evidence: {} });
+const build = (o: RunOutcome, specs: Spec[] = [spec('a', 'approved')], m: ReportMeta = meta) => buildReport(o, m, { baseline: null, specs });
+
+describe('buildReport run and summary fields', () => {
+  it('copies run metadata, tool version, warnings, cost and model calls', () => {
+    const r = build(outcome());
+    expect(r.tool).toEqual({ name: 'smokejumper', version: '1.2.3' });
+    expect(r.run).toEqual({ id: 'r1', mode: 'run', startedAt: '2026-12-03T12:00:00.000Z', durationMs: 77, baseURL: 'http://x', devServer: true, judge: 'advisory' });
+    expect(r.warnings).toEqual(['w1']);
+    expect(r.summary).toMatchObject({ modelCalls: 4, costUsd: 0.25, pages: 0, budgetExhausted: false });
+  });
+
+  it('adds changed and impact only when given, and newRoutes come from meta, else from the impact, else empty', () => {
+    const impact: ImpactSummary = { affected: ['a'], reason: { a: ['f.ts'] }, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: ['/new'], warnings: [] };
+    expect(build(outcome()).run).not.toHaveProperty('changed');
+    expect(build(outcome())).not.toHaveProperty('impact');
+    expect(build(outcome()).newRoutes).toEqual([]);
+    const withImpact = build(outcome(), [], { ...meta, changed: { base: 'main' }, impact });
+    expect(withImpact.run.changed).toEqual({ base: 'main' });
+    expect(withImpact.impact).toEqual(impact);
+    expect(withImpact.newRoutes).toEqual(['/new']);
+    expect(build(outcome(), [], { ...meta, impact, newRoutes: ['/explicit'] }).newRoutes).toEqual(['/explicit']);
+  });
+
+  it('counts flows by status: passed, healed, failed (failed and error), skipped (budget and no model)', () => {
+    const flows = ['passed', 'passed', 'healed', 'failed', 'error', 'skipped-budget', 'skipped-no-model'].map((s) => flow(s as FlowResult['status']));
+    expect(build(outcome({ flows })).summary.flows).toEqual({ passed: 2, healed: 1, failed: 2, skipped: 2 });
+  });
+
+  it('counts judgments by verdict', () => {
+    const judgments = ['pass', 'pass', 'fail', 'unsure', 'skipped-budget', 'skipped-budget', 'skipped-budget'].map((v) => judgment(v as Judgment['verdict']));
+    expect(build(outcome({ judgments })).summary.judgments).toEqual({ pass: 2, fail: 1, unsure: 1, skipped: 3 });
+  });
+
+  it('exits 3 for a judgment skipped for budget, and 0 for a failed judgment', () => {
+    expect(build(outcome({ judgments: [judgment('skipped-budget')] })).summary.exitCode).toBe(3);
+    expect(build(outcome({ judgments: [judgment('fail')] })).summary.exitCode).toBe(0);
+    expect(exitCodeFor(build(outcome({ judgments: [judgment('skipped-budget')] })))).toBe(3);
+  });
+
+  it('counts findings by status in the summary', () => {
+    const r = build(outcome({ findings: [raw({ target: 'a' }), raw({ target: 'b', gating: false, suppressedBy: { pattern: 'x' } }), raw({ target: 'c', gating: false })] }));
+    expect(r.summary).toMatchObject({ findings: 3, new: 2, suppressed: 1, baseline: 0, gating: 1 });
+  });
+});
+
+describe('buildReport merged finding', () => {
+  it('takes the highest severity of the group, and the message, selector, request, details and evidence of the first (narrowest) viewport', () => {
+    const r = build(outcome({
+      findings: [
+        raw({ viewport: 1440, severity: 'critical', message: 'wide', selector: '.wide', evidence: { screenshot: 'wide.png' } }),
+        raw({ viewport: 375, severity: 'low', message: 'narrow', selector: '.narrow', request: { method: 'GET', url: 'u', status: 404 }, details: { k: 1 }, evidence: { screenshot: 'narrow.png' } }),
+        raw({ viewport: 768, severity: 'medium' }),
+      ],
+    }));
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({
+      severity: 'critical', message: 'narrow', selector: '.narrow', request: { method: 'GET', url: 'u', status: 404 }, details: { k: 1 },
+      evidence: { screenshot: 'narrow.png' }, viewports: [375, 768, 1440],
+    });
+  });
+
+  it('keeps severity when a later raw is equal or lower, and omits optional fields that no raw has', () => {
+    const r = build(outcome({ findings: [raw({ severity: 'medium', viewport: 375 }), raw({ severity: 'medium', viewport: 768 })] }));
+    expect(r.findings[0]!.severity).toBe('medium');
+    for (const key of ['selector', 'request', 'suppression', 'details']) expect(r.findings[0]).not.toHaveProperty(key);
+  });
+
+  it('sorts viewports numerically, not as text', () => {
+    const r = build(outcome({ findings: [raw({ viewport: 1000 }), raw({ viewport: 200 }), raw({ viewport: 3000 })] }));
+    expect(r.findings[0]!.viewports).toEqual([200, 1000, 3000]);
+  });
+
+  it('records the suppression of the raw that carried one', () => {
+    const r = build(outcome({ findings: [raw({ gating: false, suppressedBy: { pattern: '.card', reason: 'known' } })] }));
+    expect(r.findings[0]).toMatchObject({ status: 'suppressed', suppression: { pattern: '.card', reason: 'known' } });
+  });
+
+  it('does not gate when any raw of the group comes from a draft spec, and still gates for an approved or unknown spec', () => {
+    const specs = [spec('a', 'approved'), spec('d', 'draft')];
+    const draft = build(outcome({ findings: [raw({ specId: 'a', viewport: 375 }), raw({ specId: 'd', viewport: 768 })] }), specs);
+    expect(draft.findings[0]!.gating).toBe(false);
+    expect(build(outcome({ findings: [raw({ specId: 'a' })] }), specs).findings[0]!.gating).toBe(true);
+    expect(build(outcome({ findings: [raw({ specId: 'ghost' })] }), specs).findings[0]!.gating).toBe(true);
+    expect(build(outcome({ findings: [raw({ specId: undefined })] }), specs).findings[0]!.gating).toBe(true);
+  });
+
+  it('does not gate when the check marked the raw non-gating, even if nothing suppressed it', () => {
+    expect(build(outcome({ findings: [raw({ gating: false })] })).findings[0]).toMatchObject({ status: 'new', gating: false });
+  });
+
+  it('a finding gates if one viewport gates and another was a non-gating raw', () => {
+    expect(build(outcome({ findings: [raw({ viewport: 375, gating: false }), raw({ viewport: 768, gating: true })] })).findings[0]!.gating).toBe(true);
+  });
+});
