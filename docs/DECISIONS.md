@@ -123,3 +123,216 @@ Owner instruction for this build (2026-12-03): review the plan, brainstorm, plan
 - **D88. Fixture shape.** The long name is product 5 and appears only in the `/products` grid (a one-column list, so the card is clipped at 375 only; the detail page wraps it with `overflow-wrap: anywhere`). The cart bug is an effect without a dependency array that fetches and sets state, which re-runs exactly once (two `GET /api/cart` within a few ms); the cart poll fetches at mount and every 5 s. `/orders` fetches `/api/orders` on mount and the spec allows `GET /api/orders 401` with a reason (the only suppression). `/about` runs a real ResizeObserver loop. `/blog` links with `next/link` to a missing post, so that prefetch is a standing trap. The home page has a carousel and a `<link rel="prefetch">` plus one fetch of the same URL. Scrollable `pre` gets `tabIndex=0` (axe `scrollable-region-focusable`). Specs use the spec route as the finding route (`/products/[id]` with `url: /products/1`; `/blog/hello` is its own static spec).
 - **D89. `/blog` never goes network-idle in production.** Next keeps retrying the prefetch of the dead `<Link>`, so the page pass waits its full 5 s, adds the `network did not go idle` warning and continues (Review Focus 1, now seen on a real app). The three warnings in each eval run are exactly these; they cost about 5 s per viewport.
 - **D90. Scorer and eval details.** A finding matches a manifest item on check (`source`), route (the spec route), viewports (any overlap when the item lists some) and every `match` key present (`selectorIncludes`, `rule` = axe rule id, `messageIncludes`, `request` = `<METHOD> <pathname>`, `url` = substring of the request or link URL). Suppressed findings are ignored entirely; any other non-matching finding is a false positive, including a non-gating one and one that belongs to a bug of the other mode. `scripts/eval.ts` builds the CLI and the fixture, refuses a busy port (exit 2), starts the fixture in its own process group, always kills the group, then runs the built CLI in the fixture directory (run mode, then crawl, one browser at a time) with `PREVIEW_URL` set. Scripts import each other with the `.ts` extension (Node type stripping), so the root tsconfig sets `allowImportingTsExtensions`.
+
+## 2026-12-03: owner input mid-build, merges and lead rulings
+
+- **D91. Language: TypeScript, with Rust only for measured hot spots (owner choice).** Asked mid-build: "Ideally this should be in Rust, or at least something like fast-anything that speeds up the slow part." The owner picked "TS + Rust hot spots" over a full Rust rewrite and a Rust-core/TS-shell split. Facts behind the recommendation: Playwright has no Rust binding, and a run's time goes to Chromium (page loads, a 500 ms minimum network-idle window, a 500 ms settle, the 1 s overflow re-check, axe inside the page), which Rust cannot speed up. fast-anything's own method: profile real runs, port only hot pure functions, prove each port by replaying recorded calls. smokejumper follows it: profile first (Node's built-in `--cpu-prof`, plus fast-anything's `scan` where useful), then port a function to Rust only when a profile shows it dominating CPU time. The leading candidate is the impact map's import graph on large repos.
+- **D92. Test-quality skill lives in this repo (owner choice).** `.agents/skills/test-quality/SKILL.md`, with a `.claude/skills/test-quality` link (the owner's job-finder layout), built from current practice: Beck's Test Desiderata, Khorikov's four pillars, Google's Testing on the Toilet (behaviour over implementation, narrow assertions, fidelity over mocks), Meszaros' test smells, Fowler on non-determinism, mutation testing (Google at scale, StrykerJS) and property-based testing (fast-check). It cites only commands that exist.
+- **D93. Parallelism, where it is safe.** Owner ask: parallelise testing with threads and models. (a) Browser test files run in parallel against the one browser server: more contexts, still one browser process (D11). (b) The eval runs its two CLI runs at once against one shared browser server (`SMOKEJUMPER_BROWSER_WS`, D84). (c) The default run concurrency becomes `clamp(os.availableParallelism(), 2, 8)` page passes. (d) Independent build units go to parallel agents in worktrees: four lanes ran at once in this build (main line plus impact, AI core, M6 pieces). (e) Model calls may run concurrently across pages (planner, judge, flows of different specs), so `Budget` gets reservations: the estimate is held while a call is in flight, then settled to the actual cost. Two concurrent calls can no longer both pass a budget that fits only one.
+- **D94. Unpushed history rewritten to drop committed run artifacts (owner approved).** `7531832` had committed 433 eval artifacts (31 MB) under `fixtures/buggy-shop/.smokejumper/runs/`, because `.smokejumper/runs/` in `.gitignore` only matched at the root. The two unpushed commits were rebuilt without them (`7531832` became `ec15335`, `4169cb2` became `8e82ee4`; the old ones remain in the reflog). The pattern is now `**/.smokejumper/runs/`.
+- **D95. Impact rulings on the lane B questions.** Every reached route with no spec goes to `newRoutes`, including routes reached through a layout, so a change is never silently skipped. A deleted page with no spec adds nothing. A change that reaches an API route no spec's `sources` covers escalates: the import graph cannot see which pages fetch it, and the plan names data-layer changes as a fail-open case. `workingTree` defaults to false when `head` is another ref.
+- **D96. D87 accepted, with a known limitation.** In a real Next.js app, a `<Link>` prefetch can preload an eager image belonging to the linked page, so a broken image can also be reported on the linking route. It is still a real failed request on that page, but it lands on the wrong route. Telling preloads apart needs the request initiator, which is left for later.
+- **D97. Run mode applies config excludes too.** `RunPlan` gains a top-level `excludes` (default excludes plus `crawl.exclude`), so broken-links never requests a configured logout-style path in run mode either.
+- **D98. Merges.** `wt/impact` (68f0c3e), `wt/ai-core` (4049edf) and `wt/m6-pieces` (6427769) were merged into `feat/v0.1` one at a time. After each merge, typecheck plus the unit project ran green (243, then 454, then 518 tests). The workers' own judgment calls follow, copied from their reports.
+
+### Lane B (impact) judgment calls
+
+1. **Renamed files are judged by their new name.** `collectChanges` (internal) keeps git's rename pairs; public `getChangedFiles` still returns D old + A new. A deleted file whose path maps to no route, but which git saw renamed to a surviving non-ignored file, takes the new file's result: no `deleted` escalation, and the old path is listed in `reason` under the specs the new file selected. Path classification runs first, so a moved page still selects its old route's spec ("move a page" case: `[about]` + newRoutes `/company`). Why: design rule 6 alone makes the plan's "rename a component and update its importer → importer's pages" escalate. Rejected: escalating every rename (fails the case, noisy); a base-revision import graph (cost, complexity).
+2. **Route → spec adds a "served-by" direction.** Kept the lead's rule (equal route after trimming a trailing slash, else `routeMatches(spec.route, pageRoute)`) and added: a spec is selected when the most specific page route matching the spec's route (static > `[x]` > `[...x]` > `[[...x]]`) is the changed page's route. Pages deleted in the diff count. Why: `plan` drafts specs from crawled pathnames such as `/blog/hello`, and buggy-shop serves `/blog/hello` from `app/blog/[slug]/page.tsx`; without this, editing that page skips the spec and reports `/blog/[slug]` as a new route. Rejected: plain reverse `routeMatches(pageRoute, spec.route)` (a root catch-all page would select almost every spec).
+3. **Globs also match `()[]` literally.** Ignore, global and `sources` globs are tested as written and with parentheses and brackets escaped. Why: picomatch reads `(shop)` as a regex group, so `app/(shop)/api/**` never matched the real path. Rejected: making users escape route groups.
+4. **Compiler options for the graph.** tsconfig.json, else jsconfig.json (JS Next.js apps keep `paths` there), else the lead's defaults; `allowJs` forced on (buggy-shop's tsconfig sets `allowJs: false`, which would drop `.js` imports from the graph); `moduleResolution: classic` upgraded to bundler; tsconfig `include` walking skipped. Rejected: honouring `allowJs: false` (silent missing edges).
+5. **Literal-path fallback.** CSS/image/JSON specifiers resolve as literal paths (relative or through `paths`, plus `baseUrl` if set), as specified; in addition any specifier TypeScript cannot resolve is tried the same way, and bundler queries (`?url`, `?raw`) are stripped. Why: `paths` aliases to JSON files, `.mdx` and font imports.
+6. **Graph file list details.** Files `git ls-files -c` lists but the working tree deleted are dropped; if git lists zero files (an ignored directory) the directory walk is used. `has()` is true for scanned code files and resolved import targets (assets included). `preProcessFile(text, true, true)` captures `import()`, `require()` and template-literal specifiers (tested), so no regex pass was needed.
+7. **Next.js adapter extras.** `proxy.*` (Next 16's name for middleware) and `instrumentation-client.*` at the root or in `src/` are global; `forbidden`/`unauthorized` join the layout family; intercepting segments `(.)x`, `(..)x`, `(..)(..)x`, `(...)x` resolve to the intercepted route; private `_folders` are not routed; `favicon.ico` (root only), numbered icons (`icon1.png`) and `opengraph-image.alt.txt` are metadata; a parallel slot's `default.*` covers the directory that holds the slot (root-layout when that is the app root), because it renders for every route there; `route.*` excludes `.mdx`. `api` and `metadata` carry their segment's route for information but map to no spec (the design gives routes only to pages and layouts), so a change that reaches only them is `unmapped` unless a `sources` glob matches.
+8. **App directory.** computeImpact passes whichever of `app/`, `src/app/` exists (app first, as Next.js does) to `createNextjsAppAdapter`; the exported `nextjsAppAdapter` accepts both, since `classify` is pure.
+9. **Paths outside the project root** appear as project-relative `../` paths (`../../packages/ui/Button.tsx`) in `escalations`, `ignoredFiles` and `reason`; `changedFiles` stays repo-root-relative per the interface. The project's place in the repo comes from `git rev-parse --show-toplevel --show-prefix` (the prefix sidesteps macOS `/var` vs `/private/var`). Rejected: repo-root-relative paths in project-relative fields (ambiguous in a monorepo).
+10. **smokejumper's own files.** Anything under `specsDir` that is not a top-level `*.md` (e.g. `.gitkeep`) and anything under `cacheDir` that is not `<known spec id>.json` is ignored; a deleted spec file goes to `ignoredFiles`; a changed spec file whose stem is not a loaded spec id is ignored with a warning naming it. Rejected: letting `.gitkeep` escalate as unmapped.
+11. **git-error shape.** `escalations: [{ file: '', rule: 'git-error', detail: <GitError message> }]`, `affected` = every spec, `reason[id] = []`, empty `changedFiles`/`ignoredFiles`/`newRoutes`, framework warnings kept. A project root outside any repository is also git-error. Rejected: a pseudo file such as `(git)`.
+12. **Escalated `reason`.** Every spec lists the files that selected it directly plus every escalating file, sorted and unique.
+13. **git hardening.** `--end-of-options` before the range (a base such as `--output=x` is a bad revision, never an option; tested), `--no-relative --no-color --no-ext-diff` against user config, `ls-files --full-name -- :/` so untracked paths are repo-root-relative from any cwd, `GIT_TERMINAL_PROMPT=0`. Status `T`, `U` and unknown → M; copy `C` → A of the new path. GitError messages omit plumbing flags (full list on `GitError.args`).
+14. **Fixture.** Its own `.gitignore` with `!.env.example` instead of `git add -f`; a 2-line `pnpm-lock.yaml`; `Header.module.css` through `@/`, a barrel, a JSON import and a CommonJS `require` to cover the Task 5.2 list; one approved spec per page route.
+15. **Test isolation and reporting.** Temp repos under `os.tmpdir()`, removed in `afterAll`; git config isolated and identity per command; redirecting `GIT_*` variables scrubbed; optional `SJ_GOLDEN_TABLE` output (off by default).
+16. **Exported constants** `BUILT_IN_IGNORE` and `BUILT_IN_GLOBAL` (lockfiles: pnpm-lock.yaml, package-lock.json, npm-shrinkwrap.json, yarn.lock, bun.lock, bun.lockb) for the CLI and docs; the non-module stylesheet rule and the adapter's root-layout/global kinds are documented beside them.
+
+#### Lane B follow-up judgment calls
+
+1. **Deleted layouts:** a deleted layout's surviving covered pages that have no spec go to `newRoutes` (decision 1 applied to deletions). The deleted page itself still adds none (decision 2).
+2. **A changed file that is itself an API route** keeps its own detail, `API route handler that no spec's sources glob matches`, because it is the route rather than reaching one. It now escalates even when a page imports it. When several reached API routes are uncovered, they are listed together: `reaches API routes a, b, which no spec's sources glob matches`.
+3. **A change that reaches only covered API routes** and no page is now selected through those routes' `sources` globs instead of escalating as `unmapped` ("add a lib that only a covered API route imports" → `[cart]`). This follows from "matching specs are selected".
+4. **`head: 'HEAD'` given explicitly** behaves like no head (working tree on). The test is the literal string `'HEAD'`, so a branch name that points at the same commit still counts as another ref.
+5. **Metadata reached with no page and no API route** still escalates as `unmapped`, with detail `reaches only metadata files (...), no page, ...`.
+
+### Lane C (AI core) judgment calls
+
+Each: what, why, rejected alternative.
+
+1. **Localhost is free before the built-in table is consulted.** `priceFor` order: an override (exact id) wins, then a localhost / 127.0.0.1 / ::1 / [::1] / 0.0.0.0 host costs $0 for any model, then the table, then $3/$15 with a warning.
+   - Why: D37 says "a localhost endpoint costs $0", whatever model name it serves.
+   - Rejected: table first. A local server named `gpt-4o-mini` would be charged money.
+2. **Prefix matching needs a separator.** `claude-haiku-4-5-20251001` and `…@20251001` match their base id. `claude-haiku-4-50` is unknown, because the next character must not be a letter or digit. The longest base wins.
+   - Rejected: a bare `startsWith`, which misprices longer version numbers.
+3. **Unknown-model warnings are collected on the client.** `ModelClient` gains `readonly warnings: readonly string[]`, holding the unknown-model warning once per model. This is additive to the design interface.
+   - Why: the client has no `Logger`, and the run report has `warnings`.
+   - Rejected: dropping the warning; adding a `Logger` option.
+4. **`costUsd` on success is the cost of the whole call.** It sums every attempt, retry included.
+   - Rejected: the last attempt only, which under-reports.
+5. **Budget refusals are not logged.** No provider attempt happens, so no line is written. `calls` therefore equals the number of llm.jsonl lines for a client.
+   - Rejected: logging refusals, which breaks "one line per attempt".
+6. **The retry line records what was sent.** Its `request` gains `correction` (the follow-up message). The previous reply is in the line before it.
+   - Rejected: duplicating messages, or losing what the retry sent.
+7. **Image redaction happens in the logger.** `createLlmLogger` replaces images with `{type, mediaType, ref?, sha256 (of decoded bytes), bytes}` itself, so no caller can write base64 to disk. `ref` is omitted when absent.
+   - Rejected: redacting in the model client only.
+8. **Logger write failures propagate.** `call()` rejects if llm.jsonl cannot be written. This is loud, matching the "log every prompt" requirement. Appends are serialized per logger, so lines stay whole under concurrency (tested with 40 parallel 20 KB lines).
+   - Rejected: swallowing write errors.
+9. **Provider compatibility choices.**
+   - Text-only content (system, assistant, or a user message with no image) is sent as one string, parts joined by `\n\n`, which every server accepts. Image parts are allowed only in user messages; elsewhere the provider throws.
+   - An array-shaped reply `content` is joined.
+   - Missing or invalid usage is estimated field by field.
+   - Rejected: passing part arrays everywhere, which some MLX and Ollama builds reject.
+10. **Provider key safety.**
+    - The API key (8 characters or more) is replaced with `[redacted]` in error messages.
+    - `organization`, `project` and `adminAPIKey` are passed as `null`, so `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` from the environment never reach another vendor (tested).
+    - `baseURL` must be an absolute http(s) URL, because the SDK treats `""` as api.openai.com and would send the key there.
+    - Rejected: trusting the SDK defaults.
+11. **`extractJson` details.**
+    - A ```json or bare ``` fence is searched first. The whole text is used only when the fences hold no JSON. Fences labelled with another language (```js) are not trusted, but their content still counts in the whole-text scan.
+    - A balanced region is one candidate: the parser never digs a valid inner value out of an invalid outer one, so the model gets the real syntax error, not a misleading schema error.
+    - Two or more values fail. Input is capped at 200k characters and 2000 start positions.
+12. **Retry message summary.** Up to 5 zod issues as `path: message`, plus "and N more", capped at 1000 characters. Union errors are customised:
+    - Locators: the error names the broken part (`role locator: role: Invalid option…`), a mix of forms (`exactly one of … (got testId, text)`), or the six allowed forms.
+    - Actions and assertions: `kind must be one of …`.
+    - Why: a better correction means fewer wasted second calls.
+13. **Strict where it matters, lenient where it is free.**
+    - Locator, Action, Assertion, cache entry and cache file are strict objects.
+    - Planner, resolver and judge output wrappers strip unknown keys (for example `reasoning`), so a chatty but correct answer costs no retry.
+    - Planner leniency: missing `flows` and `invariants` default to `[]`, `expect: null` is accepted, and duplicate flow ids are rejected. Each step, `expect` and invariant is capped at 300 characters.
+    - Judge `evidence` defaults to `""`.
+14. **Locator details.**
+    - `role` is typed `LocatorRole` (54 roles), narrower than the design's `string`. tsc checks every role against Playwright's `getByRole` union.
+    - `label`, `placeholder`, `testId` and `text` are limited to 1..200 characters. The lead specified limits only for role `name` and `css`.
+15. **goto paths also reject control characters (max 2000).**
+    - Why: URL parsers strip tab, CR and LF, and read `\` as `/`. So `/\t/evil.example` becomes `//evil.example`. It is tested.
+16. **Assertion and value limits.**
+    - Assertion `contains` and `pathIncludes`: 1..500 characters.
+    - Action `select.value`: at most 2000 characters, like `fill`.
+    - `fill` and `select` values may be empty (`""` clears a field).
+17. **Cache file schema.**
+    - A step entry needs actions and no assertions; an expect entry needs assertions and no actions.
+    - An expect entry may not carry `healedFrom`, because assertions never heal (D34).
+    - `flowId` must match the spec regex, a key is 16 lowercase hex characters, and each record key must equal its `entry.key`.
+18. **Stale cache versus corrupt cache.**
+    - A file written for another `specId` or `route` (a renamed route, or an old CI cache restored over the committed one) starts empty. It adds `ActionCache.warnings` and is rewritten on the next save.
+    - Invalid JSON or a schema failure throws `CacheError` naming the file, with "fix it or delete it to rebuild the cache".
+    - A UTF-8 byte order mark is tolerated.
+    - Rejected: a CacheError on a stale route, which would make CI exit 2 after an ordinary route rename.
+19. **When `save()` writes.**
+    - It compares the canonical serialization with the one from load or the last save. Setting an identical entry is therefore no change, and a hand-formatted file is not rewritten unless its content changed.
+    - An absent file with no entries writes nothing (not even the directory).
+    - Writes go to a temp file in the same directory, then a rename; the temp file is removed on error.
+    - Rejected: a dirty flag, which makes every `set` rewrite the file and produces noisy PR diffs.
+20. **`set()` and `get()` guards.**
+    - `set()` validates the entry and requires `entry.key === cacheKey(this.route, flowId, stepIndex, stepText)`. This catches an executor computing keys with the wrong route; for `expect`, the index is `steps.length`.
+    - `get()` and `set()` copy, so mutation outside the cache has no effect.
+    - `load()` refuses path-like spec ids (`""`, `.`, `..`, `/`, `\`).
+21. **Rule-phrase extensions beyond the lead's list.** All are tested, and each only shortens a name or adds an alternative.
+    - Optional "the".
+    - A trailing type word is dropped: button/link (and "link" moves the link alternative first), field, dropdown/field/list/menu for select fields, option/radio, checkbox/check box/box.
+    - `Press [the] <Key> [key]`, with case-insensitive key names.
+    - `Enter <value> into <field>`, as well as `Type`.
+    - Quoted-field forms.
+    - With a field and nothing quoted, select also tries the whole text as a radio or option. This handles option names such as "Pay in full" or "Ship from store".
+    - Why: Playwright matches names by case-insensitive substring, so shortening a name never prevents a match, and the uniqueness check guards precision.
+22. **Rules return `null` rather than a weaker result.**
+    - Compound steps return `null`: a second instruction (`… and click …`, `… then …`, `Fill A with x and B with y`). Their first target could resolve uniquely and take the rest of the sentence as its value.
+    - An unquoted goto path must be one token.
+    - In `parseExpectRule`, each clause subject must be a plain noun phrase: at most 8 words, with no verb from a stop list, no conjunction, punctuation, quoted value or negation, and not ending in "URL". `URL contains <x>` needs a leading `/`. Clauses are joined by "and" or ", and".
+    - Why: a weakened assertion is a silent false pass.
+    - Rejected: a free-prose subject, which drops conditions (shown RED).
+23. **Prompt layout.**
+    - Page-derived data goes inside the untrusted block: URL, title, links, previous error and snapshot. The block is placed last, between BEGIN/END markers whose id is 16 hex characters of the content's sha256, so the page cannot close the block itself (tested with a forged END marker).
+    - Spec text stays outside the block: route, step or expect text, purpose, invariants and notes.
+    - Caps: links 100 (300 characters per line), notes 4000, previous error 2000, snapshot `maxChars` (default 12000) plus `\n[truncated]`. A surrogate pair is never split.
+    - Both resolver modes state the action vocabulary.
+    - Expect mode tells the model to use stable wording, because assertions are cached (D34).
+    - The planner nudges steps toward rule-friendly phrasing (fewer model calls later) and toward flows that are safe to repeat.
+24. **Small helpers.**
+    - `Budget.charge` throws `RangeError` on a negative or non-finite amount; the client sanitizes usage numbers before charging.
+    - `ModelPurpose` lives in `provider.ts`, keeping the import graph acyclic.
+    - `estimateTextTokens` and `stableStringify` are exported.
+
+### Lane D (Action, PR comment, skill, plugin) judgment calls
+
+1. **The action uses `actions/cache/restore@v4` and `actions/cache/save@v4` instead of `actions/cache@v4`.**
+   - What: a restore step before the run, and a save step after it with `if: always() && steps.run.outputs.cache-dir == 'present' && steps.cache.outputs.cache-hit != 'true'`. The save reuses the restore step's `cache-primary-key`.
+   - Why: `actions/cache@v4`'s `action.yml` has `post-if: "success()"`, and its `save-always` input is deprecated. With the combined action, a run that ends with gating findings (exit 1, the usual case for a QA tool) would never save the actions it resolved. The split pair is the pattern the action's own docs recommend.
+   - Rejected: plain `actions/cache@v4`, and `save-always`.
+
+2. **The cache key also hashes any committed cache.**
+   - What: the key is `smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/smokejumper/specs/**', inputs.working-directory), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}`. The brief's key only had the specs part.
+   - Why: PLAN's default is to commit `.smokejumper/cache`, and a restore overwrites files that already exist. With the specs-only key, a healed cache file committed without a spec change would be replaced by the older CI copy on every run: wasted model calls, or flows `skipped-no-model`. With no committed cache, the second pattern matches nothing and the key is the same as the brief's.
+   - Rejected: the literal key; adding `restore-keys`, which brings the overwrite back on any miss.
+   - Known limit: an exact hit is not saved again, so steps healed after the first run on a key reach CI only once they are committed. The README says to commit healed cache files.
+
+3. **Chromium is installed before the wait.**
+   - What: the order is validate, restore, install, wait, run, save, upload, comment, exit.
+   - Why: Plan 6.3 lists the wait before the install. Installing first lets a preview finish deploying during the 30 to 90 seconds the install takes, and the health check then sits directly before the run.
+   - Rejected: the plan's order, which costs up to the full install time on every run whose preview is still building.
+
+4. **Validation goes beyond `mode`.**
+   - What: `judge` must be `true` or `false`, `wait-timeout` must be digits only, and `base-url` must be `http(s)://` with no spaces or control characters. Every failure exits 2 and names the accepted values.
+   - Why: GitHub does not enforce `required: true` (its docs say so), and this follows the repo's "unknown values are errors" rule. Rejected values are printed with `printf %q`, so a value that holds a newline cannot start a second workflow command; a test proves it.
+   - Rejected: validating `mode` only.
+
+5. **Mode `changed` with an empty `base-ref` runs every spec, with a warning.**
+   - Why: `github.base_ref` is empty on non-PR events. Running all specs is fail-open, as PLAN requires. `--base origin/` would only give an odd git error.
+   - Rejected: failing with exit 2.
+
+6. **The API key reaches the run as `SMOKEJUMPER_API_KEY` only when `api-key` is non-empty.**
+   - What: the input goes in as `SJ_API_KEY` and the script exports it only when it is set. The run step is the only step that sees it.
+   - Why: setting `SMOKEJUMPER_API_KEY: ${{ inputs.api-key }}` directly in the step's `env:` would replace a key set in the job's env with an empty string. A test covers this.
+   - Rejected: the literal env mapping.
+
+7. **How the run directory is found, and what happens to the `--json` output.**
+   - What: the `--json` stdout goes to `$RUNNER_TEMP/smokejumper-report.json`, which keeps the log readable; the human summary on stderr stays in the log. The run directory is `.smokejumper/runs/<id>` from `latest.txt`, and only when `latest.txt` changed during this step and `report.json` exists there, so a stale directory on a self-hosted runner is never used.
+   - Fallback: when the config's `runsDir` is somewhere else, `report` points at the captured JSON, which is the same report.
+   - Outputs: `exit-code`, `run-id`, `report` and `cache-dir`.
+   - Rejected: printing the JSON into the log; trusting `latest.txt` without checking that it changed.
+
+8. **The comment step has `continue-on-error: true`.**
+   - Why: on a pull request from a fork the token is read-only. A failed comment should not turn a pass into a failure; the final step's code decides the result.
+   - Rejected: letting a comment failure fail the job.
+
+9. **Upload details.**
+   - `include-hidden-files: true`, because `.smokejumper` is a dot directory and upload-artifact v4.4+ skips hidden paths.
+   - The artifact is named `smokejumper-${{ steps.run.outputs.run-id || github.job }}`, so matrix legs, a second use of the action and re-runs never clash on a name.
+   - Rejected: a fixed name. With a fixed name and no `overwrite`, the second upload fails; with `overwrite: true`, it silently replaces the first.
+
+10. **The exit step prints an `::error::` annotation for codes 1, 2 and 3, and for any other numeric code.** A non-numeric or empty code exits 2.
+
+11. **The injection guard is stricter than asked.** It flags any `${{ }}` inside a `run:` script, not only `inputs.*` and `github.event.*`. The test proves it on synthetic steps for exactly those two contexts, and shows a step that passes values through `env:` is not flagged.
+
+12. **The action tests run the step scripts.** Each script runs under `bash --noprofile --norc -eo pipefail`, which is how GitHub runs `shell: bash`. The env expressions are evaluated from the step's own `env:` mapping. There is a fake `npx` on `PATH`, and the wait step polls a loopback server with curl. There is no network beyond loopback, and the scripts stay compatible with macOS's bash 3.2.
+
+13. **`upsertPrComment` hardening beyond the brief.**
+    - Repos `.`, `..`, `owner/..` and similar are rejected. They pass the given regex, but URL normalisation would send the token to another API path.
+    - An empty token is rejected before any request.
+    - Every request has a 30 s timeout.
+    - Paging stops after 100 full pages (10,000 comments) and then POSTs, so a listing that never ends cannot loop forever.
+    - A 2xx answer with the wrong shape (a listing that is not an array, a create with no numeric id) also throws `GitHubError`.
+    - Network failures throw a plain `Error` that names the method and path and adds the `cause.code`, with the original error dropped.
+    - The token is redacted from every message and body snippet, including a response that echoes it. Redaction happens before the 300-character cut, so a token at the cut edge cannot leak partly.
+
+14. **Truncation details.**
+    - The final body is at most 65,000 characters, including `\n\n_(truncated)_`.
+    - The cut is at the last newline that fits; without one there is a hard cut.
+    - If the only marker sat past the cut, a marker is put back on top. A test covers it.
+    - The marker is matched with "contains", as the brief and the design say. The alternative was `startsWith`, which would never PATCH a human comment that quotes the raw marker; I kept "contains" and note it here as a possible change.
+
+15. **`readPullRequestContext` throws when `GITHUB_EVENT_PATH` is set but cannot be read or parsed.** The error names the file. It returns null only when an env var is missing, or when the event has no positive-integer `pull_request.number` or `issue.number`.
+    - Rejected: returning null for a broken event file, which would hide a corrupt file behind "not a pull request".
+
+16. **The skill test checks every `smokejumper <word>`, prose included.** Paths such as `.smokejumper/` and `smokejumper.config.ts` don't count. The file also has to stay under 120 lines and keep its description under 1,024 characters.
+
+17. **The skill's step 2 stops only when both `affected` and `newRoutes` are empty**, because a new page with no spec has to be offered `npx smokejumper plan <route>`. It also points at `--spec <id>` for a quick re-check, `report latest` for the HTML report, and a `jq` filter for gating findings.
+
+18. **`yaml` from the root tests** is imported as `../packages/spec/node_modules/yaml`, as the brief suggested. It resolves under both vitest and tsc, and nothing new was declared. A root devDependency on `yaml` (same 2.9.1 pin) would be cleaner; that is the lead's call because it changes `package.json`.
