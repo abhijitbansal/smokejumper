@@ -162,6 +162,7 @@ export interface RunPlan {
   targets: SpecTarget[];
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
   specs: Spec[];
+  excludes: string[];
   concurrency: number;
   devServer: boolean;
   runDir: string;

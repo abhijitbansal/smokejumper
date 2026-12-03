@@ -1,13 +1,13 @@
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../src/index';
 import { createRunDir, pageKey, readBaseline, routeSlug, writeBaseline } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('createRunDir', () => {
   it('creates a dated directory and records it in latest.txt', async () => {
-    const runsDir = await mkdtemp(join(tmpdir(), 'sj-runs-'));
+    const runsDir = await makeTempDir('sj-runs-');
     const { runId, runDir } = await createRunDir(runsDir);
     expect(runId).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}$/);
     expect(runDir).toBe(join(runsDir, runId));
@@ -36,7 +36,7 @@ describe('baseline files', () => {
   });
 
   it('returns null when missing, and writes sorted, de-duplicated, stable JSON', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'sj-base-'));
+    const dir = await makeTempDir('sj-base-');
     const file = join(dir, 'smokejumper', 'baseline.json');
     expect(await readBaseline(file)).toBeNull();
     const written = await writeBaseline(file, [finding('bbb', '/b'), finding('aaa', '/a'), finding('bbb', '/b')]);
@@ -47,7 +47,7 @@ describe('baseline files', () => {
   });
 
   it('rejects a file that is not a baseline', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'sj-base-'));
+    const dir = await makeTempDir('sj-base-');
     const file = join(dir, 'b.json');
     await writeFile(file, '{"version":2}');
     await expect(readBaseline(file)).rejects.toThrow(/baseline/);

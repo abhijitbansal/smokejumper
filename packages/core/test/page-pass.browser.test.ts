@@ -1,6 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser } from 'playwright';
@@ -17,6 +16,7 @@ import {
   type PagePassInput,
   type RawFinding,
 } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 const pagesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pages');
 const links: LinkStatusCache = { check: async () => ({ status: 200, method: 'HEAD' }) };
@@ -67,7 +67,7 @@ describe('runPagePass', () => {
   });
 
   const input = async (over: Partial<PagePassInput> & { checks: CheckPlugin[] }): Promise<PagePassInput> => {
-    runDir = await mkdtemp(join(tmpdir(), 'sj-pass-'));
+    runDir = await makeTempDir('sj-pass-');
     return {
       browser,
       route: '/basic',
@@ -167,7 +167,7 @@ describe('runPagePass', () => {
   });
 
   it('applies the storageState cookie to the page', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'sj-auth-'));
+    const dir = await makeTempDir('sj-auth-');
     const state = join(dir, 'user.json');
     await writeFile(
       state,

@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { Budget, createLlmLogger, createModelClient } from '../src/index';
 import type { ChatProvider, CompletionRequest, CompletionResult, ContentPart, LlmLogEntry, LlmLogger } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 const REMOTE = 'https://api.anthropic.com/v1';
 const VerdictSchema = z.object({ verdict: z.enum(['pass', 'fail']) });
@@ -175,7 +175,7 @@ describe('createModelClient', () => {
   });
 
   it('logs one JSONL line per attempt, with images as {ref, sha256, bytes} and no base64', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'sj-client-'));
+    const dir = await makeTempDir('sj-client-');
     const file = join(dir, 'run', 'llm.jsonl');
     const png = Buffer.from('a screenshot, or close enough');
     const b64 = png.toString('base64');

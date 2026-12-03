@@ -1,8 +1,8 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, defineConfig, loadConfig, resolveConfig } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('resolveConfig', () => {
   it('fills defaults', () => {
@@ -77,7 +77,7 @@ describe('loadConfig', () => {
   const body = `export default { baseURL: 'http://localhost:4000', framework: 'generic' };\n`;
 
   it.each(['smokejumper.config.ts', 'smokejumper.config.mjs', 'smokejumper.config.js'])('loads %s', async (name) => {
-    const dir = await mkdtemp(join(tmpdir(), 'sj-config-'));
+    const dir = await makeTempDir('sj-config-');
     await writeFile(join(dir, name), body);
     const c = await loadConfig(dir);
     expect(c?.baseURL).toBe('http://localhost:4000');
@@ -86,11 +86,11 @@ describe('loadConfig', () => {
   });
 
   it('returns null when there is no config', async () => {
-    expect(await loadConfig(await mkdtemp(join(tmpdir(), 'sj-config-')))).toBeNull();
+    expect(await loadConfig(await makeTempDir('sj-config-'))).toBeNull();
   });
 
   it('throws ConfigError for a missing explicit file, a bad export and a throwing file', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'sj-config-'));
+    const dir = await makeTempDir('sj-config-');
     await expect(loadConfig(dir, 'nope.config.ts')).rejects.toBeInstanceOf(ConfigError);
     await writeFile(join(dir, 'a.mjs'), 'export const x = 1;\n');
     await expect(loadConfig(dir, 'a.mjs')).rejects.toThrow(/default export/);
@@ -99,7 +99,7 @@ describe('loadConfig', () => {
   });
 
   it('honours an explicit file', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'sj-config-'));
+    const dir = await makeTempDir('sj-config-');
     await writeFile(join(dir, 'custom.mjs'), body);
     expect((await loadConfig(dir, 'custom.mjs'))?.baseURL).toBe('http://localhost:4000');
   });

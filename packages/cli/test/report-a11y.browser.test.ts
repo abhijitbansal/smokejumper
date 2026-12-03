@@ -4,10 +4,9 @@ import { createLinkStatusCache, runPagePass } from '@smokejumper/core';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUGGY_PAGE, latestRun, runCli, tempProject } from './helpers';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('rendered HTML report', () => {
   let browser: Browser;
@@ -36,7 +35,7 @@ describe('rendered HTML report', () => {
     for (const width of [375, 1440]) {
       const pass = await runPagePass({
         browser, route: '/report', url: `${reportServer.url}/report.html`, width, checks: [a11y], devServer: false,
-        links: createLinkStatusCache(api), excludes: [], runDir: await mkdtemp(join(tmpdir(), 'sj-rep-')), key: `report@${width}`,
+        links: createLinkStatusCache(api), excludes: [], runDir: await makeTempDir('sj-rep-'), key: `report@${width}`,
         timeouts: { networkIdleMs: 2000, settleMs: 100 }, onContext: blockNonLoopback,
       });
       const bad = pass.findings.filter((f) => f.severity === 'critical' || f.severity === 'high');

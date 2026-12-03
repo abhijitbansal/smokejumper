@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ActionCache, CacheError, cacheKey } from '../src/index';
 import type { CacheEntry } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 const ROUTE = '/checkout';
 
 async function tmp(): Promise<string> {
-  return mkdtemp(join(tmpdir(), 'sj-cache-'));
+  return makeTempDir('sj-cache-');
 }
 
 function stepEntry(stepIndex: number, stepText: string, over: Partial<CacheEntry> = {}): CacheEntry {

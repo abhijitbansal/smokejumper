@@ -1,5 +1,3 @@
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
@@ -7,6 +5,7 @@ import type { ChecksConfig } from '@smokejumper/spec';
 import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type ServerOptions, type TestServer } from '../../../test/helpers/static-server';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 export const pagesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pages');
 
@@ -39,7 +38,7 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
     async run(opts) {
       const width = opts.width ?? 1440;
       const target = opts.server ?? server;
-      const runDir = await mkdtemp(join(tmpdir(), 'sj-check-'));
+      const runDir = await makeTempDir('sj-check-');
       return runPagePass({
         browser,
         route: opts.path.split('?')[0] as string,

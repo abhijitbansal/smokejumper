@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createLlmLogger } from '../src/index';
 import type { LlmLogEntry } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 function entry(over: Partial<LlmLogEntry> = {}): LlmLogEntry {
   return {
@@ -23,7 +23,7 @@ function entry(over: Partial<LlmLogEntry> = {}): LlmLogEntry {
 }
 
 async function tempFile(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'sj-llm-'));
+  const dir = await makeTempDir('sj-llm-');
   return join(dir, 'runs', '20261203-100000-abcd', 'llm.jsonl');
 }
 

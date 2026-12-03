@@ -105,6 +105,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
         targets: args.targets,
         ...(args.crawl ? { crawl: args.crawl } : {}),
         specs: args.specs,
+        excludes: config.crawl.exclude,
         concurrency: config.concurrency,
         devServer: opts.devServer === true,
         runDir,

@@ -1,9 +1,9 @@
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inject } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 export const cliDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const cliBin = join(cliDir, 'dist', 'cli.js');
@@ -30,7 +30,7 @@ export function runCli(args: string[], opts: { cwd: string; env?: Record<string,
 }
 
 export async function tempProject(files: Record<string, string> = {}, opts: { linkCli?: boolean } = {}): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), 'sj-cli-'));
+  const dir = await makeTempDir('sj-cli-');
   for (const [rel, content] of Object.entries(files)) {
     await mkdir(dirname(join(dir, rel)), { recursive: true });
     await writeFile(join(dir, rel), content);

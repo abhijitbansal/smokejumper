@@ -1,12 +1,13 @@
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadSpecs } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('loadSpecs', () => {
   it('collects specs, errors and warnings, and ignores non-markdown files', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'sj-specs-'));
+    const root = await makeTempDir('sj-specs-');
     const dir = join(root, 'specs');
     await mkdir(dir);
     await writeFile(join(dir, 'a.md'), '---\nroute: /a\npurpose: A\nchecks:\n  console:\n    ignore: [foo]\n---\n');

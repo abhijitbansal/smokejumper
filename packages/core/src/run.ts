@@ -92,7 +92,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       ...(storageState ? { storageState } : {}),
       devServer: plan.devServer,
       links,
-      excludes: plan.crawl?.excludes ?? [],
+      excludes: plan.excludes,
       runDir: plan.runDir,
       key,
     });
@@ -148,7 +148,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         const pathname = new URL(url).pathname;
         const spec = specForPath(plan.specs, pathname);
         const { links } = await authFor(spec?.frontmatter.auth);
-        if (matchesPathGlobs([...DEFAULT_EXCLUDES, ...crawl.excludes], pathname)) return null;
+        if (matchesPathGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname)) return null;
         const res = await links.check(url);
         const html = (res.contentType ?? '').toLowerCase().includes('html');
         if (res.status === null || res.status >= 400 || !html) {

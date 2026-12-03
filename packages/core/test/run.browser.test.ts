@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,6 +15,7 @@ import {
   type RawFinding,
   type RunPlan,
 } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
 
 const page = (title: string, body = '') =>
   respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`);
@@ -60,6 +60,7 @@ describe('executeRun', () => {
     baseURL: server.url,
     targets: [],
     specs: [],
+    excludes: [],
     concurrency: 2,
     devServer: false,
     runDir: root,
@@ -96,7 +97,7 @@ describe('executeRun', () => {
     await other.close();
   });
   const fresh = async () => {
-    root = await mkdtemp(join(tmpdir(), 'sj-run-'));
+    root = await makeTempDir('sj-run-');
     await mkdir(join(root, 'specs'), { recursive: true });
   };
 
@@ -270,7 +271,7 @@ describe('createAuthStates', () => {
   });
 
   it('runs a .ts setup script when the state file is missing, then reuses the file', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'sj-auth-'));
+    const root = await makeTempDir('sj-auth-');
     await mkdir(join(root, 'smokejumper'), { recursive: true });
     await writeFile(
       join(root, 'smokejumper', 'auth.setup.ts'),
@@ -291,7 +292,7 @@ describe('createAuthStates', () => {
   });
 
   it('throws ConfigError for an unknown name (listing the keys) and for a missing file without setup', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'sj-auth-'));
+    const root = await makeTempDir('sj-auth-');
     const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
     const states = createAuthStates(config, { browser, baseURL: server.url });
     await expect(states.storageStatePath('admin')).rejects.toThrow(/accepted names.*user/);
