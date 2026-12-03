@@ -1,0 +1,127 @@
+# Contributing
+
+Read [AGENTS.md](AGENTS.md) and [docs/DECISIONS.md](docs/DECISIONS.md) first. The decision log is binding: it records every judgment call, and a new one gets an entry there. The product spec is [docs/PLAN.md](docs/PLAN.md) and the design, with every package interface, is [docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md).
+
+## Requirements
+
+- Node.js 22.18 or later.
+- git.
+- pnpm 12.23.0, run as `npx -y pnpm@12.23.0 <command>`. Corepack 0.34 cannot start pnpm 12, so `corepack pnpm` fails for now (D43). Root scripts never call `pnpm` by name (D42).
+- Chromium for the browser tests and the eval: `npx playwright install chromium` (Playwright 1.64.1).
+
+## Setup
+
+```sh
+git clone https://github.com/abhijitbansal/smokejumper.git
+cd smokejumper
+npx -y pnpm@12.23.0 install --frozen-lockfile
+npx playwright install chromium
+```
+
+Dependency install scripts stay off (D41): `pnpm-workspace.yaml` denies esbuild's with `allowBuilds` (D44), and esbuild works without it.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npx -y pnpm@12.23.0 typecheck` | `tsc --noEmit` over the whole workspace, one program (D46). |
+| `npx -y pnpm@12.23.0 test` | Every test: the `unit` and `browser` vitest projects. |
+| `npx -y pnpm@12.23.0 vitest run --project unit` | Unit tests only: no browser, no build. |
+| `npx -y pnpm@12.23.0 vitest run --project browser` | Browser tests only. Their global setup builds the CLI and starts one browser server. |
+| `npx -y pnpm@12.23.0 build` | Builds the CLI with tsup into `packages/cli/dist/` (`cli.js`, `index.js`, `index.d.ts`). |
+| `npx -y pnpm@12.23.0 eval` | The fixture eval (below). |
+| `npx -y pnpm@12.23.0 mutate` | Mutation testing with StrykerJS on the pure modules listed in `stryker.config.json`, incremental. |
+| `npx -y pnpm@12.23.0 fixture:build`, `npx -y pnpm@12.23.0 fixture:start` | Build the fixture app, or start it on port 3100 (`FIXTURE_PORT` changes the port). |
+| `npx -y pnpm@12.23.0 exec changeset` | Add a changeset for a user-visible change to the `smokejumper` package (it asks questions; you can also write the file in `.changeset/` by hand). |
+
+Run the built CLI from the repository with `node packages/cli/dist/cli.js <command>`.
+
+## Use a local build in your app
+
+Until the package is published, build it and install the tarball into your app:
+
+```sh
+cd smokejumper
+npx -y pnpm@12.23.0 install --frozen-lockfile
+npx -y pnpm@12.23.0 build
+cd packages/cli
+npx -y pnpm@12.23.0 pack --pack-destination /tmp
+cd /path/to/your-app
+npm i -D /tmp/smokejumper-0.0.0.tgz
+```
+
+Then follow the [README quickstart](README.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know three things about this build:
+
+- The version is `0.0.0` until a release.
+- The tarball holds only `dist/`. Copy the Claude Code skill from `skills/smokejumper/` in this repository.
+- Its type declarations still import the private `@smokejumper/spec` package (D55). With `skipLibCheck` (the Next.js default), `defineConfig` is untyped; without it, `tsc` reports `Cannot find module '@smokejumper/spec'`. Loading the config at run time is not affected.
+
+## Layout and the package graph
+
+| Path | What it holds |
+| --- | --- |
+| `packages/spec` | `@smokejumper/spec`: the spec parser and schema, the pattern grammars, the config loader. |
+| `packages/core` | `@smokejumper/core`: the runner (page passes, crawl), findings and fingerprints, the report builder and schema, the baseline, auth states. |
+| `packages/checks` | `@smokejumper/checks`: the seven checks. |
+| `packages/ai` | `@smokejumper/ai`: the model provider, budget, action cache, step rules and prompts (the AI layer, in progress). |
+| `packages/impact` | `@smokejumper/impact`: git diff, import graph, framework adapters. |
+| `packages/report` | `@smokejumper/report`: the JSON, HTML, JUnit and Markdown renderers and the GitHub comment upsert. |
+| `packages/cli` | `smokejumper`: the commands; the only built and published package. |
+| `action/` | The composite GitHub Action. |
+| `skills/smokejumper/` | The Claude Code skill; `.claude-plugin/plugin.json` makes the repository a plugin. |
+| `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
+| `scripts/` | The eval and fixture scripts. |
+| `test/` | Repository-wide tests: package boundaries, the network guard, the action, the skill, the docs. |
+
+The six libraries are private and export their TypeScript source (`"exports": "./src/index.ts"`), with no build of their own; tsup bundles them into the CLI. They depend on each other only along this graph (D14):
+
+- `spec` <- `core` <- `checks`; `ai` and `report` depend on `core` (and `ai` on `spec`); `impact` depends only on `spec`.
+- `smokejumper` (`packages/cli`) depends on all six. `fixtures/buggy-shop` depends on `smokejumper` only.
+- `checks` never imports `ai`. `core` imports none of `checks`, `ai`, `impact` and `report`: the CLI injects the checks (and later the flow executor and the judge) into the runner.
+
+`test/boundaries.test.ts` fails on any edge outside this graph and on a workspace import that is not declared as a dependency.
+
+## Rules
+
+- The report schema is versioned (`schemaVersion: 1`). Any change to `ReportSchema` needs a migration note in [docs/report-schema.md](docs/report-schema.md).
+- Every check ships with a fixture page that triggers it and one that must not, under `packages/checks/test/fixtures/pages/<check>/` (`trigger-*.html` and `clean-*.html`).
+- Never weaken a planted-trap expectation to make a test pass; fix the check.
+- No network in unit tests: `vitest.setup.ts` blocks `fetch` to any host that is not loopback, and test browser contexts abort requests to other hosts.
+- One browser at a time: browser tests connect to the one browser server that vitest's global setup starts. Check `pgrep -fl chrome-headless-shell` before a browser run.
+- The CLI is agent-facing: unknown flags, commands and config keys are errors that list the accepted ones (exit 2), and nothing prompts.
+- Dependencies are pinned to exact versions (D6). A new dependency needs a DECISIONS.md entry first.
+- Test first: write the failing test, see it fail, then write the code.
+- The user docs (README.md, this file and `docs/*.md` apart from the decision logs and the product spec) name only real commands and flags: `test/docs.test.ts` reads them from the CLI and fails otherwise. In prose, the product name followed by a lowercase word reads as a command, so write Smokejumper or rephrase.
+
+## Tests
+
+- `unit` runs `*.test.ts` with no browser. `browser` runs `*.browser.test.ts`; its global setup (`test/browser-server.ts`) builds the CLI and launches one browser server, and test files run in parallel against it. Unit-only runs never build.
+- CLI tests run the built `packages/cli/dist/cli.js` in a child process, connected to the shared browser through `SMOKEJUMPER_BROWSER_WS` (D84).
+- Write and review tests with the test-quality skill, [.agents/skills/test-quality/SKILL.md](.agents/skills/test-quality/SKILL.md) (also linked as `.claude/skills/test-quality`): behaviour over structure, exact oracles, the edge-case pass, a failing run seen first, and every guardrail shown firing.
+- Property tests use `fast-check` and `@fast-check/vitest`. Mutation testing (`npx -y pnpm@12.23.0 mutate`) uses the unit-only `vitest.mutation.config.ts`, so it starts no browser; its incremental state and reports are in `.stryker-tmp/`.
+
+## The fixture and the eval loop
+
+`fixtures/buggy-shop` is a Next.js App Router app with planted bugs, which must be found, and planted traps, which must not be flagged. `fixtures/buggy-shop/manifest.json` lists each one as `{ id, route, check, expected, modes, viewports?, match, needs? }`, where `expected` is `finding` or `no-finding`, `modes` says whether `run`, `crawl` or both can reach it, and `needs` marks items that need flows or a model. Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`.
+
+`npx -y pnpm@12.23.0 eval`:
+
+1. Builds the CLI, and the fixture unless its sources and the lockfile are unchanged since the last build.
+2. Refuses a busy port (exit 2), then starts the fixture on port 3100 (`FIXTURE_PORT`) with `PREVIEW_URL` pointing at it.
+3. Starts one browser server and runs the built CLI twice at once against it, in the fixture directory: `smokejumper run --json` and `smokejumper crawl http://localhost:3100/ --json`.
+4. Scores each run against the manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model are skipped). A false positive is any finding that matches no planted bug, suppressed findings aside.
+5. Prints a table, then exits 0 only when recall is 100% and false positives are 0 in both modes; 1 otherwise; 2 when the eval itself fails.
+
+The loop for a check change: add or adjust a trigger page and a clean page, run the check's browser test, then run the eval. When the eval reports a false positive, fix the check, never the expectation.
+
+## Commits
+
+Conventional commit messages, one logical change each, named files staged (never `git add -A`). Every commit message ends with:
+
+```text
+Generated with [Devin](https://devin.ai)
+
+Co-Authored-By: Devin <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+```
+
+Never push to `main`.
