@@ -47,6 +47,10 @@ export class ActionCache {
   /** Reads `<dir>/<specId>.json`; empty when absent; throws CacheError when the file is not a valid cache. */
   static async load(dir: string, specId: string, route: string): Promise<ActionCache> {
     const file = join(dir, `${specId}.json`);
+    if (specId === '' || specId === '.' || specId === '..' || /[\\/]/.test(specId)) {
+      // a spec id is a file stem; anything path-like could read or write outside the cache directory
+      throw new CacheError(file, `spec id must be a plain file name (got ${JSON.stringify(specId)})`);
+    }
     let raw: string;
     try {
       raw = await readFile(file, 'utf8');

@@ -160,6 +160,15 @@ describe('createOpenAICompatibleProvider', () => {
     }
   });
 
+  it('refuses a baseURL that is not an absolute http(s) URL, so the SDK never falls back to api.openai.com', () => {
+    for (const baseURL of ['', '   ', 'api.anthropic.com/v1', 'ftp://llm.example.com/v1', 'not a url']) {
+      expect(() => createOpenAICompatibleProvider({ baseURL, apiKey: 'sk-test' }), JSON.stringify(baseURL)).toThrow(
+        'model baseURL must be an absolute http(s) URL',
+      );
+    }
+    expect(() => createOpenAICompatibleProvider({ baseURL: 'http://localhost:11434/v1', apiKey: 'ollama' })).not.toThrow();
+  });
+
   it('rejects an image outside a user message before sending anything', async () => {
     fake = await startFakeOpenAI([{ body: chatCompletion('{}') }]);
     const provider = createOpenAICompatibleProvider({ baseURL: fake.baseURL, apiKey: 'sk-test' });

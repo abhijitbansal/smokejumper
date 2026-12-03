@@ -14,6 +14,10 @@ export function createOpenAICompatibleProvider(opts: {
   apiKey: string;
   timeoutMs?: number;
 }): ChatProvider {
+  // The SDK treats an empty baseURL as "use api.openai.com": that would send this key to another vendor.
+  if (!isHttpURL(opts.baseURL)) {
+    throw new TypeError(`model baseURL must be an absolute http(s) URL (got ${JSON.stringify(opts.baseURL)})`);
+  }
   const client = new OpenAI({
     baseURL: opts.baseURL,
     apiKey: opts.apiKey,
@@ -51,6 +55,15 @@ export function createOpenAICompatibleProvider(opts: {
       };
     },
   };
+}
+
+function isHttpURL(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function toOpenAIMessage(message: ChatMessage): OpenAI.ChatCompletionMessageParam {

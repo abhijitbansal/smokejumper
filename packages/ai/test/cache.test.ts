@@ -208,6 +208,13 @@ describe('ActionCache', () => {
     expect((await ActionCache.load(dir, 'checkout', ROUTE)).warnings).toEqual([]);
   });
 
+  it('refuses a spec id that is not a plain file name', async () => {
+    const dir = await tmp();
+    for (const specId of ['../escape', 'a/b', 'a\\b', '', '.', '..']) {
+      await expect(ActionCache.load(dir, specId, ROUTE), JSON.stringify(specId)).rejects.toThrow('spec id must be a plain file name');
+    }
+  });
+
   it('rejects an invalid entry, or one whose key does not match its step, on set', async () => {
     const cache = await ActionCache.load(await tmp(), 'checkout', ROUTE);
     expect(() => cache.set(stepEntry(0, 'Go home', { actions: [{ kind: 'goto', path: 'https://evil.example/' }] }))).toThrow(CacheError);
