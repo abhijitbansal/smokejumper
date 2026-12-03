@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { loadConfig, resolveConfig } from '@smokejumper/spec';
 import { register, runInit, type InitOptions } from '../src/commands/init';
+import { configTemplate } from '../src/init/templates';
 import { fakeIo, programWith } from './fake-io';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -50,6 +51,33 @@ async function installSmokejumperStub(dir: string): Promise<void> {
 }
 
 const NEXT = JSON.stringify({ dependencies: { next: '16.4.6', react: '19.3.1' } });
+const TYPELESS = JSON.stringify({ name: 'site' });
+const MODULE = JSON.stringify({ name: 'site', type: 'module' });
+
+/** The smokejumper.config.* files in a directory, sorted. */
+const configFiles = async (dir: string) => (await readdir(dir)).filter((f) => f.startsWith('smokejumper.config.')).sort();
+
+/**
+ * Imports a config file in a real node process (vitest transforms TypeScript itself and would hide
+ * what Node does) and reports its default export as JSON, the exit code and stderr.
+ */
+async function loadInNode(cwd: string, file: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  const script = [
+    "const { pathToFileURL } = await import('node:url');",
+    'const config = await import(pathToFileURL(process.env.SJ_CONFIG).href);',
+    'process.stdout.write(JSON.stringify(config.default));',
+  ].join('\n');
+  const env: NodeJS.ProcessEnv = { ...process.env, SJ_CONFIG: file };
+  for (const key of ['PREVIEW_URL', 'NODE_OPTIONS', 'NODE_NO_WARNINGS']) delete env[key];
+  try {
+    const { stdout, stderr } = await execFileAsync(process.execPath, ['--input-type=module', '-e', script], { cwd, env });
+    return { code: 0, stdout, stderr };
+  } catch (e) {
+    const err = e as { code?: unknown; stdout?: string; stderr?: string };
+    if (typeof err.code !== 'number') throw e;
+    return { code: err.code, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+  }
+}
 
 describe('smokejumper init', () => {
   it('writes the config, specs folder, auth setup, workflow and .gitignore into an empty directory and lists them', async () => {
@@ -59,7 +87,7 @@ describe('smokejumper init', () => {
     expect(r.stderr).toBe('');
     expect(r.stdout).toBe(
       [
-        'created smokejumper.config.ts (framework generic: no package.json)',
+        'created smokejumper.config.mts (framework generic: no package.json)',
         'created smokejumper/specs/.gitkeep',
         'created smokejumper/auth.setup.ts',
         'created .github/workflows/smokejumper.yml',
@@ -82,17 +110,18 @@ describe('smokejumper init', () => {
     ['app/ and no package.json', {}, ['app'], 'generic', 'no package.json'],
     ['a package.json with a BOM', { 'package.json': `\uFEFF${NEXT}` }, ['app'], 'nextjs-app', 'next is a dependency and app/ exists'],
   ])('detects the framework: %s', async (_label, files, emptyDirs, framework, why) => {
+    // No package.json here says "type": "module", so the config is .mts (D109).
     const dir = await project(files, emptyDirs);
     const r = await init(dir);
-    expect(r.stdout.split('\n')[0]).toBe(`created smokejumper.config.ts (framework ${framework}: ${why})`);
-    expect(await read(dir, 'smokejumper.config.ts')).toContain(`\n  framework: '${framework}',\n`);
+    expect(r.stdout.split('\n')[0]).toBe(`created smokejumper.config.mts (framework ${framework}: ${why})`);
+    expect(await read(dir, 'smokejumper.config.mts')).toContain(`\n  framework: '${framework}',\n`);
   });
 
   it('lets --framework override what it detects', async () => {
     const dir = await project({ 'package.json': NEXT }, ['app']);
     const r = await init(dir, { framework: 'generic' });
-    expect(r.stdout.split('\n')[0]).toBe('created smokejumper.config.ts (framework generic: from --framework)');
-    expect(await read(dir, 'smokejumper.config.ts')).toContain("\n  framework: 'generic',\n");
+    expect(r.stdout.split('\n')[0]).toBe('created smokejumper.config.mts (framework generic: from --framework)');
+    expect(await read(dir, 'smokejumper.config.mts')).toContain("\n  framework: 'generic',\n");
   });
 
   it.each(['remix', 'nextjs', 'react-router', ''])('exits 2 for --framework "%s", lists the accepted values and writes nothing', async (framework) => {
@@ -108,14 +137,14 @@ describe('smokejumper init', () => {
     const dir = await project({ 'package.json': '{ "dependencies": ' }, ['app']);
     const r = await init(dir);
     expect(r.code).toBe(0);
-    expect(r.stdout.split('\n')[0]).toBe('created smokejumper.config.ts (framework generic: package.json could not be parsed)');
+    expect(r.stdout.split('\n')[0]).toBe('created smokejumper.config.mts (framework generic: package.json could not be parsed)');
     expect(r.stderr).toMatch(/^warning: package\.json is not valid JSON \(.+\); using framework generic\n$/);
   });
 
   it('overwrites nothing on a second run and lists what it skipped', async () => {
     const dir = await project({ 'package.json': NEXT }, ['app']);
     expect((await init(dir)).code).toBe(0);
-    await writeFile(join(dir, 'smokejumper.config.ts'), '// edited by hand\n');
+    await writeFile(join(dir, 'smokejumper.config.mts'), '// edited by hand\n');
     await writeFile(join(dir, 'smokejumper/auth.setup.ts'), '// my sign-in\n');
     const before = {
       gitignore: await read(dir, '.gitignore'),
@@ -126,7 +155,7 @@ describe('smokejumper init', () => {
     expect(second.stderr).toBe('');
     expect(second.stdout).toBe(
       [
-        'skipped smokejumper.config.ts (already exists)',
+        'skipped smokejumper.config.mts (already exists)',
         'skipped smokejumper/specs/.gitkeep (already exists)',
         'skipped smokejumper/auth.setup.ts (already exists)',
         'skipped .github/workflows/smokejumper.yml (already exists)',
@@ -134,17 +163,48 @@ describe('smokejumper init', () => {
         '',
       ].join('\n'),
     );
-    expect(await read(dir, 'smokejumper.config.ts')).toBe('// edited by hand\n');
+    expect(await read(dir, 'smokejumper.config.mts')).toBe('// edited by hand\n');
     expect(await read(dir, 'smokejumper/auth.setup.ts')).toBe('// my sign-in\n');
     expect(await read(dir, '.gitignore')).toBe(before.gitignore);
     expect(await read(dir, '.github/workflows/smokejumper.yml')).toBe(before.workflow);
   });
 
-  it('skips the config when a config with another extension exists, so it never shadows it', async () => {
-    const dir = await project({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:4000' };\n" });
+  it.each([
+    ['no package.json', {}, {}, 'created smokejumper.config.mts (framework generic: no package.json)'],
+    ['a package.json with no "type"', { 'package.json': TYPELESS }, {}, 'created smokejumper.config.mts (framework generic: next is not a dependency)'],
+    ['"type": "commonjs"', { 'package.json': '{"type":"commonjs"}' }, {}, 'created smokejumper.config.mts (framework generic: next is not a dependency)'],
+    ['a "type" Node does not accept ("Module")', { 'package.json': '{"type":"Module"}' }, {}, 'created smokejumper.config.mts (framework generic: next is not a dependency)'],
+    ['a package.json that is not JSON', { 'package.json': '{ "type": "module"' }, {}, 'created smokejumper.config.mts (framework generic: package.json could not be parsed)'],
+    ['"type": "module"', { 'package.json': MODULE }, {}, 'created smokejumper.config.ts (framework generic: next is not a dependency)'],
+    ['"type": "module" after a BOM', { 'package.json': `\uFEFF${MODULE}` }, {}, 'created smokejumper.config.ts (framework generic: next is not a dependency)'],
+    ['"type": "module" and --framework, which skips detection', { 'package.json': MODULE }, { framework: 'generic' }, 'created smokejumper.config.ts (framework generic: from --framework)'],
+  ])('names the config by the package type, .ts only for "type": "module" (D109): %s', async (_label, files, options, line) => {
+    const dir = await project(files);
+    const r = await init(dir, options);
+    expect(r.code).toBe(0);
+    expect(r.stdout.split('\n')[0]).toBe(line);
+    const name = line.split(' ')[1] ?? '';
+    expect(await configFiles(dir)).toEqual([name]);
+    expect(await read(dir, name)).toContain("\n  framework: 'generic',\n");
+  });
+
+  it.each([
+    ['smokejumper.config.ts', 'a package with no "type"', TYPELESS, 'skipped smokejumper.config.mts (smokejumper.config.ts exists)'],
+    ['smokejumper.config.mts', 'a package with no "type"', TYPELESS, 'skipped smokejumper.config.mts (already exists)'],
+    ['smokejumper.config.mjs', 'a package with no "type"', TYPELESS, 'skipped smokejumper.config.mts (smokejumper.config.mjs exists)'],
+    ['smokejumper.config.js', 'a package with no "type"', TYPELESS, 'skipped smokejumper.config.mts (smokejumper.config.js exists)'],
+    ['smokejumper.config.ts', 'a "type": "module" package', MODULE, 'skipped smokejumper.config.ts (already exists)'],
+    ['smokejumper.config.mts', 'a "type": "module" package', MODULE, 'skipped smokejumper.config.ts (smokejumper.config.mts exists)'],
+    ['smokejumper.config.mjs', 'a "type": "module" package', MODULE, 'skipped smokejumper.config.ts (smokejumper.config.mjs exists)'],
+    ['smokejumper.config.js', 'a "type": "module" package', MODULE, 'skipped smokejumper.config.ts (smokejumper.config.js exists)'],
+  ])('skips the config when %s exists in %s, so it never shadows or overwrites it', async (existing, _kind, pkg, line) => {
+    const mine = "export default { baseURL: 'http://localhost:4000' };\n";
+    const dir = await project({ 'package.json': pkg, [existing]: mine });
     const r = await init(dir);
-    expect(r.stdout.split('\n')[0]).toBe('skipped smokejumper.config.ts (smokejumper.config.mjs exists)');
-    expect(existsSync(join(dir, 'smokejumper.config.ts'))).toBe(false);
+    expect(r.code).toBe(0);
+    expect(r.stdout.split('\n')[0]).toBe(line);
+    expect(await configFiles(dir)).toEqual([existing]);
+    expect(await read(dir, existing)).toBe(mine);
     expect(r.stdout).not.toContain('next:');
   });
 
@@ -174,9 +234,10 @@ describe('smokejumper init', () => {
   });
 
   it.each([
-    ['nextjs-app', { 'package.json': NEXT }, ['app']],
-    ['generic', {}, []],
-  ])('writes a %s config that loadConfig resolves, whose auth paths are the files init wrote and ignores', async (framework, files, emptyDirs) => {
+    ['nextjs-app', 'smokejumper.config.mts', { 'package.json': NEXT }, ['app']],
+    ['generic', 'smokejumper.config.mts', {}, []],
+    ['generic', 'smokejumper.config.ts', { 'package.json': MODULE }, []],
+  ])('writes a %s config (%s) that loadConfig resolves, whose auth paths are the files init wrote and ignores', async (framework, name, files, emptyDirs) => {
     const dir = await project(files, emptyDirs);
     await init(dir);
     await installSmokejumperStub(dir);
@@ -186,13 +247,13 @@ describe('smokejumper init', () => {
       specsDir: 'smokejumper/specs',
       auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
       root: dir,
-      file: join(dir, 'smokejumper.config.ts'),
+      file: join(dir, name),
       warnings: [],
     });
     expect(existsSync(join(dir, config?.specsDir ?? 'missing', '.gitkeep'))).toBe(true);
     expect(existsSync(join(dir, config?.auth.user?.setup ?? 'missing'))).toBe(true);
     expect((await read(dir, '.gitignore')).split('\n')).toContain('.auth/');
-    expect(await read(dir, 'smokejumper.config.ts')).toContain("\n  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',\n");
+    expect(await read(dir, name)).toContain("\n  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',\n");
   });
 
   // vitest transforms TypeScript itself, which would hide a template Node cannot strip (D9).
@@ -206,7 +267,7 @@ describe('smokejumper init', () => {
       'const setup = await import(pathToFileURL(process.env.SJ_SETUP).href);',
       'process.stdout.write(JSON.stringify({ config: config.default, setup: typeof setup.default }));',
     ].join('\n');
-    const env: NodeJS.ProcessEnv = { ...process.env, SJ_CONFIG: join(dir, 'smokejumper.config.ts'), SJ_SETUP: join(dir, 'smokejumper', 'auth.setup.ts') };
+    const env: NodeJS.ProcessEnv = { ...process.env, SJ_CONFIG: join(dir, 'smokejumper.config.mts'), SJ_SETUP: join(dir, 'smokejumper', 'auth.setup.ts') };
     delete env.PREVIEW_URL;
     delete env.NODE_OPTIONS;
     const local = JSON.parse((await execFileAsync(process.execPath, ['--input-type=module', '-e', script], { cwd: dir, env })).stdout);
@@ -217,6 +278,33 @@ describe('smokejumper init', () => {
       (await execFileAsync(process.execPath, ['--input-type=module', '-e', script], { cwd: dir, env: { ...env, PREVIEW_URL: 'https://preview.example.com' } })).stdout,
     );
     expect(preview.config.baseURL).toBe('https://preview.example.com');
+  });
+
+  it.each([
+    ['a package.json with no "type"', TYPELESS, 'smokejumper.config.mts'],
+    ['"type": "commonjs"', JSON.stringify({ name: 'site', type: 'commonjs' }), 'smokejumper.config.mts'],
+    ['"type": "module"', MODULE, 'smokejumper.config.ts'],
+  ])('writes a config that node loads without a MODULE_TYPELESS_PACKAGE_JSON warning (D109): %s', async (_label, pkg, name) => {
+    const dir = await project({ 'package.json': pkg });
+    await init(dir);
+    await installSmokejumperStub(dir);
+    const r = await loadInNode(dir, join(dir, name));
+    expect(r.code, r.stderr).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({
+      baseURL: 'http://localhost:3000',
+      framework: 'generic',
+      auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
+    });
+    expect(r.stderr).not.toContain('MODULE_TYPELESS_PACKAGE_JSON');
+  });
+
+  it('positive control: the same config as a .ts file in a package with no "type" makes node print MODULE_TYPELESS_PACKAGE_JSON', async () => {
+    const dir = await project({ 'package.json': TYPELESS, 'smokejumper.config.ts': configTemplate('generic') });
+    await installSmokejumperStub(dir);
+    const r = await loadInNode(dir, join(dir, 'smokejumper.config.ts'));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ baseURL: 'http://localhost:3000', framework: 'generic' });
+    expect(r.stderr).toContain('[MODULE_TYPELESS_PACKAGE_JSON] Warning');
   });
 
   it('writes a pull request workflow that fetches full history and passes only inputs the action declares', async () => {
@@ -254,7 +342,7 @@ describe('smokejumper init', () => {
     const dir = await project();
     const r = await init(dir, { quiet: true });
     expect(r.code).toBe(0);
-    expect(r.stdout.split('\n')[0]).toBe('created smokejumper.config.ts (framework generic: no package.json)');
+    expect(r.stdout.split('\n')[0]).toBe('created smokejumper.config.mts (framework generic: no package.json)');
     expect(r.stdout).not.toContain('next:');
   });
 
@@ -262,15 +350,15 @@ describe('smokejumper init', () => {
     const parent = await project({}, ['site']);
     const r = await init(parent, { cwd: 'site' });
     expect(r.code).toBe(0);
-    expect(existsSync(join(parent, 'site', 'smokejumper.config.ts'))).toBe(true);
-    expect(existsSync(join(parent, 'smokejumper.config.ts'))).toBe(false);
+    expect(await configFiles(join(parent, 'site'))).toEqual(['smokejumper.config.mts']);
+    expect(await configFiles(parent)).toEqual([]);
   });
 
   it('exits 2 for --config and writes nothing', async () => {
     const dir = await project();
     const r = await init(dir, { config: 'other.config.ts' });
     expect(r.code).toBe(2);
-    expect(r.stderr).toBe('error: init writes smokejumper.config.ts into the working directory and takes no --config; use --cwd <dir>\n');
+    expect(r.stderr).toBe('error: init writes its config file into the working directory and takes no --config; use --cwd <dir>\n');
     expect(await readdir(dir)).toEqual([]);
   });
 
@@ -286,7 +374,7 @@ describe('smokejumper init', () => {
     const dir = await project({ smokejumper: 'a file where the folder goes' });
     const r = await init(dir);
     expect(r.code).toBe(2);
-    expect(r.stdout).toBe('created smokejumper.config.ts (framework generic: no package.json)\n');
+    expect(r.stdout).toBe('created smokejumper.config.mts (framework generic: no package.json)\n');
     expect(r.stderr).toMatch(/^error: cannot write smokejumper\/specs\/\.gitkeep: E[A-Z]+/);
   });
 
@@ -307,7 +395,7 @@ describe('smokejumper init', () => {
     const f = fakeIo(dir);
     const cli = programWith(register, f.io);
     expect(await cli.run(['init', '--framework', 'generic'])).toBe(0);
-    expect(await read(dir, 'smokejumper.config.ts')).toContain("\n  framework: 'generic',\n");
+    expect(await read(dir, 'smokejumper.config.mts')).toContain("\n  framework: 'generic',\n");
     await expect(cli.run(['init', '--bogus'])).rejects.toMatchObject({ code: 'commander.unknownOption' });
   });
 });
