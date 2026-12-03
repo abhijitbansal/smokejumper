@@ -19,9 +19,8 @@ export interface InitOptions extends GlobalOptions {
   framework?: string;
 }
 
-/** loadConfig's names, in its order: writing a .ts next to any of them would shadow it or be shadowed. */
+/** loadConfig's names, in its order: a config written next to any of them would shadow it or be shadowed. */
 const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
-const CONFIG_FILE = 'smokejumper.config.ts';
 const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
 const AUTH_SETUP_FILE = 'smokejumper/auth.setup.ts';
 const WORKFLOW_FILE = '.github/workflows/smokejumper.yml';
@@ -52,6 +51,38 @@ async function isDirectory(path: string): Promise<boolean> {
   }
 }
 
+/** The working directory's package.json: absent, unreadable, not JSON, or its parsed value. */
+type PackageJson =
+  | { state: 'missing' }
+  | { state: 'unreadable'; reason: string }
+  | { state: 'invalid'; message: string }
+  | { state: 'parsed'; value: unknown };
+
+async function readPackageJson(cwd: string): Promise<PackageJson> {
+  let text: string;
+  try {
+    text = await readFile(join(cwd, 'package.json'), 'utf8');
+  } catch (e) {
+    return errno(e) === 'ENOENT' ? { state: 'missing' } : { state: 'unreadable', reason: reason(e) };
+  }
+  try {
+    return { state: 'parsed', value: JSON.parse(text.replace(/^\uFEFF/, '')) };
+  } catch (e) {
+    return { state: 'invalid', message: (e as Error).message };
+  }
+}
+
+/**
+ * smokejumper.config.ts when package.json says "type": "module", else smokejumper.config.mts (D109).
+ * Node loads a .ts file in a package without that field as an ES module only after a
+ * MODULE_TYPELESS_PACKAGE_JSON warning, on every run (and as CommonJS, which fails, under
+ * "type": "commonjs"); an .mts file is always an ES module.
+ */
+function configFileFor(pkg: PackageJson): string {
+  const type = pkg.state === 'parsed' && typeof pkg.value === 'object' && pkg.value !== null ? (pkg.value as Record<string, unknown>).type : undefined;
+  return type === 'module' ? 'smokejumper.config.ts' : 'smokejumper.config.mts';
+}
+
 interface Detection {
   framework: InitFramework;
   why: string;
@@ -59,26 +90,16 @@ interface Detection {
 }
 
 /** nextjs-app when package.json lists next (dependencies or devDependencies) and app/ or src/app/ is a directory. */
-async function detectFramework(cwd: string): Promise<Detection> {
-  let text: string;
-  try {
-    text = await readFile(join(cwd, 'package.json'), 'utf8');
-  } catch (e) {
-    if (errno(e) === 'ENOENT') return { framework: 'generic', why: 'no package.json' };
-    return { framework: 'generic', why: 'package.json could not be read', warning: `cannot read package.json (${reason(e)}); using framework generic` };
+async function detectFramework(cwd: string, pkg: PackageJson): Promise<Detection> {
+  if (pkg.state === 'missing') return { framework: 'generic', why: 'no package.json' };
+  if (pkg.state === 'unreadable') {
+    return { framework: 'generic', why: 'package.json could not be read', warning: `cannot read package.json (${pkg.reason}); using framework generic` };
   }
-  let pkg: unknown;
-  try {
-    pkg = JSON.parse(text.replace(/^\uFEFF/, ''));
-  } catch (e) {
-    return {
-      framework: 'generic',
-      why: 'package.json could not be parsed',
-      warning: `package.json is not valid JSON (${(e as Error).message}); using framework generic`,
-    };
+  if (pkg.state === 'invalid') {
+    return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${pkg.message}); using framework generic` };
   }
   const listsNext = (field: string): boolean => {
-    const deps = (pkg as Record<string, unknown> | null)?.[field];
+    const deps = (pkg.value as Record<string, unknown> | null)?.[field];
     return typeof deps === 'object' && deps !== null && Object.hasOwn(deps, 'next');
   };
   if (!listsNext('dependencies') && !listsNext('devDependencies')) return { framework: 'generic', why: 'next is not a dependency' };
@@ -139,10 +160,11 @@ function gitRoot(dir: string): string | null {
 }
 
 /**
- * `smokejumper init`: writes smokejumper.config.ts (framework detected, or --framework),
- * smokejumper/specs/.gitkeep, smokejumper/auth.setup.ts and .github/workflows/smokejumper.yml,
- * and appends the run-directory and auth-state lines to .gitignore. It never overwrites a file;
- * each one that already exists is listed as skipped. Exit 0, or 2 on bad input or a file error.
+ * `smokejumper init`: writes smokejumper.config.mts, or smokejumper.config.ts in a "type": "module"
+ * package (framework detected, or --framework), smokejumper/specs/.gitkeep, smokejumper/auth.setup.ts
+ * and .github/workflows/smokejumper.yml, and appends the run-directory and auth-state lines to
+ * .gitignore. It never overwrites a file, and writes no config when one of any name exists; each
+ * file it leaves alone is listed as skipped. Exit 0, or 2 on bad input or a file error.
  */
 export async function runInit(options: InitOptions, io: Io): Promise<number> {
   const fail = (message: string): number => {
@@ -150,7 +172,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     return 2;
   };
   if (options.config !== undefined) {
-    return fail('init writes smokejumper.config.ts into the working directory and takes no --config; use --cwd <dir>');
+    return fail('init writes its config file into the working directory and takes no --config; use --cwd <dir>');
   }
   let chosen: InitFramework | undefined;
   if (options.framework !== undefined) {
@@ -170,6 +192,8 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
 
   const say = (line: string) => io.out(`${line}\n`);
   try {
+    const pkg = await readPackageJson(cwd);
+    const configFile = configFileFor(pkg);
     let configCreated = false;
     let existing: string | null = null;
     for (const name of CONFIG_NAMES) {
@@ -179,12 +203,12 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       }
     }
     if (existing !== null) {
-      say(existing === CONFIG_FILE ? `skipped ${CONFIG_FILE} (already exists)` : `skipped ${CONFIG_FILE} (${existing} exists)`);
+      say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
     } else {
-      const detection: Detection = chosen === undefined ? await detectFramework(cwd) : { framework: chosen, why: 'from --framework' };
+      const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
       if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
-      configCreated = await create(cwd, CONFIG_FILE, configTemplate(detection.framework));
-      say(configCreated ? `created ${CONFIG_FILE} (framework ${detection.framework}: ${detection.why})` : `skipped ${CONFIG_FILE} (already exists)`);
+      configCreated = await create(cwd, configFile, configTemplate(detection.framework));
+      say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
     }
 
     for (const [rel, content] of [

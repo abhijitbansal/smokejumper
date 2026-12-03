@@ -1,11 +1,32 @@
+import { copyFile, cp, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'tsup';
+
+/** packages/, where every @smokejumper/* library keeps its TypeScript source. */
+const packagesDir = fileURLToPath(new URL('..', import.meta.url));
+const cliPath = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
+const rootPath = (rel: string) => fileURLToPath(new URL(`../../${rel}`, import.meta.url));
 
 export default defineConfig({
   entry: { index: 'src/index.ts', cli: 'src/bin.ts' },
   format: ['esm'],
   platform: 'node',
   target: 'node22',
-  dts: { entry: { index: 'src/index.ts' }, resolve: true },
+  dts: {
+    entry: { index: 'src/index.ts' },
+    // Inlines the libraries' types so dist/index.d.ts imports no @smokejumper/* package (D55).
+    // `resolve` cannot: tsup resolves with `types`/`typings`, which the libraries do not declare,
+    // and rollup-plugin-dts keeps anything found through node_modules external. A `paths` match
+    // is not a node_modules lookup, so the plugin bundles it.
+    compilerOptions: { paths: { '@smokejumper/*': [`${packagesDir}*/src/index.ts`] } },
+  },
   clean: true,
   noExternal: [/^@smokejumper\//],
+  // The package ships the Claude Code skill and the license; both copies are git-ignored.
+  // skills/ is replaced, not merged, so a removed skill never lingers in the package.
+  async onSuccess() {
+    await rm(cliPath('skills'), { recursive: true, force: true });
+    await cp(rootPath('skills'), cliPath('skills'), { recursive: true, dereference: true });
+    await copyFile(rootPath('LICENSE'), cliPath('LICENSE'));
+  },
 });

@@ -20,7 +20,7 @@ export default defineConfig({
 `;
 }
 
-export const AUTH_SETUP_TEMPLATE = `// Signs in once for specs that set \`auth: user\` (auth.user in smokejumper.config.ts).
+export const AUTH_SETUP_TEMPLATE = `// Signs in once for specs that set \`auth: user\` (auth.user in the smokejumper config).
 // smokejumper runs this when .auth/user.json is missing, then saves the browser session there.
 // Change the steps to match your sign-in page. Keep credentials in environment variables,
 // never in this file.
