@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cp, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -12,25 +13,48 @@ const cliDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = join(cliDir, '..', '..');
 const require = createRequire(import.meta.url);
 
-/** Every file under `dir`, recursively; none when it does not exist. */
-async function filesUnder(dir: string): Promise<string[]> {
+/** The files under `dir`, recursively, and with `dirs` the directories too; none when `dir` is absent. */
+async function under(dir: string, opts: { dirs?: boolean } = {}): Promise<string[]> {
   try {
     const entries = await readdir(dir, { recursive: true, withFileTypes: true });
-    return entries.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name));
+    return entries.filter((e) => e.isFile() || (opts.dirs === true && e.isDirectory())).map((e) => join(e.parentPath, e.name));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw e;
   }
 }
 
-/** What the build reads: every package's sources, the tsup config and the CLI manifest. */
-async function buildInputs(): Promise<string[]> {
-  const packages = await readdir(join(repoRoot, 'packages'));
-  const sources = await Promise.all(packages.map((p) => filesUnder(join(repoRoot, 'packages', p, 'src'))));
-  return [...sources.flat(), join(cliDir, 'tsup.config.ts'), join(cliDir, 'package.json')];
+/** Runs a program and reports how it ended instead of throwing on a non-zero exit. */
+async function run(file: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): Promise<{ code: number; stdout: string; stderr: string }> {
+  try {
+    const { stdout, stderr } = await execFileAsync(file, args, { ...options, maxBuffer: 16 * 1024 * 1024 });
+    return { code: 0, stdout, stderr };
+  } catch (e) {
+    const err = e as { code?: number | string; stdout?: string; stderr?: string };
+    if (typeof err.code !== 'number') throw e;
+    return { code: err.code, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+  }
 }
 
-const BUILD_OUTPUTS = ['dist/index.js', 'dist/cli.js', 'dist/index.d.ts'].map((rel) => join(cliDir, rel));
+const SKILLS_DIR = join(repoRoot, 'skills');
+const LICENSE_FILE = join(repoRoot, 'LICENSE');
+
+/**
+ * What the build reads: every package's sources, the tsup config, the CLI manifest, and the
+ * skills and LICENSE it copies. Directories count too, so a deleted file makes the build stale.
+ */
+async function buildInputs(): Promise<string[]> {
+  const packages = await readdir(join(repoRoot, 'packages'));
+  const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR];
+  const trees = await Promise.all(roots.map(async (r) => [r, ...(await under(r, { dirs: true }))]));
+  return [...trees.flat(), join(cliDir, 'tsup.config.ts'), join(cliDir, 'package.json'), LICENSE_FILE];
+}
+
+/** What the build writes: the bundles, the declaration file, and a copy of every skill file and of LICENSE. */
+async function buildOutputs(): Promise<string[]> {
+  const skills = (await under(SKILLS_DIR)).map((f) => join(cliDir, 'skills', relative(SKILLS_DIR, f)));
+  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE'].map((rel) => join(cliDir, rel)), ...skills];
+}
 
 /**
  * The unit project has no global build (D85 builds for the browser project only), so this file
@@ -40,10 +64,19 @@ const BUILD_OUTPUTS = ['dist/index.js', 'dist/cli.js', 'dist/index.d.ts'].map((r
  */
 async function ensureFreshBuild(): Promise<void> {
   const mtime = (f: string) => stat(f).then((s) => s.mtimeMs, () => null);
-  const outputs = await Promise.all(BUILD_OUTPUTS.map(mtime));
+  const outputs = await Promise.all((await buildOutputs()).map(mtime));
   const inputs = (await Promise.all((await buildInputs()).map(mtime))).filter((m): m is number => m !== null);
   const fresh = !outputs.includes(null) && Math.max(...inputs) <= Math.min(...(outputs as number[]));
   if (!fresh) await execFileAsync(join(cliDir, 'node_modules', '.bin', 'tsup'), [], { cwd: cliDir });
+}
+
+/** sha256 of a file, or null when it is missing. */
+const hashOf = (file: string) => readFile(file).then((b) => createHash('sha256').update(b).digest('hex'), () => null);
+
+/** sha256 of every file under `dir`, keyed by its path relative to `dir` with `/` separators. */
+async function treeHashes(dir: string): Promise<Record<string, string | null>> {
+  const files = (await under(dir)).map((f) => relative(dir, f).split(sep).join('/')).sort();
+  return Object.fromEntries(await Promise.all(files.map(async (rel) => [rel, await hashOf(join(dir, rel))] as const)));
 }
 
 /** Every module a declaration file names: import/export from, side-effect imports, import() types, references. */
@@ -82,13 +115,8 @@ describe('published types (D55)', () => {
     await writeFile(join(dir, 'smokejumper.config.ts'), source);
     const tsc = join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
     const args = ['--noEmit', '--pretty', 'false', '--strict', '--skipLibCheck', 'false', '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler', 'smokejumper.config.ts'];
-    try {
-      const { stdout } = await execFileAsync(process.execPath, [tsc, ...args], { cwd: dir });
-      return { code: 0, stdout };
-    } catch (e) {
-      const err = e as { code?: number; stdout?: string };
-      return { code: err.code ?? -1, stdout: err.stdout ?? '' };
-    }
+    const { code, stdout } = await run(process.execPath, [tsc, ...args], { cwd: dir });
+    return { code, stdout };
   }
 
   it('dist/index.d.ts imports no module, so it needs no @smokejumper/ package', async () => {
@@ -114,5 +142,24 @@ describe('published types (D55)', () => {
         /^smokejumper\.config\.ts\(4,\d+\): error TS2353: Object literal may only specify known properties, and 'bogus' does not exist in type 'SmokejumperConfig'\.$/,
       ),
     ]);
+  });
+});
+
+describe('files the build copies into the package', () => {
+  it('packages/cli/skills/ holds the same files as skills/, byte for byte', async () => {
+    const source = await treeHashes(SKILLS_DIR);
+    expect(Object.keys(source)).toContain('smokejumper/SKILL.md');
+    expect(await treeHashes(join(cliDir, 'skills'))).toEqual(source);
+  });
+
+  it('packages/cli/LICENSE is the root LICENSE, byte for byte', async () => {
+    expect(await readFile(LICENSE_FILE, 'utf8')).toMatch(/^\s*Apache License\s+Version 2\.0, January 2004\n/);
+    expect(await hashOf(join(cliDir, 'LICENSE'))).toBe(await hashOf(LICENSE_FILE));
+  });
+
+  it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {
+    const paths = ['packages/cli/LICENSE', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/package.json'];
+    const r = await run('git', ['check-ignore', ...paths], { cwd: repoRoot });
+    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual(['packages/cli/LICENSE', 'packages/cli/skills/smokejumper/SKILL.md']);
   });
 });
