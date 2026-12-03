@@ -1,3 +1,4 @@
+import type { Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond } from '../../../test/helpers/static-server';
 import { overflow } from '../src/index';
@@ -43,8 +44,50 @@ describe('overflow check', () => {
     expect(summarize(await run('trigger-sideways-table.html', 1440))).toEqual([]);
   });
 
-  it('drops a transient overflow that disappears before the re-check', async () => {
-    expect(summarize(await run('trigger-transient.html', 375, { timeouts: { networkIdleMs: 2000, settleMs: 100 } }))).toEqual([]);
+  describe('re-check after the wait', () => {
+    // The check waits 1000 ms between its two measurements. The test replaces that wait with a deterministic event:
+    // either the page's overflow goes away (transient) or it stays (control).
+    async function measureWithWait(onWait: (page: Page) => Promise<void>) {
+      const context = await env.browser.newContext({ viewport: { width: 375, height: 812 } });
+      try {
+        const page = await context.newPage();
+        await page.goto(`${env.server.url}/overflow/trigger-transient.html`);
+        const waitsSeen: number[] = [];
+        const clockless = new Proxy(page, {
+          get(target, prop, receiver) {
+            if (prop === 'waitForTimeout') {
+              return async (ms: number) => {
+                waitsSeen.push(ms);
+                await onWait(target);
+              };
+            }
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        const session = overflow.create({
+          route: '/overflow/trigger-transient', url: page.url(), origin: env.server.url,
+          viewport: { width: 375, height: 812, isMobile: true }, suppressions: [], devServer: false,
+          phase: () => 'load', links: { check: async () => ({ status: 200, method: 'HEAD' }) }, excludes: [],
+        });
+        await session.collect(clockless);
+        return { findings: await session.evaluate(), waitsSeen };
+      } finally {
+        await context.close();
+      }
+    }
+
+    it('overflow keeps an overflow that is still there at the re-check (positive control)', async () => {
+      const { findings, waitsSeen } = await measureWithWait(async () => {});
+      expect(waitsSeen).toEqual([1000]);
+      expect(findings.map((f) => f.target)).toEqual(['page-scroll:#wide']);
+    });
+
+    it('overflow drops an overflow that is gone at the re-check', async () => {
+      const { findings, waitsSeen } = await measureWithWait((page) => page.evaluate('window.__removeOverflow()').then(() => undefined));
+      expect(waitsSeen).toEqual([1000]);
+      expect(findings).toEqual([]);
+    });
   });
 
   it('finishes a 20,000-element page and reports the 5000-element cap in details', async () => {
