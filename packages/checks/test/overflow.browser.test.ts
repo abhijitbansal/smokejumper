@@ -8,10 +8,13 @@ const bigPage = () => {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>big</title><style>body{margin:0}#wide{width:900px;height:10px;background:#ccc}</style></head><body><main><h1>Big</h1><div id="wide">w</div>${spans}</main></body></html>`;
 };
 
+const bigCleanPage = () =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>big</title></head><body><main><h1>Big</h1>${'<span>x</span> '.repeat(20_000)}</main></body></html>`;
+
 describe('overflow check', () => {
   let env: Env;
   beforeAll(async () => {
-    env = await createEnv({ routes: { '/overflow/big.html': respond.html(bigPage()) } });
+    env = await createEnv({ routes: { '/overflow/big.html': respond.html(bigPage()), '/overflow/big-clean.html': respond.html(bigCleanPage()) } });
   });
   afterAll(() => env.close());
 
@@ -51,6 +54,12 @@ describe('overflow check', () => {
     expect(r.findings).toHaveLength(1);
     expect(r.findings[0]!.details).toMatchObject({ capped: true, examined: 5000 });
     expect(r.findings[0]!.details!.totalElements).toBeGreaterThan(20_000);
+  });
+
+  it('warns about the cap on a 20,000-element page with no overflow', async () => {
+    const r = await run('big-clean.html', 375, { timeouts: { networkIdleMs: 2000, settleMs: 100 } });
+    expect(r.findings).toEqual([]);
+    expect(r.warnings).toEqual([expect.stringMatching(/^overflow examined 5000 of 20\d{3} elements/)]);
   });
 
   it.each([

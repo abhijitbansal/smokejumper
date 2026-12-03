@@ -189,6 +189,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         warnings.push(`check ${plugin.id} failed during evaluate: ${(e as Error).message.split('\n')[0]}`);
       }
       Object.assign(metrics, session.metrics?.() ?? {});
+      warnings.push(...(session.warnings?.() ?? []));
     }
 
     let links: string[] = [];

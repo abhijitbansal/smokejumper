@@ -166,6 +166,11 @@ class OverflowSession implements CheckSession {
     this.result = { ...second, candidates: second.candidates.filter((c) => stable.has(`${c.kind}:${c.selector}`)) };
   }
 
+  warnings(): string[] {
+    const r = this.result;
+    return r?.capped ? [`overflow examined ${r.examined} of ${r.total} elements`] : [];
+  }
+
   async evaluate(): Promise<RawFinding[]> {
     const r = this.result;
     if (!r) return [];

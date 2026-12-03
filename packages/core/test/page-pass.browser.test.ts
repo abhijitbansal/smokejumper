@@ -100,6 +100,23 @@ describe('runPagePass', () => {
     expect(r.warnings).toEqual([]);
   });
 
+  it('appends check warnings to the pass warnings', async () => {
+    const check: CheckPlugin = {
+      id: 'overflow',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect() {},
+        async evaluate() {
+          return [];
+        },
+        warnings: () => ['overflow examined 5000 of 9999 elements'],
+      }),
+    };
+    const r = await runPagePass(await input({ checks: [check] }));
+    expect(r.warnings).toEqual(['overflow examined 5000 of 9999 elements']);
+  });
+
   it('writes evidence for a finding and keeps the trace', async () => {
     const finding: RawFinding = {
       checkId: 'overflow',

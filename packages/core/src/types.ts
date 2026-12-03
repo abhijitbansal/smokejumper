@@ -63,6 +63,7 @@ export interface CheckSession {
   collect(page: Page): Promise<void>;
   evaluate(): Promise<RawFinding[]>;
   metrics?(): Record<string, number | null>;
+  warnings?(): string[];
 }
 export interface CheckPlugin {
   readonly id: CheckId;
