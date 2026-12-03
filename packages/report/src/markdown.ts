@@ -47,7 +47,10 @@ function cell(value: unknown): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(MENTION, '$1@\u200B');
+    .replace(MENTION, '$1@\u200B')
+    .replace(/:\/\//g, '://\u200B')
+    .replace(/www\./gi, (m) => `${m}\u200B`)
+    .replace(/#(?=\d)/g, '#\u200B');
 }
 
 function plural(n: number, singular: string, pluralForm = `${singular}s`): string {

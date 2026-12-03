@@ -113,6 +113,6 @@ function errorText(err: unknown): string {
 
 /** Servers sometimes echo the key in an error; never let it reach a log line. */
 function redact(text: string, secret: string): string {
-  if (secret.length < 8) return text;
+  if (secret === '') return text;
   return text.split(secret).join('[redacted]');
 }

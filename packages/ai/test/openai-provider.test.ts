@@ -130,6 +130,14 @@ describe('createOpenAICompatibleProvider', () => {
     expect(fake.requests).toHaveLength(1); // a 401 is not retried
   });
 
+  it('redacts a short key too (R4), and leaves other text alone', async () => {
+    fake = await startFakeOpenAI([{ status: 401, body: { error: { message: 'Incorrect API key provided: abc123, and more', type: 'invalid_request_error' } } }]);
+    const provider = createOpenAICompatibleProvider({ baseURL: fake.baseURL, apiKey: 'abc123' });
+    const err = await provider.complete({ model: 'm', maxTokens: 5, messages: [{ role: 'user', content: 'x' }] }).then(() => null, (e: unknown) => e as Error);
+    expect(err!.message).toContain('Incorrect API key provided: [redacted], and more');
+    expect(err!.message).not.toContain('abc123');
+  });
+
   it('times out after timeoutMs and retries exactly once', async () => {
     fake = await startFakeOpenAI(() => ({ hang: true }));
     const provider = createOpenAICompatibleProvider({ baseURL: fake.baseURL, apiKey: 'sk-test', timeoutMs: 150 });

@@ -85,13 +85,13 @@ describe('renderMarkdown', () => {
         '<!-- smokejumper:report -->',
         '## smokejumper: FAIL',
         '',
-        '**1 gating finding.** Run against http://localhost:3100: 6 page passes, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
+        '**1 gating finding.** Run against http://​localhost:3100: 6 page passes, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
         '',
         'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
         '',
         '| Gates | Severity | Check | Route | Viewports | Finding | Element or request |',
         '| --- | --- | --- | --- | --- | --- | --- |',
-        '| yes | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://localhost:3100/images/missing-product.png 404 |',
+        '| yes | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
         '| no | medium | a11y | /checkout | 375 | Form elements must have labels | #email |',
         '',
         'Not listed: 1 baseline finding.',
@@ -152,7 +152,7 @@ describe('renderMarkdown', () => {
   it('headlines FAIL and counts the gating findings when any finding gates', () => {
     const md = renderMarkdown(report([make(1), make(2)]));
     expect(md.split('\n')[1]).toBe('## smokejumper: FAIL');
-    expect(md).toContain('\n**2 gating findings.** Crawl of http://localhost:3100: 1 page pass, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
+    expect(md).toContain('\n**2 gating findings.** Crawl of http://​localhost:3100: 1 page pass, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
   });
 
   it('headlines PASS when nothing gates, and still lists new findings that do not gate', () => {
@@ -199,7 +199,7 @@ describe('renderMarkdown', () => {
 
   it('escapes backticks, backslashes, emphasis, links, $ and &, and folds newlines into spaces', () => {
     const md = renderMarkdown(report([make(1, { message: 'run `x` \\ [a](http://e.st) *b* _c_ ~d~ $5 & co\r\nline two\nthree\tend' })]));
-    expect(findingRows(md)[0]?.split(' | ')[5]).toBe('run \\`x\\` \\\\ \\[a\\](http://e.st) \\*b\\* \\_c\\_ \\~d\\~ \\$5 &amp; co line two three end');
+    expect(findingRows(md)[0]?.split(' | ')[5]).toBe('run \\`x\\` \\\\ \\[a\\](http://​e.st) \\*b\\* \\_c\\_ \\~d\\~ \\$5 &amp; co line two three end');
   });
 
   it('breaks @mentions so a finding never pings anyone, and leaves e-mail addresses alone', () => {
@@ -383,5 +383,23 @@ describe('renderMarkdown', () => {
     const base = report();
     expect(renderMarkdown(base)).not.toContain('Model:');
     expect(renderMarkdown({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.5 } })).toContain(' Model: 3 calls, 0.5000 USD.\n');
+  });
+});
+
+describe('renderMarkdown defeats GitHub autolinks and references (R5)', () => {
+  const md = (message: string) => renderMarkdown(report([finding({ message })]));
+  it.each([
+    ['https://evil.example/x', 'https://\u200Bevil.example/x'],
+    ['see http://a.test now', 'http://\u200Ba.test'],
+    ['www.evil.example', 'www.\u200Bevil.example'],
+    ['fixes #123 and #4', '#\u200B123'],
+  ])('%s keeps no live link or issue reference', (input, expected) => {
+    const out = md(input);
+    expect(out).toContain(expected);
+    expect(out).not.toMatch(/https?:\/\/[^\u200B]/);
+    expect(out).not.toMatch(/#\d/);
+  });
+  it('leaves a plain heading hash and ordinary text alone (positive control)', () => {
+    expect(md('Order total is wrong')).toContain('Order total is wrong');
   });
 });
