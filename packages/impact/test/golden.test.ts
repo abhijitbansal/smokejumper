@@ -1,0 +1,655 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { loadSpecs, parseSpec, type Spec } from '@smokejumper/spec';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { computeImpact, type ImpactResult } from '../src/index';
+import {
+  commitAll,
+  copyTree,
+  git,
+  initRepo,
+  makeTempDir,
+  moveFile,
+  removeFile,
+  removeTempDirs,
+  scrubGitEnv,
+  writeFile,
+} from './helpers';
+
+const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'next-app');
+const ALL = ['about', 'blog-slug', 'cart', 'index', 'products', 'products-id'];
+const SPECS_DIR = 'smokejumper/specs';
+const CACHE_DIR = '.smokejumper/cache';
+
+type Rule = ImpactResult['escalations'][number]['rule'];
+
+interface Expected {
+  affected: string[];
+  escalated: boolean;
+  /** Every escalation carries this rule. */
+  rule?: Rule;
+  newRoutes?: string[];
+  ignored?: string[];
+  warning?: RegExp;
+  reason?: Record<string, string[]>;
+  /** Some escalation has exactly this detail. */
+  detail?: string;
+}
+
+interface GoldenCase {
+  name: string;
+  /** Committed on top of the base before the edit; the setup commit becomes the case's base. */
+  setup?: (repo: string) => void;
+  edit: (repo: string) => void;
+  /** Commit the edit (default); false leaves it in the working tree. */
+  commit?: boolean;
+  base?: string;
+  framework?: string;
+  ignore?: string[];
+  global?: string[];
+  specs?: (base: Spec[], repo: string) => Spec[];
+  expected: Expected;
+}
+
+function append(repo: string, rel: string, text = '\n// edited\n'): void {
+  writeFile(repo, rel, readFileSync(join(repo, rel), 'utf8') + text);
+}
+
+function replaceIn(repo: string, rel: string, from: string, to: string): void {
+  const text = readFileSync(join(repo, rel), 'utf8');
+  if (!text.includes(from)) throw new Error(`${rel} does not contain ${from}`);
+  writeFile(repo, rel, text.replace(from, to));
+}
+
+function extraSpec(repo: string, id: string, route: string, sources: string[] = []): Spec {
+  const file = join(repo, SPECS_DIR, `${id}.md`);
+  const globs = sources.length > 0 ? `sources:\n${sources.map((g) => `  - "${g}"\n`).join('')}` : '';
+  return parseSpec(`---\nroute: ${route}\npurpose: Extra spec for a test.\n${globs}status: approved\n---\n`, file, repo).spec;
+}
+
+const without = (...ids: string[]) => (base: Spec[]) => base.filter((spec) => !ids.includes(spec.id));
+
+const PAGE = "export default function Page() {\n  return <h1>Deals</h1>;\n}\n";
+
+const CASES: GoldenCase[] = [
+  // The Task 5.3 list.
+  {
+    name: 'edit one page',
+    edit: (r) => append(r, 'app/(shop)/cart/page.tsx'),
+    expected: { affected: ['cart'], escalated: false, reason: { cart: ['app/(shop)/cart/page.tsx'] } },
+  },
+  {
+    name: 'edit a component shared by two pages',
+    edit: (r) => append(r, 'components/ProductCard.tsx'),
+    expected: { affected: ['products', 'products-id'], escalated: false },
+  },
+  {
+    name: 'edit a CSS module used by one component',
+    edit: (r) => append(r, 'components/ProductCard.module.css', '\n.card { color: red; }\n'),
+    expected: { affected: ['products', 'products-id'], escalated: false },
+  },
+  {
+    name: 'edit global CSS',
+    edit: (r) => append(r, 'app/globals.css', '\nh1 { color: red; }\n'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+  {
+    name: 'edit the root layout',
+    edit: (r) => append(r, 'app/layout.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+  {
+    name: 'edit a nested group layout',
+    edit: (r) => append(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: ['cart', 'products', 'products-id'], escalated: false },
+  },
+  {
+    name: 'edit a util reached through the @/ alias',
+    edit: (r) => append(r, 'lib/format.ts'),
+    expected: {
+      affected: ['cart', 'index', 'products', 'products-id'],
+      escalated: false,
+      reason: {
+        cart: ['lib/format.ts'],
+        index: ['lib/format.ts'],
+        products: ['lib/format.ts'],
+        'products-id': ['lib/format.ts'],
+      },
+    },
+  },
+  {
+    name: 'edit a dynamically imported component',
+    edit: (r) => append(r, 'components/Map.tsx'),
+    expected: { affected: ['about'], escalated: false },
+  },
+  {
+    name: 'add an unmapped util',
+    edit: (r) => writeFile(r, 'lib/unused.ts', 'export const unused = 1;\n'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/unused\.ts/ },
+  },
+  {
+    name: 'edit package.json',
+    edit: (r) => replaceIn(r, 'package.json', '"version": "0.0.0"', '"version": "0.0.1"'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+  {
+    name: 'edit the lockfile',
+    edit: (r) => append(r, 'pnpm-lock.yaml', '\nsettings:\n  autoInstallPeers: true\n'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+  {
+    name: 'edit .env.example',
+    edit: (r) => append(r, '.env.example', 'NEXT_PUBLIC_FLAG=1\n'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+  {
+    name: 'edit middleware.ts',
+    edit: (r) => append(r, 'middleware.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+  {
+    name: 'edit a README',
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'] },
+  },
+  {
+    name: 'edit a test file',
+    edit: (r) => append(r, 'components/ProductCard.test.tsx'),
+    expected: { affected: [], escalated: false, ignored: ['components/ProductCard.test.tsx'] },
+  },
+  {
+    name: 'edit a spec file',
+    edit: (r) => append(r, `${SPECS_DIR}/about.md`, '\nA note.\n'),
+    expected: { affected: ['about'], escalated: false, reason: { about: [`${SPECS_DIR}/about.md`] } },
+  },
+  {
+    name: 'edit a cache file',
+    edit: (r) => replaceIn(r, `${CACHE_DIR}/cart.json`, '"entries": {}', '"entries": { "x": {} }'),
+    expected: { affected: ['cart'], escalated: false, reason: { cart: [`${CACHE_DIR}/cart.json`] } },
+  },
+  {
+    name: 'edit an API route covered by a sources glob',
+    edit: (r) => append(r, 'app/api/cart/route.ts'),
+    expected: { affected: ['cart'], escalated: false, reason: { cart: ['app/api/cart/route.ts'] } },
+  },
+  {
+    name: 'edit an API route with no glob',
+    edit: (r) => append(r, 'app/api/search/route.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /app\/api\/search\/route\.ts/ },
+  },
+  {
+    name: 'delete a page',
+    edit: (r) => removeFile(r, 'app/about/page.tsx'),
+    expected: { affected: ['about'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'rename a component and update its importer',
+    edit: (r) => {
+      moveFile(r, 'components/Map.tsx', 'components/WorldMap.tsx');
+      replaceIn(r, 'app/about/page.tsx', "import('../../components/Map')", "import('../../components/WorldMap')");
+    },
+    expected: {
+      affected: ['about'],
+      escalated: false,
+      reason: { about: ['app/about/page.tsx', 'components/Map.tsx', 'components/WorldMap.tsx'] },
+    },
+  },
+  {
+    name: 'add a new page with no spec',
+    edit: (r) => writeFile(r, 'app/(shop)/deals/page.tsx', PAGE),
+    expected: { affected: [], escalated: false, newRoutes: ['/deals'] },
+  },
+  {
+    name: 'uncommitted working-tree edit',
+    commit: false,
+    edit: (r) => append(r, 'components/Map.tsx'),
+    expected: { affected: ['about'], escalated: false },
+  },
+  {
+    name: 'unknown base',
+    base: 'no-such-base',
+    edit: (r) => append(r, 'components/Map.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'git-error' },
+  },
+
+  // Further cases.
+  {
+    name: 'nothing changed',
+    commit: false,
+    edit: () => {},
+    expected: { affected: [], escalated: false, newRoutes: [], ignored: [] },
+  },
+  {
+    name: 'edit a component the root layout imports',
+    edit: (r) => append(r, 'components/Header.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+  {
+    name: 'edit a CSS module imported through the alias by a root-layout component',
+    edit: (r) => append(r, 'components/Header.module.css', '\n.header { color: red; }\n'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+  {
+    name: 'edit the barrel',
+    edit: (r) => append(r, 'lib/index.ts'),
+    expected: { affected: ['index'], escalated: false },
+  },
+  {
+    name: 'edit a file reached only through require()',
+    edit: (r) => append(r, 'lib/tax.js'),
+    expected: { affected: ['cart'], escalated: false },
+  },
+  {
+    name: 'edit a JSON file a util imports, reaching pages and an uncovered API route',
+    edit: (r) => writeFile(r, 'lib/products.json', '[{ "id": "1", "name": "Lamp", "price": 25 }]\n'),
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'unmapped',
+      detail: "reaches API route app/api/search/route.ts, which no spec's sources glob matches",
+      warning: /lib\/products\.json.*app\/api\/search\/route\.ts/,
+    },
+  },
+  {
+    name: 'edit a page and a doc together',
+    edit: (r) => {
+      append(r, 'app/blog/[...slug]/page.tsx');
+      append(r, 'README.md', '\nMore.\n');
+    },
+    expected: { affected: ['blog-slug'], escalated: false, ignored: ['README.md'] },
+  },
+  {
+    name: 'a component whose file name has spaces and non-ASCII characters',
+    edit: (r) => {
+      writeFile(r, 'components/Wide Map ü.tsx', 'export default function WideMap() {\n  return null;\n}\n');
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport WideMap from '../../components/Wide Map ü';");
+    },
+    expected: { affected: ['about'], escalated: false, reason: { about: ['app/about/page.tsx', 'components/Wide Map ü.tsx'] } },
+  },
+  {
+    name: 'delete a spec file',
+    edit: (r) => removeFile(r, `${SPECS_DIR}/about.md`),
+    expected: { affected: [], escalated: false, ignored: [`${SPECS_DIR}/about.md`] },
+  },
+  {
+    name: 'edit a spec file that no longer parses',
+    edit: (r) => writeFile(r, `${SPECS_DIR}/about.md`, '---\nroute: about\n---\n'),
+    expected: { affected: ['about'], escalated: false },
+  },
+  {
+    name: 'add a spec file that is not among the loaded specs',
+    edit: (r) => writeFile(r, `${SPECS_DIR}/broken.md`, '---\nroute: /broken\n---\n'),
+    expected: { affected: [], escalated: false, ignored: [`${SPECS_DIR}/broken.md`], warning: /smokejumper\/specs\/broken\.md/ },
+  },
+  {
+    name: 'delete a component without a rename',
+    edit: (r) => {
+      removeFile(r, 'components/Map.tsx');
+      replaceIn(r, 'app/about/page.tsx', "const Map = dynamic(() => import('../../components/Map'), { ssr: false });", 'const Map = () => null;');
+    },
+    expected: { affected: ALL, escalated: true, rule: 'deleted' },
+  },
+  {
+    name: 'delete a nested layout',
+    edit: (r) => removeFile(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: ['cart', 'products', 'products-id'], escalated: false },
+  },
+  {
+    name: 'move a page to a new route',
+    edit: (r) => moveFile(r, 'app/about/page.tsx', 'app/company/page.tsx'),
+    expected: { affected: ['about'], escalated: false, newRoutes: ['/company'] },
+  },
+  {
+    name: 'untracked new page with no spec',
+    commit: false,
+    edit: (r) => writeFile(r, 'app/(shop)/deals/page.tsx', PAGE),
+    expected: { affected: [], escalated: false, newRoutes: ['/deals'] },
+  },
+  {
+    name: 'a spec for a concrete URL under a dynamic page',
+    specs: (base, r) => [...base, extraSpec(r, 'blog-hello', '/blog/hello')],
+    edit: (r) => append(r, 'app/blog/[...slug]/page.tsx'),
+    expected: { affected: ['blog-hello', 'blog-slug'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'edit a page that has no spec: its route is a new route',
+    specs: (base) => base.filter((spec) => spec.id !== 'products'),
+    edit: (r) => append(r, 'app/(shop)/products/page.tsx'),
+    expected: { affected: [], escalated: false, newRoutes: ['/products'] },
+  },
+  {
+    name: 'edit a layout over pages without specs: their routes are new routes',
+    specs: without('cart', 'products', 'products-id'),
+    edit: (r) => append(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: [], escalated: false, newRoutes: ['/cart', '/products', '/products/[id]'] },
+  },
+  {
+    name: 'edit a layout over pages, one without a spec',
+    specs: without('cart'),
+    edit: (r) => append(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: ['products', 'products-id'], escalated: false, newRoutes: ['/cart'] },
+  },
+  {
+    name: 'edit a component a nested layout imports, over a page without a spec',
+    specs: without('cart'),
+    setup: (r) => {
+      writeFile(r, 'components/ShopNav.tsx', 'export default function ShopNav() {\n  return <nav aria-label="Shop" />;\n}\n');
+      replaceIn(r, 'app/(shop)/layout.tsx', "import type { ReactNode } from 'react';", "import type { ReactNode } from 'react';\nimport ShopNav from '@/components/ShopNav';");
+    },
+    edit: (r) => append(r, 'components/ShopNav.tsx'),
+    expected: { affected: ['products', 'products-id'], escalated: false, newRoutes: ['/cart'] },
+  },
+  {
+    name: 'delete a layout over a page without a spec',
+    specs: without('cart'),
+    edit: (r) => removeFile(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: ['products', 'products-id'], escalated: false, newRoutes: ['/cart'] },
+  },
+  {
+    name: 'delete a page that has no spec: no escalation, no new route',
+    specs: without('about'),
+    edit: (r) => removeFile(r, 'app/about/page.tsx'),
+    expected: { affected: [], escalated: false, newRoutes: [], ignored: [] },
+  },
+  {
+    name: 'edit a lib used by pages and by an uncovered API route',
+    edit: (r) => append(r, 'lib/catalog.ts'),
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'unmapped',
+      detail: "reaches API route app/api/search/route.ts, which no spec's sources glob matches",
+      warning: /lib\/catalog\.ts.*app\/api\/search\/route\.ts/,
+    },
+  },
+  {
+    name: 'edit the same lib with its API route covered by a sources glob',
+    specs: (base, r) => [...base, extraSpec(r, 'search', '/search', ['app/api/search/**'])],
+    edit: (r) => append(r, 'lib/catalog.ts'),
+    expected: {
+      affected: ['products', 'products-id', 'search'],
+      escalated: false,
+      reason: { products: ['lib/catalog.ts'], 'products-id': ['lib/catalog.ts'], search: ['lib/catalog.ts'] },
+    },
+  },
+  {
+    name: 'add a lib that only a covered API route imports',
+    edit: (r) => {
+      writeFile(r, 'lib/cart-store.ts', 'export const items: string[] = [];\n');
+      writeFile(r, 'app/api/cart/route.ts', "import { items } from '@/lib/cart-store';\n\nexport async function GET() {\n  return Response.json({ items });\n}\n");
+    },
+    expected: { affected: ['cart'], escalated: false, reason: { cart: ['app/api/cart/route.ts', 'lib/cart-store.ts'] } },
+  },
+  {
+    name: 'a metadata file reached alongside pages is ignored',
+    setup: (r) => writeFile(r, 'app/(shop)/products/opengraph-image.tsx', "import { formatPrice } from '@/lib/format';\n\nexport default function Image() {\n  return formatPrice(1);\n}\n"),
+    edit: (r) => append(r, 'lib/format.ts'),
+    expected: { affected: ['cart', 'index', 'products', 'products-id'], escalated: false },
+  },
+  {
+    name: 'a lib reached only through a metadata file escalates',
+    setup: (r) => {
+      writeFile(r, 'lib/og.ts', "export const title = 'Fixture Shop';\n");
+      writeFile(r, 'app/opengraph-image.tsx', "import { title } from '@/lib/og';\n\nexport default function Image() {\n  return title;\n}\n");
+    },
+    edit: (r) => append(r, 'lib/og.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/og\.ts/ },
+  },
+  {
+    name: 'config ignore globs are added to the built-in list',
+    ignore: ['lib/**'],
+    edit: (r) => append(r, 'lib/format.ts'),
+    expected: { affected: [], escalated: false, ignored: ['lib/format.ts'] },
+  },
+  {
+    name: 'config global globs are added to the built-in list',
+    global: ['lib/format.ts'],
+    edit: (r) => append(r, 'lib/format.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'global' },
+  },
+
+  // The generic adapter: spec files, sources globs and global globs only.
+  {
+    name: 'generic: a file matched by a sources glob selects that spec',
+    framework: 'generic',
+    edit: (r) => append(r, 'app/api/cart/route.ts'),
+    expected: { affected: ['cart'], escalated: false },
+  },
+  {
+    name: 'generic: an unmatched source file escalates',
+    framework: 'generic',
+    edit: (r) => append(r, 'components/Map.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /components\/Map\.tsx/ },
+  },
+  {
+    name: 'generic: a deleted unmatched file escalates',
+    framework: 'generic',
+    edit: (r) => removeFile(r, 'app/about/page.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'deleted' },
+  },
+  {
+    name: 'generic: remix runs the generic adapter with a warning',
+    framework: 'remix',
+    edit: (r) => append(r, 'app/api/cart/route.ts'),
+    expected: { affected: ['cart'], escalated: false, warning: /framework "remix" has no dedicated adapter in v0\.1; using generic/ },
+  },
+];
+
+let repo: string;
+let specs: Spec[];
+const rows: string[] = [];
+
+beforeAll(async () => {
+  scrubGitEnv();
+  repo = join(makeTempDir('sj-golden-'), 'next-app');
+  copyTree(FIXTURE, repo);
+  initRepo(repo);
+  commitAll(repo, 'base');
+  git(repo, 'tag', 'base');
+  const loaded = await loadSpecs(join(repo, SPECS_DIR), repo);
+  expect(loaded.errors).toEqual([]);
+  specs = loaded.specs;
+  expect(specs.map((s) => s.id).sort()).toEqual(ALL);
+});
+
+afterAll(() => {
+  removeTempDirs();
+  // SJ_GOLDEN_TABLE=<file> writes the case table (case, expected, result) as Markdown rows.
+  const out = process.env.SJ_GOLDEN_TABLE;
+  if (out) writeFileSync(out, rows.join('\n') + '\n');
+});
+
+function summary(r: Pick<ImpactResult, 'affected' | 'escalated' | 'escalations' | 'newRoutes'>): string {
+  const rules = [...new Set(r.escalations.map((e) => e.rule))].join('+');
+  const affected = r.escalated ? `all (${r.affected.length})` : `[${r.affected.join(', ')}]`;
+  return `${affected}${r.escalated ? `, escalated ${rules}` : ''}${r.newRoutes.length ? `, newRoutes [${r.newRoutes.join(', ')}]` : ''}`;
+}
+
+function check(name: string, result: ImpactResult, expected: Expected): void {
+  rows.push(
+    `| ${name} | ${summary({ affected: expected.affected, escalated: expected.escalated, escalations: expected.rule ? [{ file: '', rule: expected.rule, detail: '' }] : [], newRoutes: expected.newRoutes ?? [] })} | ${summary(result)} |`,
+  );
+  expect(result.affected).toEqual(expected.affected);
+  expect(result.escalated).toBe(expected.escalated);
+  if (expected.escalated) {
+    expect(result.escalations.length).toBeGreaterThan(0);
+    if (expected.rule) expect(result.escalations.map((e) => e.rule)).toEqual(result.escalations.map(() => expected.rule));
+  } else {
+    expect(result.escalations).toEqual([]);
+  }
+  if (expected.newRoutes) expect(result.newRoutes).toEqual(expected.newRoutes);
+  if (expected.ignored) expect(result.ignoredFiles).toEqual(expected.ignored);
+  if (expected.warning) expect(result.warnings.some((w) => expected.warning!.test(w))).toBe(true);
+  if (expected.reason) expect(result.reason).toEqual(expected.reason);
+  if (expected.detail) expect(result.escalations.map((e) => e.detail)).toContain(expected.detail);
+}
+
+describe('computeImpact golden cases on the next-app fixture', () => {
+  let n = 0;
+  for (const c of CASES) {
+    it(c.name, async () => {
+      git(repo, 'checkout', '-q', '-f', '-B', `case-${++n}`, 'base');
+      git(repo, 'clean', '-fdq');
+      let base = c.base ?? 'base';
+      if (c.setup) {
+        c.setup(repo);
+        commitAll(repo, `setup: ${c.name}`);
+        base = git(repo, 'rev-parse', 'HEAD').trim();
+      }
+      c.edit(repo);
+      if (c.commit !== false) commitAll(repo, c.name);
+      const result = await computeImpact({
+        projectRoot: repo,
+        base,
+        framework: c.framework ?? 'nextjs-app',
+        specs: c.specs ? c.specs(specs, repo) : specs,
+        specsDir: SPECS_DIR,
+        cacheDir: CACHE_DIR,
+        ...(c.ignore ? { ignore: c.ignore } : {}),
+        ...(c.global ? { global: c.global } : {}),
+      });
+      check(c.name, result, c.expected);
+    });
+  }
+
+  it('excludes the working tree with workingTree: false', async () => {
+    git(repo, 'checkout', '-q', '-f', '-B', 'wt-off', 'base');
+    git(repo, 'clean', '-fdq');
+    append(repo, 'components/Map.tsx');
+    writeFile(repo, 'lib/unused.ts', 'export const unused = 1;\n');
+    const result = await computeImpact({ projectRoot: repo, base: 'base', workingTree: false, framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    check('workingTree: false ignores uncommitted edits', result, { affected: [], escalated: false });
+    expect(result.changedFiles).toEqual([]);
+  });
+
+  it('skips the working tree by default when head is a ref other than HEAD; an explicit workingTree wins', async () => {
+    git(repo, 'checkout', '-q', '-f', '-B', 'head-ref', 'base');
+    git(repo, 'clean', '-fdq');
+    append(repo, 'components/Map.tsx');
+    commitAll(repo, 'head ref');
+    writeFile(repo, 'lib/unused.ts', 'export const unused = 1;\n'); // untracked: escalates when included
+    const opts = { projectRoot: repo, base: 'base', framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR };
+    const byRef = await computeImpact({ ...opts, head: 'head-ref' });
+    check('head: a branch name (working tree skipped by default)', byRef, { affected: ['about'], escalated: false });
+    expect(byRef.changedFiles).toEqual([{ path: 'components/Map.tsx', status: 'M' }]);
+    const explicit = await computeImpact({ ...opts, head: 'head-ref', workingTree: true });
+    check('head: a branch name, workingTree: true', explicit, { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/unused\.ts/ });
+    const byHead = await computeImpact({ ...opts, head: 'HEAD' });
+    check("head: 'HEAD' (working tree included by default)", byHead, { affected: ALL, escalated: true, rule: 'unmapped' });
+  });
+
+  it('reports the shape of an escalation: every spec, the escalating file under each, the detail', async () => {
+    git(repo, 'checkout', '-q', '-f', '-B', 'shape', 'base');
+    git(repo, 'clean', '-fdq');
+    append(repo, 'components/Map.tsx');
+    append(repo, 'app/globals.css', '\nh2 { color: red; }\n');
+    commitAll(repo, 'shape');
+    const result = await computeImpact({ projectRoot: repo, base: 'base', framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    expect(result.changedFiles).toEqual([
+      { path: 'app/globals.css', status: 'M' },
+      { path: 'components/Map.tsx', status: 'M' },
+    ]);
+    expect(result.escalations).toEqual([{ file: 'app/globals.css', rule: 'global', detail: expect.stringMatching(/stylesheet/) }]);
+    expect(result.affected).toEqual(ALL);
+    expect(result.reason).toEqual({
+      about: ['app/globals.css', 'components/Map.tsx'],
+      'blog-slug': ['app/globals.css'],
+      cart: ['app/globals.css'],
+      index: ['app/globals.css'],
+      products: ['app/globals.css'],
+      'products-id': ['app/globals.css'],
+    });
+  });
+
+  it('turns a git failure into a git-error escalation naming the base', async () => {
+    const result = await computeImpact({ projectRoot: repo, base: 'no-such-base', framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    expect(result.escalations).toEqual([{ file: '', rule: 'git-error', detail: expect.stringContaining('no-such-base') }]);
+    expect(result.affected).toEqual(ALL);
+    expect(result.changedFiles).toEqual([]);
+  });
+
+  it('fails open as git-error when the project root is not in a git repository', async () => {
+    const plain = join(makeTempDir('sj-golden-nogit-'), 'app');
+    copyTree(FIXTURE, plain);
+    const result = await computeImpact({ projectRoot: plain, base: 'main', framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    expect(result.escalated).toBe(true);
+    expect(result.affected).toEqual(ALL);
+    expect(result.escalations.map((e) => e.rule)).toEqual(['git-error']);
+  });
+
+  it('fails open as git-error in a shallow clone whose history does not reach the base', async () => {
+    git(repo, 'checkout', '-q', '-f', '-B', 'shallow-src', 'base');
+    git(repo, 'clean', '-fdq');
+    append(repo, 'components/Map.tsx');
+    commitAll(repo, 'shallow source');
+    const clone = join(makeTempDir('sj-golden-shallow-'), 'clone');
+    git(repo, 'clone', '-q', '--depth', '1', '--branch', 'shallow-src', `file://${repo}`, clone);
+    expect(git(clone, 'rev-parse', '--is-shallow-repository').trim()).toBe('true');
+    const base = git(repo, 'rev-parse', 'base').trim();
+    const result = await computeImpact({ projectRoot: clone, base, framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    expect(result.escalated).toBe(true);
+    expect(result.affected).toEqual(ALL);
+    expect(result.escalations).toEqual([{ file: '', rule: 'git-error', detail: expect.stringContaining(base) }]);
+  });
+
+  it('throws on an unknown framework, listing the accepted ones', async () => {
+    await expect(
+      computeImpact({ projectRoot: repo, base: 'base', framework: 'nextjs', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR }),
+    ).rejects.toThrow(/unknown framework "nextjs".*nextjs-app, nextjs-pages, remix, react-router, generic/);
+  });
+});
+
+describe('computeImpact in a monorepo (project root below the git root)', () => {
+  let mono: string;
+  let web: string;
+  let webSpecs: Spec[];
+
+  beforeAll(async () => {
+    mono = makeTempDir('sj-golden-mono-');
+    web = join(mono, 'apps/web');
+    copyTree(FIXTURE, web);
+    writeFile(mono, 'README.md', '# Monorepo\n');
+    writeFile(mono, 'packages/ui/Button.tsx', 'export const Button = () => null;\n');
+    initRepo(mono);
+    commitAll(mono, 'base');
+    git(mono, 'tag', 'base');
+    webSpecs = (await loadSpecs(join(web, SPECS_DIR), web)).specs;
+  });
+
+  const run = () => computeImpact({ projectRoot: web, base: 'base', framework: 'nextjs-app', specs: webSpecs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+
+  it('ignores an ignored file outside the project root and maps the rest with project-relative paths', async () => {
+    git(mono, 'checkout', '-q', '-f', '-B', 'mono-1', 'base');
+    append(mono, 'README.md', '\nMore.\n');
+    append(mono, 'apps/web/components/Map.tsx');
+    commitAll(mono, 'mono 1');
+    const result = await run();
+    check('monorepo: root README.md + apps/web/components/Map.tsx', result, {
+      affected: ['about'],
+      escalated: false,
+      ignored: ['../../README.md'],
+      reason: { about: ['components/Map.tsx'] },
+    });
+    expect(result.changedFiles).toEqual([
+      { path: 'README.md', status: 'M' },
+      { path: 'apps/web/components/Map.tsx', status: 'M' },
+    ]);
+  });
+
+  it('escalates a changed file outside the project root as unmapped', async () => {
+    git(mono, 'checkout', '-q', '-f', '-B', 'mono-2', 'base');
+    append(mono, 'packages/ui/Button.tsx');
+    append(mono, 'apps/web/components/Map.tsx');
+    commitAll(mono, 'mono 2');
+    const result = await run();
+    check('monorepo: packages/ui/Button.tsx (outside) + Map.tsx', result, {
+      affected: ALL,
+      escalated: true,
+      rule: 'unmapped',
+      warning: /\.\.\/\.\.\/packages\/ui\/Button\.tsx/,
+    });
+    expect(result.escalations).toEqual([{ file: '../../packages/ui/Button.tsx', rule: 'unmapped', detail: 'outside the project root' }]);
+    expect(result.reason.about).toEqual(['../../packages/ui/Button.tsx', 'components/Map.tsx']);
+  });
+});
