@@ -1,0 +1,290 @@
+import type { APIRequestContext, Browser, Page } from 'playwright';
+import type { Flow, Spec, Suppression } from '@smokejumper/spec';
+
+export type CheckId =
+  | 'overflow'
+  | 'duplicate-requests'
+  | 'console'
+  | 'failed-requests'
+  | 'a11y'
+  | 'broken-links'
+  | 'vitals';
+export type FindingSource = CheckId | 'flow';
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+export interface RequestRef {
+  method: string;
+  url: string;
+  status?: number;
+  resourceType?: string;
+  failure?: string;
+}
+export interface Viewport {
+  width: number;
+  height: number;
+  isMobile: boolean;
+}
+
+export interface LinkStatus {
+  status: number | null;
+  contentType?: string;
+  error?: string;
+  method: 'HEAD' | 'GET';
+}
+export interface LinkStatusCache {
+  check(url: string): Promise<LinkStatus>;
+}
+export type CreateLinkStatusCache = (request: APIRequestContext) => LinkStatusCache;
+
+export interface CheckContext {
+  readonly route: string;
+  readonly url: string;
+  readonly origin: string;
+  readonly viewport: Viewport;
+  readonly suppressions: readonly Suppression[];
+  readonly devServer: boolean;
+  readonly phase: () => string;
+  readonly links: LinkStatusCache;
+  readonly excludes: readonly string[];
+}
+export interface RawFinding {
+  checkId: CheckId;
+  severity: Severity;
+  gating: boolean;
+  message: string;
+  target: string;
+  selector?: string;
+  request?: RequestRef;
+  details?: Record<string, unknown>;
+  suppressedBy?: Suppression;
+}
+export interface CheckSession {
+  setup(page: Page): Promise<void>;
+  collect(page: Page): Promise<void>;
+  evaluate(): Promise<RawFinding[]>;
+  metrics?(): Record<string, number | null>;
+}
+export interface CheckPlugin {
+  readonly id: CheckId;
+  readonly listener: boolean;
+  create(ctx: CheckContext): CheckSession;
+}
+
+export interface Evidence {
+  screenshot?: string;
+  trace?: string;
+  requestLog?: string;
+  specFile?: string;
+  specLine?: number;
+}
+export interface Finding {
+  id: string;
+  fingerprint: string;
+  source: FindingSource;
+  severity: Severity;
+  status: 'new' | 'baseline' | 'suppressed';
+  gating: boolean;
+  route: string;
+  url: string;
+  viewports: number[];
+  message: string;
+  selector?: string;
+  request?: RequestRef;
+  evidence: Evidence;
+  suppression?: Suppression;
+  details?: Record<string, unknown>;
+}
+
+export interface StepResult {
+  index: number;
+  text: string;
+  status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model';
+  resolvedBy?: 'cache' | 'rules' | 'model';
+  error?: string;
+}
+export interface FlowResult {
+  specId: string;
+  route: string;
+  flowId: string;
+  viewport: number;
+  status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model' | 'error';
+  attempts: number;
+  steps: StepResult[];
+  expect?: {
+    text: string;
+    status: 'passed' | 'failed' | 'skipped-budget' | 'skipped-no-model';
+    proposed?: unknown;
+    error?: string;
+  };
+  modelCalls: number;
+  durationMs: number;
+  error?: string;
+}
+export interface Judgment {
+  specId: string;
+  route: string;
+  invariant: string;
+  verdict: 'pass' | 'fail' | 'unsure' | 'skipped-budget';
+  reason: string;
+  evidence: Evidence;
+}
+
+export interface Logger {
+  debug(msg: string): void;
+  info(msg: string): void;
+  warn(msg: string): void;
+  error(msg: string): void;
+}
+export interface FlowExecutor {
+  run(
+    page: Page,
+    input: { spec: Spec; flow: Flow; baseURL: string; setPhase(phase: string): void; runDir: string },
+  ): Promise<FlowResult>;
+}
+export interface Judge {
+  judge(page: Page, input: { spec: Spec; runDir: string }): Promise<Judgment[]>;
+}
+export interface AuthStates {
+  storageStatePath(name: string): Promise<string>;
+}
+
+export interface SpecTarget {
+  spec: Spec;
+  url: string;
+  viewports: number[];
+  flowViewport: number | null;
+}
+export interface RunPlan {
+  mode: 'crawl' | 'run';
+  baseURL: string;
+  targets: SpecTarget[];
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
+  specs: Spec[];
+  concurrency: number;
+  devServer: boolean;
+  runDir: string;
+  deadline: number;
+}
+export interface RunDeps {
+  checks: CheckPlugin[];
+  browser?: Browser;
+  auth?: AuthStates;
+  flows?: FlowExecutor;
+  judge?: Judge;
+  log: Logger;
+}
+export interface PageResult {
+  route: string;
+  url: string;
+  viewport: number;
+  specId?: string;
+  kind: 'page' | 'flows';
+  status: number | null;
+  durationMs: number;
+  metrics: Record<string, number | null>;
+  screenshot?: string;
+  trace?: string;
+  requestLog?: string;
+  skipped?: 'time';
+}
+export interface RunOutcome {
+  pages: PageResult[];
+  findings: Array<
+    RawFinding & {
+      route: string;
+      url: string;
+      viewport: number;
+      specId?: string;
+      evidence: Evidence;
+    }
+  >;
+  flows: FlowResult[];
+  judgments: Judgment[];
+  warnings: string[];
+  startedAt: string;
+  durationMs: number;
+  budgetExhausted: boolean;
+}
+export type ExecuteRun = (plan: RunPlan, deps: RunDeps) => Promise<RunOutcome>;
+
+export interface Baseline {
+  version: 1;
+  createdAt: string;
+  entries: Array<{ fingerprint: string; source: FindingSource; route: string; message: string }>;
+}
+
+export interface ChangedFile {
+  path: string;
+  status: 'A' | 'M' | 'D';
+}
+export interface ImpactSummary {
+  affected: string[];
+  reason: Record<string, string[]>;
+  escalated: boolean;
+  escalations: Array<{
+    file: string;
+    rule: 'global' | 'unmapped' | 'deleted' | 'git-error';
+    detail: string;
+  }>;
+  changedFiles: ChangedFile[];
+  ignoredFiles: string[];
+  newRoutes: string[];
+  warnings: string[];
+}
+
+export interface ReportMeta {
+  toolVersion: string;
+  runId: string;
+  mode: 'crawl' | 'run';
+  baseURL: string;
+  devServer: boolean;
+  judge: 'off' | 'advisory';
+  changed?: { base: string };
+  impact?: ImpactSummary;
+  newRoutes?: string[];
+  modelCalls: number;
+  costUsd: number;
+}
+
+export interface Report {
+  schemaVersion: 1;
+  tool: { name: 'smokejumper'; version: string };
+  run: {
+    id: string;
+    mode: 'crawl' | 'run';
+    startedAt: string;
+    durationMs: number;
+    baseURL: string;
+    devServer: boolean;
+    changed?: { base: string };
+    judge: 'off' | 'advisory';
+  };
+  summary: {
+    exitCode: 0 | 1 | 3;
+    pages: number;
+    findings: number;
+    gating: number;
+    new: number;
+    baseline: number;
+    suppressed: number;
+    flows: { passed: number; healed: number; failed: number; skipped: number };
+    judgments: { pass: number; fail: number; unsure: number; skipped: number };
+    modelCalls: number;
+    costUsd: number;
+    budgetExhausted: boolean;
+  };
+  pages: PageResult[];
+  findings: Finding[];
+  flows: FlowResult[];
+  judgments: Judgment[];
+  impact?: ImpactSummary;
+  newRoutes: string[];
+  warnings: string[];
+}
+
+export const silentLogger: Logger = {
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+};
