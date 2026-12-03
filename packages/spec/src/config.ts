@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
@@ -57,6 +58,10 @@ export interface ResolvedConfig {
   root: string;
   file: string | null;
   warnings: string[];
+}
+
+export function defaultConcurrency(cpus: number): number {
+  return Math.min(8, Math.max(2, Math.floor(cpus)));
 }
 
 export function defineConfig(config: SmokejumperConfig): SmokejumperConfig {
@@ -130,7 +135,7 @@ const ConfigSchema = z.object({
     .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
     .prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),
-  concurrency: z.number().int().min(1).max(16).default(4),
+  concurrency: z.number().int().min(1).max(16).optional(),
 });
 
 export function resolveConfig(input: unknown, root: string, file: string | null): ResolvedConfig {
@@ -175,7 +180,7 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
       `framework "${v.framework}" has no dedicated adapter in v0.1; the generic adapter is used (coarser, still correct)`,
     );
   }
-  return { ...v, root, file, warnings } as ResolvedConfig;
+  return { ...v, concurrency: v.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
 }
 
 const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];

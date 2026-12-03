@@ -1,7 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, defineConfig, loadConfig, resolveConfig } from '../src/index';
+import { availableParallelism } from 'node:os';
+import { ConfigError, defaultConcurrency, defineConfig, loadConfig, resolveConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('resolveConfig', () => {
@@ -10,7 +11,7 @@ describe('resolveConfig', () => {
     expect(c.viewports).toEqual([375, 768, 1440]);
     expect(c.budget).toEqual({ maxUsdPerRun: 0.5, maxMinutes: 10 });
     expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [] });
-    expect(c.concurrency).toBe(4);
+    expect(c.concurrency).toBe(defaultConcurrency(availableParallelism()));
     expect(c.framework).toBe('generic');
     expect(c.specsDir).toBe('smokejumper/specs');
     expect(c.cache.dir).toBe('.smokejumper/cache');
@@ -70,6 +71,32 @@ describe('resolveConfig', () => {
     expect(() => resolveConfig({ baseURL: 'http://x', concurrency: 99 }, '/r', null)).toThrow(/concurrency/);
     expect(() => resolveConfig({ baseURL: 'http://x', crawl: { sameOrigin: false } }, '/r', null)).toThrow(/sameOrigin/);
     expect(() => resolveConfig('x', '/r', null)).toThrow(ConfigError);
+  });
+});
+
+describe('concurrency default (D93c)', () => {
+  it.each([
+    [0, 2],
+    [1, 2],
+    [2, 2],
+    [3, 3],
+    [8, 8],
+    [9, 8],
+    [64, 8],
+  ])('defaultConcurrency(%i cpus) is %i', (cpus, expected) => {
+    expect(defaultConcurrency(cpus)).toBe(expected);
+  });
+
+  it('resolveConfig computes the default from the machine when concurrency is omitted', () => {
+    const c = resolveConfig({ baseURL: 'http://x' }, '/r', null);
+    expect(c.concurrency).toBeGreaterThanOrEqual(2);
+    expect(c.concurrency).toBeLessThanOrEqual(8);
+    expect(c.concurrency).toBe(defaultConcurrency(availableParallelism()));
+  });
+
+  it('resolveConfig keeps an explicit concurrency, including 1 and 16', () => {
+    expect(resolveConfig({ baseURL: 'http://x', concurrency: 1 }, '/r', null).concurrency).toBe(1);
+    expect(resolveConfig({ baseURL: 'http://x', concurrency: 16 }, '/r', null).concurrency).toBe(16);
   });
 });
 
