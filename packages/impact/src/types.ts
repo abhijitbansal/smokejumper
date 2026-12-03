@@ -31,3 +31,20 @@ export interface FrameworkAdapter {
   classify(relPath: string): EntryClassification | null;
   routeOfPage(relPath: string): string | null;
 }
+
+/** Same fields and types as core's ImpactSummary (D39); the CLI passes one where the other is expected. */
+export interface ImpactResult {
+  /** Spec ids, sorted. Every spec when escalated. */
+  affected: string[];
+  /** Spec id -> changed files (project-relative) that selected it; escalating files are listed under every spec. */
+  reason: Record<string, string[]>;
+  escalated: boolean;
+  escalations: Array<{ file: string; rule: 'global' | 'unmapped' | 'deleted' | 'git-error'; detail: string }>;
+  /** Repo-root-relative, as getChangedFiles returns them. */
+  changedFiles: ChangedFile[];
+  /** Project-relative (files outside the project root as ../ paths). */
+  ignoredFiles: string[];
+  /** Page routes with no spec whose page file, or something it imports, changed. */
+  newRoutes: string[];
+  warnings: string[];
+}
