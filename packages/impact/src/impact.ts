@@ -131,9 +131,11 @@ function sorted(values: Iterable<string>): string[] {
 }
 
 /**
- * Maps the diff between `base` and `head` (plus the working tree, by default) to the specs it
- * affects. Escalates to every spec when unsure: a global file, a file that reaches no route, a
- * deleted file whose path maps to no route, or a git failure. Throws only on an unknown framework.
+ * Maps the diff between `base` and `head` (plus the working tree when head is HEAD) to the specs
+ * it affects. Escalates to every spec when unsure: a global file, a file that reaches no route or
+ * an API route no spec's sources glob covers, a deleted file whose path maps to no route, or a
+ * git failure. Routes a change reaches that have no spec are reported in newRoutes. Throws only on
+ * an unknown framework.
  */
 export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactResult> {
   const projectRoot = resolve(opts.projectRoot);
@@ -222,12 +224,16 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     return null;
   }
 
-  /** Walks importers upward from a changed file and collects what the adapter classifies. */
+  /**
+   * Walks importers upward from a changed file (itself included) and collects what the adapter
+   * classifies: page routes (pages, and the pages a layout covers), API route files and metadata
+   * files, or stops at the first root-layout or global entry.
+   */
   function walkUp(rel: string) {
     const g = importGraph();
     const routes = new Set<string>();
-    const pageRoutes = new Set<string>();
-    const others: string[] = [];
+    const apis: string[] = [];
+    const metadata: string[] = [];
     const start = join(projectRoot, rel);
     const queue = [start];
     const seen = new Set(queue);
@@ -237,13 +243,14 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       const entry = r.startsWith('../') ? null : adapter.classify(r);
       if (entry?.kind === 'page' && entry.route !== undefined) {
         routes.add(entry.route);
-        pageRoutes.add(entry.route);
       } else if (entry?.kind === 'layout' && entry.coversDir !== undefined) {
         for (const page of pagesUnder(entry.coversDir)) routes.add(page.route);
       } else if (entry?.kind === 'root-layout' || entry?.kind === 'global') {
-        return { routes, pageRoutes, others, global: `reaches ${r} (${entry.kind}), which applies to every route` };
-      } else if (entry !== null) {
-        others.push(r);
+        return { routes, apis, metadata, global: `reaches ${r} (${entry.kind}), which applies to every route` };
+      } else if (entry?.kind === 'api') {
+        apis.push(r);
+      } else if (entry?.kind === 'metadata') {
+        metadata.push(r);
       }
       for (const importer of g.importersOf(abs)) {
         if (!seen.has(importer)) {
@@ -252,14 +259,14 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
         }
       }
     }
-    return { routes, pageRoutes, others, global: null };
+    return { routes, apis, metadata, global: null };
   }
 
-  function unmappedDetail(rel: string, others: readonly string[]): string {
-    const kind = adapter.classify(rel)?.kind;
-    if (kind === 'api') return "API route handler that no spec's sources glob matches";
-    if (kind === 'metadata') return "metadata file that no spec's sources glob matches";
-    if (others.length > 0) return `reaches only API routes or metadata files (${others.join(', ')}), no page, and no spec's sources glob matches it`;
+  const sourcesFor = (rel: string) => sources.filter((s) => s.match(rel) !== null).map((s) => s.id);
+
+  function unmappedDetail(rel: string, metadata: readonly string[]): string {
+    if (adapter.classify(rel)?.kind === 'metadata') return "metadata file that no spec's sources glob matches";
+    if (metadata.length > 0) return `reaches only metadata files (${metadata.join(', ')}), no page, and no spec's sources glob matches it`;
     return mapsRoutes ? "reaches no route and no spec's sources glob matches it" : "no spec's sources glob matches it";
   }
 
@@ -306,39 +313,59 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     if (global !== null) return escalate(rel, 'global', global);
 
     // 4. sources globs.
-    const select = new Set(sources.filter((s) => s.match(rel) !== null).map((s) => s.id));
+    const select = new Set(sourcesFor(rel));
     let mapped = select.size > 0;
 
     if (change.status !== 'D') {
       // 5. walk the import graph up to routes.
       const newRoutes: string[] = [];
-      let others: string[] = [];
+      let metadata: string[] = [];
       if (mapsRoutes) {
         const walk = walkUp(rel);
         if (walk.global !== null) return escalate(rel, 'global', walk.global);
-        others = walk.others;
+        metadata = walk.metadata; // metadata reached alongside a page or API route is ignored
+        // Every route reached, as a page or through a layout, selects its specs or is a new route.
         for (const route of walk.routes) {
           mapped = true;
           const ids = specsForRoute(route);
           for (const id of ids) select.add(id);
-          if (ids.length === 0 && walk.pageRoutes.has(route)) newRoutes.push(route);
+          if (ids.length === 0) newRoutes.push(route);
+        }
+        // The graph cannot see which pages fetch an API route, so each API route the change reaches
+        // must be covered by a sources glob, even when the change also reaches pages.
+        if (walk.apis.includes(rel) && sourcesFor(rel).length === 0) {
+          return unmapped(rel, "API route handler that no spec's sources glob matches");
+        }
+        const uncovered = walk.apis.filter((api) => api !== rel && sourcesFor(api).length === 0);
+        if (uncovered.length > 0) {
+          const routesText = uncovered.length === 1 ? `API route ${uncovered[0]}` : `API routes ${uncovered.join(', ')}`;
+          return unmapped(rel, `reaches ${routesText}, which no spec's sources glob matches`);
+        }
+        for (const api of walk.apis) {
+          mapped = true;
+          for (const id of sourcesFor(api)) select.add(id);
         }
       }
       // 7. nothing selected it and it reached no route.
-      if (!mapped) return unmapped(rel, unmappedDetail(rel, others));
+      if (!mapped) return unmapped(rel, unmappedDetail(rel, metadata));
       return { select: [...select], newRoutes };
     }
 
-    // 6. a deleted file is classified by its path alone.
+    // 6. a deleted file is classified by its path alone. A deleted page never adds a new route;
+    // the surviving pages a deleted layout covered do, when they have no spec.
     const entry = adapter.classify(rel);
-    const routes =
-      entry?.kind === 'page' && entry.route !== undefined
-        ? [entry.route]
-        : entry?.kind === 'layout' && entry.coversDir !== undefined
-          ? pagesUnder(entry.coversDir).map((p) => p.route)
-          : [];
-    for (const route of routes) for (const id of specsForRoute(route)) select.add(id);
-    if (routes.length > 0) mapped = true;
+    const newRoutes: string[] = [];
+    if (entry?.kind === 'page' && entry.route !== undefined) {
+      mapped = true;
+      for (const id of specsForRoute(entry.route)) select.add(id);
+    } else if (entry?.kind === 'layout' && entry.coversDir !== undefined) {
+      for (const page of pagesUnder(entry.coversDir)) {
+        mapped = true;
+        const ids = specsForRoute(page.route);
+        for (const id of ids) select.add(id);
+        if (ids.length === 0) newRoutes.push(page.route);
+      }
+    }
     if (!mapped) {
       // A renamed file is judged by its new name, which was evaluated in the first pass.
       const target = renameTarget(gitPath);
@@ -346,7 +373,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       if (moved !== undefined && moved.ignored !== true) return { select: moved.select, newRoutes: [] };
       return escalate(rel, 'deleted', 'deleted, and its path maps to no route');
     }
-    return { select: [...select], newRoutes: [] };
+    return { select: [...select], newRoutes };
   }
 
   // Rename sources go second so they can lean on their target's result.

@@ -33,10 +33,14 @@ interface Expected {
   ignored?: string[];
   warning?: RegExp;
   reason?: Record<string, string[]>;
+  /** Some escalation has exactly this detail. */
+  detail?: string;
 }
 
 interface GoldenCase {
   name: string;
+  /** Committed on top of the base before the edit; the setup commit becomes the case's base. */
+  setup?: (repo: string) => void;
   edit: (repo: string) => void;
   /** Commit the edit (default); false leaves it in the working tree. */
   commit?: boolean;
@@ -58,10 +62,13 @@ function replaceIn(repo: string, rel: string, from: string, to: string): void {
   writeFile(repo, rel, text.replace(from, to));
 }
 
-function extraSpec(repo: string, id: string, route: string): Spec {
+function extraSpec(repo: string, id: string, route: string, sources: string[] = []): Spec {
   const file = join(repo, SPECS_DIR, `${id}.md`);
-  return parseSpec(`---\nroute: ${route}\npurpose: Extra spec for a test.\nstatus: approved\n---\n`, file, repo).spec;
+  const globs = sources.length > 0 ? `sources:\n${sources.map((g) => `  - "${g}"\n`).join('')}` : '';
+  return parseSpec(`---\nroute: ${route}\npurpose: Extra spec for a test.\n${globs}status: approved\n---\n`, file, repo).spec;
 }
+
+const without = (...ids: string[]) => (base: Spec[]) => base.filter((spec) => !ids.includes(spec.id));
 
 const PAGE = "export default function Page() {\n  return <h1>Deals</h1>;\n}\n";
 
@@ -234,9 +241,15 @@ const CASES: GoldenCase[] = [
     expected: { affected: ['cart'], escalated: false },
   },
   {
-    name: 'edit a JSON file imported by a util (also reaching an API route)',
+    name: 'edit a JSON file a util imports, reaching pages and an uncovered API route',
     edit: (r) => writeFile(r, 'lib/products.json', '[{ "id": "1", "name": "Lamp", "price": 25 }]\n'),
-    expected: { affected: ['products', 'products-id'], escalated: false },
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'unmapped',
+      detail: "reaches API route app/api/search/route.ts, which no spec's sources glob matches",
+      warning: /lib\/products\.json.*app\/api\/search\/route\.ts/,
+    },
   },
   {
     name: 'edit a page and a doc together',
@@ -306,10 +319,82 @@ const CASES: GoldenCase[] = [
     expected: { affected: [], escalated: false, newRoutes: ['/products'] },
   },
   {
-    name: 'edit a layout over pages without specs: nothing selected, and layout coverage adds no new route',
-    specs: (base) => base.filter((spec) => !['cart', 'products', 'products-id'].includes(spec.id)),
+    name: 'edit a layout over pages without specs: their routes are new routes',
+    specs: without('cart', 'products', 'products-id'),
     edit: (r) => append(r, 'app/(shop)/layout.tsx'),
-    expected: { affected: [], escalated: false, newRoutes: [] },
+    expected: { affected: [], escalated: false, newRoutes: ['/cart', '/products', '/products/[id]'] },
+  },
+  {
+    name: 'edit a layout over pages, one without a spec',
+    specs: without('cart'),
+    edit: (r) => append(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: ['products', 'products-id'], escalated: false, newRoutes: ['/cart'] },
+  },
+  {
+    name: 'edit a component a nested layout imports, over a page without a spec',
+    specs: without('cart'),
+    setup: (r) => {
+      writeFile(r, 'components/ShopNav.tsx', 'export default function ShopNav() {\n  return <nav aria-label="Shop" />;\n}\n');
+      replaceIn(r, 'app/(shop)/layout.tsx', "import type { ReactNode } from 'react';", "import type { ReactNode } from 'react';\nimport ShopNav from '@/components/ShopNav';");
+    },
+    edit: (r) => append(r, 'components/ShopNav.tsx'),
+    expected: { affected: ['products', 'products-id'], escalated: false, newRoutes: ['/cart'] },
+  },
+  {
+    name: 'delete a layout over a page without a spec',
+    specs: without('cart'),
+    edit: (r) => removeFile(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: ['products', 'products-id'], escalated: false, newRoutes: ['/cart'] },
+  },
+  {
+    name: 'delete a page that has no spec: no escalation, no new route',
+    specs: without('about'),
+    edit: (r) => removeFile(r, 'app/about/page.tsx'),
+    expected: { affected: [], escalated: false, newRoutes: [], ignored: [] },
+  },
+  {
+    name: 'edit a lib used by pages and by an uncovered API route',
+    edit: (r) => append(r, 'lib/catalog.ts'),
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'unmapped',
+      detail: "reaches API route app/api/search/route.ts, which no spec's sources glob matches",
+      warning: /lib\/catalog\.ts.*app\/api\/search\/route\.ts/,
+    },
+  },
+  {
+    name: 'edit the same lib with its API route covered by a sources glob',
+    specs: (base, r) => [...base, extraSpec(r, 'search', '/search', ['app/api/search/**'])],
+    edit: (r) => append(r, 'lib/catalog.ts'),
+    expected: {
+      affected: ['products', 'products-id', 'search'],
+      escalated: false,
+      reason: { products: ['lib/catalog.ts'], 'products-id': ['lib/catalog.ts'], search: ['lib/catalog.ts'] },
+    },
+  },
+  {
+    name: 'add a lib that only a covered API route imports',
+    edit: (r) => {
+      writeFile(r, 'lib/cart-store.ts', 'export const items: string[] = [];\n');
+      writeFile(r, 'app/api/cart/route.ts', "import { items } from '@/lib/cart-store';\n\nexport async function GET() {\n  return Response.json({ items });\n}\n");
+    },
+    expected: { affected: ['cart'], escalated: false, reason: { cart: ['app/api/cart/route.ts', 'lib/cart-store.ts'] } },
+  },
+  {
+    name: 'a metadata file reached alongside pages is ignored',
+    setup: (r) => writeFile(r, 'app/(shop)/products/opengraph-image.tsx', "import { formatPrice } from '@/lib/format';\n\nexport default function Image() {\n  return formatPrice(1);\n}\n"),
+    edit: (r) => append(r, 'lib/format.ts'),
+    expected: { affected: ['cart', 'index', 'products', 'products-id'], escalated: false },
+  },
+  {
+    name: 'a lib reached only through a metadata file escalates',
+    setup: (r) => {
+      writeFile(r, 'lib/og.ts', "export const title = 'Fixture Shop';\n");
+      writeFile(r, 'app/opengraph-image.tsx', "import { title } from '@/lib/og';\n\nexport default function Image() {\n  return title;\n}\n");
+    },
+    edit: (r) => append(r, 'lib/og.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/og\.ts/ },
   },
   {
     name: 'config ignore globs are added to the built-in list',
@@ -397,6 +482,7 @@ function check(name: string, result: ImpactResult, expected: Expected): void {
   if (expected.ignored) expect(result.ignoredFiles).toEqual(expected.ignored);
   if (expected.warning) expect(result.warnings.some((w) => expected.warning!.test(w))).toBe(true);
   if (expected.reason) expect(result.reason).toEqual(expected.reason);
+  if (expected.detail) expect(result.escalations.map((e) => e.detail)).toContain(expected.detail);
 }
 
 describe('computeImpact golden cases on the next-app fixture', () => {
@@ -405,11 +491,17 @@ describe('computeImpact golden cases on the next-app fixture', () => {
     it(c.name, async () => {
       git(repo, 'checkout', '-q', '-f', '-B', `case-${++n}`, 'base');
       git(repo, 'clean', '-fdq');
+      let base = c.base ?? 'base';
+      if (c.setup) {
+        c.setup(repo);
+        commitAll(repo, `setup: ${c.name}`);
+        base = git(repo, 'rev-parse', 'HEAD').trim();
+      }
       c.edit(repo);
       if (c.commit !== false) commitAll(repo, c.name);
       const result = await computeImpact({
         projectRoot: repo,
-        base: c.base ?? 'base',
+        base,
         framework: c.framework ?? 'nextjs-app',
         specs: c.specs ? c.specs(specs, repo) : specs,
         specsDir: SPECS_DIR,
@@ -429,6 +521,22 @@ describe('computeImpact golden cases on the next-app fixture', () => {
     const result = await computeImpact({ projectRoot: repo, base: 'base', workingTree: false, framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
     check('workingTree: false ignores uncommitted edits', result, { affected: [], escalated: false });
     expect(result.changedFiles).toEqual([]);
+  });
+
+  it('skips the working tree by default when head is a ref other than HEAD; an explicit workingTree wins', async () => {
+    git(repo, 'checkout', '-q', '-f', '-B', 'head-ref', 'base');
+    git(repo, 'clean', '-fdq');
+    append(repo, 'components/Map.tsx');
+    commitAll(repo, 'head ref');
+    writeFile(repo, 'lib/unused.ts', 'export const unused = 1;\n'); // untracked: escalates when included
+    const opts = { projectRoot: repo, base: 'base', framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR };
+    const byRef = await computeImpact({ ...opts, head: 'head-ref' });
+    check('head: a branch name (working tree skipped by default)', byRef, { affected: ['about'], escalated: false });
+    expect(byRef.changedFiles).toEqual([{ path: 'components/Map.tsx', status: 'M' }]);
+    const explicit = await computeImpact({ ...opts, head: 'head-ref', workingTree: true });
+    check('head: a branch name, workingTree: true', explicit, { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/unused\.ts/ });
+    const byHead = await computeImpact({ ...opts, head: 'HEAD' });
+    check("head: 'HEAD' (working tree included by default)", byHead, { affected: ALL, escalated: true, rule: 'unmapped' });
   });
 
   it('reports the shape of an escalation: every spec, the escalating file under each, the detail', async () => {

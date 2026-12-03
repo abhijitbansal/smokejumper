@@ -44,7 +44,7 @@ export interface ImpactResult {
   changedFiles: ChangedFile[];
   /** Project-relative (files outside the project root as ../ paths). */
   ignoredFiles: string[];
-  /** Page routes with no spec whose page file, or something it imports, changed. */
+  /** Routes with no spec that a change reaches, as a page or through a layout's coverage (a deleted page adds none). */
   newRoutes: string[];
   warnings: string[];
 }
