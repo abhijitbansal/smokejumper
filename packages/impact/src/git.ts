@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process';
 import type { ChangedFile } from './types';
 
+// Plumbing flags left out of error messages so they read like the command a person would type.
+const OUTPUT_FLAGS = new Set(['-z', '--no-color', '--no-ext-diff', '--no-relative', '--end-of-options', '--']);
+
 /** A git command failed (unknown base, shallow history, not a repository, git missing). */
 export class GitError extends Error {
   readonly args: readonly string[];
@@ -11,7 +14,8 @@ export class GitError extends Error {
 
   constructor(args: readonly string[], stderr: string, exitCode: number | null) {
     const detail = stderr.trim() || 'no error output';
-    super(`git ${args.join(' ')} failed${exitCode === null ? '' : ` (exit ${exitCode})`}: ${detail}`);
+    const command = args.filter((a) => !OUTPUT_FLAGS.has(a)).join(' ');
+    super(`git ${command} failed${exitCode === null ? '' : ` (exit ${exitCode})`}: ${detail}`);
     this.name = 'GitError';
     this.args = args;
     this.stderr = stderr.trim();

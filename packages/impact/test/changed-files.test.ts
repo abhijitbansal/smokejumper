@@ -148,8 +148,9 @@ describe('getChangedFiles', () => {
   it('throws GitError carrying git stderr for an unknown base', async () => {
     const error = await getChangedFiles(repo, 'no-such-base').catch((e: unknown) => e);
     expect(error).toBeInstanceOf(GitError);
-    expect((error as GitError).message).toContain('no-such-base');
+    expect((error as GitError).message).toMatch(/^git diff --name-status -M no-such-base\.\.\.HEAD failed \(exit 128\): fatal: /);
     expect((error as GitError).stderr).toMatch(/bad revision|unknown revision/);
+    expect((error as GitError).exitCode).toBe(128);
   });
 
   it('treats a base that looks like an option as a revision, never as an option', async () => {
