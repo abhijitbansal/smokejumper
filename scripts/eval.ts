@@ -1,8 +1,10 @@
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromium, type BrowserServer } from 'playwright';
+import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { gate, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score } from './eval-score.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -12,12 +14,32 @@ const port = Number(process.env.FIXTURE_PORT ?? 3100);
 const baseURL = `http://localhost:${port}`;
 const env = { ...process.env, NEXT_TELEMETRY_DISABLED: '1', PREVIEW_URL: baseURL };
 
-function run(label: string, command: string, args: string[], cwd: string): void {
-  const r = spawnSync(command, args, { cwd, env, stdio: 'inherit' });
-  if (r.status !== 0) {
-    console.error(`eval: ${label} failed (exit ${r.status})`);
-    process.exit(1);
-  }
+function exec(command: string, args: string[], cwd: string, extraEnv: Record<string, string> = {}, quiet = false): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd, env: { ...env, ...extraEnv } });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d: Buffer) => (stdout += d));
+    child.stderr.on('data', (d: Buffer) => (stderr += d));
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (!quiet && code !== 0) process.stderr.write(stdout + stderr);
+      resolve({ code, stdout, stderr });
+    });
+  });
+}
+
+async function build(label: string, command: string, args: string[], cwd: string): Promise<void> {
+  const r = await exec(command, args, cwd);
+  if (r.code !== 0) throw new Error(`${label} failed (exit ${r.code})`);
+}
+
+const lockfile = join(root, 'pnpm-lock.yaml');
+async function buildFixture(): Promise<string> {
+  if (await isBuildCurrent(fixtureDir, lockfile)) return 'cached';
+  await build('fixture build', process.execPath, [join(root, 'scripts', 'fixture.ts'), 'build'], root);
+  await writeBuildStamp(fixtureDir, lockfile);
+  return 'built';
 }
 
 function portFree(p: number): Promise<boolean> {
@@ -50,19 +72,19 @@ interface CliRun {
   exitCode: number | null;
 }
 
-function runCli(mode: EvalMode): CliRun {
+async function runCli(mode: EvalMode, ws: string): Promise<CliRun> {
   const args = mode === 'run' ? ['run', '--json'] : ['crawl', `${baseURL}/`, '--json'];
   const started = Date.now();
-  const r = spawnSync(process.execPath, [cliBin, ...args], { cwd: fixtureDir, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = await exec(process.execPath, [cliBin, ...args], fixtureDir, { SMOKEJUMPER_BROWSER_WS: ws }, true);
   const wallMs = Date.now() - started;
-  process.stderr.write(r.stderr);
+  process.stderr.write(`--- ${mode} ---\n${r.stderr}`);
   let report: { findings: EvalFinding[]; pages: unknown[] };
   try {
     report = JSON.parse(r.stdout);
   } catch {
-    throw new Error(`smokejumper ${mode} printed no report (exit ${r.status})`);
+    throw new Error(`smokejumper ${mode} printed no report (exit ${r.code})`);
   }
-  return { mode, wallMs, pages: report.pages.length, findings: report.findings, exitCode: r.status };
+  return { mode, wallMs, pages: report.pages.length, findings: report.findings, exitCode: r.code };
 }
 
 function perRoute(findings: EvalFinding[]): string {
@@ -80,6 +102,7 @@ function perRoute(findings: EvalFinding[]): string {
 }
 
 let server: ChildProcess | undefined;
+let browserServer: BrowserServer | undefined;
 function stopServer(): void {
   if (server?.pid) {
     try {
@@ -89,30 +112,36 @@ function stopServer(): void {
     }
   }
 }
+async function stopAll(): Promise<void> {
+  stopServer();
+  await browserServer?.close().catch(() => undefined);
+}
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
-    stopServer();
-    process.exit(130);
+    stopAll().finally(() => process.exit(130));
   });
 }
 
 async function main(): Promise<number> {
+  const started = Date.now();
   if (!(await portFree(port))) {
     console.error(`eval: port ${port} is busy. Stop whatever uses it or set FIXTURE_PORT to a free port.`);
     return 2;
   }
-  run('CLI build', join(root, 'node_modules', '.bin', 'tsup'), [], join(root, 'packages', 'cli'));
-  run('fixture build', process.execPath, [join(root, 'scripts', 'fixture.ts'), 'build'], root);
+  const [, fixtureState] = await Promise.all([
+    build('CLI build', join(root, 'node_modules', '.bin', 'tsup'), [], join(root, 'packages', 'cli')),
+    buildFixture(),
+  ]);
+  console.log(`fixture build: ${fixtureState}`);
 
   server = spawn(process.execPath, [join(root, 'scripts', 'fixture.ts'), 'start'], { cwd: root, env: { ...env, FIXTURE_PORT: String(port) }, stdio: 'ignore', detached: true });
   try {
     await waitFor200(`${baseURL}/`, 60_000);
+    browserServer = await chromium.launchServer({ headless: true });
+    const ws = browserServer.wsEndpoint();
     const manifest = JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[];
-    const results: Array<{ run: CliRun; score: Score }> = [];
-    for (const mode of ['run', 'crawl'] as const) {
-      const cli = runCli(mode);
-      results.push({ run: cli, score: scoreRun({ findings: cli.findings }, manifest, { mode, flows: false, model: false }) });
-    }
+    const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(mode, ws)));
+    const results = runs.map((cli) => ({ run: cli, score: scoreRun({ findings: cli.findings }, manifest, { mode: cli.mode, flows: false, model: false }) }));
     console.log('\nmode   recall        false positives  trap hits  pages  wall');
     let pass = true;
     for (const { run: r, score } of results) {
@@ -128,16 +157,17 @@ async function main(): Promise<number> {
     console.log('\nfindings per route:');
     for (const { run: r } of results) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
     console.log('\nnot scored yet: flow-only bug (needs flows) and the shipping-total judge bug (needs a model).');
+    console.log(`eval wall time: ${((Date.now() - started) / 1000).toFixed(1)} s`);
     return pass ? 0 : 1;
   } finally {
-    stopServer();
+    await stopAll();
   }
 }
 
 main().then(
   (code) => process.exit(code),
-  (e: unknown) => {
-    stopServer();
+  async (e: unknown) => {
+    await stopAll();
     console.error(`eval: ${(e as Error).message}`);
     process.exit(2);
   },
