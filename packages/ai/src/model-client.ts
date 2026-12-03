@@ -30,6 +30,8 @@ export interface ModelClient {
 
 /** One answer plus one retry that sends the validation error back (D35). */
 const MAX_ATTEMPTS = 2;
+/** chars/4 undercounts CJK, emoji and code, so the reservation holds the input estimate x1.5 (R1) */
+const INPUT_ESTIMATE_MARGIN = 1.5;
 const MAX_ERROR_CHARS = 1_000;
 
 /**
@@ -71,7 +73,7 @@ export function createModelClient(opts: {
     let lastError = '';
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      const estimateUsd = costUsd(pricing, estimateInputTokens(messages), req.maxTokens);
+      const estimateUsd = costUsd(pricing, Math.ceil(estimateInputTokens(messages) * INPUT_ESTIMATE_MARGIN), req.maxTokens);
       const reservation = budget.reserve(estimateUsd);
       if (!reservation) return { ok: false, reason: 'budget' };
 

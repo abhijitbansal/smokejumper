@@ -74,6 +74,8 @@ export class Budget {
         if (closed) throw new Error('reservation already settled or released');
         close();
         this.#spentUsd += actualUsd;
+        // an actual cost above the estimate (text that tokenises worse than chars/4) must not let more calls start
+        if (this.#spentUsd >= this.maxUsd && this.#spentUsd > 0) this.#exhausted = 'usd';
       },
       release: (): void => {
         if (!closed) close();

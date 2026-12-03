@@ -195,4 +195,23 @@ describe('Budget', () => {
       expect(b.reservedUsd).toBe(5);
     });
   });
+
+  describe('overspend (R1)', () => {
+    it('a settle that brings spent to the maximum makes the budget exhausted, so no new call starts', () => {
+      const b = new Budget({ maxUsd: 1, deadline: Number.POSITIVE_INFINITY });
+      b.reserve(0.5)!.settle(1);
+      expect(b.exhausted).toBe('usd');
+      expect(b.reserve(0)).toBeNull();
+      expect(b.canSpend(0)).toBe(false);
+    });
+    it('a settle below the maximum leaves the budget open (positive control), and a free model on a zero budget stays usable', () => {
+      const b = new Budget({ maxUsd: 1, deadline: Number.POSITIVE_INFINITY });
+      b.reserve(0.5)!.settle(0.99);
+      expect(b.exhausted).toBe(false);
+      const free = new Budget({ maxUsd: 0, deadline: Number.POSITIVE_INFINITY });
+      free.reserve(0)!.settle(0);
+      expect(free.exhausted).toBe(false);
+      expect(free.reserve(0)).not.toBeNull();
+    });
+  });
 });

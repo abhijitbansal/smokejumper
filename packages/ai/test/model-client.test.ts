@@ -130,14 +130,14 @@ describe('createModelClient', () => {
   it('estimates input tokens plus maxTokens at the model price', async () => {
     const pricing = { dollar: { inputPerMTok: 1_000_000, outputPerMTok: 1_000_000 } }; // $1 per token
     const req = { model: 'dollar', system: 'abcd', user: [{ type: 'text', text: 'efgh' }] as ContentPart[], schema: VerdictSchema, maxTokens: 100 };
-    // estimate = ceil(8 chars / 4) = 2 input tokens + 100 output tokens = $102
+    // estimate = ceil(ceil(8 chars / 4) * 1.5) = 3 input tokens + 100 output tokens = $103 (R1: input estimate x1.5)
     const fits = scriptedProvider([{ text: '{"verdict":"pass"}', usage: { inputTokens: 2, outputTokens: 5 } }]);
-    const exact = createModelClient({ provider: fits.provider, budget: new Budget({ maxUsd: 102, deadline: Infinity }), logger: memoryLogger(), baseURL: REMOTE, pricing });
+    const exact = createModelClient({ provider: fits.provider, budget: new Budget({ maxUsd: 103, deadline: Infinity }), logger: memoryLogger(), baseURL: REMOTE, pricing });
     expect((await exact.call('resolver', req)).ok).toBe(true);
     expect(exact.spentUsd).toBe(7);
 
     const short = scriptedProvider(['{"verdict":"pass"}']);
-    const tight = createModelClient({ provider: short.provider, budget: new Budget({ maxUsd: 101.5, deadline: Infinity }), logger: memoryLogger(), baseURL: REMOTE, pricing });
+    const tight = createModelClient({ provider: short.provider, budget: new Budget({ maxUsd: 102.5, deadline: Infinity }), logger: memoryLogger(), baseURL: REMOTE, pricing });
     expect(await tight.call('resolver', req)).toEqual({ ok: false, reason: 'budget' });
     expect(short.requests).toHaveLength(0);
   });
@@ -304,6 +304,35 @@ describe('createModelClient', () => {
       expect(budget.reservedUsd).toBe(0);
       expect(budget.spentUsd).toBe(0);
       expect((await client.call('judge', request)).ok).toBe(true);
+    });
+  });
+
+  describe('actual cost above the estimate (R1)', () => {
+    const request = { model: 'claude-haiku-4-5', system: 'sys', user, schema: VerdictSchema, maxTokens: 400 };
+    it('stops starting calls as soon as spent reaches the maximum, even when each call cost twice its reservation', async () => {
+      // estimate at x1.5 input is about $0.0020; a call that really used 4000 input tokens costs about $0.0060
+      const heavy: CompletionResult = { text: '{"verdict":"pass"}', usage: { inputTokens: 4000, outputTokens: 400 } };
+      const { provider, requests } = scriptedProvider([heavy, heavy, heavy, heavy]);
+      const budget = new Budget({ maxUsd: 0.0085, deadline: Number.POSITIVE_INFINITY });
+      const client = createModelClient({ provider, budget, logger: memoryLogger(), baseURL: REMOTE });
+      expect((await client.call('judge', request)).ok).toBe(true);
+      expect((await client.call('judge', request)).ok).toBe(true);
+      expect(budget.spentUsd).toBeGreaterThanOrEqual(0.0085);
+      expect(budget.exhausted).toBe('usd');
+      expect(await client.call('judge', request)).toEqual({ ok: false, reason: 'budget' });
+      expect(requests).toHaveLength(2);
+    });
+    it('reserves 1.5 times the input estimate plus the output cap', async () => {
+      const big: ContentPart[] = [{ type: 'text', text: 'x'.repeat(40_000) }]; // about 10,000 tokens
+      const { provider, requests } = scriptedProvider(['{"verdict":"pass"}']);
+      // $1 per M input: 10,000 tokens = 0.01 at x1, 0.015 at x1.5; plus 400 output tokens at $5/M = 0.002
+      const tight = new Budget({ maxUsd: 0.0165, deadline: Number.POSITIVE_INFINITY });
+      const refused = createModelClient({ provider, budget: tight, logger: memoryLogger(), baseURL: REMOTE });
+      expect(await refused.call('judge', { ...request, user: big })).toEqual({ ok: false, reason: 'budget' });
+      expect(requests).toHaveLength(0);
+      const roomy = new Budget({ maxUsd: 0.02, deadline: Number.POSITIVE_INFINITY });
+      const ok = createModelClient({ provider, budget: roomy, logger: memoryLogger(), baseURL: REMOTE });
+      expect((await ok.call('judge', { ...request, user: big })).ok).toBe(true);
     });
   });
 });

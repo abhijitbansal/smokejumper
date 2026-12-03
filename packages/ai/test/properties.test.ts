@@ -35,6 +35,35 @@ describe('Budget properties', () => {
   );
 });
 
+describe('Budget overshoot property (R1)', () => {
+  const op = fc.oneof(
+    fc.record({ kind: fc.constant('reserve' as const), quarters: fc.integer({ min: 0, max: 8 }), factor: fc.integer({ min: 0, max: 3 }) }),
+    fc.record({ kind: fc.constant('close' as const), pick: fc.nat(10), release: fc.boolean() }),
+  );
+  test.prop([fc.integer({ min: 1, max: 20 }), fc.array(op, { maxLength: 50 })], { numRuns: 300 })(
+    'once spent reaches the maximum nothing new starts, whatever the actual costs were',
+    (maxQuarters, ops) => {
+      const max = maxQuarters / 4;
+      const budget = new Budget({ maxUsd: max, deadline: Number.POSITIVE_INFINITY });
+      const open: Array<{ r: Reservation; actual: number }> = [];
+      for (const o of ops) {
+        if (o.kind === 'reserve') {
+          const r = budget.reserve(o.quarters / 4);
+          if (r) open.push({ r, actual: (o.quarters / 4) * o.factor });
+        } else if (open.length > 0) {
+          const [{ r, actual }] = open.splice(o.pick % open.length, 1) as [{ r: Reservation; actual: number }];
+          if (o.release) r.release();
+          else r.settle(actual);
+        }
+        if (budget.spentUsd >= max) {
+          expect(budget.reserve(0)).toBeNull();
+          expect(budget.reserve(0.25)).toBeNull();
+        }
+      }
+    },
+  );
+});
+
 describe('ActionCache properties', () => {
   const text = fc.string({ minLength: 1, maxLength: 20 });
   const stepEntry = (flowId: string, stepIndex: number, stepText: string, actionName: string, route: string): CacheEntry => ({
