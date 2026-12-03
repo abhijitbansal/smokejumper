@@ -216,6 +216,29 @@ describe('executeRun', () => {
     expect(outcome.warnings).toEqual([]);
   });
 
+  it('crawl: never probes a link to another origin (R6), while a same-origin link is probed (positive control)', async () => {
+    await fresh();
+    const foreign = await startServer({ routes: { '/x': page('Foreign') } });
+    const home = await startServer({
+      routes: {
+        '/': page('Home', `<a href="${foreign.url}/x">foreign</a> <a href="/own">own</a>`),
+        '/own': page('Own'),
+      },
+    });
+    try {
+      const outcome = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${home.url}/`, maxPages: 5, excludes: [], viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(foreign.requests).toEqual([]);
+      expect(home.requests.map((r) => r.url)).toContain('/own');
+      expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/own']);
+    } finally {
+      await foreign.close();
+      await home.close();
+    }
+  });
+
   it('crawl: respects maxPages and says so', async () => {
     await fresh();
     const outcome = await executeRun(
