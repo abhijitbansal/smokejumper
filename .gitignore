@@ -1,7 +1,7 @@
 node_modules/
 dist/
 .next/
-.smokejumper/runs/
+**/.smokejumper/runs/
 .auth/
 .scratch/
 *.tsbuildinfo
