@@ -12,7 +12,7 @@ Dec 3, 2026 · AJ
 
 ## Goals, non-goals, principles
 
-v1 goal: point smokejumper at a URL or a repo plus a preview URL, and get a reliable pass/fail with evidence in under 3 minutes on a typical PR, for under $0.05 in model cost.
+v1 goal: point smokejumper at a URL or a repo plus a preview URL, and get a reliable pass/fail with evidence in under 3 minutes on a typical PR, for under $0.50 in model cost.
 
 **Goals**
 
@@ -117,7 +117,7 @@ export default defineConfig({
   auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
   model: { baseURL: 'https://api.anthropic.com/v1', name: 'claude-haiku', judge: 'advisory' },
   cache: { dir: '.smokejumper/cache' },  // committed to git or restored from CI cache
-  budget: { maxUsdPerRun: 0.25, maxMinutes: 10 },
+  budget: { maxUsdPerRun: 0.50, maxMinutes: 10 },
   crawl: { maxPages: 50, sameOrigin: true },
 });
 ```
