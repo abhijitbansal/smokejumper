@@ -1,0 +1,178 @@
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { BUGGY_PAGE, CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
+
+describe('smokejumper CLI (built dist/cli.js)', () => {
+  let server: TestServer;
+  beforeAll(async () => {
+    server = await startServer({
+      routes: {
+        '/clean': respond.html(CLEAN_PAGE),
+        '/buggy': respond.html(BUGGY_PAGE),
+        '/a': respond.html(page('<p>a</p>')),
+      },
+    });
+  });
+  afterAll(() => server.close());
+
+  describe('argument errors', () => {
+    it('exits 2 for an unknown flag and lists the accepted flags', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', server.url, '--bogus'], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("unknown option '--bogus'");
+      for (const flag of ['--max-pages', '--viewports', '--dev-server', '--json', '--config', '--cwd']) {
+        expect(r.stderr, flag).toContain(flag);
+      }
+    });
+
+    it('exits 2 for an unknown command and lists the commands', async () => {
+      const r = await runCli(['frobnicate'], { cwd: await tempProject() });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("unknown command 'frobnicate'");
+      expect(r.stderr).toMatch(/accepted commands:.*crawl.*run/);
+    });
+
+    it('exits 2 for a missing url, a bad url and bad viewports', async () => {
+      const cwd = await tempProject();
+      expect((await runCli(['crawl'], { cwd })).code).toBe(2);
+      expect((await runCli(['crawl', 'not a url'], { cwd })).code).toBe(2);
+      for (const bad of ['abc', '100', '375,99999', '']) {
+        const r = await runCli(['crawl', server.url, '--viewports', bad], { cwd });
+        expect(r.code, bad).toBe(2);
+        expect(r.stderr, bad).toMatch(/viewports/);
+      }
+      expect((await runCli(['crawl', server.url, '--max-pages', '0'], { cwd })).code).toBe(2);
+    });
+
+    it('prints help and the version with exit 0', async () => {
+      const cwd = await tempProject();
+      const help = await runCli(['--help'], { cwd });
+      expect(help.code).toBe(0);
+      expect(help.stdout).toContain('crawl');
+      expect(help.stdout).toContain('run');
+      expect((await runCli(['--version'], { cwd })).code).toBe(0);
+    });
+  });
+
+  describe('crawl', () => {
+    it('exits 0 on a clean site and writes report.json, report.html and latest.txt', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
+      expect(r.stderr).toContain('PASS');
+      expect(r.code).toBe(0);
+      const run = await latestRun(cwd);
+      expect(run.report.schemaVersion).toBe(1);
+      expect(run.report.summary).toMatchObject({ gating: 0, pages: 1, exitCode: 0 });
+      await access(join(run.dir, 'report.html'));
+      await access(join(run.dir, 'screenshots'));
+    });
+
+    it('exits 1 with gating findings (also proves in-page code survives the bundle, D77) and prints a summary', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', `${server.url}/buggy`, '--viewports', '375,1440'], { cwd });
+      expect(r.code).toBe(1);
+      expect(r.stderr).toContain('FAIL');
+      expect(r.stderr).toContain('overflow');
+      const { report } = await latestRun(cwd);
+      const sources = report.findings.map((f: { source: string; gating: boolean }) => `${f.source}:${f.gating}`);
+      expect(sources).toContain('overflow:true');
+      expect(sources).toContain('a11y:true');
+      expect(report.findings.find((f: { source: string }) => f.source === 'a11y').details.ruleId).toBe('label');
+      expect(report.findings.find((f: { source: string }) => f.source === 'overflow').viewports).toEqual([375]);
+    });
+
+    it('--json prints the report on stdout', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440', '--json'], { cwd });
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.stdout).summary.exitCode).toBe(0);
+    });
+
+    it('exits 2 when the site is unreachable or the start page is a 404', async () => {
+      const dead = await startServer();
+      const url = dead.url;
+      await dead.close();
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', url], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(`cannot reach ${url}`);
+      const missing = await runCli(['crawl', `${server.url}/nope`, '--viewports', '1440'], { cwd });
+      expect(missing.code).toBe(2);
+      expect(missing.stderr).toContain('status 404');
+    });
+  });
+
+  describe('run', () => {
+    const configTs = (url: string) =>
+      `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: process.env.PREVIEW_URL ?? '${url}', viewports: [1440] });\n`;
+    const spec = (route: string, extra = '') => `---\nroute: ${route}\npurpose: test\nstatus: approved\n${extra}---\n`;
+
+    it('exits 2 without a config and names smokejumper init', async () => {
+      const r = await runCli(['run'], { cwd: await tempProject() });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('smokejumper init');
+    });
+
+    it('loads a .ts config through plain Node and runs the specs', async () => {
+      const cwd = await tempProject(
+        { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') },
+        { linkCli: true },
+      );
+      const r = await runCli(['run'], { cwd });
+      expect(r.stderr).not.toMatch(/cannot find|ERR_/i);
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(cwd);
+      expect(report.run.mode).toBe('run');
+      expect(report.pages.map((p: { route: string }) => p.route).sort()).toEqual(['/a', '/clean']);
+    });
+
+    it('gates on a bug, but never when the spec is a draft; --base-url and PREVIEW_URL are honoured', async () => {
+      const cwd = await tempProject(
+        { 'smokejumper.config.ts': configTs('http://127.0.0.1:1'), 'smokejumper/specs/buggy.md': spec('/buggy') },
+        { linkCli: true },
+      );
+      const r = await runCli(['run', '--base-url', server.url], { cwd });
+      expect(r.code).toBe(1);
+      const draft = await tempProject(
+        { 'smokejumper.config.ts': configTs('http://127.0.0.1:1'), 'smokejumper/specs/buggy.md': spec('/buggy').replace('approved', 'draft') },
+        { linkCli: true },
+      );
+      const d = await runCli(['run'], { cwd: draft, env: { PREVIEW_URL: server.url } });
+      expect(d.code).toBe(0);
+      expect((await latestRun(draft)).report.findings.length).toBeGreaterThan(0);
+    });
+
+    it('--spec filters by id or file, and a pattern matching nothing exits 2 listing the spec ids', async () => {
+      const files = { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') };
+      const cwd = await tempProject(files, { linkCli: true });
+      const ok = await runCli(['run', '--spec', 'cle*'], { cwd });
+      expect(ok.code).toBe(0);
+      expect((await latestRun(cwd)).report.pages).toHaveLength(1);
+      const none = await runCli(['run', '--spec', 'nomatch*'], { cwd });
+      expect(none.code).toBe(2);
+      expect(none.stderr).toMatch(/clean/);
+      expect(none.stderr).toMatch(/\ba\b/);
+    });
+
+    it('exits 2 listing every spec error, and for an auth name that is not configured', async () => {
+      const bad = await tempProject(
+        { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/x.md': '---\nroute: /x\n---\n', 'smokejumper/specs/y.md': '---\nroute: /y\npurpose: p\nbogus: 1\n---\n' },
+        { linkCli: true },
+      );
+      const r = await runCli(['run'], { cwd: bad });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('x.md');
+      expect(r.stderr).toContain('y.md');
+      const auth = await tempProject(
+        { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/a.md': spec('/a', 'auth: admin\n') },
+        { linkCli: true },
+      );
+      const a = await runCli(['run'], { cwd: auth });
+      expect(a.code).toBe(2);
+      expect(a.stderr).toMatch(/a\.md.*admin/s);
+    });
+  });
+});
