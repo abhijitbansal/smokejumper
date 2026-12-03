@@ -1,0 +1,66 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { captureAriaSnapshot, type Judge, type Judgment } from '@smokejumper/core';
+import type { ModelClient } from './model-client';
+import { buildJudgePrompt } from './prompts/judge';
+import { JudgeOutputSchema } from './schemas';
+
+export interface JudgeOptions {
+  client: ModelClient;
+  model: string;
+}
+
+const short = (e: string): string => e.split('\n')[0] as string;
+
+/**
+ * One model call per spec state (D36). The page's accessibility snapshot, a screenshot and the spec's
+ * purpose, invariants and notes go in; one verdict per invariant comes out, matched by index. The
+ * result is advisory: nothing here can fail a run.
+ */
+export function createJudge(opts: JudgeOptions): Judge {
+  return {
+    async judge(page, { spec, runDir }): Promise<Judgment[]> {
+      const invariants = spec.frontmatter.invariants;
+      if (invariants.length === 0) return [];
+      const base = { specId: spec.id, route: spec.frontmatter.route };
+
+      const screenshotRel = `screenshots/${spec.id}-judge.png`;
+      const png = await page.screenshot({ type: 'png' });
+      await mkdir(join(runDir, 'screenshots'), { recursive: true });
+      await writeFile(join(runDir, screenshotRel), png);
+
+      const prompt = buildJudgePrompt({
+        purpose: spec.frontmatter.purpose,
+        invariants,
+        notes: spec.body,
+        ariaSnapshot: await captureAriaSnapshot(page),
+        hasScreenshot: true,
+      });
+      const res = await opts.client.call('judge', {
+        model: opts.model,
+        system: prompt.system,
+        user: [...prompt.user, { type: 'image', mediaType: 'image/png', base64: png.toString('base64'), ref: screenshotRel }],
+        schema: JudgeOutputSchema,
+        maxTokens: 1500,
+      });
+      if (!res.ok) {
+        const verdict = res.reason === 'budget' ? ('skipped-budget' as const) : ('unsure' as const);
+        const reason = res.reason === 'budget' ? 'the model budget was used up before this judgment' : `the judge call failed (${res.reason}${res.error ? `: ${short(res.error)}` : ''})`;
+        return invariants.map((invariant) => ({ ...base, invariant, verdict, reason, evidence: {} }));
+      }
+      const byIndex = new Map<number, (typeof res.value.verdicts)[number]>();
+      for (const v of res.value.verdicts) if (v.index < invariants.length && !byIndex.has(v.index)) byIndex.set(v.index, v);
+      return invariants.map((invariant, i): Judgment => {
+        const v = byIndex.get(i);
+        if (!v) return { ...base, invariant, verdict: 'unsure', reason: 'the judge gave no verdict for this invariant', evidence: { screenshot: screenshotRel } };
+        return {
+          ...base,
+          invariant,
+          verdict: v.verdict,
+          reason: v.evidence ? `${v.reason} (evidence: ${v.evidence})` : v.reason,
+          evidence: { screenshot: screenshotRel },
+        };
+      });
+    },
+  };
+}

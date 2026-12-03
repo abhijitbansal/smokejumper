@@ -1,0 +1,228 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Browser, BrowserContext } from 'playwright';
+import type { ChecksConfig, Spec } from '@smokejumper/spec';
+import { findingId, fingerprint } from './findings';
+import { cropFinding, DEFAULT_EXCLUDES, MAX_CROPS, recordRequests, suppressionsFor } from './page-pass';
+import { viewportFor } from './viewport';
+import type {
+  CheckPlugin,
+  CheckSession,
+  Evidence,
+  FlowExecutor,
+  FlowResult,
+  Judge,
+  Judgment,
+  LinkStatusCache,
+  PageResult,
+  RunOutcome,
+} from './types';
+
+export interface FlowPassInput {
+  browser: Browser;
+  spec: Spec;
+  baseURL: string;
+  width: number;
+  /** listener checks only: console, failed-requests, duplicate-requests */
+  checks: CheckPlugin[];
+  checksConfig?: ChecksConfig;
+  storageState?: string;
+  devServer: boolean;
+  links: LinkStatusCache;
+  excludes: string[];
+  runDir: string;
+  key: string;
+  flows: FlowExecutor;
+  judge?: Judge;
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
+  onContext?: (context: BrowserContext) => Promise<void>;
+}
+
+export interface FlowPassResult {
+  page: PageResult;
+  findings: RunOutcome['findings'];
+  flows: FlowResult[];
+  judgments: Judgment[];
+  warnings: string[];
+}
+
+function failedStepIndex(flow: FlowResult): number {
+  const failed = flow.steps.find((s) => s.status === 'failed');
+  if (failed) return failed.index;
+  return flow.expect?.status === 'failed' ? flow.steps.length : 0;
+}
+
+export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult> {
+  const started = Date.now();
+  const warnings: string[] = [];
+  const { spec } = input;
+  const route = spec.frontmatter.route;
+  const url = new URL(spec.frontmatter.url ?? route, input.baseURL).href;
+  const navigationMs = input.timeouts?.navigationMs ?? 30_000;
+  const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
+  const settleMs = input.timeouts?.settleMs ?? 500;
+  const viewport = viewportFor(input.width);
+  const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
+  await Promise.all(['screenshots', 'requests', 'traces'].map((d) => mkdir(join(input.runDir, d), { recursive: true })));
+
+  const context = await input.browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+    isMobile: viewport.isMobile,
+    hasTouch: viewport.isMobile,
+    ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
+  });
+  try {
+    await input.onContext?.(context);
+    await context.tracing.start({ screenshots: true, snapshots: true });
+    const page = await context.newPage();
+    let phase = 'load';
+    const requestLog = recordRequests(page, () => phase);
+    const sessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks
+      .filter((c) => c.listener)
+      .map((plugin) => ({
+        plugin,
+        session: plugin.create({
+          route,
+          url,
+          origin: new URL(url).origin,
+          viewport,
+          suppressions: suppressionsFor(input.checksConfig, plugin.id),
+          devServer: input.devServer,
+          phase: () => phase,
+          links: input.links,
+          excludes,
+        }),
+      }));
+    for (const { session } of sessions) await session.setup(page);
+
+    let status: number | null = null;
+    let navigated = false;
+    try {
+      status = (await page.goto(url, { waitUntil: 'load', timeout: navigationMs }))?.status() ?? null;
+      navigated = true;
+    } catch (e) {
+      warnings.push(`navigation failed for ${url}: ${(e as Error).message.split('\n')[0]}`);
+    }
+
+    const flows: FlowResult[] = [];
+    const judgments: Judgment[] = [];
+    if (navigated) {
+      try {
+        await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
+      } catch {
+        warnings.push(`network did not go idle within ${networkIdleMs} ms on ${url}; continuing`);
+      }
+      await page.waitForTimeout(settleMs);
+      for (const { plugin, session } of sessions) {
+        try {
+          await session.collect(page);
+        } catch (e) {
+          warnings.push(`check ${plugin.id} failed during collect: ${(e as Error).message.split('\n')[0]}`);
+        }
+      }
+      for (const flow of spec.frontmatter.flows) {
+        flows.push(
+          await input.flows.run(page, {
+            spec,
+            flow,
+            baseURL: input.baseURL,
+            setPhase: (p) => {
+              phase = p;
+            },
+            runDir: input.runDir,
+          }),
+        );
+      }
+      if (input.judge && spec.frontmatter.invariants.length > 0) {
+        phase = 'judge';
+        try {
+          judgments.push(...(await input.judge.judge(page, { spec, runDir: input.runDir })));
+        } catch (e) {
+          if ((e as Error).name === 'CacheError') throw e;
+          warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+        }
+      }
+    }
+
+    const raw: RunOutcome['findings'] = [];
+    for (const { plugin, session } of sessions) {
+      try {
+        for (const f of await session.evaluate()) {
+          raw.push({ ...f, route, url, viewport: input.width, specId: spec.id, evidence: {} });
+        }
+      } catch (e) {
+        warnings.push(`check ${plugin.id} failed during evaluate: ${(e as Error).message.split('\n')[0]}`);
+      }
+      warnings.push(...(session.warnings?.() ?? []));
+    }
+    for (const flow of flows) {
+      if (flow.status !== 'failed' && flow.status !== 'error') continue;
+      const index = failedStepIndex(flow);
+      raw.push({
+        checkId: 'flow',
+        severity: 'high',
+        gating: true,
+        message: `Flow "${flow.flowId}" failed: ${flow.error ?? 'unknown error'}`,
+        target: `flow:${flow.flowId}:${index}`,
+        details: { flowId: flow.flowId, stepIndex: index, attempts: flow.attempts, ...(flow.error ? { error: flow.error } : {}) },
+        route,
+        url,
+        viewport: input.width,
+        specId: spec.id,
+        evidence: {},
+      });
+    }
+
+    const screenshotRel = `screenshots/${input.key}.png`;
+    let screenshot: string | undefined;
+    if (navigated) {
+      try {
+        await page.screenshot({ path: join(input.runDir, screenshotRel), timeout: 10_000 });
+        screenshot = screenshotRel;
+      } catch (e) {
+        warnings.push(`screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+    const requestLogRel = `requests/${input.key}.json`;
+    const traceRel = `traces/${input.key}.zip`;
+    const hasReal = raw.some((r) => r.suppressedBy === undefined);
+
+    let crops = 0;
+    const findings: RunOutcome['findings'] = [];
+    for (const f of raw) {
+      const id = findingId(fingerprint(f.checkId, route, f.target));
+      const evidence: Evidence = { requestLog: requestLogRel };
+      if (screenshot) evidence.screenshot = screenshot;
+      if (navigated && f.selector && f.suppressedBy === undefined && crops < MAX_CROPS) {
+        const rel = `screenshots/${id}@${input.width}-flows.png`;
+        if (await cropFinding(page, f.selector, join(input.runDir, rel))) {
+          evidence.screenshot = rel;
+          crops++;
+        }
+      }
+      if (hasReal) evidence.trace = traceRel;
+      findings.push({ ...f, evidence });
+    }
+
+    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(requestLog, null, 2) + '\n');
+    if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
+    else await context.tracing.stop();
+
+    const result: PageResult = {
+      route,
+      url,
+      viewport: input.width,
+      specId: spec.id,
+      kind: 'flows',
+      status,
+      durationMs: Date.now() - started,
+      metrics: {},
+      requestLog: requestLogRel,
+    };
+    if (screenshot) result.screenshot = screenshot;
+    if (hasReal) result.trace = traceRel;
+    return { page: result, findings, flows, judgments, warnings };
+  } finally {
+    await context.close();
+  }
+}

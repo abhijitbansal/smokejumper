@@ -12,3 +12,4 @@ export { readBaseline, writeBaseline } from './baseline';
 export { createAuthStates } from './auth';
 export { buildReport, exitCodeFor } from './report-builder';
 export { executeRun } from './run';
+export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

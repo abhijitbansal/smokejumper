@@ -45,3 +45,4 @@ export { buildPlannerPrompt, type PlannerPromptInput } from './prompts/planner';
 export { buildResolverPrompt, type ResolverPromptInput } from './prompts/resolver';
 export { buildJudgePrompt, type JudgePromptInput } from './prompts/judge';
 export { createFlowExecutor, type ConfiguredFlowExecutor, type FlowExecutorOptions } from './flow-executor';
+export { createJudge, type JudgeOptions } from './judge';

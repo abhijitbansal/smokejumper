@@ -1,0 +1,185 @@
+import { existsSync } from 'node:fs';
+import type { Browser } from 'playwright';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseSpec, type Spec } from '@smokejumper/spec';
+import { connectBrowser } from '../../../test/helpers/browser';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { executeRun, silentLogger, type CheckPlugin, type FlowExecutor, type FlowResult, type Judge, type RunPlan } from '../src/index';
+
+describe('flow pass', () => {
+  let browser: Browser;
+  let server: TestServer;
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    server = await startServer({
+      routes: {
+        '/shop': respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main></body></html>'),
+        '/api/ping': respond.json(200, {}),
+      },
+    });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+  });
+
+  const spec = (flows: string, extra = ''): Spec =>
+    parseSpec(`---\nroute: /shop\npurpose: p\n${extra}flows:\n${flows}status: approved\n---\n`, '/r/specs/shop.md', '/r').spec;
+  const FLOWS = '  - id: buy\n    steps: [Click buy]\n  - id: pay\n    steps: [Click pay]\n';
+  const flowResult = (flowId: string, status: FlowResult['status'], error?: string, steps: FlowResult['steps'] = []): FlowResult => ({
+    specId: 'shop', route: '/shop', flowId, viewport: 1440, status, attempts: 1, steps, modelCalls: 0, durationMs: 1, ...(error ? { error } : {}),
+  });
+
+  const phaseRecorder = (seen: string[]): CheckPlugin => ({
+    id: 'console',
+    listener: true,
+    create: (ctx) => ({
+      async setup(page) {
+        page.on('request', (r) => {
+          if (r.url().endsWith('/api/ping')) seen.push(ctx.phase());
+        });
+      },
+      async collect() {},
+      async evaluate() {
+        return [];
+      },
+      warnings: () => [`listener saw ${seen.length} pings`],
+    }),
+  });
+  const nonListener: CheckPlugin = {
+    id: 'overflow',
+    listener: false,
+    create: () => ({
+      async setup() {},
+      async collect() {
+        throw new Error('a page-pass-only check must not run in the flow pass');
+      },
+      async evaluate() {
+        return [];
+      },
+    }),
+  };
+
+  async function run(s: Spec, flows: FlowExecutor, extra: { judge?: Judge; viewports?: number[]; checks?: CheckPlugin[] } = {}) {
+    const runDir = await makeTempDir('sj-fp-');
+    const plan: RunPlan = {
+      mode: 'run', baseURL: server.url, targets: [{ spec: s, url: '/shop', viewports: extra.viewports ?? [375, 1440], flowViewport: null }],
+      specs: [s], excludes: [], concurrency: 2, devServer: false, runDir, deadline: Date.now() + 60_000,
+    };
+    const outcome = await executeRun(plan, { checks: extra.checks ?? [], log: silentLogger, browser, flows, ...(extra.judge ? { judge: extra.judge } : {}) });
+    return { outcome, runDir };
+  }
+
+  it('runs each flow once at the widest viewport on a fresh page, in order, and keeps the results', async () => {
+    const order: string[] = [];
+    const phases: string[] = [];
+    const flows: FlowExecutor = {
+      async run(page, input) {
+        order.push(input.flow.id);
+        input.setPhase(`flow:${input.flow.id}:0`);
+        phases.push(`${input.flow.id}:${page.viewportSize()?.width}`);
+        await page.evaluate(() => fetch('/api/ping'));
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const seen: string[] = [];
+    const { outcome, runDir } = await run(spec(FLOWS), flows, { checks: [phaseRecorder(seen), nonListener] });
+    expect(order).toEqual(['buy', 'pay']);
+    expect(phases).toEqual(['buy:1440', 'pay:1440']);
+    expect(outcome.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'passed'], ['pay', 'passed']]);
+    expect(seen).toEqual(['flow:buy:0', 'flow:pay:0']);
+    const flowPages = outcome.pages.filter((p) => p.kind === 'flows');
+    expect(flowPages).toHaveLength(1);
+    expect(flowPages[0]).toMatchObject({ viewport: 1440, specId: 'shop', screenshot: 'screenshots/shop@1440-flows.png', requestLog: 'requests/shop@1440-flows.json' });
+    expect(existsSync(join(runDir, 'screenshots/shop@1440-flows.png'))).toBe(true);
+    expect(outcome.pages.filter((p) => p.kind === 'page').map((p) => p.viewport).sort((a, b) => a - b)).toEqual([375, 1440]);
+    expect(outcome.warnings).toContain('/shop@1440 (flows): listener saw 2 pings');
+    expect(outcome.warnings.filter((w) => w.includes('(flows)') && w.includes('page-pass-only'))).toEqual([]);
+    expect(outcome.warnings.filter((w) => w.includes('page-pass-only')).length).toBe(2); // positive control: it did run in both page passes
+  });
+
+  it('turns a failed flow into a high, gating finding with source flow and the failing step in the target', async () => {
+    const flows: FlowExecutor = {
+      async run(_page, input) {
+        return input.flow.id === 'buy'
+          ? flowResult('buy', 'failed', 'step 1 ("Click buy") failed: nothing', [{ index: 0, text: 'a', status: 'passed' }, { index: 1, text: 'b', status: 'failed', error: 'x' }])
+          : flowResult('pay', 'error', 'boom');
+      },
+    };
+    const { outcome } = await run(spec(FLOWS), flows);
+    const flowFindings = outcome.findings.filter((f) => f.checkId === 'flow');
+    expect(flowFindings.map((f) => [f.target, f.severity, f.gating, f.specId, f.evidence.specFile])).toEqual([
+      ['flow:buy:1', 'high', true, 'shop', 'specs/shop.md'],
+      ['flow:pay:0', 'high', true, 'shop', 'specs/shop.md'],
+    ]);
+    expect(flowFindings[0]!.message).toContain('Flow "buy" failed');
+    expect(flowFindings[0]!.evidence.trace).toBe('traces/shop@1440-flows.zip');
+  });
+
+  it('a failed expectation names the step index after the last step; skipped and healed flows raise nothing', async () => {
+    const flows: FlowExecutor = {
+      async run(_page, input) {
+        if (input.flow.id === 'buy') {
+          return { ...flowResult('buy', 'failed', 'expectation not met', [{ index: 0, text: 'a', status: 'passed' }]), expect: { text: 'e', status: 'failed' } };
+        }
+        return flowResult('pay', 'skipped-no-model');
+      },
+    };
+    const { outcome } = await run(spec(FLOWS), flows);
+    expect(outcome.findings.map((f) => f.target)).toEqual(['flow:buy:1']);
+    expect(outcome.budgetExhausted).toBe(false);
+  });
+
+  it('runs the judge once per spec after the flows, and records skipped-budget as an exhausted budget', async () => {
+    const calls: string[] = [];
+    const flows: FlowExecutor = { async run(_p, input) { calls.push(`flow:${input.flow.id}`); return flowResult(input.flow.id, 'skipped-budget'); } };
+    const judge: Judge = {
+      async judge(_page, input) {
+        calls.push('judge');
+        return [{ specId: input.spec.id, route: '/shop', invariant: 'Totals add up', verdict: 'fail', reason: 'no', evidence: {} }];
+      },
+      warnings: () => ['judge note'],
+    };
+    const { outcome } = await run(spec(FLOWS, 'invariants:\n  - Totals add up\n'), flows, { judge });
+    expect(calls).toEqual(['flow:buy', 'flow:pay', 'judge']);
+    expect(outcome.judgments.map((j) => [j.invariant, j.verdict])).toEqual([['Totals add up', 'fail']]);
+    expect(outcome.budgetExhausted).toBe(true);
+    expect(outcome.warnings).toContain('judge note');
+  });
+
+  it('skips the judge for a spec with no invariants and the whole flow pass after the deadline', async () => {
+    let judged = 0;
+    const judge: Judge = { async judge() { judged++; return []; } };
+    const flows: FlowExecutor = { async run(_p, i) { return flowResult(i.flow.id, 'passed'); } };
+    await run(spec(FLOWS), flows, { judge });
+    expect(judged).toBe(0);
+
+    const s = spec(FLOWS);
+    const runDir = await makeTempDir('sj-fp-');
+    server.requests.length = 0;
+    const late = await executeRun(
+      { mode: 'run', baseURL: server.url, targets: [{ spec: s, url: '/shop', viewports: [1440], flowViewport: null }], specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() - 1 },
+      { checks: [], log: silentLogger, browser, flows },
+    );
+    expect(late.pages.map((p) => [p.kind, p.skipped])).toEqual([['flows', 'time'], ['page', 'time']]);
+    expect(late.budgetExhausted).toBe(true);
+    expect(server.requests).toEqual([]);
+  });
+
+  it('does not run flows in crawl mode or when no executor is given', async () => {
+    let ran = 0;
+    const flows: FlowExecutor = { async run(_p, i) { ran++; return flowResult(i.flow.id, 'passed'); } };
+    const s = spec(FLOWS);
+    const runDir = await makeTempDir('sj-fp-');
+    const crawl = await executeRun(
+      { mode: 'crawl', baseURL: server.url, targets: [], specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000, crawl: { startURL: `${server.url}/shop`, maxPages: 3, excludes: [], viewports: [1440] } },
+      { checks: [], log: silentLogger, browser, flows },
+    );
+    expect(ran).toBe(0);
+    expect(crawl.flows).toEqual([]);
+    const { outcome } = await run(s, undefined as never);
+    expect(outcome.flows).toEqual([]);
+  });
+});

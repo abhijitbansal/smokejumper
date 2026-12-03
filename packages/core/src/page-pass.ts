@@ -15,7 +15,7 @@ import type {
 
 export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**/sign-out*'];
 
-const MAX_CROPS = 20;
+export const MAX_CROPS = 20;
 const CROP_PADDING = 16;
 
 export interface PagePassInput {
@@ -42,7 +42,7 @@ export interface PagePassResult {
   warnings: string[];
 }
 
-interface RequestLogEntry {
+export interface RequestLogEntry {
   method: string;
   url: string;
   status?: number;
@@ -52,14 +52,14 @@ interface RequestLogEntry {
   ms?: number;
 }
 
-function suppressionsFor(config: ChecksConfig | undefined, id: string): Suppression[] {
+export function suppressionsFor(config: ChecksConfig | undefined, id: string): Suppression[] {
   if (!config || !(id in CHECK_KEYS)) return [];
   const entry = (config as Record<string, Record<string, Suppression[]> | undefined>)[id];
   const kind = CHECK_KEYS[id as keyof ChecksConfig];
   return entry?.[kind] ?? [];
 }
 
-function recordRequests(page: Page): RequestLogEntry[] {
+export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestLogEntry[] {
   const log: RequestLogEntry[] = [];
   const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number }>();
   page.on('request', (req) => {
@@ -67,7 +67,7 @@ function recordRequests(page: Page): RequestLogEntry[] {
       method: req.method(),
       url: req.url(),
       resourceType: req.resourceType(),
-      phase: 'load',
+      phase: phase(),
     };
     entries.set(req, { entry, t0: Date.now() });
     log.push(entry);
@@ -90,7 +90,7 @@ function recordRequests(page: Page): RequestLogEntry[] {
   return log;
 }
 
-async function cropFinding(page: Page, selector: string, file: string): Promise<boolean> {
+export async function cropFinding(page: Page, selector: string, file: string): Promise<boolean> {
   try {
     const box = await page.locator(selector).first().boundingBox({ timeout: 2000 });
     if (!box) return false;

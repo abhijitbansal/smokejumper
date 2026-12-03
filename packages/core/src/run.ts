@@ -9,9 +9,10 @@ import {
 } from '@smokejumper/spec';
 import { InfraError } from './errors';
 import { createLinkStatusCache } from './link-status';
+import { runFlowPass } from './flow-pass';
 import { DEFAULT_EXCLUDES, runPagePass } from './page-pass';
 import { pageKey } from './page-key';
-import type { Evidence, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
+import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 interface Job {
   route: string;
@@ -54,6 +55,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const pages: PageResult[] = [];
   const findings: RunOutcome['findings'] = [];
   const warnings: string[] = [];
+  const flowResults: FlowResult[] = [];
+  const judgments: Judgment[] = [];
   let budgetExhausted = false;
   const keyOwners = new Map<string, string>();
   // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
@@ -125,6 +128,45 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     return job.discover ? result.links : [];
   }
 
+  async function runFlowJob(spec: Spec, width: number, key: string): Promise<void> {
+    const route = spec.frontmatter.route;
+    const url = new URL(spec.frontmatter.url ?? route, plan.baseURL).href;
+    if (Date.now() >= plan.deadline) {
+      budgetExhausted = true;
+      pages.push({ route, url, viewport: width, specId: spec.id, kind: 'flows', status: null, durationMs: 0, metrics: {}, skipped: 'time' });
+      return;
+    }
+    const authName = spec.frontmatter.auth;
+    const { links } = await authFor(authName);
+    const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+    const result = await runFlowPass({
+      browser,
+      spec,
+      baseURL: plan.baseURL,
+      width,
+      checks: deps.checks.filter((c) => c.listener),
+      checksConfig: spec.frontmatter.checks,
+      ...(storageState ? { storageState } : {}),
+      devServer: plan.devServer,
+      links,
+      excludes: plan.excludes,
+      runDir: plan.runDir,
+      key,
+      flows: deps.flows as NonNullable<RunDeps['flows']>,
+      ...(deps.judge ? { judge: deps.judge } : {}),
+    });
+    pages.push(result.page);
+    flowResults.push(...result.flows);
+    judgments.push(...result.judgments);
+    for (const w of result.warnings) warnings.push(`${route}@${width} (flows): ${w}`);
+    for (const f of result.findings) {
+      const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
+      const line = specLineFor(spec, f.checkId, f.suppressedBy?.pattern);
+      if (line !== undefined) evidence.specLine = line;
+      findings.push({ ...f, evidence });
+    }
+  }
+
   async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>): Promise<void> {
     let next = 0;
     const worker = async (): Promise<void> => {
@@ -145,9 +187,19 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           key: keyFor(t.spec.frontmatter.route, new URL(t.url, plan.baseURL).href, width),
         })),
       );
-      await pool(jobs, plan.concurrency, async (job) => {
-        await runJob(job);
-      });
+      const flowJobs = deps.flows
+        ? plan.targets
+            .filter((t) => t.spec.frontmatter.flows.length > 0)
+            .map((t) => {
+              const width = t.flowViewport ?? Math.max(...t.viewports);
+              return { spec: t.spec, width, key: `${keyFor(t.spec.frontmatter.route, new URL(t.url, plan.baseURL).href, width)}-flows` };
+            })
+        : [];
+      const work: Array<() => Promise<void>> = [
+        ...jobs.map((job) => async () => void (await runJob(job))),
+        ...flowJobs.map((f) => () => runFlowJob(f.spec, f.width, f.key)),
+      ];
+      await pool(work, plan.concurrency, (w) => w());
     } else {
       const crawl = plan.crawl;
       if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
@@ -226,12 +278,19 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     if (!deps.browser) await browser.close();
   }
 
-  pages.sort((a, b) => a.url.localeCompare(b.url) || a.viewport - b.viewport);
+  for (const w of [...(deps.flows?.warnings?.() ?? []), ...(deps.judge?.warnings?.() ?? [])]) {
+    if (!warnings.includes(w)) warnings.push(w);
+  }
+  if (flowResults.some((f) => f.status === 'skipped-budget') || judgments.some((j) => j.verdict === 'skipped-budget')) {
+    budgetExhausted = true;
+  }
+  pages.sort((a, b) => a.url.localeCompare(b.url) || a.viewport - b.viewport || a.kind.localeCompare(b.kind));
+  flowResults.sort((a, b) => a.route.localeCompare(b.route) || a.flowId.localeCompare(b.flowId));
   return {
     pages,
     findings,
-    flows: [],
-    judgments: [],
+    flows: flowResults,
+    judgments,
     warnings,
     startedAt,
     durationMs: Date.now() - started,
