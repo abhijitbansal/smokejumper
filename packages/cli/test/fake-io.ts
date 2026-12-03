@@ -7,24 +7,32 @@ export interface FakeIo {
   stderr(): string;
 }
 
-/** An Io that records what a command prints, with its own environment (never process.env). */
+/**
+ * An Io that records what a command prints, with its own environment (never process.env).
+ * It also carries the members feat/v0.1 added to Io (stdoutIsTTY, platform, open), so it
+ * typechecks against both shapes; init, comment and impact never use them.
+ */
 export function fakeIo(cwd: string, env: Record<string, string | undefined> = {}): FakeIo {
   let out = '';
   let err = '';
-  return {
-    io: {
-      cwd,
-      env,
-      out: (t) => {
-        out += t;
-      },
-      err: (t) => {
-        err += t;
-      },
+  const io = {
+    cwd,
+    env,
+    stdoutIsTTY: false,
+    platform: process.platform,
+    out: (t: string) => {
+      out += t;
     },
-    stdout: () => out,
-    stderr: () => err,
+    err: (t: string) => {
+      err += t;
+    },
+    open: async (target: string): Promise<void> => {
+      throw new Error(`fakeIo does not open files (asked for ${target})`);
+    },
   };
+  // A variable, not a literal: no excess-property check against an Io without the newer members.
+  const typed: Io = io;
+  return { io: typed, stdout: () => out, stderr: () => err };
 }
 
 type Register = (program: Command, io: Io, setCode: (code: number) => void) => void;
