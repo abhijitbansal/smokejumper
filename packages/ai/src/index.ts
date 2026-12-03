@@ -46,3 +46,4 @@ export { buildResolverPrompt, type ResolverPromptInput } from './prompts/resolve
 export { buildJudgePrompt, type JudgePromptInput } from './prompts/judge';
 export { createFlowExecutor, type ConfiguredFlowExecutor, type FlowExecutorOptions } from './flow-executor';
 export { createJudge, type JudgeOptions } from './judge';
+export { draftSpec, type DraftSpecInput, type DraftSpecResult } from './draft-spec';
