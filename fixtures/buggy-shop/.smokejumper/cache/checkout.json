@@ -1,0 +1,89 @@
+{
+  "entries": {
+    "2762b8ce2feef6af": {
+      "actions": [
+        {
+          "kind": "fill",
+          "target": {
+            "label": "Full name"
+          },
+          "value": "Jane Tester"
+        },
+        {
+          "kind": "fill",
+          "target": {
+            "label": "Street address"
+          },
+          "value": "1 Test Street"
+        }
+      ],
+      "domFingerprint": "d379f85ec865dec3e3c9a6cdaf70cfb89f12f5e52b9e704bd946abe5b06343b0",
+      "flowId": "place-order",
+      "key": "2762b8ce2feef6af",
+      "kind": "step",
+      "model": "claude-haiku-4-5",
+      "resolvedBy": "model",
+      "stepIndex": 0,
+      "stepText": "Fill shipping address with fixture data",
+      "updatedAt": "2026-12-03T21:55:17.757Z"
+    },
+    "9322fb8be252c900": {
+      "actions": [
+        {
+          "kind": "click",
+          "target": {
+            "name": "Place order",
+            "role": "button"
+          }
+        }
+      ],
+      "domFingerprint": "14d7bd2f4888a499fcd6f00c7aa8061f4f865e21f1bda10e640bd173c2f5fbde",
+      "flowId": "place-order",
+      "key": "9322fb8be252c900",
+      "kind": "step",
+      "resolvedBy": "rules",
+      "stepIndex": 2,
+      "stepText": "Click Place order",
+      "updatedAt": "2026-12-03T21:55:18.444Z"
+    },
+    "b7df3c166fab834f": {
+      "assertions": [
+        {
+          "kind": "visible",
+          "target": {
+            "text": "Order #"
+          }
+        }
+      ],
+      "flowId": "place-order",
+      "key": "b7df3c166fab834f",
+      "kind": "expect",
+      "resolvedBy": "rules",
+      "stepIndex": 3,
+      "stepText": "shows \"Order #\"",
+      "updatedAt": "2026-12-03T21:55:19.303Z"
+    },
+    "de40604c57c3b8b9": {
+      "actions": [
+        {
+          "kind": "check",
+          "target": {
+            "name": "Standard shipping",
+            "role": "radio"
+          }
+        }
+      ],
+      "domFingerprint": "39bfb07c7dd26f9f74adea3aec8b964b273e3c7e6a76c827b55473429e082054",
+      "flowId": "place-order",
+      "key": "de40604c57c3b8b9",
+      "kind": "step",
+      "resolvedBy": "rules",
+      "stepIndex": 1,
+      "stepText": "Select Standard shipping",
+      "updatedAt": "2026-12-03T21:55:18.090Z"
+    }
+  },
+  "route": "/checkout",
+  "specId": "checkout",
+  "version": 1
+}

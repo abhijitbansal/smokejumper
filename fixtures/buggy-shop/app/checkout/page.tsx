@@ -29,13 +29,17 @@ export default function Checkout() {
         <input id="name" name="name" autoComplete="name" required />
         {/* Planted bug: no label, aria-label, title or placeholder. */}
         <input id="email" name="email" type="email" autoComplete="email" />
-        <label htmlFor="address">Shipping address</label>
-        <input id="address" name="address" autoComplete="street-address" required />
-        <label htmlFor="shipping">Shipping method</label>
-        <select id="shipping" name="shipping" defaultValue="standard">
-          <option value="standard">Standard shipping</option>
-          <option value="express">Express shipping</option>
-        </select>
+        <label htmlFor="street">Street address</label>
+        <input id="street" name="street" autoComplete="street-address" required />
+        <fieldset>
+          <legend>Shipping method</legend>
+          <label>
+            <input type="radio" name="shipping" value="standard" /> Standard shipping
+          </label>
+          <label>
+            <input type="radio" name="shipping" value="express" /> Express shipping
+          </label>
+        </fieldset>
         <button type="submit">Place order</button>
       </form>
     </>

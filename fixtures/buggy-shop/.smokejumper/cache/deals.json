@@ -1,0 +1,26 @@
+{
+  "entries": {
+    "266c76be63c4ea5f": {
+      "actions": [
+        {
+          "kind": "click",
+          "target": {
+            "name": "Apply coupon",
+            "role": "button"
+          }
+        }
+      ],
+      "domFingerprint": "abe371ef8120c9988833483eb0891fe2a8f2d864bcdb773aa0c31910c21c9094",
+      "flowId": "apply-coupon",
+      "key": "266c76be63c4ea5f",
+      "kind": "step",
+      "resolvedBy": "rules",
+      "stepIndex": 0,
+      "stepText": "Click Apply coupon",
+      "updatedAt": "2026-12-03T21:55:12.810Z"
+    }
+  },
+  "route": "/deals",
+  "specId": "deals",
+  "version": 1
+}

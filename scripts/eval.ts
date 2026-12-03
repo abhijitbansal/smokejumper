@@ -70,21 +70,23 @@ interface CliRun {
   pages: number;
   findings: EvalFinding[];
   exitCode: number | null;
+  modelCalls: number;
+  skippedFlows: number;
 }
 
 async function runCli(mode: EvalMode, ws: string): Promise<CliRun> {
-  const args = mode === 'run' ? ['run', '--json'] : ['crawl', `${baseURL}/`, '--json'];
+  const args = mode === 'run' ? ['run', '--json', '--no-model'] : ['crawl', `${baseURL}/`, '--json'];
   const started = Date.now();
   const r = await exec(process.execPath, [cliBin, ...args], fixtureDir, { SMOKEJUMPER_BROWSER_WS: ws }, true);
   const wallMs = Date.now() - started;
   process.stderr.write(`--- ${mode} ---\n${r.stderr}`);
-  let report: { findings: EvalFinding[]; pages: unknown[] };
+  let report: { findings: EvalFinding[]; pages: unknown[]; summary: { modelCalls: number; flows: { skipped: number } } };
   try {
     report = JSON.parse(r.stdout);
   } catch {
     throw new Error(`smokejumper ${mode} printed no report (exit ${r.code})`);
   }
-  return { mode, wallMs, pages: report.pages.length, findings: report.findings, exitCode: r.code };
+  return { mode, wallMs, pages: report.pages.length, findings: report.findings, exitCode: r.code, modelCalls: report.summary.modelCalls, skippedFlows: report.summary.flows.skipped };
 }
 
 function perRoute(findings: EvalFinding[]): string {
@@ -141,14 +143,18 @@ async function main(): Promise<number> {
     const ws = browserServer.wsEndpoint();
     const manifest = JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[];
     const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(mode, ws)));
-    const results = runs.map((cli) => ({ run: cli, score: scoreRun({ findings: cli.findings }, manifest, { mode: cli.mode, flows: false, model: false }) }));
-    console.log('\nmode   recall        false positives  trap hits  pages  wall');
+    const results = runs.map((cli) => ({ run: cli, score: scoreRun({ findings: cli.findings }, manifest, { mode: cli.mode, flows: cli.mode === 'run', model: false }) }));
+    console.log('\nmode   recall        false positives  trap hits  pages  model calls  wall');
     let pass = true;
     for (const { run: r, score } of results) {
       console.log(
-        `${r.mode.padEnd(6)} ${`${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable})`.padEnd(13)} ${String(score.falsePositives.length).padEnd(16)} ${(score.trapHits.join(',') || '-').padEnd(10)} ${String(r.pages).padEnd(6)} ${(r.wallMs / 1000).toFixed(1)} s`,
+        `${r.mode.padEnd(6)} ${`${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable})`.padEnd(13)} ${String(score.falsePositives.length).padEnd(16)} ${(score.trapHits.join(',') || '-').padEnd(10)} ${String(r.pages).padEnd(6)} ${String(r.modelCalls).padEnd(12)} ${(r.wallMs / 1000).toFixed(1)} s`,
       );
       const g = gate(score);
+      if (r.modelCalls > 0 || r.skippedFlows > 0) {
+        g.pass = false;
+        g.reasons.push(`${r.modelCalls} model call(s) and ${r.skippedFlows} skipped flow(s): the committed action cache should replay every fixture flow with no model`);
+      }
       if (!g.pass) {
         pass = false;
         for (const reason of g.reasons) console.log(`  GATE FAIL (${r.mode}): ${reason}`);
@@ -156,7 +162,7 @@ async function main(): Promise<number> {
     }
     console.log('\nfindings per route:');
     for (const { run: r } of results) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
-    console.log('\nnot scored yet: flow-only bug (needs flows) and the shipping-total judge bug (needs a model).');
+    console.log('\nnot scored: the shipping-total judge bug (needs a model).');
     console.log(`eval wall time: ${((Date.now() - started) / 1000).toFixed(1)} s`);
     return pass ? 0 : 1;
   } finally {
