@@ -131,3 +131,13 @@ describe('loadConfig', () => {
     expect((await loadConfig(dir, 'custom.mjs'))?.baseURL).toBe('http://localhost:4000');
   });
 });
+
+describe('model.pricing entries (Lane G item 8)', () => {
+  it('rejects an unknown key inside a pricing entry and lists the accepted keys', () => {
+    expect(() => resolveConfig({ baseURL: 'http://x', model: { pricing: { m: { inputPerMTok: 1, outputPerMTok: 2, foo: 3 } } } }, '/r', null)).toThrow(/foo.*inputPerMTok, outputPerMTok/s);
+  });
+  it('accepts a valid entry (positive control)', () => {
+    const c = resolveConfig({ baseURL: 'http://x', model: { pricing: { m: { inputPerMTok: 1, outputPerMTok: 2 } } } }, '/r', null);
+    expect(c.model.pricing.m).toEqual({ inputPerMTok: 1, outputPerMTok: 2 });
+  });
+});

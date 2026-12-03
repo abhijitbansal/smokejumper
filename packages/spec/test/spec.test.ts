@@ -163,4 +163,21 @@ describe('serializeSpec', () => {
     const bare = parse(minimal()).spec;
     expect(parse(serializeSpec(bare.frontmatter, 'notes')).spec.frontmatter).toEqual(bare.frontmatter);
   });
+
+  describe('url and route stay on the base origin (R3)', () => {
+    it.each([
+      ['url', '//evil.example/x', 'url: //evil.example/x'],
+      ['url', 'back\\slash', 'url: "/a\\\\b"'],
+      ['url', 'control char', 'url: "/a\\x01b"'],
+      ['route', '//evil.example', 'route: //evil.example'],
+    ])('rejects a %s with %s and names the line', (key, _what, line) => {
+      const text = key === 'url' ? `---\nroute: /x\n${line}\npurpose: p\n---\n` : `---\n${line}\npurpose: p\n---\n`;
+      const err = failure(text);
+      expect(err.line).toBe(key === 'url' ? 3 : 2);
+      expect(err.message).toMatch(/must not|start with/);
+    });
+    it('accepts an ordinary path with a query (positive control)', () => {
+      expect(parse('---\nroute: /x\nurl: /x?a=1&b=2\npurpose: p\n---\n').spec.frontmatter.url).toBe('/x?a=1&b=2');
+    });
+  });
 });

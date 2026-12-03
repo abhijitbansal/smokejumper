@@ -91,9 +91,18 @@ export const ChecksSchema = z.object({
   'broken-links': suppressionList('ignore').optional(),
 });
 
+/** A route or url stays on the base origin: no leading "//", no backslash, no control character (as goto paths do). */
+function pathString(name: string) {
+  return z
+    .string()
+    .refine((v) => !v.startsWith('//'), `${name} must not start with "//"`)
+    .refine((v) => !v.includes('\\'), `${name} must not contain a backslash`)
+    .refine((v) => !/[\u0000-\u001f\u007f]/.test(v), `${name} must not contain control characters`);
+}
+
 export const FrontmatterSchema = z.object({
-  route: z.string().regex(/^\//, 'route must start with "/"'),
-  url: z.string().regex(/^\//, 'url must start with "/" (path and query, relative to baseURL)').optional(),
+  route: pathString('route').refine((v) => v.startsWith('/'), 'route must start with "/"'),
+  url: pathString('url').refine((v) => v.startsWith('/'), 'url must start with "/" (path and query, relative to the path of baseURL)').optional(),
   purpose: z.string().min(1),
   auth: z.string().min(1).optional(),
   viewports: z.array(z.number().int().min(200).max(4000)).min(1).optional(),

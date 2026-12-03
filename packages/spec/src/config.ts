@@ -92,7 +92,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   impact: ['ignore', 'global'],
 };
 
-const pricing = z.object({ inputPerMTok: z.number().min(0), outputPerMTok: z.number().min(0) });
+const pricing = z.object({ inputPerMTok: z.number().min(0), outputPerMTok: z.number().min(0) }).strict();
 const ConfigSchema = z.object({
   baseURL: z.string().refine((v) => {
     try {
@@ -157,6 +157,17 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
           throw new ConfigError(
             `${where}: unknown config key "${section}.${key}"; accepted keys: ${accepted.join(', ')}`,
           );
+        }
+      }
+    }
+  }
+  const pricingEntries = (data.model as { pricing?: unknown } | undefined)?.pricing;
+  if (typeof pricingEntries === 'object' && pricingEntries !== null) {
+    for (const [model, entry] of Object.entries(pricingEntries)) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      for (const key of Object.keys(entry)) {
+        if (key !== 'inputPerMTok' && key !== 'outputPerMTok') {
+          throw new ConfigError(`${where}: unknown config key "model.pricing.${model}.${key}"; accepted keys: inputPerMTok, outputPerMTok`);
         }
       }
     }
