@@ -1,5 +1,4 @@
 import { Command, CommanderError } from 'commander';
-import pkg from '../package.json' with { type: 'json' };
 import { register as registerBaseline } from './commands/baseline';
 import { register as registerComment } from './commands/comment';
 import { register as registerCrawl } from './commands/crawl';
@@ -9,11 +8,12 @@ import { register as registerPlan } from './commands/plan';
 import { register as registerReport } from './commands/report';
 import { register as registerRun } from './commands/run';
 import type { Io } from './io';
+import { cliVersion } from './version';
 
 export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   const program = new Command('smokejumper')
     .description('QA agent for web apps: crawl or spec-run an app and gate on code checks')
-    .version(pkg.version)
+    .version(cliVersion())
     .option('--config <file>', 'path to the config file (default: smokejumper.config.* in --cwd)')
     .option('--cwd <dir>', 'working directory (default: the current directory)')
     .option('--quiet', 'print only the verdict and the report path')

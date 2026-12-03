@@ -40,6 +40,7 @@ async function run(file: string, args: string[], options: { cwd: string; env?: N
 
 const SKILLS_DIR = join(repoRoot, 'skills');
 const LICENSE_FILE = join(repoRoot, 'LICENSE');
+const README_FILE = join(repoRoot, 'README.md');
 
 /**
  * What the build reads: every package's sources, the tsup config, the CLI manifest, and the
@@ -49,13 +50,13 @@ async function buildInputs(): Promise<string[]> {
   const packages = await readdir(join(repoRoot, 'packages'));
   const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR];
   const trees = await Promise.all(roots.map(async (r) => [r, ...(await under(r, { dirs: true }))]));
-  return [...trees.flat(), join(cliDir, 'tsup.config.ts'), join(cliDir, 'package.json'), LICENSE_FILE];
+  return [...trees.flat(), join(cliDir, 'tsup.config.ts'), join(cliDir, 'package.json'), LICENSE_FILE, README_FILE];
 }
 
 /** What the build writes: the bundles, the declaration file, and a copy of every skill file and of LICENSE. */
 async function buildOutputs(): Promise<string[]> {
   const skills = (await under(SKILLS_DIR)).map((f) => join(cliDir, 'skills', relative(SKILLS_DIR, f)));
-  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE'].map((rel) => join(cliDir, rel)), ...skills];
+  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE', 'README.md'].map((rel) => join(cliDir, rel)), ...skills];
 }
 
 /**
@@ -159,10 +160,22 @@ describe('files the build copies into the package', () => {
     expect(await hashOf(join(cliDir, 'LICENSE'))).toBe(await hashOf(LICENSE_FILE));
   });
 
+  it('packages/cli/README.md is the root README, byte for byte', async () => {
+    expect(await hashOf(join(cliDir, 'README.md'))).toBe(await hashOf(README_FILE));
+  });
+
+  it('the bundle carries the version, not the whole package.json (no workspace: protocol, no devDependencies)', async () => {
+    const bundle = await readFile(join(cliDir, 'dist', 'cli.js'), 'utf8');
+    expect(bundle).not.toContain('workspace:*');
+    const manifest = JSON.parse(await readFile(join(cliDir, 'package.json'), 'utf8')) as { version: string };
+    const r = await run(process.execPath, [join(cliDir, 'dist', 'cli.js'), '--version'], { cwd: repoRoot });
+    expect(r.stdout.trim()).toBe(manifest.version);
+  });
+
   it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {
-    const paths = ['packages/cli/LICENSE', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/package.json'];
+    const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/package.json'];
     const r = await run('git', ['check-ignore', ...paths], { cwd: repoRoot });
-    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual(['packages/cli/LICENSE', 'packages/cli/skills/smokejumper/SKILL.md']);
+    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual(['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md']);
   });
 });
 
@@ -206,6 +219,7 @@ describe('npm pack --dry-run --json', () => {
     const chunks = paths.filter((p) => /^dist\/chunk-[A-Z0-9]+\.js$/.test(p));
     expect(paths.filter((p) => !chunks.includes(p))).toEqual([
       'LICENSE',
+      'README.md',
       'dist/cli.js',
       'dist/index.d.ts',
       'dist/index.js',

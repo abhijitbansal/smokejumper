@@ -15,3 +15,4 @@ reports/
 # copied into the CLI package by its build (packages/cli/tsup.config.ts)
 packages/cli/skills/
 packages/cli/LICENSE
+packages/cli/README.md

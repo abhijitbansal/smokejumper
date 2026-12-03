@@ -30,7 +30,7 @@ import {
 } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown } from '@smokejumper/report';
 import { ConfigError, SpecError, type ResolvedConfig, type Spec } from '@smokejumper/spec';
-import pkg from '../../package.json' with { type: 'json' };
+import { cliVersion } from '../version';
 import type { Io } from '../io';
 
 export interface GlobalOptions {
@@ -203,7 +203,7 @@ export async function buildRunReport(
   const report = buildReport(
     outcome,
     {
-      toolVersion: pkg.version,
+      toolVersion: cliVersion(),
       runId,
       mode: args.mode,
       baseURL: args.baseURL,

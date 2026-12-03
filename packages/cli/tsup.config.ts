@@ -1,4 +1,4 @@
-import { copyFile, cp, rm } from 'node:fs/promises';
+import { copyFile, cp, readFile, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'tsup';
 
@@ -7,7 +7,11 @@ const packagesDir = fileURLToPath(new URL('..', import.meta.url));
 const cliPath = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
 const rootPath = (rel: string) => fileURLToPath(new URL(`../../${rel}`, import.meta.url));
 
+const version = (JSON.parse(await readFile(cliPath('package.json'), 'utf8')) as { version: string }).version;
+
 export default defineConfig({
+  // The CLI reports this; importing package.json would inline every field of it into the bundle.
+  define: { __SMOKEJUMPER_VERSION__: JSON.stringify(version) },
   entry: { index: 'src/index.ts', cli: 'src/bin.ts' },
   format: ['esm'],
   platform: 'node',
@@ -22,11 +26,12 @@ export default defineConfig({
   },
   clean: true,
   noExternal: [/^@smokejumper\//],
-  // The package ships the Claude Code skill and the license; both copies are git-ignored.
+  // The package ships the Claude Code skill, the license and the README; both copies are git-ignored.
   // skills/ is replaced, not merged, so a removed skill never lingers in the package.
   async onSuccess() {
     await rm(cliPath('skills'), { recursive: true, force: true });
     await cp(rootPath('skills'), cliPath('skills'), { recursive: true, dereference: true });
     await copyFile(rootPath('LICENSE'), cliPath('LICENSE'));
+    await copyFile(rootPath('README.md'), cliPath('README.md'));
   },
 });
