@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { chromium, request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import {
   matchesPathGlobs,
@@ -18,6 +19,7 @@ interface Job {
   width: number;
   spec?: Spec;
   discover: boolean;
+  key: string;
 }
 
 function normalizeUrl(raw: string, base?: string): string {
@@ -53,6 +55,16 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const findings: RunOutcome['findings'] = [];
   const warnings: string[] = [];
   let budgetExhausted = false;
+  const keyOwners = new Map<string, string>();
+  // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
+  // keeps the plain key and every other one gets a short hash of its URL, in job-creation order.
+  const keyFor = (route: string, url: string, width: number): string => {
+    const base = pageKey(route, url, 0).slice(0, -2);
+    const owner = keyOwners.get(base);
+    if (owner === undefined) keyOwners.set(base, url);
+    const unique = owner === undefined || owner === url ? base : `${base}-v${createHash('sha1').update(url).digest('hex').slice(0, 6)}`;
+    return `${unique}@${width}`;
+  };
 
   const authFor = (name: string | undefined) => {
     const key = name ?? 'none';
@@ -81,7 +93,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     const authName = job.spec?.frontmatter.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
-    const key = pageKey(job.route, job.url, job.width);
+    const key = job.key;
     const result = await runPagePass({
       browser,
       route: job.route,
@@ -130,6 +142,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           width,
           spec: t.spec,
           discover: false,
+          key: keyFor(t.spec.frontmatter.route, new URL(t.url, plan.baseURL).href, width),
         })),
       );
       await pool(jobs, plan.concurrency, async (job) => {
@@ -187,6 +200,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             width,
             ...(spec ? { spec } : {}),
             discover: width === widest,
+            key: keyFor(spec ? spec.frontmatter.route : pathname, url, width),
           }));
         });
         await pool(jobs, plan.concurrency, async (job) => {

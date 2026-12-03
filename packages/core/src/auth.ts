@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rename } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Browser, BrowserContext, Page } from 'playwright';
@@ -39,7 +39,9 @@ export function createAuthStates(
       const page = await context.newPage();
       await mod.default({ page, context, baseURL: opts.baseURL });
       await mkdir(dirname(statePath), { recursive: true });
-      await context.storageState({ path: statePath });
+      const partial = `${statePath}.${process.pid}.tmp`;
+      await context.storageState({ path: partial });
+      await rename(partial, statePath);
     } finally {
       await context.close();
     }

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -75,6 +75,9 @@ describe('executeRun', () => {
       routes: {
         '/': page('Home', '<a href="/a">a</a> <a href="/b/">b slash</a> <a href="/missing">missing</a> <a href="/logout">logout</a> <a href="/redir-same">same</a> <a href="/redir-cross">cross</a> <a href="/file.pdf">pdf</a> <a href="/a?x=1">aq</a>'),
         '/a': page('A', '<a href="/c">c</a> <a href="/">home</a>'),
+        '/dyn': page('Dyn', '<a href="/p/1">one</a> <a href="/p/2">two</a>'),
+        '/p/1': page('P1'),
+        '/p/2': page('P2'),
         '/b': page('B'),
         '/c': page('C'),
         '/logout': respond.status(404),
@@ -169,6 +172,28 @@ describe('executeRun', () => {
     expect(outcome.warnings.some((w) => w.includes('cross-origin redirect') && w.includes('/redir-cross'))).toBe(true);
     expect(other.requests.every((r) => r.headers['sec-fetch-dest'] !== 'document')).toBe(true);
     expect(outcome.pages.some((p) => p.url.includes('/logout') || p.url.includes('/missing') || p.url.includes('.pdf'))).toBe(false);
+  });
+
+  it('crawl: two URLs of one dynamic route get their own evidence files', async () => {
+    await fresh();
+    const dyn = mkSpec('p-id', 'route: /p/[id]\npurpose: p\nurl: /p/1\nstatus: approved');
+    const outcome = await executeRun(
+      basePlan({
+        mode: 'crawl',
+        specs: [dyn],
+        crawl: { startURL: `${server.url}/dyn`, maxPages: 10, excludes: [], viewports: [375, 1440] },
+      }),
+      { checks: [findingCheck({ forPath: '/p/2' })], log: silentLogger, browser },
+    );
+    const shots = outcome.pages.filter((p) => p.route === '/p/[id]');
+    expect(shots.map((p) => new URL(p.url).pathname).sort()).toEqual(['/p/1', '/p/1', '/p/2', '/p/2']);
+    expect(new Set(shots.map((p) => p.screenshot)).size).toBe(4);
+    expect(new Set(shots.map((p) => p.requestLog)).size).toBe(4);
+    expect(shots.filter((p) => p.trace).map((p) => new URL(p.url).pathname)).toEqual(['/p/2', '/p/2']);
+    expect(new Set(shots.filter((p) => p.trace).map((p) => p.trace)).size).toBe(2);
+    for (const p of shots) expect(existsSync(join(root, p.screenshot!)), p.screenshot).toBe(true);
+    expect(outcome.findings.map((f) => f.url)).toEqual([`${server.url}/p/2`, `${server.url}/p/2`]);
+    expect(outcome.warnings).toEqual([]);
   });
 
   it('crawl: respects maxPages and says so', async () => {
@@ -286,6 +311,7 @@ describe('createAuthStates', () => {
     const path = await states.storageStatePath('user');
     expect(path).toBe(join(root, '.auth', 'user.json'));
     expect(JSON.parse(await readFile(path, 'utf8')).cookies[0]).toMatchObject({ name: 'session', value: 'from-setup' });
+    expect(await readdir(join(root, '.auth'))).toEqual(['user.json']);
     server.requests.length = 0;
     expect(await states.storageStatePath('user')).toBe(path);
     expect(server.requests).toEqual([]);
