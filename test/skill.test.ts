@@ -1,0 +1,98 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+// The root has no `yaml` dependency of its own (D10 gave it to @smokejumper/spec), so take that copy.
+import { parse } from '../packages/spec/node_modules/yaml';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SKILL_FILE = join(root, 'skills', 'smokejumper', 'SKILL.md');
+const PLUGIN_FILE = join(root, '.claude-plugin', 'plugin.json');
+const COMMANDS = ['init', 'crawl', 'plan', 'impact', 'run', 'baseline', 'report', 'comment'];
+
+function splitFrontmatter(text: string): { frontmatter: Record<string, unknown>; body: string } {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(text);
+  if (!m) throw new Error('SKILL.md must start with a --- frontmatter block');
+  return { frontmatter: parse(m[1] as string) as Record<string, unknown>, body: m[2] as string };
+}
+
+/**
+ * The word after every `smokejumper ` in the text, prose included, so the skill never shows
+ * an agent a command that does not exist. Paths such as `.smokejumper/runs` and
+ * `smokejumper.config.ts` are not invocations.
+ */
+function invokedCommands(text: string): string[] {
+  return [...text.matchAll(/(?<![\w./@-])smokejumper[ \t]+([a-z][\w-]*)/g)].map((m) => m[1] as string);
+}
+
+function loadSkill(): { raw: string; frontmatter: Record<string, unknown>; body: string } {
+  const raw = readFileSync(SKILL_FILE, 'utf8');
+  return { raw, ...splitFrontmatter(raw) };
+}
+
+describe('skills/smokejumper/SKILL.md', () => {
+  it('has frontmatter with the name smokejumper and a description that carries the triggers', () => {
+    const { frontmatter } = loadSkill();
+    expect(frontmatter.name).toBe('smokejumper');
+    const description = frontmatter.description;
+    expect(typeof description).toBe('string');
+    expect((description as string).length).toBeLessThanOrEqual(1024);
+    for (const phrase of ['test this page', 'QA my change', 'check the preview', 'smokejumper.config.ts']) {
+      expect(description, phrase).toContain(phrase);
+    }
+  });
+
+  it('names only real smokejumper commands', () => {
+    const { body } = loadSkill();
+    const used = invokedCommands(body);
+    expect(used.filter((c) => !COMMANDS.includes(c))).toEqual([]);
+    expect(used).toEqual(expect.arrayContaining(['impact', 'run']));
+  });
+
+  it('the command check fires on a made-up command, in code or in prose', () => {
+    const body = [
+      'Run `npx smokejumper deploy --prod` first.',
+      'Then smokejumper finds the bugs.',
+      'Config lives in smokejumper.config.ts and runs in .smokejumper/runs/; see @smokejumper/core.',
+      'npx smokejumper run --json',
+    ].join('\n');
+    expect(invokedCommands(body)).toEqual(['deploy', 'finds', 'run']);
+  });
+
+  it('gives the exact impact and run commands, and how to find and read the report', () => {
+    const { body } = loadSkill();
+    for (const text of [
+      'npx smokejumper impact --base <base> --json',
+      'npx smokejumper run --changed --base <base> --dev-server --json',
+      'report.json',
+      'latest.txt',
+      'gating: true',
+      'npx playwright show-trace',
+      'status: approved',
+    ]) {
+      expect(body, text).toContain(text);
+    }
+    const exitCodes: Array<[string, string]> = [['0', 'pass'], ['1', 'gating'], ['2', 'config'], ['3', 'budget']];
+    for (const [code, meaning] of exitCodes) expect(body).toMatch(new RegExp(`\x60${code}\x60[^\\n]*${meaning}`, 'i'));
+  });
+
+  it('stays under 120 lines', () => {
+    const { raw } = loadSkill();
+    expect(raw.trimEnd().split('\n').length).toBeLessThan(120);
+  });
+});
+
+describe('.claude-plugin/plugin.json', () => {
+  it('parses, names the plugin smokejumper like its skill, and carries the release fields', () => {
+    const plugin = JSON.parse(readFileSync(PLUGIN_FILE, 'utf8')) as Record<string, unknown>;
+    expect(Object.keys(plugin).sort()).toEqual(['description', 'keywords', 'license', 'name', 'repository', 'version']);
+    expect(plugin.name).toBe('smokejumper');
+    expect(plugin.name).toBe(loadSkill().frontmatter.name);
+    expect(plugin.version).toBe('0.1.0');
+    expect(plugin.license).toBe('Apache-2.0');
+    expect(plugin.repository).toBe('https://github.com/abhijitbansal/smokejumper');
+    expect(typeof plugin.description === 'string' && plugin.description.length > 0).toBe(true);
+    expect(Array.isArray(plugin.keywords) && plugin.keywords.length > 0).toBe(true);
+    for (const k of plugin.keywords as unknown[]) expect(typeof k).toBe('string');
+  });
+});
