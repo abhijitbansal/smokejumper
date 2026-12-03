@@ -1,0 +1,17 @@
+{
+  "name": "@smokejumper/impact",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@smokejumper/spec": "workspace:*",
+    "picomatch": "4.0.7",
+    "typescript": "6.0.3"
+  },
+  "devDependencies": {
+    "@types/picomatch": "4.0.3"
+  }
+}

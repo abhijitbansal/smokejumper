@@ -1,0 +1,48 @@
+{
+  "name": "smokejumper",
+  "version": "0.0.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "smokejumper": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "dependencies": {
+    "axe-core": "4.14.1",
+    "commander": "15.1.0",
+    "openai": "7.64.0",
+    "picomatch": "4.0.7",
+    "playwright": "1.64.1",
+    "typescript": "6.0.3",
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@smokejumper/ai": "workspace:*",
+    "@smokejumper/checks": "workspace:*",
+    "@smokejumper/core": "workspace:*",
+    "@smokejumper/impact": "workspace:*",
+    "@smokejumper/report": "workspace:*",
+    "@smokejumper/spec": "workspace:*",
+    "tsup": "9.0.0"
+  }
+}

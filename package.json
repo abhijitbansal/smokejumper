@@ -1,0 +1,21 @@
+{
+  "name": "smokejumper-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "build": "tsup --config packages/cli/tsup.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "eval": "node scripts/eval.ts",
+    "fixture:build": "node scripts/fixture.ts build",
+    "fixture:start": "node scripts/fixture.ts start"
+  },
+  "devDependencies": {
+    "@changesets/cli": "3.0.3",
+    "@types/node": "22.20.7",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.next/
+.smokejumper/runs/
+.auth/
+.scratch/
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
