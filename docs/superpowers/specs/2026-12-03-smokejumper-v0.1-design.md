@@ -181,6 +181,8 @@ export interface FlowResult {
 }
 export interface Judgment { specId: string; route: string; invariant: string; verdict: 'pass' | 'fail' | 'unsure' | 'skipped-budget'; reason: string; evidence: Evidence }
 
+export interface Logger { debug(msg: string): void; info(msg: string): void; warn(msg: string): void; error(msg: string): void }
+export const silentLogger: Logger
 export interface FlowExecutor { run(page: Page, input: { spec: Spec; flow: Flow; baseURL: string; setPhase(phase: string): void; runDir: string }): Promise<FlowResult> }
 export interface Judge { judge(page: Page, input: { spec: Spec; runDir: string }): Promise<Judgment[]> }
 export interface AuthStates { storageStatePath(name: string): Promise<string> }   // runs the setup script if the state file is missing
@@ -220,9 +222,11 @@ interface Report {
              flows: { passed: number; healed: number; failed: number; skipped: number }; judgments: { pass: number; fail: number; unsure: number; skipped: number };
              modelCalls: number; costUsd: number; budgetExhausted: boolean };
   pages: PageResult[]; findings: Finding[]; flows: FlowResult[]; judgments: Judgment[];
-  impact?: ImpactResult; newRoutes: string[]; warnings: string[];
+  impact?: ImpactSummary; newRoutes: string[]; warnings: string[];
 }
 ```
+
+`ImpactSummary` is defined in core with exactly the fields of impact's `ImpactResult` (D39); the CLI passes one where the other is expected, so tsc checks that they match.
 
 Run directory: `<runsDir>/<runId>/` holds `report.json`, `report.html`, `junit.xml`, `summary.md`, `llm.jsonl`, `screenshots/`, `traces/`, `requests/`. Page key: `<route slug>@<width>` (`index@375`, `products-id@1440`), flow pass `<slug>@<width>-flows`.
 
