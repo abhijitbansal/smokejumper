@@ -1,0 +1,304 @@
+# CLI reference
+
+Run commands with `npx smokejumper <command>` from the directory that holds `smokejumper.config.ts`, or point at it with `--cwd` or `--config`. `npx smokejumper <command> --help` prints the options of one command; the help texts below are copied from the built CLI at 80 columns.
+
+The CLI never prompts. A missing argument, an unknown command or an unknown flag is an error that exits 2 and lists what is accepted. For example, `run` with `--dev-server` mistyped:
+
+```text
+error: unknown option '--dev-sever'
+(Did you mean --dev-server?)
+accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --json, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
+```
+
+## Global options
+
+```text
+Usage: smokejumper [options] [command]
+
+QA agent for web apps: crawl or spec-run an app and gate on code checks
+
+Options:
+  -V, --version              output the version number
+  --config <file>            path to the config file (default:
+                             smokejumper.config.* in --cwd)
+  --cwd <dir>                working directory (default: the current directory)
+  --quiet                    print only the verdict and the report path
+  --verbose                  print warnings and stack traces
+  -h, --help                 display help for command
+
+Commands:
+  init [options]             write a starter config, the specs folder, an auth
+                             setup stub, a GitHub workflow and .gitignore lines
+                             (never overwrites)
+  crawl [options] <url>      crawl a site (same origin) and run the code checks;
+                             no specs needed
+  impact [options]           print the specs a git diff affects and why (no
+                             browser, never fails a change)
+  run [options]              run code checks (and later flows) for the specs in
+                             the config
+  baseline [options]         record the current findings so that later runs fail
+                             only on new ones
+  report [options] [run-id]  open the HTML report of a run (prints its path with
+                             --print, in CI, or when stdout is not a terminal)
+  comment [options]          create or update the smokejumper comment on a pull
+                             request from a report.json (token from
+                             GITHUB_TOKEN)
+  help [command]             display help for command
+```
+
+- Global options work before or after the command: `npx smokejumper --cwd apps/web run` and `npx smokejumper run --cwd apps/web` are the same.
+- `--config <file>`: the config file, relative to the working directory. Its directory becomes the project root. `init` takes no `--config`.
+- `--cwd <dir>`: the working directory, where the config is looked for (default: the current directory).
+- `--quiet`: `run` and `crawl` print only the verdict line and the report path; `init` leaves out its closing hint.
+- `--verbose`: the summary lists every warning, and an unexpected error prints its stack trace.
+- Running `npx smokejumper` with no command prints this help.
+
+## init
+
+```text
+Usage: smokejumper init [options]
+
+write a starter config, the specs folder, an auth setup stub, a GitHub workflow
+and .gitignore lines (never overwrites)
+
+Options:
+  --framework <name>  impact-map adapter: nextjs-app or generic (default:
+                      detected from package.json and app/)
+  -h, --help          display help for command
+```
+
+Writes these files into the working directory, and never overwrites one:
+
+| File | What it is |
+| --- | --- |
+| `smokejumper.config.ts` | The config: `baseURL` from `PREVIEW_URL` or `http://localhost:3000`, the framework, and an `auth.user` entry. Skipped when any `smokejumper.config.{ts,mts,mjs,js}` exists. |
+| `smokejumper/specs/.gitkeep` | Keeps the empty specs folder in git. |
+| `smokejumper/auth.setup.ts` | A sign-in script stub for specs with `auth: user`. |
+| `.github/workflows/smokejumper.yml` | A pull request workflow that uses the GitHub Action. Skipped when `smokejumper.yaml` exists there. |
+| `.gitignore` | Gets `**/.smokejumper/runs/` and `.auth/` under a `# smokejumper` header, unless they are already listed (or negated). |
+
+- The framework is `nextjs-app` when `package.json` lists `next` (in `dependencies` or `devDependencies`) and `app/` or `src/app/` is a directory; otherwise `generic`. `--framework nextjs-app` or `--framework generic` overrides the detection.
+- stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then `next: start your app, then run npx smokejumper crawl http://localhost:3000` when the config was created (not with `--quiet`).
+- When the working directory is not the root of its git repository, a warning says to move the workflow to the repository root and set the action's `working-directory`: GitHub runs workflows only from the root.
+- Exit 0, or 2 for a bad `--framework`, a `--config` flag, a missing directory or a file that cannot be written.
+
+## crawl
+
+```text
+Usage: smokejumper crawl [options] <url>
+
+crawl a site (same origin) and run the code checks; no specs needed
+
+Arguments:
+  url                start URL
+
+Options:
+  --max-pages <n>    stop after this many pages (default 50)
+  --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
+  --dev-server       the target is a dev server: duplicate requests do not gate
+  --json             print report.json on stdout
+  -h, --help         display help for command
+```
+
+Crawls from `<url>` and runs every check on each page it finds, at each viewport. No specs are needed. The origin of `<url>` becomes the base URL; the config's `baseURL` is not used.
+
+- **Start.** `<url>` must be `http://` or `https://`. It is fetched first (10 s timeout); no answer exits 2. In the browser crawl, the start URL must answer below 400 with an HTML content type, or the crawl exits 2 (`cannot crawl <url>: status 404`).
+- **Discovery.** Breadth-first rounds. Links are read from the widest viewport's pass of each page: `a[href]`, http or https, same origin, hash removed, not excluded. A link is followed when its status (HEAD, then GET) is below 400 and its content type contains `html`. A redirect is followed to its final URL when that is on the same origin (a page reached twice counts once); a redirect to another origin is a warning and is not visited. URLs are normalised (hash dropped, trailing slash removed, query kept) and each round's new URLs are visited in sorted order, so the same site gives the same pages.
+- **Limits.** At most `--max-pages` distinct URLs (default `crawl.maxPages`, 50); when more were found, a warning says how many were not visited. Paths matching `**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*` or `crawl.exclude` are never visited. The crawl never clicks, types or submits.
+- **Specs.** With a config, the crawl reads the specs. A crawled path takes the route of the spec whose `route` equals it, else of the first spec whose pattern matches it, else the path itself; a matching spec also brings its suppressions, sign-in state and draft status. Invalid specs are skipped with a warning.
+- **Without a config,** the defaults apply: viewports 375, 768 and 1440, runs in `.smokejumper/runs/` and the baseline read from `smokejumper/baseline.json`, both relative to the working directory.
+- `--viewports 375,1440` sets the widths for this crawl: integers from 200 to 4000.
+- `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate.
+- `--json` prints `report.json` on stdout. The verdict line, up to 10 gating findings and the report path go to stderr either way.
+
+## impact
+
+```text
+Usage: smokejumper impact [options]
+
+print the specs a git diff affects and why (no browser, never fails a change)
+
+Options:
+  --base <ref>       git ref the change is compared with, such as origin/main
+  --head <ref>       git ref with the change (default: HEAD plus the working
+                     tree)
+  --no-working-tree  leave out staged, unstaged and untracked changes (the
+                     default with --head)
+  --json             print the result as JSON
+  -h, --help         display help for command
+```
+
+Maps a git diff to the specs it affects, prints the result and exits 0 whatever it finds; it never starts a browser. When unsure it escalates to every spec, and a git failure (an unknown base, a shallow clone) is an escalation, not an error. The rules are in [impact.md](impact.md).
+
+- `--base <ref>` (required): the ref the change is compared with, such as `origin/main`. The diff is `<base>...<head>`, which starts from their merge base.
+- `--head <ref>`: the ref with the change (default `HEAD`). With `--head` set to anything but `HEAD`, uncommitted changes are left out.
+- Without `--head` (or with `--head HEAD`), staged, unstaged and untracked files count as changed; `--no-working-tree` leaves them out.
+- `--json` prints `{ affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings }` on stdout (see [impact.md](impact.md#output)); without it, a table:
+
+```text
+impact of main...HEAD (working tree included)
+changed: 2 files, 0 ignored
+affected: 1 spec
+  products  lib/x.ts
+new routes without a spec: 1
+  /
+```
+
+- Needs a config (for `framework`, `specsDir`, `cache.dir` and `impact`) and valid specs: a missing config, an invalid spec, a missing `--base` or an empty `--head` exits 2.
+
+## run
+
+```text
+Usage: smokejumper run [options]
+
+run code checks (and later flows) for the specs in the config
+
+Options:
+  --spec <glob>     only specs whose id or file matches this glob
+  --base-url <url>  override baseURL from the config
+  --dev-server      the target is a dev server: duplicate requests do not gate
+  --json            print report.json on stdout
+  -h, --help        display help for command
+```
+
+Runs the checks for the specs: each spec's `url` (or its `route`) at each of its viewports, against the config's `baseURL`.
+
+- Needs a config. Every spec in `specsDir` is parsed first: any invalid spec exits 2 with the list of errors, and suppressions without a reason print warnings. No spec at all exits 2.
+- `--spec <glob>` keeps the specs whose id (`checkout`) or file path (`smokejumper/specs/checkout.md`, relative to the config's directory) matches the glob, for example `--spec checkout` or `--spec 'checkout*'`. A glob that matches nothing exits 2 and lists the spec ids.
+- `--base-url <url>` replaces `baseURL` for this run (an `http://` or `https://` URL; trailing slashes are dropped).
+- A spec whose `auth` is not a key of the config's `auth` exits 2.
+- `--dev-server`: duplicate requests are reported but do not gate.
+- `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
+- The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
+- Flows and invariants in specs are not run yet, so `flows` and `judgments` in the report are empty.
+
+## baseline
+
+```text
+Usage: smokejumper baseline [options]
+
+record the current findings so that later runs fail only on new ones
+
+Options:
+  --spec <glob>  only specs whose id or file matches this glob
+  --crawl <url>  record what a crawl of this URL finds instead of running the
+                 specs
+  -h, --help     display help for command
+```
+
+Records the current findings, so that later runs fail only on new ones.
+
+- Without `--crawl`, it runs the specs like `run`, against the config's `baseURL` (`--spec <glob>` picks some). With `--crawl <url>`, it crawls like `crawl`, from that URL's origin, and ignores `--spec`; that form works without a config. Viewports and `crawl.maxPages` come from the config. There is no `--base-url`, `--dev-server`, `--viewports`, `--max-pages` or `--json`.
+- Any existing baseline is ignored while it runs. Every finding that is not suppressed is written to `baseline.file` (default `smokejumper/baseline.json`), sorted by fingerprint, and stderr gets `baseline: wrote N finding(s) to <file>`.
+- The file is replaced, not merged: a baseline recorded with `--spec checkout` holds only that spec's findings.
+- The run directory and its reports are written as for any run, but no verdict line is printed.
+- Exit 0 whatever was found; 2 for a config, spec or infrastructure error.
+
+## report
+
+```text
+Usage: smokejumper report [options] [run-id]
+
+open the HTML report of a run (prints its path with --print, in CI, or when
+stdout is not a terminal)
+
+Arguments:
+  run-id      a run id, or "latest" (default)
+
+Options:
+  --print     print the report path instead of opening it
+  -h, --help  display help for command
+```
+
+Opens the HTML report of a run, or prints its path: `npx smokejumper report --print` prints the path of the latest one.
+
+- `[run-id]`: a run id such as `20261203-153012-a1b2`, or `latest` (the default), which is the id in `<runsDir>/latest.txt` (else the newest run). The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config.
+- The path of `report.html` is printed on stdout with `--print`, when `CI` is set (to anything but empty, `0` or `false`), when stdout is not a terminal, or on a platform with no opener. Otherwise the report opens with `open` (macOS) or `xdg-open` (Linux); if that fails, a warning and the path are printed.
+- An id that names no run directory with a `report.html` exits 2 and lists the 5 most recent ids. No runs at all exits 2.
+
+## comment
+
+```text
+Usage: smokejumper comment [options]
+
+create or update the smokejumper comment on a pull request from a report.json
+(token from GITHUB_TOKEN)
+
+Options:
+  --report <file>      the report.json of a run
+  --repo <owner/name>  repository (default: GITHUB_REPOSITORY)
+  --pr <n>             pull request number (default: the GITHUB_EVENT_PATH
+                       event)
+  -h, --help           display help for command
+```
+
+Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The GitHub Action runs it after `run`.
+
+- `--report <file>` (required): a `report.json`, relative to the working directory. It must match the report schema (`schemaVersion: 1`).
+- The body starts with the marker `<!-- smokejumper:report -->`, then a PASS, FAIL or INCOMPLETE headline, the counts, and a table of the new findings (gating first, at most 20 rows). Flows, judgments, impact, new routes and warnings get their own sections when the report has them. Every value is escaped and cut at 140 characters, and the body is capped below GitHub's limit. When `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID` are set, it links the workflow run.
+- The repository is `--repo`, else `GITHUB_REPOSITORY`. The pull request is `--pr`, else `pull_request.number` (or `issue.number`) from the event file at `GITHUB_EVENT_PATH`.
+- The token is `GITHUB_TOKEN` and needs the `pull-requests: write` permission. The API is `GITHUB_API_URL` when set, else `https://api.github.com`.
+- It lists the pull request's comments, edits the first one that contains the marker, or creates one. stdout gets `created comment <id>` or `updated comment <id>`.
+- Exit 0; 2 for bad input, a report that does not match the schema, a missing repository, pull request number or token, or a GitHub error. A 401, 403 or 404 answer comes with a hint (on a pull request from a fork, the token is read-only).
+
+## Outputs
+
+`run` and `crawl` write a run directory and print a verdict line on stderr (`baseline` writes the run directory and prints its own one line):
+
+```text
+smokejumper FAIL (exit 1): 42 pages, 9 findings (7 gating, 1 suppressed, 0 baseline)
+  [high] overflow /products@375: Text is clipped horizontally by ...
+report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html
+```
+
+The verdict is PASS (exit 0), FAIL (exit 1) or INCOMPLETE (exit 3). "pages" counts page passes: pages times viewports. Up to 10 gating findings are listed, then the number of warnings. With `--json`, `run` and `crawl` also print the report JSON on stdout, so `npx smokejumper run --json > report.json` keeps the log readable.
+
+## The run directory
+
+Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. The run id is the UTC start time plus 4 random hex characters, `YYYYMMDD-HHMMSS-xxxx`, and `<runsDir>/latest.txt` holds the latest one.
+
+```text
+.smokejumper/runs/
+  latest.txt                      the latest run id
+  20261203-153012-a1b2/
+    report.json                   the report (schema: docs/report-schema.md)
+    report.html                   the same report as one self-contained page
+    screenshots/<key>.png         the viewport of each page pass
+    screenshots/<id>@<width>.png  the element of a finding, plus 16 px
+    requests/<key>.json           every request of a page pass
+    traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed
+```
+
+- `<key>` names a page pass: the route's slug and the width, such as `index@375` or `products-id@1440`. A URL with a query adds `-q` and 6 hex characters of its hash; a second URL of the same route (a crawl visiting `/products/1` and `/products/2`) adds `-v` and 6 hex characters, so no two passes share a file.
+- `<id>` is the finding's id, the first 12 characters of its fingerprint.
+- Each request log entry has `method`, `url`, `status`, `resourceType`, `failure`, `phase` and `ms`.
+- Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
+- `junit.xml`, a Markdown summary and `llm.jsonl` are not written on this branch. The PR Markdown is rendered by `comment`.
+- `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
+
+## Exit codes
+
+| Code | Meaning | Typical causes |
+| --- | --- | --- |
+| 0 | Pass | No gating findings. `impact`, `init`, `report`, `comment` and `baseline` exit 0 when they did their job. |
+| 1 | Gating findings | A new finding from a gating check, on a spec that is not a draft or on a crawled page that no draft spec covers. |
+| 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a browser that is not installed (`npx playwright install chromium`), a GitHub API error. |
+| 3 | Budget exceeded before completion | The time budget (`budget.maxMinutes`) ran out and page passes were skipped, with no gating finding. |
+
+1 wins over 3: a run with gating findings and skipped passes exits 1.
+
+## Environment variables
+
+| Variable | Read by | Effect |
+| --- | --- | --- |
+| `CI` | `report` | Set to anything but empty, `0` or `false`: print the report path instead of opening it. |
+| `GITHUB_TOKEN` | `comment` | The token for the GitHub API; needs `pull-requests: write`. |
+| `GITHUB_REPOSITORY` | `comment` | `owner/name` when `--repo` is not given; part of the workflow run link. |
+| `GITHUB_EVENT_PATH` | `comment` | The event file the pull request number is read from when `--pr` is not given. |
+| `GITHUB_API_URL` | `comment` | The API base URL (default `https://api.github.com`; GitHub Enterprise Server uses `https://<host>/api/v3`). |
+| `GITHUB_SERVER_URL`, `GITHUB_RUN_ID` | `comment` | With `GITHUB_REPOSITORY`, the link to the workflow run in the comment. |
+| `PREVIEW_URL` | the `init` config template | The app's URL; the template falls back to `http://localhost:3000`. |
+| `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |
+| `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. |
+
+The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, is not read on this branch: no command calls a model yet. `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.

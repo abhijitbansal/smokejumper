@@ -1,0 +1,153 @@
+# Impact map
+
+`npx smokejumper impact --base <ref>` works out which specs a git diff affects and why. It reads the diff, walks the import graph from each changed file up to the routes it reaches, and maps routes to specs. Whenever it cannot tell what a change touches, it escalates to every spec: unsure means run everything, never nothing. It starts no browser and always exits 0 unless its input is bad.
+
+On this branch `impact` is a command of its own: `run` does not take its result yet (changed-only runs land later), so `report.json` has no `impact` field.
+
+## Output
+
+`--json` prints:
+
+```json
+{
+  "affected": ["products"],
+  "reason": { "products": ["lib/x.ts", "lib/y.ts"] },
+  "escalated": true,
+  "escalations": [
+    { "file": "lib/y.ts", "rule": "unmapped", "detail": "reaches no route and no spec's sources glob matches it" }
+  ],
+  "changedFiles": [
+    { "path": "lib/x.ts", "status": "M" },
+    { "path": "lib/y.ts", "status": "A" }
+  ],
+  "ignoredFiles": [],
+  "newRoutes": [],
+  "warnings": ["unmapped change: lib/y.ts (reaches no route and no spec's sources glob matches it); running all specs"]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `affected` | Spec ids to run, sorted. Every spec when `escalated`. |
+| `reason` | Spec id to the changed files that selected it. When escalated, every escalating file is listed under every spec. |
+| `escalated` | True when any file escalated. |
+| `escalations` | `{ file, rule, detail }` per escalating file; `rule` is `global`, `unmapped`, `deleted` or `git-error` (whose `file` is empty). |
+| `changedFiles` | `{ path, status }` with `status` `A`, `M` or `D`; paths relative to the repository root. |
+| `ignoredFiles` | Changed files that an ignore rule dropped. |
+| `newRoutes` | Routes a change reaches that have no spec. |
+| `warnings` | One per unmapped file, plus adapter warnings. |
+
+Without `--json` the same result prints as a table ([cli.md](cli.md#impact)). All paths except `changedFiles` are relative to the project root (the config's directory); a file outside it appears as a `../` path.
+
+## Changed files
+
+- The committed change is `git diff --name-status -M <base>...<head>`, `head` being `HEAD` unless `--head` names another ref. The three dots diff from the merge base: what the branch changed since it left `base`.
+- When `head` is `HEAD` and `--no-working-tree` is not given, staged and unstaged changes to tracked files and untracked files that git does not ignore count too. With `--head` set to another ref they never do (D95).
+- A rename is a delete of the old path plus an add of the new one ([step 6](#6-deleted-files) says how the old path is judged); a copy is an add. A file deleted and then added again is a modification.
+- git runs with `GIT_TERMINAL_PROMPT=0`, ignores the user's diff settings (relative paths, colour, external diff tools), and reads a base that starts with `-` as a revision, never as an option.
+- In CI, check out the full history (`fetch-depth: 0` for `actions/checkout`). With a shallow clone git cannot find the merge base, which is a `git-error` escalation.
+
+## Rules
+
+Each changed file goes through these steps in order. Steps 1 to 3 decide on their own; from step 4 on, the selections add up, and any escalation wins.
+
+### 1. smokejumper's own files
+
+- A spec file, a `.md` file directly in `specsDir`, selects its spec. A deleted spec file, and anything else under `specsDir` (such as `.gitkeep`), is ignored.
+- A cache file, `<cache.dir>/<spec id>.json`, selects that spec. Anything else under `cache.dir` is ignored.
+
+### 2. Ignored files
+
+A file matching one of these globs, or a glob in the config's `impact.ignore`, is ignored and listed in `ignoredFiles`:
+
+```text
+**/*.md  docs/**  **/*.test.*  **/*.spec.*  **/__tests__/**  test/**  tests/**  e2e/**
+.github/**  LICENSE*  .gitignore  .vscode/**  .smokejumper/runs/**
+```
+
+### 3. Global files
+
+A file matching one of these globs, or a glob in the config's `impact.global`, escalates (rule `global`), because it can change every page:
+
+```text
+package.json  pnpm-lock.yaml  package-lock.json  npm-shrinkwrap.json  yarn.lock  bun.lock  bun.lockb
+tailwind.config.*  postcss.config.*  next.config.*  middleware.*  src/middleware.*  instrumentation.*
+.env*  tsconfig*.json  smokejumper.config.*
+```
+
+So does any `.css`, `.scss`, `.sass` or `.less` file that is not a CSS module (`*.module.*`), and any file the adapter classifies as root-level: for `nextjs-app`, the root layout family and `global-error` in the app directory, and `middleware`, `proxy`, `instrumentation` and `instrumentation-client` at the project root or in `src/`.
+
+Globs are matched against paths relative to the project root, dot files included, and parentheses and brackets also match literally, so `app/(shop)/**` works as written.
+
+### 4. `sources` globs
+
+Every spec whose `sources` glob matches the file is selected, and the file still goes on to the next step, which can select more specs or escalate.
+
+### 5. The import graph
+
+For a file that exists (adapters that map routes only, which today means `nextjs-app`), the importers are walked upward, the file itself included, and every entry the adapter knows is collected:
+
+- A page gives its route; a layout gives the route of every page under its directory. Route groups such as `(shop)` count for which pages a layout covers, not for the URL.
+- Reaching a root-level entry (the root layout, a global file) escalates as `global`.
+- Each reached route selects its specs (see [Route to spec](#route-to-spec)). A reached route with no spec goes to `newRoutes`, whether it was reached as a page or through a layout (D95).
+- API routes (`route.ts`): the graph cannot see which pages fetch an API route, so a change that is, or reaches, an API route that no spec's `sources` glob matches escalates as `unmapped`, even when it also reaches pages (D95). An API route covered by a `sources` glob selects those specs.
+- A change that reaches only metadata files (icons, `sitemap`, `robots`, `manifest`) and no page or API route escalates as `unmapped`, unless a `sources` glob matches it.
+
+### 6. Deleted files
+
+A deleted file can no longer be walked, so its path alone decides:
+
+- A deleted page selects the specs of its route and never adds a new route: a deleted page with no spec adds nothing (D95).
+- A deleted layout selects the specs of the pages it covered; covered pages that survive and have no spec go to `newRoutes`.
+- A deleted file that git saw renamed takes the result of its new path.
+- Any other deleted file that no `sources` glob selected escalates as `deleted`.
+
+### 7. Unmapped files
+
+A file that nothing selected and that reached no route escalates as `unmapped`, with a warning that names it. This is the fail-open rule: an unknown change runs every spec.
+
+### Escalation
+
+One escalation is enough: `escalated` becomes true, `affected` is every spec, and every spec's `reason` lists the files that selected it plus every escalating file. When git fails (an unknown base, a shallow clone, a directory outside any repository), the result is a single `git-error` escalation with git's message as the `detail`, never an empty result.
+
+## Route to spec
+
+A route that a change reaches selects every spec whose `route`:
+
+- equals it (a trailing slash is ignored);
+- matches it as a pattern: a spec for `/blog/[slug]` matches the static page route `/blog/hello`;
+- or is a concrete path that the page serves when no more specific page does: a spec for `/blog/hello` is selected by a change to `app/blog/[slug]/page.tsx`. Static segments are more specific than `[x]`, then `[...x]`, then `[[...x]]`, as in Next.js.
+
+Pages deleted in the diff still count when matching, so their specs are selected.
+
+## Adapters
+
+The config's `framework` picks the adapter.
+
+### `nextjs-app`
+
+The Next.js App Router, in `app/` or, when there is none, `src/app/`.
+
+- **Pages**: `page.tsx`, `page.ts`, `page.jsx`, `page.js` or `page.mdx`. The route is the directory path with route groups `(x)` and parallel slots `@x` dropped and dynamic segments kept; an intercepting segment (`(.)x`, `(..)x`, `(..)(..)x`, `(...)x`) resolves to the route it intercepts. Folders starting with `_` are private and not routed.
+- **Layouts**: `layout`, `template`, `loading`, `error`, `not-found`, `default`, `forbidden` and `unauthorized` cover every page under their directory. At the app root they are root-level, as is `global-error`. A parallel slot's `default` covers the directory that holds the slot.
+- **API routes**: `route.ts`, `route.tsx`, `route.js`, `route.jsx`.
+- **Metadata files**: `icon`, `apple-icon`, `opengraph-image` and `twitter-image` (optionally numbered, as code or images, plus `opengraph-image.alt.txt` and `twitter-image.alt.txt`), `favicon.ico` at the app root, `sitemap`, `robots` and `manifest`.
+- **Global files**: `middleware`, `proxy` (the Next.js 16 name for middleware), `instrumentation` and `instrumentation-client`, at the project root or in `src/`.
+
+### `generic`
+
+Classifies nothing, so only steps 1 to 4 and 7 apply: a changed source file that no ignore, global or `sources` glob matches escalates to every spec. This is coarser but still correct; `sources` globs in your specs are what narrow it. `nextjs-pages`, `remix` and `react-router` run this adapter, with a warning.
+
+## The import graph
+
+- The files are what `git ls-files -co --exclude-standard` lists in the project: tracked files plus untracked files git does not ignore, minus files deleted from the working tree. Outside a git repository, a directory walk is used that skips `node_modules`, `.next`, `dist` and `.git`.
+- Code files are `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. Their imports are read with TypeScript's `preProcessFile`: static imports and re-exports, dynamic `import()` and `require()`.
+- Specifiers resolve with TypeScript's module resolution and the project's `tsconfig.json` (else `jsconfig.json`), `paths` included, with `allowJs` forced on. Imports of `.css`, `.scss`, `.sass`, `.less`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.json` files, and any specifier TypeScript cannot resolve, are tried as literal paths, relative or through `paths` and `baseUrl`. Bundler queries such as `?url` and `?raw` are dropped. Packages in `node_modules` are left out.
+
+## Monorepos
+
+The project root may be a subdirectory of the repository. A changed file outside it, a workspace package the app imports through `node_modules` included, escalates as `unmapped` (`outside the project root`) unless an ignore glob matches its repository-relative path.
+
+## What the map cannot see
+
+Data-layer changes (a page that fetches an API route), CSS-in-JS defined away from its component, and imports built at runtime are invisible to the graph. The API-route and unmapped rules escalate the cases they can detect; for the rest, add `sources` globs to the specs that depend on such files.
