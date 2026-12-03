@@ -10,3 +10,5 @@ dist/
 .env.*
 next-env.d.ts
 .vitest/
+.stryker-tmp/
+reports/

@@ -6,7 +6,7 @@ const HASH_IN_FILENAME = /([-.])[0-9a-f]{8,}(?=\.[A-Za-z0-9]+(?:[?#\s"')]|$))/gi
 const CSS_MODULE_HASH = /__(?=[A-Za-z0-9_-]{5}(?![A-Za-z0-9_-]))(?=[A-Za-z_-]*[0-9A-Z])[A-Za-z0-9_-]{5}/g;
 const TURBOPACK_MODULE_HASH = /-module__(?=[A-Za-z0-9]{6}__[A-Za-z])(?=[a-z]*[0-9A-Z])[A-Za-z0-9]{6}__/g;
 
-export function normalizeTarget(target: string): string {
+function normalizeOnce(target: string): string {
   return target
     .replace(/https?:\/\/[^/\s"')]+/g, '')
     .replace(/([?&][^=&\s#"']+)=[^&\s#"']*/g, '$1=*')
@@ -14,6 +14,16 @@ export function normalizeTarget(target: string): string {
     .replace(HASH_IN_FILENAME, '$1:hash')
     .replace(TURBOPACK_MODULE_HASH, '-module__')
     .replace(CSS_MODULE_HASH, '');
+}
+
+/** Every rule only shortens the text, so repeating until nothing changes ends, and makes the result idempotent. */
+export function normalizeTarget(target: string): string {
+  let current = target;
+  for (;;) {
+    const next = normalizeOnce(current);
+    if (next === current) return current;
+    current = next;
+  }
 }
 
 export function normalizeMessage(text: string): string {

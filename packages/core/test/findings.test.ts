@@ -29,6 +29,10 @@ describe('normalizeTarget', () => {
     expect(once).toBe('.card-module__card__title');
     expect(normalizeTarget(once)).toBe(once);
   });
+  it('settles rules that feed each other (found by a property test)', () => {
+    const once = normalizeTarget('.card-module__2nWZka__card00__abcde');
+    expect(normalizeTarget(once)).toBe(once);
+  });
   it('removes Turbopack CSS-module hashes', () => {
     expect(normalizeTarget('.card-module__2nWZka__card')).toBe('.card-module__card');
     expect(normalizeTarget('.page-module__a1B2c3__title > a')).toBe('.page-module__title > a');
