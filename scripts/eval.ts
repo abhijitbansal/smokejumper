@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -103,6 +105,22 @@ function perRoute(findings: EvalFinding[]): string {
     .join('\n');
 }
 
+/** `plan --no-model --all` into an empty specs dir, then check the drafts load: `run --spec <nothing>` parses every spec first. */
+async function planCheck(): Promise<{ ok: boolean; drafted: number; detail: string }> {
+  const dir = await mkdtemp(join(tmpdir(), 'sj-evalplan-'));
+  try {
+    await writeFile(join(dir, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}', specsDir: 'drafts', viewports: [1440] };\n`);
+    const plan = await exec(process.execPath, [cliBin, 'plan', '--all', '--no-model'], dir, {}, true);
+    const drafted = existsSync(join(dir, 'drafts')) ? (await readdir(join(dir, 'drafts'))).filter((f) => f.endsWith('.md')).length : 0;
+    if (plan.code !== 0 || drafted === 0) return { ok: false, drafted, detail: `plan exited ${plan.code}: ${plan.stderr.slice(-300)}` };
+    const check = await exec(process.execPath, [cliBin, 'run', '--spec', 'no-such-spec-zz'], dir, {}, true);
+    const loaded = check.stderr.includes('matches no spec') && !check.stderr.includes('invalid');
+    return { ok: loaded, drafted, detail: loaded ? '' : check.stderr.slice(-400) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 let server: ChildProcess | undefined;
 let browserServer: BrowserServer | undefined;
 function stopServer(): void {
@@ -160,6 +178,9 @@ async function main(): Promise<number> {
         for (const reason of g.reasons) console.log(`  GATE FAIL (${r.mode}): ${reason}`);
       }
     }
+    const planned = await planCheck();
+    console.log(`\nplan --no-model --all: ${planned.drafted} drafts, ${planned.ok ? 'all validate' : `INVALID: ${planned.detail}`}`);
+    if (!planned.ok) pass = false;
     console.log('\nfindings per route:');
     for (const { run: r } of results) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
     console.log('\nnot scored: the shipping-total judge bug (needs a model).');
