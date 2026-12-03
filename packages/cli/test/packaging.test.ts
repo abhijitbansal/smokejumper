@@ -227,3 +227,62 @@ describe('npm pack --dry-run --json', () => {
     expect(requests).toEqual(['GET /smokejumper']);
   });
 });
+
+describe('the package manifest (packages/cli/package.json)', () => {
+  const REPO = 'https://github.com/abhijitbansal/smokejumper';
+  const LIBS = ['ai', 'checks', 'core', 'impact', 'report', 'spec'].map((n) => `@smokejumper/${n}`);
+  type Manifest = Record<string, unknown> & {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+  };
+  const manifest = async (): Promise<Manifest> => JSON.parse(await readFile(join(cliDir, 'package.json'), 'utf8')) as Manifest;
+
+  it('tells npm what the package is and where its source, home page and issue tracker are', async () => {
+    const m = await manifest();
+    expect(m.description).toEqual(expect.stringMatching(/^A QA agent for web apps: /));
+    expect(m.keywords).toEqual(expect.arrayContaining(['qa', 'testing', 'playwright', 'accessibility', 'github-action', 'claude-code']));
+    expect(m.repository).toEqual({ type: 'git', url: `git+${REPO}.git`, directory: 'packages/cli' });
+    expect(m.homepage).toBe(`${REPO}#readme`);
+    expect(m.bugs).toEqual({ url: `${REPO}/issues` });
+  });
+
+  it('stays publishable: unscoped name, version 0.0.0 until changesets sets it, not private, Apache-2.0, Node 22.18 or later', async () => {
+    const m = await manifest();
+    expect({ name: m.name, version: m.version, private: m.private, license: m.license, engines: m.engines }).toEqual({
+      name: 'smokejumper',
+      version: '0.0.0',
+      private: undefined,
+      license: 'Apache-2.0',
+      engines: { node: '>=22.18.0' },
+    });
+  });
+
+  it('keeps the @smokejumper/* libraries in devDependencies only, since the build bundles them, and uses no workspace: protocol outside them', async () => {
+    const m = await manifest();
+    // Positive control: the libraries are there, as workspace links, so the checks below can see the protocol.
+    expect(Object.entries(m.devDependencies ?? {}).filter(([k]) => k.startsWith('@smokejumper/'))).toEqual(LIBS.map((l) => [l, 'workspace:*']));
+    const published = { ...m.dependencies, ...m.peerDependencies, ...m.optionalDependencies };
+    expect(Object.keys(published).filter((k) => k.startsWith('@smokejumper/'))).toEqual([]);
+    expect(Object.entries(published).filter(([, v]) => v.startsWith('workspace:'))).toEqual([]);
+  });
+
+  it('pins every runtime dependency to an exact version (D6)', async () => {
+    const m = await manifest();
+    expect(Object.keys(m.dependencies ?? {})).toContain('playwright');
+    expect(Object.entries(m.dependencies ?? {}).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v))).toEqual([]);
+  });
+
+  it('publishes dist/ and skills/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
+    const m = await manifest();
+    expect({ type: m.type, files: m.files, bin: m.bin, publishConfig: m.publishConfig, scripts: m.scripts }).toEqual({
+      type: 'module',
+      files: ['dist', 'skills'],
+      bin: { smokejumper: './dist/cli.js' },
+      // pnpm replaces `exports` with this when it packs; `exports` itself points types at src/ for the workspace.
+      publishConfig: { exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } },
+      scripts: { prepack: 'tsup' },
+    });
+  });
+});
