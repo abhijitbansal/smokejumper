@@ -8,7 +8,7 @@ import {
 } from '@smokejumper/spec';
 import type { SpecTarget } from '@smokejumper/core';
 import type { Io } from '../io';
-import { executeAndReport, guarded, type GlobalOptions } from './shared';
+import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface RunOptions extends GlobalOptions {
   spec?: string;
@@ -17,8 +17,9 @@ export interface RunOptions extends GlobalOptions {
   json?: boolean;
 }
 
-export async function runRun(options: RunOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
+/** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
+export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteArgs | number> {
+  {
     const cwd = resolve(io.cwd, options.cwd ?? '.');
     const found = await loadConfig(cwd, options.config);
     if (!found) {
@@ -76,7 +77,7 @@ export async function runRun(options: RunOptions, io: Io): Promise<number> {
       viewports: spec.frontmatter.viewports ?? config.viewports,
       flowViewport: null,
     }));
-    return executeAndReport({
+    return {
       io,
       opts: options,
       config,
@@ -85,7 +86,14 @@ export async function runRun(options: RunOptions, io: Io): Promise<number> {
       reachableURL: baseURL,
       specs: loaded.specs,
       targets,
-    });
+    };
+  }
+}
+
+export async function runRun(options: RunOptions, io: Io): Promise<number> {
+  return guarded(io, options, async () => {
+    const prepared = await prepareRun(options, io);
+    return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
   });
 }
 

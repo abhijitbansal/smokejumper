@@ -9,6 +9,7 @@ import {
   executeRun,
   InfraError,
   readBaseline,
+  writeBaseline,
   silentLogger,
   type Logger,
   type Report,
@@ -88,9 +89,12 @@ function summary(report: Report, reportPath: string, opts: GlobalOptions): strin
   return lines.join('\n') + '\n';
 }
 
-export async function executeAndReport(args: ExecuteArgs): Promise<number> {
-  const { io, opts, config } = args;
-  const log = opts.quiet ? silentLogger : logger(io, opts);
+export async function buildRunReport(
+  args: ExecuteArgs,
+  opts: { useBaseline: boolean },
+): Promise<{ report: Report; runDir: string }> {
+  const { io, opts: cli, config } = args;
+  const log = cli.quiet ? silentLogger : logger(io, cli);
   for (const w of config.warnings) io.err(`warning: ${w}\n`);
   await checkReachable(args.reachableURL);
 
@@ -107,7 +111,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
         specs: args.specs,
         excludes: config.crawl.exclude,
         concurrency: config.concurrency,
-        devServer: opts.devServer === true,
+        devServer: cli.devServer === true,
         runDir,
         deadline: Date.now() + config.budget.maxMinutes * 60_000,
       },
@@ -117,7 +121,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
     await browser.close();
   }
 
-  const baseline = await readBaseline(resolve(config.root, config.baseline.file));
+  const baseline = opts.useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   const report = buildReport(
     outcome,
     {
@@ -125,7 +129,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
       runId,
       mode: args.mode,
       baseURL: args.baseURL,
-      devServer: opts.devServer === true,
+      devServer: cli.devServer === true,
       judge: 'off',
       modelCalls: 0,
       costUsd: 0,
@@ -135,9 +139,23 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   const json = renderJson(report);
   await writeFile(join(runDir, 'report.json'), json);
   await writeFile(join(runDir, 'report.html'), renderHtml(report));
-  io.err(summary(report, join(runDir, 'report.html'), opts));
-  if (opts.json) io.out(json);
+  return { report, runDir };
+}
+
+export async function executeAndReport(args: ExecuteArgs): Promise<number> {
+  const { report, runDir } = await buildRunReport(args, { useBaseline: true });
+  args.io.err(summary(report, join(runDir, 'report.html'), args.opts));
+  if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;
+}
+
+export async function recordBaseline(args: ExecuteArgs): Promise<number> {
+  const { report } = await buildRunReport(args, { useBaseline: false });
+  const file = resolve(args.config.root, args.config.baseline.file);
+  const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed'));
+  const n = baseline.entries.length;
+  args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
+  return 0;
 }
 
 export async function guarded(io: Io, opts: GlobalOptions, fn: () => Promise<number>): Promise<number> {

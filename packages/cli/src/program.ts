@@ -1,6 +1,8 @@
 import { Command, CommanderError } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
+import { register as registerBaseline } from './commands/baseline';
 import { register as registerCrawl } from './commands/crawl';
+import { register as registerReport } from './commands/report';
 import { register as registerRun } from './commands/run';
 import type { Io } from './io';
 
@@ -16,6 +18,8 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
     .configureOutput({ writeOut: (s) => io.out(s), writeErr: (s) => io.err(s) });
   registerCrawl(program, io, setCode);
   registerRun(program, io, setCode);
+  registerBaseline(program, io, setCode);
+  registerReport(program, io, setCode);
   return program;
 }
 

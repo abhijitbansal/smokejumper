@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { loadConfig, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
-import { executeAndReport, guarded, type GlobalOptions } from './shared';
+import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface CrawlOptions extends GlobalOptions {
   maxPages?: string;
@@ -23,58 +23,64 @@ export function parseViewports(raw: string): number[] | null {
   return nums;
 }
 
+/** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
+export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): Promise<ExecuteArgs | number> {
+  let start: URL;
+  try {
+    start = new URL(url);
+    if (start.protocol !== 'http:' && start.protocol !== 'https:') throw new Error('protocol');
+  } catch {
+    return usageError(io, `"${url}" is not an http(s) URL`);
+  }
+  let viewportsFlag: number[] | undefined;
+  if (options.viewports !== undefined) {
+    const parsed = parseViewports(options.viewports);
+    if (!parsed) return usageError(io, `--viewports must be comma-separated integers from 200 to 4000 (got "${options.viewports}")`);
+    viewportsFlag = parsed;
+  }
+  let maxPagesFlag: number | undefined;
+  if (options.maxPages !== undefined) {
+    if (!/^\d+$/.test(options.maxPages) || Number(options.maxPages) < 1) {
+      return usageError(io, `--max-pages must be a positive integer (got "${options.maxPages}")`);
+    }
+    maxPagesFlag = Number(options.maxPages);
+  }
+
+  const cwd = resolve(io.cwd, options.cwd ?? '.');
+  const found = await loadConfig(cwd, options.config);
+  const config: ResolvedConfig = found
+    ? { ...found, baseURL: start.origin }
+    : resolveConfig({ baseURL: start.origin }, cwd, null);
+
+  let specs: Spec[] = [];
+  if (found) {
+    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
+    for (const err of loaded.errors) io.err(`warning: ignoring spec: ${err.message}\n`);
+    specs = loaded.specs;
+  }
+
+  return {
+    io,
+    opts: options,
+    config,
+    mode: 'crawl',
+    baseURL: start.origin,
+    reachableURL: url,
+    specs,
+    targets: [],
+    crawl: {
+      startURL: url,
+      maxPages: maxPagesFlag ?? config.crawl.maxPages,
+      excludes: config.crawl.exclude,
+      viewports: viewportsFlag ?? config.viewports,
+    },
+  };
+}
+
 export async function runCrawl(url: string, options: CrawlOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
-    let start: URL;
-    try {
-      start = new URL(url);
-      if (start.protocol !== 'http:' && start.protocol !== 'https:') throw new Error('protocol');
-    } catch {
-      return usageError(io, `"${url}" is not an http(s) URL`);
-    }
-    let viewportsFlag: number[] | undefined;
-    if (options.viewports !== undefined) {
-      const parsed = parseViewports(options.viewports);
-      if (!parsed) return usageError(io, `--viewports must be comma-separated integers from 200 to 4000 (got "${options.viewports}")`);
-      viewportsFlag = parsed;
-    }
-    let maxPagesFlag: number | undefined;
-    if (options.maxPages !== undefined) {
-      if (!/^\d+$/.test(options.maxPages) || Number(options.maxPages) < 1) {
-        return usageError(io, `--max-pages must be a positive integer (got "${options.maxPages}")`);
-      }
-      maxPagesFlag = Number(options.maxPages);
-    }
-
-    const cwd = resolve(io.cwd, options.cwd ?? '.');
-    const found = await loadConfig(cwd, options.config);
-    const config: ResolvedConfig = found
-      ? { ...found, baseURL: start.origin }
-      : resolveConfig({ baseURL: start.origin }, cwd, null);
-
-    let specs: Spec[] = [];
-    if (found) {
-      const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
-      for (const err of loaded.errors) io.err(`warning: ignoring spec: ${err.message}\n`);
-      specs = loaded.specs;
-    }
-
-    return executeAndReport({
-      io,
-      opts: options,
-      config,
-      mode: 'crawl',
-      baseURL: start.origin,
-      reachableURL: url,
-      specs,
-      targets: [],
-      crawl: {
-        startURL: url,
-        maxPages: maxPagesFlag ?? config.crawl.maxPages,
-        excludes: config.crawl.exclude,
-        viewports: viewportsFlag ?? config.viewports,
-      },
-    });
+    const prepared = await prepareCrawl(url, options, io);
+    return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
   });
 }
 
