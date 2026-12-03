@@ -72,7 +72,8 @@ export function createModelClient(opts: {
 
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const estimateUsd = costUsd(pricing, estimateInputTokens(messages), req.maxTokens);
-      if (!budget.canSpend(estimateUsd)) return { ok: false, reason: 'budget' };
+      const reservation = budget.reserve(estimateUsd);
+      if (!reservation) return { ok: false, reason: 'budget' };
 
       const base: Pick<LlmLogEntry, 'ts' | 'purpose' | 'model' | 'attempt' | 'request'> = {
         ts: new Date().toISOString(),
@@ -87,6 +88,7 @@ export function createModelClient(opts: {
       try {
         result = await provider.complete({ model: req.model, messages: [...messages], maxTokens: req.maxTokens });
       } catch (err) {
+        reservation.release();
         const error = clip(err instanceof Error ? err.message || err.name : String(err));
         await logger.append({ ...base, ok: false, durationMs: since(started), costUsd: 0, error });
         return { ok: false, reason: 'error', error };
@@ -97,7 +99,7 @@ export function createModelClient(opts: {
         outputTokens: tokens(result.usage?.outputTokens) ?? estimateTextTokens(result.text),
       };
       const attemptUsd = costUsd(pricing, usage.inputTokens, usage.outputTokens);
-      budget.charge(attemptUsd);
+      reservation.settle(attemptUsd);
       totalUsd += attemptUsd;
 
       const checked = validate(result.text, req.schema);

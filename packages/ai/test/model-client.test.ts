@@ -250,4 +250,60 @@ describe('createModelClient', () => {
     expect(result.ok && result.costUsd).toBeCloseTo(0.000027, 12);
     expect(budget.spentUsd).toBeCloseTo(0.000027, 12);
   });
+
+  describe('budget reservations under concurrency', () => {
+    // maxUsd fits one call's estimate (about $0.002 at maxTokens 400) but not two.
+    const fitsOne = () => new Budget({ maxUsd: 0.003, deadline: Number.POSITIVE_INFINITY });
+    const request = { model: 'claude-haiku-4-5', system: 'sys', user, schema: VerdictSchema, maxTokens: 400 };
+
+    it('two concurrent calls on a budget that fits one make exactly one provider call and one budget refusal', async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let providerCalls = 0;
+      const provider: ChatProvider = {
+        async complete() {
+          providerCalls += 1;
+          await gate;
+          return { text: '{"verdict":"pass"}', usage: { inputTokens: 100, outputTokens: 10 } };
+        },
+      };
+      const client = createModelClient({ provider, budget: fitsOne(), logger: memoryLogger(), baseURL: REMOTE });
+      const first = client.call('judge', request);
+      const second = client.call('judge', request);
+      expect(await second).toEqual({ ok: false, reason: 'budget' });
+      release();
+      const done = await first;
+      expect(done.ok).toBe(true);
+      expect(providerCalls).toBe(1);
+      expect(client.budget.reservedUsd).toBe(0);
+      expect(client.budget.spentUsd).toBeCloseTo((100 * 1 + 10 * 5) / 1_000_000, 12);
+    });
+
+    it('settles to the actual cost, so the freed headroom admits the next call', async () => {
+      const cheap = (text: string): CompletionResult => ({ text, usage: { inputTokens: 100, outputTokens: 10 } });
+      const { provider } = scriptedProvider([cheap('{"verdict":"pass"}'), cheap('{"verdict":"fail"}')]);
+      const client = createModelClient({ provider, budget: fitsOne(), logger: memoryLogger(), baseURL: REMOTE });
+      expect((await client.call('judge', request)).ok).toBe(true);
+      expect((await client.call('judge', request)).ok).toBe(true);
+      expect(client.calls).toBe(2);
+    });
+
+    it('refuses the second call when the first one actually cost enough to leave no room', async () => {
+      const { provider } = scriptedProvider(['{"verdict":"pass"}']);
+      const client = createModelClient({ provider, budget: fitsOne(), logger: memoryLogger(), baseURL: REMOTE });
+      expect((await client.call('judge', request)).ok).toBe(true);
+      expect(await client.call('judge', request)).toEqual({ ok: false, reason: 'budget' });
+      expect(client.calls).toBe(1);
+    });
+
+    it('a provider error releases the reservation and spends nothing', async () => {
+      const { provider } = scriptedProvider([new Error('503 upstream'), '{"verdict":"pass"}']);
+      const budget = fitsOne();
+      const client = createModelClient({ provider, budget, logger: memoryLogger(), baseURL: REMOTE });
+      expect(await client.call('judge', request)).toEqual({ ok: false, reason: 'error', error: '503 upstream' });
+      expect(budget.reservedUsd).toBe(0);
+      expect(budget.spentUsd).toBe(0);
+      expect((await client.call('judge', request)).ok).toBe(true);
+    });
+  });
 });
