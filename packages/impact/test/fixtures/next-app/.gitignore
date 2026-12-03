@@ -1,0 +1,5 @@
+node_modules/
+.next/
+.env*.local
+# The repo root ignores .env.*; the fixture needs its example env file tracked.
+!.env.example
