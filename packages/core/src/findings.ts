@@ -4,7 +4,7 @@ import type { FindingSource } from './types';
 const HASH_SEGMENT = /(?<=\/)(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{8,})(?=[/?#\s"')]|$)/gi;
 const HASH_IN_FILENAME = /([-.])[0-9a-f]{8,}(?=\.[A-Za-z0-9]+(?:[?#\s"')]|$))/gi;
 const CSS_MODULE_HASH = /__(?=[A-Za-z0-9_-]{5}(?![A-Za-z0-9_-]))(?=[A-Za-z_-]*[0-9A-Z])[A-Za-z0-9_-]{5}/g;
-const TURBOPACK_MODULE_HASH = /-module__[A-Za-z0-9]{4,8}__(?=[A-Za-z])/g;
+const TURBOPACK_MODULE_HASH = /-module__(?=[A-Za-z0-9]{6}__[A-Za-z])(?=[a-z]*[0-9A-Z])[A-Za-z0-9]{6}__/g;
 
 export function normalizeTarget(target: string): string {
   return target

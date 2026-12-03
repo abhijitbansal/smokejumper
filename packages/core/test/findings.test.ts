@@ -24,6 +24,11 @@ describe('normalizeTarget', () => {
     expect(normalizeTarget('link:/blog/post-1')).not.toBe(normalizeTarget('link:/blog/post-2'));
     expect(normalizeTarget('ul > li:nth-of-type(3)')).toBe('ul > li:nth-of-type(3)');
   });
+  it('keeps a plain word after a Turbopack hash, so normalizing twice changes nothing (found by a property test)', () => {
+    const once = normalizeTarget('.card-module__2nWZka__card__title');
+    expect(once).toBe('.card-module__card__title');
+    expect(normalizeTarget(once)).toBe(once);
+  });
   it('removes Turbopack CSS-module hashes', () => {
     expect(normalizeTarget('.card-module__2nWZka__card')).toBe('.card-module__card');
     expect(normalizeTarget('.page-module__a1B2c3__title > a')).toBe('.page-module__title > a');

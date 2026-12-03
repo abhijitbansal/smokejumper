@@ -1,0 +1,90 @@
+import { fc, test } from '@fast-check/vitest';
+import { describe, expect } from 'vitest';
+import { parseSpec, routeMatches, serializeSpec, type SpecFrontmatter, type Suppression } from '../src/index';
+
+const word = fc.stringMatching(/^[a-z0-9]{1,8}$/);
+const text = fc.string({ minLength: 1, maxLength: 24 });
+const withReason = (pattern: fc.Arbitrary<string>): fc.Arbitrary<Suppression> =>
+  fc.record({ pattern, reason: text }, { requiredKeys: ['pattern'] });
+
+const flowArb = fc
+  .uniqueArray(word, { minLength: 0, maxLength: 3 })
+  .chain((ids) =>
+    fc.tuple(
+      ...ids.map((id) =>
+        fc.record({ id: fc.constant(id), steps: fc.array(text, { minLength: 1, maxLength: 4 }), expect: text }, { requiredKeys: ['id', 'steps'] }),
+      ),
+    ),
+  );
+
+const checksArb = fc.record(
+  {
+    overflow: fc.record({ ignore: fc.array(withReason(word.map((w) => `.c-${w}`)), { maxLength: 2 }) }),
+    'duplicate-requests': fc.record({ allow: fc.array(withReason(word.map((w) => `GET /api/${w}`)), { maxLength: 2 }) }),
+    console: fc.record({ ignore: fc.array(withReason(word.map((w) => `msg ${w}`)), { maxLength: 2 }) }),
+    'failed-requests': fc.record({ allow: fc.array(withReason(word.map((w) => `GET /api/${w} 401`)), { maxLength: 2 }) }),
+    a11y: fc.record({ ignore: fc.array(withReason(word.map((w) => `label .f-${w}`)), { maxLength: 2 }) }),
+    'broken-links': fc.record({ ignore: fc.array(withReason(word.map((w) => `/${w}/*`)), { maxLength: 2 }) }),
+  },
+  { requiredKeys: [] },
+);
+
+const frontmatterArb: fc.Arbitrary<SpecFrontmatter> = fc.record(
+  {
+    route: fc.array(word, { minLength: 0, maxLength: 3 }).map((segs) => `/${segs.join('/')}`),
+    url: word.map((w) => `/${w}?x=1`),
+    purpose: text,
+    auth: word,
+    viewports: fc.array(fc.integer({ min: 200, max: 4000 }), { minLength: 1, maxLength: 3 }),
+    sources: fc.array(text, { maxLength: 3 }),
+    flows: flowArb,
+    invariants: fc.array(text, { maxLength: 3 }),
+    checks: checksArb,
+    status: fc.constantFrom('draft' as const, 'approved' as const),
+  },
+  { requiredKeys: ['route', 'purpose', 'sources', 'flows', 'invariants', 'checks', 'status'] },
+) as fc.Arbitrary<SpecFrontmatter>;
+
+describe('spec properties', () => {
+  test.prop([frontmatterArb, fc.string({ maxLength: 40 })], { numRuns: 200 })(
+    'parseSpec(serializeSpec(frontmatter, body)) gives back the frontmatter and the trimmed body',
+    (frontmatter, body) => {
+      const parsed = parseSpec(serializeSpec(frontmatter, body), '/r/x.md', '/r').spec;
+      expect(parsed.frontmatter).toEqual(frontmatter);
+      expect(parsed.body.trim()).toBe(body.trim());
+    },
+  );
+
+  const routeAndPath = fc
+    .array(
+      fc.oneof(
+        word.map((w) => ({ seg: w, path: [w] })),
+        word.map((w) => ({ seg: `[${w}]`, path: [w] })),
+      ),
+      { maxLength: 4 },
+    )
+    .chain((segs) =>
+      fc.oneof(
+        fc.constant({ segs, tail: null as null | { seg: string; path: string[] } }),
+        fc.array(word, { minLength: 1, maxLength: 3 }).map((p) => ({ segs, tail: { seg: '[...rest]', path: p } })),
+        fc.array(word, { minLength: 0, maxLength: 3 }).map((p) => ({ segs, tail: { seg: '[[...rest]]', path: p } })),
+      ),
+    )
+    .map(({ segs, tail }) => {
+      const all = tail ? [...segs, tail] : segs;
+      return {
+        route: `/${all.map((s) => s.seg).join('/')}`,
+        path: `/${all.flatMap((s) => s.path).join('/')}`,
+        catchAll: tail !== null,
+      };
+    });
+
+  test.prop([routeAndPath], { numRuns: 300 })('routeMatches accepts any concrete path built from the route', ({ route, path }) => {
+    expect(routeMatches(route, path)).toBe(true);
+  });
+
+  test.prop([routeAndPath, word], { numRuns: 300 })('routeMatches rejects one more segment on a route without a catch-all', ({ route, path, catchAll }, extra) => {
+    fc.pre(!catchAll);
+    expect(routeMatches(route, `${path === '/' ? '' : path}/${extra}`)).toBe(false);
+  });
+});

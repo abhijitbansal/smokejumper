@@ -12,11 +12,16 @@
     "test": "vitest run",
     "eval": "node scripts/eval.ts",
     "fixture:build": "node scripts/fixture.ts build",
-    "fixture:start": "node scripts/fixture.ts start"
+    "fixture:start": "node scripts/fixture.ts start",
+    "mutate": "stryker run"
   },
   "devDependencies": {
     "@changesets/cli": "3.0.3",
+    "@fast-check/vitest": "0.6.0",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/node": "22.20.7",
+    "fast-check": "4.11.0",
     "playwright": "1.64.1",
     "tsup": "9.0.0",
     "typescript": "6.0.3",
