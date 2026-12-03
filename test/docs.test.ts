@@ -131,7 +131,7 @@ function checkMarkdown(text: string, file: string, cli: CliSurface): DocCheck {
     for (const match of code.matchAll(INVOCATION)) {
       const words = commandWords(code.slice((match.index ?? 0) + match[0].length));
       let i = 0;
-      for (; i < words.length && (words[i] as string).startsWith('-'); i++) {
+      for (; i < words.length && FLAG.test(words[i] as string); i++) {
         const word = words[i] as string;
         const flag = flagIn(word) ?? word;
         if (!cli.global.has(flag)) {
