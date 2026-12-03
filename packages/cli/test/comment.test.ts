@@ -1,0 +1,316 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { Report } from '@smokejumper/core';
+import { register, runComment, type CommentOptions } from '../src/commands/comment';
+import { fakeIo, programWith } from './fake-io';
+
+const TOKEN = 'ghs_commentTestToken0123456789';
+const MARKER = '<!-- smokejumper:report -->';
+
+function sampleReport(gating = true): Report {
+  return {
+    schemaVersion: 1,
+    tool: { name: 'smokejumper', version: '0.0.0' },
+    run: { id: '20261203-120000-abcd', mode: 'run', startedAt: '2026-12-03T12:00:00.000Z', durationMs: 1000, baseURL: 'http://localhost:3100', devServer: false, judge: 'off' },
+    summary: {
+      exitCode: gating ? 1 : 0,
+      pages: 1,
+      findings: 1,
+      gating: gating ? 1 : 0,
+      new: 1,
+      baseline: 0,
+      suppressed: 0,
+      flows: { passed: 0, healed: 0, failed: 0, skipped: 0 },
+      judgments: { pass: 0, fail: 0, unsure: 0, skipped: 0 },
+      modelCalls: 0,
+      costUsd: 0,
+      budgetExhausted: false,
+    },
+    pages: [{ route: '/cart', url: 'http://localhost:3100/cart', viewport: 375, kind: 'page', status: 200, durationMs: 900, metrics: {} }],
+    findings: [
+      {
+        id: 'abc123def456',
+        fingerprint: 'abc123def456'.padEnd(64, '0'),
+        source: 'duplicate-requests',
+        severity: 'medium',
+        status: 'new',
+        gating,
+        route: '/cart',
+        url: 'http://localhost:3100/cart',
+        viewports: [375],
+        message: 'GET /api/cart was sent twice within 1000 ms',
+        request: { method: 'GET', url: 'http://localhost:3100/api/cart' },
+        evidence: {},
+      },
+    ],
+    flows: [],
+    judgments: [],
+    newRoutes: [],
+    warnings: [],
+  };
+}
+
+interface Comment {
+  id: number;
+  body: string;
+}
+
+function json(status: number, value: unknown): Response {
+  return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+}
+
+/** A stateful stand-in for GitHub's issue comments API (list with paging, create, update), recording every call. */
+function fakeGitHub(opts: { comments?: Comment[]; failWith?: { status: number; body: string } } = {}) {
+  const comments = (opts.comments ?? []).map((c) => ({ ...c }));
+  const calls: string[] = [];
+  const auth: Array<string | null> = [];
+  let nextId = 500;
+  const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    const method = init?.method ?? 'GET';
+    calls.push(`${method} ${url.origin}${url.pathname}${url.search}`);
+    auth.push(new Headers(init?.headers).get('authorization'));
+    if (opts.failWith) return new Response(opts.failWith.body, { status: opts.failWith.status });
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as { body: string }).body : '';
+    const list = /\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(url.pathname);
+    const one = /\/repos\/[^/]+\/[^/]+\/issues\/comments\/(\d+)$/.exec(url.pathname);
+    if (list && method === 'GET') {
+      const perPage = Number(url.searchParams.get('per_page'));
+      const page = Number(url.searchParams.get('page'));
+      return json(200, comments.slice((page - 1) * perPage, page * perPage));
+    }
+    if (list && method === 'POST') {
+      const created = { id: nextId++, body };
+      comments.push(created);
+      return json(201, created);
+    }
+    if (one && method === 'PATCH') {
+      const target = comments.find((c) => c.id === Number(one[1]));
+      if (!target) return json(404, { message: 'Not Found' });
+      target.body = body;
+      return json(200, target);
+    }
+    return json(404, { message: 'Not Found' });
+  }) as typeof fetch;
+  return { fetch: fetchImpl, calls, auth, comments };
+}
+
+const dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })));
+});
+
+async function workspace(files: { report?: string; event?: unknown } = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'sj-comment-'));
+  dirs.push(dir);
+  await writeFile(join(dir, 'report.json'), files.report ?? JSON.stringify(sampleReport()));
+  await writeFile(join(dir, 'event.json'), JSON.stringify(files.event ?? { action: 'synchronize', pull_request: { number: 7 } }));
+  const env: Record<string, string> = { GITHUB_TOKEN: TOKEN, GITHUB_REPOSITORY: 'octo/shop', GITHUB_EVENT_PATH: join(dir, 'event.json') };
+  return { dir, env };
+}
+
+async function comment(dir: string, options: CommentOptions, env: Record<string, string | undefined>) {
+  const f = fakeIo(dir, env);
+  const code = await runComment(options, f.io);
+  return { code, stdout: f.stdout(), stderr: f.stderr() };
+}
+
+const LIST_7 = 'GET https://api.github.com/repos/octo/shop/issues/7/comments?per_page=100&page=1';
+
+describe('smokejumper comment', () => {
+  it('creates the pull request comment from report.json and prints its id', async () => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub({ comments: [{ id: 1, body: 'LGTM' }] });
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    expect(gh.calls).toEqual([LIST_7, 'POST https://api.github.com/repos/octo/shop/issues/7/comments']);
+    expect(gh.auth).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`]);
+    const posted = gh.comments[1]?.body ?? '';
+    expect(posted.startsWith(`${MARKER}\n## smokejumper: FAIL\n`)).toBe(true);
+    expect(posted).toContain('\n| yes | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://localhost:3100/api/cart |\n');
+  });
+
+  it('updates its own comment on the next run, so the pull request keeps one smokejumper comment', async () => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub({ comments: [{ id: 1, body: 'LGTM' }] });
+    expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, env)).stdout).toBe('created comment 500\n');
+    await writeFile(join(dir, 'report.json'), JSON.stringify(sampleReport(false)));
+    const second = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(second).toEqual({ code: 0, stdout: 'updated comment 500\n', stderr: '' });
+    expect(gh.calls.at(-1)).toBe('PATCH https://api.github.com/repos/octo/shop/issues/comments/500');
+    const ours = gh.comments.filter((c) => c.body.includes(MARKER));
+    expect(ours.map((c) => c.id)).toEqual([500]);
+    expect(ours[0]?.body.split('\n')[1]).toBe('## smokejumper: PASS');
+  });
+
+  it('lets --repo and --pr win over the environment', async () => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', repo: 'other/app', pr: '12', fetch: gh.fetch }, env);
+    expect(r.code).toBe(0);
+    expect(gh.calls[0]).toBe('GET https://api.github.com/repos/other/app/issues/12/comments?per_page=100&page=1');
+  });
+
+  it('takes the repository from GITHUB_REPOSITORY when only --pr is given and there is no event file', async () => {
+    const { dir } = await workspace();
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', pr: '9', fetch: gh.fetch }, { GITHUB_TOKEN: TOKEN, GITHUB_REPOSITORY: 'octo/shop' });
+    expect(r.code).toBe(0);
+    expect(gh.calls[0]).toBe('GET https://api.github.com/repos/octo/shop/issues/9/comments?per_page=100&page=1');
+  });
+
+  it('resolves --report against --cwd and the working directory', async () => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub();
+    const r = await comment(join(dir, '..'), { report: 'report.json', cwd: dir.split('/').at(-1) as string, fetch: gh.fetch }, env);
+    expect(r).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+  });
+
+  it.each([
+    ['all three set', { GITHUB_SERVER_URL: 'https://github.com', GITHUB_RUN_ID: '4242' }, 'https://github.com/octo/shop/actions/runs/4242'],
+    ['a trailing slash on the server', { GITHUB_SERVER_URL: 'https://ghe.example.com/', GITHUB_RUN_ID: '7' }, 'https://ghe.example.com/octo/shop/actions/runs/7'],
+  ])('links the Actions run in the comment: %s', async (_label, extra, link) => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub();
+    expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, ...extra })).code).toBe(0);
+    expect(gh.comments[0]?.body).toContain(`\nFull report, screenshots and traces: [workflow run](<${link}>)\n`);
+  });
+
+  it.each([
+    ['no GITHUB_RUN_ID', { GITHUB_SERVER_URL: 'https://github.com' }],
+    ['no GITHUB_SERVER_URL', { GITHUB_RUN_ID: '4242' }],
+    ['a run id that is not a number', { GITHUB_SERVER_URL: 'https://github.com', GITHUB_RUN_ID: '42; rm -rf' }],
+    ['a server that is not http(s)', { GITHUB_SERVER_URL: 'javascript:alert(1)//', GITHUB_RUN_ID: '1' }],
+  ])('posts the comment without a run link when it cannot build one: %s', async (_label, extra) => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub();
+    expect(await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, ...extra })).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    const posted = gh.comments[0]?.body ?? '';
+    expect(posted.startsWith(`${MARKER}\n## smokejumper: FAIL\n`)).toBe(true);
+    expect(posted).not.toContain('workflow run');
+  });
+
+  it('sends the API calls to GITHUB_API_URL on GitHub Enterprise Server', async () => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, GITHUB_API_URL: 'https://ghe.example.com/api/v3' });
+    expect(r.code).toBe(0);
+    expect(gh.calls).toEqual([
+      'GET https://ghe.example.com/api/v3/repos/octo/shop/issues/7/comments?per_page=100&page=1',
+      'POST https://ghe.example.com/api/v3/repos/octo/shop/issues/7/comments',
+    ]);
+  });
+
+  it('accepts a report.json that starts with a byte order mark', async () => {
+    const { dir, env } = await workspace({ report: `\uFEFF${JSON.stringify(sampleReport())}` });
+    const gh = fakeGitHub();
+    expect(await comment(dir, { report: 'report.json', fetch: gh.fetch }, env)).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    expect(gh.comments[0]?.body.startsWith(`${MARKER}\n## smokejumper: FAIL\n`)).toBe(true);
+  });
+
+  it.each([undefined, ''])('exits 2 naming GITHUB_TOKEN when it is %j, before any request', async (token) => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, GITHUB_TOKEN: token });
+    expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: GITHUB_TOKEN is not set; the comment needs a token with the pull-requests: write permission\n' });
+    expect(gh.calls).toEqual([]);
+  });
+
+  it.each([
+    [401, '{"message":"Bad credentials"}', 'hint: GitHub rejected the token; check GITHUB_TOKEN\n'],
+    [403, '{"message":"Resource not accessible by integration"}', 'hint: the token needs the pull-requests: write permission; on a pull request from a fork it is read-only\n'],
+    [404, '{"message":"Not Found"}', 'hint: check --repo and --pr; GitHub also answers 404 when the token cannot see the repository\n'],
+    [502, 'bad gateway', ''],
+  ])('exits 2 when GitHub answers %i, with its message, a hint where one helps, and never the token', async (status, body, hint) => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub({ failWith: { status, body } });
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toBe(`error: GitHub API GET /repos/octo/shop/issues/7/comments?per_page=100&page=1 answered ${status}: ${body}\n${hint}`);
+    expect(r.stderr).not.toContain(TOKEN);
+  });
+
+  it('exits 2 when the network fails, naming the request', async () => {
+    const { dir, env } = await workspace();
+    const down = (async () => {
+      throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect'), { code: 'ECONNREFUSED' }) });
+    }) as typeof fetch;
+    const r = await comment(dir, { report: 'report.json', fetch: down }, env);
+    expect(r).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'error: GitHub API GET /repos/octo/shop/issues/7/comments?per_page=100&page=1 failed: fetch failed (ECONNREFUSED)\n',
+    });
+  });
+
+  it('exits 2 without --report, before any request', async () => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub();
+    expect(await comment(dir, { fetch: gh.fetch }, env)).toEqual({ code: 2, stdout: '', stderr: 'error: missing --report <report.json>\n' });
+    expect(gh.calls).toEqual([]);
+  });
+
+  it.each([
+    ['a missing file', 'missing.json', null, (file: string) => `error: cannot read ${file}: ENOENT\n`],
+    ['a file that is not JSON', 'report.json', '{ "schemaVersion": ', (file: string) => new RegExp(`^error: ${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} is not JSON: .+\\n$`)],
+    ['a report of another schema version', 'report.json', JSON.stringify({ ...sampleReport(), schemaVersion: 2 }), (file: string) => `error: ${file} is not a smokejumper report (schemaVersion 1): schemaVersion: Invalid input: expected 1\n`],
+    ['a report without its summary', 'report.json', JSON.stringify({ ...sampleReport(), summary: undefined }), (file: string) => `error: ${file} is not a smokejumper report (schemaVersion 1): summary: Invalid input: expected object, received undefined\n`],
+    ['a JSON array', 'report.json', '[]', (file: string) => `error: ${file} is not a smokejumper report (schemaVersion 1): (top level): Invalid input: expected object, received array\n`],
+  ])('exits 2 for %s, before any request', async (_label, name, content, expected) => {
+    const { dir, env } = await workspace(content === null ? {} : { report: content });
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: name, fetch: gh.fetch }, env);
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe('');
+    const want = expected(join(dir, name));
+    if (typeof want === 'string') expect(r.stderr).toBe(want);
+    else expect(r.stderr).toMatch(want);
+    expect(gh.calls).toEqual([]);
+  });
+
+  it.each([
+    ['no repository anywhere', {}, {}, 'error: no repository: pass --repo <owner/name> or set GITHUB_REPOSITORY\n'],
+    ['a push event', { GITHUB_REPOSITORY: 'octo/shop', GITHUB_EVENT_PATH: 'push' }, {}, 'error: no pull request number: pass --pr <n>, or run on a pull_request event (GITHUB_EVENT_PATH)\n'],
+    ['no event file and no --pr', { GITHUB_REPOSITORY: 'octo/shop' }, {}, 'error: no pull request number: pass --pr <n>, or run on a pull_request event (GITHUB_EVENT_PATH)\n'],
+    ['--repo that is not owner/name', {}, { repo: 'octo', pr: '1' }, 'error: --repo must be owner/name (got "octo")\n'],
+    ['--repo with a dot-dot part', {}, { repo: 'octo/..', pr: '1' }, 'error: --repo must be owner/name (got "octo/..")\n'],
+    ['GITHUB_REPOSITORY that is not owner/name', { GITHUB_REPOSITORY: 'shop' }, { pr: '1' }, 'error: GITHUB_REPOSITORY must be owner/name (got "shop")\n'],
+    ['--pr 0', {}, { repo: 'octo/shop', pr: '0' }, 'error: --pr must be a positive integer (got "0")\n'],
+    ['--pr -1', {}, { repo: 'octo/shop', pr: '-1' }, 'error: --pr must be a positive integer (got "-1")\n'],
+    ['--pr 1.5', {}, { repo: 'octo/shop', pr: '1.5' }, 'error: --pr must be a positive integer (got "1.5")\n'],
+    ['--pr abc', {}, { repo: 'octo/shop', pr: 'abc' }, 'error: --pr must be a positive integer (got "abc")\n'],
+  ])('exits 2 when it cannot tell which pull request: %s', async (_label, envOver, flags, message) => {
+    const { dir } = await workspace();
+    const pushEvent = join(dir, 'push.json');
+    await writeFile(pushEvent, JSON.stringify({ ref: 'refs/heads/main' }));
+    const env: Record<string, string> = { GITHUB_TOKEN: TOKEN };
+    for (const [k, v] of Object.entries(envOver)) env[k] = v === 'push' ? pushEvent : v;
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch, ...flags }, env);
+    expect(r).toEqual({ code: 2, stdout: '', stderr: message });
+    expect(gh.calls).toEqual([]);
+  });
+
+  it('exits 2 naming the event file when GITHUB_EVENT_PATH cannot be read', async () => {
+    const { dir, env } = await workspace();
+    const missing = join(dir, 'gone.json');
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, GITHUB_EVENT_PATH: missing });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(new RegExp(`^error: cannot read the GitHub event file ${missing.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} \\(GITHUB_EVENT_PATH\\): `));
+    expect(gh.calls).toEqual([]);
+  });
+
+  it('registers comment with a required --report, and its flags reach the command', async () => {
+    const { dir, env } = await workspace();
+    const cli = programWith(register, fakeIo(dir, env).io);
+    await expect(cli.run(['comment'])).rejects.toMatchObject({ code: 'commander.missingMandatoryOptionValue' });
+    await expect(cli.run(['comment', '--report', 'report.json', '--bogus'])).rejects.toMatchObject({ code: 'commander.unknownOption' });
+    const f = fakeIo(dir, env);
+    expect(await programWith(register, f.io).run(['comment', '--report', 'report.json', '--repo', 'octo/shop', '--pr', 'x'])).toBe(2);
+    expect(f.stderr()).toBe('error: --pr must be a positive integer (got "x")\n');
+  });
+});
