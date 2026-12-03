@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
 import { captureAriaSnapshot, type FlowExecutor, type FlowResult, type Logger, type StepResult } from '@smokejumper/core';
-import type { Flow, Spec } from '@smokejumper/spec';
+import { resolveSpecUrl, type Flow, type Spec } from '@smokejumper/spec';
 import { ActionCache, cacheKey } from './cache';
 import type { ModelClient } from './model-client';
 import { buildResolverPrompt } from './prompts/resolver';
@@ -101,7 +101,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
   async function runAction(page: Page, action: Action, base: URL): Promise<string | undefined> {
     switch (action.kind) {
       case 'goto': {
-        const url = new URL(action.path, base);
+        const url = new URL(resolveSpecUrl(base.href, action.path));
         if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
         await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
         const landed = new URL(page.url()).origin;
@@ -381,7 +381,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       const { spec, flow, baseURL, setPhase } = input;
       const started = Date.now();
       const base = new URL(baseURL);
-      const startUrl = new URL(spec.frontmatter.url ?? spec.frontmatter.route, base).href;
+      const startUrl = resolveSpecUrl(baseURL, spec.frontmatter.url ?? spec.frontmatter.route);
       const counters = { calls: 0 };
       let attempts = 0;
       let outcome: Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean } = { status: 'error', steps: [] };

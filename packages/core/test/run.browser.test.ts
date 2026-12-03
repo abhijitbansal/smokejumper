@@ -133,6 +133,26 @@ describe('executeRun', () => {
     expect(outcome.budgetExhausted).toBe(false);
   });
 
+  it('run mode: a spec url is relative to the path of baseURL', async () => {
+    await fresh();
+    const prefixed = mkSpec('co', 'route: /checkout\npurpose: p\nstatus: approved');
+    const sub = await startServer({ routes: { '/app/checkout': page('Checkout'), '/checkout': respond.status(404) } });
+    try {
+      const outcome = await executeRun(
+        basePlan({ baseURL: `${sub.url}/app`, targets: [{ spec: prefixed, url: '/checkout', viewports: [1440], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.map((p) => [new URL(p.url).pathname, p.status])).toEqual([['/app/checkout', 200]]);
+      const root = await executeRun(
+        basePlan({ baseURL: sub.url, targets: [{ spec: prefixed, url: '/app/checkout', viewports: [1440], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(root.pages.map((p) => [new URL(p.url).pathname, p.status])).toEqual([['/app/checkout', 200]]);
+    } finally {
+      await sub.close();
+    }
+  });
+
   it('run mode: a suppressed finding points at the matching suppression line', async () => {
     await fresh();
     const a = mkSpec('a', 'route: /a\npurpose: p\nchecks:\n  overflow:\n    ignore:\n      - h2\n      - { pattern: h1, reason: r }\nstatus: approved');

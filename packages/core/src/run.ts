@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chromium, request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import {
+  resolveSpecUrl,
   matchesPathGlobs,
   routeMatches,
   CHECK_KEYS,
@@ -130,7 +131,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
 
   async function runFlowJob(spec: Spec, width: number, key: string): Promise<void> {
     const route = spec.frontmatter.route;
-    const url = new URL(spec.frontmatter.url ?? route, plan.baseURL).href;
+    const url = resolveSpecUrl(plan.baseURL, spec.frontmatter.url ?? route);
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route, url, viewport: width, specId: spec.id, kind: 'flows', status: null, durationMs: 0, metrics: {}, skipped: 'time' });
@@ -180,11 +181,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       const jobs: Job[] = plan.targets.flatMap((t) =>
         t.viewports.map((width): Job => ({
           route: t.spec.frontmatter.route,
-          url: new URL(t.url, plan.baseURL).href,
+          url: resolveSpecUrl(plan.baseURL, t.url),
           width,
           spec: t.spec,
           discover: false,
-          key: keyFor(t.spec.frontmatter.route, new URL(t.url, plan.baseURL).href, width),
+          key: keyFor(t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width),
         })),
       );
       const flowJobs = deps.flows
@@ -192,7 +193,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             .filter((t) => t.spec.frontmatter.flows.length > 0)
             .map((t) => {
               const width = t.flowViewport ?? Math.max(...t.viewports);
-              return { spec: t.spec, width, key: `${keyFor(t.spec.frontmatter.route, new URL(t.url, plan.baseURL).href, width)}-flows` };
+              return { spec: t.spec, width, key: `${keyFor(t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width)}-flows` };
             })
         : [];
       const work: Array<() => Promise<void>> = [

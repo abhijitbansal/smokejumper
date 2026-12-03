@@ -13,3 +13,4 @@ export {
   type ParsedRequestPattern,
 } from './patterns';
 export * from './config';
+export { resolveSpecUrl } from './url';

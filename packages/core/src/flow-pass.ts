@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
-import type { ChecksConfig, Spec } from '@smokejumper/spec';
+import { resolveSpecUrl, type ChecksConfig, type Spec } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
 import { cropFinding, DEFAULT_EXCLUDES, MAX_CROPS, recordRequests, suppressionsFor } from './page-pass';
 import { viewportFor } from './viewport';
@@ -57,7 +57,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
   const warnings: string[] = [];
   const { spec } = input;
   const route = spec.frontmatter.route;
-  const url = new URL(spec.frontmatter.url ?? route, input.baseURL).href;
+  const url = resolveSpecUrl(input.baseURL, spec.frontmatter.url ?? route);
   const navigationMs = input.timeouts?.navigationMs ?? 30_000;
   const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
   const settleMs = input.timeouts?.settleMs ?? 500;
