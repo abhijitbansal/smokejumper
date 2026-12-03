@@ -135,6 +135,25 @@ describe('getChangedFiles', () => {
     ]);
   });
 
+  it('skips the working tree by default when head is a ref other than HEAD; an explicit workingTree wins', async () => {
+    writeFile(repo, 'src/c.ts', 'export const c = 1;\n');
+    commitAll(repo, 'committed');
+    const branch = git(repo, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
+    writeFile(repo, 'src/a.ts', 'export const a = 7;\n'); // unstaged edit
+    writeFile(repo, 'src/untracked.ts', 'export const u = 1;\n'); // untracked
+    const committedOnly = [{ path: 'src/c.ts', status: 'A' }];
+    const withWorkingTree = [
+      { path: 'src/a.ts', status: 'M' },
+      { path: 'src/c.ts', status: 'A' },
+      { path: 'src/untracked.ts', status: 'A' },
+    ];
+    expect(await getChangedFiles(repo, 'base', { head: branch })).toEqual(committedOnly);
+    expect(await getChangedFiles(repo, 'base', { head: branch, workingTree: true })).toEqual(withWorkingTree);
+    expect(await getChangedFiles(repo, 'base', { head: 'HEAD' })).toEqual(withWorkingTree);
+    expect(await getChangedFiles(repo, 'base')).toEqual(withWorkingTree);
+    expect(await getChangedFiles(repo, 'base', { head: 'HEAD', workingTree: false })).toEqual(committedOnly);
+  });
+
   it('reports paths relative to the repository root when run from a subdirectory', async () => {
     writeFile(repo, 'src/a.ts', 'export const a = 6;\n');
     commitAll(repo, 'edit');

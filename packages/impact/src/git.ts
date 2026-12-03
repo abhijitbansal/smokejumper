@@ -104,7 +104,8 @@ export async function collectChanges(
   opts: { head?: string; workingTree?: boolean } = {},
 ): Promise<ChangeSet> {
   const head = opts.head ?? 'HEAD';
-  const workingTree = opts.workingTree ?? true;
+  // The working tree belongs to HEAD; comparing another ref leaves it out unless asked.
+  const workingTree = opts.workingTree ?? head === 'HEAD';
   const commands: Array<readonly string[]> = [[...DIFF, `${base}...${head}`, '--']];
   if (workingTree) {
     commands.push([...DIFF, 'HEAD', '--']); // staged and unstaged changes to tracked files
@@ -127,7 +128,8 @@ export async function collectChanges(
 
 /**
  * Files changed between `base` and `head` (merge-base diff, `base...head`), plus staged,
- * unstaged and untracked files when `workingTree` is true (the default).
+ * unstaged and untracked files when `workingTree` is true. `workingTree` defaults to true when
+ * `head` is HEAD (or not given) and to false for any other ref.
  * Paths are repo-root-relative posix; renames become D old + A new. Throws GitError.
  */
 export async function getChangedFiles(

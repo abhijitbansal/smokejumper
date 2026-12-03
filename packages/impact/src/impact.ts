@@ -52,7 +52,9 @@ export interface ComputeImpactOptions {
   /** The app's root (where its config lives); may be a subdirectory of the git repository. */
   projectRoot: string;
   base: string;
+  /** Default HEAD. */
   head?: string;
+  /** Include staged, unstaged and untracked files. Default: true when head is HEAD, false for any other ref. */
   workingTree?: boolean;
   specs: Spec[];
   framework: string;
@@ -143,7 +145,11 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   try {
     const [toplevel = '', gitPrefix = ''] = (await runGit(projectRoot, ['rev-parse', '--show-toplevel', '--show-prefix'])).split('\n');
     prefix = gitPrefix;
-    changes = await collectChanges(toplevel, opts.base, { head: opts.head ?? 'HEAD', workingTree: opts.workingTree ?? true });
+    // workingTree defaults inside collectChanges: on for HEAD, off for any other head.
+    changes = await collectChanges(toplevel, opts.base, {
+      head: opts.head ?? 'HEAD',
+      ...(opts.workingTree === undefined ? {} : { workingTree: opts.workingTree }),
+    });
   } catch (error) {
     if (!(error instanceof GitError)) throw error;
     return {
