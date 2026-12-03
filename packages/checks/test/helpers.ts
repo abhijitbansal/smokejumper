@@ -1,0 +1,76 @@
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
+import type { ChecksConfig } from '@smokejumper/spec';
+import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult } from '@smokejumper/core';
+import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
+import { startServer, type ServerOptions, type TestServer } from '../../../test/helpers/static-server';
+
+export const pagesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pages');
+
+export interface RunOptions {
+  path: string;
+  width?: number;
+  checks: CheckPlugin[];
+  checksConfig?: ChecksConfig;
+  devServer?: boolean;
+  excludes?: string[];
+  server?: TestServer;
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
+}
+
+export interface Env {
+  browser: Browser;
+  server: TestServer;
+  run(opts: RunOptions): Promise<PagePassResult>;
+  close(): Promise<void>;
+}
+
+export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promise<Env> {
+  const browser = await connectBrowser();
+  const server = await startServer({ dir: pagesDir, ...serverOpts });
+  const api: APIRequestContext = await pwRequest.newContext();
+  const links = createLinkStatusCache(api);
+  return {
+    browser,
+    server,
+    async run(opts) {
+      const width = opts.width ?? 1440;
+      const target = opts.server ?? server;
+      const runDir = await mkdtemp(join(tmpdir(), 'sj-check-'));
+      return runPagePass({
+        browser,
+        route: opts.path.split('?')[0] as string,
+        url: `${target.url}${opts.path}`,
+        width,
+        checks: opts.checks,
+        ...(opts.checksConfig ? { checksConfig: opts.checksConfig } : {}),
+        devServer: opts.devServer ?? false,
+        links,
+        excludes: opts.excludes ?? [],
+        runDir,
+        key: `test@${width}`,
+        timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },
+        onContext: blockNonLoopback,
+      });
+    },
+    async close() {
+      await api.dispose();
+      await browser.close();
+      await server.close();
+    },
+  };
+}
+
+export function summarize(result: PagePassResult) {
+  return result.findings.map((f) => ({
+    check: f.checkId,
+    severity: f.severity,
+    gating: f.gating,
+    target: f.target,
+    selector: f.selector,
+    suppressed: f.suppressedBy !== undefined,
+  }));
+}

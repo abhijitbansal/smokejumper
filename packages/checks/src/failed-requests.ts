@@ -1,0 +1,133 @@
+import type { Page } from 'playwright';
+import {
+  matchesRequestPattern,
+  parseRequestPattern,
+  type ParsedRequestPattern,
+  type Suppression,
+} from '@smokejumper/spec';
+import type { CheckContext, CheckPlugin, CheckSession, RawFinding, Severity } from '@smokejumper/core';
+
+const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
+const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
+
+interface Seen {
+  target: string;
+  message: string;
+  severity: Severity;
+  gating: boolean;
+  request: { method: string; url: string; status?: number; resourceType?: string; failure?: string };
+  phase: string;
+  cors?: boolean;
+}
+
+function pathOf(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.pathname + u.search;
+  } catch {
+    return url;
+  }
+}
+
+class FailedRequestsSession implements CheckSession {
+  private readonly seen = new Map<string, Seen>();
+  private readonly patterns: Array<{ suppression: Suppression; parsed: ParsedRequestPattern }> = [];
+
+  constructor(private readonly ctx: CheckContext) {
+    for (const suppression of ctx.suppressions) {
+      try {
+        this.patterns.push({ suppression, parsed: parseRequestPattern(suppression.pattern) });
+      } catch {
+        // invalid patterns are rejected when the spec is parsed
+      }
+    }
+  }
+
+  private add(entry: Seen): void {
+    if (!this.seen.has(entry.target)) this.seen.set(entry.target, entry);
+  }
+
+  async setup(page: Page): Promise<void> {
+    page.on('response', (res) => {
+      const status = res.status();
+      if (status < 400) return;
+      const req = res.request();
+      if (new URL(req.url()).origin !== this.ctx.origin) return;
+      const path = pathOf(req.url());
+      const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
+      const type = req.resourceType();
+      this.add({
+        target: `${req.method()} ${path} ${status}`,
+        message: `${req.method()} ${path} returned ${status} (${type})`,
+        severity: isFavicon ? 'low' : HIGH_TYPES.has(type) ? 'high' : 'medium',
+        gating: !isFavicon,
+        request: { method: req.method(), url: req.url(), status, resourceType: type },
+        phase: this.ctx.phase(),
+      });
+    });
+    page.on('requestfailed', (req) => {
+      if (new URL(req.url()).origin !== this.ctx.origin) return;
+      const failure = req.failure()?.errorText ?? 'failed';
+      if (failure.includes('ERR_ABORTED')) return;
+      const path = pathOf(req.url());
+      const type = req.resourceType();
+      this.add({
+        target: `${req.method()} ${path} ${failure}`,
+        message: `${req.method()} ${path} failed: ${failure} (${type})`,
+        severity: HIGH_TYPES.has(type) ? 'high' : 'medium',
+        gating: true,
+        request: { method: req.method(), url: req.url(), resourceType: type, failure },
+        phase: this.ctx.phase(),
+      });
+    });
+    page.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const text = msg.text();
+      if (!/blocked by CORS policy/.test(text)) return;
+      const url = CORS_URL.exec(text)?.[1];
+      const path = url ? pathOf(url) : text.slice(0, 120);
+      this.add({
+        target: `cors:${path}`,
+        message: `Request to ${url ?? 'another origin'} was blocked by CORS policy`,
+        severity: 'high',
+        gating: true,
+        request: { method: 'GET', url: url ?? '' },
+        phase: this.ctx.phase(),
+        cors: true,
+      });
+    });
+  }
+
+  async collect(): Promise<void> {}
+
+  async evaluate(): Promise<RawFinding[]> {
+    return [...this.seen.values()].map((s): RawFinding => {
+      const match = s.cors
+        ? undefined
+        : this.patterns.find((p) =>
+            matchesRequestPattern(p.parsed, {
+              method: s.request.method,
+              url: s.request.url,
+              ...(s.request.status !== undefined ? { status: s.request.status } : {}),
+            }),
+          );
+      const finding: RawFinding = {
+        checkId: 'failed-requests',
+        severity: s.severity,
+        gating: s.gating && match === undefined,
+        message: s.message,
+        target: s.target,
+        request: s.request,
+        details: { phase: s.phase },
+      };
+      if (match) finding.suppressedBy = match.suppression;
+      return finding;
+    });
+  }
+}
+
+export const failedRequests: CheckPlugin = {
+  id: 'failed-requests',
+  listener: true,
+  create: (ctx) => new FailedRequestsSession(ctx),
+};
