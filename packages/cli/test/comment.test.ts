@@ -129,7 +129,7 @@ describe('smokejumper comment', () => {
     expect(gh.auth).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`]);
     const posted = gh.comments[1]?.body ?? '';
     expect(posted.startsWith(`${MARKER}\n## smokejumper: FAIL\n`)).toBe(true);
-    expect(posted).toContain('\n| yes | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://localhost:3100/api/cart |\n');
+    expect(posted).toContain('\n| yes | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |\n');
   });
 
   it('updates its own comment on the next run, so the pull request keeps one smokejumper comment', async () => {
