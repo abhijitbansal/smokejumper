@@ -95,3 +95,10 @@ export function textPatternProblem(pattern: string): string | null {
   if (re.test('')) return BLANKET_REASON;
   return null;
 }
+
+export function matchesPathGlobs(globs: readonly string[], pathname: string): boolean {
+  const bare = pathname.replace(/^\/+/, '');
+  return globs.some(
+    (g) => picomatch.isMatch(pathname, g, { dot: true }) || picomatch.isMatch(bare, g, { dot: true }),
+  );
+}

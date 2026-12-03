@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesRequestPattern, matchesTextPattern, parseRequestPattern } from '../src/index';
+import { matchesPathGlobs, matchesRequestPattern, matchesTextPattern, parseRequestPattern } from '../src/index';
 
 describe('request patterns', () => {
   it('matches method, path and status', () => {
@@ -38,5 +38,16 @@ describe('matchesTextPattern', () => {
     expect(matchesTextPattern('loop', 'a loop b')).toBe(true);
     expect(matchesTextPattern('Loop', 'a loop b')).toBe(false);
     expect(matchesTextPattern('', 'anything')).toBe(false);
+  });
+});
+
+describe('matchesPathGlobs', () => {
+  it('matches logout-style globs against pathnames with or without a leading slash', () => {
+    const globs = ['**/logout*', '**/sign-out*'];
+    expect(matchesPathGlobs(globs, '/logout')).toBe(true);
+    expect(matchesPathGlobs(globs, '/account/logout')).toBe(true);
+    expect(matchesPathGlobs(globs, '/sign-out')).toBe(true);
+    expect(matchesPathGlobs(globs, '/products')).toBe(false);
+    expect(matchesPathGlobs([], '/x')).toBe(false);
   });
 });

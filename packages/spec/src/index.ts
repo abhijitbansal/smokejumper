@@ -8,6 +8,7 @@ export {
   parseRequestPattern,
   matchesRequestPattern,
   matchesTextPattern,
+  matchesPathGlobs,
   BLANKET_REASON,
   type ParsedRequestPattern,
 } from './patterns';
