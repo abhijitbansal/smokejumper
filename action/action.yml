@@ -30,6 +30,14 @@ inputs:
     description: Directory that holds smokejumper.config.ts (or .mts), relative to the workspace.
     required: false
     default: .
+  specs-dir:
+    description: Folder of the spec files (the config's specsDir), relative to working-directory. Part of the cache key.
+    required: false
+    default: smokejumper/specs
+  runs-dir:
+    description: Folder the runs are written to (the config's runsDir), relative to working-directory. Uploaded as the artifact.
+    required: false
+    default: .smokejumper/runs
   wait-timeout:
     description: Seconds to wait for base-url to answer 2xx or 3xx before failing.
     required: false
@@ -78,7 +86,7 @@ runs:
       uses: actions/cache/restore@v4
       with:
         path: ${{ inputs.working-directory }}/.smokejumper/cache
-        key: smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/smokejumper/specs/**', inputs.working-directory), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}
+        key: smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/{1}/**', inputs.working-directory, inputs.specs-dir), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}
 
     # Installed before the wait, so a preview that is still deploying builds meanwhile.
     - id: browser
@@ -121,6 +129,7 @@ runs:
         SJ_MODE: ${{ inputs.mode }}
         SJ_JUDGE: ${{ inputs.judge }}
         SJ_API_KEY: ${{ inputs.api-key }}
+        SJ_RUNS_DIR: ${{ inputs.runs-dir }}
       run: |
         args=(run --base-url "$SJ_BASE_URL" --json)
         if [ "$SJ_MODE" = changed ]; then
@@ -139,7 +148,7 @@ runs:
         fi
         unset SJ_API_KEY
 
-        runs=.smokejumper/runs
+        runs="$SJ_RUNS_DIR"
         before="$(cat "$runs/latest.txt" 2>/dev/null || true)"
         json="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper-report.json"
         code=0
@@ -177,7 +186,7 @@ runs:
       uses: actions/upload-artifact@v4
       with:
         name: smokejumper-${{ steps.run.outputs.run-id || github.job }}
-        path: ${{ inputs.working-directory }}/.smokejumper/runs/
+        path: ${{ inputs.working-directory }}/${{ inputs.runs-dir }}/
         if-no-files-found: warn
         # .smokejumper is a dot directory; upload-artifact skips hidden paths by default.
         include-hidden-files: true

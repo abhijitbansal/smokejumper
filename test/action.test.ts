@@ -125,7 +125,7 @@ function parseOutputs(file: string): Record<string, string> {
   return out;
 }
 
-const ACCEPTED_INPUTS = ['api-key', 'base-ref', 'base-url', 'github-token', 'judge', 'mode', 'wait-timeout', 'working-directory'];
+const ACCEPTED_INPUTS = ['api-key', 'base-ref', 'base-url', 'github-token', 'judge', 'mode', 'runs-dir', 'specs-dir', 'wait-timeout', 'working-directory'];
 
 describe('action.yml shape', () => {
   it('is a composite action', () => {
@@ -153,6 +153,8 @@ describe('action.yml shape', () => {
       judge: 'false',
       'github-token': '${{ github.token }}',
       'working-directory': '.',
+      'specs-dir': 'smokejumper/specs',
+      'runs-dir': '.smokejumper/runs',
       'wait-timeout': '300',
     });
     for (const name of ACCEPTED_INPUTS.filter((n) => n !== 'base-url')) {
@@ -312,6 +314,8 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     judge: 'false',
     'github-token': 'ghs_fake',
     'working-directory': '.',
+    'specs-dir': 'smokejumper/specs',
+    'runs-dir': '.smokejumper/runs',
     'wait-timeout': '300',
   };
 
@@ -502,7 +506,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(restore.uses).toBe('actions/cache/restore@v4');
       expect(restore.with?.path).toBe('${{ inputs.working-directory }}/.smokejumper/cache');
       expect(restore.with?.key).toBe(
-        "smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/smokejumper/specs/**', inputs.working-directory), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}",
+        "smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/{1}/**', inputs.working-directory, inputs.specs-dir), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}",
       );
       const save = step(action, 'cache-save');
       expect(save.uses).toBe('actions/cache/save@v4');
@@ -518,7 +522,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       const upload = step(action, 'upload');
       expect(upload.uses).toBe('actions/upload-artifact@v4');
       expect(upload.if).toBe('always()');
-      expect(upload.with?.path).toBe('${{ inputs.working-directory }}/.smokejumper/runs/');
+      expect(upload.with?.path).toBe('${{ inputs.working-directory }}/${{ inputs.runs-dir }}/');
       expect(String(upload.with?.['include-hidden-files'])).toBe('true');
       expect(upload.with?.name).toBe('smokejumper-${{ steps.run.outputs.run-id || github.job }}');
     });

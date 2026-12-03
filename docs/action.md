@@ -41,7 +41,7 @@ jobs:
 - The workflow `init` writes uses `smokejumper/action@v1`, the planned release reference, which does not resolve yet. Until it does, use the action from this repository (`abhijitbansal/smokejumper`) with a release tag or a commit SHA, as above.
 - Install your dependencies before the action. It runs `npx smokejumper` and `npx playwright` from `working-directory`, so both resolve to your project's install. With pnpm or Yarn, add `playwright` at the version the CLI uses (1.64.1) to your devDependencies, so the installed Chromium matches.
 - In a monorepo, set `working-directory` to the folder that holds `smokejumper.config.ts`; the workflow file itself must live in the repository root's `.github/workflows/`.
-- The action looks for runs in `.smokejumper/runs` and caches `.smokejumper/cache` under `working-directory`, whatever the config's `runsDir` and `cache.dir` say. With another `runsDir`, the comment still works from the JSON report the run printed, but the artifact upload finds no run directory.
+- Set `runs-dir` and `specs-dir` when the config's `runsDir` or `specsDir` differ from the defaults: `runs-dir` is where the run step reads `latest.txt` and what the artifact upload collects, `specs-dir` is part of the cache key. The cache folder is still `.smokejumper/cache` under `working-directory`.
 - `api-key` becomes `SMOKEJUMPER_API_KEY` for the run step only. It is read from `model.apiKeyEnv` (default `SMOKEJUMPER_API_KEY`); without it flows replay from the committed action cache and the judge is skipped.
 
 ## Testing a preview deploy
