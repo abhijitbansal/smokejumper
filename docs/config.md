@@ -134,7 +134,7 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `budget`
 
-- `maxMinutes` (default 10, more than 0): the run's time budget. A page pass that has not started when it runs out is skipped (`pages[].skipped: "time"`), `summary.budgetExhausted` becomes true, and the run exits 3 unless a finding gates. Passes already running finish.
+- `maxMinutes` (default 10, more than 0): the run's time budget, checked when each page pass or flow pass starts, so a pass that starts just before the limit can finish up to its own timeouts (navigation 30 s, network idle, settle) after it. A page pass that has not started when it runs out is skipped (`pages[].skipped: "time"`), `summary.budgetExhausted` becomes true, and the run exits 3 unless a finding gates. Passes already running finish.
 - `maxUsdPerRun` (default 0.5, at least 0): the model spend cap. Model calls stop when it would be exceeded; the remaining flow steps and judgments are `skipped-budget` and the run exits 3 unless a finding gates.
 
 ### `crawl`

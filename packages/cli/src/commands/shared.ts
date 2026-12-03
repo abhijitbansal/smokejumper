@@ -158,7 +158,7 @@ export async function buildRunReport(
 ): Promise<{ report: Report; runDir: string }> {
   const { io, opts: cli, config } = args;
   const log = cli.quiet ? silentLogger : logger(io, cli);
-  for (const w of config.warnings) io.err(`warning: ${w}\n`);
+  if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
   if (!nothingToRun) await checkReachable(args.reachableURL);
 

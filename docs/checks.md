@@ -93,7 +93,7 @@ The target includes the status or the network error, so a 404 that becomes a 500
 
 Built-in false-positive rules:
 
-- Requests to other origins (analytics, CDNs, third-party widgets) are not checked, except for CORS blocks.
+- Requests to other origins (analytics, beacons, third-party widgets) are not checked, except for CORS blocks and cross-origin `script` and `stylesheet` requests that fail (a 4xx or 5xx answer, or a network error other than an abort): those break the page, so each is a medium, gating finding whose target is `<METHOD> <full URL> <status or error>`. Cross-origin fetch, XHR, images, fonts and media stay ignored.
 - Prefetch requests are ignored (`Next-Router-Prefetch: 1`, `Purpose: prefetch`, `Sec-Purpose: prefetch`). A dead `next/link` is reported once, by broken-links, not again by its prefetch.
 - A missing `/favicon.ico` is low and never gates.
 

@@ -40,8 +40,8 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
   }
   let maxPagesFlag: number | undefined;
   if (options.maxPages !== undefined) {
-    if (!/^\d+$/.test(options.maxPages) || Number(options.maxPages) < 1) {
-      return usageError(io, `--max-pages must be a positive integer (got "${options.maxPages}")`);
+    if (!/^\d+$/.test(options.maxPages) || Number(options.maxPages) < 1 || Number(options.maxPages) > 1000) {
+      return usageError(io, `--max-pages must be a whole number from 1 to 1000, the same limit as crawl.maxPages in the config (got "${options.maxPages}")`);
     }
     maxPagesFlag = Number(options.maxPages);
   }

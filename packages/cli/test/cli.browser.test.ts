@@ -175,4 +175,27 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       expect(a.stderr).toMatch(/a\.md.*admin/s);
     });
   });
+
+  it('crawl --max-pages takes 1 to 1000, like crawl.maxPages in the config (Lane G item 12)', async () => {
+    const cwd = await tempProject();
+    for (const bad of ['0', '1001', 'many']) {
+      const r = await runCli(['crawl', 'http://127.0.0.1:9/', '--max-pages', bad], { cwd });
+      expect(r.code, bad).toBe(2);
+      expect(r.stderr, bad).toContain('from 1 to 1000');
+    }
+    const ok = await runCli(['crawl', 'http://127.0.0.1:9/', '--max-pages', '1000'], { cwd });
+    expect(ok.stderr).toContain('cannot reach');
+  });
+
+  it('--quiet leaves out spec warnings (D86, Lane G item 15), and they print without it (positive control)', async () => {
+    const cwd = await tempProject({
+      'smokejumper.config.ts': "import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: 'http://127.0.0.1:9' });\n",
+      'smokejumper/specs/a.md': '---\nroute: /a\npurpose: p\nchecks:\n  console:\n    ignore:\n      - something\nstatus: approved\n---\n',
+    }, { linkCli: true });
+    const loud = await runCli(['run'], { cwd });
+    expect(loud.stderr).toContain('warning:');
+    const quiet = await runCli(['--quiet', 'run'], { cwd });
+    expect(quiet.stderr).not.toContain('warning:');
+    expect(quiet.stderr).toContain('cannot reach');
+  });
 });

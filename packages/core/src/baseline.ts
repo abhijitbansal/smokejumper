@@ -1,3 +1,4 @@
+import { ConfigError } from '@smokejumper/spec';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { Baseline, Finding } from './types';
@@ -10,9 +11,14 @@ export async function readBaseline(file: string): Promise<Baseline | null> {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw e;
   }
-  const data = JSON.parse(text) as Baseline;
-  if (data.version !== 1 || !Array.isArray(data.entries)) {
-    throw new Error(`${file} is not a smokejumper baseline (expected version 1)`);
+  let data: Baseline;
+  try {
+    data = JSON.parse(text) as Baseline;
+  } catch {
+    throw new ConfigError(`${file} is not valid JSON, so it is not a smokejumper baseline`);
+  }
+  if (data === null || typeof data !== 'object' || data.version !== 1 || !Array.isArray(data.entries)) {
+    throw new ConfigError(`${file} is not a smokejumper baseline (expected version 1)`);
   }
   return data;
 }

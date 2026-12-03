@@ -72,4 +72,13 @@ describe('baseline files', () => {
     const written = await writeBaseline(join(dir, 'b.json'), [f('b2'), f('a9'), f('c1'), f('a10')]);
     expect(written.entries.map((e) => e.fingerprint)).toEqual(['a10', 'a9', 'b2', 'c1']);
   });
+
+  it('reports a file that is not a baseline, or not JSON, as a ConfigError naming the file (Lane G item 16)', async () => {
+    const dir = await makeTempDir('sj-base-');
+    await writeFile(join(dir, 'bad.json'), '{"version":3}');
+    await writeFile(join(dir, 'junk.json'), 'not json');
+    for (const f of ['bad.json', 'junk.json']) {
+      await expect(readBaseline(join(dir, f))).rejects.toMatchObject({ name: 'ConfigError', message: expect.stringContaining(f) });
+    }
+  });
 });

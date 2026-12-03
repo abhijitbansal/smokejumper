@@ -53,7 +53,7 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
       for (const err of loaded.errors) io.err(`  ${err.message}\n`);
       return 2;
     }
-    for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
+    if (!options.quiet) for (const w of loaded.warnings) io.err(`warning: ${w.file}${w.line ? `:${w.line}` : ''}: ${w.message}\n`);
 
     let specs = loaded.specs;
     if (options.spec !== undefined) {
