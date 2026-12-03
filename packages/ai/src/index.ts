@@ -31,3 +31,5 @@ export {
   type ResolverExpectOutput,
   type ResolverStepOutput,
 } from './schemas';
+export { ActionCache, CacheError, cacheKey, stableStringify } from './cache';
+export { parseExpectRule, parseStepRule, type RuleCandidate } from './rules';
