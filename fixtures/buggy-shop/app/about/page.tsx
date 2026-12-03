@@ -1,8 +1,11 @@
+import { ResizeDemo } from './resize-demo';
+
 export default function About() {
   return (
     <>
       <h1>About</h1>
       <p>Buggy Shop sells outdoor gear and exists to give a QA tool something to test.</p>
+      <ResizeDemo />
     </>
   );
 }

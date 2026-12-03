@@ -1,14 +1,15 @@
+import Link from 'next/link';
 import { products, formatPrice } from '@/lib/products';
 
 export default function Products() {
   return (
     <>
       <h1>Products</h1>
-      <ul className="grid">
+      <ul className="grid product-list">
         {products.map((p) => (
-          <li key={p.id} className="card">
+          <li key={p.id} className="card product-card">
             <h2>
-              <a href={`/products/${p.id}`}>{p.name}</a>
+              <Link href={`/products/${p.id}`}>{p.name}</Link>
             </h2>
             <p>{formatPrice(p.priceCents)}</p>
           </li>

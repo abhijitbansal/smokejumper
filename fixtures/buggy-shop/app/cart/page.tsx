@@ -1,3 +1,4 @@
+import { CartEffects } from './cart-effects';
 import { cartItems, products, formatPrice } from '@/lib/products';
 
 export default function Cart() {
@@ -16,6 +17,7 @@ export default function Cart() {
           </li>
         ))}
       </ul>
+      <CartEffects />
       <p>Subtotal: {formatPrice(total)}</p>
       <p>
         <a href="/checkout">Continue to checkout</a>

@@ -1,19 +1,26 @@
 import { products, formatPrice } from '@/lib/products';
+import { ProductsPrefetch } from './products-prefetch';
 
 export default function Home() {
   return (
     <>
+      <link rel="prefetch" href="/api/products" />
       <h1>Buggy Shop</h1>
       <p>Gear for long days outside.</p>
-      <h2>Featured</h2>
-      <ul className="grid">
-        {products.slice(0, 3).map((p) => (
-          <li key={p.id} className="card">
-            <a href={`/products/${p.id}`}>{p.name}</a>
-            <p>{formatPrice(p.priceCents)}</p>
-          </li>
-        ))}
-      </ul>
+      <section role="region" aria-roledescription="carousel" aria-label="Featured gear">
+        <h2>Featured</h2>
+        <div className="carousel-track">
+          <div className="carousel-slides">
+            {products.slice(0, 4).map((p) => (
+              <div key={p.id} className="carousel-slide">
+                <p>{p.name}</p>
+                <p>{formatPrice(p.priceCents)}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+      <ProductsPrefetch />
     </>
   );
 }

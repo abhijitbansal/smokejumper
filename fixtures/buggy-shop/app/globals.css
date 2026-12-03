@@ -13,3 +13,10 @@ input, select { display: block; width: 100%; max-width: 360px; padding: 8px; fon
 button { margin-top: 16px; padding: 8px 16px; font: inherit; color: #fff; background: #0b57d0; border: 0; border-radius: 6px; cursor: pointer; }
 table { border-collapse: collapse; width: 100%; }
 th, td { border: 1px solid #c4c4c8; padding: 8px; text-align: left; }
+.product-list { grid-template-columns: 1fr; }
+.product-card { overflow: hidden; }
+.carousel-track { overflow: hidden; }
+.carousel-slides { display: flex; gap: 16px; width: max-content; }
+.carousel-slide { width: 300px; flex-shrink: 0; border: 1px solid #c4c4c8; border-radius: 8px; padding: 12px; }
+pre { overflow-x: auto; border: 1px solid #c4c4c8; padding: 8px; }
+.wrap-anywhere { overflow-wrap: anywhere; }
