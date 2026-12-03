@@ -1,0 +1,106 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { ConfigError, defineConfig, loadConfig, resolveConfig } from '../src/index';
+
+describe('resolveConfig', () => {
+  it('fills defaults', () => {
+    const c = resolveConfig({ baseURL: 'http://localhost:3100' }, '/r', null);
+    expect(c.viewports).toEqual([375, 768, 1440]);
+    expect(c.budget).toEqual({ maxUsdPerRun: 0.5, maxMinutes: 10 });
+    expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [] });
+    expect(c.concurrency).toBe(4);
+    expect(c.framework).toBe('generic');
+    expect(c.specsDir).toBe('smokejumper/specs');
+    expect(c.cache.dir).toBe('.smokejumper/cache');
+    expect(c.runsDir).toBe('.smokejumper/runs');
+    expect(c.baseline.file).toBe('smokejumper/baseline.json');
+    expect(c.model).toEqual({
+      baseURL: 'https://api.anthropic.com/v1',
+      name: 'claude-haiku-4-5',
+      planner: 'claude-sonnet-4-5',
+      apiKeyEnv: 'SMOKEJUMPER_API_KEY',
+      judge: 'advisory',
+      pricing: {},
+    });
+    expect(c.root).toBe('/r');
+    expect(c.warnings).toEqual([]);
+  });
+
+  it('accepts the PLAN.md config', () => {
+    const c = resolveConfig(
+      defineConfig({
+        baseURL: 'http://localhost:3000',
+        framework: 'nextjs-app',
+        auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
+        model: { baseURL: 'https://api.anthropic.com/v1', name: 'claude-haiku', judge: 'advisory' },
+        cache: { dir: '.smokejumper/cache' },
+        budget: { maxUsdPerRun: 0.5, maxMinutes: 10 },
+        crawl: { maxPages: 50, sameOrigin: true },
+      }),
+      '/r',
+      null,
+    );
+    expect(c.auth.user?.setup).toBe('smokejumper/auth.setup.ts');
+    expect(c.warnings).toEqual([]);
+  });
+
+  it('accepts nextjs-pages with a warning and rejects other framework values', () => {
+    const c = resolveConfig({ baseURL: 'http://x', framework: 'nextjs-pages' }, '/r', null);
+    expect(c.framework).toBe('nextjs-pages');
+    expect(c.warnings.join()).toContain('nextjs-pages');
+    expect(() => resolveConfig({ baseURL: 'http://x', framework: 'nextjs' }, '/r', null)).toThrow(
+      /nextjs-app, nextjs-pages, remix, react-router, generic/,
+    );
+  });
+
+  it('rejects unknown keys at the top level and in sections, listing accepted keys', () => {
+    expect(() => resolveConfig({ baseURL: 'http://x', bogus: 1 }, '/r', null)).toThrow(
+      /unknown config key "bogus"; accepted keys: baseURL, framework/,
+    );
+    expect(() => resolveConfig({ baseURL: 'http://x', budget: { maxUsd: 1 } }, '/r', null)).toThrow(
+      /budget\.maxUsd.*maxUsdPerRun, maxMinutes/,
+    );
+  });
+
+  it('requires baseURL and validates values', () => {
+    expect(() => resolveConfig({}, '/r', null)).toThrow(/missing required config key "baseURL"/);
+    expect(() => resolveConfig({ baseURL: 'nope' }, '/r', null)).toThrow(/baseURL/);
+    expect(() => resolveConfig({ baseURL: 'http://x', concurrency: 99 }, '/r', null)).toThrow(/concurrency/);
+    expect(() => resolveConfig({ baseURL: 'http://x', crawl: { sameOrigin: false } }, '/r', null)).toThrow(/sameOrigin/);
+    expect(() => resolveConfig('x', '/r', null)).toThrow(ConfigError);
+  });
+});
+
+describe('loadConfig', () => {
+  const body = `export default { baseURL: 'http://localhost:4000', framework: 'generic' };\n`;
+
+  it.each(['smokejumper.config.ts', 'smokejumper.config.mjs', 'smokejumper.config.js'])('loads %s', async (name) => {
+    const dir = await mkdtemp(join(tmpdir(), 'sj-config-'));
+    await writeFile(join(dir, name), body);
+    const c = await loadConfig(dir);
+    expect(c?.baseURL).toBe('http://localhost:4000');
+    expect(c?.file).toBe(join(dir, name));
+    expect(c?.root).toBe(dir);
+  });
+
+  it('returns null when there is no config', async () => {
+    expect(await loadConfig(await mkdtemp(join(tmpdir(), 'sj-config-')))).toBeNull();
+  });
+
+  it('throws ConfigError for a missing explicit file, a bad export and a throwing file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sj-config-'));
+    await expect(loadConfig(dir, 'nope.config.ts')).rejects.toBeInstanceOf(ConfigError);
+    await writeFile(join(dir, 'a.mjs'), 'export const x = 1;\n');
+    await expect(loadConfig(dir, 'a.mjs')).rejects.toThrow(/default export/);
+    await writeFile(join(dir, 'b.mjs'), `throw new Error('boom');\n`);
+    await expect(loadConfig(dir, 'b.mjs')).rejects.toThrow(/boom/);
+  });
+
+  it('honours an explicit file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sj-config-'));
+    await writeFile(join(dir, 'custom.mjs'), body);
+    expect((await loadConfig(dir, 'custom.mjs'))?.baseURL).toBe('http://localhost:4000');
+  });
+});

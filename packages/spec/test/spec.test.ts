@@ -1,0 +1,166 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { parseSpec, serializeSpec, SpecError } from '../src/index';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, 'fixtures');
+const planFile = join(root, 'plan-example.md');
+const planText = readFileSync(planFile, 'utf8');
+
+const minimal = (extra = '') => `---\nroute: /x\npurpose: p\n${extra}---\n`;
+const parse = (text: string) => parseSpec(text, join(root, 'x.md'), root);
+const failure = (text: string): SpecError => {
+  try {
+    parse(text);
+  } catch (e) {
+    expect(e).toBeInstanceOf(SpecError);
+    return e as SpecError;
+  }
+  throw new Error('expected parseSpec to throw');
+};
+
+describe('parseSpec', () => {
+  it('accepts the PLAN.md example', () => {
+    const { spec, warnings } = parseSpec(planText, planFile, root);
+    expect(spec.id).toBe('plan-example');
+    expect(spec.relFile).toBe('plan-example.md');
+    expect(spec.frontmatter.status).toBe('approved');
+    expect(spec.frontmatter.route).toBe('/checkout');
+    expect(spec.frontmatter.checks.overflow?.ignore[0]?.pattern).toBe('.order-summary-table');
+    expect(spec.frontmatter.flows[0]?.steps).toHaveLength(3);
+    expect(spec.body.trim()).toBe(
+      'Notes for the model: the coupon field is intentionally hidden for guests.',
+    );
+    expect(warnings).toHaveLength(3);
+    expect(warnings.every((w) => w.message.includes('no reason'))).toBe(true);
+  });
+
+  it('maps keys to file lines', () => {
+    const { spec } = parseSpec(planText, planFile, root);
+    expect(spec.lines.route).toBe(2);
+    expect(spec.lines['flows.0.steps.2']).toBe(15);
+    expect(spec.lines['invariants.1']).toBe(19);
+    expect(spec.lines['checks.console.ignore.0']).toBe(23);
+  });
+
+  it('rejects unknown keys and lists accepted ones', () => {
+    const err = failure(minimal('checks: { overflw: {} }\n'));
+    expect(err.message).toContain('overflw');
+    expect(err.message).toContain(
+      'overflow, duplicate-requests, console, failed-requests, a11y, broken-links',
+    );
+    expect(err.line).toBe(4);
+    const top = failure(minimal('bogus: 1\n'));
+    expect(top.message).toContain('bogus');
+    expect(top.message).toContain('route, url, purpose');
+    expect(top.line).toBe(4);
+  });
+
+  it('rejects blanket suppressions with the D28 reason', () => {
+    const cases = [
+      'checks:\n  overflow:\n    ignore: ["*"]\n',
+      'checks:\n  overflow:\n    ignore: [body]\n',
+      'checks:\n  duplicate-requests:\n    allow: ["GET /**"]\n',
+      'checks:\n  console:\n    ignore: ["/.*/"]\n',
+      'checks:\n  broken-links:\n    ignore: ["/**"]\n',
+      'checks:\n  a11y:\n    ignore: ["*"]\n',
+    ];
+    for (const c of cases) {
+      const err = failure(minimal(c));
+      expect(err.message, c).toContain('D28');
+      expect(err.line, c).toBeGreaterThan(3);
+    }
+  });
+
+  it('accepts object suppressions with a reason and gives no warning for them', () => {
+    const { spec, warnings } = parse(
+      minimal('checks:\n  overflow:\n    ignore:\n      - { pattern: ".t", reason: "wide table on purpose" }\n'),
+    );
+    expect(spec.frontmatter.checks.overflow?.ignore).toEqual([{ pattern: '.t', reason: 'wide table on purpose' }]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('requires url for a dynamic route', () => {
+    const err = failure('---\nroute: /products/[id]\npurpose: p\n---\n');
+    expect(err.message).toContain('url');
+    expect(err.line).toBe(2);
+    expect(() => parse('---\nroute: /products/[id]\nurl: /products/1\npurpose: p\n---\n')).not.toThrow();
+  });
+
+  it('reports a missing required key', () => {
+    expect(failure('---\nroute: /x\n---\n').message).toContain('purpose');
+  });
+
+  it('rejects duplicate flow ids and bad flow ids', () => {
+    const flows = (ids: string[]) =>
+      minimal(`flows:\n${ids.map((id) => `  - id: ${id}\n    steps: [Click go]\n`).join('')}`);
+    const err = failure(flows(['a', 'a']));
+    expect(err.message).toContain('duplicate flow id');
+    expect(err.line).toBe(7);
+    expect(failure(flows(['Bad_Id'])).message).toContain('flow id');
+  });
+
+  it('defaults status to draft and the list keys to empty', () => {
+    const { spec } = parse(minimal());
+    expect(spec.frontmatter).toEqual({
+      route: '/x',
+      purpose: 'p',
+      sources: [],
+      flows: [],
+      invariants: [],
+      checks: {},
+      status: 'draft',
+    });
+  });
+
+  it('handles CRLF, a BOM and tab indentation', () => {
+    const plain = parse(planText).spec;
+    const crlf = parseSpec(planText.replace(/\n/g, '\r\n'), planFile, root).spec;
+    const bom = parseSpec('\uFEFF' + planText, planFile, root).spec;
+    expect(crlf.frontmatter).toEqual(plain.frontmatter);
+    expect(crlf.lines).toEqual(plain.lines);
+    expect(bom.frontmatter).toEqual(plain.frontmatter);
+    expect(bom.lines).toEqual(plain.lines);
+    const tabbed = failure('---\nroute: /x\npurpose: p\nflows:\n\t- id: a\n---\n');
+    expect(tabbed.line).toBe(5);
+    expect(tabbed).toBeInstanceOf(SpecError);
+  });
+
+  it('errors with a line for a missing or unclosed frontmatter', () => {
+    expect(failure('route: /x\n').line).toBe(1);
+    expect(failure('---\nroute: /x\npurpose: p\n').line).toBe(1);
+  });
+
+  it('errors for broken YAML with a line', () => {
+    const err = failure('---\nroute: /x\npurpose: [unclosed\n---\n');
+    expect(err.message).toContain('invalid YAML');
+    expect(err.line).toBeGreaterThanOrEqual(3);
+  });
+
+  it('rejects a bad route, url and viewports', () => {
+    expect(failure('---\nroute: x\npurpose: p\n---\n').message).toContain('route');
+    expect(failure('---\nroute: /x\nurl: http://other.test/x\npurpose: p\n---\n').message).toContain('url');
+    expect(failure(minimal('viewports: [100]\n')).message).toContain('viewports');
+  });
+});
+
+describe('serializeSpec', () => {
+  it('round-trips through parseSpec', () => {
+    const { spec } = parseSpec(planText, planFile, root);
+    const text = serializeSpec(spec.frontmatter, spec.body);
+    const again = parseSpec(text, planFile, root).spec;
+    expect(again.frontmatter).toEqual(spec.frontmatter);
+    expect(again.body.trim()).toBe(spec.body.trim());
+  });
+
+  it('round-trips suppressions with a reason and a minimal spec', () => {
+    const { spec } = parse(
+      minimal('checks:\n  console:\n    ignore:\n      - { pattern: "/Resize/", reason: "browser noise" }\n'),
+    );
+    expect(parse(serializeSpec(spec.frontmatter, '')).spec.frontmatter).toEqual(spec.frontmatter);
+    const bare = parse(minimal()).spec;
+    expect(parse(serializeSpec(bare.frontmatter, 'notes')).spec.frontmatter).toEqual(bare.frontmatter);
+  });
+});
