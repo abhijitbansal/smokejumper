@@ -1,0 +1,222 @@
+import type { Finding, FlowResult, Judgment, Report } from '@smokejumper/core';
+import { COMMENT_MARKER } from './github';
+
+export interface MarkdownOptions {
+  /** The CI run that holds the full report (http or https). Linked near the top, so a cut never drops it. */
+  runUrl?: string;
+  /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
+  maxRows?: number;
+}
+
+const DEFAULT_MAX_ROWS = 20;
+const CELL_CHARS = 140;
+const MAX_BODY_CHARS = 60_000;
+const TRUNCATED_NOTE = '\n\n_(truncated: the full report lists everything)_\n';
+const FILES_PER_SPEC = 5;
+
+// Backslash escapes make each of these literal in GitHub Markdown: code spans, emphasis,
+// strikethrough, links and images, table pipes, math, and the backslash itself.
+const MARKDOWN_PUNCTUATION = /[\\`*_~[\]|$]/g;
+const CONTROL = /[\u0000-\u001f\u007f]/g;
+// With the u flag a valid pair is one code point, so only unpaired halves match.
+const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
+// A zero-width space after the @ keeps GitHub from turning page text into a mention.
+const MENTION = /(^|[^\w])@(?=\w)/g;
+
+const FLOW_RANK: Record<FlowResult['status'], number> = {
+  failed: 0,
+  error: 0,
+  'skipped-budget': 1,
+  'skipped-no-model': 1,
+  healed: 2,
+  passed: 3,
+};
+const VERDICT_RANK: Record<Judgment['verdict'], number> = { fail: 0, unsure: 1, 'skipped-budget': 2, pass: 3 };
+
+/**
+ * One table cell or inline value: newlines and tabs become spaces, control characters go, the
+ * text is cut at 140 characters (code points, before escaping, so no escape is ever split) and
+ * then escaped so it renders as the literal text and never as markup.
+ */
+function cell(value: unknown): string {
+  let text = String(value).replace(/\r\n?|\n|\t/g, ' ').replace(CONTROL, '').replace(LONE_SURROGATE, '');
+  const chars = Array.from(text);
+  if (chars.length > CELL_CHARS) text = `${chars.slice(0, CELL_CHARS - 1).join('')}…`;
+  return text
+    .replace(MARKDOWN_PUNCTUATION, '\\$&')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(MENTION, '$1@\u200B');
+}
+
+function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralForm}`;
+}
+
+function table(header: readonly string[], rows: ReadonlyArray<readonly unknown[]>, maxRows: number): string[] {
+  return [
+    `| ${header.join(' | ')} |`,
+    `| ${header.map(() => '---').join(' | ')} |`,
+    ...rows.slice(0, maxRows).map((row) => `| ${row.map(cell).join(' | ')} |`),
+  ];
+}
+
+function httpHref(runUrl: string): string {
+  let url: URL | null = null;
+  try {
+    url = new URL(runUrl);
+  } catch {
+    url = null;
+  }
+  if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    throw new RangeError(`renderMarkdown: runUrl must be an http(s) URL, got ${JSON.stringify(runUrl)}`);
+  }
+  // A serialised URL never holds <, > or whitespace, so it is safe inside <...>.
+  return url.href;
+}
+
+function target(f: Finding): string {
+  if (f.selector !== undefined) return f.selector;
+  if (f.request === undefined) return '';
+  const r = f.request;
+  return `${r.method} ${r.url}${r.status === undefined ? '' : ` ${r.status}`}${r.failure === undefined ? '' : ` (${r.failure})`}`;
+}
+
+function flowDetail(f: FlowResult): string {
+  switch (f.status) {
+    case 'failed':
+    case 'error': {
+      const step = f.steps.find((s) => s.status === 'failed');
+      if (step) return `step ${step.index + 1} "${step.text}": ${step.error ?? 'failed'}`;
+      if (f.expect?.status === 'failed') return `expect "${f.expect.text}": ${f.expect.error ?? 'failed'}`;
+      return f.error ?? f.status;
+    }
+    case 'skipped-budget':
+      return 'the model or time budget ran out';
+    case 'skipped-no-model':
+      return 'a step needs a model and none is configured';
+    case 'healed': {
+      const healed = f.steps.filter((s) => s.status === 'healed').map((s) => s.index + 1);
+      if (healed.length === 0) return 'healed; commit the updated cache';
+      return `healed ${healed.length === 1 ? 'step' : 'steps'} ${healed.join(', ')}; commit the updated cache`;
+    }
+    default:
+      return '';
+  }
+}
+
+function changedFiles(files: readonly string[]): string {
+  if (files.length <= FILES_PER_SPEC) return files.join(', ');
+  return `${files.slice(0, FILES_PER_SPEC).join(', ')} and ${files.length - FILES_PER_SPEC} more`;
+}
+
+function cap(text: string): string {
+  if (text.length <= MAX_BODY_CHARS) return text;
+  // Cut at a line end, so every kept line (a table row, a sentence) is whole.
+  const cut = text.lastIndexOf('\n', MAX_BODY_CHARS - TRUNCATED_NOTE.length);
+  return `${text.slice(0, cut)}${TRUNCATED_NOTE}`;
+}
+
+/**
+ * The pull request comment: the marker `upsertPrComment` finds its comment by, a PASS, FAIL or
+ * INCOMPLETE headline, the new findings (gating first; baseline and suppressed ones are only
+ * counted), then flows, advisory judgments, impact, new routes and warnings when present.
+ * Every table holds at most `maxRows` rows plus an "and N more" line, every dynamic value is
+ * escaped and cut at 140 characters, and the body is capped at 60,000 characters.
+ */
+export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): string {
+  const maxRows = opts.maxRows ?? DEFAULT_MAX_ROWS;
+  if (!Number.isSafeInteger(maxRows) || maxRows < 1) {
+    throw new RangeError(`renderMarkdown: maxRows must be a positive integer, got ${maxRows}`);
+  }
+  const runHref = opts.runUrl === undefined ? null : httpHref(opts.runUrl);
+  const s = report.summary;
+  const blocks: string[][] = [];
+  const more = (total: number, noun: string, tail = '') => {
+    if (total > maxRows) blocks.push([`…and ${plural(total - maxRows, noun)}${tail}.`]);
+  };
+
+  const verdict = s.gating > 0 || s.exitCode === 1 ? 'FAIL' : s.exitCode === 3 ? 'INCOMPLETE' : 'PASS';
+  blocks.push([COMMENT_MARKER, `## smokejumper: ${verdict}`]);
+  const lead =
+    verdict === 'FAIL'
+      ? `**${plural(s.gating, 'gating finding')}.**`
+      : verdict === 'INCOMPLETE'
+        ? '**No gating findings, but the budget ran out before the run completed.**'
+        : '**No gating findings.**';
+  const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
+  let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${plural(s.pages, 'page pass', 'page passes')}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
+  if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
+  blocks.push([summary]);
+  if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
+
+  const fresh = report.findings.filter((f) => f.status === 'new');
+  const listed = [...fresh.filter((f) => f.gating), ...fresh.filter((f) => !f.gating)];
+  if (listed.length === 0) {
+    blocks.push(['No new findings.']);
+  } else {
+    blocks.push(
+      table(
+        ['Gates', 'Severity', 'Check', 'Route', 'Viewports', 'Finding', 'Element or request'],
+        listed.map((f) => [f.gating ? 'yes' : 'no', f.severity, f.source, f.route, f.viewports.join(', '), f.message, target(f)]),
+        maxRows,
+      ),
+    );
+    more(listed.length, 'more new finding', ' in the full report');
+  }
+  const baseline = report.findings.filter((f) => f.status === 'baseline').length;
+  const suppressed = report.findings.filter((f) => f.status === 'suppressed').length;
+  const unlisted = [baseline > 0 ? plural(baseline, 'baseline finding') : null, suppressed > 0 ? plural(suppressed, 'suppressed finding') : null];
+  if (baseline + suppressed > 0) blocks.push([`Not listed: ${unlisted.filter((p) => p !== null).join(', ')}.`]);
+
+  if (report.flows.length > 0) {
+    const f = s.flows;
+    blocks.push(['### Flows'], [`${f.passed} passed, ${f.healed} healed, ${f.failed} failed, ${f.skipped} skipped.`]);
+    const notPassed = report.flows.filter((x) => x.status !== 'passed').sort((a, b) => FLOW_RANK[a.status] - FLOW_RANK[b.status]);
+    if (notPassed.length > 0) {
+      blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, x.status, flowDetail(x)]), maxRows));
+      more(notPassed.length, 'more flow');
+    }
+  }
+
+  if (report.judgments.length > 0) {
+    const sorted = [...report.judgments].sort((a, b) => VERDICT_RANK[a.verdict] - VERDICT_RANK[b.verdict]);
+    blocks.push(['### Advisory judgments'], ["The model's verdicts on spec invariants are advisory and never gate."]);
+    blocks.push(table(['Verdict', 'Route', 'Invariant', 'Reason'], sorted.map((j) => [j.verdict, j.route, j.invariant, j.reason]), maxRows));
+    more(sorted.length, 'more judgment');
+  }
+
+  const impact = report.impact;
+  if (impact !== undefined) {
+    const counts = `${plural(impact.changedFiles.length, 'changed file')}, ${impact.ignoredFiles.length} ignored.`;
+    const base = report.run.changed?.base;
+    blocks.push(['### Impact'], [base === undefined ? counts : `Compared with ${cell(base)}: ${counts}`]);
+    if (impact.escalated) {
+      blocks.push([`Escalated: all ${plural(impact.affected.length, 'spec')} ran.`]);
+      blocks.push(table(['Rule', 'File', 'Detail'], impact.escalations.map((e) => [e.rule, e.file === '' ? '(git)' : e.file, e.detail]), maxRows));
+      more(impact.escalations.length, 'more escalation');
+    } else if (impact.affected.length === 0) {
+      blocks.push(['No spec is affected.']);
+    } else {
+      blocks.push([`${plural(impact.affected.length, 'spec')} affected.`]);
+      blocks.push(table(['Spec', 'Changed files'], impact.affected.map((id) => [id, changedFiles(impact.reason[id] ?? [])]), maxRows));
+      more(impact.affected.length, 'more spec');
+    }
+  }
+
+  if (report.newRoutes.length > 0) {
+    blocks.push(['### New routes without a spec'], table(['Route'], report.newRoutes.map((r) => [r]), maxRows));
+    more(report.newRoutes.length, 'more route');
+    blocks.push(['Draft a spec for each with `npx smokejumper plan <route>`.']);
+  }
+
+  const warnings = [...new Set([...report.warnings, ...(impact?.warnings ?? [])])];
+  if (warnings.length > 0) {
+    blocks.push(['### Warnings'], table(['Warning'], warnings.map((w) => [w]), maxRows));
+    more(warnings.length, 'more warning');
+  }
+
+  blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)}</sub>`]);
+  return cap(`${blocks.map((b) => b.join('\n')).join('\n\n')}\n`);
+}

@@ -1,0 +1,329 @@
+import { describe, expect, it } from 'vitest';
+import { findingId, fingerprint, type Finding, type FlowResult, type PageResult } from '@smokejumper/core';
+import { renderJunit } from '../src/junit';
+import { finding, report } from './helpers';
+import { findAll, parseXml, type XmlElement } from './xml';
+
+function page(route: string, viewport: number, over: Partial<PageResult> = {}): PageResult {
+  return { route, url: `http://localhost:3100${route}`, viewport, kind: 'page', status: 200, durationMs: 1000, metrics: {}, ...over };
+}
+
+function flow(over: Partial<FlowResult> = {}): FlowResult {
+  return {
+    specId: 'checkout',
+    route: '/checkout',
+    flowId: 'place-order',
+    viewport: 1440,
+    status: 'passed',
+    attempts: 1,
+    steps: [{ index: 0, text: 'Click Place order', status: 'passed', resolvedBy: 'rules' }],
+    modelCalls: 0,
+    durationMs: 2500,
+    ...over,
+  };
+}
+
+/** A finding with its own id and fingerprint, as buildReport makes them. */
+function make(n: number, over: Partial<Finding> = {}): Finding {
+  const fp = `${n}`.padStart(64, '0');
+  return finding({ id: findingId(fp), fingerprint: fp, evidence: {}, ...over });
+}
+
+function parse(xml: string): XmlElement {
+  const root = parseXml(xml);
+  expect(root.name).toBe('testsuites');
+  return root;
+}
+
+function suite(root: XmlElement, route: string): XmlElement {
+  const found = root.children.find((s) => s.attrs.name === route);
+  if (!found) throw new Error(`no testsuite ${route}; have ${root.children.map((s) => s.attrs.name).join(', ')}`);
+  return found;
+}
+
+function testcase(root: XmlElement, route: string, name: string): XmlElement {
+  const found = suite(root, route).children.find((c) => c.attrs.name === name);
+  if (!found) throw new Error(`no testcase ${name} in ${route}`);
+  return found;
+}
+
+const failureMessages = (tc: XmlElement) => tc.children.filter((c) => c.name === 'failure').map((f) => f.attrs.message);
+
+describe('renderJunit', () => {
+  it('starts with the XML declaration and names the root testsuites smokejumper', () => {
+    const xml = renderJunit(report([], { pages: [page('/', 375)] }));
+    expect(xml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n')).toBe(true);
+    expect(xml.endsWith('\n')).toBe(true);
+    expect(parse(xml).attrs.name).toBe('smokejumper');
+  });
+
+  it('writes one testsuite per route, sorted, with a testcase per check and viewport width', () => {
+    const root = parse(renderJunit(report([], { pages: [page('/products', 1440), page('/products', 375), page('/cart', 375)] })));
+    expect(root.children.map((s) => `${s.name} ${s.attrs.name}`)).toEqual(['testsuite /cart', 'testsuite /products']);
+    expect(suite(root, '/products').children.map((c) => c.attrs.name)).toEqual([
+      'overflow@375',
+      'duplicate-requests@375',
+      'console@375',
+      'failed-requests@375',
+      'a11y@375',
+      'broken-links@375',
+      'overflow@1440',
+      'duplicate-requests@1440',
+      'console@1440',
+      'failed-requests@1440',
+      'a11y@1440',
+      'broken-links@1440',
+    ]);
+    expect(suite(root, '/cart').children.map((c) => c.attrs.name)).toEqual([
+      'overflow@375',
+      'duplicate-requests@375',
+      'console@375',
+      'failed-requests@375',
+      'a11y@375',
+      'broken-links@375',
+    ]);
+    const products = suite(root, '/products').children;
+    expect(products.every((c) => c.name === 'testcase' && c.attrs.classname === '/products' && c.children.length === 0)).toBe(true);
+  });
+
+  it('writes one testcase set when two page passes share a route and width', () => {
+    const root = parse(renderJunit(report([], { pages: [page('/products/[id]', 375, { url: 'http://x/products/1' }), page('/products/[id]', 375, { url: 'http://x/products/2' })] })));
+    expect(suite(root, '/products/[id]').children).toHaveLength(6);
+  });
+
+  it('puts a <failure> per gating finding in the testcase of its check and width, and none for the rest', () => {
+    const clipped = make(1, { source: 'overflow', viewports: [375], message: 'Text is clipped horizontally' });
+    const scrolls = make(2, { source: 'overflow', viewports: [375], message: 'Page scrolls sideways' });
+    const label = make(3, { source: 'a11y', viewports: [1440], message: 'Form elements must have labels' });
+    const known = make(4, { source: 'overflow', viewports: [375], status: 'baseline', gating: false, message: 'known' });
+    const minor = make(5, { source: 'console', viewports: [1440], gating: false, message: 'not gating' });
+    const root = parse(
+      renderJunit(report([clipped, scrolls, label, known, minor], { pages: [page('/products', 375), page('/products', 1440)] })),
+    );
+    expect(failureMessages(testcase(root, '/products', 'overflow@375'))).toEqual(['Text is clipped horizontally', 'Page scrolls sideways']);
+    expect(failureMessages(testcase(root, '/products', 'a11y@1440'))).toEqual(['Form elements must have labels']);
+    const failing = suite(root, '/products').children.filter((c) => c.children.length > 0).map((c) => c.attrs.name);
+    expect(failing).toEqual(['overflow@375', 'a11y@1440']);
+    expect(findAll(root, 'failure')).toHaveLength(3);
+  });
+
+  it('fails the testcase of every width a merged finding was seen at', () => {
+    const wide = make(1, { source: 'overflow', route: '/compare', viewports: [375, 1440], message: 'Page scrolls sideways' });
+    const root = parse(renderJunit(report([wide], { pages: [page('/compare', 375), page('/compare', 1440)] })));
+    expect(failureMessages(testcase(root, '/compare', 'overflow@375'))).toEqual(['Page scrolls sideways']);
+    expect(failureMessages(testcase(root, '/compare', 'overflow@1440'))).toEqual(['Page scrolls sideways']);
+  });
+
+  it('writes the severity as the failure type and the finding details as its text', () => {
+    const image = make(7, {
+      source: 'failed-requests',
+      severity: 'medium',
+      route: '/products/[id]',
+      url: 'http://localhost:3100/products/1',
+      viewports: [375, 1440],
+      message: 'GET /images/missing-product.png answered 404',
+      request: { method: 'GET', url: 'http://localhost:3100/images/missing-product.png', status: 404, resourceType: 'image' },
+      evidence: { requestLog: 'requests/products-id@375.json', trace: 'traces/products-id@375.zip', specFile: 'smokejumper/specs/products-id.md', specLine: 1 },
+    });
+    delete image.selector;
+    const root = parse(renderJunit(report([image], { pages: [page('/products/[id]', 375)] })));
+    const [failure] = testcase(root, '/products/[id]', 'failed-requests@375').children;
+    expect(failure?.attrs).toEqual({ message: 'GET /images/missing-product.png answered 404', type: 'medium' });
+    expect(failure?.text).toBe(
+      [
+        'GET /images/missing-product.png answered 404',
+        `check: failed-requests, severity: medium, finding: ${image.id}`,
+        'route: /products/[id]',
+        'url: http://localhost:3100/products/1',
+        'viewports: 375, 1440',
+        'request: GET http://localhost:3100/images/missing-product.png 404',
+        'evidence: traces/products-id@375.zip, requests/products-id@375.json',
+        'spec: smokejumper/specs/products-id.md:1',
+      ].join('\n'),
+    );
+  });
+
+  it('names the selector and a failed request in the failure text', () => {
+    const cors = make(8, {
+      source: 'failed-requests',
+      selector: 'img.hero',
+      request: { method: 'POST', url: 'http://localhost:3100/api/cart', failure: 'net::ERR_FAILED' },
+      evidence: { screenshot: 'screenshots/x@375.png' },
+    });
+    const root = parse(renderJunit(report([cors], { pages: [page('/products', 375)] })));
+    const text = testcase(root, '/products', 'failed-requests@375').children[0]?.text.split('\n') ?? [];
+    expect(text).toContain('selector: img.hero');
+    expect(text).toContain('request: POST http://localhost:3100/api/cart (net::ERR_FAILED)');
+    expect(text).toContain('evidence: screenshots/x@375.png');
+  });
+
+  it('writes a testcase per flow after the check testcases, sorted by flow id, with its time', () => {
+    const root = parse(
+      renderJunit(
+        report([], {
+          pages: [page('/checkout', 1440)],
+          flows: [flow({ flowId: 'place-order', durationMs: 2500 }), flow({ flowId: 'apply-coupon', status: 'healed', durationMs: 1250 })],
+        }),
+      ),
+    );
+    const names = suite(root, '/checkout').children.map((c) => c.attrs.name);
+    expect(names.slice(-2)).toEqual(['flow:apply-coupon', 'flow:place-order']);
+    expect(names).toHaveLength(8);
+    expect(testcase(root, '/checkout', 'flow:apply-coupon').attrs).toEqual({ name: 'flow:apply-coupon', classname: '/checkout', time: '1.250' });
+    expect(testcase(root, '/checkout', 'flow:place-order').children).toEqual([]);
+  });
+
+  it('marks skipped flows <skipped/> with the reason, and leaves passed, healed and failed flows without a gating finding plain', () => {
+    const root = parse(
+      renderJunit(
+        report([], {
+          pages: [],
+          flows: [
+            flow({ flowId: 'a-passed' }),
+            flow({ flowId: 'b-healed', status: 'healed' }),
+            flow({ flowId: 'c-budget', status: 'skipped-budget' }),
+            flow({ flowId: 'd-no-model', status: 'skipped-no-model' }),
+            flow({ flowId: 'e-failed', status: 'failed' }),
+          ],
+        }),
+      ),
+    );
+    const checkout = suite(root, '/checkout');
+    expect(checkout.children.map((c) => [c.attrs.name, c.children.map((x) => `${x.name}: ${x.attrs.message ?? ''}`)])).toEqual([
+      ['flow:a-passed', []],
+      ['flow:b-healed', []],
+      ['flow:c-budget', ['skipped: skipped-budget: the model or time budget ran out']],
+      ['flow:d-no-model', ['skipped: skipped-no-model: a step needs a model and none is configured']],
+      ['flow:e-failed', []],
+    ]);
+    expect(checkout.attrs).toMatchObject({ tests: '5', failures: '0', errors: '0', skipped: '2' });
+  });
+
+  it('attaches a gating flow finding to the testcase of the flow whose step it names', () => {
+    const steps: FlowResult['steps'] = [
+      { index: 0, text: 'Fill Email with a@b.co', status: 'passed', resolvedBy: 'rules' },
+      { index: 1, text: 'Click Place order', status: 'failed', error: 'no element matches' },
+    ];
+    const atStep = fingerprint('flow', '/checkout', 'flow:place-order:1');
+    const atExpect = fingerprint('flow', '/checkout', 'flow:guest:2');
+    const stepFinding = make(0, { id: findingId(atStep), fingerprint: atStep, source: 'flow', route: '/checkout', viewports: [1440], message: 'Flow place-order failed at step 2' });
+    const expectFinding = make(0, { id: findingId(atExpect), fingerprint: atExpect, source: 'flow', route: '/checkout', viewports: [1440], message: 'Flow guest: expectation failed' });
+    const root = parse(
+      renderJunit(
+        report([stepFinding, expectFinding], {
+          pages: [],
+          flows: [flow({ flowId: 'place-order', status: 'failed', steps }), flow({ flowId: 'guest', status: 'failed', steps })],
+        }),
+      ),
+    );
+    expect(suite(root, '/checkout').children.map((c) => [c.attrs.name, failureMessages(c)])).toEqual([
+      ['flow:guest', ['Flow guest: expectation failed']],
+      ['flow:place-order', ['Flow place-order failed at step 2']],
+    ]);
+  });
+
+  it('reports a gating flow finding that matches no flow in a flow@<width> testcase', () => {
+    const orphan = fingerprint('flow', '/deals', 'flow:gone:0');
+    const lost = make(0, { id: findingId(orphan), fingerprint: orphan, source: 'flow', route: '/deals', viewports: [1440], message: 'Flow gone failed' });
+    const root = parse(renderJunit(report([lost], { pages: [], flows: [flow({ route: '/deals', flowId: 'apply-coupon' })] })));
+    expect(suite(root, '/deals').children.map((c) => [c.attrs.name, failureMessages(c)])).toEqual([
+      ['flow@1440', ['Flow gone failed']],
+      ['flow:apply-coupon', []],
+    ]);
+  });
+
+  it('marks the checks of a page pass that was skipped for time as skipped', () => {
+    const root = parse(renderJunit(report([], { pages: [page('/a', 375), page('/a', 1440, { skipped: 'time', status: null })] })));
+    const a = suite(root, '/a');
+    const skipped = a.children.filter((c) => c.children.some((x) => x.name === 'skipped'));
+    expect(skipped.map((c) => c.attrs.name)).toEqual([
+      'overflow@1440',
+      'duplicate-requests@1440',
+      'console@1440',
+      'failed-requests@1440',
+      'a11y@1440',
+      'broken-links@1440',
+    ]);
+    expect(skipped[0]?.children[0]?.attrs.message).toBe('the time budget ran out before this page pass');
+    expect(a.attrs).toMatchObject({ tests: '12', skipped: '6' });
+  });
+
+  it('does not mark a width skipped when another pass of the same route ran at it', () => {
+    const root = parse(renderJunit(report([], { pages: [page('/p', 375, { url: 'http://x/p/1' }), page('/p', 375, { url: 'http://x/p/2', skipped: 'time' })] })));
+    expect(suite(root, '/p').attrs.skipped).toBe('0');
+  });
+
+  it('gives a gating finding on a route with no page pass its own testsuite and testcase', () => {
+    const ghost = make(1, { source: 'overflow', route: '/ghost', viewports: [768], message: 'Page scrolls sideways' });
+    const root = parse(renderJunit(report([ghost], { pages: [page('/a', 375)] })));
+    expect(suite(root, '/ghost').children.map((c) => [c.attrs.name, failureMessages(c)])).toEqual([['overflow@768', ['Page scrolls sideways']]]);
+  });
+
+  it('names the testcase after the check alone when a gating finding has no viewport', () => {
+    const bare = make(1, { source: 'broken-links', route: '/blog', viewports: [], message: 'Link to /blog/missing-post answered 404' });
+    const root = parse(renderJunit(report([bare], { pages: [] })));
+    expect(suite(root, '/blog').children.map((c) => [c.attrs.name, failureMessages(c)])).toEqual([['broken-links', ['Link to /blog/missing-post answered 404']]]);
+  });
+
+  it('writes the counts and seconds on testsuites and on each testsuite', () => {
+    const bad = make(1, { source: 'overflow', route: '/a', viewports: [375] });
+    const root = parse(
+      renderJunit(
+        report([bad], {
+          run: { ...report().run, durationMs: 9876 },
+          pages: [page('/a', 375, { durationMs: 1200 }), page('/a', 1440, { durationMs: 800 }), page('/b', 375, { durationMs: 450, skipped: 'time' })],
+          flows: [flow({ route: '/b', flowId: 'x', status: 'skipped-budget' })],
+        }),
+      ),
+    );
+    expect(root.attrs).toEqual({ name: 'smokejumper', tests: '19', failures: '1', errors: '0', skipped: '7', time: '9.876' });
+    expect(suite(root, '/a').attrs).toEqual({ name: '/a', tests: '12', failures: '1', errors: '0', skipped: '0', time: '2.000' });
+    expect(suite(root, '/b').attrs).toEqual({ name: '/b', tests: '7', failures: '0', errors: '0', skipped: '7', time: '0.450' });
+  });
+
+  it('renders a report with nothing in it as an empty testsuites element', () => {
+    const root = parse(renderJunit(report([], { pages: [], run: { ...report().run, durationMs: 1234 } })));
+    expect(root).toEqual({
+      name: 'testsuites',
+      attrs: { name: 'smokejumper', tests: '0', failures: '0', errors: '0', skipped: '0', time: '1.234' },
+      children: [],
+      text: expect.any(String),
+    });
+  });
+
+  it('escapes & < > " and \' and strips \\u0001 in messages, names and text', () => {
+    const nasty = make(1, {
+      source: 'console',
+      route: '/q&a"<x>',
+      viewports: [375],
+      message: `Tom & Jerry <script>"x"</script> it's\u0001 done`,
+      selector: `a[title="it's"] > b`,
+    });
+    const xml = renderJunit(report([nasty], { pages: [page('/q&a"<x>', 375)] }));
+    expect(xml).not.toContain('\u0001');
+    expect(xml).not.toContain('<script>');
+    const root = parse(xml);
+    const tc = testcase(root, '/q&a"<x>', 'console@375');
+    expect(tc.attrs.classname).toBe('/q&a"<x>');
+    expect(failureMessages(tc)).toEqual([`Tom & Jerry <script>"x"</script> it's done`]);
+    expect(tc.children[0]?.text.split('\n')).toContain(`selector: a[title="it's"] > b`);
+  });
+
+  it('keeps newlines and tabs in a failure message attribute', () => {
+    const multi = make(1, { source: 'console', viewports: [375], message: 'line one\nline two\tend\r\n' });
+    const root = parse(renderJunit(report([multi], { pages: [page('/products', 375)] })));
+    expect(failureMessages(testcase(root, '/products', 'console@375'))).toEqual(['line one\nline two\tend\r\n']);
+  });
+
+  it('strips every character XML forbids, lone surrogates included, and keeps astral characters', () => {
+    const weird = make(1, { source: 'console', viewports: [375], message: 'a\u0000b\u001bc\ud800d\uffffe\ufffe \u{1F600}' });
+    const xml = renderJunit(report([weird], { pages: [page('/products', 375)] }));
+    expect(failureMessages(testcase(parse(xml), '/products', 'console@375'))).toEqual(['abcde \u{1F600}']);
+  });
+
+  it('gives the same output whatever order the page passes come in', () => {
+    const pages = [page('/b', 1440), page('/a', 375), page('/b', 375), page('/a', 768)];
+    const findings = [make(1, { source: 'a11y', route: '/b', viewports: [375] })];
+    expect(renderJunit(report(findings, { pages: [...pages].reverse() }))).toBe(renderJunit(report(findings, { pages })));
+  });
+});
