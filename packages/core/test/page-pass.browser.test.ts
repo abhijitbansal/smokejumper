@@ -1,0 +1,217 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Browser } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import {
+  DEFAULT_EXCLUDES,
+  runPagePass,
+  type CheckContext,
+  type CheckPlugin,
+  type LinkStatusCache,
+  type PagePassInput,
+  type RawFinding,
+} from '../src/index';
+
+const pagesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pages');
+const links: LinkStatusCache = { check: async () => ({ status: 200, method: 'HEAD' }) };
+
+function stubCheck(opts: {
+  id?: CheckPlugin['id'];
+  findings?: RawFinding[];
+  calls?: string[];
+  contexts?: CheckContext[];
+}): CheckPlugin {
+  return {
+    id: opts.id ?? 'overflow',
+    listener: false,
+    create(ctx) {
+      opts.contexts?.push(ctx);
+      return {
+        async setup() {
+          opts.calls?.push('setup');
+        },
+        async collect() {
+          opts.calls?.push('collect');
+        },
+        async evaluate() {
+          opts.calls?.push('evaluate');
+          return opts.findings ?? [];
+        },
+        metrics: () => ({ stub: 1 }),
+      };
+    },
+  };
+}
+
+describe('runPagePass', () => {
+  let browser: Browser;
+  let server: TestServer;
+  let runDir: string;
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    server = await startServer({
+      dir: pagesDir,
+      routes: { '/api/tick': respond.json(200, { ok: true }) },
+    });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+  });
+
+  const input = async (over: Partial<PagePassInput> & { checks: CheckPlugin[] }): Promise<PagePassInput> => {
+    runDir = await mkdtemp(join(tmpdir(), 'sj-pass-'));
+    return {
+      browser,
+      route: '/basic',
+      url: `${server.url}/basic.html`,
+      width: 1440,
+      devServer: false,
+      links,
+      excludes: [],
+      runDir,
+      key: 'basic@1440',
+      onContext: blockNonLoopback,
+      timeouts: { networkIdleMs: 1500, settleMs: 50 },
+      ...over,
+    };
+  };
+
+  it('runs setup, collect, evaluate in order and returns the page result', async () => {
+    const calls: string[] = [];
+    const r = await runPagePass(await input({ checks: [stubCheck({ calls })] }));
+    expect(calls).toEqual(['setup', 'collect', 'evaluate']);
+    expect(r.page).toMatchObject({
+      route: '/basic',
+      viewport: 1440,
+      kind: 'page',
+      status: 200,
+      metrics: { stub: 1 },
+      screenshot: 'screenshots/basic@1440.png',
+      requestLog: 'requests/basic@1440.json',
+    });
+    expect(r.page.trace).toBeUndefined();
+    expect(r.warnings).toEqual([]);
+  });
+
+  it('writes evidence for a finding and keeps the trace', async () => {
+    const finding: RawFinding = {
+      checkId: 'overflow',
+      severity: 'high',
+      gating: true,
+      message: 'm',
+      target: 'clip:#target',
+      selector: '#target',
+    };
+    const r = await runPagePass(await input({ checks: [stubCheck({ findings: [finding] })] }));
+    expect(r.findings).toHaveLength(1);
+    const f = r.findings[0]!;
+    expect(f).toMatchObject({ route: '/basic', viewport: 1440, checkId: 'overflow' });
+    expect(f.evidence.screenshot).toMatch(/^screenshots\/[0-9a-f]{12}@1440\.png$/);
+    expect(f.evidence.requestLog).toBe('requests/basic@1440.json');
+    expect(f.evidence.trace).toBe('traces/basic@1440.zip');
+    for (const rel of [f.evidence.screenshot!, 'screenshots/basic@1440.png', 'requests/basic@1440.json', 'traces/basic@1440.zip']) {
+      expect(existsSync(join(runDir, rel)), rel).toBe(true);
+    }
+    const log = JSON.parse(readFileSync(join(runDir, 'requests/basic@1440.json'), 'utf8')) as Array<{ url: string; status: number; phase: string }>;
+    expect(log[0]).toMatchObject({ url: `${server.url}/basic.html`, status: 200, phase: 'load' });
+  });
+
+  it('keeps no trace when the only finding is suppressed', async () => {
+    const finding: RawFinding = {
+      checkId: 'overflow',
+      severity: 'high',
+      gating: false,
+      message: 'm',
+      target: 'clip:#target',
+      suppressedBy: { pattern: '#target' },
+    };
+    const r = await runPagePass(await input({ checks: [stubCheck({ findings: [finding] })] }));
+    expect(r.findings).toHaveLength(1);
+    expect(r.page.trace).toBeUndefined();
+    expect(existsSync(join(runDir, 'traces/basic@1440.zip'))).toBe(false);
+  });
+
+  it('continues past a page that never goes network-idle, with a warning', async () => {
+    const started = Date.now();
+    const r = await runPagePass(
+      await input({ url: `${server.url}/never-idle.html`, checks: [stubCheck({})] }),
+    );
+    expect(Date.now() - started).toBeLessThan(10_000);
+    expect(r.page.status).toBe(200);
+    expect(r.warnings.join(' ')).toMatch(/network did not go idle within 1500 ms/);
+  });
+
+  it('applies the storageState cookie to the page', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sj-auth-'));
+    const state = join(dir, 'user.json');
+    await writeFile(
+      state,
+      JSON.stringify({
+        cookies: [
+          { name: 'session', value: 'test-user', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' },
+        ],
+        origins: [],
+      }),
+    );
+    server.requests.length = 0;
+    await runPagePass(await input({ storageState: state, checks: [stubCheck({})] }));
+    expect(server.requests.find((q) => q.url === '/basic.html')?.headers.cookie).toContain('session=test-user');
+  });
+
+  it('gives each check its own suppressions and merged excludes', async () => {
+    const contexts: CheckContext[] = [];
+    await runPagePass(
+      await input({
+        checks: [stubCheck({ id: 'overflow', contexts }), stubCheck({ id: 'duplicate-requests', contexts }), stubCheck({ id: 'vitals', contexts })],
+        checksConfig: {
+          overflow: { ignore: [{ pattern: '.x', reason: 'r' }] },
+          'duplicate-requests': { allow: [{ pattern: 'GET /api/cart/poll' }] },
+        },
+        excludes: ['**/private*'],
+      }),
+    );
+    expect(contexts.map((c) => c.suppressions)).toEqual([
+      [{ pattern: '.x', reason: 'r' }],
+      [{ pattern: 'GET /api/cart/poll' }],
+      [],
+    ]);
+    expect(contexts[0]).toMatchObject({ route: '/basic', origin: server.url, devServer: false });
+    expect(contexts[0]!.viewport).toEqual({ width: 1440, height: 900, isMobile: false });
+    expect(contexts[0]!.phase()).toBe('load');
+    expect(contexts[0]!.excludes).toEqual([...DEFAULT_EXCLUDES, '**/private*']);
+  });
+
+  it('collects same-origin links without hashes, duplicates, mailto or excluded paths', async () => {
+    const r = await runPagePass(await input({ url: `${server.url}/links.html`, checks: [] }));
+    expect(r.links.sort()).toEqual([`${server.url}/a`, `${server.url}/b`, `${server.url}/c?x=1`].sort());
+  });
+
+  it('aborts non-loopback requests through onContext and records the failure', async () => {
+    const r = await runPagePass(await input({ url: `${server.url}/external.html`, checks: [] }));
+    const log = JSON.parse(readFileSync(join(runDir, r.page.requestLog!), 'utf8')) as Array<{ url: string; failure?: string }>;
+    const ext = log.find((e) => e.url.startsWith('https://example.com'));
+    expect(ext?.failure).toBeTruthy();
+  });
+
+  it('uses a phone viewport below 768 px', async () => {
+    const contexts: CheckContext[] = [];
+    await runPagePass(await input({ width: 375, key: 'basic@375', checks: [stubCheck({ contexts })] }));
+    expect(contexts[0]!.viewport).toEqual({ width: 375, height: 812, isMobile: true });
+  });
+
+  it('reports a failed navigation as a warning with a null status', async () => {
+    const dead = await startServer();
+    const url = `${dead.url}/x`;
+    await dead.close();
+    const r = await runPagePass(await input({ url, checks: [stubCheck({})] }));
+    expect(r.page.status).toBeNull();
+    expect(r.warnings.join(' ')).toMatch(/navigation failed/);
+  });
+});

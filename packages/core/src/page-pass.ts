@@ -1,0 +1,273 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
+import { CHECK_KEYS, matchesPathGlobs, type ChecksConfig, type Suppression } from '@smokejumper/spec';
+import { findingId, fingerprint } from './findings';
+import { viewportFor } from './viewport';
+import type {
+  CheckPlugin,
+  CheckSession,
+  Evidence,
+  LinkStatusCache,
+  PageResult,
+  RunOutcome,
+} from './types';
+
+export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**/sign-out*'];
+
+const MAX_CROPS = 20;
+const CROP_PADDING = 16;
+
+export interface PagePassInput {
+  browser: Browser;
+  route: string;
+  url: string;
+  width: number;
+  checks: CheckPlugin[];
+  checksConfig?: ChecksConfig;
+  storageState?: string;
+  devServer: boolean;
+  links: LinkStatusCache;
+  excludes: string[];
+  runDir: string;
+  key: string;
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
+  onContext?: (context: BrowserContext) => Promise<void>;
+}
+
+export interface PagePassResult {
+  page: PageResult;
+  findings: RunOutcome['findings'];
+  links: string[];
+  warnings: string[];
+}
+
+interface RequestLogEntry {
+  method: string;
+  url: string;
+  status?: number;
+  resourceType: string;
+  failure?: string;
+  phase: string;
+  ms?: number;
+}
+
+function suppressionsFor(config: ChecksConfig | undefined, id: string): Suppression[] {
+  if (!config || !(id in CHECK_KEYS)) return [];
+  const entry = (config as Record<string, Record<string, Suppression[]> | undefined>)[id];
+  const kind = CHECK_KEYS[id as keyof ChecksConfig];
+  return entry?.[kind] ?? [];
+}
+
+function recordRequests(page: Page): RequestLogEntry[] {
+  const log: RequestLogEntry[] = [];
+  const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number }>();
+  page.on('request', (req) => {
+    const entry: RequestLogEntry = {
+      method: req.method(),
+      url: req.url(),
+      resourceType: req.resourceType(),
+      phase: 'load',
+    };
+    entries.set(req, { entry, t0: Date.now() });
+    log.push(entry);
+  });
+  page.on('response', (res) => {
+    const e = entries.get(res.request());
+    if (e) e.entry.status = res.status();
+  });
+  page.on('requestfinished', (req) => {
+    const e = entries.get(req);
+    if (e) e.entry.ms = Date.now() - e.t0;
+  });
+  page.on('requestfailed', (req) => {
+    const e = entries.get(req);
+    if (e) {
+      e.entry.failure = req.failure()?.errorText ?? 'failed';
+      e.entry.ms = Date.now() - e.t0;
+    }
+  });
+  return log;
+}
+
+async function cropFinding(page: Page, selector: string, file: string): Promise<boolean> {
+  try {
+    const box = await page.locator(selector).first().boundingBox({ timeout: 2000 });
+    if (!box) return false;
+    const doc = await page.evaluate(() => ({
+      w: Math.max(document.documentElement.scrollWidth, window.innerWidth),
+      h: Math.max(document.documentElement.scrollHeight, window.innerHeight),
+    }));
+    const scrollX = await page.evaluate(() => window.scrollX);
+    const scrollY = await page.evaluate(() => window.scrollY);
+    const x = Math.max(0, box.x + scrollX - CROP_PADDING);
+    const y = Math.max(0, box.y + scrollY - CROP_PADDING);
+    const width = Math.min(doc.w - x, box.width + CROP_PADDING * 2);
+    const height = Math.min(doc.h - y, box.height + CROP_PADDING * 2);
+    if (width < 1 || height < 1) return false;
+    await page.screenshot({ path: file, clip: { x, y, width, height }, fullPage: true, timeout: 5000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function runPagePass(input: PagePassInput): Promise<PagePassResult> {
+  const started = Date.now();
+  const warnings: string[] = [];
+  const navigationMs = input.timeouts?.navigationMs ?? 30_000;
+  const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
+  const settleMs = input.timeouts?.settleMs ?? 500;
+  const viewport = viewportFor(input.width);
+  const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
+  const origin = new URL(input.url).origin;
+
+  await Promise.all(
+    ['screenshots', 'requests', 'traces'].map((d) => mkdir(join(input.runDir, d), { recursive: true })),
+  );
+
+  const context = await input.browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+    isMobile: viewport.isMobile,
+    hasTouch: viewport.isMobile,
+    ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
+  });
+  try {
+    await input.onContext?.(context);
+    await context.tracing.start({ screenshots: true, snapshots: true });
+    const page = await context.newPage();
+    const requestLog = recordRequests(page);
+
+    const sessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks.map((plugin) => ({
+      plugin,
+      session: plugin.create({
+        route: input.route,
+        url: input.url,
+        origin,
+        viewport,
+        suppressions: suppressionsFor(input.checksConfig, plugin.id),
+        devServer: input.devServer,
+        phase: () => 'load',
+        links: input.links,
+        excludes,
+      }),
+    }));
+    for (const { session } of sessions) await session.setup(page);
+
+    let status: number | null = null;
+    let navigated = false;
+    try {
+      const response = await page.goto(input.url, { waitUntil: 'load', timeout: navigationMs });
+      status = response?.status() ?? null;
+      navigated = true;
+    } catch (e) {
+      warnings.push(`navigation failed for ${input.url}: ${(e as Error).message.split('\n')[0]}`);
+    }
+
+    if (navigated) {
+      try {
+        await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
+      } catch {
+        warnings.push(`network did not go idle within ${networkIdleMs} ms on ${input.url}; continuing`);
+      }
+      await page.waitForTimeout(settleMs);
+      for (const { plugin, session } of sessions) {
+        try {
+          await session.collect(page);
+        } catch (e) {
+          warnings.push(`check ${plugin.id} failed during collect: ${(e as Error).message.split('\n')[0]}`);
+        }
+      }
+    }
+
+    const raw: Array<{ plugin: CheckPlugin; finding: Awaited<ReturnType<CheckSession['evaluate']>>[number] }> = [];
+    const metrics: Record<string, number | null> = {};
+    for (const { plugin, session } of sessions) {
+      try {
+        for (const finding of await session.evaluate()) raw.push({ plugin, finding });
+      } catch (e) {
+        warnings.push(`check ${plugin.id} failed during evaluate: ${(e as Error).message.split('\n')[0]}`);
+      }
+      Object.assign(metrics, session.metrics?.() ?? {});
+    }
+
+    let links: string[] = [];
+    if (navigated) {
+      try {
+        const hrefs = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href),
+        );
+        const pageOrigin = new URL(page.url()).origin;
+        const seen = new Set<string>();
+        for (const href of hrefs) {
+          let u: URL;
+          try {
+            u = new URL(href);
+          } catch {
+            continue;
+          }
+          if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
+          if (u.origin !== pageOrigin) continue;
+          u.hash = '';
+          if (matchesPathGlobs(excludes, u.pathname)) continue;
+          seen.add(u.href);
+        }
+        links = [...seen];
+      } catch (e) {
+        warnings.push(`could not read links: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    const screenshotRel = `screenshots/${input.key}.png`;
+    let screenshot: string | undefined;
+    if (navigated) {
+      try {
+        await page.screenshot({ path: join(input.runDir, screenshotRel), timeout: 10_000 });
+        screenshot = screenshotRel;
+      } catch (e) {
+        warnings.push(`screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    const requestLogRel = `requests/${input.key}.json`;
+    const traceRel = `traces/${input.key}.zip`;
+    const hasReal = raw.some((r) => r.finding.suppressedBy === undefined);
+
+    const findings: RunOutcome['findings'] = [];
+    let crops = 0;
+    for (const { finding } of raw) {
+      const id = findingId(fingerprint(finding.checkId, input.route, finding.target));
+      const evidence: Evidence = { requestLog: requestLogRel };
+      if (screenshot) evidence.screenshot = screenshot;
+      if (navigated && finding.selector && finding.suppressedBy === undefined && crops < MAX_CROPS) {
+        const rel = `screenshots/${id}@${input.width}.png`;
+        if (await cropFinding(page, finding.selector, join(input.runDir, rel))) {
+          evidence.screenshot = rel;
+          crops++;
+        }
+      }
+      if (hasReal) evidence.trace = traceRel;
+      findings.push({ ...finding, route: input.route, url: input.url, viewport: input.width, evidence });
+    }
+
+    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(requestLog, null, 2) + '\n');
+    if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
+    else await context.tracing.stop();
+
+    const result: PageResult = {
+      route: input.route,
+      url: input.url,
+      viewport: input.width,
+      kind: 'page',
+      status,
+      durationMs: Date.now() - started,
+      metrics,
+      requestLog: requestLogRel,
+    };
+    if (screenshot) result.screenshot = screenshot;
+    if (hasReal) result.trace = traceRel;
+    return { page: result, findings, links, warnings };
+  } finally {
+    await context.close();
+  }
+}
