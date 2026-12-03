@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
+import { computeImpact } from '@smokejumper/impact';
 import {
   loadConfig,
   loadSpecs,
@@ -19,6 +20,9 @@ export interface RunOptions extends GlobalOptions {
   model?: boolean;
   /** false with --no-judge */
   judge?: boolean;
+  changed?: boolean;
+  base?: string;
+  head?: string;
 }
 
 /** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
@@ -75,6 +79,31 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
       }
     }
 
+    let changed: ExecuteArgs['changed'];
+    if (options.changed) {
+      if (!options.base) {
+        io.err('error: --changed needs --base <ref> (the git ref the change is compared with, such as origin/main)\n');
+        return 2;
+      }
+      const impact = await computeImpact({
+        projectRoot: config.root,
+        base: options.base,
+        head: options.head,
+        specs: loaded.specs,
+        framework: config.framework,
+        specsDir: config.specsDir,
+        cacheDir: config.cache.dir,
+        ignore: config.impact.ignore,
+        global: config.impact.global,
+      });
+      const affected = new Set(impact.affected);
+      specs = specs.filter((s) => affected.has(s.id));
+      changed = { base: options.base, ...(options.head ? { head: options.head } : {}), impact };
+    } else if (options.base !== undefined || options.head !== undefined) {
+      io.err('error: --base and --head only apply together with --changed\n');
+      return 2;
+    }
+
     const targets: SpecTarget[] = specs.map((spec) => ({
       spec,
       url: spec.frontmatter.url ?? spec.frontmatter.route,
@@ -90,6 +119,7 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
       reachableURL: baseURL,
       specs: loaded.specs,
       targets,
+      ...(changed ? { changed } : {}),
     };
   }
 }
@@ -111,6 +141,9 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--json', 'print report.json on stdout')
     .option('--no-model', 'never call the model: flows replay from the cache and rules only, and the judge is skipped')
     .option('--no-judge', 'skip the advisory judge')
+    .option('--changed', 'run only the specs the git diff affects (needs --base)')
+    .option('--base <ref>', 'with --changed: the git ref the change is compared with')
+    .option('--head <ref>', 'with --changed: the git ref with the change (default: HEAD plus the working tree)')
     .action(async (_opts: RunOptions, cmd: Command) => {
       setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io));
     });

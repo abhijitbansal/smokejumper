@@ -1,0 +1,238 @@
+import { execFileSync } from 'node:child_process';
+import { cp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { startServer, type TestServer } from '../../../test/helpers/static-server';
+import { cliDir, latestRun, page, runCli } from './helpers';
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
+
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
+}
+
+async function write(root: string, rel: string, content: string): Promise<void> {
+  await mkdir(dirname(join(root, rel)), { recursive: true });
+  await writeFile(join(root, rel), content);
+}
+
+async function repo(files: Record<string, string>): Promise<string> {
+  const dir = await realpath(await makeTempDir('sj-chg-'));
+  for (const [rel, content] of Object.entries(files)) await write(dir, rel, content);
+  await mkdir(join(dir, 'node_modules'), { recursive: true });
+  await symlink(cliDir, join(dir, 'node_modules', 'smokejumper'), 'dir');
+  await write(dir, '.gitignore', 'node_modules/\n.smokejumper/runs/\n');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-q', '-m', 'base');
+  return dir;
+}
+
+describe('run --changed', () => {
+  let site: TestServer;
+  beforeAll(async () => {
+    site = await startServer({ dir: undefined, routes: {} });
+  });
+  afterAll(() => site.close());
+
+  describe('on a small site with generic-framework specs', () => {
+    let pages: TestServer;
+    let dir: string;
+    beforeAll(async () => {
+      pages = await startServer({
+        routes: {
+          '/a.html': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>a</p>')); },
+          '/b.html': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>b</p>')); },
+        },
+      });
+    });
+    afterAll(() => pages.close());
+    const spec = (id: string) => `---\nroute: /${id}.html\npurpose: ${id}\nsources:\n  - site/${id}.html\nstatus: approved\n---\n`;
+    const make = async () =>
+      repo({
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${pages.url}', viewports: [1440], framework: 'generic' });\n`,
+        'smokejumper/specs/a.md': spec('a'),
+        'smokejumper/specs/b.md': spec('b'),
+        'site/a.html': '<h1>a</h1>',
+        'site/b.html': '<h1>b</h1>',
+        'README.md': '# docs\n',
+        'package.json': '{"name":"site"}\n',
+      });
+
+    it('editing the page behind one spec runs only that spec, and the report carries the impact', async () => {
+      dir = await make();
+      await write(dir, 'site/a.html', '<h1>a changed</h1>');
+      const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(report.pages.map((p: { route: string }) => p.route)).toEqual(['/a.html']);
+      expect(report.impact).toMatchObject({ affected: ['a'], escalated: false, reason: { a: ['site/a.html'] } });
+      expect(report.run.changed).toEqual({ base: 'HEAD' });
+    });
+
+    it('a docs-only change exits 0 at once with no pages, no browser run, and the impact in the report', async () => {
+      dir = await make();
+      await write(dir, 'README.md', '# docs changed\n');
+      pages.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('no specs affected by HEAD...HEAD');
+      expect(pages.requests).toEqual([]);
+      const { report, dir: runDir } = await latestRun(dir);
+      expect(report.pages).toEqual([]);
+      expect(report.impact).toMatchObject({ affected: [], escalated: false });
+      expect(await readFile(join(runDir, 'summary.md'), 'utf8')).toContain('PASS');
+    });
+
+    it('a change to package.json escalates, so every spec runs', async () => {
+      dir = await make();
+      await write(dir, 'package.json', '{"name":"site","version":"2"}\n');
+      const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(report.pages.map((p: { route: string }) => p.route).sort()).toEqual(['/a.html', '/b.html']);
+      expect(report.impact.escalated).toBe(true);
+    });
+
+    it('an unknown base fails open: every spec runs, with a git-error escalation', async () => {
+      dir = await make();
+      const r = await runCli(['run', '--changed', '--base', 'no-such-ref'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(report.pages).toHaveLength(2);
+      expect(report.impact.escalations.map((e: { rule: string }) => e.rule)).toContain('git-error');
+    });
+
+    it('--changed needs --base, and --base or --head without --changed is an error', async () => {
+      dir = await make();
+      const noBase = await runCli(['run', '--changed'], { cwd: dir });
+      expect(noBase.code).toBe(2);
+      expect(noBase.stderr).toContain('--base');
+      const stray = await runCli(['run', '--base', 'HEAD'], { cwd: dir });
+      expect(stray.code).toBe(2);
+      expect(stray.stderr).toContain('--changed');
+    });
+  });
+
+  describe('new routes', () => {
+    it('a new page without a spec is listed in the report and in summary.md, and the run still exits 0', async () => {
+      const dir = await repo({
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: 'http://127.0.0.1:1', viewports: [1440], framework: 'nextjs-app' });\n`,
+        'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
+        'app/page.tsx': 'export default function Page() { return null; }\n',
+      });
+      await write(dir, 'app/brand-new/page.tsx', 'export default function Page() { return null; }\n');
+      const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('/brand-new');
+      const { report, dir: runDir } = await latestRun(dir);
+      expect(report.newRoutes).toEqual(['/brand-new']);
+      expect(await readFile(join(runDir, 'summary.md'), 'utf8')).toContain('/brand-new');
+    });
+  });
+
+  describe('golden subset on a copy of fixtures/buggy-shop', () => {
+    let dir: string;
+    const impactOf = async (...extra: string[]) => {
+      const r = await runCli(['impact', '--base', 'HEAD', '--json', ...extra], { cwd: dir });
+      expect(r.code).toBe(0);
+      return JSON.parse(r.stdout) as { affected: string[]; escalated: boolean; newRoutes: string[]; escalations: Array<{ rule: string }> };
+    };
+    const copy = async () => {
+      const target = await realpath(await makeTempDir('sj-gold-'));
+      await cp(join(repoRoot, 'fixtures', 'buggy-shop'), target, {
+        recursive: true,
+        filter: (src) => !/[\\/](node_modules|\.next|\.auth|\.smokejumper[\\/]runs)([\\/]|$)/.test(src) && !/next-env\.d\.ts$/.test(src),
+      });
+      await mkdir(join(target, 'node_modules'), { recursive: true });
+      await symlink(cliDir, join(target, 'node_modules', 'smokejumper'), 'dir');
+      await writeFile(join(target, '.gitignore'), 'node_modules/\n.smokejumper/runs/\n');
+      git(target, 'init', '-q', '-b', 'main');
+      git(target, 'add', '.');
+      git(target, 'commit', '-q', '-m', 'base');
+      return target;
+    };
+    beforeAll(async () => {
+      dir = await copy();
+    });
+
+    it('editing one page selects only its spec', async () => {
+      await write(dir, 'app/compare/page.tsx', (await readFile(join(dir, 'app/compare/page.tsx'), 'utf8')) + '\n// edit\n');
+      const r = await impactOf();
+      expect(r).toMatchObject({ affected: ['compare'], escalated: false, newRoutes: [] });
+      git(dir, 'checkout', '-q', '--', '.');
+    });
+
+    it('editing a component used by one page selects only that page, and nothing that does not import it', async () => {
+      await write(dir, 'app/products-prefetch.tsx', (await readFile(join(dir, 'app/products-prefetch.tsx'), 'utf8')) + '\n// edit\n');
+      expect(await impactOf()).toMatchObject({ affected: ['index'], escalated: false });
+      git(dir, 'checkout', '-q', '--', '.');
+    });
+
+    it('editing lib/products.ts reaches an API route that no spec covers, so it escalates to every spec (D95)', async () => {
+      await write(dir, 'lib/products.ts', (await readFile(join(dir, 'lib/products.ts'), 'utf8')) + '\n// edit\n');
+      const r = await impactOf();
+      expect(r.escalated).toBe(true);
+      expect(r.affected).toHaveLength((await readdir(join(dir, 'smokejumper/specs'))).length);
+      git(dir, 'checkout', '-q', '--', '.');
+    });
+
+    it('editing global CSS escalates to every spec', async () => {
+      await write(dir, 'app/globals.css', (await readFile(join(dir, 'app/globals.css'), 'utf8')) + '\n/* edit */\n');
+      const r = await impactOf();
+      expect(r.escalated).toBe(true);
+      expect(r.affected).toHaveLength((await readdir(join(dir, 'smokejumper/specs'))).length);
+      git(dir, 'checkout', '-q', '--', '.');
+    });
+
+    it('editing a spec file selects that spec', async () => {
+      await write(dir, 'smokejumper/specs/orders.md', (await readFile(join(dir, 'smokejumper/specs/orders.md'), 'utf8')) + '\nNote.\n');
+      expect(await impactOf()).toMatchObject({ affected: ['orders'], escalated: false });
+      git(dir, 'checkout', '-q', '--', '.');
+    });
+
+    it('adding a page with no spec reports it as a new route and selects nothing', async () => {
+      await write(dir, 'app/brand-new/page.tsx', 'export default function Page() { return null; }\n');
+      const r = await impactOf();
+      expect(r).toMatchObject({ affected: [], escalated: false, newRoutes: ['/brand-new'] });
+    });
+  });
+});
+
+describe('junit.xml and summary.md next to every report', () => {
+  let site: TestServer;
+  beforeAll(async () => {
+    site = await startServer({
+      routes: {
+        '/ok': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>ok</p>')); },
+        '/bug': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<form><input id="e"></form>')); },
+      },
+    });
+  });
+  afterAll(() => site.close());
+
+  it('crawl writes a junit.xml and a summary.md that agree with report.json (FAIL with a gating finding, PASS without)', async () => {
+    const dir = await realpath(await makeTempDir('sj-junit-'));
+    const fail = await runCli(['crawl', `${site.url}/bug`, '--viewports', '1440'], { cwd: dir });
+    expect(fail.code).toBe(1);
+    const { report, dir: runDir } = await latestRun(dir);
+    const xml = await readFile(join(runDir, 'junit.xml'), 'utf8');
+    expect(xml.startsWith('<?xml')).toBe(true);
+    expect(xml).toContain(`failures="${report.summary.gating}"`);
+    expect(xml).toContain('<failure');
+    const md = await readFile(join(runDir, 'summary.md'), 'utf8');
+    expect(md.startsWith('<!-- smokejumper:report -->')).toBe(true);
+    expect(md).toContain('FAIL');
+    expect(md).toContain(report.findings[0].message.slice(0, 20));
+
+    const pass = await runCli(['crawl', `${site.url}/ok`, '--viewports', '1440'], { cwd: dir });
+    expect(pass.code).toBe(0);
+    const second = await latestRun(dir);
+    const md2 = await readFile(join(second.dir, 'summary.md'), 'utf8');
+    expect(md2).toContain('PASS');
+    expect(await readFile(join(second.dir, 'junit.xml'), 'utf8')).not.toContain('<failure');
+    expect((await readdir(second.dir)).sort()).toEqual(expect.arrayContaining(['report.json', 'report.html', 'junit.xml', 'summary.md']));
+  });
+});

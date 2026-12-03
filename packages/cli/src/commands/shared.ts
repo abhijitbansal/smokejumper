@@ -21,12 +21,14 @@ import {
   writeBaseline,
   silentLogger,
   type FlowExecutor,
+  type ImpactSummary,
   type Judge,
   type Logger,
   type Report,
+  type RunOutcome,
   type SpecTarget,
 } from '@smokejumper/core';
-import { renderHtml, renderJson } from '@smokejumper/report';
+import { renderHtml, renderJson, renderJunit, renderMarkdown } from '@smokejumper/report';
 import { ConfigError, SpecError, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import pkg from '../../package.json' with { type: 'json' };
 import type { Io } from '../io';
@@ -77,6 +79,8 @@ export interface ExecuteArgs {
   specs: Spec[];
   targets: SpecTarget[];
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
+  /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
+  changed?: { base: string; head?: string; impact: ImpactSummary };
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -155,13 +159,17 @@ export async function buildRunReport(
   const { io, opts: cli, config } = args;
   const log = cli.quiet ? silentLogger : logger(io, cli);
   for (const w of config.warnings) io.err(`warning: ${w}\n`);
-  await checkReachable(args.reachableURL);
+  const nothingToRun = args.changed !== undefined && args.targets.length === 0;
+  if (!nothingToRun) await checkReachable(args.reachableURL);
 
   const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir));
-  const browser = await launchBrowser(io);
-  const ai = args.mode === 'run' ? buildAi(args, runDir, log) : null;
-  let outcome;
+  const browser = nothingToRun ? null : await launchBrowser(io);
+  const ai = args.mode === 'run' && !nothingToRun ? buildAi(args, runDir, log) : null;
+  let outcome: RunOutcome;
   try {
+    if (nothingToRun || !browser) {
+      outcome = { pages: [], findings: [], flows: [], judgments: [], warnings: [], startedAt: new Date().toISOString(), durationMs: 0, budgetExhausted: false };
+    } else {
     outcome = await executeRun(
       {
         mode: args.mode,
@@ -183,8 +191,9 @@ export async function buildRunReport(
         ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}) } : {}),
       },
     );
+    }
   } finally {
-    await browser.close();
+    await browser?.close();
   }
 
   if (ai) outcome.warnings.push(...ai.warnings);
@@ -202,18 +211,26 @@ export async function buildRunReport(
       judge: ai?.judge ? 'advisory' : 'off',
       modelCalls: ai?.client?.calls ?? 0,
       costUsd: ai?.client?.spentUsd ?? 0,
+      ...(args.changed ? { changed: { base: args.changed.base }, impact: args.changed.impact } : {}),
     },
     { baseline, specs: args.specs },
   );
   const json = renderJson(report);
   await writeFile(join(runDir, 'report.json'), json);
   await writeFile(join(runDir, 'report.html'), renderHtml(report));
+  await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
+  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report));
   return { report, runDir };
 }
 
 export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   const { report, runDir } = await buildRunReport(args, { useBaseline: true });
-  args.io.err(summary(report, join(runDir, 'report.html'), args.opts));
+  if (args.changed && args.targets.length === 0) {
+    const head = args.changed.head ?? 'HEAD';
+    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
+  } else {
+    args.io.err(summary(report, join(runDir, 'report.html'), args.opts));
+  }
   if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;
 }
