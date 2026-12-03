@@ -1,0 +1,116 @@
+import { describe, expect, it } from 'vitest';
+import { parseSpec, type Spec } from '@smokejumper/spec';
+import { buildReport, exitCodeFor, fingerprint, ReportSchema, type Baseline, type ReportMeta, type RunOutcome } from '../src/index';
+
+const meta: ReportMeta = {
+  toolVersion: '0.0.0',
+  runId: 'r1',
+  mode: 'run',
+  baseURL: 'http://localhost:3100',
+  devServer: false,
+  judge: 'off',
+  modelCalls: 0,
+  costUsd: 0,
+};
+
+const spec = (id: string, status: 'draft' | 'approved'): Spec =>
+  parseSpec(`---\nroute: /${id}\npurpose: p\nstatus: ${status}\n---\n`, `/r/${id}.md`, '/r').spec;
+
+type Raw = RunOutcome['findings'][number];
+const raw = (over: Partial<Raw> = {}): Raw => ({
+  checkId: 'overflow',
+  severity: 'high',
+  gating: true,
+  message: 'm',
+  target: 'clip:.card',
+  route: '/a',
+  url: 'http://localhost:3100/a',
+  viewport: 375,
+  specId: 'a',
+  evidence: {},
+  ...over,
+});
+const outcome = (findings: Raw[], over: Partial<RunOutcome> = {}): RunOutcome => ({
+  pages: [],
+  findings,
+  flows: [],
+  judgments: [],
+  warnings: [],
+  startedAt: '2026-12-03T12:00:00.000Z',
+  durationMs: 5,
+  budgetExhausted: false,
+  ...over,
+});
+const build = (findings: Raw[], specs: Spec[] = [spec('a', 'approved')], baseline: Baseline | null = null, over: Partial<RunOutcome> = {}) =>
+  buildReport(outcome(findings, over), meta, { baseline, specs });
+
+describe('buildReport', () => {
+  it('merges the same fingerprint across viewports, sorted ascending', () => {
+    const r = build([raw({ viewport: 1440, message: 'wide' }), raw({ viewport: 375, message: 'narrow' })]);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ viewports: [375, 1440], message: 'narrow', status: 'new', gating: true });
+    expect(r.summary).toMatchObject({ findings: 1, gating: 1, new: 1, exitCode: 1 });
+  });
+
+  it('keeps different targets and routes apart', () => {
+    const r = build([raw(), raw({ target: 'clip:.other' }), raw({ route: '/b', specId: undefined })]);
+    expect(r.findings).toHaveLength(3);
+  });
+
+  it('never gates a finding from a draft spec', () => {
+    const r = build([raw()], [spec('a', 'draft')]);
+    expect(r.findings[0]).toMatchObject({ status: 'new', gating: false });
+    expect(r.summary).toMatchObject({ gating: 0, new: 1, exitCode: 0 });
+  });
+
+  it('marks a suppressed finding suppressed and non-gating', () => {
+    const r = build([raw({ gating: false, suppressedBy: { pattern: '.card', reason: 'x' } })]);
+    expect(r.findings[0]).toMatchObject({ status: 'suppressed', gating: false, suppression: { pattern: '.card' } });
+    expect(r.summary).toMatchObject({ suppressed: 1, gating: 0, exitCode: 0 });
+  });
+
+  it('stays new at a viewport where the suppression did not apply', () => {
+    const r = build([raw({ viewport: 375, gating: false, suppressedBy: { pattern: '.card' } }), raw({ viewport: 1440 })]);
+    expect(r.findings[0]).toMatchObject({ status: 'new', gating: true });
+  });
+
+  it('marks a baseline finding baseline and non-gating', () => {
+    const fp = fingerprint('overflow', '/a', 'clip:.card');
+    const baseline: Baseline = { version: 1, createdAt: 'x', entries: [{ fingerprint: fp, source: 'overflow', route: '/a', message: 'm' }] };
+    const r = build([raw(), raw({ target: 'clip:.new' })], [spec('a', 'approved')], baseline);
+    const byTarget = Object.fromEntries(r.findings.map((f) => [f.fingerprint === fp ? 'old' : 'new', f]));
+    expect(byTarget.old).toMatchObject({ status: 'baseline', gating: false });
+    expect(byTarget.new).toMatchObject({ status: 'new', gating: true });
+    expect(r.summary).toMatchObject({ baseline: 1, new: 1, gating: 1 });
+  });
+
+  it('sorts gating first, then severity, route and source', () => {
+    const r = build([
+      raw({ target: 't1', severity: 'low', gating: false }),
+      raw({ target: 't2', severity: 'medium' }),
+      raw({ target: 't3', severity: 'critical' }),
+    ]);
+    expect(r.findings.map((f) => f.severity)).toEqual(['critical', 'medium', 'low']);
+  });
+
+  it('produces a report that passes the schema', () => {
+    expect(ReportSchema.safeParse(build([raw()])).success).toBe(true);
+    expect(ReportSchema.safeParse(build([])).success).toBe(true);
+  });
+});
+
+describe('exitCodeFor (D20)', () => {
+  it.each<[string, Partial<RunOutcome>, Raw[], 0 | 1 | 3]>([
+    ['nothing', {}, [], 0],
+    ['a gating finding', {}, [raw()], 1],
+    ['budget exhausted', { budgetExhausted: true }, [], 3],
+    ['gating beats budget', { budgetExhausted: true }, [raw()], 1],
+    ['a page skipped for time', { pages: [{ route: '/a', url: 'u', viewport: 375, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time' }] }, [], 3],
+    ['a flow skipped for budget', { flows: [{ specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status: 'skipped-budget', attempts: 0, steps: [], modelCalls: 0, durationMs: 0 }] }, [], 3],
+    ['a flow skipped for no model', { flows: [{ specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status: 'skipped-no-model', attempts: 0, steps: [], modelCalls: 0, durationMs: 0 }] }, [], 0],
+    ['only suppressed findings', {}, [raw({ gating: false, suppressedBy: { pattern: 'x' } })], 0],
+  ])('%s', (_name, over, findings, code) => {
+    expect(build(findings, [spec('a', 'approved')], null, over).summary.exitCode).toBe(code);
+    expect(exitCodeFor(build(findings, [spec('a', 'approved')], null, over))).toBe(code);
+  });
+});

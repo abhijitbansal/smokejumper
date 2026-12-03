@@ -56,7 +56,7 @@ describe('createLinkStatusCache', () => {
   });
 
   it('follows redirects', async () => {
-    expect(await createLinkStatusCache(api).check(`${server.url}/redirect`)).toMatchObject({ status: 200 });
+    expect(await createLinkStatusCache(api).check(`${server.url}/redirect`)).toMatchObject({ status: 200, finalUrl: `${server.url}/ok` });
   });
 
   it('shares one in-flight request per URL and caches the result', async () => {

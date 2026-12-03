@@ -1,0 +1,55 @@
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { Finding } from '../src/index';
+import { createRunDir, pageKey, readBaseline, routeSlug, writeBaseline } from '../src/index';
+
+describe('createRunDir', () => {
+  it('creates a dated directory and records it in latest.txt', async () => {
+    const runsDir = await mkdtemp(join(tmpdir(), 'sj-runs-'));
+    const { runId, runDir } = await createRunDir(runsDir);
+    expect(runId).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}$/);
+    expect(runDir).toBe(join(runsDir, runId));
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${runId}\n`);
+    const second = await createRunDir(runsDir);
+    expect(second.runId).not.toBe(runId);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${second.runId}\n`);
+  });
+});
+
+describe('page keys', () => {
+  it('uses the route slug and width, with a query suffix when the URL has one', () => {
+    expect(routeSlug('/')).toBe('index');
+    expect(routeSlug('/products/[id]')).toBe('products-id');
+    expect(pageKey('/', 'http://x/', 375)).toBe('index@375');
+    expect(pageKey('/products/[id]', 'http://x/products/1', 1440)).toBe('products-id@1440');
+    expect(pageKey('/x', 'http://x/x?a=1', 375)).not.toBe(pageKey('/x', 'http://x/x?a=2', 375));
+    expect(pageKey('/x', 'http://x/x?a=1', 375)).toMatch(/^x-q[0-9a-f]{6}@375$/);
+  });
+});
+
+describe('baseline files', () => {
+  const finding = (fingerprint: string, route: string): Finding => ({
+    id: fingerprint.slice(0, 12), fingerprint, source: 'overflow', severity: 'high', status: 'new', gating: true,
+    route, url: 'u', viewports: [375], message: `m ${fingerprint}`, evidence: {},
+  });
+
+  it('returns null when missing, and writes sorted, de-duplicated, stable JSON', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sj-base-'));
+    const file = join(dir, 'smokejumper', 'baseline.json');
+    expect(await readBaseline(file)).toBeNull();
+    const written = await writeBaseline(file, [finding('bbb', '/b'), finding('aaa', '/a'), finding('bbb', '/b')]);
+    expect(written.entries.map((e) => e.fingerprint)).toEqual(['aaa', 'bbb']);
+    const text = await readFile(file, 'utf8');
+    expect(text.endsWith('\n')).toBe(true);
+    expect(await readBaseline(file)).toEqual(written);
+  });
+
+  it('rejects a file that is not a baseline', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'sj-base-'));
+    const file = join(dir, 'b.json');
+    await writeFile(file, '{"version":2}');
+    await expect(readBaseline(file)).rejects.toThrow(/baseline/);
+  });
+});

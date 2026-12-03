@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import {
+  captureAriaSnapshot,
   DEFAULT_EXCLUDES,
   runPagePass,
   type CheckContext,
@@ -215,6 +216,18 @@ describe('runPagePass', () => {
     const log = JSON.parse(readFileSync(join(runDir, r.page.requestLog!), 'utf8')) as Array<{ url: string; failure?: string }>;
     const ext = log.find((e) => e.url.startsWith('https://example.com'));
     expect(ext?.failure).toBeTruthy();
+  });
+
+  it('captures a truncated aria snapshot', async () => {
+    const ctx = await browser.newContext();
+    const p = await ctx.newPage();
+    await p.goto(`${server.url}/links.html`);
+    const full = await captureAriaSnapshot(p);
+    expect(full).toContain('heading "Links"');
+    const cut = await captureAriaSnapshot(p, 20);
+    expect(cut.endsWith('\n[truncated]')).toBe(true);
+    expect(cut.length).toBe(20 + '\n[truncated]'.length);
+    await ctx.close();
   });
 
   it('uses a phone viewport below 768 px', async () => {

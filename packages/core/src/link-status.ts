@@ -14,8 +14,9 @@ export function createLinkStatusCache(
     const res = await request.fetch(url, { method, maxRedirects: MAX_REDIRECTS, timeout, failOnStatusCode: false });
     const status = res.status();
     const contentType = res.headers()['content-type'];
+    const finalUrl = res.url();
     await res.dispose();
-    return contentType === undefined ? { status, method } : { status, contentType, method };
+    return contentType === undefined ? { status, finalUrl, method } : { status, contentType, finalUrl, method };
   }
 
   async function resolve(url: string): Promise<LinkStatus> {

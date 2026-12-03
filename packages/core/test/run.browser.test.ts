@@ -1,0 +1,301 @@
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, writeFile, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Browser } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseSpec, resolveConfig, ConfigError, type Spec } from '@smokejumper/spec';
+import { connectBrowser } from '../../../test/helpers/browser';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import {
+  createAuthStates,
+  executeRun,
+  InfraError,
+  silentLogger,
+  type CheckPlugin,
+  type RawFinding,
+  type RunPlan,
+} from '../src/index';
+
+const page = (title: string, body = '') =>
+  respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`);
+
+function findingCheck(opts: { forPath: string; suppressedBy?: { pattern: string } }): CheckPlugin {
+  return {
+    id: 'overflow',
+    listener: false,
+    create: (ctx) => ({
+      async setup() {},
+      async collect() {},
+      async evaluate(): Promise<RawFinding[]> {
+        if (new URL(ctx.url).pathname !== opts.forPath) return [];
+        return [
+          {
+            checkId: 'overflow',
+            severity: 'high',
+            gating: opts.suppressedBy === undefined,
+            message: 'stub',
+            target: 'clip:h1',
+            selector: 'h1',
+            ...(opts.suppressedBy ? { suppressedBy: opts.suppressedBy } : {}),
+          },
+        ];
+      },
+    }),
+  };
+}
+
+describe('executeRun', () => {
+  let browser: Browser;
+  let server: TestServer;
+  let other: TestServer;
+  let root: string;
+  const slowHits: number[] = [];
+
+  const mkSpec = (name: string, frontmatter: string): Spec =>
+    parseSpec(`---\n${frontmatter}\n---\n`, join(root, 'specs', `${name}.md`), root).spec;
+
+  const basePlan = (over: Partial<RunPlan> = {}): RunPlan => ({
+    mode: 'run',
+    baseURL: server.url,
+    targets: [],
+    specs: [],
+    concurrency: 2,
+    devServer: false,
+    runDir: root,
+    deadline: Date.now() + 120_000,
+    ...over,
+  });
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    other = await startServer({ routes: { '/x': page('Elsewhere') } });
+    server = await startServer({
+      routes: {
+        '/': page('Home', '<a href="/a">a</a> <a href="/b/">b slash</a> <a href="/missing">missing</a> <a href="/logout">logout</a> <a href="/redir-same">same</a> <a href="/redir-cross">cross</a> <a href="/file.pdf">pdf</a> <a href="/a?x=1">aq</a>'),
+        '/a': page('A', '<a href="/c">c</a> <a href="/">home</a>'),
+        '/b': page('B'),
+        '/c': page('C'),
+        '/logout': respond.status(404),
+        '/redir-same': respond.redirect('/b'),
+        '/redir-cross': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+        '/file.pdf': respond.text(200, '%PDF', 'application/pdf'),
+        '/slow1': respond.delay(700, page('s1')),
+        '/slow2': respond.delay(700, page('s2')),
+        '/slow3': respond.delay(700, page('s3')),
+        '/slow4': respond.delay(700, page('s4')),
+        '/whoami': page('who'),
+        '/login': respond.cookie('session', 'from-setup', page('Login')),
+      },
+    });
+    void slowHits;
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+    await other.close();
+  });
+  const fresh = async () => {
+    root = await mkdtemp(join(tmpdir(), 'sj-run-'));
+    await mkdir(join(root, 'specs'), { recursive: true });
+  };
+
+  it('run mode: two specs × two viewports give four page results with evidence, and traces only where a finding is', async () => {
+    await fresh();
+    const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+    const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
+    const outcome = await executeRun(
+      basePlan({
+        targets: [
+          { spec: a, url: '/a', viewports: [375, 1440], flowViewport: null },
+          { spec: b, url: `${server.url}/b`, viewports: [375, 1440], flowViewport: null },
+        ],
+      }),
+      { checks: [findingCheck({ forPath: '/a' })], log: silentLogger, browser },
+    );
+    expect(outcome.pages).toHaveLength(4);
+    expect(outcome.pages.map((p) => `${p.route}@${p.viewport}`).sort()).toEqual(['/a@1440', '/a@375', '/b@1440', '/b@375']);
+    for (const p of outcome.pages) {
+      expect(existsSync(join(root, p.screenshot!)), p.screenshot).toBe(true);
+      expect(existsSync(join(root, p.requestLog!))).toBe(true);
+      expect(Boolean(p.trace), `${p.route} trace`).toBe(p.route === '/a');
+      if (p.trace) expect(existsSync(join(root, p.trace))).toBe(true);
+      expect(p.specId).toBe(p.route === '/a' ? 'a' : 'b');
+    }
+    expect(outcome.findings).toHaveLength(2);
+    for (const f of outcome.findings) {
+      expect(f).toMatchObject({ route: '/a', specId: 'a', evidence: { specFile: 'specs/a.md', specLine: a.lines.route } });
+    }
+    expect(outcome.budgetExhausted).toBe(false);
+  });
+
+  it('run mode: a suppressed finding points at the matching suppression line', async () => {
+    await fresh();
+    const a = mkSpec('a', 'route: /a\npurpose: p\nchecks:\n  overflow:\n    ignore:\n      - h2\n      - { pattern: h1, reason: r }\nstatus: approved');
+    const outcome = await executeRun(
+      basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }),
+      { checks: [findingCheck({ forPath: '/a', suppressedBy: { pattern: 'h1' } })], log: silentLogger, browser },
+    );
+    expect(outcome.findings[0]!.evidence.specLine).toBe(a.lines['checks.overflow.ignore.1']);
+    expect(a.lines['checks.overflow.ignore.1']).not.toBe(a.lines.route);
+  });
+
+  it('skips passes after the deadline without navigating', async () => {
+    await fresh();
+    const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+    server.requests.length = 0;
+    const outcome = await executeRun(
+      basePlan({ deadline: Date.now() - 1, targets: [{ spec: a, url: '/a', viewports: [375, 1440], flowViewport: null }] }),
+      { checks: [], log: silentLogger, browser },
+    );
+    expect(outcome.pages.map((p) => p.skipped)).toEqual(['time', 'time']);
+    expect(outcome.budgetExhausted).toBe(true);
+    expect(server.requests).toEqual([]);
+  });
+
+  it('crawl: follows links once, skips 404, logout, non-HTML; counts a same-origin redirect once; warns on a cross-origin redirect', async () => {
+    await fresh();
+    const outcome = await executeRun(
+      basePlan({
+        mode: 'crawl',
+        crawl: { startURL: `${server.url}/`, maxPages: 50, excludes: [], viewports: [1440] },
+      }),
+      { checks: [], log: silentLogger, browser },
+    );
+    const paths = outcome.pages.map((p) => new URL(p.url).pathname + new URL(p.url).search).sort();
+    expect(paths).toEqual(['/', '/a', '/a?x=1', '/b', '/c']);
+    expect(outcome.pages.every((p) => p.status === 200)).toBe(true);
+    expect(outcome.warnings.some((w) => w.includes('cross-origin redirect') && w.includes('/redir-cross'))).toBe(true);
+    expect(other.requests.every((r) => r.headers['sec-fetch-dest'] !== 'document')).toBe(true);
+    expect(outcome.pages.some((p) => p.url.includes('/logout') || p.url.includes('/missing') || p.url.includes('.pdf'))).toBe(false);
+  });
+
+  it('crawl: respects maxPages and says so', async () => {
+    await fresh();
+    const outcome = await executeRun(
+      basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/`, maxPages: 2, excludes: [], viewports: [1440] } }),
+      { checks: [], log: silentLogger, browser },
+    );
+    expect(outcome.pages).toHaveLength(2);
+    expect(outcome.warnings.some((w) => w.includes('maxPages (2)'))).toBe(true);
+  });
+
+  it('crawl: tests every viewport but reads links from the widest, and applies a matching spec route and config', async () => {
+    await fresh();
+    const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+    const outcome = await executeRun(
+      basePlan({
+        mode: 'crawl',
+        specs: [a],
+        crawl: { startURL: `${server.url}/a`, maxPages: 5, excludes: [], viewports: [375, 1440] },
+      }),
+      { checks: [findingCheck({ forPath: '/a' })], log: silentLogger, browser },
+    );
+    expect(outcome.pages.filter((p) => p.url === `${server.url}/a`).map((p) => p.viewport).sort((x, y) => x - y)).toEqual([375, 1440]);
+    expect(outcome.pages.find((p) => p.url === `${server.url}/a`)).toMatchObject({ route: '/a', specId: 'a' });
+    expect(outcome.findings[0]).toMatchObject({ specId: 'a', evidence: { specFile: 'specs/a.md' } });
+  });
+
+  it('crawl: an unreachable start URL is an InfraError', async () => {
+    await fresh();
+    const dead = await startServer();
+    const url = `${dead.url}/`;
+    await dead.close();
+    await expect(
+      executeRun(basePlan({ mode: 'crawl', crawl: { startURL: url, maxPages: 5, excludes: [], viewports: [1440] } }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+      }),
+    ).rejects.toBeInstanceOf(InfraError);
+    await expect(
+      executeRun(basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/missing`, maxPages: 5, excludes: [], viewports: [1440] } }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+      }),
+    ).rejects.toThrow(/status 404/);
+  });
+
+  it('concurrency 2 is faster than 1 on four slow pages', async () => {
+    await fresh();
+    const specs = [1, 2, 3, 4].map((n) => mkSpec(`s${n}`, `route: /slow${n}\npurpose: p\nstatus: approved`));
+    const run = async (concurrency: number) => {
+      const t = Date.now();
+      await executeRun(
+        basePlan({
+          concurrency,
+          targets: specs.map((spec, i) => ({ spec, url: `/slow${i + 1}`, viewports: [1440], flowViewport: null })),
+        }),
+        { checks: [], log: silentLogger, browser },
+      );
+      return Date.now() - t;
+    };
+    const serial = await run(1);
+    const parallel = await run(2);
+    expect(parallel).toBeLessThan(serial * 0.8);
+  });
+
+  it('auth: the storage-state cookie reaches the page', async () => {
+    await fresh();
+    const stateFile = join(root, '.auth', 'user.json');
+    await mkdir(join(root, '.auth'), { recursive: true });
+    await writeFile(
+      stateFile,
+      JSON.stringify({ cookies: [{ name: 'session', value: 'test-user', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+    );
+    const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+    const spec = mkSpec('who', 'route: /whoami\npurpose: p\nauth: user\nstatus: approved');
+    server.requests.length = 0;
+    await executeRun(basePlan({ targets: [{ spec, url: '/whoami', viewports: [1440], flowViewport: null }] }), {
+      checks: [],
+      log: silentLogger,
+      browser,
+      auth: createAuthStates(config, { browser, baseURL: server.url }),
+    });
+    expect(server.requests.find((q) => q.url === '/whoami')?.headers.cookie).toContain('session=test-user');
+  });
+});
+
+describe('createAuthStates', () => {
+  let browser: Browser;
+  let server: TestServer;
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    server = await startServer({ routes: { '/login': respond.cookie('session', 'from-setup', respond.html('<!doctype html><title>l</title><h1>Login</h1>')) } });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+  });
+
+  it('runs a .ts setup script when the state file is missing, then reuses the file', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sj-auth-'));
+    await mkdir(join(root, 'smokejumper'), { recursive: true });
+    await writeFile(
+      join(root, 'smokejumper', 'auth.setup.ts'),
+      `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '/login'); };\n`,
+    );
+    const config = resolveConfig(
+      { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
+      root,
+      null,
+    );
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    const path = await states.storageStatePath('user');
+    expect(path).toBe(join(root, '.auth', 'user.json'));
+    expect(JSON.parse(await readFile(path, 'utf8')).cookies[0]).toMatchObject({ name: 'session', value: 'from-setup' });
+    server.requests.length = 0;
+    expect(await states.storageStatePath('user')).toBe(path);
+    expect(server.requests).toEqual([]);
+  });
+
+  it('throws ConfigError for an unknown name (listing the keys) and for a missing file without setup', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'sj-auth-'));
+    const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    await expect(states.storageStatePath('admin')).rejects.toThrow(/accepted names.*user/);
+    await expect(states.storageStatePath('admin')).rejects.toBeInstanceOf(ConfigError);
+    await expect(states.storageStatePath('user')).rejects.toThrow(/no setup script/);
+  });
+});

@@ -29,6 +29,7 @@ export interface LinkStatus {
   status: number | null;
   contentType?: string;
   error?: string;
+  finalUrl?: string;
   method: 'HEAD' | 'GET';
 }
 export interface LinkStatusCache {
