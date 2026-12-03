@@ -62,7 +62,15 @@ Use a property when the rule is "always" or "never" (fast-check's own guidance),
 - Invariants: `routeMatches(route, concretePath(route))` is always true; spent plus reserved never exceeds the budget under any sequence of calls; polling generated with at most 20% jitter is never flagged as a duplicate.
 - Comparison with a simpler model: the impact result for a single changed page equals the specs whose route is that page.
 
+Tooling: `fast-check` 4 and `@fast-check/vitest` are installed (`import { it, fc } from '@fast-check/vitest'`, then `it.prop([...])`). In fast-check 4, use `fc.asyncProperty` for async predicates and always `await fc.assert(...)`. Existing property tests to mirror live in `packages/spec/test`, `packages/core/test`, `packages/checks/test` and `packages/ai/test`.
+
 Rules: build inputs whose expected outcome you know (no re-implementing the code inside the property); prefer arbitrary options and `map` over `filter`; no `maxLength` the algorithm doesn't need; when a property fails, keep the printed seed and counterexample as a new example test.
+
+## Mutation testing
+
+- `npx -y pnpm@12.23.0 mutate` runs StrykerJS (incremental) on the pure modules listed in `stryker.config.json`, through the unit-only `vitest.mutation.config.ts`, so no browser starts. The first full run takes about 13 minutes; incremental runs take about a minute.
+- After a change to a mutated module, run it and read the survivors in the files you touched. A survivor is a missing test, or an equivalent mutant (record it with a one-line reason in the decision log). Don't chase 100%: Google mutates changed code only and found that about 70% of real bugs couple to a mutant.
+- Browser-only code (check listener sessions, the page pass) shows as no-coverage in the mutation report. Prove it with the manual single-mutation step above instead.
 
 ## Test doubles
 
