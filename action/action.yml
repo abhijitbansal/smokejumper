@@ -27,7 +27,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   working-directory:
-    description: Directory that holds smokejumper.config.ts, relative to the workspace.
+    description: Directory that holds smokejumper.config.ts (or .mts), relative to the workspace.
     required: false
     default: .
   wait-timeout:

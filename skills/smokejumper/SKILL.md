@@ -1,11 +1,11 @@
 ---
 name: smokejumper
-description: 'Run smokejumper code checks and spec flows against the local dev server, read the report, and fix the gating findings (layout overflow, console errors, failed or duplicate requests, accessibility, broken links). Use when the user says "test this page", "QA my change" or "check the preview", or after you edit UI files (pages, components, styles) in a repo that has smokejumper.config.ts.'
+description: 'Run smokejumper code checks and spec flows against the local dev server, read the report, and fix the gating findings (layout overflow, console errors, failed or duplicate requests, accessibility, broken links). Use when the user says "test this page", "QA my change" or "check the preview", or after you edit UI files (pages, components, styles) in a repo that has smokejumper.config.ts or smokejumper.config.mts.'
 ---
 
 # QA a change with smokejumper
 
-Code checks decide pass or fail. A model is used only for flow steps missing from the action cache and for advisory judgments. Specs live in `smokejumper/specs/*.md`, one per route; the config is `smokejumper.config.ts`. Run every command from the directory that holds the config.
+Code checks decide pass or fail. A model is used only for flow steps missing from the action cache and for advisory judgments. Specs live in `smokejumper/specs/*.md`, one per route; the config is `smokejumper.config.ts` (or `.mts`). Run every command from the directory that holds the config.
 
 ## Steps
 

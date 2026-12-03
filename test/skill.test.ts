@@ -37,7 +37,7 @@ describe('skills/smokejumper/SKILL.md', () => {
     const description = frontmatter.description;
     expect(typeof description).toBe('string');
     expect((description as string).length).toBeLessThanOrEqual(1024);
-    for (const phrase of ['test this page', 'QA my change', 'check the preview', 'smokejumper.config.ts']) {
+    for (const phrase of ['test this page', 'QA my change', 'check the preview', 'smokejumper.config.ts', '.mts']) {
       expect(description, phrase).toContain(phrase);
     }
   });

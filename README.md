@@ -2,9 +2,9 @@
 
 Smokejumper is a QA agent for web apps. It opens each page of your app in headless Chromium at phone, tablet and desktop widths, runs code checks for layout overflow, duplicate requests, console errors, failed requests, accessibility and broken links (and records Web Vitals), and fails only on findings from checks that gate. Page specs in your repository name the routes to test and hold per-route suppressions, a baseline stops an existing app's known findings from failing CI, and the impact map works out which specs a git diff touches.
 
-Everything described here runs with no model and no API key: code checks decide pass or fail.
+Code checks decide pass or fail and need no model or API key. An optional model (any OpenAI-compatible endpoint) drafts specs, resolves plain-English flow steps once into a committed action cache, and gives advisory judgments that never fail a build: see [docs/ai.md](docs/ai.md).
 
-Status: v0.1 is in development and not published to npm yet. Spec flows and invariants are parsed and validated, but not run yet. Running flows and the advisory judge: see `docs/ai.md` (lands with the AI layer).
+Status: v0.1 is not published to npm yet.
 
 ## Requirements
 
@@ -94,11 +94,11 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 
 ### 9. Run it in CI
 
-`init` wrote `.github/workflows/smokejumper.yml`, which uses the composite GitHub Action in [action/](action/README.md): it restores the action cache, installs Chromium, waits for your app or preview deploy, runs the specs, uploads the run directory and upserts one pull request comment. The action's run step passes flags for changed-only runs and the judge that the CLI does not accept yet; read [docs/action.md](docs/action.md) before you rely on it.
+`init` wrote `.github/workflows/smokejumper.yml`, which uses the composite GitHub Action in [action/](action/README.md): it restores the action cache, installs Chromium, waits for your app or preview deploy, runs the specs, uploads the run directory and upserts one pull request comment. Pull requests run only the specs the diff touches (`run --changed`); see [docs/action.md](docs/action.md).
 
 ### 10. Use the Claude Code skill
 
-[skills/smokejumper/SKILL.md](skills/smokejumper/SKILL.md) teaches Claude Code to check what a change touches, run the affected specs against your dev server, read `report.json` and fix the gating findings. Copy the `skills/smokejumper/` folder into your project's `.claude/skills/` (or `~/.claude/skills/` for every project). This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`). Two of its steps, the changed-only run and drafting specs for new routes, need CLI features that land later; until then it can run every spec with `npx smokejumper run --dev-server --json`.
+[skills/smokejumper/SKILL.md](skills/smokejumper/SKILL.md) teaches Claude Code to check what a change touches, run the affected specs against your dev server, read `report.json` and fix the gating findings. Copy the `skills/smokejumper/` folder into your project's `.claude/skills/` (or `~/.claude/skills/` for every project). This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`).
 
 ## Exit codes
 
@@ -107,7 +107,7 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 | 0 | Pass: no gating findings. |
 | 1 | At least one gating finding. |
 | 2 | Config, spec or infrastructure error, or a usage error (unknown command or flag, missing argument). |
-| 3 | The budget ran out before the run completed. Today that is the time budget, `budget.maxMinutes`: page passes not started in time are skipped. |
+| 3 | The budget ran out before the run completed: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`). |
 
 A gating finding outranks a budget stop: a run with both exits 1.
 

@@ -43,7 +43,7 @@ For a preview deploy (Vercel, Netlify), pass its URL as `base-url`. The action p
 | `api-key` | no | | Model API key, passed to smokejumper as `SMOKEJUMPER_API_KEY`. Without one, flows replay from the cache and the plain-step rules, and the judge is skipped. |
 | `judge` | no | `'false'` | `'true'` runs the advisory judge. It needs `api-key` and never fails the job. |
 | `github-token` | no | `${{ github.token }}` | Token for the comment. It needs `pull-requests: write`. |
-| `working-directory` | no | `.` | Directory that holds `smokejumper.config.ts`. |
+| `working-directory` | no | `.` | Directory that holds `smokejumper.config.ts` (or `.mts`). |
 | `wait-timeout` | no | `'300'` | Seconds to wait for `base-url`. |
 
 ## What it runs

@@ -23,7 +23,7 @@ Fingerprints are `sha256(source NUL route NUL normalizeTarget(target))` (D18); v
 
 ## What this branch fills in
 
-The CLI on this branch runs no flows, no judge and no changed-only runs, so every report has `flows: []`, `judgments: []`, `newRoutes: []`, no `impact` and no `run.changed`, `run.judge: 'off'`, and `summary.modelCalls` and `summary.costUsd` of 0. The fields exist so that reports keep one shape when those features land.
+`run` fills `flows` and `judgments` when specs have flows or invariants and a model or the action cache is available, `impact`, `run.changed` and `newRoutes` for `run --changed`, `run.judge: 'advisory'` when the judge ran, and `summary.modelCalls` and `summary.costUsd` from the model client. A `crawl` has none of them, and a run with `--no-model` has 0 model calls.
 
 ## Migration notes
 

@@ -151,13 +151,18 @@ new routes without a spec: 1
 ```text
 Usage: smokejumper run [options]
 
-run code checks (and later flows) for the specs in the config
+run code checks, flows and the advisory judge for the specs in the config
 
 Options:
   --spec <glob>     only specs whose id or file matches this glob
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate
   --json            print report.json on stdout
+  --no-model        never call the model: flows replay from the cache and rules only, and the judge is skipped
+  --no-judge        skip the advisory judge
+  --changed         run only the specs the git diff affects (needs --base)
+  --base <ref>      with --changed: the git ref the change is compared with
+  --head <ref>      with --changed: the git ref with the change (default: HEAD plus the working tree)
   -h, --help        display help for command
 ```
 
@@ -170,7 +175,29 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - `--dev-server`: duplicate requests are reported but do not gate.
 - `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
 - The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
-- Flows and invariants in specs are not run yet, so `flows` and `judgments` in the report are empty.
+- `--changed --base <ref> [--head <ref>]` runs only the specs `smokejumper impact` selects. With none affected it makes no browser run, prints `no specs affected by <base>...<head>` and exits 0; the report still carries `impact` and `newRoutes`. `--base` or `--head` without `--changed` exits 2.
+- Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
+- `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: ...`.
+- Exit 3 when flow steps or judgments were skipped for the model budget and nothing gates; a `CacheError` (an unreadable action cache) exits 2.
+
+## plan
+
+```text
+Usage: smokejumper plan [options] [route]
+
+draft a spec (status: draft) for each route that has none; never overwrites an existing spec
+
+Arguments:
+  route             a path such as /checkout, or a full URL on the base origin
+
+Options:
+  --all             crawl from the base URL and draft every route without a spec
+  --base-url <url>  override baseURL from the config
+  --no-model        never call the model: write skeleton specs
+  -h, --help        display help for command
+```
+
+Needs a config and a route or `--all`. It visits each page, skips every route an existing spec covers, and writes `<specsDir>/<name>.md` (names from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`; a taken name gets `-2`) with `status: draft`. With a model it uses the planner prompt (accessibility snapshot, links, screenshot); without one it writes a skeleton (purpose from the title, a `TODO` note, no flows). Files are created exclusively, so a person's edit is never overwritten. See [ai.md](ai.md).
 
 ## baseline
 
@@ -267,13 +294,16 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     screenshots/<id>@<width>.png  the element of a finding, plus 16 px
     requests/<key>.json           every request of a page pass
     traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed
+    junit.xml                     one testsuite per route, a failure per gating finding
+    summary.md                    the pull request comment body (starts with the comment marker)
+    llm.jsonl                     every model call, when a model was used (images as hashes)
 ```
 
 - `<key>` names a page pass: the route's slug and the width, such as `index@375` or `products-id@1440`. A URL with a query adds `-q` and 6 hex characters of its hash; a second URL of the same route (a crawl visiting `/products/1` and `/products/2`) adds `-v` and 6 hex characters, so no two passes share a file.
 - `<id>` is the finding's id, the first 12 characters of its fingerprint.
 - Each request log entry has `method`, `url`, `status`, `resourceType`, `failure`, `phase` and `ms`.
 - Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
-- `junit.xml`, a Markdown summary and `llm.jsonl` are not written on this branch. The PR Markdown is rendered by `comment`.
+- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called.
 - `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
 
 ## Exit codes
@@ -301,4 +331,4 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |
 | `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. |
 
-The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, is not read on this branch: no command calls a model yet. `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.
+The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, holds the model API key (never a config value). `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.

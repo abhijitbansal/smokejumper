@@ -142,7 +142,7 @@ The metrics cover the time from navigation to the moment the checks measure the 
 
 - A broken image preloaded by a `<Link>` prefetch can be reported on the linking route (D96, under failed-requests).
 - Overflow is horizontal only (D21).
-- A crawl never clicks, types or submits (D26), so a bug that only a click triggers needs a spec flow; flows land with the AI layer.
+- A crawl never clicks, types or submits (D26), so a bug that only a click triggers needs a spec flow (`run` runs flows; see [ai.md](ai.md)).
 - Fingerprints ignore the viewport (D18): a known finding that spreads to a new viewport is not new.
 - Caps: 5000 elements per page for overflow, 10 elements per rule per page for a11y, 20 element screenshots per page pass.
 - Only Chromium is used.

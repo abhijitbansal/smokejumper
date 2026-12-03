@@ -2,7 +2,7 @@
 
 `npx smokejumper impact --base <ref>` works out which specs a git diff affects and why. It reads the diff, walks the import graph from each changed file up to the routes it reaches, and maps routes to specs. Whenever it cannot tell what a change touches, it escalates to every spec: unsure means run everything, never nothing. It starts no browser and always exits 0 unless its input is bad.
 
-On this branch `impact` is a command of its own: `run` does not take its result yet (changed-only runs land later), so `report.json` has no `impact` field.
+`smokejumper run --changed --base <ref>` uses this result to run only the affected specs; the report then carries `impact`, `run.changed` and `newRoutes`.
 
 ## Output
 

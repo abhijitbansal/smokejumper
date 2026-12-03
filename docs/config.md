@@ -126,16 +126,16 @@ export default async function setup({ page, baseURL }: { page: SetupPage; baseUR
 
 ### `model`
 
-The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name` (the resolver and judge model), `planner`, `apiKeyEnv` (the environment variable that holds the key), `judge` (`off` or `advisory`) and `pricing` (USD per million input and output tokens, per model id, each at least 0). They are validated today, but no command on this branch calls a model, and every report says `run.judge: "off"`. They take effect with the AI layer.
+The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name` (the resolver and judge model), `planner`, `apiKeyEnv` (the environment variable that holds the key), `judge` (`off` or `advisory`) and `pricing` (USD per million input and output tokens, per model id, each at least 0). `baseURL` and `apiKeyEnv` pick the endpoint and the environment variable that holds the key (a key is never a config value; a loopback `baseURL` needs none); `name` resolves flow steps and expectations that the cache and rules cannot, and judges invariants; `planner` drafts specs for `plan`; `judge: off` skips the judge (`--no-judge` does too) and the report then says `run.judge: "off"`; `pricing` overrides the built-in prices used for the budget. See [ai.md](ai.md).
 
 ### `cache`
 
-`cache.dir` is the action cache folder. Today only the impact map reads it: a changed `<cache.dir>/<spec id>.json` selects that spec. The cache itself is written by flows, which land with the AI layer.
+`cache.dir` is the action cache folder. Flows read and write `<cache.dir>/<spec id>.json` (commit these files: they are stable, reviewable JSON), and the impact map treats a changed cache file as a change to that spec.
 
 ### `budget`
 
 - `maxMinutes` (default 10, more than 0): the run's time budget. A page pass that has not started when it runs out is skipped (`pages[].skipped: "time"`), `summary.budgetExhausted` becomes true, and the run exits 3 unless a finding gates. Passes already running finish.
-- `maxUsdPerRun` (default 0.5, at least 0): the model spend cap. Not used yet: nothing on this branch calls a model.
+- `maxUsdPerRun` (default 0.5, at least 0): the model spend cap. Model calls stop when it would be exceeded; the remaining flow steps and judgments are `skipped-budget` and the run exits 3 unless a finding gates.
 
 ### `crawl`
 

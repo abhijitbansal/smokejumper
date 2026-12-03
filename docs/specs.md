@@ -49,7 +49,9 @@ Globs that select this spec when a changed file matches one, in addition to what
 
 A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]*$/`), and unique within the spec; `steps` is a list of at least one plain-English step; `expect` is an optional plain-English outcome. Invariants are plain-English statements about the page. Both are parsed and validated, so a malformed flow fails the spec, but neither is run on this branch.
 
-Running flows and the advisory judge: see `docs/ai.md` (lands with the AI layer).
+Running flows and the advisory judge: see [ai.md](ai.md).
+
+**Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
 
 ### `status`
 

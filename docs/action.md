@@ -2,9 +2,7 @@
 
 The composite action in [action/](../action/README.md) runs the CLI on a pull request: it checks its inputs, restores the action cache, installs Chromium, waits for your app, runs the specs, saves the cache, uploads the run directory as an artifact, upserts one pull request comment, and exits with the CLI's exit code. [action/README.md](../action/README.md) is the reference for its inputs, its steps and its exit codes; this page adds a complete workflow and notes on preview URLs.
 
-## Status on this branch
-
-The action's run step calls `npx smokejumper run` with `--base-url` and `--json`, adds `--no-judge` unless the `judge` input is `'true'`, and in `changed` mode (the default) adds `--changed` and `--base origin/<base-ref>`. `run` on this branch accepts `--base-url` and `--json` but not the other three, which land with changed-only runs and the AI layer, so the step exits 2 until they do, and the job fails with a config or infrastructure error. The command the comment step calls (`npx smokejumper comment --report <report.json>`) works today, but the step is skipped when the run wrote no report.
+The run step calls `npx smokejumper run --base-url ... --json`, adds `--no-judge` unless the `judge` input is `'true'`, and in `changed` mode (the default) adds `--changed --base origin/<base-ref>`. All of these flags exist: a pull request runs only the specs the diff touches, and the comment step posts `npx smokejumper comment --report <report.json>`.
 
 ## A complete workflow
 
@@ -44,7 +42,7 @@ jobs:
 - Install your dependencies before the action. It runs `npx smokejumper` and `npx playwright` from `working-directory`, so both resolve to your project's install. With pnpm or Yarn, add `playwright` at the version the CLI uses (1.64.1) to your devDependencies, so the installed Chromium matches.
 - In a monorepo, set `working-directory` to the folder that holds `smokejumper.config.ts`; the workflow file itself must live in the repository root's `.github/workflows/`.
 - The action looks for runs in `.smokejumper/runs` and caches `.smokejumper/cache` under `working-directory`, whatever the config's `runsDir` and `cache.dir` say. With another `runsDir`, the comment still works from the JSON report the run printed, but the artifact upload finds no run directory.
-- `api-key` becomes `SMOKEJUMPER_API_KEY` for the run step only. Nothing on this branch calls a model, so it has no effect yet.
+- `api-key` becomes `SMOKEJUMPER_API_KEY` for the run step only. It is read from `model.apiKeyEnv` (default `SMOKEJUMPER_API_KEY`); without it flows replay from the committed action cache and the judge is skipped.
 
 ## Testing a preview deploy
 
