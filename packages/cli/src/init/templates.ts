@@ -6,7 +6,7 @@ export type InitFramework = (typeof INIT_FRAMEWORKS)[number];
 export const DEFAULT_BASE_URL = 'http://localhost:3000';
 
 /** `defineConfig` is the identity function, so this file loads as the plain object it spells out. */
-export function configTemplate(framework: InitFramework): string {
+export function configTemplate(framework: InitFramework, authSetupFile = 'smokejumper/auth.setup.ts'): string {
   return `import { defineConfig } from 'smokejumper';
 
 export default defineConfig({
@@ -15,7 +15,7 @@ export default defineConfig({
   // Impact-map adapter for \`smokejumper run --changed\`: nextjs-app or generic.
   framework: '${framework}',
   // Specs that set \`auth: user\` sign in once with this script; the session is kept in .auth/ (git-ignored).
-  auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
+  auth: { user: { storageState: '.auth/user.json', setup: '${authSetupFile}' } },
 });
 `;
 }

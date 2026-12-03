@@ -22,7 +22,6 @@ export interface InitOptions extends GlobalOptions {
 /** loadConfig's names, in its order: a config written next to any of them would shadow it or be shadowed. */
 const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
 const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
-const AUTH_SETUP_FILE = 'smokejumper/auth.setup.ts';
 const WORKFLOW_FILE = '.github/workflows/smokejumper.yml';
 const WORKFLOW_ALT = '.github/workflows/smokejumper.yaml';
 
@@ -194,6 +193,8 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
   try {
     const pkg = await readPackageJson(cwd);
     const configFile = configFileFor(pkg);
+    // an .mts config gets an .mts setup script, so neither prints MODULE_TYPELESS_PACKAGE_JSON
+    const authSetupFile = configFile.endsWith('.mts') ? 'smokejumper/auth.setup.mts' : 'smokejumper/auth.setup.ts';
     let configCreated = false;
     let existing: string | null = null;
     for (const name of CONFIG_NAMES) {
@@ -207,13 +208,13 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     } else {
       const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
       if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
-      configCreated = await create(cwd, configFile, configTemplate(detection.framework));
+      configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
       say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
     }
 
     for (const [rel, content] of [
       [GITKEEP_FILE, ''],
-      [AUTH_SETUP_FILE, AUTH_SETUP_TEMPLATE],
+      [authSetupFile, AUTH_SETUP_TEMPLATE],
     ] as const) {
       say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);
     }
