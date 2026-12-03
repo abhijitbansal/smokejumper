@@ -1,0 +1,249 @@
+import { readFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Browser, Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { silentLogger, type FlowResult } from '@smokejumper/core';
+import { parseSpec, type Spec } from '@smokejumper/spec';
+import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { Budget, createFlowExecutor, createLlmLogger, createModelClient, type ModelClient } from '../src/index';
+import { fakeModel, type FakeModel } from './helpers/fake-model';
+
+const pagesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pages');
+const FILL_STEP = 'Fill shipping address with fixture data';
+const FILL_REPLY = {
+  actions: [
+    { kind: 'fill', target: { label: 'Full name' }, value: 'Jane Tester' },
+    { kind: 'fill', target: { label: 'Street' }, value: '1 Test Street' },
+  ],
+};
+const QUICK = { resolveMs: 300, actionMs: 1500, idleMs: 400, settleMs: 20 };
+
+describe('flow executor', () => {
+  let browser: Browser;
+  let server: TestServer;
+  let other: TestServer;
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    other = await startServer({ routes: { '/x': respond.html('<!doctype html><title>other</title><h1>other</h1>') } });
+    server = await startServer({
+      dir: pagesDir,
+      routes: { '/out': (req, res) => respond.redirect(`${other.url}/x`)(req, res) },
+    });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+    await other.close();
+  });
+
+  const spec = (page: string, flow: string, extra = ''): Spec =>
+    parseSpec(`---\nroute: /flow\nurl: /${page}\npurpose: p\nflows:\n${flow}${extra}status: approved\n---\n`, '/r/specs/flow.md', '/r').spec;
+  const PLACE_ORDER = `  - id: place-order\n    steps:\n      - ${FILL_STEP}\n      - Select Standard shipping\n      - Click Place order\n    expect: 'shows "Order #"'\n`;
+  const placeOrder = (page = 'flow.html') => spec(page, PLACE_ORDER);
+
+  const client = (fake: FakeModel, maxUsd = 10): ModelClient =>
+    createModelClient({
+      provider: fake.provider,
+      budget: new Budget({ maxUsd, deadline: Number.POSITIVE_INFINITY }),
+      logger: createLlmLogger('/dev/null'),
+      baseURL: 'https://api.anthropic.com/v1',
+    });
+  const executor = (cacheDir: string, c: ModelClient | null) =>
+    createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: QUICK });
+
+  async function run(ex: ReturnType<typeof executor>, s: Spec, flowIndex = 0): Promise<{ result: FlowResult; page: Page; phases: string[]; close: () => Promise<void> }> {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    const phases: string[] = [];
+    const flow = s.frontmatter.flows[flowIndex]!;
+    await page.goto(`${server.url}${s.frontmatter.url}`);
+    const result = await ex.run(page, { spec: s, flow, baseURL: server.url, setPhase: (p) => phases.push(p), runDir: '/unused' });
+    return { result, page, phases, close: () => context.close() };
+  }
+  const cacheFile = (dir: string) => join(dir, 'flow.json');
+  const readCache = async (dir: string) => JSON.parse(await readFile(cacheFile(dir), 'utf8')) as { entries: Record<string, { kind: string; resolvedBy: string; healedFrom?: unknown; actions?: unknown[]; assertions?: unknown[] }> };
+
+  it('first run: plain steps resolve by rules, the fill step takes exactly one model call, and the cache is written', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]);
+    const { result, page, phases, close } = await run(executor(dir, client(fake)), placeOrder());
+    expect(result).toMatchObject({ specId: 'flow', route: '/flow', flowId: 'place-order', viewport: 1440, status: 'passed', attempts: 1, modelCalls: 1 });
+    expect(result.steps.map((s) => [s.status, s.resolvedBy])).toEqual([['passed', 'model'], ['passed', 'rules'], ['passed', 'rules']]);
+    expect(result.expect).toEqual({ text: 'shows "Order #"', status: 'passed' });
+    expect(fake.requests).toHaveLength(1);
+    expect(await page.locator('#result').innerText()).toBe('Order #1001 placed');
+    expect(phases).toContain('flow:place-order:0');
+    expect(phases).toContain('flow:place-order:2');
+    expect(phases.at(-1)).toBe('flow:place-order:3');
+    const entries = Object.values((await readCache(dir)).entries);
+    expect(entries.map((e) => [e.kind, e.resolvedBy]).sort()).toEqual([['expect', 'rules'], ['step', 'model'], ['step', 'rules'], ['step', 'rules']]);
+    await close();
+  });
+
+  it('second run replays from the cache with 0 model calls and leaves the cache file untouched', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const first = await run(executor(dir, client(fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]))), placeOrder());
+    await first.close();
+    const before = await readFile(cacheFile(dir), 'utf8');
+    const fake = fakeModel([]);
+    const second = await run(executor(dir, client(fake)), placeOrder());
+    expect(fake.requests).toHaveLength(0);
+    expect(second.result).toMatchObject({ status: 'passed', modelCalls: 0, attempts: 1 });
+    expect(second.result.steps.map((s) => s.resolvedBy)).toEqual(['cache', 'cache', 'cache']);
+    expect(await second.page.locator('#result').innerText()).toBe('Order #1001 placed');
+    expect(await readFile(cacheFile(dir), 'utf8')).toBe(before);
+    await second.close();
+  });
+
+  it('a renamed button heals in exactly one model call, marks the step healed and records healedFrom', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    await (await run(executor(dir, client(fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]))), placeOrder())).close();
+    const fake = fakeModel([{ when: 'Click Place order', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'Submit order' } }] } }]);
+    const healed = await run(executor(dir, client(fake)), placeOrder('flow-renamed.html'));
+    expect(fake.requests).toHaveLength(1);
+    expect(healed.result).toMatchObject({ status: 'healed', modelCalls: 1 });
+    expect(healed.result.steps.map((s) => [s.status, s.resolvedBy])).toEqual([['passed', 'cache'], ['passed', 'cache'], ['healed', 'model']]);
+    expect(await healed.page.locator('#result').innerText()).toBe('Order #1001 placed');
+    const entries = Object.values((await readCache(dir)).entries).filter((e) => e.kind === 'step');
+    const withHealed = entries.filter((e) => e.healedFrom !== undefined);
+    expect(withHealed).toHaveLength(1);
+    expect(withHealed[0]).toMatchObject({ resolvedBy: 'model', healedFrom: [{ kind: 'click', target: { role: 'button', name: 'Place order' } }] });
+    await healed.close();
+    const again = await run(executor(dir, client(fakeModel([]))), placeOrder('flow-renamed.html'));
+    expect(again.result).toMatchObject({ status: 'passed', modelCalls: 0 });
+    await again.close();
+  });
+
+  it('a failing cached assertion fails the flow, records the proposal and leaves the cache unchanged', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    await (await run(executor(dir, client(fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]))), placeOrder())).close();
+    const before = await readFile(cacheFile(dir), 'utf8');
+    const proposal = [{ kind: 'visible', target: { text: 'Order failed' } }];
+    const fake = fakeModel([{ when: 'shows "Order #"', reply: { assertions: proposal } }]);
+    const broken = await run(executor(dir, client(fake)), placeOrder('flow-broken.html'));
+    expect(broken.result.status).toBe('failed');
+    expect(broken.result.expect).toMatchObject({ status: 'failed', proposed: proposal });
+    expect(broken.result.error).toContain('expectation');
+    expect(fake.requests).toHaveLength(1);
+    expect(await readFile(cacheFile(dir), 'utf8')).toBe(before);
+    await broken.close();
+  });
+
+  it('budget 0 gives skipped-budget for every step and the expectation, with no provider call', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]);
+    const { result, close } = await run(executor(dir, client(fake, 0)), placeOrder());
+    expect(fake.requests).toHaveLength(0);
+    expect(result.status).toBe('skipped-budget');
+    expect(result.steps.map((s) => s.status)).toEqual(['skipped-budget', 'skipped-budget', 'skipped-budget']);
+    expect(result.expect?.status).toBe('skipped-budget');
+    expect(result.modelCalls).toBe(0);
+    await close();
+  });
+
+  it('no client on a cache miss gives skipped-no-model for the step and the rest, and writes nothing', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const { result, close } = await run(executor(dir, null), placeOrder());
+    expect(result.status).toBe('skipped-no-model');
+    expect(result.steps.map((s) => s.status)).toEqual(['skipped-no-model', 'skipped-no-model', 'skipped-no-model']);
+    expect(result.expect?.status).toBe('skipped-no-model');
+    await expect(readFile(cacheFile(dir), 'utf8')).rejects.toThrow();
+    await close();
+  });
+
+  it('a step that fails once and passes on the retry reports attempts 2', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([{ when: 'Click Go', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'Go' } }] } }]);
+    const flaky = spec('flow-flaky.html', `  - id: go\n    steps:\n      - Click Go\n    expect: 'shows "went"'\n`);
+    const { result, page, close } = await run(executor(dir, client(fake)), flaky);
+    expect(result).toMatchObject({ status: 'passed', attempts: 2, modelCalls: 1 });
+    expect(result.steps.map((s) => [s.status, s.resolvedBy])).toEqual([['passed', 'rules']]);
+    expect(await page.locator('#out').innerText()).toBe('went');
+    await close();
+  });
+
+  it('a step that fails on every attempt fails the flow with attempts 2 and the step in the error', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([{ when: 'Click Nowhere', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'Nowhere' } }] } }]);
+    const dead = spec('flow.html', '  - id: dead\n    steps:\n      - Click Nowhere\n');
+    const { result, close } = await run(executor(dir, client(fake)), dead);
+    expect(result).toMatchObject({ status: 'failed', attempts: 2, modelCalls: 2 });
+    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'model' })]);
+    expect(result.error).toContain('step 0');
+    await close();
+  });
+
+  it('a goto that ends on another origin fails the step', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([{ when: 'Leave the shop', reply: { actions: [{ kind: 'goto', path: '/out' }] } }]);
+    const leave = spec('flow.html', '  - id: leave\n    steps:\n      - Leave the shop\n');
+    const { result, close } = await run(executor(dir, client(fake)), leave);
+    expect(result.status).toBe('failed');
+    expect(result.steps[0]).toMatchObject({ status: 'failed' });
+    expect(result.steps[0]!.error).toContain('another origin');
+    await close();
+  });
+
+  it('cached actions that no longer work and no model to heal them fail the step', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    await (await run(executor(dir, client(fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]))), placeOrder())).close();
+    const { result, close } = await run(executor(dir, null), placeOrder('flow-renamed.html'));
+    expect(result.status).toBe('failed');
+    expect(result.steps.at(-1)).toMatchObject({ index: 2, status: 'failed' });
+    expect(result.steps.at(-1)!.error).toContain('no longer work');
+    await close();
+  });
+
+  it('a changed target element is a warning, not a failure', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    await (await run(executor(dir, client(fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]))), placeOrder())).close();
+    const ex = executor(dir, client(fakeModel([])));
+    const { result, close } = await run(ex, placeOrder('flow-id-changed.html'));
+    expect(result.status).toBe('passed');
+    expect(ex.warnings()).toEqual([expect.stringContaining('target element differs')]);
+    await close();
+  });
+
+  it('an expectation the rules cannot parse goes to the model once, is cached, and the next run makes no call', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const text = 'Order confirmation appears on the page';
+    const flow = `  - id: place-order\n    steps:\n      - ${FILL_STEP}\n      - Select Standard shipping\n      - Click Place order\n    expect: ${text}\n`;
+    const answers = [
+      { when: FILL_STEP, reply: FILL_REPLY },
+      { when: text, reply: { assertions: [{ kind: 'text', target: { css: '#result' }, contains: 'Order #' }] } },
+    ];
+    const fake = fakeModel(answers);
+    const first = await run(executor(dir, client(fake)), spec('flow.html', flow));
+    expect(first.result).toMatchObject({ status: 'passed', modelCalls: 2 });
+    expect(fake.requests).toHaveLength(2);
+    await first.close();
+    const cached = Object.values((await readCache(dir)).entries).find((e) => e.kind === 'expect');
+    expect(cached).toMatchObject({ resolvedBy: 'model', assertions: [{ kind: 'text', contains: 'Order #' }] });
+    const fake2 = fakeModel([]);
+    const second = await run(executor(dir, client(fake2)), spec('flow.html', flow));
+    expect(second.result).toMatchObject({ status: 'passed', modelCalls: 0 });
+    expect(fake2.requests).toHaveLength(0);
+    await second.close();
+  });
+
+  it('an unreadable cache file is a CacheError, not a flow result', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(cacheFile(dir), '{not json');
+    await expect(run(executor(dir, null), placeOrder())).rejects.toMatchObject({ name: 'CacheError' });
+  });
+
+  it('a model answer that is invalid JSON twice fails the step with the reason', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const bad = { provider: { complete: async () => ({ text: 'not json', usage: { inputTokens: 10, outputTokens: 5 } }) }, requests: [] };
+    const { result, close } = await run(executor(dir, client(bad)), placeOrder());
+    expect(result.status).toBe('failed');
+    expect(result.steps[0]!.error).toContain('invalid');
+    await close();
+  });
+});

@@ -7,7 +7,7 @@ flows:
       - Fill shipping address with fixture data
       - Select Standard shipping
       - Click Place order
-    expect: shows "Order #"
+    expect: 'shows "Order #"'
 invariants:
   - Order total equals sum of line items plus shipping
   - Place order button is present on the page

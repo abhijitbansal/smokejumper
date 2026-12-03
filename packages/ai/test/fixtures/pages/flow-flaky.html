@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Flaky</title></head>
+<body><main><h1>Flaky</h1><p id="out"></p></main>
+<script>
+var visits = Number(sessionStorage.getItem('visits') || '0') + 1;
+sessionStorage.setItem('visits', String(visits));
+if (visits >= 3) {
+  var b = document.createElement('button');
+  b.textContent = 'Go';
+  b.addEventListener('click', function () { document.getElementById('out').textContent = 'went'; });
+  document.querySelector('main').appendChild(b);
+}
+</script></body></html>

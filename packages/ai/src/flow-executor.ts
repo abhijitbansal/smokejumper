@@ -1,0 +1,420 @@
+import { createHash } from 'node:crypto';
+import type { Locator as PwLocator, Page } from 'playwright';
+import { captureAriaSnapshot, type FlowExecutor, type FlowResult, type Logger, type StepResult } from '@smokejumper/core';
+import type { Flow, Spec } from '@smokejumper/spec';
+import { ActionCache, cacheKey } from './cache';
+import type { ModelClient } from './model-client';
+import { buildResolverPrompt } from './prompts/resolver';
+import { parseExpectRule, parseStepRule } from './rules';
+import {
+  ResolverExpectOutputSchema,
+  ResolverStepOutputSchema,
+  type Action,
+  type Assertion,
+  type CacheEntry,
+  type Locator,
+} from './schemas';
+
+export interface FlowExecutorOptions {
+  cacheDir: string;
+  client: ModelClient | null;
+  model: string;
+  log: Logger;
+  /** milliseconds; the defaults are the design doc's: 5000 to resolve a locator and to act, 2000 for network idle, 300 to settle */
+  timeouts?: { resolveMs?: number; actionMs?: number; idleMs?: number; settleMs?: number };
+}
+
+export interface ConfiguredFlowExecutor extends FlowExecutor {
+  warnings(): string[];
+}
+
+type Skip = 'skipped-budget' | 'skipped-no-model';
+const POLL_MS = 100;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] as string;
+
+function locate(page: Page, t: Locator): PwLocator {
+  if ('role' in t) return page.getByRole(t.role as Parameters<Page['getByRole']>[0], { name: t.name, ...(t.exact ? { exact: true } : {}) });
+  if ('label' in t) return page.getByLabel(t.label);
+  if ('placeholder' in t) return page.getByPlaceholder(t.placeholder);
+  if ('testId' in t) return page.getByTestId(t.testId);
+  if ('text' in t) return page.getByText(t.text);
+  return page.locator(t.css);
+}
+
+async function pollUntil<T>(ms: number, probe: () => Promise<T | null>): Promise<T | null> {
+  const deadline = Date.now() + ms;
+  for (;;) {
+    const found = await probe();
+    if (found !== null) return found;
+    if (Date.now() >= deadline) return null;
+    await sleep(POLL_MS);
+  }
+}
+
+/** The one visible element a locator names, or an error saying how many it matched. */
+async function resolveOne(page: Page, t: Locator, ms: number): Promise<PwLocator> {
+  const visible = locate(page, t).filter({ visible: true });
+  let seen = 0;
+  const found = await pollUntil(ms, async () => {
+    seen = await visible.count();
+    return seen === 1 ? visible : null;
+  });
+  if (!found) {
+    throw new Error(seen === 0 ? `no visible element matches ${JSON.stringify(t)}` : `${JSON.stringify(t)} matches ${seen} visible elements, expected exactly one`);
+  }
+  return found;
+}
+
+async function fingerprintOf(el: PwLocator): Promise<string> {
+  const raw = await el.evaluate((node) => {
+    const e = node as HTMLElement & { labels?: NodeListOf<HTMLLabelElement>; value?: string };
+    const name = e.getAttribute('aria-label') ?? e.labels?.[0]?.textContent ?? (e.textContent ?? '').trim().slice(0, 80) ?? e.value ?? '';
+    return [e.tagName.toLowerCase(), e.getAttribute('role') ?? '', name.trim(), e.id, e.getAttribute('data-testid') ?? ''].join('|');
+  });
+  return createHash('sha256').update(raw).digest('hex');
+}
+
+export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExecutor {
+  const { client, model, log } = opts;
+  const resolveMs = opts.timeouts?.resolveMs ?? 5000;
+  const actionMs = opts.timeouts?.actionMs ?? 5000;
+  const idleMs = opts.timeouts?.idleMs ?? 2000;
+  const settleMs = opts.timeouts?.settleMs ?? 300;
+  const warnings: string[] = [];
+  const warn = (w: string): void => {
+    if (!warnings.includes(w)) warnings.push(w);
+  };
+  const caches = new Map<string, Promise<ActionCache>>();
+  const cacheFor = (spec: Spec): Promise<ActionCache> => {
+    let p = caches.get(spec.id);
+    if (!p) {
+      p = ActionCache.load(opts.cacheDir, spec.id, spec.frontmatter.route).then((c) => {
+        for (const w of c.warnings) warn(w);
+        return c;
+      });
+      caches.set(spec.id, p);
+    }
+    return p;
+  };
+
+  async function runAction(page: Page, action: Action, base: URL): Promise<string | undefined> {
+    switch (action.kind) {
+      case 'goto': {
+        const url = new URL(action.path, base);
+        if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
+        await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
+        const landed = new URL(page.url()).origin;
+        if (landed !== base.origin) throw new Error(`navigation ended on another origin (${landed}); expected ${base.origin}`);
+        return undefined;
+      }
+      case 'wait':
+        await page.waitForTimeout(action.ms);
+        return undefined;
+      case 'press': {
+        if (!action.target) {
+          await page.keyboard.press(action.key);
+          return undefined;
+        }
+        const el = await resolveOne(page, action.target, resolveMs);
+        const fp = await fingerprintOf(el);
+        await el.press(action.key, { timeout: actionMs });
+        return fp;
+      }
+      default: {
+        const el = await resolveOne(page, action.target, resolveMs);
+        const fp = await fingerprintOf(el);
+        if (action.kind === 'click') await el.click({ timeout: actionMs });
+        else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
+        else if (action.kind === 'select') await el.selectOption(action.value, { timeout: actionMs });
+        else if (action.kind === 'check') await el.check({ timeout: actionMs });
+        else await el.uncheck({ timeout: actionMs });
+        return fp;
+      }
+    }
+  }
+
+  async function runActions(page: Page, actions: Action[], base: URL): Promise<string | undefined> {
+    let first: string | undefined;
+    for (const a of actions) {
+      const fp = await runAction(page, a, base);
+      first ??= fp;
+    }
+    return first;
+  }
+
+  /** The first rule alternative that needs no element, or whose element is unique and visible, within the resolve time. */
+  async function firstResolvable(page: Page, alternatives: Action[]): Promise<Action | null> {
+    return pollUntil(resolveMs, async () => {
+      for (const alt of alternatives) {
+        if (!('target' in alt) || alt.target === undefined) return alt;
+        if ((await locate(page, alt.target).filter({ visible: true }).count()) === 1) return alt;
+      }
+      return null;
+    });
+  }
+
+  async function check(page: Page, assertions: Assertion[]): Promise<void> {
+    for (const a of assertions) {
+      if (a.kind === 'url') {
+        const ok = await pollUntil(resolveMs, async () => (new URL(page.url()).pathname.includes(a.pathIncludes) ? true : null));
+        if (!ok) throw new Error(`the URL path ${new URL(page.url()).pathname} does not contain ${JSON.stringify(a.pathIncludes)}`);
+        continue;
+      }
+      const visible = locate(page, a.target).filter({ visible: true });
+      if (a.kind === 'visible') {
+        const ok = await pollUntil(resolveMs, async () => ((await visible.count()) > 0 ? true : null));
+        if (!ok) throw new Error(`no visible element matches ${JSON.stringify(a.target)}`);
+      } else {
+        const ok = await pollUntil(resolveMs, async () => {
+          if ((await visible.count()) === 0) return null;
+          return (await visible.first().innerText()).includes(a.contains) ? true : null;
+        });
+        if (!ok) throw new Error(`no visible element matching ${JSON.stringify(a.target)} contains ${JSON.stringify(a.contains)}`);
+      }
+    }
+  }
+
+  async function settle(page: Page): Promise<void> {
+    await page.waitForLoadState('networkidle', { timeout: idleMs }).catch(() => undefined);
+    await page.waitForTimeout(settleMs);
+  }
+
+  async function runFlow(
+    page: Page,
+    spec: Spec,
+    flow: Flow,
+    base: URL,
+    setPhase: (p: string) => void,
+    counters: { calls: number },
+  ): Promise<Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean }> {
+    const cache = await cacheFor(spec);
+    const route = spec.frontmatter.route;
+    const steps: StepResult[] = [];
+
+    async function resolveStep(index: number, text: string): Promise<StepResult> {
+      const key = cacheKey(route, flow.id, index, text);
+      const cached = cache.get(key);
+      let healedFrom: Action[] | undefined;
+      let lastError = '';
+      const done = (status: StepResult['status'], resolvedBy?: StepResult['resolvedBy'], error?: string): StepResult => ({
+        index,
+        text,
+        status,
+        ...(resolvedBy ? { resolvedBy } : {}),
+        ...(error !== undefined ? { error } : {}),
+      });
+      const remember = (actions: Action[], fp: string | undefined, by: 'rules' | 'model'): void => {
+        const entry: CacheEntry = {
+          key,
+          flowId: flow.id,
+          stepIndex: index,
+          stepText: text,
+          kind: 'step',
+          actions,
+          ...(fp ? { domFingerprint: fp } : {}),
+          resolvedBy: by,
+          ...(by === 'model' ? { model } : {}),
+          updatedAt: new Date().toISOString(),
+          ...(healedFrom ? { healedFrom } : {}),
+        };
+        cache.set(entry);
+      };
+
+      if (cached?.kind === 'step' && cached.actions && cached.actions.length > 0) {
+        try {
+          const fp = await runActions(page, cached.actions, base);
+          if (cached.domFingerprint && fp && fp !== cached.domFingerprint) {
+            warn(`${spec.id} flow ${flow.id} step ${index} ("${text}"): the target element differs from the one cached`);
+          }
+          return done('passed', 'cache');
+        } catch (e) {
+          healedFrom = cached.actions;
+          lastError = msg(e);
+        }
+      }
+
+      const alternatives = parseStepRule(text);
+      if (alternatives) {
+        const alt = await firstResolvable(page, alternatives);
+        if (alt) {
+          try {
+            const fp = await runActions(page, [alt], base);
+            remember([alt], fp, 'rules');
+            return done(healedFrom ? 'healed' : 'passed', 'rules');
+          } catch (e) {
+            lastError = msg(e);
+          }
+        }
+      }
+
+      if (!client) return healedFrom ? done('failed', undefined, `the cached actions no longer work (${lastError}) and no model is configured to heal the step`) : done('skipped-no-model');
+      const prompt = buildResolverPrompt({
+        mode: 'step',
+        text,
+        url: page.url(),
+        ariaSnapshot: await captureAriaSnapshot(page),
+        ...(lastError ? { previousError: lastError } : {}),
+      });
+      const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverStepOutputSchema, maxTokens: 800 });
+      if (!res.ok) {
+        if (res.reason === 'budget') return done('skipped-budget');
+        return done('failed', undefined, `the model gave no usable actions (${res.reason}${res.error ? `: ${res.error}` : ''})`);
+      }
+      counters.calls += 1;
+      try {
+        const fp = await runActions(page, res.value.actions, base);
+        remember(res.value.actions, fp, 'model');
+        return done(healedFrom ? 'healed' : 'passed', 'model');
+      } catch (e) {
+        return done('failed', 'model', msg(e));
+      }
+    }
+
+    let skipped: Skip | null = null;
+    for (const [index, text] of flow.steps.entries()) {
+      if (skipped) {
+        steps.push({ index, text, status: skipped });
+        continue;
+      }
+      setPhase(`flow:${flow.id}:${index}`);
+      const step = await resolveStep(index, text);
+      steps.push(step);
+      if (step.status === 'failed') return { status: 'failed', retryable: true, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` };
+      if (step.status === 'skipped-budget' || step.status === 'skipped-no-model') skipped = step.status;
+      else await settle(page);
+    }
+
+    const expectText = flow.expect;
+    let expectResult: FlowResult['expect'];
+    if (expectText !== undefined) {
+      if (skipped) {
+        expectResult = { text: expectText, status: skipped };
+      } else {
+        setPhase(`flow:${flow.id}:${steps.length}`);
+        expectResult = await resolveExpect(spec, flow, steps.length, expectText, page, cache, counters);
+        if (expectResult.status === 'skipped-budget' || expectResult.status === 'skipped-no-model') skipped = expectResult.status;
+      }
+    }
+    if (expectResult?.status === 'failed') {
+      return { status: 'failed', steps, expect: expectResult, error: `expectation (${expectText}) not met: ${expectResult.error ?? ''}` };
+    }
+    const status: FlowResult['status'] = skipped ?? (steps.some((s) => s.status === 'healed') ? 'healed' : 'passed');
+    return { status, steps, ...(expectResult ? { expect: expectResult } : {}) };
+  }
+
+  async function resolveExpect(
+    spec: Spec,
+    flow: Flow,
+    index: number,
+    text: string,
+    page: Page,
+    cache: ActionCache,
+    counters: { calls: number },
+  ): Promise<NonNullable<FlowResult['expect']>> {
+    const route = spec.frontmatter.route;
+    const key = cacheKey(route, flow.id, index, text);
+    const remember = (assertions: Assertion[], by: 'rules' | 'model'): void =>
+      cache.set({
+        key,
+        flowId: flow.id,
+        stepIndex: index,
+        stepText: text,
+        kind: 'expect',
+        assertions,
+        resolvedBy: by,
+        ...(by === 'model' ? { model } : {}),
+        updatedAt: new Date().toISOString(),
+      });
+    const ask = async (previousError?: string) => {
+      if (!client) return { skipped: 'skipped-no-model' as const };
+      const prompt = buildResolverPrompt({
+        mode: 'expect',
+        text,
+        url: page.url(),
+        ariaSnapshot: await captureAriaSnapshot(page),
+        ...(previousError ? { previousError } : {}),
+      });
+      const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverExpectOutputSchema, maxTokens: 800 });
+      if (!res.ok) return res.reason === 'budget' ? { skipped: 'skipped-budget' as const } : { error: `${res.reason}${res.error ? `: ${res.error}` : ''}` };
+      counters.calls += 1;
+      return { assertions: res.value.assertions };
+    };
+
+    const cached = cache.get(key);
+    if (cached?.kind === 'expect' && cached.assertions && cached.assertions.length > 0) {
+      try {
+        await check(page, cached.assertions);
+        return { text, status: 'passed' };
+      } catch (e) {
+        // D34: a cached assertion never heals; the model may only propose a replacement for a person to review.
+        const error = msg(e);
+        const proposal = await ask(error);
+        return { text, status: 'failed', error, ...('assertions' in proposal ? { proposed: proposal.assertions } : {}) };
+      }
+    }
+    const byRule = parseExpectRule(text);
+    if (byRule) {
+      try {
+        await check(page, byRule);
+      } catch (e) {
+        return { text, status: 'failed', error: msg(e) };
+      }
+      remember(byRule, 'rules');
+      return { text, status: 'passed' };
+    }
+    const answer = await ask();
+    if ('skipped' in answer) return { text, status: answer.skipped as Skip };
+    if ('error' in answer) return { text, status: 'failed', error: `the model gave no usable assertions (${answer.error})` };
+    try {
+      await check(page, answer.assertions);
+    } catch (e) {
+      return { text, status: 'failed', error: msg(e), proposed: answer.assertions };
+    }
+    remember(answer.assertions, 'model');
+    return { text, status: 'passed' };
+  }
+
+  return {
+    warnings: () => [...warnings, ...(client?.warnings ?? [])],
+    async run(page, input): Promise<FlowResult> {
+      const { spec, flow, baseURL, setPhase } = input;
+      const started = Date.now();
+      const base = new URL(baseURL);
+      const startUrl = new URL(spec.frontmatter.url ?? spec.frontmatter.route, base).href;
+      const counters = { calls: 0 };
+      let attempts = 0;
+      let outcome: Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean } = { status: 'error', steps: [] };
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        attempts = attempt;
+        try {
+          setPhase(`flow:${flow.id}:0`);
+          await page.goto(startUrl, { waitUntil: 'load', timeout: 30_000 });
+          outcome = await runFlow(page, spec, flow, base, setPhase, counters);
+        } catch (e) {
+          if ((e as Error).name === 'CacheError') throw e;
+          outcome = { status: 'error', steps: [], error: msg(e) };
+          break;
+        }
+        // only a failed step is retried; an unmet expectation is a result, not flakiness
+        if (outcome.status !== 'failed' || !outcome.retryable) break;
+        log.debug(`flow ${flow.id} failed on attempt ${attempt}: ${outcome.error ?? ''}`);
+      }
+      await (await cacheFor(spec)).save();
+      const viewport = page.viewportSize()?.width ?? 0;
+      return {
+        specId: spec.id,
+        route: spec.frontmatter.route,
+        flowId: flow.id,
+        viewport,
+        status: outcome.status,
+        attempts,
+        steps: outcome.steps,
+        ...(outcome.expect ? { expect: outcome.expect } : {}),
+        modelCalls: counters.calls,
+        durationMs: Date.now() - started,
+        ...(outcome.error !== undefined ? { error: outcome.error } : {}),
+      };
+    },
+  };
+}

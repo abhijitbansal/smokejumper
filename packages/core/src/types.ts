@@ -49,7 +49,7 @@ export interface CheckContext {
   readonly excludes: readonly string[];
 }
 export interface RawFinding {
-  checkId: CheckId;
+  checkId: FindingSource;
   severity: Severity;
   gating: boolean;
   message: string;
@@ -142,9 +142,12 @@ export interface FlowExecutor {
     page: Page,
     input: { spec: Spec; flow: Flow; baseURL: string; setPhase(phase: string): void; runDir: string },
   ): Promise<FlowResult>;
+  /** warnings gathered so far (cache and pricing warnings, changed targets); read after the flow passes */
+  warnings?(): string[];
 }
 export interface Judge {
   judge(page: Page, input: { spec: Spec; runDir: string }): Promise<Judgment[]>;
+  warnings?(): string[];
 }
 export interface AuthStates {
   storageStatePath(name: string): Promise<string>;
