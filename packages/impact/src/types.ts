@@ -13,3 +13,21 @@ export interface ImportGraph {
   /** The scanned code files. */
   files: string[];
 }
+
+export type EntryKind = 'page' | 'layout' | 'root-layout' | 'api' | 'metadata' | 'global';
+
+/** What a framework adapter knows about one project-relative path. */
+export interface EntryClassification {
+  kind: EntryKind;
+  /** page: its route pattern (`/products/[id]`); api and metadata: the route of their segment. */
+  route?: string;
+  /** layout: the project-relative directory whose pages it wraps (route groups kept, e.g. `app/(shop)`). */
+  coversDir?: string;
+}
+
+export interface FrameworkAdapter {
+  readonly name: string;
+  /** Classifies a project-relative posix path; null when the path is no framework entry. */
+  classify(relPath: string): EntryClassification | null;
+  routeOfPage(relPath: string): string | null;
+}
