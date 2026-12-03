@@ -1,12 +1,11 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: { index: 'packages/cli/src/index.ts' },
-  outDir: 'packages/cli/dist',
+  entry: { index: 'src/index.ts' },
   format: ['esm'],
   platform: 'node',
   target: 'node22',
-  dts: true,
+  dts: { resolve: true },
   clean: true,
   noExternal: [/^@smokejumper\//],
 });
