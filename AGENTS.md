@@ -20,12 +20,12 @@ smokejumper is a QA agent for web apps (CLI, GitHub Action, Claude Code skill). 
 - TDD: a failing test first, seen failing, then the code.
 
 ## Commands
-Use `corepack pnpm` with `COREPACK_ENABLE_DOWNLOAD_PROMPT=0` (D5; see DECISIONS.md for the pnpm 12 fallback). Root scripts never call `pnpm` by name (D42).
-- `corepack pnpm install`
-- `corepack pnpm typecheck`
-- `corepack pnpm test`
-- `corepack pnpm build`
-- `corepack pnpm eval`
+Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D43). Root scripts never call `pnpm` by name (D42).
+- `npx -y pnpm@12.23.0 install`
+- `npx -y pnpm@12.23.0 typecheck`
+- `npx -y pnpm@12.23.0 test`
+- `npx -y pnpm@12.23.0 build`
+- `npx -y pnpm@12.23.0 eval`
 
 ## Commits
 Conventional messages, one logical change each, named files staged (never `git add -A`). Every commit message ends with:
