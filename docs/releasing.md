@@ -1,0 +1,91 @@
+# Releasing smokejumper
+
+One package is published: `smokejumper`, from `packages/cli`. The six `@smokejumper/*` libraries are private and bundled into it (D13), so they are never published.
+
+## The owner goes first
+
+Publishing needs the owner, and nothing is registered yet (`docs/decisions-pending.md`):
+
+- **P1, names.** Register the npm name `smokejumper` and the `@smokejumper` npm scope (an npm organization), the GitHub org and a domain, and run a trademark search, or pick another name. The CLI publishes unscoped; the scope keeps the library names (P7).
+- **P2, timing.** Decide whether 0.1.0 goes out now or after tuning on your apps.
+- **npm account.** The account that publishes needs two-factor authentication. Log in on your own machine with `npm login`. An agent never logs in to npm and never publishes.
+
+## What the package contains
+
+| Path | What it is |
+| --- | --- |
+| `dist/cli.js` | the `smokejumper` command |
+| `dist/index.js`, `dist/chunk-*.js` | `defineConfig` and the code the two entry points share |
+| `dist/index.d.ts` | the config types, inlined: the file imports no `@smokejumper/*` package (D55) |
+| `skills/smokejumper/SKILL.md` | the Claude Code skill, copied from `skills/` by the build |
+| `LICENSE` | Apache-2.0, copied from the repo root by the build |
+| `package.json` | the manifest as pnpm packs it |
+
+Three things to know before you publish:
+
+- **Publish with pnpm, never npm.** In the repo, `exports["."].types` points at `src/index.ts`; `publishConfig.exports` replaces it with `dist/index.d.ts`. pnpm applies `publishConfig` when it packs or publishes. npm does not, so an `npm publish` would point the types at a file the package does not contain.
+- **Every pack builds.** The `prepack` script runs `tsup`, so `pack` and `publish` ship a fresh `dist/`, `skills/` and `LICENSE` even from a clean checkout. pnpm drops the script from the published manifest.
+- **The version is bundled.** `dist/cli.js` reads `package.json` at build time for `--version`, so build after `changeset version`, never before.
+
+pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approval. After `pnpm approve smokejumper`, pnpm links the skill into the project's agent skill directories, such as `.claude/skills`. In this workspace the fixture depends on `smokejumper`, so after a build `pnpm install` lists it too. The notice never fails an install.
+
+## Steps
+
+Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is merged.
+
+1. **Gate.** Every command must pass.
+
+   ```sh
+   npx -y pnpm@12.23.0 install --frozen-lockfile
+   npx -y pnpm@12.23.0 typecheck
+   npx -y pnpm@12.23.0 test
+   npx -y pnpm@12.23.0 build
+   npx -y pnpm@12.23.0 eval
+   ```
+
+2. **Check the release plan.** `npx -y pnpm@12.23.0 changeset status --verbose` must print `smokejumper -> 0.1.0` from `.changeset/v0-1-0.md`. Read the changeset again: it lists flows, the judge and `plan`, so edit it if any of them did not land.
+
+3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match. Review the changelog, then commit the three paths with the repo's commit trailer:
+
+   ```sh
+   git add packages/cli/package.json packages/cli/CHANGELOG.md .changeset/v0-1-0.md
+   git commit
+   ```
+
+   Use the message `chore(release): smokejumper 0.1.0`.
+
+4. **Build.** `npx -y pnpm@12.23.0 build`, then `node packages/cli/dist/cli.js --version` must print `0.1.0`.
+
+5. **Check the package.**
+
+   - Run the packaging tests: `npx -y pnpm@12.23.0 vitest run --project unit packages/cli/test/packaging.test.ts`. They check the inlined types with `tsc`, the skill and license copies, the `npm pack` file list and the manifest.
+   - Pack what pnpm will publish, and read the manifest it packed:
+
+     ```sh
+     out="$(mktemp -d)"
+     (cd packages/cli && npx -y pnpm@12.23.0 pack --pack-destination "$out")
+     tar -xzf "$out/smokejumper-0.1.0.tgz" -C "$out"
+     cat "$out/package/package.json"
+     ```
+
+     The tarball holds exactly `dist/chunk-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `package.json` and `skills/smokejumper/SKILL.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
+   - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.mts`.
+
+     ```sh
+     cd "$(mktemp -d)"
+     npm init -y
+     npm install "$out/smokejumper-0.1.0.tgz"
+     npx smokejumper --version
+     npx smokejumper init
+     ```
+
+6. **Publish (the owner, logged in to npm).** `npx -y pnpm@12.23.0 changeset publish`. In this workspace changesets publishes through pnpm: it runs `pnpm publish --access public --tag latest --no-git-checks` in `packages/cli` (where `prepack` builds first), skips a version the registry already has, and creates the git tag `smokejumper@0.1.0`. Add `--otp <code>` when npm asks for a one-time password.
+
+7. **Push** the release commit and the tag: `git push origin main smokejumper@0.1.0`.
+
+8. **Verify.** `npm view smokejumper@0.1.0 version` prints `0.1.0`, and in an empty directory `npx -y smokejumper@0.1.0 --version` prints it too.
+
+## After the release
+
+- `init`'s workflow template uses `smokejumper/action@v1` (P3). That needs the GitHub org and a `v1` tag for the action; until both exist, users pin `abhijitbansal/smokejumper/action@<tag or commit>`.
+- Every later user-visible change to `smokejumper` gets a changeset: `npx -y pnpm@12.23.0 changeset`.
