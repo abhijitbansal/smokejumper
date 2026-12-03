@@ -52,4 +52,24 @@ describe('baseline files', () => {
     await writeFile(file, '{"version":2}');
     await expect(readBaseline(file)).rejects.toThrow(/baseline/);
   });
+
+  it('rejects a file with entries missing even when the version is 1, and one with the wrong version but entries', async () => {
+    const dir = await makeTempDir('sj-base-');
+    await writeFile(join(dir, 'a.json'), '{"version":1}');
+    await expect(readBaseline(join(dir, 'a.json'))).rejects.toThrow(/baseline/);
+    await writeFile(join(dir, 'b.json'), '{"version":2,"entries":[]}');
+    await expect(readBaseline(join(dir, 'b.json'))).rejects.toThrow(/baseline/);
+  });
+
+  it('rethrows a read error other than a missing file', async () => {
+    const dir = await makeTempDir('sj-base-');
+    await expect(readBaseline(dir)).rejects.toThrow();
+  });
+
+  it('orders entries by fingerprint text, ascending', async () => {
+    const dir = await makeTempDir('sj-base-');
+    const f = (fp: string): Finding => ({ id: fp.slice(0, 12), fingerprint: fp, source: 'overflow', severity: 'high', status: 'new', gating: true, route: '/', url: 'u', viewports: [375], message: 'm', evidence: {} });
+    const written = await writeBaseline(join(dir, 'b.json'), [f('b2'), f('a9'), f('c1'), f('a10')]);
+    expect(written.entries.map((e) => e.fingerprint)).toEqual(['a10', 'a9', 'b2', 'c1']);
+  });
 });
