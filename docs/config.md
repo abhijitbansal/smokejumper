@@ -10,7 +10,7 @@ The config is one file at the root of your app, `smokejumper.config.ts`, which `
 - The file must default-export the config. `defineConfig` returns its argument unchanged and only adds types.
 - Node loads the file with a dynamic import and strips TypeScript types itself (Node 22.18 or later), so write only TypeScript that can be erased: types and interfaces are fine, `enum`, `namespace` and constructor parameter properties are not.
 - The `init` template imports `defineConfig` from `smokejumper`, so the package has to be installed in the project.
-- If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` config or setup script. Rename the file to `.mts` (and update `auth.<name>.setup` for the script) to remove it.
+- If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` config or setup script. `init` avoids this: in such a package it writes `smokejumper.config.mts` and `smokejumper/auth.setup.mts` (an `.mts` file is always an ES module); with `"type": "module"` it writes `.ts` files. An existing `.ts` config or setup script can be renamed to `.mts` (update `auth.<name>.setup` too).
 
 `run`, `baseline` (without `--crawl`) and `impact` need a config and exit 2 without one. `crawl`, `baseline --crawl` and `report` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` does not read the config.
 
@@ -72,7 +72,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 
 The app under test: an absolute `http://` or `https://` URL. `run --base-url <url>` overrides it (trailing slashes are dropped), and `crawl <url>` replaces it with the origin of `<url>`. The config is a module, so an expression such as `process.env.PREVIEW_URL ?? 'http://localhost:3000'` works.
 
-Before any browser starts, `run` and `baseline` fetch this URL (a crawl fetches its start URL instead) with a 10 s timeout. Any HTTP answer counts as reachable; no answer exits 2 (`cannot reach http://localhost:3000: ECONNREFUSED`). Spec URLs are resolved against its origin, so a path in `baseURL` does not prefix them (see [specs.md](specs.md#url)).
+Before any browser starts, `run` and `baseline` fetch this URL (a crawl fetches its start URL instead) with a 10 s timeout. Any HTTP answer counts as reachable; no answer exits 2 (`cannot reach http://localhost:3000: ECONNREFUSED`). Spec URLs are relative to its path: `url: /checkout` against `https://host/app` loads `https://host/app/checkout` (see [specs.md](specs.md#url)).
 
 ### `framework`
 

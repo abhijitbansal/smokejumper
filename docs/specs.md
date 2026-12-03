@@ -31,7 +31,7 @@ The route names the page everywhere: on its findings and page results in the rep
 
 ### `url`
 
-The page that is loaded, as a path plus an optional query, for example `/checkout?cart=fixture-3-items` for fixture data. It is resolved against the origin of `baseURL`: a `baseURL` with a path (`https://example.com/shop`) does not prefix it, so write the full path (`/shop/checkout`). Findings still carry the `route`.
+The page that is loaded, as a path plus an optional query, for example `/checkout?cart=fixture-3-items` for fixture data. It is relative to the path of `baseURL`: with `baseURL: https://example.com/shop`, `url: /checkout` loads `https://example.com/shop/checkout` (and with a root `baseURL` it loads `/checkout`). It must start with a single `/`: `//host`, backslashes and control characters are rejected, so a url can never leave the base origin. Findings still carry the `route`.
 
 ### `auth`
 

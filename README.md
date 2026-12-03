@@ -38,9 +38,9 @@ npm links the `playwright` package the CLI depends on (1.64.1), so this installs
 npx smokejumper init
 ```
 
-It writes `smokejumper.config.ts`, `smokejumper/specs/.gitkeep`, `smokejumper/auth.setup.ts` and `.github/workflows/smokejumper.yml`, and adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore`. It never overwrites a file: each one that exists is listed as skipped. The framework is `nextjs-app` when `package.json` lists `next` and an `app/` or `src/app/` directory exists, else `generic`; `--framework` picks one.
+It writes `smokejumper.config.ts` (`.mts` when `package.json` has no `"type": "module"`), `smokejumper/specs/.gitkeep`, `smokejumper/auth.setup.ts` (`.mts` likewise) and `.github/workflows/smokejumper.yml`, and adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore`. It never overwrites a file: each one that exists is listed as skipped. The framework is `nextjs-app` when `package.json` lists `next` and an `app/` or `src/app/` directory exists, else `generic`; `--framework` picks one.
 
-If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning every time it loads the config. Rename the file to `smokejumper.config.mts` to remove it.
+In a package without `"type": "module"`, `init` writes `.mts` files so Node prints no `MODULE_TYPELESS_PACKAGE_JSON` warning.
 
 ### 4. Crawl the running app
 
