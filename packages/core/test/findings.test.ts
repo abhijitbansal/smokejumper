@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fingerprint, findingId, normalizeTarget, ReportSchema, silentLogger } from '../src/index';
+import { fingerprint, findingId, normalizeMessage, normalizeTarget, ReportSchema, silentLogger } from '../src/index';
 import type { Report } from '../src/index';
 
 describe('normalizeTarget', () => {
@@ -18,12 +18,25 @@ describe('normalizeTarget', () => {
     expect(normalizeTarget('.Card_title__Xy12Z > span')).toBe('.Card_title > span');
     expect(normalizeTarget('.card__title')).toBe('.card__title');
   });
-  it('replaces digit runs with N and query values with *', () => {
-    expect(normalizeTarget('Failed after 1234 ms on item 7')).toBe('Failed after N ms on item N');
+  it('replaces query values with * and keeps digits', () => {
     expect(normalizeTarget('GET /api/search?q=shoes&page=2')).toBe('GET /api/search?q=*&page=*');
-  });
-  it('keeps nth-child positions so sibling elements stay distinct', () => {
+    expect(normalizeTarget('h1.title')).not.toBe(normalizeTarget('h2.title'));
+    expect(normalizeTarget('link:/blog/post-1')).not.toBe(normalizeTarget('link:/blog/post-2'));
     expect(normalizeTarget('ul > li:nth-of-type(3)')).toBe('ul > li:nth-of-type(3)');
+  });
+  it('removes Turbopack CSS-module hashes', () => {
+    expect(normalizeTarget('.card-module__2nWZka__card')).toBe('.card-module__card');
+    expect(normalizeTarget('.page-module__a1B2c3__title > a')).toBe('.page-module__title > a');
+  });
+});
+
+describe('normalizeMessage', () => {
+  it('replaces digit runs with N and collapses whitespace', () => {
+    expect(normalizeMessage('Error at line 42:7')).toBe('Error at line N:N');
+    expect(normalizeMessage('a   b\n\tc')).toBe('a b c');
+  });
+  it('cuts at 200 characters', () => {
+    expect(normalizeMessage('x'.repeat(500))).toHaveLength(200);
   });
 });
 
