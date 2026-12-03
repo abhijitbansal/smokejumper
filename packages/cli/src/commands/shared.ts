@@ -1,6 +1,15 @@
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
+import {
+  Budget,
+  createFlowExecutor,
+  createJudge,
+  createLlmLogger,
+  createModelClient,
+  createOpenAICompatibleProvider,
+  type ModelClient,
+} from '@smokejumper/ai';
 import { defaultChecks } from '@smokejumper/checks';
 import {
   buildReport,
@@ -11,6 +20,8 @@ import {
   readBaseline,
   writeBaseline,
   silentLogger,
+  type FlowExecutor,
+  type Judge,
   type Logger,
   type Report,
   type SpecTarget,
@@ -58,7 +69,7 @@ function logger(io: Io, opts: GlobalOptions): Logger {
 
 export interface ExecuteArgs {
   io: Io;
-  opts: GlobalOptions & { json?: boolean; devServer?: boolean };
+  opts: GlobalOptions & { json?: boolean; devServer?: boolean; model?: boolean; judge?: boolean };
   config: ResolvedConfig;
   mode: 'crawl' | 'run';
   baseURL: string;
@@ -66,6 +77,40 @@ export interface ExecuteArgs {
   specs: Spec[];
   targets: SpecTarget[];
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+interface Ai {
+  client: ModelClient | null;
+  flows: FlowExecutor;
+  judge: Judge | null;
+  warnings: string[];
+}
+
+/** The model client (when there is a key, or a loopback endpoint), the flow executor and the judge. */
+function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
+  const { io, opts, config } = args;
+  const warnings: string[] = [];
+  let client: ModelClient | null = null;
+  if (opts.model !== false) {
+    const key = io.env[config.model.apiKeyEnv];
+    const loopback = LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
+    if (key || loopback) {
+      client = createModelClient({
+        provider: createOpenAICompatibleProvider({ baseURL: config.model.baseURL, apiKey: key || 'not-needed' }),
+        budget: new Budget({ maxUsd: config.budget.maxUsdPerRun, deadline: Date.now() + config.budget.maxMinutes * 60_000 }),
+        logger: createLlmLogger(join(runDir, 'llm.jsonl')),
+        baseURL: config.model.baseURL,
+        pricing: config.model.pricing,
+      });
+    } else {
+      warnings.push(`no model: ${config.model.apiKeyEnv} is not set, so flows run from the action cache and rules only and the judge is skipped`);
+    }
+  }
+  const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log });
+  const judge = client && opts.judge !== false && config.model.judge !== 'off' ? createJudge({ client, model: config.model.name }) : null;
+  return { client, flows, judge, warnings };
 }
 
 function summary(report: Report, reportPath: string, opts: GlobalOptions): string {
@@ -100,6 +145,7 @@ export async function buildRunReport(
 
   const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir));
   const browser = await launchBrowser(io);
+  const ai = args.mode === 'run' ? buildAi(args, runDir, log) : null;
   let outcome;
   try {
     outcome = await executeRun(
@@ -115,11 +161,20 @@ export async function buildRunReport(
         runDir,
         deadline: Date.now() + config.budget.maxMinutes * 60_000,
       },
-      { checks: defaultChecks, browser, auth: createAuthStates(config, { browser, baseURL: args.baseURL }), log },
+      {
+        checks: defaultChecks,
+        browser,
+        auth: createAuthStates(config, { browser, baseURL: args.baseURL }),
+        log,
+        ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}) } : {}),
+      },
     );
   } finally {
     await browser.close();
   }
+
+  if (ai) outcome.warnings.push(...ai.warnings);
+  if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;
 
   const baseline = opts.useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   const report = buildReport(
@@ -130,9 +185,9 @@ export async function buildRunReport(
       mode: args.mode,
       baseURL: args.baseURL,
       devServer: cli.devServer === true,
-      judge: 'off',
-      modelCalls: 0,
-      costUsd: 0,
+      judge: ai?.judge ? 'advisory' : 'off',
+      modelCalls: ai?.client?.calls ?? 0,
+      costUsd: ai?.client?.spentUsd ?? 0,
     },
     { baseline, specs: args.specs },
   );
@@ -150,6 +205,8 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
 }
 
 export async function recordBaseline(args: ExecuteArgs): Promise<number> {
+  // recording a baseline never spends model budget: flows replay from the cache and rules only
+  args = { ...args, opts: { ...args.opts, model: false, judge: false } };
   const { report } = await buildRunReport(args, { useBaseline: false });
   const file = resolve(args.config.root, args.config.baseline.file);
   const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed'));
@@ -162,7 +219,7 @@ export async function guarded(io: Io, opts: GlobalOptions, fn: () => Promise<num
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof InfraError || e instanceof ConfigError) {
+    if (e instanceof InfraError || e instanceof ConfigError || (e instanceof Error && e.name === 'CacheError')) {
       io.err(`error: ${e.message}\n`);
     } else if (e instanceof SpecError) {
       io.err(`error: ${e.message}\n`);

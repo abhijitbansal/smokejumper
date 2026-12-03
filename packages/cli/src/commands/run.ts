@@ -15,6 +15,10 @@ export interface RunOptions extends GlobalOptions {
   baseUrl?: string;
   devServer?: boolean;
   json?: boolean;
+  /** false with --no-model */
+  model?: boolean;
+  /** false with --no-judge */
+  judge?: boolean;
 }
 
 /** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
@@ -105,6 +109,8 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--base-url <url>', 'override baseURL from the config')
     .option('--dev-server', 'the target is a dev server: duplicate requests do not gate')
     .option('--json', 'print report.json on stdout')
+    .option('--no-model', 'never call the model: flows replay from the cache and rules only, and the judge is skipped')
+    .option('--no-judge', 'skip the advisory judge')
     .action(async (_opts: RunOptions, cmd: Command) => {
       setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io));
     });
