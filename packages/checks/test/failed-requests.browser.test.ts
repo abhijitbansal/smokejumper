@@ -67,7 +67,7 @@ describe('failed-requests check', () => {
     expect(r.findings[0]).toMatchObject({ severity: 'low', gating: false, target: 'GET /favicon.ico?v=1 404' });
   });
 
-  it.each(['clean-ok', 'clean-aborted', 'clean-third-party'])('raises nothing on %s', async (name) => {
+  it.each(['clean-ok', 'clean-aborted', 'clean-third-party', 'clean-prefetch-404'])('raises nothing on %s', async (name) => {
     const r = await run(`${name}.html`);
     expect(summarize(r), name).toEqual([]);
   });

@@ -29,6 +29,15 @@ function pathOf(url: string): string {
   }
 }
 
+function isPrefetch(req: { headers(): Record<string, string> }): boolean {
+  const h = req.headers();
+  return (
+    (h['purpose'] ?? '').toLowerCase() === 'prefetch' ||
+    (h['sec-purpose'] ?? '').toLowerCase().includes('prefetch') ||
+    h['next-router-prefetch'] === '1'
+  );
+}
+
 class FailedRequestsSession implements CheckSession {
   private readonly seen = new Map<string, Seen>();
   private readonly patterns: Array<{ suppression: Suppression; parsed: ParsedRequestPattern }> = [];
@@ -52,6 +61,7 @@ class FailedRequestsSession implements CheckSession {
       const status = res.status();
       if (status < 400) return;
       const req = res.request();
+      if (isPrefetch(req)) return;
       if (new URL(req.url()).origin !== this.ctx.origin) return;
       const path = pathOf(req.url());
       const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
@@ -66,6 +76,7 @@ class FailedRequestsSession implements CheckSession {
       });
     });
     page.on('requestfailed', (req) => {
+      if (isPrefetch(req)) return;
       if (new URL(req.url()).origin !== this.ctx.origin) return;
       const failure = req.failure()?.errorText ?? 'failed';
       if (failure.includes('ERR_ABORTED')) return;
