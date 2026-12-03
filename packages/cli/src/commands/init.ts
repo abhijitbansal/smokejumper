@@ -1,0 +1,228 @@
+import { existsSync } from 'node:fs';
+import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve } from 'node:path';
+import type { Command } from 'commander';
+import type { Io } from '../io';
+import {
+  AUTH_SETUP_TEMPLATE,
+  configTemplate,
+  DEFAULT_BASE_URL,
+  GITIGNORE_HEADER,
+  GITIGNORE_LINES,
+  INIT_FRAMEWORKS,
+  WORKFLOW_TEMPLATE,
+  type InitFramework,
+} from '../init/templates';
+import type { GlobalOptions } from './shared';
+
+export interface InitOptions extends GlobalOptions {
+  framework?: string;
+}
+
+/** loadConfig's names, in its order: writing a .ts next to any of them would shadow it or be shadowed. */
+const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
+const CONFIG_FILE = 'smokejumper.config.ts';
+const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
+const AUTH_SETUP_FILE = 'smokejumper/auth.setup.ts';
+const WORKFLOW_FILE = '.github/workflows/smokejumper.yml';
+const WORKFLOW_ALT = '.github/workflows/smokejumper.yaml';
+
+/** A file init could not read or write; the message names it. */
+class InitFileError extends Error {}
+
+const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
+const reason = (e: unknown): string => errno(e) ?? (e as Error).message;
+
+/** True when anything is at the path, a dangling symlink included. */
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (e) {
+    if (errno(e) === 'ENOENT' || errno(e) === 'ENOTDIR') return false;
+    throw e;
+  }
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+interface Detection {
+  framework: InitFramework;
+  why: string;
+  warning?: string;
+}
+
+/** nextjs-app when package.json lists next (dependencies or devDependencies) and app/ or src/app/ is a directory. */
+async function detectFramework(cwd: string): Promise<Detection> {
+  let text: string;
+  try {
+    text = await readFile(join(cwd, 'package.json'), 'utf8');
+  } catch (e) {
+    if (errno(e) === 'ENOENT') return { framework: 'generic', why: 'no package.json' };
+    return { framework: 'generic', why: 'package.json could not be read', warning: `cannot read package.json (${reason(e)}); using framework generic` };
+  }
+  let pkg: unknown;
+  try {
+    pkg = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch (e) {
+    return {
+      framework: 'generic',
+      why: 'package.json could not be parsed',
+      warning: `package.json is not valid JSON (${(e as Error).message}); using framework generic`,
+    };
+  }
+  const listsNext = (field: string): boolean => {
+    const deps = (pkg as Record<string, unknown> | null)?.[field];
+    return typeof deps === 'object' && deps !== null && Object.hasOwn(deps, 'next');
+  };
+  if (!listsNext('dependencies') && !listsNext('devDependencies')) return { framework: 'generic', why: 'next is not a dependency' };
+  for (const dir of ['app', 'src/app']) {
+    if (await isDirectory(join(cwd, dir))) return { framework: 'nextjs-app', why: `next is a dependency and ${dir}/ exists` };
+  }
+  return { framework: 'generic', why: 'next is a dependency, but there is no app/ or src/app/ directory' };
+}
+
+/** Writes the file only when nothing is at its path. The exclusive flag means a race can never overwrite. */
+async function create(cwd: string, rel: string, content: string): Promise<boolean> {
+  const file = join(cwd, rel);
+  try {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, content, { flag: 'wx' });
+    return true;
+  } catch (e) {
+    if (errno(e) === 'EEXIST' && (await exists(file))) return false;
+    throw new InitFileError(`cannot write ${rel}: ${reason(e)}`);
+  }
+}
+
+/** Appends the missing ignore lines under a `# smokejumper` header, in the file's own line ending. */
+async function updateGitignore(cwd: string): Promise<string> {
+  const file = join(cwd, '.gitignore');
+  let text: string | null = null;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (e) {
+    if (errno(e) !== 'ENOENT') throw new InitFileError(`cannot read .gitignore: ${reason(e)}`);
+  }
+  // trim() also drops a leading byte order mark: U+FEFF is whitespace to JavaScript.
+  const lines = new Set((text ?? '').split(/\r?\n/).map((l) => l.trim()));
+  // A negation (`!.auth/`) is the user's own decision about that path: leave it alone.
+  const missing = GITIGNORE_LINES.filter((l) => !lines.has(l) && !lines.has(`!${l}`));
+  if (missing.length === 0) return `skipped .gitignore (already lists ${GITIGNORE_LINES.join(' and ')})`;
+  const eol = text?.includes('\r\n') ? '\r\n' : '\n';
+  const block = `${[GITIGNORE_HEADER, ...missing].join(eol)}${eol}`;
+  try {
+    if (text === null) {
+      await writeFile(file, block, { flag: 'wx' });
+      return `created .gitignore (added ${missing.join(', ')})`;
+    }
+    const lead = text === '' ? '' : text.endsWith('\n') ? eol : `${eol}${eol}`;
+    await appendFile(file, `${lead}${block}`);
+    return `updated .gitignore (added ${missing.join(', ')})`;
+  } catch (e) {
+    throw new InitFileError(`cannot write .gitignore: ${reason(e)}`);
+  }
+}
+
+/** The nearest directory at or above `dir` that holds .git (a directory, or a file in a worktree). */
+function gitRoot(dir: string): string | null {
+  for (let d = dir; ; d = dirname(d)) {
+    if (existsSync(join(d, '.git'))) return d;
+    if (dirname(d) === d) return null;
+  }
+}
+
+/**
+ * `smokejumper init`: writes smokejumper.config.ts (framework detected, or --framework),
+ * smokejumper/specs/.gitkeep, smokejumper/auth.setup.ts and .github/workflows/smokejumper.yml,
+ * and appends the run-directory and auth-state lines to .gitignore. It never overwrites a file;
+ * each one that already exists is listed as skipped. Exit 0, or 2 on bad input or a file error.
+ */
+export async function runInit(options: InitOptions, io: Io): Promise<number> {
+  const fail = (message: string): number => {
+    io.err(`error: ${message}\n`);
+    return 2;
+  };
+  if (options.config !== undefined) {
+    return fail('init writes smokejumper.config.ts into the working directory and takes no --config; use --cwd <dir>');
+  }
+  let chosen: InitFramework | undefined;
+  if (options.framework !== undefined) {
+    if (!(INIT_FRAMEWORKS as readonly string[]).includes(options.framework)) {
+      return fail(`--framework must be one of ${INIT_FRAMEWORKS.join(', ')} (got "${options.framework}")`);
+    }
+    chosen = options.framework as InitFramework;
+  }
+  const cwd = resolve(io.cwd, options.cwd ?? '.');
+  let isDir: boolean;
+  try {
+    isDir = (await stat(cwd)).isDirectory();
+  } catch {
+    return fail(`directory not found: ${cwd}`);
+  }
+  if (!isDir) return fail(`not a directory: ${cwd}`);
+
+  const say = (line: string) => io.out(`${line}\n`);
+  try {
+    let configCreated = false;
+    let existing: string | null = null;
+    for (const name of CONFIG_NAMES) {
+      if (await exists(join(cwd, name))) {
+        existing = name;
+        break;
+      }
+    }
+    if (existing !== null) {
+      say(existing === CONFIG_FILE ? `skipped ${CONFIG_FILE} (already exists)` : `skipped ${CONFIG_FILE} (${existing} exists)`);
+    } else {
+      const detection: Detection = chosen === undefined ? await detectFramework(cwd) : { framework: chosen, why: 'from --framework' };
+      if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
+      configCreated = await create(cwd, CONFIG_FILE, configTemplate(detection.framework));
+      say(configCreated ? `created ${CONFIG_FILE} (framework ${detection.framework}: ${detection.why})` : `skipped ${CONFIG_FILE} (already exists)`);
+    }
+
+    for (const [rel, content] of [
+      [GITKEEP_FILE, ''],
+      [AUTH_SETUP_FILE, AUTH_SETUP_TEMPLATE],
+    ] as const) {
+      say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);
+    }
+
+    let workflowCreated = false;
+    if (await exists(join(cwd, WORKFLOW_ALT))) {
+      say(`skipped ${WORKFLOW_FILE} (${WORKFLOW_ALT} exists)`);
+    } else {
+      workflowCreated = await create(cwd, WORKFLOW_FILE, WORKFLOW_TEMPLATE);
+      say(workflowCreated ? `created ${WORKFLOW_FILE}` : `skipped ${WORKFLOW_FILE} (already exists)`);
+    }
+
+    say(await updateGitignore(cwd));
+
+    const root = workflowCreated ? gitRoot(cwd) : null;
+    if (root !== null && root !== cwd) {
+      io.err(
+        `warning: GitHub runs workflows only from the repository root: move ${WORKFLOW_FILE} to ${join(root, '.github', 'workflows')} and set the action's working-directory to ${relative(root, cwd)}\n`,
+      );
+    }
+    if (configCreated && options.quiet !== true) say(`next: start your app, then run npx smokejumper crawl ${DEFAULT_BASE_URL}`);
+    return 0;
+  } catch (e) {
+    return fail(e instanceof InitFileError ? e.message : `unexpected failure: ${(e as Error).message}`);
+  }
+}
+
+export function register(program: Command, io: Io, setCode: (code: number) => void): void {
+  program
+    .command('init')
+    .description('write a starter config, the specs folder, an auth setup stub, a GitHub workflow and .gitignore lines (never overwrites)')
+    .option('--framework <name>', 'impact-map adapter: nextjs-app or generic (default: detected from package.json and app/)')
+    .action(async (_opts: InitOptions, cmd: Command) => {
+      setCode(await runInit(cmd.optsWithGlobals<InitOptions>(), io));
+    });
+}
