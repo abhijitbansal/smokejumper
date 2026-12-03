@@ -1,11 +1,13 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cp, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const execFileAsync = promisify(execFile);
@@ -161,5 +163,67 @@ describe('files the build copies into the package', () => {
     const paths = ['packages/cli/LICENSE', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/package.json'];
     const r = await run('git', ['check-ignore', ...paths], { cwd: repoRoot });
     expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual(['packages/cli/LICENSE', 'packages/cli/skills/smokejumper/SKILL.md']);
+  });
+});
+
+describe('npm pack --dry-run --json', () => {
+  const requests: string[] = [];
+  let server: Server;
+  let registry: string;
+  let env: NodeJS.ProcessEnv;
+  let pack: { code: number; stdout: string; stderr: string };
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    registry = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    // None of the npm_* variables pnpm sets for its scripts, no user or global npmrc, a temp cache,
+    // no update check, and every registry request sent to the loopback server above.
+    const dir = await makeTempDir('sj-npm-');
+    env = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^npm_/i.test(k))),
+      npm_config_registry: registry,
+      npm_config_userconfig: join(dir, 'npmrc'),
+      npm_config_globalconfig: join(dir, 'npmrc-global'),
+      npm_config_cache: join(dir, 'cache'),
+      npm_config_update_notifier: 'false',
+    };
+    pack = await run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: cliDir, env });
+  }, 60_000);
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('lists the bundles, the declaration file, the skill, LICENSE and package.json, and nothing from src/ or test/', async () => {
+    expect({ code: pack.code, stderr: pack.stderr }).toEqual({ code: 0, stderr: '' });
+    const [entry, ...others] = JSON.parse(pack.stdout) as Array<{ name: string; files: Array<{ path: string }> }>;
+    expect(others).toEqual([]);
+    const paths = (entry?.files ?? []).map((f) => f.path).sort();
+    const chunks = paths.filter((p) => /^dist\/chunk-[A-Z0-9]+\.js$/.test(p));
+    expect(paths.filter((p) => !chunks.includes(p))).toEqual([
+      'LICENSE',
+      'dist/cli.js',
+      'dist/index.d.ts',
+      'dist/index.js',
+      'package.json',
+      'skills/smokejumper/SKILL.md',
+    ]);
+    // The shared chunks are hash-named; every one tsup wrote must ship, since index.js and cli.js import them.
+    const written = (await readdir(join(cliDir, 'dist'))).filter((f) => f.startsWith('chunk-')).map((f) => `dist/${f}`);
+    expect(chunks).toEqual(written.sort());
+    expect(paths.filter((p) => /^(src|test)\//.test(p))).toEqual([]);
+  });
+
+  it('asks the registry nothing, and npm does send registry requests to the recording server', async () => {
+    expect(requests).toEqual([]);
+    // Positive control: npm resolves its registry to the loopback server, which records what npm asks.
+    expect((await run('npm', ['config', 'get', 'registry'], { cwd: cliDir, env })).stdout.trim()).toBe(registry);
+    const view = await run('npm', ['view', 'smokejumper', 'version'], { cwd: cliDir, env });
+    expect(view.code).not.toBe(0);
+    expect(requests).toEqual(['GET /smokejumper']);
   });
 });
