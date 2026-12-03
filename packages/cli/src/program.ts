@@ -1,7 +1,10 @@
 import { Command, CommanderError } from 'commander';
 import pkg from '../package.json' with { type: 'json' };
 import { register as registerBaseline } from './commands/baseline';
+import { register as registerComment } from './commands/comment';
 import { register as registerCrawl } from './commands/crawl';
+import { register as registerImpact } from './commands/impact';
+import { register as registerInit } from './commands/init';
 import { register as registerReport } from './commands/report';
 import { register as registerRun } from './commands/run';
 import type { Io } from './io';
@@ -16,10 +19,13 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
     .option('--verbose', 'print warnings and stack traces')
     .exitOverride()
     .configureOutput({ writeOut: (s) => io.out(s), writeErr: (s) => io.err(s) });
+  registerInit(program, io, setCode);
   registerCrawl(program, io, setCode);
+  registerImpact(program, io, setCode);
   registerRun(program, io, setCode);
   registerBaseline(program, io, setCode);
   registerReport(program, io, setCode);
+  registerComment(program, io, setCode);
   return program;
 }
 

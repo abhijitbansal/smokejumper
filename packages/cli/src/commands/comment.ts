@@ -2,9 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { ReportSchema, type Report } from '@smokejumper/core';
-import { GitHubError, readPullRequestContext, upsertPrComment } from '@smokejumper/report';
-// MERGE: switch to `import { renderMarkdown } from '@smokejumper/report'` once its index exports it.
-import { renderMarkdown } from '../../../report/src/markdown';
+import { GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment } from '@smokejumper/report';
 import type { Io } from '../io';
 import type { GlobalOptions } from './shared';
 
