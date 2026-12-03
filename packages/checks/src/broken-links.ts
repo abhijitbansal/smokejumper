@@ -66,7 +66,8 @@ class BrokenLinksSession implements CheckSession {
   async evaluate(): Promise<RawFinding[]> {
     const out: RawFinding[] = [];
     for (const c of this.checked) {
-      if (c.status !== null && c.status < 400) continue;
+      // 401 means the page exists and wants credentials (a basic-auth demo, a members area); it is not broken
+      if (c.status !== null && (c.status < 400 || c.status === 401)) continue;
       const suppression: Suppression | undefined = this.ctx.suppressions.find((s) =>
         matchesPathGlobs([s.pattern], new URL(c.url).pathname),
       );

@@ -10,6 +10,8 @@ describe('broken-links check', () => {
       routes: {
         '/ok': respond.html('<!doctype html><html lang="en"><title>ok</title><main><h1>ok</h1></main></html>'),
         '/server-error': respond.status(500),
+        '/basic-auth': respond.status(401),
+        '/digest-auth': respond.status(401),
         '/logout': respond.status(404),
         '/account/sign-out': respond.status(404),
       },
@@ -28,6 +30,13 @@ describe('broken-links check', () => {
     expect(missing.selector).toContain('first');
     expect(missing.message).toContain('404');
     expect(r.findings.find((f) => f.target === 'link:/server-error')!.message).toContain('500');
+  });
+
+  it('does not report a link that answers 401: the page exists and asks for credentials (found crawling the-internet.herokuapp.com)', async () => {
+    const r = await run('clean-auth-links.html');
+    expect(r.findings).toEqual([]);
+    expect(r.warnings).toEqual([]);
+    expect((await run('trigger-broken-links.html')).findings).toHaveLength(2); // positive control: 404 and 500 still report
   });
 
   it('skips mailto, tel, hash, external and logout links without requesting them', async () => {

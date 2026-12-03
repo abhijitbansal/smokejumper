@@ -27,8 +27,7 @@ interface Job {
 function normalizeUrl(raw: string, base?: string): string {
   const u = new URL(raw, base);
   u.hash = '';
-  if (u.pathname.length > 1 && u.pathname.endsWith('/')) u.pathname = u.pathname.slice(0, -1);
-  return u.href;
+  return u.href; // a trailing slash is kept: some servers serve /dir/ and 404 /dir
 }
 
 function specForPath(specs: Spec[], pathname: string): Spec | undefined {

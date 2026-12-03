@@ -239,6 +239,27 @@ describe('executeRun', () => {
     }
   });
 
+  it('crawl: a link ending in a slash is visited as written (a server may serve /dir/ and 404 /dir)', async () => {
+    await fresh();
+    const site = await startServer({
+      routes: {
+        '/': page('Home', '<a href="/dir/">dir</a>'),
+        '/dir/': page('Dir'),
+        '/dir': respond.status(404),
+      },
+    });
+    try {
+      const outcome = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${site.url}/`, maxPages: 5, excludes: [], viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.map((p) => [new URL(p.url).pathname, p.status]).sort()).toEqual([['/', 200], ['/dir/', 200]]);
+      expect(site.requests.map((r) => r.url)).not.toContain('/dir');
+    } finally {
+      await site.close();
+    }
+  });
+
   it('crawl: respects maxPages and says so', async () => {
     await fresh();
     const outcome = await executeRun(
