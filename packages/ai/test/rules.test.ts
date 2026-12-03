@@ -96,6 +96,10 @@ describe('parseStepRule (D33)', () => {
     ['Open /orders', goto('/orders')],
     ['Visit "/blog/hello"', goto('/blog/hello')],
     ['Navigate to /about.', goto('/about')],
+    ['Go to "/search?q=red shoes"', goto('/search?q=red shoes')],
+    // a value may contain "and"; only a second instruction makes a step compound
+    ['Fill Notes with salt and pepper', fillAll('Notes', 'salt and pepper')],
+    ['Fill Notes with "a@b.co and Password with x"', fillAll('Notes', 'a@b.co and Password with x')],
   ];
 
   it.each(table)('%s', (step, expected) => {
@@ -130,6 +134,13 @@ describe('parseStepRule (D33)', () => {
     'Select',
     'Check',
     `Click ${'x'.repeat(201)}`,
+    // compound steps: the first field or path would resolve uniquely and get the rest as its value
+    'Fill Email with a@b.co and Password with secret',
+    'Fill Email with a@b.co and the Password field with secret',
+    'Fill Email with a@b.co then click Next',
+    'Type a@b.co into Email and press Enter',
+    'Go to /cart and click Checkout',
+    'Go to /cart page', // an unquoted path is one token; quote a path with spaces
     '',
     '   ',
   ])('no pattern matches %j', (step) => {
@@ -154,6 +165,8 @@ describe('parseExpectRule', () => {
     ['Clicking Place order goes to /checkout/confirmation and shows "Order #"', [url('/checkout/confirmation'), visible('Order #')]],
     ['shows "Order #" and URL contains /confirmation', [visible('Order #'), url('/confirmation')]],
     ['shows "Order #", and the URL contains /confirmation', [visible('Order #'), url('/confirmation')]],
+    ['shows "Order #" and the page shows "Thank you"', [visible('Order #'), visible('Thank you')]],
+    ['The cart badge shows "1"', [visible('1')]],
   ];
 
   it.each(table)('%s', (text, expected) => {
@@ -164,6 +177,12 @@ describe('parseExpectRule', () => {
   it.each([
     'Order confirmation page shows an order number',
     'shows "Order #" and the total is correct', // a clause the rules cannot check: leave all of it to the model
+    // a subject must be a plain noun phrase, or it could hide a condition the assertions would drop
+    'The total is right and shows "Thank you"',
+    'Total equals $45 and shows "Thank you"',
+    'Total equals $45 shows "Thank you"',
+    'Shipping is added, then shows "Thank you"',
+    'The "Thanks" banner shows "Order #"',
     'URL contains "Order"',
     'URL contains confirmation',
     'Page no longer shows "Error"',

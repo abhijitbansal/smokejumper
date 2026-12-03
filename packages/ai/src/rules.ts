@@ -193,8 +193,20 @@ function gotoRule(s: string): Action[] | null {
   const m = /^(?:go\s+to|open|visit|navigate\s+to)\s+(.+)$/i.exec(s);
   if (!m) return null;
   const raw = (m[1] as string).trim();
-  const path = unquote(raw) ?? raw;
-  return path.startsWith('/') ? valid([{ kind: 'goto', path }]) : null;
+  const path = unquote(raw) ?? (/\s/.test(raw) ? null : raw); // "/cart page" is not a path
+  return path?.startsWith('/') ? valid([{ kind: 'goto', path }]) : null;
+}
+
+// A second instruction in one step ("... and click Next", "... then ...", "Fill A with x and B with y")
+// is the model's job: a single rule action would take the rest of the sentence as its value or name,
+// and its first target could still resolve to exactly one element. Quoted text never counts.
+const SECOND_INSTRUCTION =
+  /(?:^|[\s,])(?:and|&)\s+(?:then\s+)?(?:click|press|tap|fill|enter|type|select|choose|check|uncheck|tick|untick|go|open|visit|navigate|submit|wait|scroll|hover)\b/i;
+const SECOND_VALUE = /\s(?:with|as|into)\s.*\sand\s.*\s(?:with|as|into)\s/i;
+
+function isCompound(s: string): boolean {
+  const bare = s.replace(/"[^"]*"|“[^”]*”|‘[^’]*’|(?<=^|\s)'[^']*'(?=$|[\s.,])/g, '""');
+  return /\bthen\b/i.test(bare) || SECOND_INSTRUCTION.test(bare) || SECOND_VALUE.test(bare);
 }
 
 // "Press <key>" before the click rule, so "Press Enter" is a key and "Press Place order" a click.
@@ -202,7 +214,7 @@ const STEP_RULES = [keyRule, clickRule, fillRule, selectRule, checkRule, gotoRul
 
 export function parseStepRule(step: string): RuleCandidate[] | null {
   const s = trimStep(step);
-  if (!s) return null;
+  if (!s || isCompound(s)) return null;
   for (const rule of STEP_RULES) {
     const actions = rule(s);
     if (actions) return actions;
@@ -220,8 +232,20 @@ const CLAUSES: ReadonlyArray<readonly [RegExp, (value: string) => Assertion]> = 
   [new RegExp(String.raw`(?:goes|redirects)\s+to\s+${PATH}`, 'iy'), (pathIncludes) => ({ kind: 'url', pathIncludes })],
 ];
 const AND = /,?\s+and\s+/iy;
-// A subject that negates ("never shows", "no longer shows") would invert the check: leave it to the model.
+// A subject must be a plain noun phrase ("Order confirmation page", "The cart badge"). Anything that
+// could carry a condition of its own (a verb, a conjunction, punctuation, a quoted value, a negation)
+// makes the whole text the model's job, because the assertions would silently drop that condition.
+const SUBJECT_STOP =
+  /(?:^|\s)(?:and|or|but|then|if|when|after|before|is|are|was|were|be|been|has|have|had|equals?|matches?|includes?|contains?|shows?|displays?|lists?|reads?|says?|totals?|becomes?|stays?|remains?|appears?|goes|redirects?|does|do|did|should|must|will|can|could|would)(?=\s|$)/i;
 const NEGATION = /\b(?:not|no|never|none|nothing|without|cannot|hides?|hidden|disappears?)\b|n['’]t\b/i;
+const MAX_SUBJECT_WORDS = 8;
+
+function plainSubject(subject: string): boolean {
+  if (subject === '') return true;
+  if (/[,;:!?()[\]{}"“”‘’]/.test(subject)) return false;
+  if (subject.split(/\s+/).length > MAX_SUBJECT_WORDS) return false;
+  return !SUBJECT_STOP.test(subject) && !NEGATION.test(subject) && !/\burl$/i.test(subject);
+}
 
 function clauseAt(s: string, pos: number): { assertion: Assertion; end: number } | null {
   for (const [re, make] of CLAUSES) {
@@ -233,37 +257,34 @@ function clauseAt(s: string, pos: number): { assertion: Assertion; end: number }
   return null;
 }
 
-function clausesFrom(s: string, start: number): Assertion[] | null {
-  const out: Assertion[] = [];
-  let pos = start;
-  for (;;) {
-    const clause = clauseAt(s, pos);
-    if (!clause) return null;
-    out.push(clause.assertion);
-    pos = clause.end;
-    if (pos === s.length) return out;
-    AND.lastIndex = pos;
-    if (!AND.exec(s)) return null;
-    pos = AND.lastIndex;
+/** Clauses from `pos` to the end: each one after an optional plain subject, joined by "and". */
+function clausesFrom(s: string, pos: number): Assertion[] | null {
+  for (let p = pos; p < s.length; p++) {
+    if (p > pos && (!/\s/.test(s[p - 1] as string) || /\s/.test(s[p] as string))) continue; // clauses start at a word
+    const subject = s.slice(pos, p).trim();
+    if (subject.split(/\s+/).length > MAX_SUBJECT_WORDS) break; // only gets longer from here
+    if (!plainSubject(subject)) continue;
+    const clause = clauseAt(s, p);
+    if (!clause) continue;
+    if (clause.end === s.length) return [clause.assertion];
+    AND.lastIndex = clause.end;
+    if (!AND.exec(s)) continue;
+    const rest = clausesFrom(s, AND.lastIndex);
+    if (rest) return [clause.assertion, ...rest];
   }
+  return null;
 }
 
 /**
- * `[subject] <clause> [and <clause>]...`, where a clause is `shows|displays|contains [the text] "<text>"`
- * (visible text), `URL contains|includes <path>` or `goes|redirects to <path>` (url path). The subject
- * is free prose ("Order confirmation page") unless it negates or ends in "URL".
+ * `[subject] <clause> [and [subject] <clause>]...`, where a clause is
+ * `shows|displays|contains [the text] "<text>"` (visible text), `URL contains|includes <path>` or
+ * `goes|redirects to <path>` (url path), and a subject is a plain noun phrase. Returns null unless
+ * the whole text is covered, so an assertion list is never weaker than the sentence.
  */
 export function parseExpectRule(text: string): Assertion[] | null {
   const s = trimStep(text);
   if (!s || s.length > 1000) return null;
-  for (let p = 0; p < s.length; p++) {
-    if (p > 0) {
-      if (!/\s/.test(s[p - 1] as string) || /\s/.test(s[p] as string)) continue; // clauses start at a word
-      const subject = s.slice(0, p).trim();
-      if (/\burl$/i.test(subject) || NEGATION.test(subject)) continue;
-    }
-    const assertions = clausesFrom(s, p);
-    if (assertions) return assertions.every((a) => AssertionSchema.safeParse(a).success) ? assertions : null;
-  }
-  return null;
+  const assertions = clausesFrom(s, 0);
+  if (!assertions) return null;
+  return assertions.every((a) => AssertionSchema.safeParse(a).success) ? assertions : null;
 }
