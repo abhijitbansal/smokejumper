@@ -1,0 +1,133 @@
+import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadSpecs } from '@smokejumper/spec';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
+import { page, runCli, tempProject } from './helpers';
+
+describe('plan command', () => {
+  let site: TestServer;
+  let fake: FakeOpenAI;
+  beforeAll(async () => {
+    site = await startServer({
+      routes: {
+        '/': respond.html(`<!doctype html><html lang="en"><head><title>Home | Shop</title></head><body><main><h1>Home</h1><a href="/about">About</a> <a href="/contact">Contact</a> <a href="/gone">Gone</a> <a href="/logout">Log out</a></main></body></html>`),
+        '/about': respond.html(page('<p>About us</p>')),
+        '/contact': respond.html(`<!doctype html><html lang="en"><head><title>Contact</title></head><body><main><h1>Contact us</h1><a href="/">Home</a></main></body></html>`),
+      },
+    });
+    fake = await startFakeOpenAI(() => ({
+      body: chatCompletion(JSON.stringify({ purpose: 'Drafted by the fake model.', flows: [], invariants: ['The page has a heading'] }), { prompt_tokens: 500, completion_tokens: 50 }),
+    }));
+  });
+  afterAll(async () => {
+    await site.close();
+    await fake.close();
+  });
+
+  const config = (model = '') =>
+    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440]${model} });\n`;
+  const EXISTING = '---\nroute: /about\npurpose: Hand written.\nstatus: approved\n---\n\nKeep me.\n';
+  const project = (files: Record<string, string> = {}, model = '') =>
+    tempProject({ 'smokejumper.config.ts': config(model), 'smokejumper/specs/about.md': EXISTING, ...files }, { linkCli: true });
+  const specsOf = async (cwd: string) => (await readdir(join(cwd, 'smokejumper', 'specs'))).sort();
+
+  it('--all --no-model drafts a valid draft spec for every crawled route without one, and skips the one that has a spec', async () => {
+    const cwd = await project();
+    const r = await runCli(['plan', '--all', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'contact.md', 'index.md']);
+    expect(await readFile(join(cwd, 'smokejumper/specs/about.md'), 'utf8')).toBe(EXISTING);
+    const loaded = await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd);
+    expect(loaded.errors).toEqual([]);
+    const drafts = loaded.specs.filter((s) => s.id !== 'about');
+    expect(drafts.map((s) => [s.id, s.frontmatter.route, s.frontmatter.status, s.frontmatter.purpose, s.frontmatter.flows])).toEqual([
+      ['contact', '/contact', 'draft', 'Contact', []],
+      ['index', '/', 'draft', 'Home | Shop', []],
+    ]);
+    expect(drafts[0]!.body).toContain('TODO');
+    expect(r.stderr).toContain('plan: drafted 2 specs (skeletons), skipped 1 that already have a spec');
+  });
+
+  it('a human edit survives a re-plan: the edited draft is byte-identical and nothing new is drafted', async () => {
+    const cwd = await project();
+    await runCli(['plan', '--all', '--no-model'], { cwd });
+    const edited = (await readFile(join(cwd, 'smokejumper/specs/contact.md'), 'utf8')).replace('Contact', 'Contact form, edited by a person');
+    await writeFile(join(cwd, 'smokejumper/specs/contact.md'), edited);
+    const again = await runCli(['plan', '--all', '--no-model'], { cwd });
+    expect(again.code).toBe(0);
+    expect(await readFile(join(cwd, 'smokejumper/specs/contact.md'), 'utf8')).toBe(edited);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'contact.md', 'index.md']);
+    expect(again.stderr).toContain('plan: drafted 0 specs');
+  });
+
+  it('a file that is already there is never overwritten even when its route differs', async () => {
+    const cwd = await project({ 'smokejumper/specs/contact.md': '---\nroute: /other\npurpose: Not the contact page.\nstatus: approved\n---\n' });
+    await runCli(['plan', '/contact', '--no-model'], { cwd });
+    expect(await readFile(join(cwd, 'smokejumper/specs/contact.md'), 'utf8')).toContain('Not the contact page.');
+    expect(await specsOf(cwd)).toEqual(['about.md', 'contact-2.md', 'contact.md']);
+  });
+
+  it('with a model, drafts use the planner answer, one call per page, and write llm.jsonl', async () => {
+    fake.requests.length = 0;
+    const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+    const r = await runCli(['plan', '--all'], { cwd });
+    expect(r.code).toBe(0);
+    expect(fake.requests).toHaveLength(2);
+    const loaded = await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd);
+    expect(loaded.errors).toEqual([]);
+    const drafts = loaded.specs.filter((s) => s.id !== 'about');
+    expect(drafts.map((s) => [s.frontmatter.purpose, s.frontmatter.invariants, s.frontmatter.status])).toEqual([
+      ['Drafted by the fake model.', ['The page has a heading'], 'draft'],
+      ['Drafted by the fake model.', ['The page has a heading'], 'draft'],
+    ]);
+    expect(r.stderr).toContain('plan: drafted 2 specs (2 by the model)');
+    const runsDir = join(cwd, '.smokejumper', 'runs');
+    const runId = (await readdir(runsDir)).find((n) => n !== 'latest.txt');
+    expect((await readFile(join(runsDir, runId!, 'llm.jsonl'), 'utf8')).trim().split('\n')).toHaveLength(2);
+    const planPrompt = JSON.stringify(fake.requests[0]!.body.messages);
+    expect(planPrompt).toContain('heading');
+  });
+
+  it('--no-model never contacts the model, even when one is configured', async () => {
+    fake.requests.length = 0;
+    const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+    await runCli(['plan', '--all', '--no-model'], { cwd });
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('plans one route given as a path or a full URL', async () => {
+    const byPath = await project();
+    expect((await runCli(['plan', '/contact', '--no-model'], { cwd: byPath })).code).toBe(0);
+    expect(await specsOf(byPath)).toEqual(['about.md', 'contact.md']);
+    const byUrl = await project();
+    await runCli(['plan', `${site.url}/contact`, '--no-model'], { cwd: byUrl });
+    expect(await specsOf(byUrl)).toEqual(['about.md', 'contact.md']);
+  });
+
+  it('--base-url overrides the config, and a route that does not exist is an error', async () => {
+    const cwd = await project();
+    const ok = await runCli(['plan', '/contact', '--no-model', '--base-url', site.url], { cwd });
+    expect(ok.code).toBe(0);
+    const missing = await runCli(['plan', '/gone', '--no-model'], { cwd });
+    expect(missing.code).toBe(2);
+    expect(missing.stderr).toContain('/gone');
+  });
+
+  it('exits 2 without a route or --all, without a config, and when the site is unreachable', async () => {
+    const cwd = await project();
+    const none = await runCli(['plan', '--no-model'], { cwd });
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain('--all');
+    const noConfig = await runCli(['plan', '--all', '--no-model'], { cwd: await tempProject() });
+    expect(noConfig.code).toBe(2);
+    expect(noConfig.stderr).toContain('smokejumper init');
+    const dead = await startServer();
+    const url = dead.url;
+    await dead.close();
+    const unreachable = await runCli(['plan', '--all', '--no-model', '--base-url', url], { cwd });
+    expect(unreachable.code).toBe(2);
+    expect(unreachable.stderr).toContain(`cannot reach ${url}`);
+  });
+});

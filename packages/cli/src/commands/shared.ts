@@ -47,7 +47,7 @@ export async function checkReachable(url: string): Promise<void> {
   }
 }
 
-async function launchBrowser(io: Io): Promise<Browser> {
+export async function launchBrowser(io: Io): Promise<Browser> {
   const ws = io.env.SMOKEJUMPER_BROWSER_WS;
   try {
     return ws ? await chromium.connect(ws) : await chromium.launch({ headless: true });
@@ -58,7 +58,7 @@ async function launchBrowser(io: Io): Promise<Browser> {
   }
 }
 
-function logger(io: Io, opts: GlobalOptions): Logger {
+export function logger(io: Io, opts: GlobalOptions): Logger {
   return {
     debug: (m) => opts.verbose && io.err(`debug: ${m}\n`),
     info: (m) => !opts.quiet && io.err(`${m}\n`),
@@ -88,26 +88,40 @@ interface Ai {
   warnings: string[];
 }
 
-/** The model client (when there is a key, or a loopback endpoint), the flow executor and the judge. */
+export function modelAvailable(io: Io, config: ResolvedConfig, opts: { model?: boolean }): boolean {
+  if (opts.model === false) return false;
+  return Boolean(io.env[config.model.apiKeyEnv]) || LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
+}
+
+/** The model client when there is a key, or a loopback endpoint; otherwise null and a warning. */
+export function clientFromConfig(
+  io: Io,
+  config: ResolvedConfig,
+  opts: { model?: boolean },
+  llmLog: () => string,
+): { client: ModelClient | null; warnings: string[] } {
+  const warnings: string[] = [];
+  if (opts.model === false) return { client: null, warnings };
+  const key = io.env[config.model.apiKeyEnv];
+  const loopback = LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
+  if (!key && !loopback) {
+    warnings.push(`no model: ${config.model.apiKeyEnv} is not set, so flows run from the action cache and rules only and the judge is skipped`);
+    return { client: null, warnings };
+  }
+  const client = createModelClient({
+    provider: createOpenAICompatibleProvider({ baseURL: config.model.baseURL, apiKey: key || 'not-needed' }),
+    budget: new Budget({ maxUsd: config.budget.maxUsdPerRun, deadline: Date.now() + config.budget.maxMinutes * 60_000 }),
+    logger: createLlmLogger(llmLog()),
+    baseURL: config.model.baseURL,
+    pricing: config.model.pricing,
+  });
+  return { client, warnings };
+}
+
+/** The model client, the flow executor and the judge. */
 function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
   const { io, opts, config } = args;
-  const warnings: string[] = [];
-  let client: ModelClient | null = null;
-  if (opts.model !== false) {
-    const key = io.env[config.model.apiKeyEnv];
-    const loopback = LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
-    if (key || loopback) {
-      client = createModelClient({
-        provider: createOpenAICompatibleProvider({ baseURL: config.model.baseURL, apiKey: key || 'not-needed' }),
-        budget: new Budget({ maxUsd: config.budget.maxUsdPerRun, deadline: Date.now() + config.budget.maxMinutes * 60_000 }),
-        logger: createLlmLogger(join(runDir, 'llm.jsonl')),
-        baseURL: config.model.baseURL,
-        pricing: config.model.pricing,
-      });
-    } else {
-      warnings.push(`no model: ${config.model.apiKeyEnv} is not set, so flows run from the action cache and rules only and the judge is skipped`);
-    }
-  }
+  const { client, warnings } = clientFromConfig(io, config, opts, () => join(runDir, 'llm.jsonl'));
   const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log });
   const judge = client && opts.judge !== false && config.model.judge !== 'off' ? createJudge({ client, model: config.model.name }) : null;
   return { client, flows, judge, warnings };
