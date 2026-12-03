@@ -26,7 +26,7 @@ describe('config crawl.exclude', () => {
       { linkCli: true },
     );
     server.requests.length = 0;
-    const r = await runCli(['run'], { cwd });
+    const r = await runCli(['run', '--no-model'], { cwd });
     const requested = server.requests.map((q) => q.url);
     expect(requested).not.toContain('/auth/end');
     expect(requested).not.toContain('/logout');
@@ -42,7 +42,7 @@ describe('config crawl.exclude', () => {
       { 'smokejumper.config.ts': config([]), 'smokejumper/specs/links.md': spec },
       { linkCli: true },
     );
-    await runCli(['run'], { cwd });
+    await runCli(['run', '--no-model'], { cwd });
     const { report } = await latestRun(cwd);
     expect(report.findings.map((f: { details: { url: string } }) => new URL(f.details.url).pathname).sort()).toEqual(['/auth/end', '/gone']);
   });
