@@ -1,0 +1,363 @@
+{
+  "title": "feat/v0.1: manual test checklist",
+  "subtitle": "What automated tests and the headless browser could not cover",
+  "preset": "checklist",
+  "meta": {
+    "date": "2026-12-03",
+    "branch": "feat/v0.1",
+    "repo": "smokejumper"
+  },
+  "generatedBy": {
+    "agent": "Devin"
+  },
+  "sections": [
+    {
+      "type": "checklist",
+      "title": "Confirm smokejumper v0.1 end to end",
+      "label": "Manual checks",
+      "key": "smokejumper-feat-v0-1",
+      "intro": "This branch builds smokejumper v0.1: a CLI (init, crawl, plan, impact, run, baseline, report, comment), seven code checks, page specs with suppressions, baseline mode, JSON, HTML, JUnit and PR Markdown reports, flows with a committed action cache, rules first and model healing, an advisory judge, the planner, draft specs for new routes, the diff-to-spec impact map, a GitHub Action, a Claude Code skill and plugin, docs and architecture diagrams.\n\nAlready verified by automation: typecheck; 1,081 unit and browser tests; `pnpm eval` on the buggy-shop fixture (recall 100% and 0 false positives in run and crawl modes); mutation score 78.9%; a crawl of three public practice sites. Also verified once by hand: a real model run on local Ollama (gemma4 and qwen3.6), where the judge caught the planted total bug; a non-interactive Claude Code run of the shipped skill; and make-diagram's own page check.\n\nNot verified, and listed below: a hosted model provider, a real GitHub PR comment, interactive Claude Code use, a fresh project from `init`, your own apps, and installing the packed tarball.",
+      "groups": [
+        {
+          "title": "Start here",
+          "items": [
+            {
+              "text": "Install the workspace",
+              "steps": [
+                "cd ~/projects/smokejumper, then npx -y pnpm@12.23.0 install --frozen-lockfile"
+              ],
+              "expect": "Install finishes without errors (corepack cannot run pnpm 12, so npx is used)."
+            },
+            {
+              "text": "Build and run the full gate",
+              "steps": [
+                "npx -y pnpm@12.23.0 typecheck && npx -y pnpm@12.23.0 test && npx -y pnpm@12.23.0 build"
+              ],
+              "expect": "Typecheck is clean, every test passes (1,064 at hand-off), and packages/cli/dist/cli.js exists."
+            },
+            {
+              "text": "Run the fixture eval",
+              "steps": [
+                "npx -y pnpm@12.23.0 eval"
+              ],
+              "expect": "Both modes show recall 100% and 0 false positives; run mode finds 7 of 7 bugs, crawl mode 6 of 6."
+            }
+          ]
+        },
+        {
+          "title": "End to end on the fixture",
+          "intro": "Uses the buggy-shop app with planted bugs and traps. Keep the server running for this group.",
+          "items": [
+            {
+              "text": "Start the fixture app",
+              "steps": [
+                "npx -y pnpm@12.23.0 fixture:build && npx -y pnpm@12.23.0 fixture:start",
+                "Open http://localhost:3100 in a browser"
+              ],
+              "expect": "Buggy Shop loads, and the header links every page."
+            },
+            {
+              "text": "Run every spec against it",
+              "steps": [
+                "cd fixtures/buggy-shop && node ../../packages/cli/dist/cli.js run"
+              ],
+              "expect": "FAIL with exit 1: 7 findings, 6 gating, 1 suppressed (the expected 401 on /orders)."
+            },
+            {
+              "text": "Read the HTML report",
+              "steps": [
+                "node ../../packages/cli/dist/cli.js report latest",
+                "Open a finding's screenshot link",
+                "Run npx playwright show-trace on one traces/*.zip from that run"
+              ],
+              "expect": "The report opens in the browser, readable at phone and desktop width; screenshots show the defect; the trace viewer opens."
+            },
+            {
+              "text": "Baseline, then a new bug fails",
+              "steps": [
+                "node ../../packages/cli/dist/cli.js baseline",
+                "node ../../packages/cli/dist/cli.js run (exit 0)",
+                "Add <img src=\"/nope.png\" alt=\"x\"> to app/about/page.tsx, rebuild and restart the fixture, run again",
+                "Revert the edit"
+              ],
+              "expect": "After the baseline, run exits 0. With the new image, run exits 1 and only that finding is new."
+            },
+            {
+              "text": "Changed-only run picks the right specs",
+              "steps": [
+                "Edit one page, for example app/compare/page.tsx (a comment is enough), without committing",
+                "node ../../packages/cli/dist/cli.js impact --base HEAD --json",
+                "node ../../packages/cli/dist/cli.js run --changed --base HEAD",
+                "Revert the edit"
+              ],
+              "expect": "Impact lists only the compare spec, with the file as its reason; run tests only that route."
+            },
+            {
+              "text": "Summary and JUnit files match the report",
+              "steps": [
+                "Open summary.md and junit.xml in the latest run directory"
+              ],
+              "expect": "summary.md starts with the smokejumper marker and says FAIL; junit.xml has a failure for each gating finding."
+            }
+          ]
+        },
+        {
+          "title": "Hosted model provider",
+          "intro": "The local Ollama path is verified (D136). These check a hosted OpenAI-compatible provider. They need SMOKEJUMPER_API_KEY and cost a few cents per run.",
+          "items": [
+            {
+              "text": "Judge flags the shipping-total bug",
+              "steps": [
+                "export SMOKEJUMPER_API_KEY=<key>",
+                "cd fixtures/buggy-shop && node ../../packages/cli/dist/cli.js run --spec checkout"
+              ],
+              "expect": "The report's Judgments section marks the invariant 'Order total equals sum of line items plus shipping' as fail with a sensible reason, and the exit code is unchanged (advisory)."
+            },
+            {
+              "text": "The model log keeps secrets out",
+              "steps": [
+                "Open llm.jsonl in that run directory and search it for your key"
+              ],
+              "expect": "The key does not appear anywhere; images are logged as ref, sha256 and bytes, never base64."
+            },
+            {
+              "text": "Resolver heals a flow in one call",
+              "steps": [
+                "Rename the 'Place order' button in app/checkout to 'Complete purchase', then rebuild and restart",
+                "Run the checkout spec twice",
+                "git checkout fixtures/buggy-shop (restores the page and the cache)"
+              ],
+              "expect": "The first run heals the step with 1 model call and marks it healed; the second run makes 0 calls."
+            },
+            {
+              "text": "Planner drafts a sensible spec",
+              "steps": [
+                "Point plan at a page with no spec, for example a new route you add, then run node ../../packages/cli/dist/cli.js plan /that-route"
+              ],
+              "expect": "A draft spec is written with status draft, a purpose that matches the page, and plausible flows and invariants; existing specs are untouched."
+            },
+            {
+              "text": "Budget stops spending",
+              "steps": [
+                "Set budget.maxUsdPerRun to 0.001 in the fixture config and delete the checkout cache file",
+                "Run the checkout spec, then restore both with git"
+              ],
+              "expect": "Steps end skipped-budget, nothing gates on them, and the exit code is 3 when no other finding gates."
+            }
+          ]
+        },
+        {
+          "title": "GitHub Action and PR comment",
+          "intro": "Needs a repository with pull requests and a reachable preview URL. Until the smokejumper org exists, point uses: at this repo's action folder on the feat/v0.1 branch (decisions-pending P3).",
+          "items": [
+            {
+              "text": "The Action runs on a PR",
+              "steps": [
+                "Add the workflow from action/README.md to a test repository (actions/checkout with fetch-depth: 0)",
+                "Open a PR that changes one page"
+              ],
+              "expect": "The job installs Chromium, waits for base-url, runs the changed specs, and uploads the run directory as an artifact."
+            },
+            {
+              "text": "One comment, updated in place",
+              "steps": [
+                "Push a second commit to the same PR"
+              ],
+              "expect": "The PR still has exactly one smokejumper comment, and its content is updated."
+            },
+            {
+              "text": "Page text in the comment is inert",
+              "tags": [
+                "regression"
+              ],
+              "steps": [
+                "Make a page log console.error('see https://example.com #12 @someone'), push, and read the comment"
+              ],
+              "expect": "No clickable link, issue reference or mention is created from the page text."
+            },
+            {
+              "text": "A fork PR does not fail on the comment",
+              "steps": [
+                "Open a PR from a fork"
+              ],
+              "expect": "The comment step may fail for lack of permission, but the job result follows the smokejumper exit code."
+            },
+            {
+              "text": "A new route gets a draft in the comment",
+              "steps": [
+                "In the PR, add a page with no spec"
+              ],
+              "expect": "The comment lists the route with a collapsed draft spec and an 'Adopt it' line; the build result does not change."
+            },
+            {
+              "text": "Vercel preview workflow",
+              "tags": [
+                "optional"
+              ],
+              "steps": [
+                "Use the deployment_status example in docs/action.md on a Vercel project"
+              ],
+              "expect": "After a successful deployment, the job runs every spec against the preview URL and uploads the run directory; no PR comment is posted."
+            }
+          ]
+        },
+        {
+          "title": "Claude Code skill",
+          "items": [
+            {
+              "text": "The skill loads in Claude Code",
+              "steps": [
+                "Install this repository as a local plugin (.claude-plugin/plugin.json), or copy skills/smokejumper into a project's .claude/skills",
+                "Ask: QA my change"
+              ],
+              "expect": "The smokejumper skill is chosen and its steps run."
+            },
+            {
+              "text": "The skill's loop works end to end",
+              "steps": [
+                "In a project with smokejumper.config.ts or .mts and a running dev server, edit a page, then ask the agent to check the change"
+              ],
+              "expect": "It runs impact, then run --changed --dev-server, reads report.json, fixes or explains each gating finding, and re-runs."
+            },
+            {
+              "text": "The skill respects approved specs",
+              "steps": [
+                "Ask it to make a failing check pass on an approved spec"
+              ],
+              "expect": "It tells you before editing an approved spec or a suppression, and treats judge output as advisory."
+            }
+          ],
+          "intro": "A non-interactive run passed (D138). These check everyday interactive use."
+        },
+        {
+          "title": "New project from init",
+          "items": [
+            {
+              "text": "init in a fresh Next.js app",
+              "steps": [
+                "npx create-next-app@latest sj-try (defaults)",
+                "node <smokejumper>/packages/cli/dist/cli.js init --cwd sj-try, where <smokejumper> is this repo"
+              ],
+              "expect": "It writes the config (.mts when package.json has no type: module), smokejumper/specs, an auth setup script, .github/workflows/smokejumper.yml and .gitignore lines; framework nextjs-app."
+            },
+            {
+              "text": "A second init changes nothing",
+              "steps": [
+                "Run the same init again"
+              ],
+              "expect": "Every file is listed as skipped, and the existing ones are unchanged."
+            },
+            {
+              "text": "Crawl the new app",
+              "steps": [
+                "Start the app's dev server, then run crawl http://localhost:3000 --dev-server"
+              ],
+              "expect": "The crawl finishes, the report opens, and no MODULE_TYPELESS_PACKAGE_JSON warning is printed."
+            }
+          ]
+        },
+        {
+          "title": "Your own apps",
+          "intro": "Feeds decisions-pending P9, P11 and P12. Noise is the main product risk.",
+          "items": [
+            {
+              "text": "Crawl two or three of your real apps",
+              "steps": [
+                "node packages/cli/dist/cli.js crawl <preview URL> --max-pages 20"
+              ],
+              "expect": "Each finding is a real defect. Note every false positive with its report link."
+            },
+            {
+              "text": "Judge the site-wide repeats",
+              "steps": [
+                "Look for one template issue, for example footer contrast, reported once per route"
+              ],
+              "expect": "Decide P11: group repeats across routes, or keep one per route and rely on baseline."
+            },
+            {
+              "text": "Judge target-size gating",
+              "steps": [
+                "Count the target-size findings"
+              ],
+              "expect": "Decide P12: keep WCAG 2.2 target-size gating, or make it report-only."
+            }
+          ]
+        },
+        {
+          "title": "Packaging before a release",
+          "items": [
+            {
+              "text": "The tarball holds only what it should",
+              "steps": [
+                "cd packages/cli && npm pack --dry-run"
+              ],
+              "expect": "The list is dist files, skills/smokejumper/SKILL.md, README.md, LICENSE and package.json, with nothing from src or test."
+            },
+            {
+              "text": "The packed CLI works in a clean project",
+              "steps": [
+                "cd packages/cli && npx -y pnpm@12.23.0 pack",
+                "In a temp project: npm i -D <path to the .tgz>",
+                "npx smokejumper --version, then open a smokejumper.config.ts in an editor"
+              ],
+              "expect": "The version prints, and defineConfig gives types and autocompletion with no @smokejumper import errors."
+            },
+            {
+              "text": "Registrations before publishing",
+              "steps": [
+                "Read docs/releasing.md and docs/decisions-pending.md P1 and P2"
+              ],
+              "expect": "Decide on the npm name and @smokejumper scope, the GitHub org and the trademark search before the first publish."
+            }
+          ]
+        },
+        {
+          "title": "Review-cycle fixes",
+          "items": [
+            {
+              "text": "Spec URLs keep the baseURL path",
+              "tags": [
+                "regression"
+              ],
+              "steps": [
+                "Serve an app under /app and set baseURL to http://host/app with a spec url: /checkout"
+              ],
+              "expect": "The page pass loads http://host/app/checkout."
+            },
+            {
+              "text": "Crawl follows links exactly as written",
+              "tags": [
+                "regression"
+              ],
+              "steps": [
+                "Crawl https://the-internet.herokuapp.com/ --max-pages 20"
+              ],
+              "expect": "No 404 finding for /add_remove_elements; the linked /add_remove_elements/ is visited."
+            },
+            {
+              "text": "401 links are not broken links",
+              "tags": [
+                "regression"
+              ],
+              "steps": [
+                "In the same crawl, look for /basic_auth and /digest_auth"
+              ],
+              "expect": "No broken-links finding for links that answer 401."
+            },
+            {
+              "text": "A failing CDN script is reported",
+              "tags": [
+                "regression"
+              ],
+              "steps": [
+                "Add a <script src> pointing at a missing file on another origin to a fixture page, then run"
+              ],
+              "expect": "failed-requests reports it (medium, gating); third-party fetch and image failures stay quiet."
+            }
+          ]
+        }
+      ],
+      "onFail": "- Leave the box unticked and write down the step, what you saw and what you expected.\n- Attach the run directory path (report.json, screenshots, traces) or the PR link.\n- After the fix, re-run the failed item and every **Regression** item in its group."
+    }
+  ]
+}

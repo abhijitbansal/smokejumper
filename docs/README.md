@@ -16,6 +16,7 @@
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package. |
 | [DECISIONS.md](DECISIONS.md) | Every judgment call made while building v0.1, numbered D1 onward (binding). |
 | [decisions-pending.md](decisions-pending.md) | Owner-level questions with the default this build applied. |
+| [test-checklists/feat-v0.1-test-checklist.html](test-checklists/feat-v0.1-test-checklist.html) | Manual test checklist for what automation could not cover (Markdown twin and spec beside it). |
 | [superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](superpowers/specs/2026-12-03-smokejumper-v0.1-design.md) | Historical design record for v0.1. |
 | [superpowers/plans/2026-12-03-smokejumper-v0.1.md](superpowers/plans/2026-12-03-smokejumper-v0.1.md) | Historical task plan for v0.1. |
 
