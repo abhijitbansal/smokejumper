@@ -18,13 +18,16 @@ The zod schema is `ReportSchema` in `packages/core/src/report-schema.ts`; the Ty
   - `escalations[]`: `{ file, rule: 'global' | 'unmapped' | 'deleted' | 'git-error', detail }`.
   - `changedFiles[]`: `{ path, status: 'A' | 'M' | 'D' }`.
 - `newRoutes[]`, `warnings[]`: strings.
+- `drafts?`: `[{ route, file, drafted: 'model' | 'skeleton' }]`, present when `run --changed` drafted specs for new routes; `file` is relative to the run directory (`drafts/<name>.md`). Drafts never gate.
 
 Fingerprints are `sha256(source NUL route NUL normalizeTarget(target))` (D18); viewport is not an input.
 
 ## What this branch fills in
 
-`run` fills `flows` and `judgments` when specs have flows or invariants and a model or the action cache is available, `impact`, `run.changed` and `newRoutes` for `run --changed`, `run.judge: 'advisory'` when the judge ran, and `summary.modelCalls` and `summary.costUsd` from the model client. A `crawl` has none of them, and a run with `--no-model` has 0 model calls.
+`run` fills `flows` and `judgments` when specs have flows or invariants and a model or the action cache is available, `impact`, `run.changed`, `newRoutes` and `drafts` for `run --changed`, `run.judge: 'advisory'` when the judge ran, and `summary.modelCalls` and `summary.costUsd` from the model client. A `crawl` has none of them, and a run with `--no-model` has 0 model calls.
 
 ## Migration notes
 
 None yet (v1 is the first version).
+
+- **`drafts` (additive, optional).** `run --changed` writes a draft spec for each new route with a concrete path to `<run dir>/drafts/` and lists it here. Readers that ignore unknown fields are unaffected, so `schemaVersion` stays 1.

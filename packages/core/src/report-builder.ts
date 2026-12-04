@@ -119,6 +119,7 @@ export function buildReport(
     judgments: outcome.judgments,
     ...(meta.impact ? { impact: meta.impact } : {}),
     newRoutes: meta.newRoutes ?? meta.impact?.newRoutes ?? [],
+    ...(meta.drafts && meta.drafts.length > 0 ? { drafts: meta.drafts } : {}),
     warnings: outcome.warnings,
   };
   report.summary.exitCode = exitCodeFor(report);

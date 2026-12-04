@@ -22,6 +22,7 @@ import {
   silentLogger,
   type FlowExecutor,
   type ImpactSummary,
+  type ReportDraft,
   type Judge,
   type Logger,
   type Report,
@@ -29,6 +30,7 @@ import {
   type SpecTarget,
 } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown } from '@smokejumper/report';
+import { draftNewRoutes } from './drafts';
 import { ConfigError, SpecError, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
@@ -196,6 +198,22 @@ export async function buildRunReport(
     await browser?.close();
   }
 
+  let drafts: ReportDraft[] = [];
+  let draftTexts: Record<string, string> = {};
+  let draftClient: ModelClient | null = null;
+  if (args.changed && args.mode === 'run' && args.changed.impact.newRoutes.some((r) => !/\[.+\]/.test(r))) {
+    const made = clientFromConfig(io, config, cli, () => join(runDir, 'llm.jsonl'));
+    draftClient = ai ? ai.client : made.client;
+    const draftBrowser = await launchBrowser(io);
+    try {
+      const result = await draftNewRoutes({ routes: args.changed.impact.newRoutes, baseURL: args.baseURL, config, browser: draftBrowser, client: draftClient, runDir });
+      drafts = result.drafts;
+      draftTexts = result.texts;
+    } finally {
+      await draftBrowser.close();
+    }
+  }
+
   if (ai) outcome.warnings.push(...ai.warnings);
   if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;
 
@@ -209,8 +227,9 @@ export async function buildRunReport(
       baseURL: args.baseURL,
       devServer: cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
-      modelCalls: ai?.client?.calls ?? 0,
-      costUsd: ai?.client?.spentUsd ?? 0,
+      modelCalls: (ai?.client ?? draftClient)?.calls ?? 0,
+      costUsd: (ai?.client ?? draftClient)?.spentUsd ?? 0,
+      ...(drafts.length > 0 ? { drafts } : {}),
       ...(args.changed ? { changed: { base: args.changed.base }, impact: args.changed.impact } : {}),
     },
     { baseline, specs: args.specs },
@@ -219,7 +238,7 @@ export async function buildRunReport(
   await writeFile(join(runDir, 'report.json'), json);
   await writeFile(join(runDir, 'report.html'), renderHtml(report));
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
-  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report));
+  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts }));
   return { report, runDir };
 }
 

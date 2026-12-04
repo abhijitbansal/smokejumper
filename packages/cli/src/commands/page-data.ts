@@ -1,0 +1,40 @@
+import { captureAriaSnapshot } from '@smokejumper/core';
+import type { Browser } from 'playwright';
+
+export interface Crawled {
+  url: string;
+  pathname: string;
+  title: string;
+  ariaSnapshot: string;
+  links: string[];
+  screenshot?: Buffer;
+}
+
+export async function visit(browser: Browser, url: string, withScreenshot: boolean): Promise<Crawled | { status: number | null; error?: string }> {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage();
+    let response;
+    try {
+      response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
+    } catch (e) {
+      return { status: null, error: (e as Error).message.split('\n')[0] as string };
+    }
+    const status = response?.status() ?? null;
+    const type = (response?.headers()['content-type'] ?? '').toLowerCase();
+    if (status === null || status >= 400 || !type.includes('html')) return { status };
+    await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
+    const links = await page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href));
+    const final = new URL(page.url());
+    return {
+      url: page.url(),
+      pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,
+      title: await page.title(),
+      ariaSnapshot: await captureAriaSnapshot(page),
+      links,
+      ...(withScreenshot ? { screenshot: await page.screenshot({ type: 'png' }) } : {}),
+    };
+  } finally {
+    await context.close();
+  }
+}

@@ -193,6 +193,13 @@ export interface PageResult {
   requestLog?: string;
   skipped?: 'time';
 }
+export interface ReportDraft {
+  route: string;
+  /** relative to the run directory */
+  file: string;
+  drafted: 'model' | 'skeleton';
+}
+
 export interface RunOutcome {
   pages: PageResult[];
   findings: Array<
@@ -248,6 +255,7 @@ export interface ReportMeta {
   changed?: { base: string };
   impact?: ImpactSummary;
   newRoutes?: string[];
+  drafts?: ReportDraft[];
   modelCalls: number;
   costUsd: number;
 }
@@ -285,6 +293,8 @@ export interface Report {
   judgments: Judgment[];
   impact?: ImpactSummary;
   newRoutes: string[];
+  /** drafts of specs for new routes, written under `<run dir>/drafts/` (run --changed) */
+  drafts?: ReportDraft[];
   warnings: string[];
 }
 

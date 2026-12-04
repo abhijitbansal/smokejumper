@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { startServer, type TestServer } from '../../../test/helpers/static-server';
+import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
 import { cliDir, latestRun, page, runCli } from './helpers';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -234,5 +236,97 @@ describe('junit.xml and summary.md next to every report', () => {
     expect(md2).toContain('PASS');
     expect(await readFile(join(second.dir, 'junit.xml'), 'utf8')).not.toContain('<failure');
     expect((await readdir(second.dir)).sort()).toEqual(expect.arrayContaining(['report.json', 'report.html', 'junit.xml', 'summary.md']));
+  });
+});
+
+describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
+  let site: TestServer;
+  let fake: FakeOpenAI;
+  beforeAll(async () => {
+    site = await startServer({
+      routes: {
+        '/': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>home</p>')); },
+        '/brand-new': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><html lang="en"><head><title>Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example</title></head><body><main><h1>Brand new</h1></main></body></html>'); },
+      },
+    });
+    fake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify({ purpose: 'Model drafted purpose.', flows: [], invariants: [] }), { prompt_tokens: 300, completion_tokens: 40 }) }));
+  });
+  afterAll(async () => {
+    await site.close();
+    await fake.close();
+  });
+
+  const page0 = 'export default function Page() { return null; }\n';
+  const make = (model = '', extra = '') =>
+    repo({
+      'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], framework: 'nextjs-app'${model}${extra} });\n`,
+      'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
+      'app/page.tsx': page0,
+    });
+
+  it('a page added with no spec gets one skeleton draft in the run dir, listed in summary.md, and the exit code is unchanged', async () => {
+    const dir = await make();
+    await write(dir, 'app/brand-new/page.tsx', page0);
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    const { report, dir: runDir } = await latestRun(dir);
+    expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+    const draft = await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8');
+    expect(draft).toContain('status: draft');
+    expect(draft).toContain('TODO');
+    expect(await readdir(join(dir, 'smokejumper', 'specs'))).toEqual(['index.md']);
+    const md = await readFile(join(runDir, 'summary.md'), 'utf8');
+    expect(md).toContain('<details>');
+    expect(md).toContain('/brand-new');
+    expect(md).toContain('Adopt it: copy it into smokejumper/specs/ or run `smokejumper plan /brand-new`');
+    expect(md).not.toContain('<script>');
+    expect(md).not.toMatch(/https:\/\/[^\u200B]/);
+    expect(report.summary.exitCode).toBe(0);
+    expect(report.summary.gating).toBe(0);
+  });
+
+  it('a dynamic new route is listed as needing a concrete url and gets no draft', async () => {
+    const dir = await make();
+    await write(dir, 'app/items/[id]/page.tsx', page0);
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    const { report, dir: runDir } = await latestRun(dir);
+    expect(report.newRoutes).toEqual(['/items/[id]']);
+    expect(report.drafts ?? []).toEqual([]);
+    expect(existsSync(join(runDir, 'drafts'))).toBe(false);
+    expect(await readFile(join(runDir, 'summary.md'), 'utf8')).toContain('needs a concrete url');
+  });
+
+  it('with a model the draft is model-written, costs one call and stays inside the budget; a spent budget gives a skeleton with no call', async () => {
+    fake.requests.length = 0;
+    const model = `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`;
+    const dir = await make(model);
+    await write(dir, 'app/brand-new/page.tsx', page0);
+    await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+    const { report, dir: runDir } = await latestRun(dir);
+    expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'model' }]);
+    expect(fake.requests).toHaveLength(1);
+    expect(report.summary.modelCalls).toBe(1);
+    expect(report.summary.costUsd).toBeGreaterThan(0);
+    expect(report.summary.costUsd).toBeLessThanOrEqual(0.5);
+    expect(await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8')).toContain('Model drafted purpose.');
+
+    fake.requests.length = 0;
+    const broke = await make(model, ', budget: { maxUsdPerRun: 0.000001 }');
+    await write(broke, 'app/brand-new/page.tsx', page0);
+    await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: broke });
+    expect((await latestRun(broke)).report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('a changed page that already has a spec gets no draft (positive control)', async () => {
+    const dir = await make();
+    await write(dir, 'app/page.tsx', `${page0}// edit\n`);
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    const { report, dir: runDir } = await latestRun(dir);
+    expect(report.drafts ?? []).toEqual([]);
+    expect(report.newRoutes).toEqual([]);
+    expect(existsSync(join(runDir, 'drafts'))).toBe(false);
   });
 });

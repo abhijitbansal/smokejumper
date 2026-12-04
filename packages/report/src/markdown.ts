@@ -2,6 +2,8 @@ import type { Finding, FlowResult, Judgment, Report } from '@smokejumper/core';
 import { COMMENT_MARKER } from './github';
 
 export interface MarkdownOptions {
+  /** the text of each draft spec by its `drafts[].file`; page-controlled, so escaped */
+  draftTexts?: Record<string, string>;
   /** The CI run that holds the full report (http or https). Linked near the top, so a cut never drops it. */
   runUrl?: string;
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
@@ -44,6 +46,20 @@ function cell(value: unknown): string {
   if (chars.length > CELL_CHARS) text = `${chars.slice(0, CELL_CHARS - 1).join('')}…`;
   return text
     .replace(MARKDOWN_PUNCTUATION, '\\$&')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(MENTION, '$1@\u200B')
+    .replace(/:\/\//g, '://\u200B')
+    .replace(/www\./gi, (m) => `${m}\u200B`)
+    .replace(/#(?=\d)/g, '#\u200B');
+}
+
+/** Page-controlled multi-line text for a <pre> block: HTML-escaped and with autolinks, references and mentions defused. */
+function preText(value: string): string {
+  return value
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+    .replace(LONE_SURROGATE, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -211,7 +227,24 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   if (report.newRoutes.length > 0) {
     blocks.push(['### New routes without a spec'], table(['Route'], report.newRoutes.map((r) => [r]), maxRows));
     more(report.newRoutes.length, 'more route');
-    blocks.push(['Draft a spec for each with `npx smokejumper plan <route>`.']);
+    const drafts = new Map((report.drafts ?? []).map((d) => [d.route, d]));
+    const dynamic = report.newRoutes.filter((r) => /\[.+\]/.test(r));
+    if (dynamic.length > 0) {
+      blocks.push(dynamic.map((r) => `- ${cell(r)}: needs a concrete url (a dynamic route cannot be visited), so it has no draft. Run \`smokejumper plan <url>\` with a real path.`));
+    }
+    const texts = opts.draftTexts ?? {};
+    for (const route of report.newRoutes.slice(0, maxRows)) {
+      const draft = drafts.get(route);
+      if (!draft) continue;
+      const text = texts[draft.file];
+      if (text !== undefined) {
+        blocks.push(['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', preText(text.trimEnd()), '</pre>', '', '</details>']);
+      }
+      blocks.push([`Adopt it: copy it into smokejumper/specs/ or run \`smokejumper plan ${cell(route).replace(/`/g, '')}\`.`]);
+    }
+    if (drafts.size === 0 && dynamic.length < report.newRoutes.length) {
+      blocks.push(['Draft a spec for each with `npx smokejumper plan <route>`.']);
+    }
   }
 
   const warnings = [...new Set([...report.warnings, ...(impact?.warnings ?? [])])];

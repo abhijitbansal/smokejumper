@@ -148,5 +148,6 @@ export const ReportSchema = z.object({
   judgments: z.array(judgment),
   impact: impact.optional(),
   newRoutes: z.array(z.string()),
+  drafts: z.array(z.object({ route: z.string(), file: z.string(), drafted: z.enum(['model', 'skeleton']) })).optional(),
   warnings: z.array(z.string()),
 }) satisfies z.ZodType<Report>;

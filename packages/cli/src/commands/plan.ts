@@ -2,7 +2,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
-import { captureAriaSnapshot, createRunDir, DEFAULT_EXCLUDES, InfraError } from '@smokejumper/core';
+import { createRunDir, DEFAULT_EXCLUDES, InfraError } from '@smokejumper/core';
 import {
   loadConfig,
   loadSpecs,
@@ -15,6 +15,7 @@ import {
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import type { Io } from '../io';
+import { visit, type Crawled } from './page-data';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, type GlobalOptions } from './shared';
 
 export interface PlanOptions extends GlobalOptions {
@@ -24,15 +25,6 @@ export interface PlanOptions extends GlobalOptions {
   model?: boolean;
 }
 
-interface Crawled {
-  url: string;
-  pathname: string;
-  title: string;
-  ariaSnapshot: string;
-  links: string[];
-  screenshot?: Buffer;
-}
-
 const CONCURRENCY = 4;
 
 function normalize(raw: string, base?: string): URL {
@@ -40,35 +32,6 @@ function normalize(raw: string, base?: string): URL {
   u.hash = '';
   if (u.pathname.length > 1 && u.pathname.endsWith('/')) u.pathname = u.pathname.slice(0, -1);
   return u;
-}
-
-async function visit(browser: Browser, url: string, withScreenshot: boolean): Promise<Crawled | { status: number | null; error?: string }> {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  try {
-    const page = await context.newPage();
-    let response;
-    try {
-      response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
-    } catch (e) {
-      return { status: null, error: (e as Error).message.split('\n')[0] as string };
-    }
-    const status = response?.status() ?? null;
-    const type = (response?.headers()['content-type'] ?? '').toLowerCase();
-    if (status === null || status >= 400 || !type.includes('html')) return { status };
-    await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
-    const links = await page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href));
-    const final = new URL(page.url());
-    return {
-      url: page.url(),
-      pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,
-      title: await page.title(),
-      ariaSnapshot: await captureAriaSnapshot(page),
-      links,
-      ...(withScreenshot ? { screenshot: await page.screenshot({ type: 'png' }) } : {}),
-    };
-  } finally {
-    await context.close();
-  }
 }
 
 async function crawlAll(browser: Browser, start: URL, config: ResolvedConfig, withScreenshot: boolean): Promise<Crawled[]> {

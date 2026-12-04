@@ -271,7 +271,7 @@ describe('renderMarkdown', () => {
 
   it('lists new routes when the report has some, and has no such section otherwise', () => {
     const md = renderMarkdown(report([], { newRoutes: ['/blog/[slug]', '/promo'] }));
-    expect(md).toContain('\n### New routes without a spec\n\n| Route |\n| --- |\n| /blog/\\[slug\\] |\n| /promo |\n\nDraft a spec for each with `npx smokejumper plan <route>`.\n');
+    expect(md).toContain('\n### New routes without a spec\n\n| Route |\n| --- |\n| /blog/\\[slug\\] |\n| /promo |\n\n- /blog/\\[slug\\]: needs a concrete url (a dynamic route cannot be visited), so it has no draft. Run `smokejumper plan <url>` with a real path.\n\nDraft a spec for each with `npx smokejumper plan <route>`.\n');
     expect(renderMarkdown(report([]))).not.toContain('New routes');
   });
 
@@ -401,5 +401,32 @@ describe('renderMarkdown defeats GitHub autolinks and references (R5)', () => {
   });
   it('leaves a plain heading hash and ordinary text alone (positive control)', () => {
     expect(md('Order total is wrong')).toContain('Order total is wrong');
+  });
+});
+
+describe('renderMarkdown drafts of new routes', () => {
+  const withDraft = (text: string) =>
+    renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' }] }), { draftTexts: { 'drafts/promo.md': text } });
+
+  it('puts the draft in a collapsed details block followed by the adopt line', () => {
+    const md = withDraft('---\nroute: /promo\npurpose: Promo\n---\n');
+    expect(md).toContain('<details>\n<summary>/promo: draft spec (model)</summary>\n\n<pre>\n---\nroute: /promo\npurpose: Promo\n---\n</pre>\n\n</details>');
+    expect(md).toContain('Adopt it: copy it into smokejumper/specs/ or run `smokejumper plan /promo`.');
+    expect(md).not.toContain('Draft a spec for each');
+  });
+
+  it('escapes page-controlled draft text: HTML, autolinks, issue references and mentions', () => {
+    const md = withDraft('purpose: <script>alert(1)</script> https://evil.example www.evil.example fixes #12 cc @octocat');
+    expect(md).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(md).not.toContain('<script>');
+    expect(md).toContain('https://\u200Bevil.example');
+    expect(md).toContain('www.\u200Bevil.example');
+    expect(md).toContain('#\u200B12');
+    expect(md).toContain('@\u200Boctocat');
+    expect(md).not.toContain('</details>\n<pre>');
+  });
+
+  it('without drafts the old hint stays (positive control)', () => {
+    expect(renderMarkdown(report([], { newRoutes: ['/promo'] }))).toContain('Draft a spec for each with `npx smokejumper plan <route>`.');
   });
 });
