@@ -4,7 +4,19 @@ Smokejumper is a QA agent for web apps. It opens each page of your app in headle
 
 Code checks decide pass or fail and need no model or API key. An optional model (any OpenAI-compatible endpoint) drafts specs, resolves plain-English flow steps once into a committed action cache, and gives advisory judgments that never fail a build: see [docs/ai.md](docs/ai.md).
 
-Status: v0.1 is not published to npm yet.
+Status: v0.1 is built and not yet published (see [docs/decisions-pending.md](docs/decisions-pending.md), P1 and P2).
+
+## What it does
+
+- **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals.
+- **Crawl** any site with no setup (`crawl <url>`), or run **page specs** (`run`) with per-route suppressions, auth states and a baseline for an existing app.
+- **Impact map**: `impact` and `run --changed` run only the specs a git diff touches, failing open to every spec; new routes get a draft spec in the run directory.
+- **Flows** written in plain English, resolved once by a model into a committed action cache and replayed with no model; an **advisory judge** for spec invariants.
+- **`plan`** drafts specs for routes that have none.
+- **Reports**: `report.json`, a self-contained `report.html`, `junit.xml` and a pull request comment `summary.md`.
+- **GitHub Action**, a **Claude Code skill**, and an `init` command.
+
+How it fits together: [docs/architecture.md](docs/architecture.md) (with an [interactive diagram](docs/diagrams/architecture.html)). Every doc: [docs/README.md](docs/README.md).
 
 ## Requirements
 
@@ -120,6 +132,8 @@ A gating finding outranks a budget stop: a run with both exits 1.
 - [docs/impact.md](docs/impact.md): how a diff maps to specs.
 - [docs/action.md](docs/action.md): the GitHub Action and an example workflow.
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema.
+- [docs/ai.md](docs/ai.md): flows, the action cache, the judge, `plan`, providers and budget.
+- [docs/architecture.md](docs/architecture.md): architecture diagrams; [docs/README.md](docs/README.md): index of every doc.
 - [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and the fixture eval.
 
 ## License

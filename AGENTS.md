@@ -18,6 +18,10 @@ smokejumper is a QA agent for web apps (CLI, GitHub Action, Claude Code skill). 
 - Agent-facing CLI: unknown flags, commands and config keys are errors that list the accepted ones (exit 2). No prompts.
 - Exact dependency versions (D6); a new dependency needs a DECISIONS.md entry first. Install scripts stay off (D41).
 - TDD: a failing test first, seen failing, then the code.
+- **Tests follow `.agents/skills/test-quality/SKILL.md`** (mandatory for every test you write or change; the lead owns that file). Behaviour over structure, strong oracles, a failing run seen first, deterministic and parallel-safe (own loopback servers on port 0, no wall-clock margins under 1 s).
+- `test/docs.test.ts` is a guardrail: every `smokejumper <command> --flag` written in README, CONTRIBUTING or `docs/*.md` must exist in the CLI. Change a command or flag, change the docs in the same commit.
+- `eval` is a gate: recall 100 percent and 0 false positives in both modes against the planted bugs and traps of `fixtures/buggy-shop`, and 0 model calls. Fix the check, never the expectation.
+- Parallel workers use git worktrees under `../smokejumper.worktrees/` on `wt/*` branches; only the lead merges them. Run one browser-heavy command at a time.
 
 ## Commands
 Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D43). Root scripts never call `pnpm` by name (D42).
@@ -26,6 +30,7 @@ Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D
 - `npx -y pnpm@12.23.0 test`
 - `npx -y pnpm@12.23.0 build`
 - `npx -y pnpm@12.23.0 eval`
+- `npx -y pnpm@12.23.0 mutate`: StrykerJS mutation testing of the pure modules on the unit project only (incremental; outputs in `.stryker-tmp/`, ignored). Survivors are triaged, not chased to 100 percent.
 
 ## Commits
 Conventional messages, one logical change each, named files staged (never `git add -A`). Every commit message ends with:

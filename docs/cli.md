@@ -34,12 +34,14 @@ Commands:
                              no specs needed
   impact [options]           print the specs a git diff affects and why (no
                              browser, never fails a change)
-  run [options]              run code checks (and later flows) for the specs in
-                             the config
+  run [options]              run code checks, flows and the advisory judge for
+                             the specs in the config
   baseline [options]         record the current findings so that later runs fail
                              only on new ones
   report [options] [run-id]  open the HTML report of a run (prints its path with
                              --print, in CI, or when stdout is not a terminal)
+  plan [options] [route]     draft a spec (status: draft) for each route that
+                             has none; never overwrites an existing spec
   comment [options]          create or update the smokejumper comment on a pull
                              request from a report.json (token from
                              GITHUB_TOKEN)
@@ -158,11 +160,13 @@ Options:
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate
   --json            print report.json on stdout
-  --no-model        never call the model: flows replay from the cache and rules only, and the judge is skipped
+  --no-model        never call the model: flows replay from the cache and rules
+                    only, and the judge is skipped
   --no-judge        skip the advisory judge
   --changed         run only the specs the git diff affects (needs --base)
   --base <ref>      with --changed: the git ref the change is compared with
-  --head <ref>      with --changed: the git ref with the change (default: HEAD plus the working tree)
+  --head <ref>      with --changed: the git ref with the change (default: HEAD
+                    plus the working tree)
   -h, --help        display help for command
 ```
 
@@ -179,13 +183,15 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
 - `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: ...`.
 - Exit 3 when flow steps or judgments were skipped for the model budget and nothing gates; a `CacheError` (an unreadable action cache) exits 2.
+- With `--changed`, each new route with a concrete path gets a draft spec in `<run dir>/drafts/` (model-written when a model is available and the budget allows, else a skeleton); see [impact.md](impact.md). Drafts are listed in the report and `summary.md` and never gate.
 
 ## plan
 
 ```text
 Usage: smokejumper plan [options] [route]
 
-draft a spec (status: draft) for each route that has none; never overwrites an existing spec
+draft a spec (status: draft) for each route that has none; never overwrites an
+existing spec
 
 Arguments:
   route             a path such as /checkout, or a full URL on the base origin

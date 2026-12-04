@@ -134,7 +134,7 @@ export async function runRun(options: RunOptions, io: Io): Promise<number> {
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
   program
     .command('run')
-    .description('run code checks (and later flows) for the specs in the config')
+    .description('run code checks, flows and the advisory judge for the specs in the config')
     .option('--spec <glob>', 'only specs whose id or file matches this glob')
     .option('--base-url <url>', 'override baseURL from the config')
     .option('--dev-server', 'the target is a dev server: duplicate requests do not gate')

@@ -98,6 +98,10 @@ For a file that exists (adapters that map routes only, which today means `nextjs
 A deleted file can no longer be walked, so its path alone decides:
 
 - A deleted page selects the specs of its route and never adds a new route: a deleted page with no spec adds nothing (D95).
+
+## New routes get drafts
+
+A page the diff adds (or a layout change that exposes a page) with no spec is a new route. `run --changed` then writes a draft spec for it to `<run dir>/drafts/<name>.md` (never into the specs folder): the model writes it when one is available and the budget allows, else it is a skeleton (`--no-model` always gives skeletons). The report lists them in `drafts` (`route`, `file`, `drafted`), and `summary.md`, so the pull request comment, shows each in a collapsed block followed by `Adopt it: copy it into smokejumper/specs/ or run smokejumper plan <route>`. A dynamic route such as `/items/[id]` cannot be visited without a concrete URL, so it is listed as needing one and gets no draft. Drafts never gate and never change the exit code.
 - A deleted layout selects the specs of the pages it covered; covered pages that survive and have no spec go to `newRoutes`.
 - A deleted file that git saw renamed takes the result of its new path.
 - Any other deleted file that no `sources` glob selected escalates as `deleted`.

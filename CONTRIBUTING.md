@@ -58,6 +58,8 @@ Then follow the [README quickstart](README.md#2-install-chromium) from step 2. R
 
 ## Layout and the package graph
 
+The diagrams in [docs/architecture.md](docs/architecture.md) show the package graph, the run pipeline and the other flows with the code that implements each; read it before changing the runner. Every doc is listed in [docs/README.md](docs/README.md).
+
 | Path | What it holds |
 | --- | --- |
 | `packages/spec` | `@smokejumper/spec`: the spec parser and schema, the pattern grammars, the config loader. |

@@ -50,14 +50,14 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact` |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
-| `model.baseURL` | string | `'https://api.anthropic.com/v1'` | not used yet |
-| `model.name` | string | `'claude-haiku-4-5'` | not used yet |
-| `model.planner` | string | `'claude-sonnet-4-5'` | not used yet |
-| `model.apiKeyEnv` | string | `'SMOKEJUMPER_API_KEY'` | not used yet |
-| `model.judge` | `'off' \| 'advisory'` | `'advisory'` | not used yet |
-| `model.pricing` | `Record<string, { inputPerMTok: number; outputPerMTok: number }>` | `{}` | not used yet |
+| `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; a loopback URL needs no key |
+| `model.name` | string | `'claude-haiku-4-5'` | resolves flow steps and expectations, and judges |
+| `model.planner` | string | `'claude-sonnet-4-5'` | drafts specs (`plan`, new-route drafts) |
+| `model.apiKeyEnv` | string | `'SMOKEJUMPER_API_KEY'` | the environment variable that holds the key |
+| `model.judge` | `'off' \| 'advisory'` | `'advisory'` | `off` skips the judge |
+| `model.pricing` | `Record<string, { inputPerMTok: number; outputPerMTok: number }>` | `{}` | overrides the built-in prices used for the budget |
 | `cache.dir` | string | `'.smokejumper/cache'` | `impact` |
-| `budget.maxUsdPerRun` | number | `0.5` | not used yet |
+| `budget.maxUsdPerRun` | number | `0.5` | model spend cap; calls stop when it would be exceeded |
 | `budget.maxMinutes` | number | `10` | `run`, `crawl`, `baseline` |
 | `crawl.maxPages` | integer | `50` | `crawl`, `baseline --crawl` |
 | `crawl.sameOrigin` | `true` | `true` | validated only |

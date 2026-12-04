@@ -1,3 +1,5 @@
+> Historical record of the v0.1 design and plan; where the code differs, docs/DECISIONS.md explains why.
+
 # smokejumper v0.1: design
 
 Product spec: `docs/PLAN.md` (source of truth for what smokejumper does). This document records how v0.1 is built: the approach, the package interfaces every implementer codes against, the fixture, and the test strategy. Every judgment call is logged with its reason in `docs/DECISIONS.md` (cited as D-numbers).
