@@ -22,6 +22,9 @@ export const BUILT_IN_IGNORE: readonly string[] = [
   'LICENSE*',
   '.gitignore',
   '.vscode/**',
+  '.claude/**',
+  '.cursor/**',
+  '.agents/**',
   '.smokejumper/runs/**',
 ];
 

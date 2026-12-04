@@ -62,7 +62,7 @@ A file matching one of these globs, or a glob in the config's `impact.ignore`, i
 
 ```text
 **/*.md  docs/**  **/*.test.*  **/*.spec.*  **/__tests__/**  test/**  tests/**  e2e/**
-.github/**  LICENSE*  .gitignore  .vscode/**  .smokejumper/runs/**
+.github/**  LICENSE*  .gitignore  .vscode/**  .claude/**  .cursor/**  .agents/**  .smokejumper/runs/**
 ```
 
 ### 3. Global files

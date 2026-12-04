@@ -149,6 +149,16 @@ const CASES: GoldenCase[] = [
     expected: { affected: ALL, escalated: true, rule: 'global' },
   },
   {
+    name: 'install the Claude Code skill (found running the shipped skill end to end)',
+    edit: (r) => writeFile(r, '.claude/skills/smokejumper', 'a symlink shows up as a bare file path\n'),
+    expected: { affected: [], escalated: false, ignored: ['.claude/skills/smokejumper'] },
+  },
+  {
+    name: 'a source folder that only looks like agent tooling still escalates (positive control)',
+    edit: (r) => writeFile(r, 'lib/claude/helper.ts', 'export const helper = 1;\n'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/claude\/helper\.ts/ },
+  },
+  {
     name: 'edit a README',
     edit: (r) => append(r, 'README.md', '\nMore words.\n'),
     expected: { affected: [], escalated: false, ignored: ['README.md'] },
