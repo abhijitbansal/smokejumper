@@ -276,9 +276,10 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
         'printf "%s" "${SMOKEJUMPER_API_KEY-<unset>}" > "$FAKE_KEY"',
         'printf "%s" "${GITHUB_TOKEN-<unset>}" > "$FAKE_TOKEN"',
         'if [ -n "${FAKE_RUN_ID:-}" ]; then',
-        '  mkdir -p ".smokejumper/runs/$FAKE_RUN_ID"',
-        '  printf "{\\"schemaVersion\\":1}\\n" > ".smokejumper/runs/$FAKE_RUN_ID/report.json"',
-        '  printf "%s\\n" "$FAKE_RUN_ID" > .smokejumper/runs/latest.txt',
+        '  runs="${FAKE_RUNS_DIR:-.smokejumper/runs}"',
+        '  mkdir -p "$runs/$FAKE_RUN_ID"',
+        '  printf "{\\"schemaVersion\\":1}\\n" > "$runs/$FAKE_RUN_ID/report.json"',
+        '  printf "%s\\n" "$FAKE_RUN_ID" > "$runs/latest.txt"',
         'fi',
         'if [ -n "${FAKE_STDOUT:-}" ]; then printf "{\\"schemaVersion\\":1}\\n"; fi',
         'echo "smokejumper (fake) exit ${FAKE_EXIT:-0}" >&2',
@@ -392,6 +393,19 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
         'exit-code': '1',
         'run-id': '20261203-150000-ab12',
         report: join(work, '.smokejumper/runs/20261203-150000-ab12/report.json'),
+      });
+    });
+
+    it('finds the run in the runs-dir input, not in a hardcoded folder', async () => {
+      const ran = await runStepScript('run', {
+        inputs: { 'runs-dir': 'out/runs' },
+        extraEnv: { FAKE_RUN_ID: '20261204-100000-cd34', FAKE_RUNS_DIR: 'out/runs' },
+      });
+      expect(ran.code).toBe(0);
+      expect(parseOutputs(outputFile)).toEqual({
+        'exit-code': '0',
+        'run-id': '20261204-100000-cd34',
+        report: join(work, 'out/runs/20261204-100000-cd34/report.json'),
       });
     });
 

@@ -210,7 +210,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       let capped = 0;
 
       const admit = async (url: string, isStart: boolean): Promise<string | null> => {
-        if (new URL(url).origin !== origin) return null;
+        if (new URL(url).origin !== origin) {
+          const note = `link to another origin ${url} not probed or visited`;
+          if (!warnings.includes(note)) warnings.push(note);
+          return null;
+        }
         const pathname = new URL(url).pathname;
         const spec = specForPath(plan.specs, pathname);
         const { links } = await authFor(spec?.frontmatter.auth);

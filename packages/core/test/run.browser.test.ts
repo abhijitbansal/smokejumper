@@ -239,6 +239,56 @@ describe('executeRun', () => {
     }
   });
 
+  it('crawl: a page that really lands on another origin has its links skipped, never probed, with a warning (R6); the same page on the crawl origin has its links probed', async () => {
+    await fresh();
+    const bPage = (links: string) => page('B landing', links);
+    const other = await startServer({ routes: { '/landing': bPage('<a href="/b1">b1</a> <a href="/b2">b2</a>'), '/b1': page('b1'), '/b2': page('b2') } });
+    const home = await startServer({
+      routes: {
+        '/': page('Home', '<a href="/hop">hop</a>'),
+        // the link probe (an API request) sees a page; the browser navigation is sent to the other origin
+        '/hop': (req, res) => {
+          if (req.headers['sec-fetch-dest'] === 'document') {
+            res.writeHead(302, { location: `${other.url}/landing` });
+            res.end();
+          } else {
+            res.writeHead(200, { 'content-type': 'text/html' });
+            res.end('<!doctype html><title>hop</title><h1>hop</h1>');
+          }
+        },
+      },
+    });
+    try {
+      const outcome = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${home.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      );
+      const paths = other.requests.map((r) => r.url);
+      expect(paths).toContain('/landing'); // the browser followed the redirect, as a browser does
+      expect(paths).not.toContain('/b1');
+      expect(paths).not.toContain('/b2');
+      expect(outcome.warnings.some((w) => w.includes('another origin') && w.includes(`${other.url}/b1`))).toBe(true);
+      expect(outcome.pages.every((p) => new URL(p.url).origin === new URL(home.url).origin)).toBe(true);
+
+      // positive control: served on the crawl origin, the same links are probed and visited
+      other.requests.length = 0;
+      const same = await startServer({ routes: { '/': page('Home', '<a href="/landing">l</a>'), '/landing': bPage('<a href="/b1">b1</a>'), '/b1': page('b1') } });
+      try {
+        const control = await executeRun(
+          basePlan({ mode: 'crawl', crawl: { startURL: `${same.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(same.requests.map((r) => r.url)).toContain('/b1');
+        expect(control.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/b1', '/landing']);
+      } finally {
+        await same.close();
+      }
+    } finally {
+      await other.close();
+      await home.close();
+    }
+  });
+
   it('crawl: a link ending in a slash is visited as written (a server may serve /dir/ and 404 /dir)', async () => {
     await fresh();
     const site = await startServer({
