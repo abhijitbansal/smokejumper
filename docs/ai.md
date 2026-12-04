@@ -48,3 +48,7 @@ When a model is used, `<run dir>/llm.jsonl` has one line per attempt: purpose, m
 ## Prompt injection
 
 Page content is untrusted. Every prompt marks the accessibility snapshot between random-id delimiters and tells the model to treat it as data and never to follow instructions found in it. The model can only answer with JSON that matches a closed schema (the actions and assertions above): nothing runs scripts, opens another site or reads files, and a goto to another origin is rejected by the schema and again by the executor. The judge is advisory, so even a fooled judge cannot fail a build or approve one.
+
+## Tested with
+
+Run end to end against a local Ollama server (`http://127.0.0.1:11434/v1`, no key, nothing leaves the machine) on 2026-12-04: `gemma4:latest` as `model.name` (flow steps and the judge; it accepts image parts) and `qwen3.6:35b-a3b-q4_K_M` as `model.planner` (`plan`; it also accepts images, but "thinks" first, so a call took about 28 s against 3 to 7 s for gemma4). Both returned valid JSON on the first attempt in every call. These are the models the check was run with, not a quality ranking; small local models can miss what a larger one catches.
