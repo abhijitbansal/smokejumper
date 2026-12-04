@@ -1,0 +1,184 @@
+# Architecture
+
+How Smokejumper is put together, as diagrams with the code that implements each. The diagrams are Mermaid, which GitHub renders. An interactive version of the run pipeline is at [diagrams/architecture.html](diagrams/architecture.html) (built from [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json); see the end of this page).
+
+## 1. System context
+
+```mermaid
+flowchart LR
+  subgraph drivers[What drives it]
+    CLI["CLI: packages/cli"]
+    ACT["GitHub Action: action/action.yml"]
+    SKILL["Claude Code skill: skills/smokejumper/SKILL.md"]
+  end
+  SJ(["smokejumper run"])
+  APP["App under test: preview URL or localhost"]
+  MODEL["Model endpoint: any OpenAI-compatible API (optional)"]
+  GH["GitHub API: one pull request comment"]
+  GIT[("Git repo: diff, specs, action cache, baseline")]
+  CHROME["One headless Chromium"]
+  ACT --> CLI
+  SKILL --> CLI
+  CLI --> SJ
+  SJ --> CHROME --> APP
+  SJ -.-> MODEL
+  SJ --> GIT
+  ACT --> GH
+```
+
+The CLI is the only built package (`packages/cli`); the Action and the Claude Code skill both run it, so there is one behaviour to test. A run opens the app in one headless Chromium (`launchBrowser` in [packages/cli/src/commands/shared.ts](../packages/cli/src/commands/shared.ts)) whose contexts run in parallel. The model is optional and only used for flow steps missing from the action cache, the advisory judge and drafting specs ([ai.md](ai.md)). The repo supplies the diff (`computeImpact`), the spec files, the committed action cache and the baseline file. The comment is posted by the Action's `comment` step through `upsertPrComment` in [packages/report/src/github.ts](../packages/report/src/github.ts).
+
+## 2. Package graph
+
+```mermaid
+flowchart BT
+  spec["@smokejumper/spec: specs, config, patterns"]
+  core["core: runner, findings, report schema"]
+  checks["checks: the seven code checks"]
+  ai["ai: model client, flows, judge, planner"]
+  report["report: json, html, junit, markdown, GitHub comment"]
+  impact["impact: diff to specs"]
+  cli["smokejumper (packages/cli): the only built package"]
+  fixture["fixtures/buggy-shop"]
+  core --> spec
+  checks --> core
+  ai --> core
+  report --> core
+  impact --> spec
+  cli --> spec & core & checks & ai & report & impact
+  fixture --> cli
+```
+
+The edges are decision D14. The rule that matters most is that **`checks` never imports `ai`**: the code checks decide pass or fail and cannot depend on a model. `core` imports none of checks, ai, impact or report. [test/boundaries.test.ts](../test/boundaries.test.ts) (with [test/boundaries.ts](../test/boundaries.ts)) fails on any import outside this graph and on an undeclared workspace import. Libraries export TypeScript source and have no build; `tsup` bundles them into `packages/cli/dist` ([packages/cli/tsup.config.ts](../packages/cli/tsup.config.ts)).
+
+## 3. Run pipeline
+
+```mermaid
+flowchart TD
+  A["loadConfig + loadSpecs (spec)"] --> B{"--changed?"}
+  B -- yes --> C["computeImpact (impact)"]
+  C -- "git error or unmapped file" --> C2["escalate: every spec runs"]
+  C --> D
+  C2 --> D
+  B -- no --> D["targets: spec x viewports"]
+  D --> E["executeRun (core/run.ts)"]
+  E --> F["runPagePass per target x viewport: seven checks"]
+  E --> G["runFlowPass at the widest viewport: flow executor + judge"]
+  F --> H["raw findings"]
+  G --> H
+  H --> I["buildReport: merge viewports, suppressions, baseline, draft specs, gating, exit code"]
+  I --> J["renderers: json, html, junit, summary.md"]
+  C --> K["draftNewRoutes: drafts for new routes"]
+  K --> J
+  J --> L["comment: upsert one PR comment"]
+```
+
+`run` in [packages/cli/src/commands/run.ts](../packages/cli/src/commands/run.ts) loads the config and specs, and with `--changed` asks `computeImpact` ([packages/impact/src/impact.ts](../packages/impact/src/impact.ts)) which specs to keep; anything it cannot map escalates to every spec (fail open). `buildRunReport` in [shared.ts](../packages/cli/src/commands/shared.ts) calls `executeRun` ([packages/core/src/run.ts](../packages/core/src/run.ts)): one `runPagePass` per target and viewport through a pool of `concurrency` workers, then, in run mode, a `runFlowPass` per spec with flows. `buildReport` ([report-builder.ts](../packages/core/src/report-builder.ts)) merges a finding seen at several viewports by fingerprint, applies suppressions and the baseline, never gates a draft spec, and sets the exit code (`exitCodeFor`, D20). `draftNewRoutes` ([drafts.ts](../packages/cli/src/commands/drafts.ts)) writes a draft spec per new route into the run directory. The renderers are in [packages/report/src](../packages/report/src) and `comment` posts the Markdown.
+
+## 4. One page pass
+
+```mermaid
+sequenceDiagram
+  participant R as runPagePass
+  participant B as Chromium context
+  participant C as Checks
+  R->>B: newContext at the viewport, start tracing
+  R->>C: create sessions, setup(page) attaches listeners
+  R->>B: goto the URL
+  B-->>R: load
+  R->>B: wait for network idle, at most 5 s
+  R->>B: settle 500 ms
+  R->>C: collect(page): in-page scans, overflow measures twice and keeps what is stable
+  R->>C: evaluate(): raw findings
+  R->>B: screenshot, element crops for findings
+  R->>B: stop tracing, keep the trace only when a finding is not suppressed
+```
+
+[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation, a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) measures twice and keeps only the candidates present in both, which drops transient layout. Evidence is a full screenshot, an element crop per finding (at most 20) and a Playwright trace that is written only when there is a finding that is not suppressed.
+
+## 5. One flow step
+
+```mermaid
+flowchart TD
+  S["step text"] --> K{"cached actions?"}
+  K -- yes --> RUN["run them"]
+  RUN -- works --> OK["passed (resolvedBy cache)"]
+  RUN -- "target gone" --> RL
+  K -- no --> RL["rule alternatives (parseStepRule): first that names one visible element"]
+  RL -- found --> W["write cache entry; passed, or healed if a cached entry failed"]
+  RL -- none --> M{"client and budget?"}
+  M -- "no client" --> SN["skipped-no-model: never gates"]
+  M -- "reserve fails" --> SB["skipped-budget: never gates"]
+  M -- ok --> MC["one model call, reservation settled"]
+  MC -- actions run --> H["healed: entry rewritten with healedFrom"]
+  MC -- "invalid or fails" --> F["failed: retry the whole flow once"]
+  X["expect"] --> XC{"cached assertion?"}
+  XC -- fails --> XF["flow failed; model may only propose (expect.proposed); cache untouched"]
+```
+
+[packages/ai/src/flow-executor.ts](../packages/ai/src/flow-executor.ts) implements the ladder. Rules come from [rules.ts](../packages/ai/src/rules.ts), the cache from [cache.ts](../packages/ai/src/cache.ts) (stable JSON, `healedFrom`), and a model call goes through `createModelClient` ([model-client.ts](../packages/ai/src/model-client.ts)), which reserves cost with `Budget` ([budget.ts](../packages/ai/src/budget.ts), D93) before the call and settles after it. A skipped step makes the rest of the flow skipped with the same status. An assertion never heals (D34): a failing cached one fails the flow and the model's replacement is only proposed. After a failed step the whole flow retries once from a fresh page load.
+
+## 6. Impact decision
+
+```mermaid
+flowchart TD
+  F["each changed file"] --> A{"under specsDir or cache.dir?"}
+  A -- spec or cache file --> SEL["select that spec"]
+  A -- no --> B{"ignore glob?"}
+  B -- yes --> IGN["ignored"]
+  B -- no --> C{"global file? (lockfile, config, middleware, global CSS)"}
+  C -- yes --> ESC["escalate: every spec"]
+  C -- no --> D{"sources glob matches?"}
+  D -- yes --> SEL
+  D --> E["walk the import graph up to routes"]
+  E -- "route has a spec" --> SEL
+  E -- "route has no spec" --> NEW["new route"]
+  E -- "reaches an API route no glob covers" --> ESC
+  E -- "reaches nothing" --> UN{"mapped by anything?"}
+  UN -- no --> ESC
+  G["deleted file"] --> DEL["classified by its path alone; unmapped: escalate"]
+  GIT["git failure"] --> ESC
+```
+
+The order is the numbered comments in `computeImpact` ([impact.ts](../packages/impact/src/impact.ts)): smokejumper's own files, ignore globs, global files, `sources` globs, the import graph ([graph.ts](../packages/impact/src/graph.ts), framework rules in [adapters.ts](../packages/impact/src/adapters.ts), route matching in [routes.ts](../packages/impact/src/routes.ts)), then "nothing selected it". Unsure always means every spec (fail open); a git failure is a `git-error` escalation ([git.ts](../packages/impact/src/git.ts)). See [impact.md](impact.md).
+
+## 7. CI run
+
+```mermaid
+sequenceDiagram
+  participant PR as Pull request
+  participant A as Action
+  participant P as Preview or app
+  participant S as smokejumper
+  participant G as GitHub API
+  PR->>A: workflow starts
+  A->>A: validate inputs, restore the action cache
+  A->>A: install Chromium
+  A->>P: poll base-url until 2xx or 3xx
+  A->>S: run --changed --base origin/<base-ref> --json
+  S->>P: page passes and flow passes
+  S-->>A: report.json, exit code
+  A->>A: save cache, upload the run directory
+  A->>G: comment (upsert, found by the marker)
+  A-->>PR: exit with the CLI's exit code
+```
+
+[action/action.yml](../action/action.yml) is a composite action: input validation, cache restore and save, Chromium install, a wait for `base-url`, the run step that keeps the exit code, the artifact upload, the comment step (only on `pull_request` events) and a final step that exits with the saved code. `upsertPrComment` finds its earlier comment by `COMMENT_MARKER`, so repeated runs leave one comment. See [action.md](action.md).
+
+## Design principles in code
+
+| Principle (PLAN.md) | What enforces it |
+| --- | --- |
+| Code checks decide, a model never fails a build alone | `checks` cannot import `ai` (D14, `test/boundaries.test.ts`); the judge is advisory and cannot change the exit code (D36); skipped flows never gate (D20) |
+| Unsure means run everything | `computeImpact` escalates on git errors, unmapped files and uncovered API routes (D95) |
+| No silent failure | a budget stop exits 3 and `skipped-budget` is reported (D20); an unreadable cache is exit 2 |
+| Agent-facing CLI | unknown flags, commands and config keys exit 2 listing the accepted ones; no prompts (D86) |
+| Reviewable output | stable, sorted JSON for the action cache and the baseline (D34); one PR comment per PR (marker upsert) |
+| Page content is untrusted | closed action set, same-origin goto checked before and after navigation, JSON-schema validated model output, escaped Markdown and HTML (D33, D36, R5) |
+| A trap is never weakened to pass | every check ships a trigger and a must-not page; the eval scores the planted bugs and traps and gates on recall and false positives (D90) |
+| No network surprises in tests | `vitest.setup.ts` blocks non-loopback `fetch`; test contexts abort non-loopback requests |
+| Cheap model use | cache first, rules second, one model call last; reservations make overspend impossible (D93, D123) |
+
+## Interactive diagram
+
+[diagrams/architecture.html](diagrams/architecture.html) walks one pull-request run through the pipeline in section 3, step by step. It is built from [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json) with the make-diagram tool; edit the spec, not the HTML.
