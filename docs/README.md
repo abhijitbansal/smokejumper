@@ -3,6 +3,8 @@
 | Doc | What it is |
 | --- | --- |
 | [PLAN.md](PLAN.md) | The product spec (the owner's; unchanged). |
+| [Feature audit](feature-audit-GPT-6.2-Astra-High-Thinking.md) | v0.1 feature inventory, observed behavior, user-facing gaps and recommended release criteria. |
+| [Branch review](branch-review-GPT-6.2-Astra-Medium-Thinking.md) | Companion review of PR gating, security and milestone readiness. |
 | [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run; design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, exit codes, environment variables. |
