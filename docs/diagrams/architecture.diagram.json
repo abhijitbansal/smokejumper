@@ -1,0 +1,193 @@
+{
+  "title": "Smokejumper run pipeline",
+  "subtitle": "From a pull request diff to one comment: what runs, in order",
+  "type": "architecture",
+  "direction": "right",
+  "nodes": [
+    {
+      "id": "diff",
+      "label": "Git diff",
+      "kind": "external",
+      "detail": "git diff from the base ref to HEAD plus the working tree. A git failure is an escalation, never a skipped run."
+    },
+    {
+      "id": "specs",
+      "label": "Specs and config",
+      "kind": "storage",
+      "detail": "smokejumper/specs/*.md and smokejumper.config.*, parsed by @smokejumper/spec. Any invalid spec exits 2 with every error listed."
+    },
+    {
+      "id": "impact",
+      "label": "Impact map",
+      "kind": "function",
+      "note": "computeImpact",
+      "detail": "Maps each changed file to specs: spec and cache files, ignore globs, global files, sources globs, then the import graph up to routes. Unsure means every spec runs."
+    },
+    {
+      "id": "pagepass",
+      "label": "Page pass",
+      "kind": "service",
+      "note": "runPagePass",
+      "detail": "One fresh browser context per target and viewport: goto, bounded network idle, 500 ms settle, collect, evaluate, evidence."
+    },
+    {
+      "id": "checks",
+      "label": "Seven checks",
+      "kind": "service",
+      "detail": "overflow, console, failed-requests, duplicate-requests, a11y, broken-links and vitals. They never import the model package."
+    },
+    {
+      "id": "flows",
+      "label": "Flow pass",
+      "kind": "service",
+      "note": "cache, rules, model",
+      "detail": "Plain-English flow steps at the widest viewport: cached actions first, then rules, then one model call. A cached assertion never heals."
+    },
+    {
+      "id": "model",
+      "label": "Model endpoint",
+      "kind": "external",
+      "note": "optional",
+      "detail": "Any OpenAI-compatible endpoint. Each call reserves its cost from the budget first. No key, or --no-model, means cache and rules only."
+    },
+    {
+      "id": "report",
+      "label": "buildReport",
+      "kind": "function",
+      "note": "merge, gate, exit code",
+      "detail": "Merges findings across viewports by fingerprint, applies suppressions and the baseline, never gates a draft spec, and sets the exit code."
+    },
+    {
+      "id": "files",
+      "label": "Run directory",
+      "kind": "storage",
+      "note": "json, html, junit, summary",
+      "detail": "report.json, report.html, junit.xml, summary.md, screenshots, request logs, traces and drafts for new routes."
+    },
+    {
+      "id": "comment",
+      "label": "PR comment",
+      "kind": "external",
+      "note": "one, upserted",
+      "detail": "The Action posts summary.md through the GitHub API, finding its earlier comment by a hidden marker."
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-diff",
+      "from": "diff",
+      "to": "impact",
+      "label": "changed files"
+    },
+    {
+      "id": "e-specs",
+      "from": "specs",
+      "to": "impact",
+      "label": "route and sources"
+    },
+    {
+      "id": "e-impact",
+      "from": "impact",
+      "to": "pagepass",
+      "label": "affected specs"
+    },
+    {
+      "id": "e-checks",
+      "from": "pagepass",
+      "to": "checks",
+      "label": "runs"
+    },
+    {
+      "id": "e-flows",
+      "from": "impact",
+      "to": "flows",
+      "label": "affected specs"
+    },
+    {
+      "id": "e-model",
+      "from": "flows",
+      "to": "model",
+      "label": "one call per miss",
+      "style": "dashed"
+    },
+    {
+      "id": "e-raw",
+      "from": "checks",
+      "to": "report",
+      "label": "raw findings"
+    },
+    {
+      "id": "e-flowraw",
+      "from": "flows",
+      "to": "report",
+      "label": "flow results"
+    },
+    {
+      "id": "e-files",
+      "from": "report",
+      "to": "files",
+      "label": "renders"
+    },
+    {
+      "id": "e-comment",
+      "from": "files",
+      "to": "comment",
+      "label": "posts summary"
+    }
+  ],
+  "stories": [
+    {
+      "id": "pr-run",
+      "title": "A PR run",
+      "beats": [
+        {
+          "title": "The diff arrives",
+          "from": "diff",
+          "to": "impact",
+          "caption": "The Action runs the CLI with the base ref; the diff is read from git."
+        },
+        {
+          "title": "Specs say what a file means",
+          "from": "specs",
+          "to": "impact",
+          "caption": "Routes and sources globs turn changed files into specs."
+        },
+        {
+          "title": "Only affected specs run",
+          "edge": "e-impact",
+          "caption": "A docs-only change selects nothing and exits 0 at once; an unmappable change selects everything."
+        },
+        {
+          "title": "A page pass runs the checks",
+          "edge": "e-checks",
+          "caption": "Each target and viewport gets a fresh context, a bounded wait for idle and a settle."
+        },
+        {
+          "title": "Findings are collected",
+          "edge": "e-raw",
+          "caption": "Overflow measures twice and keeps what is stable; evidence is kept only for real findings."
+        },
+        {
+          "title": "Flows replay from the cache",
+          "edge": "e-flows",
+          "caption": "Cached steps need no model; a miss falls to rules and then one reserved model call."
+        },
+        {
+          "title": "The report is built",
+          "edge": "e-flowraw",
+          "caption": "Viewports merge, suppressions and the baseline apply, drafts never gate."
+        },
+        {
+          "title": "Files are written",
+          "edge": "e-files",
+          "caption": "report.json, report.html, junit.xml and summary.md land in the run directory."
+        },
+        {
+          "title": "One comment is upserted",
+          "edge": "e-comment",
+          "caption": "Repeated runs update the same comment; the job exits with the CLI's code."
+        }
+      ]
+    }
+  ]
+}
