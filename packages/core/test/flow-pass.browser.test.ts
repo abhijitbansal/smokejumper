@@ -149,6 +149,19 @@ describe('flow pass', () => {
     expect(outcome.warnings).toContain('judge note');
   });
 
+  it('judges the spec page as loaded, not wherever the flows left the browser (found with a real model)', async () => {
+    const seen: string[] = [];
+    const flows: FlowExecutor = {
+      async run(page, input) {
+        await page.goto(`${server.url}/api/ping`); // a flow that ends on another page, like a confirmation page
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const judge: Judge = { async judge(page) { seen.push(new URL(page.url()).pathname); return []; } };
+    await run(spec(FLOWS, 'invariants:\n  - Totals add up\n'), flows, { judge });
+    expect(seen).toEqual(['/shop']);
+  });
+
   it('skips the judge for a spec with no invariants and the whole flow pass after the deadline', async () => {
     let judged = 0;
     const judge: Judge = { async judge() { judged++; return []; } };

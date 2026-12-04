@@ -135,6 +135,16 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       }
       if (input.judge && spec.frontmatter.invariants.length > 0) {
         phase = 'judge';
+        if (flows.length > 0) {
+          // invariants describe the spec's page; the flows may have left the browser on another one
+          try {
+            await page.goto(url, { waitUntil: 'load', timeout: navigationMs });
+            await page.waitForLoadState('networkidle', { timeout: networkIdleMs }).catch(() => undefined);
+            await page.waitForTimeout(settleMs);
+          } catch (e) {
+            warnings.push(`could not reload ${url} for the judge: ${(e as Error).message.split('\n')[0]}`);
+          }
+        }
         try {
           judgments.push(...(await input.judge.judge(page, { spec, runDir: input.runDir })));
         } catch (e) {
