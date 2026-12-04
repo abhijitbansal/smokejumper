@@ -109,3 +109,45 @@ describe('buildReport merged finding', () => {
     expect(build(outcome({ findings: [raw({ viewport: 375, gating: false }), raw({ viewport: 768, gating: true })] })).findings[0]!.gating).toBe(true);
   });
 });
+
+describe('buildReport drafts (D131)', () => {
+  const drafts = [
+    { route: '/b', file: 'drafts/b.md', drafted: 'model' as const },
+    { route: '/a', file: 'drafts/a.md', drafted: 'skeleton' as const },
+  ];
+
+  it('carries the drafts in the order given, field for field', () => {
+    const r = build(outcome(), [], { ...meta, drafts });
+    expect(r.drafts).toEqual(drafts);
+  });
+
+  it('omits the field when there are none, whether the meta has no drafts or an empty list', () => {
+    expect(build(outcome())).not.toHaveProperty('drafts');
+    expect(build(outcome(), [], { ...meta, drafts: [] })).not.toHaveProperty('drafts');
+  });
+
+  it('never gates, never counts as a finding and leaves the exit code alone', () => {
+    const clean = build(outcome(), [], { ...meta, drafts });
+    expect(clean.summary).toMatchObject({ findings: 0, new: 0, gating: 0, exitCode: 0 });
+    const gated = build(outcome({ findings: [raw()] }), [spec('a', 'approved')], { ...meta, drafts });
+    expect(gated.summary).toMatchObject({ findings: 1, gating: 1, exitCode: 1 });
+    const without = build(outcome({ findings: [raw()] }), [spec('a', 'approved')]);
+    expect({ ...gated.summary }).toEqual({ ...without.summary });
+  });
+
+  it('does not touch newRoutes: drafts and routes are separate fields', () => {
+    const r = build(outcome(), [], { ...meta, newRoutes: ['/a', '/b', '/items/[id]'], drafts });
+    expect(r.newRoutes).toEqual(['/a', '/b', '/items/[id]']);
+    expect(r.drafts).toHaveLength(2);
+  });
+
+  it('is validated: a draft with an unknown drafted value, a missing file or a wrong type fails the report', () => {
+    for (const bad of [
+      [{ route: '/a', file: 'drafts/a.md', drafted: 'human' }],
+      [{ route: '/a', drafted: 'model' }],
+      [{ route: 1, file: 'x', drafted: 'model' }],
+    ]) {
+      expect(() => build(outcome(), [], { ...meta, drafts: bad as never }), JSON.stringify(bad)).toThrow();
+    }
+  });
+});
