@@ -55,7 +55,38 @@ Pass the preview's URL as `base-url` instead of starting a server, and drop the 
           wait-timeout: '600'
 ```
 
-The example uses Netlify's deploy-preview URL pattern; use the pattern your host gives a pull request's preview.
+### Vercel: the `deployment_status` event
+
+Vercel reports a finished preview as a GitHub `deployment_status` event. Start the workflow on it and read the URL from the event:
+
+```yaml
+on: deployment_status
+
+jobs:
+  smokejumper:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+        with:
+          base-url: ${{ github.event.deployment_status.target_url }}
+          mode: all
+```
+
+Pass the URL through `with:` as shown: the action hands it to its scripts as an environment variable, and it must never be written into a `run:` script.
+
+A `deployment_status` event carries no pull request base ref and no pull request number. So `github.base_ref` is empty: use `mode: all` as above, or leave the default `changed` and the action prints a warning and runs every spec. The comment step runs only on `pull_request` events, so it is skipped here; the run directory is still uploaded and the exit code still fails the job. To get a comment and changed-only runs, run on `pull_request` and pass the preview URL your host gives a pull request (the Netlify pattern below).
+
+The example above uses Netlify's deploy-preview URL pattern; use the pattern your host gives a pull request's preview.
 
 - The runner must be able to reach the URL. A preview behind deployment protection (Vercel Authentication, a Netlify password) answers 401, which the wait never accepts, or redirects to a login page, which then is what gets tested. Allow the runner through, or test a server started in the job.
 - `base-url` overrides the config's `baseURL` for the run, so the config needs no preview URL for the action. `npx smokejumper baseline` has no `--base-url`: to record a baseline against a preview, set `PREVIEW_URL` (which the `init` config template reads) to its URL.

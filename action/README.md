@@ -33,6 +33,27 @@ jobs:
 
 For a preview deploy (Vercel, Netlify), pass its URL as `base-url`. The action polls it every 5 seconds for up to `wait-timeout` seconds, so the job can start before the deploy finishes.
 
+### Vercel (`deployment_status`)
+
+```yaml
+on: deployment_status
+jobs:
+  smokejumper:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - run: npm ci
+      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+        with:
+          base-url: ${{ github.event.deployment_status.target_url }}
+          mode: all
+```
+
+Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_status` event has no pull request base ref and no pull request number, so use `mode: all` (with the default `changed` the action warns and runs every spec) and expect no comment: the comment step runs only on `pull_request` events. The run directory is still uploaded.
+
 ## Inputs
 
 | Input | Required | Default | What it does |
