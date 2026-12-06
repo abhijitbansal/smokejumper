@@ -254,6 +254,13 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
       landing = classify();
     }
+    if (navigated && landing === null) {
+      // not a finding: a canonical redirect (`/dashboard` to `/dashboard/overview`) is normal, but the checks ran
+      // on another page than the one asked for, and a report reader should be able to see that (D175)
+      const asked = new URL(input.url).pathname.replace(/\/+$/, '') || '/';
+      const landed = new URL(page.url()).pathname.replace(/\/+$/, '') || '/';
+      if (asked !== landed) warnings.push(`landed on ${landed} instead of ${asked}; checked where it landed`);
+    }
 
     if (navigated && landing === null) {
       for (const { plugin, session } of sessions) {

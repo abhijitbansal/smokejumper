@@ -96,9 +96,8 @@ export function textPatternProblem(pattern: string): string | null {
   return null;
 }
 
-export function matchesPathGlobs(globs: readonly string[], pathname: string): boolean {
+export function matchesPathGlobs(globs: readonly string[], pathname: string, options: { nocase?: boolean } = {}): boolean {
   const bare = pathname.replace(/^\/+/, '');
-  return globs.some(
-    (g) => picomatch.isMatch(pathname, g, { dot: true }) || picomatch.isMatch(bare, g, { dot: true }),
-  );
+  const pick = { dot: true, nocase: options.nocase === true };
+  return globs.some((g) => picomatch.isMatch(pathname, g, pick) || picomatch.isMatch(bare, g, pick));
 }

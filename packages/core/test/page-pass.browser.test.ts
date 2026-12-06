@@ -421,6 +421,13 @@ describe('runPagePass', () => {
       const { r, calls } = await land('/go-dashboard');
       expect(calls).toEqual(['setup', 'collect', 'evaluate']);
       expect(r.findings).toEqual([]);
+      // but it is said: the checks ran on a page that is not the one that was asked for (final review A11)
+      expect(r.warnings).toEqual(['landed on /dashboard instead of /go-dashboard; checked where it landed']);
+    });
+
+    it('a page that stays on its path adds no landing warning (positive control)', async () => {
+      const { r } = await land('/dashboard');
+      expect(r.warnings).toEqual([]);
     });
 
     it('configured loginPaths replace the defaults', async () => {

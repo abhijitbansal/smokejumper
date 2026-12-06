@@ -21,11 +21,32 @@ describe('classifyLanding', () => {
     ['/auth'],
     ['/login/'],
     ['/login?next=%2Fmembers'],
+    ['/log-in'],
+    ['/sign_in'],
+    ['/auth/login'],
+    ['/auth/signin/google'],
   ])('reports a same-origin redirect to %s as a login redirect, whether or not the spec has auth (D141)', (path) => {
     expect(classifyLanding(`${base}/members`, `${base}${path}`, defaults)).toBe('redirected-to-login');
   });
 
-  it.each([['/dashboard'], ['/login-help'], ['/authors'], ['/account/login']])(
+  // The sign-in pages of common stacks (final review A4, A11, D175): a login redirect that is not at the root of
+  // the site, or not written in lower case, used to pass with the checks running on the sign-in page.
+  it.each([
+    ['NextAuth', '/api/auth/signin?callbackUrl=%2Fmembers'],
+    ['NextAuth custom page, one segment down', '/api/auth/signin/github'],
+    ['Django', '/accounts/login/'],
+    ['Devise', '/users/sign_in'],
+    ['Drupal', '/user/login'],
+    ['Laravel or Supabase', '/auth/login'],
+    ['a locale prefix', '/en/login'],
+    ['capital letters', '/Login'],
+    ['capital letters in a nested path', '/Accounts/LOGIN/'],
+    ['the /account/login of a site', '/account/login'],
+  ])('reports a redirect to the %s sign-in page (%s) as a login redirect', (_stack, path) => {
+    expect(classifyLanding(`${base}/members`, `${base}${path}`, defaults)).toBe('redirected-to-login');
+  });
+
+  it.each([['/dashboard'], ['/login-help'], ['/authors'], ['/logins'], ['/blog/login-tips'], ['/signing'], ['/author/login-history']])(
     'does not report a redirect to %s as a login redirect',
     (path) => {
       expect(classifyLanding(`${base}/members`, `${base}${path}`, defaults)).toBeNull();

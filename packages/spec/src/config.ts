@@ -10,8 +10,21 @@ export type Framework = (typeof FRAMEWORKS)[number];
 /** The frameworks with an impact adapter of their own; the others run the generic one, with a warning (D31, D147). */
 const HAS_ADAPTER: readonly Framework[] = ['nextjs-app', 'generic', 'astro', 'vite'];
 
-/** Paths that mean "the app sent me to sign in" when a page lands on one (D141). */
-export const DEFAULT_LOGIN_PATHS: readonly string[] = ['/login', '/signin', '/sign-in', '/auth'];
+/**
+ * Paths that mean "the app sent me to sign in" when a page lands on one (D141, widened by D175): a sign-in page at
+ * any depth (`/en/login`, `/accounts/login`, `/api/auth/signin`, `/users/sign_in`) and everything under `/auth`.
+ * Matched case-insensitively.
+ */
+export const DEFAULT_LOGIN_PATHS: readonly string[] = [
+  '**/login',
+  '**/log-in',
+  '**/signin',
+  '**/sign-in',
+  '**/sign_in',
+  '/auth',
+  '/auth/**',
+  '/api/auth/signin/**',
+];
 
 export interface ModelPricing {
   inputPerMTok: number;

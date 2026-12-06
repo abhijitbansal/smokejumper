@@ -72,7 +72,16 @@ describe('resolveConfig', () => {
   });
 
   it('loginPaths defaults to the common sign-in paths and accepts an override', () => {
-    expect(resolveConfig({ baseURL: 'http://x' }, '/r', null).loginPaths).toEqual(['/login', '/signin', '/sign-in', '/auth']);
+    expect(resolveConfig({ baseURL: 'http://x' }, '/r', null).loginPaths).toEqual([
+      '**/login',
+      '**/log-in',
+      '**/signin',
+      '**/sign-in',
+      '**/sign_in',
+      '/auth',
+      '/auth/**',
+      '/api/auth/signin/**',
+    ]);
     expect(resolveConfig({ baseURL: 'http://x', loginPaths: ['/sso/**'] }, '/r', null).loginPaths).toEqual(['/sso/**']);
   });
 

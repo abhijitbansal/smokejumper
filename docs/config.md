@@ -50,7 +50,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
-| `loginPaths` | string[] | `['/login', '/signin', '/sign-in', '/auth']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
+| `loginPaths` | string[] | `['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
 | `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
 | `http.ignoreHTTPSErrors` | boolean | not set | every browser context and link probe: accept an invalid TLS certificate |
@@ -133,7 +133,7 @@ export default async function setup({ page, baseURL }: { page: SetupPage; baseUR
 
 ### `loginPaths`
 
-Path globs that mean "the app sent me to sign in", default `['/login', '/signin', '/sign-in', '/auth']`. A path is matched with and without its leading slash and a trailing slash is ignored, so `/login/` matches `/login`, but `/login-help` and `/account/login` do not; write `/sso/**` to cover everything under `/sso`. Setting `loginPaths` replaces the defaults. It applies to every page, with or without `auth` on its spec, and only when the page landed there after being sent somewhere else (a spec whose own route is the login page is fine). The landing is checked right after the page loads and again after the wait for the network to go idle, so a script that sends the page to the login page after load is caught too.
+Path globs that mean "the app sent me to sign in", default `['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**']`, so a sign-in page at any depth counts: `/login`, `/en/login`, `/accounts/login/` (Django), `/users/sign_in` (Devise), `/user/login` (Drupal), `/api/auth/signin` (NextAuth) and everything under `/auth`. A path is matched with and without its leading slash, in any letter case (`/Login` matches), and a trailing slash is ignored, so `/login/` matches `/login`, but `/login-help` and `/logins` do not; write `/sso/**` to cover everything under `/sso`. A page that was sent to another path of the same origin that is not a login path is checked there and gets a warning, `landed on <path> instead of <path>; checked where it landed`. Setting `loginPaths` replaces the defaults. It applies to every page, with or without `auth` on its spec, and only when the page landed there after being sent somewhere else (a spec whose own route is the login page is fine). The landing is checked right after the page loads and again after the wait for the network to go idle, so a script that sends the page to the login page after load is caught too.
 
 A crawl whose start URL is sent to a login path gates the same way (the start URL gives the `page` finding and no page behind the login is crawled), with or without a spec for it (D173).
 
@@ -218,7 +218,7 @@ export default defineConfig({
   specsDir: 'smokejumper/specs',
   viewports: [375, 768, 1440],
   auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
-  loginPaths: ['/login', '/signin', '/sign-in', '/auth'],
+  loginPaths: ['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**'],
   http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
   apiOrigins: ['https://api.example.com'],
   model: {
