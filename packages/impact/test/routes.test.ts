@@ -1,6 +1,6 @@
 import { parseSpec, type Spec } from '@smokejumper/spec';
 import { describe, expect, it } from 'vitest';
-import { selectSpecsForRoute, servingRoute } from '../src/routes';
+import { prefixBasePath, selectSpecsForRoute, servingRoute, stripBasePath } from '../src/routes';
 
 function spec(id: string, route: string): Spec {
   const url = route.includes('[') ? `url: ${route.replace(/\[+\.{0,3}([^\]]+)\]+/g, 'x')}\n` : '';
@@ -72,6 +72,22 @@ describe('selectSpecsForRoute under a basePath', () => {
 
   it('does not match an unprefixed page route to a prefixed spec when no basePath is given (control)', () => {
     expect(selectSpecsForRoute('/about', specs, pages)).toEqual([]);
+  });
+});
+
+describe('prefixBasePath', () => {
+  it.each<[string, string, string, string]>([
+    ['a page route under a basePath', '/about', '/docs', '/docs/about'],
+    ['the home route, which becomes the bare basePath', '/', '/docs', '/docs'],
+    ['a dynamic route', '/products/[id]', '/docs', '/docs/products/[id]'],
+    ['no basePath leaves the route alone', '/about', '', '/about'],
+    ['no basePath leaves the home route alone', '/', '', '/'],
+  ])('%s', (_name, route, basePath, expected) => {
+    expect(prefixBasePath(route, basePath)).toBe(expected);
+  });
+
+  it('is the inverse of stripBasePath for a route under the basePath', () => {
+    for (const route of ['/', '/about', '/a/b']) expect(stripBasePath(prefixBasePath(route, '/docs'), '/docs')).toBe(route);
   });
 });
 

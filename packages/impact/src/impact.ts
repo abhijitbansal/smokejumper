@@ -6,7 +6,7 @@ import { astroAdapter, createNextjsAppAdapter, genericAdapter, viteAdapter } fro
 import { collectChanges, GitError, runGit, type ChangeSet } from './git';
 import { createImportGraph, isCodeFile, listProjectFiles } from './graph';
 import { type NextBasePath, readNextBasePath } from './next-config';
-import { createSpecMatcher } from './routes';
+import { createSpecMatcher, prefixBasePath } from './routes';
 import type { ChangedFile, FrameworkAdapter, ImpactResult, ImportGraph } from './types';
 
 /**
@@ -215,6 +215,11 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   // Spec routes are what the browser sees; with a Next.js basePath the page routes lack that prefix.
   let nextBasePath: NextBasePath | undefined;
   const basePathOf = () => (nextBasePath ??= opts.framework === 'nextjs-app' ? readNextBasePath(projectRoot) : { basePath: '' });
+  /** A page route as the browser sees it. The basePath is known whenever a route is reported (an unknown one escalated first). */
+  const browserRoute = (route: string): string => {
+    const base = basePathOf();
+    return prefixBasePath(route, 'basePath' in base ? base.basePath : '');
+  };
   const specsForRoute = (route: string): string[] => {
     if (specsFor === undefined) {
       // Pages deleted in this diff still serve the specs written for them.
@@ -402,7 +407,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
           mapped = true;
           const ids = specsForRoute(route);
           for (const id of ids) select.add(id);
-          if (ids.length === 0) newRoutes.push(route);
+          if (ids.length === 0) newRoutes.push(browserRoute(route));
         }
         // The graph cannot see which pages fetch an API route, so each API route the change reaches
         // must be covered by a sources glob, even when the change also reaches pages.
@@ -440,7 +445,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
         mapped = true;
         const ids = specsForRoute(page.route);
         for (const id of ids) select.add(id);
-        if (ids.length === 0) newRoutes.push(page.route);
+        if (ids.length === 0) newRoutes.push(browserRoute(page.route));
       }
     }
     if (!mapped) {

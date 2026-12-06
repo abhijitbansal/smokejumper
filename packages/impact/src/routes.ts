@@ -38,6 +38,16 @@ export function servingRoute(path: string, pageRoutes: readonly string[]): strin
 }
 
 /**
+ * A page route as the browser sees it: the inverse of `stripBasePath` (`/about` becomes
+ * `/docs/about`, `/` becomes `/docs`). The routes reported as new are for people and for draft
+ * specs, which visit them, so they carry the prefix.
+ */
+export function prefixBasePath(route: string, basePath: string): string {
+  if (basePath === '') return route;
+  return route === '/' ? basePath : `${basePath}${route}`;
+}
+
+/**
  * A route as the page files see it: the Next.js `basePath` removed from a route the browser
  * sees (`/docs/about` becomes `/about`, `/docs` becomes `/`). A route outside the basePath, or one
  * that only starts with the same letters (`/docsify`), is returned as it is.

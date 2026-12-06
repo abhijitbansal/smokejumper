@@ -706,11 +706,35 @@ const CASES: GoldenCase[] = [
     expected: { affected: ['about'], escalated: false, newRoutes: [] },
   },
   {
-    name: 'basePath: a page nobody wrote a prefixed spec for is a new route',
+    name: 'basePath: a page nobody wrote a prefixed spec for is a new route, reported as the browser route',
     setup: (r) => writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n"),
     specs: (base) => base.filter((s) => s.id !== 'about'),
     edit: (r) => append(r, 'app/about/page.tsx'),
-    expected: { affected: [], escalated: false, newRoutes: ['/about'] },
+    expected: { affected: [], escalated: false, newRoutes: ['/docs/about'] },
+  },
+  {
+    name: 'basePath: a home page nobody wrote a spec for is a new route at the bare basePath',
+    setup: (r) => writeFile(r, 'next.config.js', "module.exports = { basePath: '/docs/' };\n"),
+    specs: (base) => base.filter((s) => s.id !== 'index'),
+    edit: (r) => append(r, 'app/page.tsx'),
+    expected: { affected: [], escalated: false, newRoutes: ['/docs'] },
+  },
+  {
+    name: 'basePath: a deleted layout reports the surviving pages without a spec as browser routes',
+    setup: (r) => writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n"),
+    specs: without('cart', 'products', 'products-id'),
+    edit: (r) => removeFile(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: [], escalated: false, newRoutes: ['/docs/cart', '/docs/products', '/docs/products/[id]'] },
+  },
+  {
+    name: 'a commented-out basePath is not the basePath: a spec for /docs matches the page app/docs/page.tsx (control)',
+    setup: (r) => {
+      writeFile(r, 'next.config.mjs', "export default {\n  // basePath: '/docs',\n  reactStrictMode: true,\n};\n");
+      writeFile(r, 'app/docs/page.tsx', 'export default function Docs() {\n  return null;\n}\n');
+    },
+    specs: (base, r) => [...base, extraSpec(r, 'docs-page', '/docs')],
+    edit: (r) => append(r, 'app/docs/page.tsx'),
+    expected: { affected: ['docs-page'], escalated: false, newRoutes: [] },
   },
   {
     name: 'a next.config without a basePath leaves matching as it was (control)',

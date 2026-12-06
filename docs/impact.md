@@ -135,7 +135,7 @@ A route that a change reaches selects every spec whose `route`:
 
 Pages deleted in the diff still count when matching, so their specs are selected.
 
-With `nextjs-app` and a `basePath` in `next.config.*`, the spec routes are the paths the browser sees, so the `basePath` is stripped from each spec route before this matching: with `basePath: '/docs'`, a spec for `/docs/about` is selected by `app/about/page.tsx`, and a spec for `/docs` by `app/page.tsx`. A spec route outside the `basePath` is matched as written.
+With `nextjs-app` and a `basePath` in `next.config.*`, the spec routes are the paths the browser sees, so the `basePath` is stripped from each spec route before this matching: with `basePath: '/docs'`, a spec for `/docs/about` is selected by `app/about/page.tsx`, and a spec for `/docs` by `app/page.tsx`. A spec route outside the `basePath` is matched as written. A page with no spec is reported in `newRoutes` as the browser route, with the prefix (`/docs/about`, and `/docs` for the home page).
 
 ## Adapters
 
@@ -150,7 +150,7 @@ The Next.js App Router, in `app/` or, when there is none, `src/app/`.
 - **API routes**: `route.ts`, `route.tsx`, `route.js`, `route.jsx`.
 - **Metadata files**: `icon`, `apple-icon`, `opengraph-image` and `twitter-image` (optionally numbered, as code or images, plus `opengraph-image.alt.txt` and `twitter-image.alt.txt`), `favicon.ico` at the app root, `sitemap`, `robots` and `manifest`.
 - **Global files**: `middleware`, `proxy` (the Next.js 16 name for middleware), `instrumentation` and `instrumentation-client`, at the project root or in `src/`.
-- **`basePath`**: read from `next.config.js`, `.mjs`, `.cjs`, `.ts`, `.mts` or `.cts` at the project root with a regex, never by running the config. It must be one string literal (`basePath: '/docs'`, quoted any of three ways, no substitution). No config, or a config that never mentions `basePath`, means none. A `basePath` that is anything else (`process.env.X`, a ternary, a shorthand `{ basePath }`, two different values) is unknown, and every changed file that reaches a page route, and every deleted page or layout, escalates as `basepath-unknown` with a warning naming the config, because the spec routes cannot be matched to pages. To narrow it again, write the literal in the config, or add `sources` globs to your specs.
+- **`basePath`**: read from `next.config.js`, `.mjs`, `.cjs`, `.ts`, `.mts` or `.cts` at the project root with a regex, never by running the config. It must be one string literal (`basePath: '/docs'`, quoted any of three ways, no substitution). Comments are ignored, so a commented-out `// basePath: '/docs'` does not count. No config, or a config that never mentions `basePath` outside comments, means none. A `basePath` that is anything else (`process.env.X`, a ternary, a shorthand `{ basePath }`, a literal nested in another object such as `env: { basePath: '/docs' }` or in an object the file does not export, two different values) is unknown, and every changed file that reaches a page route, and every deleted page or layout, escalates as `basepath-unknown` with a warning naming the config, because the spec routes cannot be matched to pages. To narrow it again, write the literal in the config, or add `sources` globs to your specs.
 
 ### `astro`
 
