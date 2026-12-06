@@ -134,12 +134,32 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const sentToLogin = (found: RunOutcome['findings'] | PagePassResult['findings']): boolean =>
     found.some((f) => f.checkId === 'page' && f.target === 'redirected-to-login');
 
+  // Progress: one `deps.log.info` line per finished pass, numbered out of the passes scheduled so far (a crawl adds
+  // a round of passes at a time). A pass's warnings stream through `deps.log.debug`, so `--verbose` shows them as
+  // they happen.
+  let scheduled = 0;
+  let finished = 0;
+  const reportProgress = (label: string, outcome: { findings: number; warnings: string[]; startedAt: number } | 'skipped'): void => {
+    finished++;
+    const counter = `[${finished}/${scheduled}] ${label}`;
+    if (outcome === 'skipped') {
+      deps.log.info(`${counter} skipped (time budget)`);
+      return;
+    }
+    for (const w of outcome.warnings) deps.log.debug(`${label}: ${w}`);
+    const seconds = ((Date.now() - outcome.startedAt) / 1000).toFixed(1);
+    deps.log.info(`${counter} ${outcome.findings} ${outcome.findings === 1 ? 'finding' : 'findings'} ${seconds}s`);
+  };
+
   async function runJob(job: Job): Promise<string[]> {
+    const label = `${job.route}@${job.width}`;
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });
+      reportProgress(label, 'skipped');
       return [];
     }
+    const startedAt = Date.now();
     const authName = job.spec?.frontmatter.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
@@ -181,17 +201,21 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       }
       findings.push(out);
     }
+    reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
     return job.discover ? result.links : [];
   }
 
   async function runFlowJob(spec: Spec, width: number, key: string): Promise<void> {
     const route = spec.frontmatter.route;
     const url = resolveSpecUrl(plan.baseURL, spec.frontmatter.url ?? route);
+    const label = `${route}@${width}:flows`;
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route, url, viewport: width, specId: spec.id, kind: 'flows', status: null, durationMs: 0, metrics: {}, skipped: 'time' });
+      reportProgress(label, 'skipped');
       return;
     }
+    const startedAt = Date.now();
     const authName = spec.frontmatter.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
@@ -230,6 +254,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (line !== undefined) evidence.specLine = line;
       findings.push({ ...f, evidence });
     }
+    reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
   }
 
   /**
@@ -278,6 +303,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...jobs.map((job) => async () => void (await runJob(job))),
         ...flowJobs.map((f) => () => runFlowJob(f.spec, f.width, f.key)),
       ];
+      scheduled = work.length;
       await pool(work, plan.concurrency, (w) => w());
     } else {
       const crawl = plan.crawl;
@@ -356,7 +382,10 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       let frontier: string[] = [];
       const first = await admit(startURL, true);
       if (first) frontier = [first];
+      let round = 0;
       while (frontier.length > 0) {
+        round++;
+        deps.log.info(`round ${round}: ${frontier.length} new ${frontier.length === 1 ? 'page' : 'pages'}`);
         const discovered: string[][] = [];
         const jobs: Job[] = frontier.flatMap((url) => {
           const pathname = new URL(url).pathname;
@@ -370,6 +399,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             key: keyFor(spec ? spec.frontmatter.route : pathname, url, width),
           }));
         });
+        scheduled += jobs.length;
         await pool(jobs, plan.concurrency, async (job) => {
           discovered.push(await runJob(job));
         });

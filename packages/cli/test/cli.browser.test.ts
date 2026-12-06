@@ -333,4 +333,106 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     expect(quiet.stderr).not.toContain('warning:');
     expect(quiet.stderr).toContain('cannot reach');
   });
+
+  describe('progress output (Task 5.5)', () => {
+    const PROGRESS = /^\[(\d+)\/(\d+)\] (\S+) (\d+) findings? (\d+\.\d)s$/;
+    const progressLines = (stderr: string): string[] => stderr.split('\n').filter((l) => l.startsWith('['));
+    const specFor = (route: string) => `---\nroute: ${route}\npurpose: test\nstatus: approved\n---\n`;
+    const project = (url: string) =>
+      tempProject(
+        {
+          'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${url}', viewports: [375, 1440] });\n`,
+          'smokejumper/specs/clean.md': specFor('/clean'),
+          'smokejumper/specs/a.md': specFor('/a'),
+          'smokejumper/specs/buggy.md': specFor('/buggy'),
+        },
+        { linkCli: true },
+      );
+
+    it('a run prints one progress line per pass on stderr', async () => {
+      const cwd = await project(server.url);
+      const r = await runCli(['run'], { cwd });
+      expect(r.code).toBe(1);
+      const lines = progressLines(r.stderr);
+      // 3 specs at 2 viewports: six passes, each numbered out of six, in the order they finished
+      expect(lines).toHaveLength(6);
+      expect(lines.map((l) => PROGRESS.exec(l)?.[1])).toEqual(['1', '2', '3', '4', '5', '6']);
+      expect(lines.map((l) => PROGRESS.exec(l)?.[2])).toEqual(['6', '6', '6', '6', '6', '6']);
+      const byPass = new Map(lines.map((l) => [PROGRESS.exec(l)?.[3], Number(PROGRESS.exec(l)?.[4])]));
+      expect([...byPass.keys()].sort()).toEqual(['/a@1440', '/a@375', '/buggy@1440', '/buggy@375', '/clean@1440', '/clean@375']);
+      expect(byPass.get('/clean@375')).toBe(0);
+      expect(byPass.get('/a@1440')).toBe(0);
+      expect(byPass.get('/buggy@375')).toBeGreaterThan(0); // the overflow and the unlabelled input
+      expect(r.stderr).toContain('FAIL');
+    });
+
+    it('a crawl prints its rounds and numbers its passes out of those scheduled so far', async () => {
+      const site = await startServer({
+        routes: {
+          '/': respond.html(page('<a href="/clean">clean</a> <a href="/a">a</a>')),
+          '/clean': respond.html(CLEAN_PAGE),
+          '/a': respond.html(page('<p>a</p>')),
+        },
+      });
+      try {
+        const r = await runCli(['crawl', `${site.url}/`, '--viewports', '1440'], { cwd: await tempProject() });
+        expect(r.stderr.split('\n').filter((l) => l.startsWith('round'))).toEqual(['round 1: 1 new page', 'round 2: 2 new pages']);
+        const lines = progressLines(r.stderr);
+        expect(lines[0]).toMatch(/^\[1\/1\] \/@1440 \d+ findings? \d+\.\ds$/);
+        expect(lines.slice(1).map((l) => `${PROGRESS.exec(l)?.[1]}/${PROGRESS.exec(l)?.[2]}`)).toEqual(['2/3', '3/3']);
+        expect(lines.slice(1).map((l) => PROGRESS.exec(l)?.[3]).sort()).toEqual(['/a@1440', '/clean@1440']);
+        // round lines come before the passes of that round
+        const text = r.stderr;
+        expect(text.indexOf('round 2:')).toBeGreaterThan(text.indexOf('[1/1]'));
+        expect(text.indexOf('round 2:')).toBeLessThan(text.indexOf('[2/3]'));
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('--quiet prints only the verdict and the report path', async () => {
+      const cwd = await project(server.url);
+      const loud = await runCli(['run'], { cwd });
+      expect(progressLines(loud.stderr)).toHaveLength(6); // positive control: the same run prints progress
+      const quiet = await runCli(['--quiet', 'run'], { cwd });
+      expect(quiet.code).toBe(1);
+      expect(progressLines(quiet.stderr)).toEqual([]);
+      const lines = quiet.stderr.trim().split('\n');
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toMatch(/^smokejumper FAIL \(exit 1\): 6 pages, \d+ findings/);
+      expect(lines[1]).toMatch(/^report: .*report\.html$/);
+    });
+
+    it('--json stdout parses as JSON while the progress lines go to stderr', async () => {
+      const cwd = await project(server.url);
+      const r = await runCli(['run', '--json'], { cwd });
+      expect(r.code).toBe(1);
+      expect(JSON.parse(r.stdout).summary).toMatchObject({ pages: 6, exitCode: 1 });
+      expect(progressLines(r.stderr)).toHaveLength(6);
+      expect(r.stdout).not.toMatch(/^\[\d+\/\d+\]/m);
+    });
+
+    it('--verbose streams a pass warning as it happens; without it the warning stays out of stderr', async () => {
+      const site = await startServer({ routes: { '/drop': (req) => void req.socket.destroy() } });
+      try {
+        const cwd = await tempProject(
+          {
+            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440] });\n`,
+            'smokejumper/specs/drop.md': specFor('/drop'),
+          },
+          { linkCli: true },
+        );
+        const verbose = await runCli(['--verbose', 'run'], { cwd });
+        const streamed = verbose.stderr.split('\n').filter((l) => l.startsWith('debug: ') && l.includes('/drop@1440') && l.includes('navigation failed'));
+        expect(streamed).toHaveLength(1);
+        // streamed before the pass's own progress line
+        expect(verbose.stderr.indexOf(streamed[0] as string)).toBeLessThan(verbose.stderr.indexOf('[1/1] /drop@1440'));
+        const plain = await runCli(['run'], { cwd });
+        expect(plain.stderr).toContain('[1/1] /drop@1440');
+        expect(plain.stderr).not.toContain('navigation failed');
+      } finally {
+        await site.close();
+      }
+    });
+  });
 });

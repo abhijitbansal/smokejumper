@@ -52,7 +52,8 @@ Commands:
 - `--config <file>`: the config file, relative to the working directory. Its directory becomes the project root. `init` takes no `--config`.
 - `--cwd <dir>`: the working directory, where the config is looked for (default: the current directory).
 - `--quiet`: `run` and `crawl` print only the verdict line and the report path; `init` leaves out its closing hint.
-- `--verbose`: the summary lists every warning, and an unexpected error prints its stack trace.
+- `--verbose`: the summary lists every warning, a pass's warnings also stream to stderr as `debug: <route>@<viewport>: <warning>` while the run goes on, and an unexpected error prints its stack trace.
+- Progress: `run` and `crawl` print one stderr line per finished pass, `[12/42] /checkout@375 2 findings 1.8s` (a flow pass reads `/checkout@1440:flows`; a pass skipped for the time budget reads `skipped (time budget)`). The first number is the order of finishing; the total is the passes scheduled so far, which in a crawl grows by one round at a time. A crawl also prints `round 2: 14 new pages` before the passes of each round. `--quiet` leaves all of it out, and `--json` keeps stdout to the report (progress goes to stderr).
 - Running `npx smokejumper` with no command prints this help.
 
 ## init
