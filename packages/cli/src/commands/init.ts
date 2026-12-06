@@ -235,7 +235,10 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
         `warning: GitHub runs workflows only from the repository root: move ${WORKFLOW_FILE} to ${join(root, '.github', 'workflows')} and set the action's working-directory to ${relative(root, cwd)}\n`,
       );
     }
-    if (configCreated && options.quiet !== true) say(`next: start your app, then run npx smokejumper crawl ${DEFAULT_BASE_URL}`);
+    if (configCreated && options.quiet !== true) {
+      say(`next: start your app, then run npx smokejumper crawl ${DEFAULT_BASE_URL}`);
+      say(`next: or draft a spec for a page with npx smokejumper plan ${DEFAULT_BASE_URL}`);
+    }
     return 0;
   } catch (e) {
     return fail(e instanceof InitFileError ? e.message : `unexpected failure: ${(e as Error).message}`);

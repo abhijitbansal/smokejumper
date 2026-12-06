@@ -93,6 +93,7 @@ describe('smokejumper init', () => {
         'created .github/workflows/smokejumper.yml',
         'created .gitignore (added **/.smokejumper/runs/, .auth/)',
         'next: start your app, then run npx smokejumper crawl http://localhost:3000',
+        'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
         '',
       ].join('\n'),
     );
@@ -307,26 +308,33 @@ describe('smokejumper init', () => {
     expect(r.stderr).toContain('[MODULE_TYPELESS_PACKAGE_JSON] Warning');
   });
 
-  it('writes a pull request workflow that fetches full history and passes only inputs the action declares', async () => {
+  it('writes a pull request workflow that fetches full history, starts the app through the action and passes only inputs the action declares', async () => {
     const dir = await project();
     await init(dir);
     const text = await read(dir, '.github/workflows/smokejumper.yml');
     const workflow = parseYaml(text);
     expect(Object.keys(workflow.on)).toEqual(['pull_request']);
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' });
-    const jobs = Object.values(workflow.jobs) as Array<{ steps: Array<{ uses?: string; with?: Record<string, unknown> }> }>;
+    const jobs = Object.values(workflow.jobs) as Array<{ steps: Array<{ uses?: string; run?: string; with?: Record<string, unknown> }> }>;
     expect(jobs).toHaveLength(1);
     const steps = jobs[0]?.steps ?? [];
     expect(steps[0]).toEqual({ uses: 'actions/checkout@v4', with: { 'fetch-depth': 0 } });
-    const smokejumper = steps.filter((s) => s.uses === 'smokejumper/action@v1');
+    const smokejumper = steps.filter((s) => s.uses === 'abhijitbansal/smokejumper/action@v0.1.0');
     expect(smokejumper).toHaveLength(1);
     const inputs = smokejumper[0]?.with ?? {};
     const action = parseYaml(await readFile(join(repoRoot, 'action', 'action.yml'), 'utf8')) as { inputs: Record<string, { required?: boolean }> };
     const required = Object.entries(action.inputs).filter(([, v]) => v.required === true).map(([k]) => k);
     expect(required).toEqual(['base-url']);
     expect(Object.keys(inputs).filter((k) => !Object.hasOwn(action.inputs, k))).toEqual([]);
-    expect(inputs).toEqual({ 'base-url': 'http://localhost:3000', 'api-key': '${{ secrets.SMOKEJUMPER_API_KEY }}' });
-    expect(text).toContain('abhijitbansal/smokejumper/action@<ref>');
+    expect(inputs).toEqual({
+      'base-url': 'http://localhost:3000',
+      'start-command': 'npm start',
+      'api-key': '${{ secrets.SMOKEJUMPER_API_KEY }}',
+    });
+    // the action runs the app now: no step backgrounds a server itself, and the unresolvable reference is gone
+    expect(steps.map((s) => s.run ?? '').filter((r) => /npm start|&\s*\)/.test(r))).toEqual([]);
+    expect(text).not.toContain('smokejumper/action@v1');
+    expect(text).not.toContain('<ref>');
   });
 
   it('writes an auth setup stub that reads credentials from the environment', async () => {
@@ -338,12 +346,22 @@ describe('smokejumper init', () => {
     expect(setup).toContain('process.env.SMOKEJUMPER_USER_PASSWORD');
   });
 
-  it('leaves out the next-step hint with --quiet', async () => {
+  it('leaves out the next-step hints with --quiet', async () => {
     const dir = await project();
     const r = await init(dir, { quiet: true });
     expect(r.code).toBe(0);
     expect(r.stdout.split('\n')[0]).toBe('created smokejumper.config.mts (framework generic: no package.json)');
     expect(r.stdout).not.toContain('next:');
+    expect(r.stdout).not.toContain('smokejumper plan');
+  });
+
+  it('prints the crawl and the plan next steps with the config baseURL when it created the config', async () => {
+    const dir = await project();
+    const r = await init(dir);
+    expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
+      'next: start your app, then run npx smokejumper crawl http://localhost:3000',
+      'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
+    ]);
   });
 
   it('resolves --cwd against the working directory', async () => {

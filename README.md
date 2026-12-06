@@ -106,7 +106,7 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 
 ### 9. Run it in CI
 
-`init` wrote `.github/workflows/smokejumper.yml`, which uses the composite GitHub Action in [action/](action/README.md): it restores the action cache, installs Chromium, waits for your app or preview deploy, runs the specs, uploads the run directory and upserts one pull request comment. Pull requests run only the specs the diff touches (`run --changed`); see [docs/action.md](docs/action.md).
+`init` wrote `.github/workflows/smokejumper.yml`, which uses the composite GitHub Action in [action/](action/README.md): it restores the action cache, installs Chromium, starts your app (`start-command`) or waits for your preview deploy, runs the specs, uploads the run directory and upserts one pull request comment. Pull requests run only the specs the diff touches (`run --changed`); see [docs/action.md](docs/action.md).
 
 ### 10. Use the Claude Code skill
 

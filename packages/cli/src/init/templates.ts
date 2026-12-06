@@ -41,7 +41,10 @@ export default async function setup({ page, baseURL }: { page: SetupPage; baseUR
 }
 `;
 
-export const WORKFLOW_TEMPLATE = `name: smokejumper
+/** The Action in the workflow template: a release tag of this repository (the owner's decision, P3). */
+export const ACTION_REFERENCE = 'abhijitbansal/smokejumper/action@v0.1.0';
+
+export const WORKFLOW_TEMPLATE =`name: smokejumper
 
 on:
   pull_request: {}
@@ -61,14 +64,13 @@ jobs:
         with:
           node-version: 24
       - run: npm ci # or your package manager's install; smokejumper comes from your devDependencies
-      # Start the app here, or delete this step and pass a preview deploy URL as base-url.
-      - run: npm run build && (npm start &)
-      # smokejumper/action@v1 is the planned release reference. Until it resolves, use the
-      # action from the smokejumper repository: abhijitbansal/smokejumper/action@<ref>
-      # (a release tag or a commit SHA).
-      - uses: smokejumper/action@v1
+      - run: npm run build # delete this step if your app needs no build
+      - uses: ${ACTION_REFERENCE}
         with:
           base-url: ${DEFAULT_BASE_URL}
+          # The action starts the app, waits for it and stops it. To test a preview deploy instead,
+          # delete start-command and set base-url to the preview URL.
+          start-command: npm start
           api-key: \${{ secrets.SMOKEJUMPER_API_KEY }} # optional: without it, flows replay from the cache
 `;
 
