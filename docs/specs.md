@@ -7,7 +7,7 @@ A spec is one Markdown file per route. Its YAML frontmatter says what to load an
 - Specs live in the config's `specsDir`, `smokejumper/specs/` by default, relative to the directory that holds the config.
 - Only `.md` files directly in that folder are read, in file-name order. Subfolders are not read.
 - The spec id is the file name without `.md`: `checkout.md` has the id `checkout`. `--spec` matches ids, the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
-- Any file name works. The convention, which generated drafts will follow, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped.
+- Any file name works. The convention, which generated drafts follow, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped.
 - A spec starts with a `---` line, then the YAML frontmatter, then a closing `---` line, then an optional Markdown body. A byte order mark and CRLF line endings are accepted.
 
 ## Frontmatter keys

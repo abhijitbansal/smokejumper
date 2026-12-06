@@ -307,7 +307,7 @@ runs:
         if [ -d .smokejumper/cache ]; then
           echo "cache-dir=present" >> "$GITHUB_OUTPUT"
         fi
-        echo "smokejumper exited with $code (0 pass, 1 gating findings, 2 config or infrastructure error, 3 budget exceeded before completion)"
+        echo "smokejumper exited with $code (0 pass, 1 gating findings, 2 config or infrastructure error, 3 the run did not complete)"
 
     # The group the start step created, with the app's child processes. A process id that is not a number, or
     # is 0 or 1, is never signalled: `kill -- -1` would reach every process the job owns.

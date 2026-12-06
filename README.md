@@ -127,7 +127,7 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 | 0 | Pass: no gating findings. |
 | 1 | At least one gating finding. |
 | 2 | Config, spec or infrastructure error, or a usage error (unknown command or flag, missing argument), or a run that stopped early on an error (the browser disconnected): the partial `report.json` then has `exitCode` 2. |
-| 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out, or a check threw on a page (listed in `pages[].incomplete` and shown as a JUnit `<error>`). |
+| 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page (listed in `pages[].incomplete` and shown as a JUnit `<error>`); or a flow of an approved spec had no model or cached action to run it with. |
 
 A gating finding outranks a budget stop: a run with both exits 1.
 

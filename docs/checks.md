@@ -31,7 +31,7 @@ A finding gates when its check marks it as gating, it is `new` (not suppressed a
 
 ## Page findings
 
-Three findings are made by the page pass itself, not by a check. They have source `page` (not a check id), severity high, always gate (on a spec that is not a draft, like any finding), and take the route of the page:
+Three findings are made by the page pass itself, not by a check. They have source `page` (not a check id), severity high and gate like any finding (when new, on a spec that is not a draft), and take the route of the page:
 
 | Message starts | When | Target |
 | --- | --- | --- |
@@ -39,7 +39,7 @@ Three findings are made by the page pass itself, not by a check. They have sourc
 | `Page was redirected to the login page` | The page landed on a path in `loginPaths` that it did not ask for. For a spec with `auth`, the sign-in is first refreshed once and the page tried again ([config.md](config.md#auth-and-setup-scripts)). | `redirected-to-login` |
 | `Page was redirected to another origin` | The page landed on another origin. | `redirected-offsite` |
 
-No check runs on a page that landed somewhere else, so a page that never loaded or was sent away can never pass as clean. A flows pass whose page did not load, or landed elsewhere, records each of its flows as `error`. Not suppressible: `checks` has no key for them. See [config.md](config.md#loginpaths) and [report-schema.md](report-schema.md).
+No check measures a page that landed somewhere else (`collect` and `evaluate` are skipped), and a page that never loaded has no page to scan (only what the listener checks saw is reported), so neither can pass as clean. A flows pass whose page did not load, or landed elsewhere, records each of its flows as `error`. Not suppressible: `checks` has no key for them. See [config.md](config.md#loginpaths) and [report-schema.md](report-schema.md).
 
 ## One row per fix: a defect that a template repeats
 

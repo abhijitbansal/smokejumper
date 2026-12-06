@@ -12,7 +12,7 @@ The config is one file at the root of your app, `smokejumper.config.ts`, which `
 - The `init` template imports `defineConfig` from `smokejumper`, so the package has to be installed in the project.
 - If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` config or setup script. `init` avoids this: in such a package it writes `smokejumper.config.mts` and `smokejumper/auth.setup.mts` (an `.mts` file is always an ES module); with `"type": "module"` it writes `.ts` files. An existing `.ts` config or setup script can be renamed to `.mts` (update `auth.<name>.setup` too).
 
-`run`, `baseline` (without `--crawl`) and `impact` need a config and exit 2 without one. `crawl`, `baseline --crawl` and `report` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` does not read the config.
+`run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl` and `report` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`.
 
 This is the config `init` writes, without its comments (the framework is `nextjs-app` or `generic`, as detected):
 
@@ -45,7 +45,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 
 | Key | Type | Default | Used today by |
 | --- | --- | --- | --- |
-| `baseURL` | string | required | `run`, `baseline`, auth setup |
+| `baseURL` | string | required | `run`, `baseline`, `plan`, auth setup |
 | `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact`, `run --changed` |
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
@@ -68,9 +68,9 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `crawl.sameOrigin` | `true` | `true` | validated only |
 | `crawl.exclude` | string[] | `[]` | `crawl`, `run`, `baseline` |
 | `baseline.file` | string | `'smokejumper/baseline.json'` | `baseline`, `run`, `crawl` |
-| `impact.ignore` | string[] | `[]` | `impact` |
-| `impact.global` | string[] | `[]` | `impact` |
-| `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `report` |
+| `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
+| `impact.global` | string[] | `[]` | `impact`, `run --changed` |
+| `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
 ### `baseURL`
