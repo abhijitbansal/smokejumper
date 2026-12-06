@@ -407,8 +407,14 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         });
         const next: string[] = [];
         for (const url of discovered.flat().sort()) {
-          const admitted = await admit(url, false);
-          if (admitted) next.push(admitted);
+          try {
+            const admitted = await admit(url, false);
+            if (admitted) next.push(admitted);
+          } catch (e) {
+            // an auth state that fails to load here (first matched by a link of this round) must not lose the pages
+            // measured so far: it stops the crawl like a job that threw, and the partial report is written (D176)
+            throw new PoolFailure(e);
+          }
         }
         frontier = next;
       }

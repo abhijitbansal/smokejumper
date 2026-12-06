@@ -314,6 +314,40 @@ describe('executeRun', () => {
       expect(server.requests.map((q) => q.url)).not.toContain('/b');
       expect(server.requests.map((q) => q.url)).toContain('/slow1');
     });
+
+    // Final review A5: `admit` runs between rounds, outside the pool, and resolves the auth state of the spec that a
+    // newly found link matches; a state that cannot be loaded there used to lose every page of the earlier rounds.
+    it('a crawl whose auth state first fails between rounds throws RunInterruptedError with the pages of the first round, and the report exits 2', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: { '/': page('Home', '<a href="/members">members</a> <a href="/about">about</a>'), '/members': page('Members'), '/about': page('About') },
+      });
+      try {
+        const members = mkSpec('members', 'route: /members\npurpose: p\nauth: user\nstatus: approved');
+        const error = await interrupted(
+          executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, specs: [members], crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            {
+              checks: [],
+              log: silentLogger,
+              browser,
+              auth: {
+                async storageStatePath(name) {
+                  throw new InfraError(`auth "${name}": state file is missing and it has no setup script`);
+                },
+              },
+            },
+          ),
+        );
+        expect((error.reason as Error).message).toBe('auth "user": state file is missing and it has no setup script');
+        expect(error.partial.pages.map((p) => new URL(p.url).pathname)).toEqual(['/']);
+        const report = buildReport(error.partial, { ...meta, mode: 'crawl', baseURL: site.url, crash: (error.reason as Error).message }, { baseline: null, specs: [members] });
+        expect(report.summary.exitCode).toBe(2);
+        expect(report.pages).toHaveLength(1);
+      } finally {
+        await site.close();
+      }
+    });
   });
 
   describe('a check that did not complete is never a pass (D140)', () => {
