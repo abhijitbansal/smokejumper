@@ -33,11 +33,4 @@ Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D
 - `npx -y pnpm@12.23.0 mutate`: StrykerJS mutation testing of the pure modules on the unit project only (incremental; outputs in `.stryker-tmp/`, ignored). Survivors are triaged, not chased to 100 percent.
 
 ## Commits
-Conventional messages, one logical change each, named files staged (never `git add -A`). Every commit message ends with:
-
-```
-Generated with [Devin](https://devin.ai)
-
-Co-Authored-By: Devin <158243242+devin-ai-integration[bot]@users.noreply.github.com>
-```
-Never push to `main`.
+Conventional messages, one logical change each, named files staged (never `git add -A`). No attribution trailer: no `Generated with ...` line and no agent `Co-Authored-By:` line. Never push to `main`.
