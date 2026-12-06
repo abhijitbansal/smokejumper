@@ -278,8 +278,9 @@ Creates or updates the one smokejumper comment on a pull request, from a `report
 - `--report <file>` (required): a `report.json`, relative to the working directory. It must match the report schema (`schemaVersion: 1`).
 - The body starts with the marker `<!-- smokejumper:report -->`, then a PASS, FAIL or INCOMPLETE headline, the counts, and a table of the new findings (gating first, at most 20 rows). Flows, judgments, impact, new routes and warnings get their own sections when the report has them. Every value is escaped and cut at 140 characters, and the body is capped below GitHub's limit. When `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID` are set, it links the workflow run.
 - The repository is `--repo`, else `GITHUB_REPOSITORY`. The pull request is `--pr`, else `pull_request.number` (or `issue.number`) from the event file at `GITHUB_EVENT_PATH`.
-- The token is `GITHUB_TOKEN` and needs the `pull-requests: write` permission. The API is `GITHUB_API_URL` when set, else `https://api.github.com`.
-- It lists the pull request's comments, edits the first one that contains the marker, or creates one. stdout gets `created comment <id>` or `updated comment <id>`.
+- The token is `GITHUB_TOKEN` and needs the `pull-requests: write` permission. The API is `GITHUB_API_URL` when set, else `https://api.github.com`; it must be an `https:` URL (`http:` only for `localhost`, `127.x.x.x` or `[::1]`), because the token goes with every request.
+- It lists the pull request's comments, edits the first one that starts with the marker and was written by the token's own login, or creates one. A comment that quotes the marker later in its text, or that another user wrote, is never edited. The login is the one `GET /user` names (a personal access token); when GitHub refuses that call, as it does for the Actions `GITHUB_TOKEN`, it is `github-actions[bot]`. A GitHub App installation token posts under its own bot name, so it gets a new comment on every run. stdout gets `created comment <id>` or `updated comment <id>`.
+- A 429, 502, 503 or 504 answer is retried twice (after 1 s and 2 s, or the `Retry-After` it sends, up to 30 s) before it counts as a GitHub error.
 - Exit 0; 2 for bad input, a report that does not match the schema, a missing repository, pull request number or token, or a GitHub error. A 401, 403 or 404 answer comes with a hint (on a pull request from a fork, the token is read-only).
 
 ## Outputs
@@ -339,7 +340,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | `GITHUB_TOKEN` | `comment` | The token for the GitHub API; needs `pull-requests: write`. |
 | `GITHUB_REPOSITORY` | `comment` | `owner/name` when `--repo` is not given; part of the workflow run link. |
 | `GITHUB_EVENT_PATH` | `comment` | The event file the pull request number is read from when `--pr` is not given. |
-| `GITHUB_API_URL` | `comment` | The API base URL (default `https://api.github.com`; GitHub Enterprise Server uses `https://<host>/api/v3`). |
+| `GITHUB_API_URL` | `comment` | The API base URL (default `https://api.github.com`; GitHub Enterprise Server uses `https://<host>/api/v3`; plain `http:` is refused except on a loopback host). |
 | `GITHUB_SERVER_URL`, `GITHUB_RUN_ID` | `comment` | With `GITHUB_REPOSITORY`, the link to the workflow run in the comment. |
 | `PREVIEW_URL` | the `init` config template | The app's URL; the template falls back to `http://localhost:3000`. |
 | `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |

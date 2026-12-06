@@ -55,6 +55,7 @@ function sampleReport(gating = true): Report {
 interface Comment {
   id: number;
   body: string;
+  user?: { login: string };
 }
 
 function json(status: number, value: unknown): Response {
@@ -82,7 +83,7 @@ function fakeGitHub(opts: { comments?: Comment[]; failWith?: { status: number; b
       return json(200, comments.slice((page - 1) * perPage, page * perPage));
     }
     if (list && method === 'POST') {
-      const created = { id: nextId++, body };
+      const created = { id: nextId++, body, user: { login: 'github-actions[bot]' } };
       comments.push(created);
       return json(201, created);
     }
@@ -203,6 +204,18 @@ describe('smokejumper comment', () => {
     ]);
   });
 
+  it('exits 2 before any request when GITHUB_API_URL would send the token over plain http to a non-loopback host', async () => {
+    const { dir, env } = await workspace();
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, { ...env, GITHUB_API_URL: 'http://ghe.example.com/api/v3' });
+    expect(r).toEqual({
+      code: 2,
+      stdout: '',
+      stderr: 'error: upsertPrComment: apiUrl must be an https: URL (http: only for localhost, 127.x.x.x or [::1]), got http://ghe.example.com\n',
+    });
+    expect(gh.calls).toEqual([]);
+  });
+
   it('accepts a report.json that starts with a byte order mark', async () => {
     const { dir, env } = await workspace({ report: `\uFEFF${JSON.stringify(sampleReport())}` });
     const gh = fakeGitHub();
@@ -222,7 +235,8 @@ describe('smokejumper comment', () => {
     [401, '{"message":"Bad credentials"}', 'hint: GitHub rejected the token; check GITHUB_TOKEN\n'],
     [403, '{"message":"Resource not accessible by integration"}', 'hint: the token needs the pull-requests: write permission; on a pull request from a fork it is read-only\n'],
     [404, '{"message":"Not Found"}', 'hint: check --repo and --pr; GitHub also answers 404 when the token cannot see the repository\n'],
-    [502, 'bad gateway', ''],
+    // 500, not 502: a 502 is retried twice with a pause (covered in packages/report/test/github.test.ts)
+    [500, 'internal error', ''],
   ])('exits 2 when GitHub answers %i, with its message, a hint where one helps, and never the token', async (status, body, hint) => {
     const { dir, env } = await workspace();
     const gh = fakeGitHub({ failWith: { status, body } });

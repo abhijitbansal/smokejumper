@@ -95,5 +95,5 @@ The example above uses Netlify's deploy-preview URL pattern; use the pattern you
 ## Results
 
 - The run directory this job wrote (`report.json`, `report.html`, screenshots, request logs) is uploaded as the artifact `smokejumper-<run id>`, even when the run fails, and kept for `retention-days` (default 7). Earlier runs in `runs-dir` are never uploaded. Traces hold cookies and authorization headers, so they are left out unless you set `upload-traces: 'true'`.
-- On `pull_request` events the comment step creates or updates one comment, found by the marker `<!-- smokejumper:report -->`. On a pull request from a fork the token is read-only: the comment step fails without failing the job.
+- On `pull_request` events the comment step creates or updates one comment, found by the marker `<!-- smokejumper:report -->` at the start of a comment the job's own token wrote (a comment that quotes the marker is ignored). On a pull request from a fork the token is read-only: the comment step fails without failing the job.
 - The job's result is the CLI's exit code: 0 passes; 1, 2 and 3 fail with an annotation that says which.

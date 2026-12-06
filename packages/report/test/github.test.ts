@@ -10,7 +10,10 @@ const REPO = 'octo/shop';
 interface Comment {
   id: number;
   body: string;
+  user?: { login: string };
 }
+/** The author of every comment the action's GITHUB_TOKEN writes. */
+const BOT = { login: 'github-actions[bot]' };
 interface Call {
   method: string;
   url: URL;
@@ -23,20 +26,26 @@ function json(status: number, value: unknown): Response {
 }
 
 /**
- * A stateful stand-in for the GitHub issue comments API. It serves the three
- * routes upsertPrComment uses under `base` (the apiUrl path, '' for
- * api.github.com) and records every call.
+ * A stateful stand-in for the GitHub issue comments API. It serves the routes
+ * upsertPrComment uses under `base` (the apiUrl path, '' for api.github.com) and
+ * records every call. `GET /user` answers 403 like an Actions installation token
+ * does, unless `login` names the user a personal access token belongs to; comments
+ * it creates are authored by `login` or else by `github-actions[bot]`.
+ * `transient` answers the first matching calls with the given statuses, in order.
  */
 function fakeGitHub(
   opts: {
     comments?: Comment[];
     base?: string;
+    login?: string;
     fail?: { method: string; status: number; body: string };
+    transient?: { method: string; statuses: number[]; headers?: Record<string, string> };
   } = {},
 ) {
   const comments: Comment[] = (opts.comments ?? []).map((c) => ({ ...c }));
   const calls: Call[] = [];
   const base = opts.base ?? '';
+  const transient = opts.transient === undefined ? undefined : { ...opts.transient, statuses: [...opts.transient.statuses] };
   let nextId = 9000;
   const fetchImpl = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
@@ -44,8 +53,14 @@ function fakeGitHub(
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as { body?: string }) : undefined;
     calls.push({ method, url, headers: new Headers(init?.headers), body });
     if (opts.fail && opts.fail.method === method) return new Response(opts.fail.body, { status: opts.fail.status });
+    if (transient && transient.method === method && transient.statuses.length > 0) {
+      return new Response('try later', { status: transient.statuses.shift() as number, headers: transient.headers ?? {} });
+    }
     if (!url.pathname.startsWith(`${base}/`)) return json(404, { message: 'Not Found' });
     const path = url.pathname.slice(base.length);
+    if (path === '/user' && method === 'GET') {
+      return opts.login === undefined ? json(403, { message: 'Resource not accessible by integration' }) : json(200, { login: opts.login });
+    }
     const list = /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.exec(path);
     const one = /^\/repos\/[^/]+\/[^/]+\/issues\/comments\/(\d+)$/.exec(path);
     if (list && method === 'GET') {
@@ -54,7 +69,7 @@ function fakeGitHub(
       return json(200, comments.slice((page - 1) * perPage, page * perPage));
     }
     if (list && method === 'POST') {
-      const created = { id: nextId++, body: body?.body ?? '' };
+      const created = { id: nextId++, body: body?.body ?? '', user: { login: opts.login ?? BOT.login } };
       comments.push(created);
       return json(201, created);
     }
@@ -97,16 +112,17 @@ describe('upsertPrComment', () => {
   });
 
   it('updates the marker comment found on page 2, after reading page 1', async () => {
-    const comments = [...plain(100), { id: 555, body: report('FAIL') }, ...plain(3, 200)];
+    const comments = [...plain(100), { id: 555, body: report('FAIL'), user: BOT }, ...plain(3, 200)];
     const gh = fakeGitHub({ comments });
     const result = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('PASS'), fetch: gh.fetch });
     expect(result).toEqual({ action: 'updated', id: 555 });
     expect(requests(gh.calls)).toEqual([
       'GET /repos/octo/shop/issues/7/comments?per_page=100&page=1',
       'GET /repos/octo/shop/issues/7/comments?per_page=100&page=2',
+      'GET /user',
       'PATCH /repos/octo/shop/issues/comments/555',
     ]);
-    expect(gh.calls[2]?.body).toEqual({ body: report('PASS') });
+    expect(gh.calls[3]?.body).toEqual({ body: report('PASS') });
     expect(gh.comments.find((c) => c.id === 555)?.body).toBe(report('PASS'));
     expect(gh.comments).toHaveLength(104);
   });
@@ -118,21 +134,74 @@ describe('upsertPrComment', () => {
     expect(first).toEqual({ action: 'created', id: 9000 });
     expect(second).toEqual({ action: 'updated', id: 9000 });
     const marked = gh.comments.filter((c) => c.body.includes(COMMENT_MARKER));
-    expect(marked).toEqual([{ id: 9000, body: report('PASS') }]);
+    expect(marked).toEqual([{ id: 9000, body: report('PASS'), user: BOT }]);
     expect(gh.comments).toHaveLength(3);
   });
 
   it('updates only the first of two marker comments', async () => {
-    const gh = fakeGitHub({ comments: [{ id: 1, body: 'hi' }, { id: 2, body: report('old') }, { id: 3, body: report('older') }] });
+    const gh = fakeGitHub({
+      comments: [{ id: 1, body: 'hi' }, { id: 2, body: report('old'), user: BOT }, { id: 3, body: report('older'), user: BOT }],
+    });
     const result = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
     expect(result).toEqual({ action: 'updated', id: 2 });
     expect(gh.comments.map((c) => c.body)).toEqual(['hi', report('new'), report('older')]);
   });
 
-  it('matches the marker anywhere in a comment body', async () => {
-    const gh = fakeGitHub({ comments: [{ id: 4, body: `note above\n${report('old')}` }] });
-    const result = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
-    expect(result).toEqual({ action: 'updated', id: 4 });
+  describe('which comment is ours', () => {
+    const human = { login: 'mallory' };
+
+    it('skips a human comment that quotes the marker and updates the bot comment after it', async () => {
+      const gh = fakeGitHub({
+        comments: [
+          { id: 1, body: `> ${COMMENT_MARKER}\n> ## smokejumper FAIL\nthis is wrong`, user: human },
+          { id: 2, body: `note above\n${COMMENT_MARKER}`, user: human },
+          { id: 3, body: report('old'), user: BOT },
+        ],
+      });
+      const result = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
+      expect(result).toEqual({ action: 'updated', id: 3 });
+      expect(gh.comments.map((c) => c.body)).toEqual([
+        `> ${COMMENT_MARKER}\n> ## smokejumper FAIL\nthis is wrong`,
+        `note above\n${COMMENT_MARKER}`,
+        report('new'),
+      ]);
+    });
+
+    it('never edits a human comment that starts with the marker, and creates its own instead', async () => {
+      const gh = fakeGitHub({ comments: [{ id: 1, body: report('pasted'), user: human }] });
+      const result = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
+      expect(result).toEqual({ action: 'created', id: 9000 });
+      expect(gh.comments[0]).toEqual({ id: 1, body: report('pasted'), user: human });
+      expect(requests(gh.calls).some((r) => r.startsWith('PATCH'))).toBe(false);
+    });
+
+    it('does not match a marker comment that carries no author', async () => {
+      const gh = fakeGitHub({ comments: [{ id: 1, body: report('old') }] });
+      const result = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
+      expect(result).toEqual({ action: 'created', id: 9000 });
+    });
+
+    it('uses the login that GET /user names for a personal access token', async () => {
+      const gh = fakeGitHub({
+        login: 'octocat',
+        comments: [{ id: 1, body: report('by the bot'), user: BOT }, { id: 2, body: report('mine'), user: { login: 'OctoCat' } }],
+      });
+      const result = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
+      expect(result).toEqual({ action: 'updated', id: 2 });
+      expect(requests(gh.calls)).toEqual([
+        'GET /repos/octo/shop/issues/7/comments?per_page=100&page=1',
+        'GET /user',
+        'PATCH /repos/octo/shop/issues/comments/2',
+      ]);
+    });
+
+    it('asks GET /user once however many comments carry the marker', async () => {
+      const gh = fakeGitHub({
+        comments: [{ id: 1, body: report('a'), user: human }, { id: 2, body: report('b'), user: human }, { id: 3, body: report('c'), user: BOT }],
+      });
+      await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
+      expect(requests(gh.calls).filter((r) => r === 'GET /user')).toHaveLength(1);
+    });
   });
 
   it('pages until a page returns fewer than 100 comments', async () => {
@@ -166,16 +235,20 @@ describe('upsertPrComment', () => {
   });
 
   it('sends the GitHub headers on every call and a JSON body on writes', async () => {
-    const gh = fakeGitHub({ comments: [{ id: 3, body: report('old') }] });
+    const gh = fakeGitHub({ comments: [{ id: 3, body: report('old'), user: BOT }] });
     await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
-    expect(gh.calls).toHaveLength(2);
+    expect(requests(gh.calls)).toEqual([
+      'GET /repos/octo/shop/issues/7/comments?per_page=100&page=1',
+      'GET /user',
+      'PATCH /repos/octo/shop/issues/comments/3',
+    ]);
     for (const call of gh.calls) {
       expect(call.headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
       expect(call.headers.get('accept')).toBe('application/vnd.github+json');
       expect(call.headers.get('x-github-api-version')).toBe('2022-11-28');
       expect(call.headers.get('user-agent')).toBe('smokejumper');
     }
-    expect(gh.calls[1]?.headers.get('content-type')).toBe('application/json');
+    expect(gh.calls[2]?.headers.get('content-type')).toBe('application/json');
   });
 
   it('defaults apiUrl to https://api.github.com', async () => {
@@ -185,7 +258,7 @@ describe('upsertPrComment', () => {
   });
 
   it('honours an apiUrl with a path, such as GitHub Enterprise Server', async () => {
-    const gh = fakeGitHub({ base: '/api/v3', comments: [{ id: 8, body: report('old') }] });
+    const gh = fakeGitHub({ base: '/api/v3', comments: [{ id: 8, body: report('old'), user: BOT }] });
     const result = await upsertPrComment({
       token: TOKEN,
       repo: REPO,
@@ -197,21 +270,144 @@ describe('upsertPrComment', () => {
     expect(result).toEqual({ action: 'updated', id: 8 });
     expect(gh.calls.map((c) => c.url.href)).toEqual([
       'https://ghe.example.com/api/v3/repos/octo/shop/issues/7/comments?per_page=100&page=1',
+      'https://ghe.example.com/api/v3/user',
       'https://ghe.example.com/api/v3/repos/octo/shop/issues/comments/8',
     ]);
   });
 
-  it('prepends the marker and a newline when the body lacks it', async () => {
-    const gh = fakeGitHub({ comments: [{ id: 5, body: report('old') }] });
-    await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: '## smokejumper PASS', fetch: gh.fetch });
-    expect(gh.calls[1]?.body).toEqual({ body: `${COMMENT_MARKER}\n## smokejumper PASS` });
+  describe('apiUrl', () => {
+    it.each([
+      ['plain http on a public host', 'http://api.example.com'],
+      ['http on a host that only starts like a loopback name', 'http://localhost.evil.example'],
+      ['http on a host that only starts like a loopback address', 'http://127.0.0.1.evil.example'],
+      ['another scheme', 'ftp://api.example.com'],
+      ['a value that is not a URL', 'api.github.com'],
+      ['an empty string', ''],
+    ])('is refused before any request: %s', async (_name, apiUrl) => {
+      const gh = fakeGitHub();
+      await expect(
+        upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: 'x', apiUrl, fetch: gh.fetch }),
+      ).rejects.toThrow(/apiUrl must be an https: URL/);
+      expect(gh.calls).toHaveLength(0);
+    });
+
+    it.each([
+      ['localhost', 'http://localhost:8080/api/v3', 'localhost:8080'],
+      ['127.0.0.1', 'http://127.0.0.1:4010', '127.0.0.1:4010'],
+      ['[::1]', 'http://[::1]:4010', '[::1]:4010'],
+      ['https', 'https://ghe.example.com/api/v3', 'ghe.example.com'],
+    ])('is accepted for %s', async (_name, apiUrl, host) => {
+      const gh = fakeGitHub({ base: new URL(apiUrl).pathname.replace(/\/$/, '') });
+      await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: 'x', apiUrl, fetch: gh.fetch });
+      expect(gh.calls.map((c) => c.url.host)).toEqual([host, host]);
+    });
+
+    it('the refusal names the scheme and host, never the token or a password in the URL', async () => {
+      const gh = fakeGitHub();
+      const err = (await upsertPrComment({
+        token: TOKEN,
+        repo: REPO,
+        issueNumber: 7,
+        body: 'x',
+        apiUrl: `http://user:hunter2@api.example.com/${TOKEN}`,
+        fetch: gh.fetch,
+      }).catch((e: unknown) => e)) as Error;
+      expect(err.message).toContain('http://api.example.com');
+      expect(err.message).not.toContain(TOKEN);
+      expect(err.message).not.toContain('hunter2');
+    });
   });
 
-  it('keeps a body that already has the marker as it is', async () => {
+  it('prepends the marker and a newline when the body lacks it', async () => {
+    const gh = fakeGitHub({ comments: [{ id: 5, body: report('old'), user: BOT }] });
+    await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: '## smokejumper PASS', fetch: gh.fetch });
+    expect(gh.comments.find((c) => c.id === 5)?.body).toBe(`${COMMENT_MARKER}\n## smokejumper PASS`);
+  });
+
+  it('moves the marker to the start when a body only mentions it later, so the next run finds the comment', async () => {
     const gh = fakeGitHub();
     const body = `intro\n${COMMENT_MARKER}\nrest`;
+    const first = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body, fetch: gh.fetch });
+    expect(gh.comments[0]?.body).toBe(`${COMMENT_MARKER}\n${body}`);
+    const second = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body, fetch: gh.fetch });
+    expect(first).toEqual({ action: 'created', id: 9000 });
+    expect(second).toEqual({ action: 'updated', id: 9000 });
+    expect(gh.comments).toHaveLength(1);
+  });
+
+  it('keeps a body that already starts with the marker as it is', async () => {
+    const gh = fakeGitHub();
+    const body = `${COMMENT_MARKER}\nrest`;
     await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body, fetch: gh.fetch });
-    expect(gh.calls[1]?.body).toEqual({ body });
+    expect(gh.comments[0]?.body).toBe(body);
+  });
+
+  describe('transient failures', () => {
+    const sleeps: number[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      sleeps.push(ms);
+    };
+    const run = (gh: ReturnType<typeof fakeGitHub>) =>
+      upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('x'), fetch: gh.fetch, sleep });
+    beforeEach(() => {
+      sleeps.length = 0;
+    });
+
+    it.each([429, 502, 503, 504])('retries a %i once and carries on', async (status) => {
+      const gh = fakeGitHub({ transient: { method: 'GET', statuses: [status] } });
+      const result = await run(gh);
+      expect(result).toEqual({ action: 'created', id: 9000 });
+      expect(requests(gh.calls)).toEqual([
+        'GET /repos/octo/shop/issues/7/comments?per_page=100&page=1',
+        'GET /repos/octo/shop/issues/7/comments?per_page=100&page=1',
+        'POST /repos/octo/shop/issues/7/comments',
+      ]);
+      expect(sleeps).toEqual([1000]);
+    });
+
+    it('retries twice with a growing pause, then succeeds on the third attempt', async () => {
+      const gh = fakeGitHub({ transient: { method: 'GET', statuses: [503, 503] } });
+      await run(gh);
+      expect(requests(gh.calls).filter((r) => r.startsWith('GET'))).toHaveLength(3);
+      expect(sleeps).toEqual([1000, 2000]);
+    });
+
+    it('gives up after two retries and throws the last status', async () => {
+      const gh = fakeGitHub({ transient: { method: 'GET', statuses: [503, 503, 503, 503] } });
+      await expect(run(gh)).rejects.toMatchObject({ name: 'GitHubError', status: 503, method: 'GET', body: 'try later' });
+      expect(gh.calls).toHaveLength(3);
+      expect(sleeps).toEqual([1000, 2000]);
+    });
+
+    it.each([500, 403, 404, 422])('does not retry a %i', async (status) => {
+      const gh = fakeGitHub({ transient: { method: 'GET', statuses: [status, status, status] } });
+      await expect(run(gh)).rejects.toMatchObject({ name: 'GitHubError', status });
+      expect(gh.calls).toHaveLength(1);
+      expect(sleeps).toEqual([]);
+    });
+
+    it('waits as long as Retry-After says on a 429, capped at 30 seconds', async () => {
+      const short = fakeGitHub({ transient: { method: 'GET', statuses: [429], headers: { 'retry-after': '3' } } });
+      await run(short);
+      expect(sleeps).toEqual([3000]);
+      sleeps.length = 0;
+      const long = fakeGitHub({ transient: { method: 'GET', statuses: [429], headers: { 'retry-after': '3600' } } });
+      await run(long);
+      expect(sleeps).toEqual([30_000]);
+    });
+
+    it('ignores a Retry-After that is not a number of seconds', async () => {
+      const gh = fakeGitHub({ transient: { method: 'GET', statuses: [429], headers: { 'retry-after': 'tomorrow' } } });
+      await run(gh);
+      expect(sleeps).toEqual([1000]);
+    });
+
+    it('retries the write as well', async () => {
+      const gh = fakeGitHub({ transient: { method: 'POST', statuses: [502] } });
+      const result = await run(gh);
+      expect(result).toEqual({ action: 'created', id: 9000 });
+      expect(requests(gh.calls).filter((r) => r.startsWith('POST'))).toHaveLength(2);
+    });
   });
 
   it('caps the body at 65,000 characters, cut at a line boundary', async () => {
@@ -308,10 +504,12 @@ describe('upsertPrComment', () => {
   it('keeps only the first 300 characters of an error body and redacts an echoed token', async () => {
     const echoed = `proxy says: Authorization: Bearer ${TOKEN} ${'z'.repeat(1000)}`;
     const gh = fakeGitHub({ fail: { method: 'GET', status: 502, body: echoed } });
-    const err = (await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: 'x', fetch: gh.fetch }).catch(
+    // a 502 is retried twice; the error that is thrown is the last answer
+    const err = (await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: 'x', fetch: gh.fetch, sleep: async () => {} }).catch(
       (e: unknown) => e,
     )) as GitHubError;
     expect(err).toBeInstanceOf(GitHubError);
+    expect(gh.calls).toHaveLength(3);
     expect(err.body.length).toBeLessThanOrEqual(300);
     expect(err.body).toContain('proxy says: Authorization: Bearer [redacted]');
     expect(`${String(err)} ${err.stack ?? ''} ${JSON.stringify(err)}`).not.toContain(TOKEN);
@@ -323,7 +521,7 @@ describe('upsertPrComment', () => {
       upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: 'x', fetch: post.fetch }),
     ).rejects.toMatchObject({ name: 'GitHubError', status: 422, method: 'POST', path: '/repos/octo/shop/issues/7/comments' });
 
-    const patch = fakeGitHub({ comments: [{ id: 6, body: report('old') }], fail: { method: 'PATCH', status: 404, body: 'gone' } });
+    const patch = fakeGitHub({ comments: [{ id: 6, body: report('old'), user: BOT }], fail: { method: 'PATCH', status: 404, body: 'gone' } });
     await expect(
       upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: 'x', fetch: patch.fetch }),
     ).rejects.toMatchObject({ name: 'GitHubError', status: 404, method: 'PATCH', path: '/repos/octo/shop/issues/comments/6' });
