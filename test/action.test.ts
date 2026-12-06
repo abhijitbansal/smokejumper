@@ -290,9 +290,10 @@ describe('the Chromium install', () => {
     expect(step(action, 'browser').run?.trim()).toBe(`npx playwright@${CLI_PLAYWRIGHT_VERSION} install chromium`);
   });
 
-  it('caches ~/.cache/ms-playwright under a key that carries the OS and the Playwright version, and saves it right after the install', () => {
+  it('caches ~/.cache/ms-playwright under a key that carries the OS, the CPU architecture and the Playwright version, and saves it right after the install', () => {
     const { action } = loadAction();
-    const key = `playwright-\${{ runner.os }}-${CLI_PLAYWRIGHT_VERSION}`;
+    // the architecture is in the key because x64 and ARM64 jobs of one repo must not share browser binaries
+    const key = `playwright-\${{ runner.os }}-\${{ runner.arch }}-${CLI_PLAYWRIGHT_VERSION}`;
     const restore = step(action, 'browser-cache');
     expect(restore.uses).toBe(`actions/cache/restore@${CACHE_SHA}`);
     expect(restore.with).toEqual({ path: '~/.cache/ms-playwright', key });

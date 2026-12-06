@@ -171,14 +171,15 @@ runs:
         echo "log=$log" >> "$GITHUB_OUTPUT"
         echo "smokejumper: started the app (process $pid); its output goes to $log"
 
-    # The browser cache is keyed on the Playwright version the CLI depends on (test/action.test.ts keeps the
-    # two equal). restore + save, as for the action cache, so the save happens right after the install.
+    # The browser cache is keyed on the runner OS, the CPU architecture (x64 and ARM64 jobs must not share
+    # binaries) and the Playwright version the CLI depends on (test/action.test.ts keeps the version equal).
+    # restore + save, as for the action cache, so the save happens right after the install.
     - id: browser-cache
       name: Restore the Chromium cache
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-1.64.1
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-1.64.1
 
     # Installed before the wait, so a preview that is still deploying builds meanwhile. The exact version
     # means a project that links no playwright binary (pnpm, Yarn) still gets the browser the CLI needs.
@@ -194,7 +195,7 @@ runs:
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ~/.cache/ms-playwright
-        key: playwright-${{ runner.os }}-1.64.1
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-1.64.1
 
     - id: wait
       name: Wait for base-url

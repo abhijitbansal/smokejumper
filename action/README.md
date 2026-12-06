@@ -92,7 +92,7 @@ Read them in a later step with `steps.<id>.outputs.<name>`, giving the action st
 1. Checks the inputs. A bad value exits 2 and names the accepted values.
 2. Restores `.smokejumper/cache` with `actions/cache/restore`. The key is the runner OS plus a hash of `smokejumper/specs/**` and any committed `.smokejumper/cache/**`.
 3. With `start-command`, starts the app in the background (its own process group, output to a file in the runner's temp folder).
-4. Restores `~/.cache/ms-playwright` (key: runner OS and the Playwright version, 1.64.1), installs Chromium with `npx playwright@1.64.1 install chromium` (the exact version, so a project with no `playwright` of its own gets the browser the CLI needs), and saves the browser cache when the key was new.
+4. Restores `~/.cache/ms-playwright` (key: runner OS, runner CPU architecture and the Playwright version, 1.64.1), installs Chromium with `npx playwright@1.64.1 install chromium` (the exact version, so a project with no `playwright` of its own gets the browser the CLI needs), and saves the browser cache when the key was new.
 5. Waits for `base-url` to answer 2xx or 3xx, sending the `headers` input when it is set. If it never answers and `start-command` was used, the last 50 lines of the app's output are printed.
 6. Runs `npx --no-install smokejumper run --base-url <base-url> --json`, plus `--changed --base origin/<base-ref>` when `mode` is `changed`, and `--no-judge` unless `judge` is `'true'`. The step records the exit code instead of failing.
 7. With `start-command`, stops the app (even after a failing run).
