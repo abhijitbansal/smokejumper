@@ -101,17 +101,24 @@ export interface ChangeSet {
 export async function collectChanges(
   gitRoot: string,
   base: string,
-  opts: { head?: string; workingTree?: boolean } = {},
+  opts: { head?: string; workingTree?: boolean; untrackedFrom?: string } = {},
 ): Promise<ChangeSet> {
   const head = opts.head ?? 'HEAD';
   // The working tree belongs to HEAD; comparing another ref leaves it out unless asked.
   const workingTree = opts.workingTree ?? head === 'HEAD';
-  const commands: Array<readonly string[]> = [[...DIFF, `${base}...${head}`, '--']];
+  const commands: Array<{ cwd: string; args: readonly string[] }> = [{ cwd: gitRoot, args: [...DIFF, `${base}...${head}`, '--'] }];
   if (workingTree) {
-    commands.push([...DIFF, 'HEAD', '--']); // staged and unstaged changes to tracked files
-    commands.push(['ls-files', '-z', '--others', '--exclude-standard', '--full-name', '--', ':/']); // untracked
+    // staged and unstaged changes to tracked files
+    commands.push({ cwd: gitRoot, args: [...DIFF, 'HEAD', '--'] });
+    // Untracked files: the whole repository (':/'), or only the directory `untrackedFrom` (pathspec '.'),
+    // so a project in a monorepo is not escalated by an untracked file in a sibling package.
+    // --full-name keeps the paths repository-relative either way.
+    commands.push({
+      cwd: opts.untrackedFrom ?? gitRoot,
+      args: ['ls-files', '-z', '--others', '--exclude-standard', '--full-name', '--', opts.untrackedFrom === undefined ? ':/' : '.'],
+    });
   }
-  const [committed = '', tracked = '', untracked = ''] = await Promise.all(commands.map((args) => runGit(gitRoot, args)));
+  const [committed = '', tracked = '', untracked = ''] = await Promise.all(commands.map(({ cwd, args }) => runGit(cwd, args)));
 
   const renames = new Map<string, string>();
   const entries = [...parseNameStatus(committed, renames), ...parseNameStatus(tracked, renames)];

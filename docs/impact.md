@@ -42,7 +42,7 @@ Without `--json` the same result prints as a table ([cli.md](cli.md#impact)). Al
 ## Changed files
 
 - The committed change is `git diff --name-status -M <base>...<head>`, `head` being `HEAD` unless `--head` names another ref. The three dots diff from the merge base: what the branch changed since it left `base`.
-- When `head` is `HEAD` and `--no-working-tree` is not given, staged and unstaged changes to tracked files and untracked files that git does not ignore count too. With `--head` set to another ref they never do (D95).
+- When `head` is `HEAD` and `--no-working-tree` is not given, staged and unstaged changes to tracked files and untracked files that git does not ignore count too. With `--head` set to another ref they never do (D95). Untracked files are listed from the project root, not the repository root: an untracked file in a sibling package of a monorepo is not a change to this project (D150).
 - A rename is a delete of the old path plus an add of the new one ([step 6](#6-deleted-files) says how the old path is judged); a copy is an add. A file deleted and then added again is a modification.
 - git runs with `GIT_TERMINAL_PROMPT=0`, ignores the user's diff settings (relative paths, colour, external diff tools), and reads a base that starts with `-` as a revision, never as an option.
 - In CI, check out the full history (`fetch-depth: 0` for `actions/checkout`). With a shallow clone git cannot find the merge base, which is a `git-error` escalation.
@@ -55,6 +55,7 @@ Each changed file goes through these steps in order. Steps 1 to 3 decide on thei
 
 - A spec file, a `.md` file directly in `specsDir`, selects its spec. A deleted spec file, and anything else under `specsDir` (such as `.gitkeep`), is ignored.
 - A cache file, `<cache.dir>/<spec id>.json`, selects that spec. Anything else under `cache.dir` is ignored.
+- Anything under the config's `runsDir` is ignored, wherever it points (inside the project, a `../` path or an absolute path), and listed in `ignoredFiles`. Both `impact` and `run --changed` pass it, so the runs a previous `run` or `crawl` left in a custom directory never escalate (D150). The default `.smokejumper/runs/` is also a built-in ignore glob.
 
 ### 2. Ignored files
 
@@ -179,7 +180,7 @@ Classifies nothing, so only steps 1 to 4 and 7 apply: a changed source file that
 
 ## Monorepos
 
-The project root may be a subdirectory of the repository. A changed file outside it, a workspace package the app imports through `node_modules` included, escalates as `unmapped` (`outside the project root`) unless an ignore glob matches its repository-relative path.
+The project root may be a subdirectory of the repository. A committed or tracked change to a file outside it, a workspace package the app imports through `node_modules` included, escalates as `unmapped` (`outside the project root`) unless an ignore glob matches its repository-relative path. An untracked file outside the project root is not listed at all (D150), so a new file in a sibling package does not run every spec until it is committed or staged.
 
 ## What the map cannot see
 

@@ -7,7 +7,7 @@ import {
   matchesPathGlobs,
   type ResolvedConfig,
 } from '@smokejumper/spec';
-import type { SpecTarget } from '@smokejumper/core';
+import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
 import type { Io } from '../io';
 import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
@@ -23,6 +23,18 @@ export interface RunOptions extends GlobalOptions {
   changed?: boolean;
   base?: string;
   head?: string;
+  /** with --changed and --spec: exit 0 when the diff's affected specs are all left out by --spec */
+  allowEmpty?: boolean;
+}
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** What the impact map decided, on stderr before the run: the specs, each escalation with its file, each warning. */
+function printImpact(io: Io, impact: ImpactSummary, specCount: number): void {
+  const ids = impact.affected.length > 0 ? ` (${impact.affected.join(', ')})` : '';
+  io.err(`impact: ${impact.affected.length} of ${specCount} specs affected${ids}\n`);
+  for (const e of impact.escalations) io.err(`impact: escalation ${e.rule}${e.file === '' ? '' : ` ${e.file}`}: ${e.detail}\n`);
+  for (const w of impact.warnings) io.err(`warning: ${w}\n`);
 }
 
 /** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
@@ -93,14 +105,32 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
         framework: config.framework,
         specsDir: config.specsDir,
         cacheDir: config.cache.dir,
+        runsDir: config.runsDir,
         ignore: config.impact.ignore,
         global: config.impact.global,
       });
       const affected = new Set(impact.affected);
-      specs = specs.filter((s) => affected.has(s.id));
+      const selected = specs.filter((s) => affected.has(s.id));
+      // The diff affects specs and --spec leaves every one of them out: nothing would run, and a quiet
+      // PASS would read as "checked". Exit 2 unless the caller said an empty run is fine.
+      if (selected.length === 0 && options.spec !== undefined && impact.affected.length > 0) {
+        const line = `impact: ${plural(impact.affected.length, 'spec')} affected, none selected by --spec ${options.spec}\n`;
+        if (options.allowEmpty) {
+          if (!options.quiet) io.err(line);
+          return 0;
+        }
+        io.err(line);
+        io.err('error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that --spec leaves out, or change --spec\n');
+        return 2;
+      }
+      if (!options.quiet) printImpact(io, impact, loaded.specs.length);
+      specs = selected;
       changed = { base: options.base, ...(options.head ? { head: options.head } : {}), impact };
     } else if (options.base !== undefined || options.head !== undefined) {
       io.err('error: --base and --head only apply together with --changed\n');
+      return 2;
+    } else if (options.allowEmpty) {
+      io.err('error: --allow-empty only applies together with --changed\n');
       return 2;
     }
 
@@ -144,6 +174,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--changed', 'run only the specs the git diff affects (needs --base)')
     .option('--base <ref>', 'with --changed: the git ref the change is compared with')
     .option('--head <ref>', 'with --changed: the git ref with the change (default: HEAD plus the working tree)')
+    .option('--allow-empty', 'with --changed and --spec: exit 0, not 2, when --spec leaves out every affected spec')
     .action(async (_opts: RunOptions, cmd: Command) => {
       setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io));
     });

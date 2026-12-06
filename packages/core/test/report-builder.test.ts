@@ -192,6 +192,37 @@ describe('impact escalation rules in the report schema', () => {
   });
 });
 
+describe('impact warnings in report.warnings (Task 3.4)', () => {
+  const impact = (warnings: string[]) => ({
+    affected: ['a'],
+    reason: { a: ['lib/orphan.ts'] },
+    escalated: true,
+    escalations: [{ file: 'lib/orphan.ts', rule: 'unmapped' as const, detail: 'reaches no route' }],
+    changedFiles: [{ path: 'lib/orphan.ts', status: 'M' as const }],
+    ignoredFiles: [],
+    newRoutes: [],
+    warnings,
+  });
+  const withImpact = (warnings: string[], over: Partial<ReportMeta> = {}, run: string[] = []) =>
+    buildReport(outcome([], { warnings: run }), { ...meta, impact: impact(warnings), ...over }, { baseline: null, specs: [spec('a', 'approved')] });
+
+  it('appends the impact warnings after the run warnings', () => {
+    const r = withImpact(['unmapped change: lib/orphan.ts (reaches no route); running all specs'], {}, ['a run warning']);
+    expect(r.warnings).toEqual(['a run warning', 'unmapped change: lib/orphan.ts (reaches no route); running all specs']);
+    expect(ReportSchema.safeParse(r).success).toBe(true);
+  });
+
+  it('keeps the crash line last', () => {
+    const r = withImpact(['impact warning'], { crash: 'browser closed' }, ['a run warning']);
+    expect(r.warnings).toEqual(['a run warning', 'impact warning', 'run stopped early: browser closed']);
+  });
+
+  it('adds nothing when the impact has no warnings or the run has no impact (positive control)', () => {
+    expect(withImpact([], {}, ['a run warning']).warnings).toEqual(['a run warning']);
+    expect(build([]).warnings).toEqual([]);
+  });
+});
+
 const pageOf = (over: Partial<RunOutcome['pages'][number]> = {}): RunOutcome['pages'][number] => ({
   route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: {}, ...over,
 });

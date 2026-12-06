@@ -107,6 +107,37 @@ describe('run --changed', () => {
       expect(report.impact.escalations.map((e: { rule: string }) => e.rule)).toContain('git-error');
     });
 
+    it('run --changed prints affected ids and escalation reasons before the run, and the impact warnings land in report.warnings', async () => {
+      dir = await make();
+      await write(dir, 'site/extra.txt', 'not named by any spec\n');
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const warning ="unmapped change: site/extra.txt (no spec's sources glob matches it); running all specs";
+      // node itself may print a module-type notice for the .ts config first; only smokejumper's lines count
+      const lines = r.stderr.split('\n').filter((l) => /^(impact|warning):/.test(l));
+      expect(lines).toEqual([
+        'impact: 2 of 2 specs affected (a, b)',
+        "impact: escalation unmapped site/extra.txt: no spec's sources glob matches it",
+        `warning: ${warning}`,
+      ]);
+      const { report } = await latestRun(dir);
+      expect(report.warnings).toEqual([warning]);
+      expect(report.impact.warnings).toEqual([warning]);
+    });
+
+    it('--spec that excludes every affected spec is exit 2 and starts no browser run; --allow-empty makes it exit 0', async () => {
+      dir = await make();
+      await write(dir, 'site/a.html', '<h1>a changed</h1>');
+      pages.requests.length = 0;
+      const refused = await runCli(['run', '--changed', '--base', 'HEAD', '--spec', 'b'], { cwd: dir });
+      expect(refused.code).toBe(2);
+      expect(refused.stderr).toContain('impact: 1 spec affected, none selected by --spec b\n');
+      const allowed = await runCli(['run', '--changed', '--base', 'HEAD', '--spec', 'b', '--allow-empty'], { cwd: dir });
+      expect(allowed.code).toBe(0);
+      expect(allowed.stderr).toContain('impact: 1 spec affected, none selected by --spec b\n');
+      expect(pages.requests).toEqual([]);
+    });
+
     it('--changed needs --base, and --base or --head without --changed is an error', async () => {
       dir = await make();
       const noBase = await runCli(['run', '--changed'], { cwd: dir });

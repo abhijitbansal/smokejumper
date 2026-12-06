@@ -172,7 +172,12 @@ export function buildReport(
     ...(meta.impact ? { impact: meta.impact } : {}),
     newRoutes: meta.newRoutes ?? meta.impact?.newRoutes ?? [],
     ...(meta.drafts && meta.drafts.length > 0 ? { drafts: meta.drafts } : {}),
-    warnings: meta.crash === undefined ? outcome.warnings : [...outcome.warnings, `run stopped early: ${meta.crash}`],
+    // the run's warnings, then the impact map's (so a PR comment shows why every spec ran), then the crash line last
+    warnings: [
+      ...outcome.warnings,
+      ...(meta.impact?.warnings ?? []),
+      ...(meta.crash === undefined ? [] : [`run stopped early: ${meta.crash}`]),
+    ],
   };
   // a run that stopped early has no complete verdict, so 2 outranks even a gating finding
   report.summary.exitCode = meta.crash === undefined ? exitCodeFor(report) : 2;

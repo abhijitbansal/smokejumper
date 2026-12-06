@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { register, runImpact, type ImpactOptions } from '../src/commands/impact';
+import { prepareRun, register as registerRun, type RunOptions } from '../src/commands/run';
+import type { ExecuteArgs } from '../src/commands/shared';
 import { fakeIo, programWith } from './fake-io';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
 
@@ -243,5 +245,156 @@ describe('smokejumper impact', () => {
     const cli = programWith(register, fakeIo(dir).io);
     await expect(cli.run(['impact'])).rejects.toMatchObject({ code: 'commander.missingMandatoryOptionValue' });
     await expect(cli.run(['impact', '--base', 'main', '--bogus'])).rejects.toMatchObject({ code: 'commander.unknownOption' });
+  });
+});
+
+const ABOUT: Record<string, string> = {
+  'app/about/page.tsx': 'export default function About() {\n  return null;\n}\n',
+  'smokejumper/specs/about.md': '---\nroute: /about\npurpose: Say who we are.\nstatus: approved\n---\n',
+};
+const EDIT_CART = { 'components/Cart.tsx': "export function Cart() {\n  return 'cart v2';\n}\n" };
+const EDIT_HEADER = { 'components/Header.tsx': "export function Header() {\n  return 'header v2';\n}\n" };
+
+/** `run --changed` up to the point where it would start a browser: prepareRun returns what to execute, or an exit code. */
+async function prepare(cwd: string, options: RunOptions) {
+  const f = fakeIo(cwd);
+  const result = await prepareRun({ changed: true, base: 'main', ...options }, f.io);
+  return { result, stderr: f.stderr() };
+}
+
+const targetIds = (result: ExecuteArgs | number): string[] =>
+  typeof result === 'number' ? [`exit ${result}`] : result.targets.map((t) => t.spec.id);
+
+describe('run --changed says what the impact map decided', () => {
+  it('run --changed prints affected ids and escalation reasons', async () => {
+    const dir = repo(ABOUT);
+    writeFiles(dir, EDIT_CART);
+    const narrow = await prepare(dir, {});
+    expect(narrow.stderr).toBe('impact: 1 of 3 specs affected (cart)\n');
+    expect(targetIds(narrow.result)).toEqual(['cart']);
+
+    writeFiles(dir, { 'lib/orphan.ts': 'export const unused = 2;\n' });
+    const wide = await prepare(dir, {});
+    expect(wide.stderr.split('\n')).toEqual([
+      'impact: 3 of 3 specs affected (about, cart, index)',
+      "impact: escalation unmapped lib/orphan.ts: reaches no route and no spec's sources glob matches it",
+      "warning: unmapped change: lib/orphan.ts (reaches no route and no spec's sources glob matches it); running all specs",
+      '',
+    ]);
+    expect(targetIds(wide.result)).toEqual(['about', 'cart', 'index']);
+  });
+
+  it('names a git failure as an escalation without a file', async () => {
+    const r = await prepare(repo(), { base: 'no-such-branch' });
+    const lines = r.stderr.split('\n');
+    expect(lines[0]).toBe('impact: 2 of 2 specs affected (cart, index)');
+    expect(lines[1]).toMatch(/^impact: escalation git-error: git .*no-such-branch/);
+    expect(lines).toHaveLength(3);
+  });
+
+  it('says so when nothing is affected', async () => {
+    const dir = repo();
+    writeFiles(dir, { 'README.md': '# shop v2\n' });
+    const r = await prepare(dir, {});
+    expect(r.stderr).toBe('impact: 0 of 2 specs affected\n');
+    expect(targetIds(r.result)).toEqual([]);
+  });
+
+  it('prints nothing about the impact with --quiet', async () => {
+    const dir = repo();
+    writeFiles(dir, { 'lib/orphan.ts': 'export const unused = 2;\n' });
+    const r = await prepare(dir, { quiet: true });
+    expect(r.stderr).toBe('');
+    expect(targetIds(r.result)).toEqual(['cart', 'index']);
+  });
+
+  it('prints no impact line without --changed (positive control)', async () => {
+    const dir = repo();
+    writeFiles(dir, EDIT_CART);
+    const f = fakeIo(dir);
+    const result = await prepareRun({}, f.io);
+    expect(f.stderr()).toBe('');
+    expect(targetIds(result)).toEqual(['cart', 'index']);
+  });
+
+  it('--spec that excludes every affected spec is exit 2', async () => {
+    const dir = repo(ABOUT);
+    writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER });
+    const r = await prepare(dir, { spec: 'about' });
+    expect(r.result).toBe(2);
+    expect(r.stderr.split('\n')).toEqual([
+      'impact: 2 specs affected, none selected by --spec about',
+      'error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that --spec leaves out, or change --spec',
+      '',
+    ]);
+  });
+
+  it('--spec that excludes every affected spec exits 0 with --allow-empty, and --quiet keeps the line off stderr', async () => {
+    const dir = repo(ABOUT);
+    writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER });
+    const loud = await prepare(dir, { spec: 'about', allowEmpty: true });
+    expect(loud.result).toBe(0);
+    expect(loud.stderr).toBe('impact: 2 specs affected, none selected by --spec about\n');
+    const quiet = await prepare(dir, { spec: 'about', allowEmpty: true, quiet: true });
+    expect(quiet.result).toBe(0);
+    expect(quiet.stderr).toBe('');
+  });
+
+  it('--spec that keeps an affected spec runs it (positive control)', async () => {
+    const dir = repo(ABOUT);
+    writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER });
+    const r = await prepare(dir, { spec: 'cart' });
+    expect(r.stderr).toBe('impact: 2 of 3 specs affected (cart, index)\n');
+    expect(targetIds(r.result)).toEqual(['cart']);
+  });
+
+  it('--spec with nothing affected still runs the usual no-browser path, not exit 2 (positive control)', async () => {
+    const dir = repo(ABOUT);
+    writeFiles(dir, { 'README.md': '# shop v2\n' });
+    const r = await prepare(dir, { spec: 'about' });
+    expect(r.stderr).toBe('impact: 0 of 3 specs affected\n');
+    expect(targetIds(r.result)).toEqual([]);
+  });
+
+  it('--allow-empty without --changed exits 2', async () => {
+    const f = fakeIo(repo());
+    expect(await prepareRun({ allowEmpty: true }, f.io)).toBe(2);
+    expect(f.stderr()).toBe('error: --allow-empty only applies together with --changed\n');
+  });
+
+  it('registers --allow-empty on run', async () => {
+    const dir = repo();
+    await expect(programWith(registerRun, fakeIo(dir).io).run(['run', '--allow-empty', '--bogus'])).rejects.toMatchObject({ code: 'commander.unknownOption' });
+    const f = fakeIo(dir);
+    expect(await programWith(registerRun, f.io).run(['run', '--allow-empty'])).toBe(2);
+    expect(f.stderr()).toBe('error: --allow-empty only applies together with --changed\n');
+  });
+});
+
+describe('a custom runsDir does not escalate', () => {
+  const untrackedRuns = { 'qa-runs/20261205-100000-ab12/report.json': '{}\n', 'qa-runs/latest.txt': '20261205-100000-ab12\n' };
+  const config = (extra: string) => ({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app'${extra} };\n` });
+
+  it('a custom runsDir does not escalate', async () => {
+    const dir = repo(config(", runsDir: 'qa-runs'"));
+    writeFiles(dir, { ...untrackedRuns, ...EDIT_CART });
+    const r = await prepare(dir, {});
+    expect(r.stderr).toBe('impact: 1 of 2 specs affected (cart)\n');
+    expect(targetIds(r.result)).toEqual(['cart']);
+  });
+
+  it('the same untracked files escalate when runsDir is the default (control)', async () => {
+    const dir = repo();
+    writeFiles(dir, { ...untrackedRuns, ...EDIT_CART });
+    const r = await prepare(dir, {});
+    expect(r.stderr.split('\n')[0]).toBe('impact: 2 of 2 specs affected (cart, index)');
+    expect(r.stderr).toContain('impact: escalation unmapped qa-runs/20261205-100000-ab12/report.json:');
+  });
+
+  it('smokejumper impact reads runsDir too, so it agrees with run --changed', async () => {
+    const dir = repo(config(", runsDir: 'qa-runs'"));
+    writeFiles(dir, { ...untrackedRuns, ...EDIT_CART });
+    const r = await impact(dir, { base: 'main', json: true });
+    expect(JSON.parse(r.stdout)).toMatchObject({ affected: ['cart'], escalated: false });
   });
 });

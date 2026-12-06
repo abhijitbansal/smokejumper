@@ -83,6 +83,7 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
         framework: config.framework,
         specsDir: config.specsDir,
         cacheDir: config.cache.dir,
+        runsDir: config.runsDir,
         ignore: config.impact.ignore,
         global: config.impact.global,
       });

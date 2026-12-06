@@ -167,6 +167,8 @@ Options:
   --base <ref>      with --changed: the git ref the change is compared with
   --head <ref>      with --changed: the git ref with the change (default: HEAD
                     plus the working tree)
+  --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
+                    out every affected spec
   -h, --help        display help for command
 ```
 
@@ -179,7 +181,9 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - `--dev-server`: duplicate requests are reported but do not gate.
 - `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
 - The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
-- `--changed --base <ref> [--head <ref>]` runs only the specs `smokejumper impact` selects. With none affected it makes no browser run, prints `no specs affected by <base>...<head>` and exits 0; the report still carries `impact` and `newRoutes`. `--base` or `--head` without `--changed` exits 2.
+- `--changed --base <ref> [--head <ref>]` runs only the specs `smokejumper impact` selects. With none affected it makes no browser run, prints `no specs affected by <base>...<head>` and exits 0; the report still carries `impact` and `newRoutes`. `--base`, `--head` or `--allow-empty` without `--changed` exits 2.
+- With `--changed`, stderr says what was decided before anything runs (not with `--quiet`): `impact: 1 of 3 specs affected (cart)`, then one `impact: escalation <rule> <file>: <detail>` line for each escalation (no file for a `git-error`), then one `warning: ...` line for each impact warning. The impact warnings are also in the report's `warnings`, after the run's own, so the PR comment shows them. Impact reads `runsDir` from the config and never counts the files under it as changes.
+- `--changed` with `--spec`: when the diff affects specs but `--spec` leaves every one of them out, nothing would run. It prints `impact: 2 specs affected, none selected by --spec <glob>` and an `error:` line, makes no browser run and exits 2. `--allow-empty` makes that case exit 0 (the line is printed unless `--quiet`; no report is written). With no spec affected at all, `--spec` changes nothing: the usual `no specs affected` exit 0.
 - Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
 - `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: ...`.
 - Exit 3 when flow steps or judgments were skipped for the model budget and nothing gates; a `CacheError` (an unreadable action cache) exits 2.

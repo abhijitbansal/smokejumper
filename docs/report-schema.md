@@ -17,7 +17,7 @@ The zod schema is `ReportSchema` in `packages/core/src/report-schema.ts`; the Ty
 - `impact?`: `{ affected[], reason: Record<string, string[]>, escalated, escalations[], changedFiles[], ignoredFiles[], newRoutes[], warnings[] }` (same shape as `ImpactResult` in `@smokejumper/impact`, D39).
   - `escalations[]`: `{ file, rule: 'global' | 'unmapped' | 'deleted' | 'git-error' | 'tsconfig-unreadable' | 'basepath-unknown', detail }`.
   - `changedFiles[]`: `{ path, status: 'A' | 'M' | 'D' }`.
-- `newRoutes[]`, `warnings[]`: strings.
+- `newRoutes[]`, `warnings[]`: strings. With `run --changed`, `warnings[]` also carries `impact.warnings[]`, after the run's own warnings and before any `run stopped early` line (D150; contents only, no schema change).
 - `drafts?`: `[{ route, file, drafted: 'model' | 'skeleton' }]`, present when `run --changed` drafted specs for new routes; `file` is relative to the run directory (`drafts/<name>.md`). Drafts never gate.
 
 Fingerprints are `sha256(source NUL route NUL normalizeTarget(target))` (D18); viewport is not an input.

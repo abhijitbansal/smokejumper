@@ -76,6 +76,11 @@ export interface ComputeImpactOptions {
   specsDir: string;
   /** Project-relative. */
   cacheDir: string;
+  /**
+   * Where runs are written (the config's `runsDir`): project-relative, or absolute, or outside the
+   * project as a `../` path. Everything under it is ignored, whatever the ignore globs say.
+   */
+  runsDir?: string;
   /** Added to BUILT_IN_IGNORE. */
   ignore?: string[];
   /** Added to BUILT_IN_GLOBAL. */
@@ -166,6 +171,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     // workingTree defaults inside collectChanges: on for HEAD, off for any other head.
     changes = await collectChanges(toplevel, opts.base, {
       head: opts.head ?? 'HEAD',
+      untrackedFrom: projectRoot,
       ...(opts.workingTree === undefined ? {} : { workingTree: opts.workingTree }),
     });
   } catch (error) {
@@ -189,6 +195,8 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
 
   const specsDir = projectDir(opts.specsDir, projectRoot);
   const cacheDir = projectDir(opts.cacheDir, projectRoot);
+  // '' (the project root itself) would swallow every file, so it names no runs directory.
+  const runsDir = opts.runsDir === undefined ? '' : projectDir(opts.runsDir, projectRoot);
   const ignoredBy = globMatcher([...BUILT_IN_IGNORE, ...(opts.ignore ?? [])]);
   const globalBy = globMatcher([...BUILT_IN_GLOBAL, ...(opts.global ?? [])]);
   const specIds = new Set(allIds);
@@ -355,6 +363,8 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
 
   function evaluate(change: ChangedFile): FileResult {
     const gitPath = change.path;
+    // Runs a previous `run` or `crawl` left behind are not app changes, wherever runsDir points.
+    if (runsDir !== '' && shown(gitPath).startsWith(`${runsDir}/`)) return ignored();
     if (!isInside(gitPath)) {
       const file = shown(gitPath);
       if (ignoredBy(gitPath) !== null) return ignored();
