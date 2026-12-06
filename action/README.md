@@ -2,6 +2,9 @@
 
 A composite action that runs `smokejumper run` against your app on a pull request, uploads the run directory, upserts one pull request comment (findings table plus links), and fails the job when smokejumper fails.
 
+> [!WARNING]
+> Never run this action on `pull_request_target` with code from a fork. That event runs in the base repository with its secrets and a write-capable `GITHUB_TOKEN`; checking out and building the fork's code there (and running its `smokejumper.config.ts`, specs or `npm` scripts) hands both to whoever opened the pull request. Use the `pull_request` event: a fork's run then gets a read-only token and no secrets, and the comment step fails without failing the job.
+
 ## Usage
 
 ```yaml

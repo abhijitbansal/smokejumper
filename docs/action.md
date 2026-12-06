@@ -4,6 +4,9 @@ The composite action in [action/](../action/README.md) runs the CLI on a pull re
 
 The run step calls `npx --no-install smokejumper run --base-url ... --json`, adds `--no-judge` unless the `judge` input is `'true'`, and in `changed` mode (the default) adds `--changed --base origin/<base-ref>`. All of these flags exist: a pull request runs only the specs the diff touches, and the comment step posts `npx --no-install smokejumper comment --report <report.json>`.
 
+> [!WARNING]
+> Never run this action on `pull_request_target` with code from a fork. That event runs in the base repository with its secrets and a write-capable `GITHUB_TOKEN`; checking out and building the fork's code there (and running its `smokejumper.config.ts`, specs or `npm` scripts) hands both to whoever opened the pull request. Use the `pull_request` event: a fork's run then gets a read-only token and no secrets, and the comment step fails without failing the job.
+
 ## A complete workflow
 
 `npx smokejumper init` writes a workflow like this one to `.github/workflows/smokejumper.yml`. This version starts a production build in the job and tests it:

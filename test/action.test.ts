@@ -259,6 +259,44 @@ describe('action.yml shape', () => {
   });
 });
 
+/** The text of every GitHub `> [!WARNING]` alert box in a Markdown file (the quoted lines after the marker). */
+function warningBoxes(markdown: string): string[] {
+  const boxes: string[] = [];
+  let current: string[] | null = null;
+  for (const line of markdown.split('\n')) {
+    if (/^>\s*\[!WARNING\]\s*$/.test(line)) {
+      current = [];
+      boxes.push('');
+    } else if (current !== null && line.startsWith('>')) {
+      current.push(line.replace(/^>\s?/, ''));
+      boxes[boxes.length - 1] = current.join(' ');
+    } else {
+      current = null;
+    }
+  }
+  return boxes;
+}
+
+describe('pull_request_target warning', () => {
+  it.each([
+    ['docs/action.md', join(root, 'docs', 'action.md')],
+    ['action/README.md', join(root, 'action', 'README.md')],
+  ])('%s has a warning box that forbids pull_request_target with code from a fork', (_name, file) => {
+    const box = warningBoxes(readFileSync(file, 'utf8')).find((b) => b.includes('pull_request_target'));
+    expect(box, 'a > [!WARNING] box that names pull_request_target').toBeDefined();
+    expect(box).toMatch(/never|do not|don't/i);
+    expect(box).toMatch(/fork/i);
+    expect(box).toMatch(/secrets|write token|GITHUB_TOKEN/i);
+  });
+
+  it('the box finder fires on a plain paragraph and on a warning box about something else', () => {
+    expect(warningBoxes('Never use pull_request_target with a fork.\n\n> **Note**\n> pull_request_target\n')).toEqual([]);
+    const other = '> [!WARNING]\n> Keep your API key secret.\n\ntext after\n';
+    expect(warningBoxes(other).find((b) => b.includes('pull_request_target'))).toBeUndefined();
+    expect(warningBoxes('> [!WARNING]\n> Never run pull_request_target\n> with fork code.\n')).toEqual(['Never run pull_request_target with fork code.']);
+  });
+});
+
 describe('script-injection guard', () => {
   it('no run script interpolates an expression; every value arrives through env', () => {
     const { action } = loadAction();
