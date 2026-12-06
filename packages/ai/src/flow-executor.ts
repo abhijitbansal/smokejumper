@@ -158,7 +158,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
   async function check(page: Page, base: URL, assertions: Assertion[]): Promise<void> {
     for (const a of assertions) {
       if (a.kind === 'url') {
-        const ok = await pollUntil(resolveMs, async () => (urlAssertionHolds(page.url(), base.origin, a.pathIncludes, a.anchored === true) ? true : null));
+        const ok = await pollUntil(resolveMs, async () => (urlAssertionHolds(page.url(), base.href, a.pathIncludes, a.anchored === true) ? true : null));
         if (ok) continue;
         const landed = new URL(page.url());
         if (landed.origin !== base.origin) throw new Error(`the page is on ${landed.origin}, not ${base.origin}`);

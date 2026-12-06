@@ -132,6 +132,10 @@ describe('buildResolverPrompt', () => {
     expect(system).toContain('1 to 4');
     for (const kind of ['visible', 'text', 'url']) expect(system).toContain(`"kind": "${kind}"`);
     expect(system).toContain('"pathIncludes"');
+    // the checker needs a whole segment (D143): the prompt must not promise substring semantics
+    expect(system).not.toContain('<part of the URL path>');
+    expect(system).toContain('whole path segments');
+    expect(system).toContain('"/order" does not match /orders/12');
     expect(system).toContain('The only actions that exist are click, fill, select, check, uncheck, press, goto (a path on the same origin) and wait');
     expect(onlyText(user)).toContain('Expectation: Order confirmation page shows an order number');
   });

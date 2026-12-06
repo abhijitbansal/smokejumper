@@ -53,6 +53,42 @@ describe('urlAssertionHolds', () => {
     expect(holds('/cart', '/cart', anchored, 'https://localhost:3100')).toBe(false);
   });
 
+  describe('a base URL with a path prefix (--base-url http://host/app/)', () => {
+    const PREFIXED = `${ORIGIN}/app/`;
+    const holdsUnder = (path: string, pattern: string, anchored: boolean, base = PREFIXED): boolean =>
+      urlAssertionHolds(`${ORIGIN}${path}`, base, pattern, anchored);
+
+    // [landed path, pattern, "contains" result, anchored ("goes to") result]
+    it.each<[string, string, boolean, boolean]>([
+      // patterns are relative to the prefix, as spec urls and goto actions are
+      ['/app/cart', '/cart', true, true],
+      ['/app/cart/42', '/cart', true, true],
+      ['/app/cart-error', '/cart', false, false],
+      ['/app/', '/', true, true],
+      ['/app', '/', true, true],
+      ['/app/orders', '/', false, false],
+      ['/app/search?q=sale', '/search?q=sale', true, true],
+      ['/app/shop/cart', '/cart', true, false],
+      // a match inside the query still does not count
+      ['/app/login?next=/cart', '/cart', false, false],
+      // the prefix is not part of the compared text: it must not satisfy a pattern by itself
+      ['/app/cart', '/app', false, false],
+      // outside the prefix: the root is not the app's "/"
+      ['/', '/', false, false],
+      ['/other', '/', false, false],
+      // a sibling that merely starts with the prefix text is outside it
+      ['/apple/cart', '/cart', true, false],
+    ])('%s against %s: contains %s, goes to %s', (path, pattern, contains, goesTo) => {
+      expect(holdsUnder(path, pattern, false)).toBe(contains);
+      expect(holdsUnder(path, pattern, true)).toBe(goesTo);
+    });
+
+    it('a base without a trailing slash is the same prefix', () => {
+      expect(holdsUnder('/app/cart', '/cart', true, `${ORIGIN}/app`)).toBe(true);
+      expect(holdsUnder('/app/', '/', true, `${ORIGIN}/app`)).toBe(true);
+    });
+  });
+
   it('an unparseable url does not match instead of throwing', () => {
     expect(urlAssertionHolds('not a url', ORIGIN, '/cart')).toBe(false);
   });

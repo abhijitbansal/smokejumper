@@ -223,6 +223,41 @@ describe('flow executor', () => {
     await close();
   });
 
+  // A base URL with a path prefix: spec urls and URL expectations are both relative to it
+  it.each<[string, string, 'passed' | 'failed', string?]>([
+    ['goes to /cart', 'Go to cart', 'passed'],
+    ['URL contains /cart', 'Go to cart', 'passed'],
+    ['redirects to /', 'Go home', 'passed'],
+    ['goes to /cart', 'Go home', 'failed', '/app/'],
+    ['redirects to /', 'Go to root', 'failed', 'the URL / does not match'],
+  ])('with a base URL under /app/, %s after clicking %s is %s', async (expectText, button, outcome, shown) => {
+    const page = (html: string) => respond.html(`<!doctype html><html lang="en"><title>p</title><body><main>${html}</main></body></html>`);
+    const prefixed = await startServer({
+      routes: {
+        '/app/start': page(
+          `<button onclick="location.href='/app/cart'">Go to cart</button><button onclick="location.href='/app/'">Go home</button><button onclick="location.href='/'">Go to root</button>`,
+        ),
+        '/app/cart': page('<h1>Cart</h1>'),
+        '/app/': page('<h1>Home</h1>'),
+        '/': page('<h1>Root</h1>'),
+      },
+    });
+    try {
+      const dir = await makeTempDir('sj-flow-');
+      const s = spec('start', `  - id: nav\n    steps:\n      - Click ${button}\n    expect: '${expectText}'\n`);
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await blockNonLoopback(context);
+      const p = await context.newPage();
+      await p.goto(`${prefixed.url}/app/start`);
+      const result = await executor(dir, null).run(p, { spec: s, flow: s.frontmatter.flows[0]!, baseURL: `${prefixed.url}/app/`, setPhase: () => {}, runDir: '/unused' });
+      expect(result.status).toBe(outcome);
+      if (shown !== undefined) expect(result.expect?.error).toContain(shown);
+      await context.close();
+    } finally {
+      await prefixed.close();
+    }
+  });
+
   it('a step that fails on every attempt fails the flow with attempts 2 and the step in the error', async () => {
     const dir = await makeTempDir('sj-flow-');
     const fake = fakeModel([{ when: 'Click Nowhere', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'Nowhere' } }] } }]);

@@ -56,7 +56,9 @@ const EXPECT_SYSTEM = [
     'The object is {"assertions": [...]} with 1 to 4 assertions, all of which must hold. Each assertion is one of:',
     '- {"kind": "visible", "target": <locator>}: the element is visible',
     '- {"kind": "text", "target": <locator>, "contains": "<text>"}: the element\'s text contains this text',
-    '- {"kind": "url", "pathIncludes": "<part of the URL path>"}: the current URL path contains this',
+    '- {"kind": "url", "pathIncludes": "<whole path segments, or a path with its query>"}: the current URL path (with its ' +
+      'query) contains this, and the match must end at the end of a path segment or query value ("/order" does not match ' +
+      '/orders/12; "/orders" does). The path is relative to the app\'s base URL',
   ].join('\n'),
   'Assert what the expectation states and no more. Use stable wording (headings, labels, fixed text), not values that ' +
     'change from run to run such as order numbers, dates or times: the assertions are saved and replayed on later runs.',
