@@ -65,6 +65,27 @@ describe('credentials in URLs never reach a run output', () => {
     }
   });
 
+  // Final review I2: --verbose streams every pass warning to stderr while the run works, before any report exists
+  it('--verbose prints a page warning that names a page URL without its token', async () => {
+    const dead = await startServer({ routes: { '/dead': (req) => void req.socket.destroy() } });
+    try {
+      const cwd = await tempProject(
+        {
+          'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${dead.url}', viewports: [375] });\n`,
+          'smokejumper/specs/dead.md': `---\nroute: /dead\nurl: /dead?token=${TOKEN}\npurpose: test\nstatus: approved\n---\n`,
+        },
+        { linkCli: true },
+      );
+      const r = await runCli(['run', '--verbose'], { cwd });
+      // positive control: the warning that quotes the URL really was printed
+      expect(r.stderr).toMatch(/debug: \/dead@375: navigation failed for http:\/\/127\.0\.0\.1:\d+\/dead\?token=REDACTED/);
+      expect(r.stderr).not.toContain(TOKEN);
+      expect(r.stdout).not.toContain(TOKEN);
+    } finally {
+      await dead.close();
+    }
+  });
+
   it('an unreachable crawl URL with user info prints the host without the password', async () => {
     const dead = await startServer();
     const url = dead.url.replace('http://', `http://ci:${PASSWORD}@`);

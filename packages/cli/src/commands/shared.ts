@@ -76,12 +76,16 @@ export async function launchBrowser(io: Io): Promise<Browser> {
   }
 }
 
+/**
+ * Every line goes through `redactText`: a pass warning or a progress line streams out while the run works, before
+ * `buildReport` redacts the report, and it may quote a page URL with a token or user info (D178).
+ */
 export function logger(io: Io, opts: GlobalOptions): Logger {
   return {
-    debug: (m) => opts.verbose && io.err(`debug: ${m}\n`),
-    info: (m) => !opts.quiet && io.err(`${m}\n`),
-    warn: (m) => io.err(`warning: ${m}\n`),
-    error: (m) => io.err(`error: ${m}\n`),
+    debug: (m) => opts.verbose && io.err(`debug: ${redactText(m)}\n`),
+    info: (m) => !opts.quiet && io.err(`${redactText(m)}\n`),
+    warn: (m) => io.err(`warning: ${redactText(m)}\n`),
+    error: (m) => io.err(`error: ${redactText(m)}\n`),
   };
 }
 
