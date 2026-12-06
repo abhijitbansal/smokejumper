@@ -68,6 +68,31 @@ describe('classifyLanding', () => {
     expect(classifyLanding(`${base}/a?x=1#top`, `${base}/a?x=1`, defaults)).toBeNull();
     expect(classifyLanding(`${base}/old`, `${base}/new`, defaults)).toBeNull();
   });
+
+  // Final review A11, D181: for a spec that signs in, any other path of the origin is a problem
+  describe('for a page of a spec with auth (signedIn)', () => {
+    const authed = { loginPaths: DEFAULT_LOGIN_PATHS, signedIn: true };
+
+    it.each([['/session/new'], ['/sso/start'], ['/dashboard/overview']])('reports a landing on %s as redirected elsewhere', (path) => {
+      expect(classifyLanding(`${base}/members`, `${base}${path}`, authed)).toBe('redirected-elsewhere');
+    });
+
+    it('keeps a login path a login redirect and another origin offsite', () => {
+      expect(classifyLanding(`${base}/members`, `${base}/login`, authed)).toBe('redirected-to-login');
+      expect(classifyLanding(`${base}/members`, 'http://127.0.0.2:3000/members', authed)).toBe('redirected-offsite');
+    });
+
+    it('reports nothing when the page stayed (query, fragment and trailing slash do not move it)', () => {
+      expect(classifyLanding(`${base}/members?x=1#top`, `${base}/members/?y=2`, authed)).toBeNull();
+    });
+  });
+
+  it('names the path asked for and the path reached in a redirected-elsewhere finding', () => {
+    const f = landingFinding('redirected-elsewhere', `${base}/members?tab=2`, `${base}/sso/start?token=abc`);
+    expect(f).toMatchObject({ checkId: 'page', target: 'redirected-elsewhere', severity: 'high', gating: true });
+    expect(f.message).toContain('redirected to another path (/sso/start) instead of /members');
+    expect(f.message).not.toContain('token');
+  });
 });
 
 describe('landingFinding', () => {

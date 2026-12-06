@@ -364,6 +364,7 @@ describe('runPagePass', () => {
           // client-side redirects: the page loads, then a script sends the browser on while the pass waits for idle
           '/js-login': respond.html(jsPage("location.replace('/login')")),
           '/js-offsite': (req, res) => respond.html(jsPage(`location.replace('${foreign.url}/landing')`))(req, res),
+          '/js-sso': respond.html(jsPage("location.replace('/sso/start')")),
           '/js-stay': respond.html(jsPage("document.title = 'still here'")),
           '/login': ok,
           '/sso/start': ok,
@@ -428,6 +429,63 @@ describe('runPagePass', () => {
     it('a page that stays on its path adds no landing warning (positive control)', async () => {
       const { r } = await land('/dashboard');
       expect(r.warnings).toEqual([]);
+    });
+
+    // Final review A11: a spec with `auth` whose saved login expired is sent to a sign-in page the loginPaths list does
+    // not know (`/sso/start`, `/session/new`), gets a 200 and must never pass with only a warning.
+    describe('a spec with auth that lands on another path of the same origin', () => {
+      const signedIn = async (): Promise<string> => {
+        const dir = await makeTempDir('sj-auth-landing-');
+        const state = join(dir, 'user.json');
+        await writeFile(
+          state,
+          JSON.stringify({
+            cookies: [{ name: 'session', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }],
+            origins: [],
+          }),
+        );
+        return state;
+      };
+
+      it('gates as redirected elsewhere when the sign-in page is not a login path, and runs no check there', async () => {
+        const storageState = await signedIn();
+        const { r, calls } = await land('/go-sso', { storageState }, [trigger]);
+        expect(calls).toEqual(['setup']);
+        expect(r.findings).toHaveLength(1);
+        expect(r.findings[0]).toMatchObject({ checkId: 'page', target: 'redirected-elsewhere', severity: 'high', gating: true, route: '/go-sso', viewport: 1440 });
+        expect(r.findings[0]!.message).toContain('/sso/start');
+        expect(r.findings[0]!.message).toContain('/go-sso');
+        expect(r.warnings).toEqual([]);
+        expect(r.links).toEqual([]);
+      });
+
+      it('gates a script that sends the page on after load', async () => {
+        const storageState = await signedIn();
+        const { r, calls } = await land('/js-sso', { storageState }, [trigger]);
+        expect(calls).toEqual(['setup']);
+        expect(r.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-elsewhere', true]]);
+      });
+
+      it('a login path still gates as redirected to the login page (the refresh keys on it)', async () => {
+        const storageState = await signedIn();
+        const { r } = await land('/go-login', { storageState }, [trigger]);
+        expect(r.findings.map((f) => f.target)).toEqual(['redirected-to-login']);
+      });
+
+      it('a page that stays on its path is an ordinary page (positive control)', async () => {
+        const storageState = await signedIn();
+        const { r, calls } = await land('/dashboard', { storageState }, [trigger]);
+        expect(calls).toEqual(['setup', 'collect', 'evaluate']);
+        expect(r.findings.map((f) => f.checkId)).toEqual(['overflow']);
+        expect(r.warnings).toEqual([]);
+      });
+
+      it('the same landing without auth stays a warning, not a finding (positive control)', async () => {
+        const { r, calls } = await land('/go-sso', {}, [trigger]);
+        expect(calls).toEqual(['setup', 'collect', 'evaluate']);
+        expect(r.findings.map((f) => f.checkId)).toEqual(['overflow']);
+        expect(r.warnings).toEqual(['landed on /sso/start instead of /go-sso; checked where it landed']);
+      });
     });
 
     it('configured loginPaths replace the defaults', async () => {

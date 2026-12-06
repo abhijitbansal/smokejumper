@@ -213,7 +213,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     // A page that landed on another origin, or on the login page for a spec that signs in, is not the page
     // the spec asked for: record that and run no check on it (D141).
     const classify = (): LandingProblem | null =>
-      classifyLanding(input.url, page.url(), { loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS });
+      classifyLanding(input.url, page.url(), {
+        loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS,
+        signedIn: input.storageState !== undefined,
+      });
     let landing = navigated ? classify() : null;
 
     if (navigated && landing === null) {

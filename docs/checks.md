@@ -38,6 +38,7 @@ Three findings are made by the page pass itself, not by a check. They have sourc
 | `Page did not load:` | The navigation failed twice (an unreachable server, a reset, the 30 s timeout), so there is no page to check. | `unreachable` |
 | `Page was redirected to the login page` | The page landed on a path in `loginPaths` that it did not ask for. For a spec with `auth`, the sign-in is first refreshed once and the page tried again ([config.md](config.md#auth-and-setup-scripts)). | `redirected-to-login` |
 | `Page was redirected to another origin` | The page landed on another origin. | `redirected-offsite` |
+| `Page was redirected to another path` | A page of a spec with `auth` landed on another path of its origin that is not in `loginPaths`: most likely a sign-in page after the saved login expired. Not refreshed. Write the final path as the spec's `route` or `url` if the redirect is normal. | `redirected-elsewhere` |
 
 No check measures a page that landed somewhere else (`collect` and `evaluate` are skipped), and a page that never loaded has no page to scan (only what the listener checks saw is reported), so neither can pass as clean. A flows pass whose page did not load, or landed elsewhere, records each of its flows as `error`. Not suppressible: `checks` has no key for them. See [config.md](config.md#loginpaths) and [report-schema.md](report-schema.md).
 

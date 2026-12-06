@@ -1,10 +1,15 @@
 import { matchesPathGlobs } from '@smokejumper/spec';
 import type { RawFinding } from './types';
 
-export type LandingProblem = 'redirected-offsite' | 'redirected-to-login';
+export type LandingProblem = 'redirected-offsite' | 'redirected-to-login' | 'redirected-elsewhere';
 
 export interface LandingOptions {
   loginPaths: readonly string[];
+  /**
+   * The page belongs to a spec with `auth`: a sign-in the loginPaths list does not know (`/sso/start`) also lands on
+   * another path of the same origin, so any such landing is a problem (`redirected-elsewhere`), never a pass (D181).
+   */
+  signedIn?: boolean;
 }
 
 function trimTrailingSlashes(pathname: string): string {
@@ -24,7 +29,8 @@ export function classifyLanding(requested: string, landed: string, options: Land
   const landedPath = trimTrailingSlashes(to.pathname);
   if (landedPath === trimTrailingSlashes(from.pathname)) return null;
   // login paths match in any letter case: `/Login` and `/LOGIN/` are sign-in pages too (D175)
-  return matchesPathGlobs(options.loginPaths, landedPath, { nocase: true }) ? 'redirected-to-login' : null;
+  if (matchesPathGlobs(options.loginPaths, landedPath, { nocase: true })) return 'redirected-to-login';
+  return options.signedIn === true ? 'redirected-elsewhere' : null;
 }
 
 function withoutWww(hostname: string): string {
@@ -53,6 +59,8 @@ export function landingFinding(problem: LandingProblem, requested: string, lande
   const message =
     problem === 'redirected-offsite'
       ? `Page was redirected to another origin (${where.origin}) and not checked there: ${plain(new URL(requested))} landed on ${plain(where)}`
-      : `Page was redirected to the login page (${where.pathname}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)`;
+      : problem === 'redirected-elsewhere'
+        ? `Page was redirected to another path (${where.pathname}) instead of ${new URL(requested).pathname} and not checked there: the spec signs in, so this may be a sign-in page because the saved login expired (refresh it, add the path to loginPaths, or point the spec's route or url at where the page really lives)`
+        : `Page was redirected to the login page (${where.pathname}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)`;
   return { checkId: 'page', target: problem, severity: 'high', gating: true, message };
 }

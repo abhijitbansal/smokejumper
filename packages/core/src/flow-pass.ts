@@ -155,7 +155,10 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
 
     // Another origin, or the login page for a spec that signs in: no check or flow runs there (D141).
     const classify = (): LandingProblem | null =>
-      classifyLanding(url, page.url(), { loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS });
+      classifyLanding(url, page.url(), {
+        loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS,
+        signedIn: input.storageState !== undefined,
+      });
     let landing = navigated ? classify() : null;
 
     const flows: FlowResult[] = [];
