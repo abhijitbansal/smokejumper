@@ -7,10 +7,11 @@ Seven code checks run on every page at every viewport, with no model. Six of the
 A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) at one viewport width:
 
 1. A fresh browser context opens with the viewport (below 768 px a phone: mobile viewport, touch, 812 px high; from 768 up a desktop window 900 px high), the spec's sign-in state when it names one, and tracing on.
-2. Every check sets up its listeners, then the page loads (the `load` event, 30 s timeout). A failed navigation is a warning: the pass still reports what the listener checks saw.
+2. Every check sets up its listeners, then the page loads (the `load` event, 30 s timeout). A navigation that fails is tried once more on a fresh page. If it fails again, the pass reports a gating `page` finding, `Page did not load: <error>` (see [Page findings](#page-findings)), together with what the listener checks saw.
 3. The pass waits for the network to go idle, for at most 5 s (a timeout is a warning, not a failure), then 500 ms more.
-4. Each check measures the page. Overflow measures twice, 1 s apart, and keeps only what it found both times, so a transient state (an animation, a late font) is not reported.
-5. Evidence is saved in the run directory: a screenshot of the viewport, a cropped screenshot of the element for each finding that has one (the element's box plus 16 px, at most 20 per pass, none for suppressed findings), the request log, and a Playwright trace when the pass has at least one finding that is not suppressed. See [cli.md](cli.md#the-run-directory).
+4. If the page landed on another origin, or on a login path it did not ask for, the pass reports a gating `page` finding and runs no check on the page it landed on (below).
+5. Each check measures the page. Overflow measures twice, 1 s apart, and keeps only what it found both times, so a transient state (an animation, a late font) is not reported.
+6. Evidence is saved in the run directory: a screenshot of the viewport, a cropped screenshot of the element for each finding that has one (the element's box plus 16 px, at most 20 per pass, none for suppressed findings), the request log, and a Playwright trace when the pass has at least one finding that is not suppressed. See [cli.md](cli.md#the-run-directory).
 
 A check that throws becomes a warning in the report; it never stops the pass. The check is also listed in `pages[].incomplete` for that page, so the run exits 3 (never 0) when nothing gates, and the JUnit testcase for that check and width is an `<error>`, not a pass (D140).
 
@@ -27,6 +28,18 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `vitals` | no findings | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
+
+## Page findings
+
+Three findings are made by the page pass itself, not by a check. They have source `page` (not a check id), severity high, always gate (on a spec that is not a draft, like any finding), and take the route of the page:
+
+| Message starts | When | Target |
+| --- | --- | --- |
+| `Page did not load:` | The navigation failed twice (an unreachable server, a reset, the 30 s timeout), so there is no page to check. | `unreachable` |
+| `Page was redirected to the login page` | The page landed on a path in `loginPaths` that it did not ask for. For a spec with `auth`, the sign-in is first refreshed once and the page tried again ([config.md](config.md#auth-and-setup-scripts)). | `redirected-to-login` |
+| `Page was redirected to another origin` | The page landed on another origin. | `redirected-offsite` |
+
+No check runs on a page that landed somewhere else, so a page that never loaded or was sent away can never pass as clean. A flows pass whose page did not load, or landed elsewhere, records each of its flows as `error`. Not suppressible: `checks` has no key for them. See [config.md](config.md#loginpaths) and [report-schema.md](report-schema.md).
 
 ## One row per fix: a defect that a template repeats
 
@@ -120,7 +133,7 @@ Limits: an element inside a shadow root can only be suppressed by a bare rule id
 
 ## broken-links
 
-Checks every same-origin `a[href]` on the page (http and https, hash removed, each URL once) and reports a link whose target answers 400 or more, or cannot be reached: `Link to /blog/missing-post returns 404`, or `Link to /x could not be reached (<error>)`. One finding per link path and query, with the first matching anchor as its element.
+Checks every same-origin `a[href]` on the page (http and https, hash removed, each URL once) and reports a link whose target answers 400 or more, except 401, or cannot be reached: `Link to /blog/missing-post returns 404`, or `Link to /x could not be reached (<error>)`. A 401 means the page exists and wants credentials (a basic-auth demo, a members area), so it is not reported. One finding per link path and query, with the first matching anchor as its element.
 
 Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
 

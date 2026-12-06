@@ -84,17 +84,19 @@ sequenceDiagram
   participant C as Checks
   R->>B: newContext at the viewport, start tracing
   R->>C: create sessions, setup(page) attaches listeners
-  R->>B: goto the URL
-  B-->>R: load
+  R->>B: goto the URL, once more on a fresh page when it fails
+  B-->>R: load, or no page: gating page finding, no checks
+  R->>R: landed on a login path or another origin? gating page finding, no checks
   R->>B: wait for network idle, at most 5 s
   R->>B: settle 500 ms
+  R->>R: landing checked again: a script may have sent the page on
   R->>C: collect(page): in-page scans, overflow measures twice and keeps what is stable
   R->>C: evaluate(): raw findings
   R->>B: screenshot, element crops for findings
   R->>B: stop tracing, keep the trace only when a finding is not suppressed
 ```
 
-[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation, a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) measures twice and keeps only the candidates present in both, which drops transient layout. Evidence is a full screenshot, an element crop per finding (at most 20) and a Playwright trace that is written only when there is a finding that is not suppressed.
+[packages/core/src/page-pass.ts](../packages/core/src/page-pass.ts) owns the sequence: a fresh context at the viewport (`viewportFor`), the request log, `setup` for the listener checks, navigation (tried twice: a page that still does not load is a gating `page` finding, D139), a landing check ([landing.ts](../packages/core/src/landing.ts): a page that ended on a `loginPaths` path it did not ask for, or on another origin, is a gating `page` finding and no check measures it, D141), a bounded wait for network idle (a page that never idles gets a warning, not a failure), a 500 ms settle and a second landing check, then `collect` and `evaluate` per check ([packages/checks/src](../packages/checks/src)). The overflow check ([overflow.ts](../packages/checks/src/overflow.ts)) measures twice and keeps only the candidates present in both, which drops transient layout. Evidence is a full screenshot, an element crop per finding (at most 20) and a Playwright trace that is written only when there is a finding that is not suppressed.
 
 ## 5. One flow step
 

@@ -30,7 +30,8 @@ For a page with no spec, or a quick look at one URL (same checks and cleanup):
 
 Each entry in `findings[]` has:
 
-- `source`: the check (`overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`) or `flow` (a failed flow step).
+- `source`: the check (`overflow`, `duplicate-requests`, `console`, `failed-requests`, `a11y`, `broken-links`), `flow` (a failed flow step) or `page` (the page itself: `Page did not load`, or `Page was redirected to the login page` or to another origin, and then no check ran on it; a login redirect usually means the spec needs `auth` or its saved sign-in expired, not an app bug).
+- `groupKey`: findings of one defect that a template repeats on several routes share it; fix the shared component once.
 - `severity` (`critical`, `high`, `medium`, `low`, `info`), `status` (`new`, `baseline` or `suppressed`) and `gating`. Only `gating: true` blocks; baseline and suppressed findings are known and only reported.
 - `route`, `url`, `viewports` (widths in px where it showed up), `message`, `selector` (the element), `request` (`method`, `url`, `status`, `failure`) and `details`.
 - `evidence`: `screenshot`, `trace` and `requestLog` are paths relative to the run directory; `specFile` and `specLine` point at the spec line involved.

@@ -110,10 +110,6 @@ For a file that exists (adapters that map routes only: `nextjs-app` and `astro`)
 A deleted file can no longer be walked, so its path alone decides:
 
 - A deleted page selects the specs of its route and never adds a new route: a deleted page with no spec adds nothing (D95).
-
-## New routes get drafts
-
-A page the diff adds (or a layout change that exposes a page) with no spec is a new route. `run --changed` then writes a draft spec for it to `<run dir>/drafts/<name>.md` (never into the specs folder): the model writes it when one is available and the budget allows, else it is a skeleton (`--no-model` always gives skeletons). The report lists them in `drafts` (`route`, `file`, `drafted`), and `summary.md`, so the pull request comment, shows each in a collapsed block followed by `Adopt it: copy it into <specsDir>/ or run smokejumper plan <route>` (`<specsDir>` is the config's specs folder, `smokejumper/specs` by default). The block is HTML-escaped and otherwise verbatim, so selecting the text in the comment and pasting it into a file gives the spec the run drafted. A dynamic route such as `/items/[id]` cannot be visited without a concrete URL, so it is listed as needing one and gets no draft. Drafts never gate and never change the exit code.
 - A deleted layout selects the specs of the pages it covered; covered pages that survive and have no spec go to `newRoutes`.
 - A deleted file that git saw renamed takes the result of its new path.
 - Any other deleted file that no `sources` glob selected escalates as `deleted`.
@@ -125,6 +121,10 @@ A file that nothing selected and that reached no route escalates as `unmapped`, 
 ### Escalation
 
 One escalation is enough: `escalated` becomes true, `affected` is every spec, and every spec's `reason` lists the files that selected it plus every escalating file. When git fails (an unknown base, a shallow clone, a directory outside any repository), the result is a single `git-error` escalation with git's message as the `detail`, never an empty result. When the project's tsconfig cannot be read (see [the import graph](#the-import-graph)), every changed file that needs the graph escalates as `tsconfig-unreadable`, with a warning that names the config and why. When a Next.js `basePath` cannot be read as a literal (see [`nextjs-app`](#nextjs-app)), a changed file that reaches a page, or a deleted page or layout, escalates as `basepath-unknown`.
+
+## New routes get drafts
+
+A page the diff adds (or a layout change that exposes a page) with no spec is a new route. `run --changed` then writes a draft spec for it to `<run dir>/drafts/<name>.md` (never into the specs folder): the model writes it when one is available and the budget allows, else it is a skeleton (`--no-model` always gives skeletons). The report lists them in `drafts` (`route`, `file`, `drafted`), and `summary.md`, so the pull request comment, shows each in a collapsed block followed by `Adopt it: copy it into <specsDir>/ or run smokejumper plan <route>` (`<specsDir>` is the config's specs folder, `smokejumper/specs` by default). The block is HTML-escaped and otherwise verbatim, so selecting the text in the comment and pasting it into a file gives the spec the run drafted. A dynamic route such as `/items/[id]` cannot be visited without a concrete URL, so it is listed as needing one and gets no draft. Drafts never gate and never change the exit code.
 
 ## Route to spec
 

@@ -26,7 +26,7 @@ export default defineConfig({
 });
 ```
 
-The generated file's comment on `framework` mentions changed-only runs, which `run` does not support yet; today `framework` is used by `npx smokejumper impact`.
+`framework` picks the impact-map adapter that `npx smokejumper impact` and `npx smokejumper run --changed` use to map a diff to specs (see [`framework`](#framework)).
 
 ## Errors
 
@@ -46,8 +46,8 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | Key | Type | Default | Used today by |
 | --- | --- | --- | --- |
 | `baseURL` | string | required | `run`, `baseline`, auth setup |
-| `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact` |
-| `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact` |
+| `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact`, `run --changed` |
+| `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
 | `loginPaths` | string[] | `['/login', '/signin', '/sign-in', '/auth']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
@@ -61,7 +61,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `model.apiKeyEnv` | string | `'SMOKEJUMPER_API_KEY'` | the environment variable that holds the key |
 | `model.judge` | `'off' \| 'advisory'` | `'advisory'` | `off` skips the judge |
 | `model.pricing` | `Record<string, { inputPerMTok: number; outputPerMTok: number }>` | `{}` | overrides the built-in prices used for the budget |
-| `cache.dir` | string | `'.smokejumper/cache'` | `impact` |
+| `cache.dir` | string | `'.smokejumper/cache'` | `run` (flows read and write it), `impact`, `run --changed` |
 | `budget.maxUsdPerRun` | number | `0.5` | model spend cap; calls stop when it would be exceeded |
 | `budget.maxMinutes` | number | `10` | `run`, `crawl`, `baseline` |
 | `crawl.maxPages` | integer | `50` | `crawl`, `baseline --crawl` |

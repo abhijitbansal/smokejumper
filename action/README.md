@@ -106,7 +106,7 @@ Read them in a later step with `steps.<id>.outputs.<name>`, giving the action st
 | Code | Meaning |
 | --- | --- |
 | 0 | Pass. |
-| 1 | Gating findings: new findings from code checks or failed flows, on specs that are not drafts. |
+| 1 | Gating findings: new findings from code checks or failed flows, or a page that did not load or was redirected to a login page or another origin, on specs that are not drafts. |
 | 2 | Config or infrastructure error: a bad input, an unreachable `base-url`, an invalid spec or config, a missing browser. |
 | 3 | The run did not complete: the model or time budget ran out, or a check threw on a page. |
 

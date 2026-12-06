@@ -23,13 +23,13 @@ The zod schema is `ReportSchema` in `packages/core/src/report-schema.ts`; the Ty
 
 Fingerprints are `sha256(source NUL route NUL normalizeTarget(target))` (D18); viewport is not an input, and neither is `groupKey`.
 
-## What this branch fills in
+## What each command fills in
 
 `run` fills `flows` and `judgments` when specs have flows or invariants and a model or the action cache is available, `impact`, `run.changed`, `newRoutes` and `drafts` for `run --changed`, `run.judge: 'advisory'` when the judge ran, and `summary.modelCalls` and `summary.costUsd` from the model client. A `crawl` has none of them, and a run with `--no-model` has 0 model calls.
 
 ## Migration notes
 
-None yet (v1 is the first version).
+`schemaVersion` is still 1. Every change below is additive (a new optional field or a new value), so a v1 reader that ignores unknown fields still reads a new report; each note says what a stricter reader must add.
 
 - **`findings[].source` gains `'page'` (additive).** A page that did not load after one retry is reported as a gating finding with source `page`, severity `high` and a message starting `Page did not load:` (D139). Readers that treat `source` as an open string are unaffected; a reader with a closed list of sources must add `page`. `schemaVersion` stays 1. The same source also reports a page that landed on another origin, or on a login path, with a message starting `Page was redirected to another origin` or `Page was redirected to the login page` (D141); no schema change.
 - **`pages[].incomplete` (additive, optional).** A check that throws during a page or flows pass no longer only adds a warning: its id is listed in `incomplete` on that page result, the run exits 3 (never 0) when nothing gates, and the JUnit report marks that check's testcase an `<error>` (D140). Readers that ignore unknown fields are unaffected; a reader that infers "all checks ran" from the absence of findings should read `incomplete` too. `schemaVersion` stays 1.

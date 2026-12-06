@@ -20,8 +20,8 @@ A spec is one Markdown file per route. Its YAML frontmatter says what to load an
 | `auth` | string | none | A key of the config's `auth`. |
 | `viewports` | list of integers | the config's `viewports` (`[375, 768, 1440]`) | At least one; each from 200 to 4000. |
 | `sources` | list of strings | `[]` | Globs relative to the config's directory; hints for the impact map. |
-| `flows` | list of flows | `[]` | Each `{ id, steps, expect }`. Parsed and validated, not run yet. |
-| `invariants` | list of strings | `[]` | Not empty. Parsed and validated, not judged yet. |
+| `flows` | list of flows | `[]` | Each `{ id, steps, expect }`. Run by `run` after the page passes. |
+| `invariants` | list of strings | `[]` | Not empty. Judged by the advisory judge after the flows (never gates). |
 | `checks` | mapping | `{}` | Per-route suppressions (below). |
 | `status` | `draft` or `approved` | `draft` | Only approved specs gate. |
 
@@ -47,9 +47,7 @@ Globs that select this spec when a changed file matches one, in addition to what
 
 ### `flows` and `invariants`
 
-A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]*$/`), and unique within the spec; `steps` is a list of at least one plain-English step; `expect` is an optional plain-English outcome. Invariants are plain-English statements about the page. Both are parsed and validated, so a malformed flow fails the spec, but neither is run on this branch.
-
-Running flows and the advisory judge: see [ai.md](ai.md).
+A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]*$/`), and unique within the spec; `steps` is a list of at least one plain-English step; `expect` is an optional plain-English outcome. Invariants are plain-English statements about the page. Both are parsed and validated, so a malformed flow fails the spec. `run` runs the flows (a failed flow of an approved spec gates) and judges the invariants (advisory, never gates); `crawl` does neither. Running flows and the advisory judge: see [ai.md](ai.md).
 
 **Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
 
@@ -59,7 +57,7 @@ Running flows and the advisory judge: see [ai.md](ai.md).
 
 ### The body
 
-The Markdown after the closing `---` is kept for reviewers and, later, the model. The code checks do not read it.
+The Markdown after the closing `---` is notes for reviewers. The advisory judge also reads it, as context for the invariants (see [ai.md](ai.md)). The code checks do not read it.
 
 ## Validation and errors
 
