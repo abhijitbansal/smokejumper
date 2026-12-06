@@ -1,4 +1,5 @@
 import type { Finding, FlowResult, Judgment, Report } from '@smokejumper/core';
+import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 
 export interface MarkdownOptions {
@@ -179,7 +180,9 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   let lead = '**No gating findings.**';
   if (crashed) {
     const found = s.gating > 0 ? plural(s.gating, 'gating finding') : 'No gating findings';
-    lead = `**${found}, but the run stopped early after an error (see the warnings).**`;
+    // The message goes in the lead: the warnings table is cut at maxRows and the crash warning is last.
+    const why = crashMessage(report);
+    lead = `**${found}, but the run stopped early after an error${why === null ? ' (see the warnings)' : `: ${cell(why)}`}.**`;
   } else if (verdict === 'FAIL') {
     lead = `**${plural(s.gating, 'gating finding')}.**`;
   } else if (verdict === 'INCOMPLETE') {

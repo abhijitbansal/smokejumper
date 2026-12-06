@@ -175,8 +175,31 @@ describe('renderMarkdown', () => {
     const base = report([]);
     const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 2 }, warnings: ['run stopped early: browser has been closed'] });
     expect(md.split('\n')[1]).toBe('## smokejumper: INCOMPLETE');
-    expect(md).toContain('\n**No gating findings, but the run stopped early after an error (see the warnings).** ');
+    expect(md).toContain('\n**No gating findings, but the run stopped early after an error: browser has been closed.** ');
     expect(md).not.toContain('budget ran out');
+  });
+
+  it('puts the crash message in the lead even when more than maxRows warnings push its warning row out of the table', () => {
+    const base = report([]);
+    const noise = Array.from({ length: 25 }, (_, i) => `noise warning ${i}`);
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 2 }, warnings: [...noise, 'run stopped early: browser has been closed'] });
+    expect(md).not.toContain('| run stopped early');
+    expect(md).toContain('\n**No gating findings, but the run stopped early after an error: browser has been closed.** ');
+  });
+
+  it('escapes and cuts the crash message in the lead like any other cell', () => {
+    const base = report([]);
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 2 }, warnings: [`run stopped early: **bold** @team ${'x'.repeat(300)}`] });
+    const lead = md.split('\n').find((l) => l.startsWith('**No gating findings')) as string;
+    expect(lead).toContain('\\*\\*bold\\*\\* @​team');
+    expect(lead).toContain('…');
+    expect(lead).not.toContain('x'.repeat(200));
+  });
+
+  it('falls back to a pointer at the warnings when a crash has no stop-early warning', () => {
+    const base = report([]);
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 2 } });
+    expect(md).toContain('\n**No gating findings, but the run stopped early after an error (see the warnings).** ');
   });
 
   it('a crash outranks a gating finding in the headline, since the verdict is not complete', () => {

@@ -1,9 +1,13 @@
 import { fingerprint, type Finding, type FlowResult, type Report } from '@smokejumper/core';
+import { crashMessage } from './crash';
 
 /** The checks every page pass runs that can report findings (vitals only measures, so it has no testcase). */
 const PAGE_CHECKS: readonly string[] = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links'];
 
-const SKIP_PAGE = 'the time budget ran out before this page pass';
+/** The testsuite that holds the crash testcase; a route always starts with `/`, so no route can share the name. */
+const CRASH_SUITE = 'smokejumper';
+
+const SKIP_PAGE ='the time budget ran out before this page pass';
 const SKIP_FLOW: Partial<Record<FlowResult['status'], string>> = {
   'skipped-budget': 'skipped-budget: the model or time budget ran out',
   'skipped-no-model': 'skipped-no-model: a step needs a model and none is configured',
@@ -79,6 +83,8 @@ function failureText(f: Finding): string {
  * A gating `page` finding (the page never loaded) makes every check testcase at its widths an
  * `<error>`: the checks could not run, so none of them may read as passed. So does a check that
  * threw on a page (`incomplete` in the report): its testcase at that width is an `<error>`.
+ * A crashed run (`exitCode` 2) adds a `run` testcase, an `<error type="crashed">` naming the crash,
+ * since the pages after it never ran and have no testcase of their own.
  * Non-gating findings (baseline, suppressed, report-only) are left to report.json.
  */
 export function renderJunit(report: Report): string {
@@ -169,6 +175,21 @@ export function renderJunit(report: Report): string {
   let errored = 0;
   let skippedTotal = 0;
   const body: string[] = [];
+  // A crashed run (exit code 2) never ran the pages after the crash, so they have no testcase to
+  // fail: one `run` testcase carries the crash, and CI test reporters never read the suite as green.
+  if (report.summary.exitCode === 2) {
+    const why = crashMessage(report);
+    const message = why === null ? 'run stopped early (see the report warnings)' : `run stopped early: ${why}`;
+    body.push(
+      `  <testsuite name="${CRASH_SUITE}" tests="1" failures="0" errors="1" skipped="0" time="0.000">`,
+      `    <testcase name="run" classname="${CRASH_SUITE}">`,
+      `      <error message="${xmlAttr(message)}" type="crashed">${xmlText(message)}</error>`,
+      '    </testcase>',
+      '  </testsuite>',
+    );
+    total += 1;
+    errored += 1;
+  }
   for (const route of [...suites.keys()].sort(byText)) {
     const cases = [...(suites.get(route) as Map<string, TestCase>).values()].sort(
       (a, b) => a.group - b.group || a.width - b.width || a.rank - b.rank || byText(a.name, b.name),

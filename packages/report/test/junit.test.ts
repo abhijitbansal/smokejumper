@@ -319,6 +319,36 @@ describe('renderJunit', () => {
     expect(testcase(root, '/cart', 'console@375').children.map((c) => c.name).sort()).toEqual(['error', 'failure']);
   });
 
+  it('marks a crashed run (exit code 2) an <error> testcase naming the crash, never a green suite (D144)', () => {
+    const base = report([], { pages: [page('/a', 375)] });
+    const crashed = {
+      ...base,
+      summary: { ...base.summary, exitCode: 2 as const },
+      warnings: ['an earlier warning', 'run stopped early: browser has been closed'],
+    };
+    const root = parse(renderJunit(crashed));
+    const run = testcase(root, 'smokejumper', 'run');
+    expect(run.children.map((c) => [c.name, c.attrs.type])).toEqual([['error', 'crashed']]);
+    expect(run.children[0]!.attrs.message).toBe('run stopped early: browser has been closed');
+    expect(suite(root, 'smokejumper').attrs).toMatchObject({ tests: '1', failures: '0', errors: '1' });
+    // the page that did run keeps its own six passing testcases, and the root counts the crash
+    expect(suite(root, '/a').attrs).toMatchObject({ tests: '6', failures: '0', errors: '0' });
+    expect(root.attrs).toMatchObject({ tests: '7', failures: '0', errors: '1' });
+  });
+
+  it('still reports a crash when the stop-early warning is missing', () => {
+    const base = report([], { pages: [] });
+    const root = parse(renderJunit({ ...base, summary: { ...base.summary, exitCode: 2 as const } }));
+    expect(root.attrs).toMatchObject({ errors: '1' });
+    expect(testcase(root, 'smokejumper', 'run').children[0]!.attrs.type).toBe('crashed');
+  });
+
+  it('writes no run testcase when the run did not crash', () => {
+    const root = parse(renderJunit(report([], { pages: [page('/a', 375)], warnings: ['run stopped early: stale text'] })));
+    expect(root.children.map((s) => s.attrs.name)).toEqual(['/a']);
+    expect(root.attrs).toMatchObject({ errors: '0' });
+  });
+
   it('does not mark a width skipped when another pass of the same route ran at it', () => {
     const root = parse(renderJunit(report([], { pages: [page('/p', 375, { url: 'http://x/p/1' }), page('/p', 375, { url: 'http://x/p/2', skipped: 'time' })] })));
     expect(suite(root, '/p').attrs.skipped).toBe('0');
