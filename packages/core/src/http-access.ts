@@ -38,13 +38,15 @@ export function apiContextOptions(http: HttpOptions | undefined, origin: string)
  * password there. Call this after `tracing.start`: a trace writes the context options out in clear, and credentials
  * set later are not among them.
  *
- * KNOWN LIMIT (headers only): Playwright routes only the first request of a redirect chain, and Chromium carries the
- * overridden headers onto every hop. So when the app itself answers a request with a redirect to another origin (an
- * OAuth hop to an identity provider, say), that origin receives `http.headers` on that one redirected request.
- * Answering the request with `route.fetch` and `route.fulfill` would avoid that, but the hop that follows a fulfilled
- * redirect is not routed, so a same-origin redirect would then reach the protected app without the header and answer
- * 401 (read in the playwright-core 1.64.1 source, `_onRequest`). Pinned by a test in http-access.browser.test.ts, documented in
- * docs/config.md and D154. Do not put a secret in `http.headers` that must not reach an identity provider.
+ * KNOWN LIMIT (headers only): Playwright routes only the first request of a redirect chain; every later hop inherits
+ * that route and Playwright re-applies the headers it was continued with. So when the app itself answers any request
+ * (a page, an image, a fetch) with a redirect to another origin (an OAuth hop to an identity provider, say), that
+ * origin receives `http.headers`, and so does every origin the chain passes through after it. Answering the request
+ * with `route.fetch` and `route.fulfill` would avoid that, but the hop that follows a fulfilled redirect is not
+ * routed, so a same-origin redirect would then reach the protected app without the header and answer 401 (read in
+ * the playwright-core 1.64.1 source, `_onRequest` and `InterceptableRequest`, and measured in fix round 2). Pinned by
+ * two tests in http-access.browser.test.ts, documented in docs/config.md, D154 and D156. Do not put a secret in
+ * `http.headers` that must not reach an identity provider.
  */
 export async function sendAccessTo(context: BrowserContext, http: HttpOptions | undefined, origin: string): Promise<void> {
   const added = new Map(Object.entries(http?.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));

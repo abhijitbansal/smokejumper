@@ -59,12 +59,15 @@ describe('protected previews: http headers and credentials (D154)', () => {
   let browser: Browser;
   let app: TestServer;
   let other: TestServer;
+  let third: TestServer;
   let root: string;
 
   beforeAll(async () => {
     browser = await connectBrowser();
+    third = await startServer({ routes: { '/end.svg': respond.text(200, PIXEL, 'image/svg+xml') } });
     other = await startServer({
       routes: {
+        '/hop': respond.redirect(`${third.url}/end.svg`),
         '/pixel.svg': respond.text(200, PIXEL, 'image/svg+xml'),
         '/data': respond.json(200, { ok: true }, { 'access-control-allow-origin': '*' }),
         '/linked': page('Linked on the other origin'),
@@ -85,6 +88,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
         '/pixel.svg': needsHeader(respond.text(200, PIXEL, 'image/svg+xml')),
         '/redirect': needsHeader(respond.redirect('/protected')),
         '/to-other': needsHeader((req, res) => respond.redirect(`${other.url}/pixel.svg`)(req, res)),
+        '/to-chain': needsHeader((req, res) => respond.redirect(`${other.url}/hop`)(req, res)),
         '/linked': needsHeader(page('Linked')),
         '/basic': needsBasic(page('Basic', `<img src="${other.url}/challenge.svg" alt="">`)),
         '/basic-to-other': needsBasic((req, res) => respond.redirect(`${other.url}/pixel.svg`)(req, res)),
@@ -96,6 +100,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
     await browser.close();
     await app.close();
     await other.close();
+    await third.close();
   });
 
   const fresh = async () => {
@@ -103,6 +108,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
     await mkdir(join(root, 'specs'), { recursive: true });
     app.requests.length = 0;
     other.requests.length = 0;
+    third.requests.length = 0;
   };
   const mkSpec = (route: string, extra = ''): Spec =>
     parseSpec(`---\nroute: ${route}\npurpose: p\n${extra}status: approved\n---\n`, join(root, 'specs', 'one.md'), root).spec;
@@ -164,15 +170,26 @@ describe('protected previews: http headers and credentials (D154)', () => {
     expect(sent(other).filter((r) => r.bypass !== undefined || r.authorization !== undefined)).toEqual([]);
   });
 
-  // KNOWN LIMIT (D154, docs/config.md): Playwright routes only the first request of a redirect chain, and Chromium
-  // carries the overridden headers onto each hop, so a redirect from the app to another origin delivers them there.
+  // KNOWN LIMIT (D154, D156, docs/config.md): Playwright routes only the first request of a redirect chain and
+  // re-applies the headers that route continued with onto each hop, so a redirect from the app to another origin
+  // delivers them there.
   // This pins today's behaviour; when it fails because the leak is gone, change the limit in the docs and this test.
-  it('KNOWN LIMIT: an app redirect to another origin carries the headers (not the Basic password) to that one request', async () => {
+  it('KNOWN LIMIT: an app redirect to another origin carries the headers (not the Basic password) to the redirect target', async () => {
     await fresh();
     await run(mkSpec('/to-other'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
     expect(sent(app).map((r) => r.url)).toContain('/to-other');
     expect(sent(other).filter((r) => r.url === '/pixel.svg')).toEqual([{ url: '/pixel.svg', bypass: BYPASS, authorization: undefined }]);
     expect(sent(other).map((r) => r.url)).toEqual(['/pixel.svg']); // and nothing else from the page reached it with them
+  });
+
+  // KNOWN LIMIT (D156): every hop of a redirect chain inherits the route of its first request, so the headers reach
+  // each origin the chain passes through, not only the first one the app sends it to.
+  it('KNOWN LIMIT: the headers stay on every later hop of a chain the app sends to another origin, whatever its origin', async () => {
+    await fresh();
+    await run(mkSpec('/to-chain'), { headers: { 'X-Bypass': BYPASS } });
+    expect(sent(app).map((r) => [r.url, r.bypass])).toEqual([['/to-chain', BYPASS]]);
+    expect(sent(other).map((r) => [r.url, r.bypass])).toEqual([['/hop', BYPASS]]);
+    expect(sent(third).map((r) => [r.url, r.bypass])).toEqual([['/end.svg', BYPASS]]);
   });
 
   it('a Basic password goes to the app origin only after the app challenges, so an app redirect to another origin never carries it', async () => {
