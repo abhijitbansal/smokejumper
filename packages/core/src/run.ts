@@ -299,7 +299,10 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // The probe followed a redirect. For a page the spec asked for that is a problem to report, so the page is
         // kept as requested and the page pass finds the same redirect and gates (D141). Any other link is crawled
         // where it landed, or skipped when that is another origin.
-        const problem = movedOrigin ? null : classifyLanding(url, final, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS });
+        // After a move the page is judged as the requested path on the new origin, so a start that lands on the login
+        // page still gates there instead of becoming the crawl's first page.
+        const requested = movedOrigin ? normalizeUrl(new URL(new URL(url).pathname + new URL(url).search, origin).href) : url;
+        const problem = classifyLanding(requested, final, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS });
         const keepRequested =
           (problem === 'redirected-offsite' && spec !== undefined) ||
           (problem === 'redirected-to-login' && spec !== undefined);
@@ -307,7 +310,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           warnings.push(`cross-origin redirect from ${url} to ${final}; not visited`);
           return null;
         }
-        const admitted = keepRequested ? normalizeUrl(url) : final;
+        const admitted = keepRequested ? normalizeUrl(requested) : final;
         if (visited.has(admitted)) return null;
         if (visited.size >= crawl.maxPages) {
           capped++;

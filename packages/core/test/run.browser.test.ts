@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { chromium, type Browser } from 'playwright';
-import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
+import { chromium, request as pwRequest, type Browser, type BrowserContext } from 'playwright';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { parseSpec, resolveConfig, ConfigError, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -50,6 +50,60 @@ function findingCheck(opts: { forPath: string; suppressedBy?: { pattern: string 
       },
     }),
   };
+}
+
+/**
+ * Stands in for TLS in front of a plain loopback server, so a test can watch an http start URL upgrade to https
+ * without a certificate. For the one `port`: link probes fetch the http server but report the https URL they landed
+ * on, and browser requests for https://localhost:<port> are served from the http server (a redirect becomes a script
+ * navigation to the same Location).
+ * Pass the returned `browser` to executeRun and call `restore` when done.
+ */
+function tlsFront(browser: Browser, port: number): { browser: Browser; restore: () => void } {
+  const httpBase = `http://localhost:${port}`;
+  const httpsBase = `https://localhost:${port}`;
+  const bound = <T extends object>(target: T, key: string | symbol): unknown => {
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  };
+  const realNewContext = pwRequest.newContext.bind(pwRequest);
+  const spy = vi.spyOn(pwRequest, 'newContext').mockImplementation(async (options) => {
+    const api = await realNewContext(options);
+    return new Proxy(api, {
+      get: (target, key) => {
+        if (key !== 'fetch') return bound(target, key);
+        return async (url: string, fetchOptions: Parameters<typeof target.fetch>[1]) => {
+          const res = await target.fetch(url.replace(httpsBase, httpBase), fetchOptions);
+          return new Proxy(res, {
+            get: (resTarget, resKey) => (resKey === 'url' ? () => resTarget.url().replace(httpBase, httpsBase) : bound(resTarget, resKey)),
+          });
+        };
+      },
+    });
+  });
+  const serveFromHttp = async (context: BrowserContext): Promise<void> => {
+    await context.route(new RegExp(`^${httpsBase}/`), async (route) => {
+      const res = await fetch(route.request().url().replace(httpsBase, `http://127.0.0.1:${port}`), { redirect: 'manual' });
+      const location = res.headers.get('location');
+      if (res.status >= 300 && res.status < 400 && location) {
+        // Playwright does not route the request that follows a fulfilled redirect, so the browser is sent on by script
+        await route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><script>location.replace(${JSON.stringify(location)})</script>` });
+        return;
+      }
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+    });
+  };
+  const wrapped = new Proxy(browser, {
+    get: (target, key) => {
+      if (key !== 'newContext') return bound(target, key);
+      return async (options: Parameters<Browser['newContext']>[0]) => {
+        const context = await target.newContext(options);
+        await serveFromHttp(context);
+        return context;
+      };
+    },
+  });
+  return { browser: wrapped, restore: () => spy.mockRestore() };
 }
 
 describe('executeRun', () => {
@@ -786,6 +840,73 @@ describe('executeRun', () => {
         expect(outcome.findings).toEqual([]);
         expect(outcome.warnings).toContain(`crawl origin moved to ${wwwOrigin}`);
       } finally {
+        await site.close();
+      }
+    });
+
+    it('a spec-covered start URL that a www. move sends to /login gates redirected-to-login and is not crawled as a login start page', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/dashboard': (req, res) => {
+            const port = (req.headers.host ?? '').split(':')[1];
+            return (req.headers.host ?? '').startsWith('www.') ? respond.redirect('/login')(req, res) : respond.redirect(`http://www.localhost:${port}/login`)(req, res);
+          },
+          '/login': page('Login'),
+        },
+      });
+      try {
+        const spec = mkSpec('dashboard', 'route: /dashboard\npurpose: p\nstatus: approved');
+        const start = `http://localhost:${site.port}/dashboard`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, specs: [spec], crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        const wwwOrigin = `http://www.localhost:${site.port}`;
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/dashboard', 'page', 'redirected-to-login', true]]);
+        expect(outcome.pages.map((p) => p.url)).toEqual([`${wwwOrigin}/dashboard`]);
+        expect(outcome.warnings).toContain(`crawl origin moved to ${wwwOrigin}`);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('an http start URL that the site upgrades to https crawls the https origin, links and all, and says so', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': page('Home', '<a href="/inner">inner</a>'), '/inner': page('Inner') } });
+      const front = tlsFront(browser, site.port);
+      try {
+        const start = `http://localhost:${site.port}/`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser: front.browser },
+        );
+        const httpsOrigin = `https://localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${httpsOrigin}/`, `${httpsOrigin}/inner`]);
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.warnings).toEqual([`crawl origin moved to ${httpsOrigin}`]);
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    it('a spec-covered http start URL that the site upgrades to https and sends to /login gates redirected-to-login', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/dashboard': respond.redirect('/login'), '/login': page('Login') } });
+      const front = tlsFront(browser, site.port);
+      try {
+        const spec = mkSpec('dashboard', 'route: /dashboard\npurpose: p\nstatus: approved');
+        const start = `http://localhost:${site.port}/dashboard`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, specs: [spec], crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser: front.browser },
+        );
+        const httpsOrigin = `https://localhost:${site.port}`;
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/dashboard', 'page', 'redirected-to-login', true]]);
+        expect(outcome.pages.map((p) => p.url)).toEqual([`${httpsOrigin}/dashboard`]);
+      } finally {
+        front.restore();
         await site.close();
       }
     });
