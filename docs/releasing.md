@@ -67,7 +67,10 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
      (cd packages/cli && npx -y pnpm@12.23.0 pack --pack-destination "$out")
      tar -xzf "$out/smokejumper-0.1.0.tgz" -C "$out"
      cat "$out/package/package.json"
+     echo "$out"
      ```
+
+     Note the directory `echo` prints: step 6 installs `smokejumper-0.1.0.tgz` from it.
 
      The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `README.md`, `package.json` and `skills/smokejumper/SKILL.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
    - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.mts`.
@@ -80,16 +83,26 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
      npx smokejumper init
      ```
 
-6. **Run the Action once on a runner (the owner).** The Action and the workflow `init` writes have never run on GitHub Actions: the plan's Task 6.4 was skipped, because it needs a repository on GitHub and an agent creates none. Do it once on a throwaway repository (copy `action/` and a small app, or `fixtures/held-out-vite`, into it, and call the Action as `uses: ./action`), with one pull request, and write down what you saw. These are the things no test can show:
+6. **Run the Action once on a runner (the owner, a release blocker: `docs/decisions-pending.md` P15).** The Action and the workflow `init` writes have never run on GitHub Actions: the plan's Task 6.4 was skipped, because it needs a repository on GitHub and an agent creates none. Do it once on a throwaway repository, with one pull request, and write down what you saw.
+
+   The package is not on npm yet, and the Action runs `npx --no-install smokejumper`, so install the tarball from step 5 instead of the registry. In the throwaway repository (copy `action/` and a small app, or `fixtures/held-out-vite`, into it, and call the Action as `uses: ./action`):
+
+   ```sh
+   cp "<the directory step 5 printed>/smokejumper-0.1.0.tgz" .
+   npm i -D ./smokejumper-0.1.0.tgz
+   git add smokejumper-0.1.0.tgz package.json package-lock.json
+   ```
+
+   Commit those three paths with the rest. The workflow must check out the repository, set up Node, run `npm ci` and then the Action, so that `node_modules/.bin/smokejumper` exists when the run step starts. These are the things no test can show:
 
    - `set -m` with a background job (the start step) leaves the app running after its step ends, and the stop step's `kill -- -pid` ends it with its children.
    - Chromium installs without `--with-deps` on `ubuntu-latest` (the install step passes none).
    - The artifact listing has no `traces/` folder: the `!.../traces/**` exclusion in the upload step is the only thing that keeps traces, which hold the bypass header, out of the artifact. Open the artifact and list it.
-   - A missing `npm i -D smokejumper` ends in exit 2 with the named error, and a run with gating findings posts the one pull request comment.
+   - A run with gating findings posts the one pull request comment. Then drop `smokejumper` from `package.json`, rerun, and the job ends in exit 2 with the named "not installed" error.
 
-   The repository must also be public for other repositories to call the Action. Record the result in `docs/DECISIONS.md` (a new D entry); a failure here is a fix, not a note.
+   The repository must also be public for other repositories to call the Action. Record the result in `docs/DECISIONS.md` (a new D entry) and commit it. A failure here is a fix, not a note: commit the fix, then rerun steps 1, 4 and 5 (the gate, the build and the package check) so they see the tree you will tag, and repack the tarball.
 
-7. **Tag the Action reference, then push the release commit and the tag.** `init` writes `uses: abhijitbansal/smokejumper/action@v0.1.0` (`packages/cli/src/init/templates.ts`), and that reference resolves only when the repository has a git tag `v0.1.0` on the release commit. The tag the publish step creates (`smokejumper@0.1.0`) has another name, so the tag goes first, before anything is on npm: otherwise every workflow `init` generates fails at job setup with "unable to resolve action".
+7. **Tag the Action reference, then push the release commit and the tag.** `init` writes `uses: abhijitbansal/smokejumper/action@v0.1.0` (`packages/cli/src/init/templates.ts`), and that reference resolves only when the repository has a git tag `v0.1.0`. Tag HEAD, after every commit step 3 and step 6 made, so the tag names the tree the gate, the build and the Action run saw. The tag the publish step creates (`smokejumper@0.1.0`) has another name, so the tag goes first, before anything is on npm: otherwise every workflow `init` generates fails at job setup with "unable to resolve action".
 
    ```sh
    git tag v0.1.0
