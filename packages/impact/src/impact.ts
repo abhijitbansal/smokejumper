@@ -136,8 +136,8 @@ function sorted(values: Iterable<string>): string[] {
 /**
  * Maps the diff between `base` and `head` (plus the working tree when head is HEAD) to the specs
  * it affects. Escalates to every spec when unsure: a global file, a file that reaches no route or
- * an API route no spec's sources glob covers, a deleted file whose path maps to no route, or a
- * git failure. Routes a change reaches that have no spec are reported in newRoutes. Throws only on
+ * an API route no spec's sources glob covers, a deleted file whose path maps to no route, a
+ * tsconfig that cannot be read, or a git failure. Routes a change reaches that have no spec are reported in newRoutes. Throws only on
  * an unknown framework.
  */
 export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactResult> {
@@ -324,6 +324,12 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       const newRoutes: string[] = [];
       let metadata: string[] = [];
       if (mapsRoutes) {
+        // An unreadable tsconfig leaves alias imports unresolved, so the walk could miss an importer.
+        const configErrors = importGraph().configErrors;
+        if (configErrors.length > 0) {
+          const detail = `import graph unreliable: ${configErrors.join('; ')}`;
+          return escalate(rel, 'tsconfig-unreadable', detail, `tsconfig unreadable (${configErrors.join('; ')}); running all specs`);
+        }
         const walk = walkUp(rel);
         if (walk.global !== null) return escalate(rel, 'global', walk.global);
         metadata = walk.metadata; // metadata reached alongside a page or API route is ignored

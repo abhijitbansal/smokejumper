@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { type Dirent, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import type { ImportGraph } from './types';
 
@@ -82,16 +82,74 @@ const parseConfigHost: ts.ParseConfigHost = {
   readFile: ts.sys.readFile,
 };
 
-/** Compiler options for module resolution: tsconfig.json, else jsconfig.json, else defaults. */
-function loadCompilerOptions(root: string): ts.CompilerOptions {
+const DEFAULT_OPTIONS: ts.CompilerOptions = { jsx: ts.JsxEmit.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler };
+// Diagnostics of an `extends` that cannot be followed: "File '{0}' not found." and "Cannot read file '{0}'.".
+const UNFOLLOWABLE_CONFIG_CODES = new Set([6053, 5083]);
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function toPosix(path: string): string {
+  return path.split(sep).join('/');
+}
+
+/** Everything module resolution needs from the project's configs: one option set per config, the root's first. */
+interface ResolutionConfig {
+  optionSets: ts.CompilerOptions[];
+  errors: string[];
+}
+
+/**
+ * Compiler options for module resolution: tsconfig.json, else jsconfig.json, else defaults, plus
+ * the options of every config reachable through `references` (each keeps its own `paths` base, so
+ * they are tried one after the other instead of being merged). A config that cannot be read, or an
+ * `extends` or reference that cannot be followed, is reported in `errors`, never skipped silently.
+ */
+function loadResolutionConfig(root: string, canonical: (file: string) => string): ResolutionConfig {
+  const errors: string[] = [];
+  const optionSets: ts.CompilerOptions[] = [];
+  const seen = new Set<string>();
+
+  const visit = (file: string): boolean => {
+    seen.add(canonical(file));
+    const label = toPosix(relative(root, file));
+    if (!isFile(file)) {
+      errors.push(`${label}: file not found`);
+      return false;
+    }
+    const read = ts.readConfigFile(file, ts.sys.readFile);
+    if (read.error !== undefined || typeof read.config !== 'object' || read.config === null) {
+      errors.push(`${label}: ${read.error === undefined ? 'not a JSON object' : ts.flattenDiagnosticMessageText(read.error.messageText, ' ')}`);
+      return false;
+    }
+    const parsed = ts.parseJsonConfigFileContent(read.config, parseConfigHost, dirname(file), undefined, file);
+    for (const error of parsed.errors) {
+      if (UNFOLLOWABLE_CONFIG_CODES.has(error.code)) errors.push(`${label}: ${ts.flattenDiagnosticMessageText(error.messageText, ' ')}`);
+    }
+    optionSets.push(forResolution(parsed.options));
+    const references: unknown = (read.config as { references?: unknown }).references;
+    for (const ref of Array.isArray(references) ? (references as unknown[]) : []) {
+      const path = typeof ref === 'object' && ref !== null ? (ref as { path?: unknown }).path : undefined;
+      if (typeof path !== 'string') continue;
+      const target = resolve(dirname(file), path);
+      const configFile = isDirectory(target) ? join(target, 'tsconfig.json') : target;
+      if (!seen.has(canonical(configFile))) visit(configFile);
+    }
+    return true;
+  };
+
   for (const name of ['tsconfig.json', 'jsconfig.json']) {
     const file = join(root, name);
     if (!isFile(file)) continue;
-    const read = ts.readConfigFile(file, ts.sys.readFile);
-    if (read.error !== undefined || typeof read.config !== 'object' || read.config === null) break;
-    return forResolution(ts.parseJsonConfigFileContent(read.config, parseConfigHost, root, undefined, file).options);
+    if (!visit(file) && optionSets.length === 0) optionSets.push(forResolution(DEFAULT_OPTIONS));
+    return { optionSets, errors };
   }
-  return forResolution({ jsx: ts.JsxEmit.Preserve, moduleResolution: ts.ModuleResolutionKind.Bundler });
+  return { optionSets: [forResolution(DEFAULT_OPTIONS)], errors };
 }
 
 function forResolution(options: ts.CompilerOptions): ts.CompilerOptions {
@@ -138,64 +196,139 @@ function resolveLiteral(spec: string, importer: string, options: ts.CompilerOpti
   return candidates.find((c) => !inNodeModules(c) && isFile(c)) ?? null;
 }
 
-function resolveSpecifier(
-  raw: string,
-  importer: string,
-  options: ts.CompilerOptions,
-  cache: ts.ModuleResolutionCache,
-  root: string,
-): string | null {
-  const spec = raw.replace(/[?#].*$/, ''); // bundler queries such as ?url or ?raw
-  if (spec === '') return null;
-  if (ASSET_EXTENSIONS.has(extname(spec).toLowerCase())) return resolveLiteral(spec, importer, options, root);
+/** One option set of the project's configs with its own module resolution cache. */
+interface Resolver {
+  options: ts.CompilerOptions;
+  cache: ts.ModuleResolutionCache;
+}
+
+/** `undefined` when this option set cannot resolve the specifier; `null` when it is an external package. */
+function resolveWith(spec: string, importer: string, { options, cache }: Resolver, root: string): string | null | undefined {
+  if (ASSET_EXTENSIONS.has(extname(spec).toLowerCase())) return resolveLiteral(spec, importer, options, root) ?? undefined;
   const resolved = ts.resolveModuleName(spec, importer, options, ts.sys, cache).resolvedModule;
   if (resolved) {
     if (resolved.isExternalLibraryImport) return null;
     const target = resolve(resolved.resolvedFileName);
     return inNodeModules(target) ? null : target;
   }
-  return resolveLiteral(spec, importer, options, root);
+  return resolveLiteral(spec, importer, options, root) ?? undefined;
+}
+
+/** The first option set (the root config's, then each referenced config's) that resolves the specifier wins. */
+function resolveSpecifier(raw: string, importer: string, resolvers: readonly Resolver[], root: string): string | null {
+  const spec = raw.replace(/[?#].*$/, ''); // bundler queries such as ?url or ?raw
+  if (spec === '') return null;
+  for (const resolver of resolvers) {
+    const target = resolveWith(spec, importer, resolver, root);
+    if (target !== undefined) return target;
+  }
+  return null;
+}
+
+// `export * as ns from '...'` is the one re-export form `ts.preProcessFile` does not report.
+const NAMESPACE_REEXPORT = /export\s*\*\s*as\s+\w+\s+from\s+['"]([^'"]+)['"]/g;
+const STYLE_MODULE = /\.module\.(?:css|scss|sass|less)$/i;
+const NOT_A_FILE_SPECIFIER = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i; // https:, data:, //cdn...
+
+/**
+ * File specifiers of a style module: every quoted or `url()` target of an `@import` statement, and
+ * the target of `composes: a b from '...'` (`from global` has no quotes and is left out).
+ */
+function styleSpecifiers(text: string): string[] {
+  const specs: string[] = [];
+  for (const statement of text.matchAll(/@import\s+([^;\n]+)/g)) {
+    for (const quoted of (statement[1] as string).matchAll(/(['"])([^'"]+)\1|url\(\s*([^'")\s]+)\s*\)/g)) {
+      specs.push((quoted[2] ?? quoted[3]) as string);
+    }
+  }
+  for (const composes of text.matchAll(/composes\s*:[^;}]*?\bfrom\s+(['"])([^'"]+)\1/g)) specs.push(composes[2] as string);
+  return specs.filter((spec) => spec !== '' && !NOT_A_FILE_SPECIFIER.test(spec));
+}
+
+/**
+ * A style specifier as literal paths: as written, and for a Sass or Less import without an
+ * extension (`@import 'vars'`) with the importer's extension and as an underscore partial.
+ */
+function styleCandidates(spec: string, importer: string): string[] {
+  const withExt = ASSET_EXTENSIONS.has(extname(spec).toLowerCase()) ? spec : `${spec}${extname(importer)}`;
+  const slash = withExt.lastIndexOf('/');
+  const partial = `${withExt.slice(0, slash + 1)}_${withExt.slice(slash + 1)}`;
+  return [withExt, partial];
+}
+
+/** Resolves a style specifier: Sass and Less look next to the importer first, then `paths` and `baseUrl` apply. */
+function resolveStyleSpecifier(raw: string, importer: string, resolvers: readonly Resolver[], root: string): string | null {
+  const spec = raw.replace(/[?#].*$/, '');
+  for (const candidate of styleCandidates(spec, importer)) {
+    const local = candidate.startsWith('./') || candidate.startsWith('../') ? candidate : `./${candidate}`;
+    for (const path of [local, candidate]) {
+      for (const { options } of resolvers) {
+        const target = resolveLiteral(path, importer, options, root);
+        if (target !== null) return target;
+      }
+    }
+  }
+  return null;
 }
 
 /** Builds the reverse import graph of `files` (project-relative). Paths in and out are absolute. */
 export function createImportGraph(projectRoot: string, files: readonly string[]): ImportGraph {
   const root = resolve(projectRoot);
-  const options = loadCompilerOptions(root);
+  // On a case-insensitive file system `./Header` and `./header` are one file: every key is canonical.
   const canonical = ts.sys.useCaseSensitiveFileNames ? (f: string) => f : (f: string) => f.toLowerCase();
-  const cache = ts.createModuleResolutionCache(root, canonical, options);
+  const config = loadResolutionConfig(root, canonical);
+  const resolvers = config.optionSets.map((options) => ({ options, cache: ts.createModuleResolutionCache(root, canonical, options) }));
   const codeFiles = files.filter(isCodeFile).map((rel) => join(root, rel));
+  const styleModules = files.filter((rel) => STYLE_MODULE.test(rel)).map((rel) => join(root, rel));
   const importers = new Map<string, Set<string>>();
 
-  for (const file of codeFiles) {
-    let text: string;
+  const addEdge = (target: string | null, importer: string): void => {
+    if (target === null || canonical(target) === canonical(importer)) return;
+    const key = canonical(target);
+    let set = importers.get(key);
+    if (set === undefined) importers.set(key, (set = new Set()));
+    set.add(importer);
+  };
+  const read = (file: string): string | null => {
     try {
-      text = readFileSync(file, 'utf8');
+      return readFileSync(file, 'utf8');
     } catch {
-      continue;
+      return null;
     }
+  };
+
+  for (const file of codeFiles) {
+    const text = read(file);
+    if (text === null) continue;
     // readImportFiles + detectJavaScriptImports: static imports, export ... from, import(), require().
-    for (const ref of ts.preProcessFile(text, true, true).importedFiles) {
-      const target = resolveSpecifier(ref.fileName, file, options, cache, root);
-      if (target === null || target === file) continue;
-      let set = importers.get(target);
-      if (set === undefined) importers.set(target, (set = new Set()));
-      set.add(file);
-    }
+    const specs = ts.preProcessFile(text, true, true).importedFiles.map((ref) => ref.fileName);
+    for (const match of text.matchAll(NAMESPACE_REEXPORT)) specs.push(match[1] as string);
+    for (const spec of specs) addEdge(resolveSpecifier(spec, file, resolvers, root), file);
+  }
+  // A CSS module's own imports and composes make it an importer, so a change reaches the code that imports the module.
+  for (const file of styleModules) {
+    const text = read(file);
+    if (text === null) continue;
+    for (const spec of styleSpecifiers(text)) addEdge(resolveStyleSpecifier(spec, file, resolvers, root), file);
   }
 
-  const known = new Set(codeFiles);
+  const known = new Set(codeFiles.map(canonical));
   return {
     files: codeFiles,
-    has: (file) => known.has(resolve(file)) || importers.has(resolve(file)),
-    importersOf: (file) => [...(importers.get(resolve(file)) ?? [])].sort(),
+    has: (file) => known.has(canonical(resolve(file))) || importers.has(canonical(resolve(file))),
+    importersOf: (file) => [...(importers.get(canonical(resolve(file))) ?? [])].sort(),
+    configErrors: config.errors,
   };
 }
 
 /**
  * Reverse import graph of the project's code files (ts tsx js jsx mjs cjs mts cts), tracked and
- * untracked. Imports come from `ts.preProcessFile` (static, dynamic `import()`, `require`) and are
- * resolved with the project's tsconfig.json (or jsconfig.json) `paths`; CSS, image and JSON
- * specifiers are resolved as literal paths. External packages are left out.
+ * untracked. Imports come from `ts.preProcessFile` (static, dynamic `import()`, `require`) plus
+ * `export * as ns from`, and are resolved with the project's tsconfig.json (or jsconfig.json)
+ * `paths` and those of its `references`; CSS, image and JSON specifiers are resolved as literal
+ * paths. CSS modules import what they `@import` or `composes ... from`. Keys are case-folded on a
+ * case-insensitive file system. External packages are left out. Configs that could not be read
+ * are listed in `configErrors`.
  */
 export function buildImportGraph(projectRoot: string): ImportGraph {
   return createImportGraph(projectRoot, listProjectFiles(projectRoot));

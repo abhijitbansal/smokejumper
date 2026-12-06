@@ -12,6 +12,13 @@ export interface ImportGraph {
   has(file: string): boolean;
   /** The scanned code files. */
   files: string[];
+  /**
+   * One line per tsconfig or jsconfig that could not be read (`<project-relative file>: <why>`):
+   * the root config, a config it extends or one of its `references`. Empty when all were read or
+   * there is no config. The graph is still built (with default options for an unreadable root),
+   * but its alias edges may be missing, so callers that must not miss an importer escalate.
+   */
+  configErrors: string[];
 }
 
 export type EntryKind = 'page' | 'layout' | 'root-layout' | 'api' | 'metadata' | 'global';
@@ -39,7 +46,7 @@ export interface ImpactResult {
   /** Spec id -> changed files (project-relative) that selected it; escalating files are listed under every spec. */
   reason: Record<string, string[]>;
   escalated: boolean;
-  escalations: Array<{ file: string; rule: 'global' | 'unmapped' | 'deleted' | 'git-error'; detail: string }>;
+  escalations: Array<{ file: string; rule: 'global' | 'unmapped' | 'deleted' | 'git-error' | 'tsconfig-unreadable'; detail: string }>;
   /** Repo-root-relative, as getChangedFiles returns them. */
   changedFiles: ChangedFile[];
   /** Project-relative (files outside the project root as ../ paths). */

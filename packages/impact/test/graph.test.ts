@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { realpathSync, renameSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildImportGraph, type ImportGraph } from '../src/index';
 import {
@@ -246,5 +247,177 @@ describe('buildImportGraph resolution details', () => {
       'b.ts': 'export {};\n',
     });
     expect(importers(buildImportGraph(root), root, 'b.ts')).toEqual(['a.ts']);
+  });
+});
+
+describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
+  // A case-sensitive file system resolves './header' to nothing, which is correct; there is nothing to test there.
+  it.skipIf(ts.sys.useCaseSensitiveFileNames)('treats ./Header and ./header as one file on a case-insensitive file system', () => {
+    const root = makeTempDir('sj-graph-case-');
+    writeFiles(root, {
+      'components/Header.tsx': 'export const Header = 1;\n',
+      'a.tsx': "import { Header } from './components/Header';\nexport { Header };\n",
+      'b.tsx': "import { Header } from './components/header';\nexport { Header };\n",
+    });
+    const graph = buildImportGraph(root);
+    expect(importers(graph, root, 'components/Header.tsx')).toEqual(['a.tsx', 'b.tsx']);
+    expect(graph.has(join(root, 'components/header.tsx'))).toBe(true);
+  });
+
+  it('follows export * as ns from', () => {
+    const root = makeTempDir('sj-graph-nsexport-');
+    writeFiles(root, {
+      'math.ts': 'export const add = 1;\n',
+      'single.ts': "export * as math from './math';\n",
+      'spaced.ts': "export  *  as  other  from  \"./other\";\n",
+      'other.ts': 'export const o = 1;\n',
+      'wild.ts': "export * from './plain';\n",
+      'plain.ts': 'export const p = 1;\n',
+    });
+    const graph = buildImportGraph(root);
+    expect(importers(graph, root, 'math.ts')).toEqual(['single.ts']);
+    expect(importers(graph, root, 'other.ts')).toEqual(['spaced.ts']);
+    expect(importers(graph, root, 'plain.ts')).toEqual(['wild.ts']); // positive control: plain export * already worked
+  });
+
+  describe('tsconfig references', () => {
+    it('resolves paths declared in a referenced tsconfig', () => {
+      const root = makeTempDir('sj-graph-refs-');
+      writeFiles(root, {
+        'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }] }),
+        'tsconfig.app.json': JSON.stringify({ compilerOptions: { moduleResolution: 'bundler', paths: { '@/*': ['./src/*'] } } }),
+        'src/components/C.tsx': 'export const C = 1;\n',
+        'src/page.tsx': "import { C } from '@/components/C';\nexport { C };\n",
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'src/components/C.tsx')).toEqual(['src/page.tsx']);
+      expect(graph.configErrors).toEqual([]);
+    });
+
+    it('keeps each referenced config its own paths base, follows a directory reference and nested references', () => {
+      const root = makeTempDir('sj-graph-refs-nested-');
+      writeFiles(root, {
+        'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './packages/web' }, { path: './tsconfig.node.json' }] }),
+        'tsconfig.node.json': JSON.stringify({ compilerOptions: { paths: { '~tools/*': ['./tools/*'] } } }),
+        'tools/build.ts': 'export const build = 1;\n',
+        'vite.config.ts': "import { build } from '~tools/build';\nexport { build };\n",
+        'packages/web/tsconfig.json': JSON.stringify({ files: [], references: [{ path: './tsconfig.src.json' }] }),
+        'packages/web/tsconfig.src.json': JSON.stringify({ compilerOptions: { paths: { '@web/*': ['./src/*'] } } }),
+        'packages/web/src/Button.tsx': 'export const Button = 1;\n',
+        'packages/web/src/page.tsx': "import { Button } from '@web/Button';\nexport { Button };\n",
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'packages/web/src/Button.tsx')).toEqual(['packages/web/src/page.tsx']);
+      expect(importers(graph, root, 'tools/build.ts')).toEqual(['vite.config.ts']);
+    });
+
+    it('stops on a reference cycle', () => {
+      const root = makeTempDir('sj-graph-refs-cycle-');
+      writeFiles(root, {
+        'tsconfig.json': JSON.stringify({ references: [{ path: './b.json' }] }),
+        'b.json': JSON.stringify({ references: [{ path: './tsconfig.json' }], compilerOptions: { paths: { '@/*': ['./src/*'] } } }),
+        'src/x.ts': 'export const x = 1;\n',
+        'y.ts': "import { x } from '@/x';\nexport { x };\n",
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'src/x.ts')).toEqual(['y.ts']);
+      expect(graph.configErrors).toEqual([]);
+    });
+
+    it('reports a tsconfig that is not valid JSON as unreadable, and still resolves relative imports', () => {
+      const root = makeTempDir('sj-graph-unreadable-');
+      writeFiles(root, { 'tsconfig.json': '{ "compilerOptions": { ', 'a.ts': "import './b';\n", 'b.ts': 'export {};\n' });
+      const graph = buildImportGraph(root);
+      expect(graph.configErrors).toHaveLength(1);
+      expect(graph.configErrors[0]).toMatch(/^tsconfig\.json: /);
+      expect(importers(graph, root, 'b.ts')).toEqual(['a.ts']);
+    });
+
+    it('reports a referenced tsconfig that is missing or unreadable, naming it', () => {
+      const root = makeTempDir('sj-graph-refs-broken-');
+      writeFiles(root, {
+        'tsconfig.json': JSON.stringify({ references: [{ path: './gone.json' }, { path: './broken.json' }] }),
+        'broken.json': '{ "compilerOptions": ',
+      });
+      const errors = buildImportGraph(root).configErrors;
+      expect(errors).toHaveLength(2);
+      expect(errors[0]).toMatch(/^gone\.json: .*not found/);
+      expect(errors[1]).toMatch(/^broken\.json: /);
+    });
+
+    it('reports an extends target that does not exist', () => {
+      const root = makeTempDir('sj-graph-extends-');
+      writeFiles(root, { 'tsconfig.json': JSON.stringify({ extends: './base.json' }) });
+      const errors = buildImportGraph(root).configErrors;
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(/^tsconfig\.json: /);
+    });
+
+    it('reports nothing for a valid tsconfig with comments and no inputs, and for no tsconfig at all', () => {
+      const withComments = makeTempDir('sj-graph-cfg-ok-');
+      writeFiles(withComments, { 'tsconfig.json': '// a comment\n{ "compilerOptions": { "strict": true, /* inline */ }, "include": ["nothing/**"] }\n' });
+      expect(buildImportGraph(withComments).configErrors).toEqual([]);
+      expect(buildImportGraph(makeTempDir('sj-graph-cfg-none-')).configErrors).toEqual([]);
+    });
+  });
+
+  describe('CSS module imports', () => {
+    it('follows composes ... from and @import in a .module.css file', () => {
+      const root = makeTempDir('sj-graph-cssmod-');
+      writeFiles(root, {
+        'Button.module.css': [
+          '@import "./reset.css";',
+          "@import url('./fonts.css');",
+          '.btn { composes: base from "./base.module.css"; color: red; }',
+          ".wide { composes: a b from './shared.module.css'; }",
+          '.glob { composes: reset from global; }',
+          '',
+        ].join('\n'),
+        'reset.css': '* { margin: 0; }\n',
+        'fonts.css': '',
+        'base.module.css': '.base { padding: 0; }\n',
+        'shared.module.css': '.a, .b { color: blue; }\n',
+        'Button.tsx': "import s from './Button.module.css';\nexport default s;\n",
+      });
+      const graph = buildImportGraph(root);
+      for (const target of ['reset.css', 'fonts.css', 'base.module.css', 'shared.module.css']) {
+        expect(importers(graph, root, target)).toEqual(['Button.module.css']);
+      }
+      expect(importers(graph, root, 'Button.module.css')).toEqual(['Button.tsx']);
+    });
+
+    it('reads .module.scss, .module.sass and .module.less, resolving a Sass import to its partial', () => {
+      const root = makeTempDir('sj-graph-cssmod-pre-');
+      writeFiles(root, {
+        'a.module.scss': "@import 'vars';\n.a { composes: x from './x.module.scss'; }\n",
+        '_vars.scss': '$c: red;\n',
+        'x.module.scss': '.x {}\n',
+        'b.module.sass': "@import './mixins.sass'\n",
+        'mixins.sass': '=m\n  color: red\n',
+        'c.module.less': "@import './theme.less';\n",
+        'theme.less': '@c: red;\n',
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, '_vars.scss')).toEqual(['a.module.scss']);
+      expect(importers(graph, root, 'x.module.scss')).toEqual(['a.module.scss']);
+      expect(importers(graph, root, 'mixins.sass')).toEqual(['b.module.sass']);
+      expect(importers(graph, root, 'theme.less')).toEqual(['c.module.less']);
+    });
+
+    it('leaves a plain (non-module) stylesheet alone, and an import it cannot find', () => {
+      const root = makeTempDir('sj-graph-cssmod-must-not-');
+      writeFiles(root, {
+        'plain.css': '@import "./reset.css";\n.a { composes: x from "./x.module.css"; }\n',
+        'reset.css': '',
+        'x.module.css': '.x {}\n',
+        'm.module.css': '@import "./missing.css";\n@import "https://example.com/a.css";\n@import "pkg/style.css";\n',
+        // positive control: the same text in a module file is followed
+        'p.module.css': '@import "./reset.css";\n',
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'reset.css')).toEqual(['p.module.css']);
+      expect(importers(graph, root, 'x.module.css')).toEqual([]);
+      expect(graph.has(join(root, 'missing.css'))).toBe(false);
+    });
   });
 });

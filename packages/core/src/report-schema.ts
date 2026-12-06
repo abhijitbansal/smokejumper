@@ -108,7 +108,7 @@ const impact = z.object({
   escalations: z.array(
     z.object({
       file: z.string(),
-      rule: z.enum(['global', 'unmapped', 'deleted', 'git-error']),
+      rule: z.enum(['global', 'unmapped', 'deleted', 'git-error', 'tsconfig-unreadable']),
       detail: z.string(),
     }),
   ),

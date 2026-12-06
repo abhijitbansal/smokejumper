@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSpecs, parseSpec, type Spec } from '@smokejumper/spec';
+import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { computeImpact, type ImpactResult } from '../src/index';
 import {
@@ -419,6 +420,42 @@ const CASES: GoldenCase[] = [
     expected: { affected: ALL, escalated: true, rule: 'global' },
   },
 
+  // Graph edges the walker used to lose (Task 3.1).
+  {
+    name: 'edit a file only an export * as namespace re-export reaches',
+    setup: (r) => {
+      writeFile(r, 'lib/mathx.ts', 'export const double = (n: number) => n * 2;\n');
+      writeFile(r, 'lib/ns.ts', "export * as mathx from './mathx';\n");
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport { mathx } from '@/lib/ns';\n\nexport const twice = mathx.double(2);");
+    },
+    edit: (r) => append(r, 'lib/mathx.ts'),
+    expected: { affected: ['about'], escalated: false, reason: { about: ['lib/mathx.ts'] } },
+  },
+  {
+    name: 'edit a component reached through an alias declared in a referenced tsconfig',
+    setup: (r) => {
+      writeFile(r, 'tsconfig.app.json', readFileSync(join(r, 'tsconfig.json'), 'utf8'));
+      writeFile(r, 'tsconfig.json', '{ "files": [], "references": [{ "path": "./tsconfig.app.json" }] }\n');
+    },
+    edit: (r) => append(r, 'components/ProductCard.tsx'),
+    expected: { affected: ['products', 'products-id'], escalated: false },
+  },
+  {
+    name: 'a tsconfig that does not parse escalates instead of resolving with defaults',
+    setup: (r) => writeFile(r, 'tsconfig.json', '{ "compilerOptions": { "paths": '),
+    edit: (r) => append(r, 'components/Map.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'tsconfig-unreadable', warning: /tsconfig\.json/ },
+  },
+  {
+    name: 'edit a CSS module that another CSS module composes from',
+    setup: (r) => {
+      writeFile(r, 'components/shared.module.css', '.pad {\n  padding: 1rem;\n}\n');
+      writeFile(r, 'components/ProductCard.module.css', ".card {\n  composes: pad from './shared.module.css';\n  border: 1px solid #ddd;\n}\n");
+    },
+    edit: (r) => append(r, 'components/shared.module.css', '\n.pad { margin: 0; }\n'),
+    expected: { affected: ['products', 'products-id'], escalated: false },
+  },
+
   // The generic adapter: spec files, sources globs and global globs only.
   {
     name: 'generic: a file matched by a sources glob selects that spec',
@@ -547,6 +584,21 @@ describe('computeImpact golden cases on the next-app fixture', () => {
     check('head: a branch name, workingTree: true', explicit, { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/unused\.ts/ });
     const byHead = await computeImpact({ ...opts, head: 'HEAD' });
     check("head: 'HEAD' (working tree included by default)", byHead, { affected: ALL, escalated: true, rule: 'unmapped' });
+  });
+
+  // A case-sensitive file system resolves './badge' to nothing, which is correct; there is nothing to select.
+  it.skipIf(ts.sys.useCaseSensitiveFileNames)('selects the importers of both ./Badge and ./badge on a case-insensitive file system', async () => {
+    git(repo, 'checkout', '-q', '-f', '-B', 'case-variants', 'base');
+    git(repo, 'clean', '-fdq');
+    writeFile(repo, 'components/Badge.tsx', 'export default function Badge() {\n  return <span>new</span>;\n}\n');
+    replaceIn(repo, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport Badge from '../../components/Badge';\n\nexport const badge = Badge;");
+    replaceIn(repo, 'app/(shop)/cart/page.tsx', 'export default', "import Badge from '../../../components/badge';\n\nexport const badge = Badge;\n\nexport default");
+    commitAll(repo, 'case variants setup');
+    const base = git(repo, 'rev-parse', 'HEAD').trim();
+    append(repo, 'components/Badge.tsx');
+    commitAll(repo, 'edit Badge');
+    const result = await computeImpact({ projectRoot: repo, base, framework: 'nextjs-app', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    check('edit Badge.tsx, imported as ./Badge and ./badge', result, { affected: ['about', 'cart'], escalated: false });
   });
 
   it('reports the shape of an escalation: every spec, the escalating file under each, the detail', async () => {

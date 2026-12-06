@@ -31,7 +31,7 @@
 | `affected` | Spec ids to run, sorted. Every spec when `escalated`. |
 | `reason` | Spec id to the changed files that selected it. When escalated, every escalating file is listed under every spec. |
 | `escalated` | True when any file escalated. |
-| `escalations` | `{ file, rule, detail }` per escalating file; `rule` is `global`, `unmapped`, `deleted` or `git-error` (whose `file` is empty). |
+| `escalations` | `{ file, rule, detail }` per escalating file; `rule` is `global`, `unmapped`, `deleted`, `tsconfig-unreadable` or `git-error` (whose `file` is empty). |
 | `changedFiles` | `{ path, status }` with `status` `A`, `M` or `D`; paths relative to the repository root. |
 | `ignoredFiles` | Changed files that an ignore rule dropped. |
 | `newRoutes` | Routes a change reaches that have no spec. |
@@ -112,7 +112,7 @@ A file that nothing selected and that reached no route escalates as `unmapped`, 
 
 ### Escalation
 
-One escalation is enough: `escalated` becomes true, `affected` is every spec, and every spec's `reason` lists the files that selected it plus every escalating file. When git fails (an unknown base, a shallow clone, a directory outside any repository), the result is a single `git-error` escalation with git's message as the `detail`, never an empty result.
+One escalation is enough: `escalated` becomes true, `affected` is every spec, and every spec's `reason` lists the files that selected it plus every escalating file. When git fails (an unknown base, a shallow clone, a directory outside any repository), the result is a single `git-error` escalation with git's message as the `detail`, never an empty result. When the project's tsconfig cannot be read (see [the import graph](#the-import-graph)), every changed file that needs the graph escalates as `tsconfig-unreadable`, with a warning that names the config and why.
 
 ## Route to spec
 
@@ -145,8 +145,10 @@ Classifies nothing, so only steps 1 to 4 and 7 apply: a changed source file that
 ## The import graph
 
 - The files are what `git ls-files -co --exclude-standard` lists in the project: tracked files plus untracked files git does not ignore, minus files deleted from the working tree. Outside a git repository, a directory walk is used that skips `node_modules`, `.next`, `dist` and `.git`.
-- Code files are `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. Their imports are read with TypeScript's `preProcessFile`: static imports and re-exports, dynamic `import()` and `require()`.
-- Specifiers resolve with TypeScript's module resolution and the project's `tsconfig.json` (else `jsconfig.json`), `paths` included, with `allowJs` forced on. Imports of `.css`, `.scss`, `.sass`, `.less`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.json` files, and any specifier TypeScript cannot resolve, are tried as literal paths, relative or through `paths` and `baseUrl`. Bundler queries such as `?url` and `?raw` are dropped. Packages in `node_modules` are left out.
+- Code files are `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. Their imports are read with TypeScript's `preProcessFile`: static imports and re-exports, dynamic `import()` and `require()`, plus `export * as ns from '...'`, which `preProcessFile` does not report and a regex pass adds.
+- Paths are compared case-insensitively on a case-insensitive file system, so `./Header` and `./header` are one file.
+- A CSS module (`*.module.css`, `.scss`, `.sass`, `.less`) is an importer of what it pulls in: each `@import` and each `composes: x from '...'`. A change to a composed module therefore reaches the code that imports the module that composes it. Sass and Less imports without an extension are looked up next to the file, also as an underscore partial. `@use` and `@forward` are not read.
+- Specifiers resolve with TypeScript's module resolution and the project's `tsconfig.json` (else `jsconfig.json`), `paths` included, with `allowJs` forced on. The configs listed in `references` (a file, or a directory with a `tsconfig.json`; followed recursively) are loaded too, each with its own `paths`, and tried after the root config. A config that cannot be read or parsed, an `extends` that cannot be found, or a reference that is missing is never skipped silently: it makes every changed file that needs the graph escalate as `tsconfig-unreadable`. Imports of `.css`, `.scss`, `.sass`, `.less`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.json` files, and any specifier TypeScript cannot resolve, are tried as literal paths, relative or through `paths` and `baseUrl`. Bundler queries such as `?url` and `?raw` are dropped. Packages in `node_modules` are left out.
 
 ## Monorepos
 
