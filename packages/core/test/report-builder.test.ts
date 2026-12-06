@@ -199,6 +199,77 @@ describe('buildReport', () => {
   });
 });
 
+// D174 (final review A3, A10): the 10-node cap per a11y rule is applied here, after the baseline status is known,
+// and a `new` node is never dropped by it.
+describe('a11y node cap per route and rule', () => {
+  const node = (i: number, over: Partial<Raw> = {}): Raw =>
+    raw({
+      checkId: 'a11y',
+      target: `color-contrast #n${String(i).padStart(2, '0')}`,
+      selector: `#n${String(i).padStart(2, '0')}`,
+      message: `contrast at #n${i}`,
+      details: { ruleId: 'color-contrast' },
+      ...over,
+    });
+  const baselineOf = (nodes: number[], route = '/a'): Baseline => ({
+    version: 1,
+    createdAt: 'x',
+    entries: nodes.map((i) => ({
+      fingerprint: fingerprint('a11y', route, `color-contrast #n${String(i).padStart(2, '0')}`),
+      source: 'a11y',
+      route,
+      message: 'm',
+    })),
+  });
+  const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, k) => from + k);
+
+  it('keeps a new node that comes after 10 baselined ones, so it gates and the run exits 1', () => {
+    const r = build(range(1, 11).map((i) => node(i)), [spec('a', 'approved')], baselineOf(range(1, 10)));
+    const byTarget = Object.fromEntries(r.findings.map((f) => [f.selector, f]));
+    expect(byTarget['#n11']).toMatchObject({ status: 'new', gating: true });
+    expect(r.findings.filter((f) => f.status === 'baseline')).toHaveLength(9);
+    expect(r.findings).toHaveLength(10);
+    expect(r.findings[0]!.details).toMatchObject({ ruleId: 'color-contrast', omittedNodes: 1 });
+    expect(r.summary).toMatchObject({ new: 1, baseline: 9, gating: 1, exitCode: 1 });
+  });
+
+  it('keeps every new node, even past 10 (a cap on new nodes would drop the 11th one into the baseline of the next run)', () => {
+    const r = build(range(1, 12).map((i) => node(i)));
+    expect(r.findings).toHaveLength(12);
+    expect(r.findings.every((f) => f.status === 'new' && f.gating)).toBe(true);
+    expect(r.findings.some((f) => f.details !== undefined && 'omittedNodes' in f.details)).toBe(false);
+  });
+
+  it('caps baselined nodes at 10 and counts the rest in omittedNodes; the run passes', () => {
+    const r = build(range(1, 12).map((i) => node(i)), [spec('a', 'approved')], baselineOf(range(1, 12)));
+    expect(r.findings).toHaveLength(10);
+    expect(r.findings.every((f) => f.status === 'baseline' && f.details?.omittedNodes === 2)).toBe(true);
+    expect(r.summary).toMatchObject({ baseline: 10, new: 0, gating: 0, exitCode: 0 });
+  });
+
+  it('caps each route on its own: 10 on /a and 10 on /b are all kept', () => {
+    const nodes = [...range(1, 10).map((i) => node(i)), ...range(1, 10).map((i) => node(i, { route: '/b', specId: undefined }))];
+    const r = build(nodes);
+    expect(r.findings).toHaveLength(20);
+  });
+
+  it('fills what a rule has left after its new nodes with suppressed ones, whatever order the nodes arrive in', () => {
+    const suppressed = range(1, 10).map((i) => node(i, { gating: false, suppressedBy: { pattern: 'color-contrast' } }));
+    const forward = build([...suppressed, node(11)]);
+    const backward = build([node(11), ...[...suppressed].reverse()]);
+    expect(forward.findings.map((f) => f.status).sort()).toEqual(['new', ...Array(9).fill('suppressed')]);
+    expect(forward.findings.find((f) => f.status === 'new')).toMatchObject({ selector: '#n11', gating: true });
+    expect(forward.findings[0]!.details).toMatchObject({ omittedNodes: 1 });
+    expect(backward.findings.map((f) => f.id)).toEqual(forward.findings.map((f) => f.id));
+  });
+
+  it('never touches another check or an a11y rule under the cap (positive control)', () => {
+    const r = build([...range(1, 3).map((i) => node(i)), raw({ target: 'clip:.a' }), raw({ target: 'clip:.b' })]);
+    expect(r.findings).toHaveLength(5);
+    expect(r.findings.some((f) => f.details !== undefined && 'omittedNodes' in f.details)).toBe(false);
+  });
+});
+
 describe('impact escalation rules in the report schema', () => {
   const withRule = (rule: string) =>
     buildReport(outcome([]), {

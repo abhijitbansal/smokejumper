@@ -6,7 +6,6 @@ import { evalInPage } from './in-page';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const AXE_TIMEOUT_MS = 15_000;
-const MAX_NODES_PER_RULE = 10;
 
 interface RuleResult {
   id: string;
@@ -110,10 +109,8 @@ class A11ySession implements CheckSession {
     const out: RawFinding[] = [];
     for (const rule of this.results) {
       const mapping = SEVERITY[rule.impact ?? 'minor'] ?? { severity: 'low' as Severity, gating: false };
-      // Unsuppressed nodes come first, so the cap can never cut off a node that gates behind suppressed ones.
-      const ordered = [...rule.nodes.filter((n) => n.suppressedIdx < 0), ...rule.nodes.filter((n) => n.suppressedIdx >= 0)];
-      const omitted = Math.max(0, ordered.length - MAX_NODES_PER_RULE);
-      for (const node of ordered.slice(0, MAX_NODES_PER_RULE)) {
+      // Every node is emitted: the cap of 10 per rule runs in `buildReport`, after the baseline status is known (D174).
+      for (const node of rule.nodes) {
         const suppression: Suppression | undefined =
           node.suppressedIdx >= 0 ? this.ctx.suppressions[node.suppressedIdx] : undefined;
         const finding: RawFinding = {
@@ -128,7 +125,6 @@ class A11ySession implements CheckSession {
             impact: rule.impact,
             helpUrl: rule.helpUrl,
             html: node.html,
-            ...(omitted > 0 ? { omittedNodes: omitted } : {}),
           },
         };
         if (suppression) finding.suppressedBy = suppression;

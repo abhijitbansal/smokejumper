@@ -51,25 +51,26 @@ describe('a11y check', () => {
     expect(r.findings.some((f) => f.target.startsWith('region'))).toBe(true);
   });
 
-  it('caps one rule at 10 elements and says how many were left out', async () => {
+  // The cap of 10 nodes per rule moved to buildReport (D174): the check cannot know which nodes the baseline holds,
+  // so a node beyond the 10th would be dropped before the baseline could say it is new (final review A3, A10).
+  it('emits every node of a rule, with no cap and no omittedNodes (the report caps what is baseline or suppressed)', async () => {
     const r = await run('trigger-many-inputs.html');
     const labels = r.findings.filter((f) => f.details?.ruleId === 'label');
-    expect(labels).toHaveLength(10);
-    expect(labels[0]!.details).toMatchObject({ omittedNodes: 2 });
+    expect(labels).toHaveLength(12);
+    expect(new Set(labels.map((f) => f.target)).size).toBe(12);
+    expect(labels.some((f) => 'omittedNodes' in (f.details ?? {}))).toBe(false);
   });
 
-  describe('the 10-node cap counts unsuppressed nodes first', () => {
+  describe('every node is emitted, suppressed or not', () => {
     const ignoreLegacy = { a11y: { ignore: [{ pattern: 'label .legacy' }] } };
 
     it('an 11th unsuppressed node gates when 10 earlier nodes are suppressed', async () => {
       const r = await run('trigger-suppressed-before-live.html', { checksConfig: ignoreLegacy });
       const labels = r.findings.filter((f) => f.details?.ruleId === 'label');
-      // the live node comes first, then nine of the ten suppressed ones; one node is left out of the report
-      expect(labels.map((f) => [f.target, f.gating, f.suppressedBy?.pattern])).toEqual([
-        ['label #late', true, undefined],
-        ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n): [string, boolean, string] => [`label #l${n}`, false, 'label .legacy']),
-      ]);
-      expect(labels[0]!.details).toMatchObject({ omittedNodes: 1 });
+      expect(labels).toHaveLength(11);
+      expect(labels.filter((f) => f.gating).map((f) => f.target)).toEqual(['label #late']);
+      expect(labels.filter((f) => f.suppressedBy?.pattern === 'label .legacy')).toHaveLength(10);
+      expect(labels.some((f) => 'omittedNodes' in (f.details ?? {}))).toBe(false);
       expect(r.warnings).toEqual([]);
     });
 

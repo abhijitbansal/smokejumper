@@ -123,7 +123,7 @@ Limits (D96): in a Next.js app, a `<Link>` prefetch can preload an eager image o
 
 Runs axe-core with the rule tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`, and reports violations only. axe is injected as source text, so the page's Content Security Policy cannot block it; a run longer than 15 s becomes a warning.
 
-There is one finding per rule and element, at most 10 elements per rule per page (`details.omittedNodes` counts the rest), so a suppression or the baseline can target one element. Message: `<help text> (<rule id>) at <selector>`; `details` holds `ruleId`, `impact`, `helpUrl` and the element's HTML (first 200 characters).
+There is one finding per rule and element, so a suppression or the baseline can target one element. The report lists every `new` element and caps the rest, those in the baseline or suppressed, so that a rule has at most 10 elements per route (`details.omittedNodes` counts the ones left out); a new element is never cut, however many known ones come before it in the page (D174). Message: `<help text> (<rule id>) at <selector>`; `details` holds `ruleId`, `impact`, `helpUrl` and the element's HTML (first 200 characters).
 
 Critical and serious violations gate; moderate and minor ones are reported only.
 
@@ -162,5 +162,5 @@ The metrics cover the time from navigation to the moment the checks measure the 
 - Overflow is horizontal only (D21).
 - A crawl never clicks, types or submits (D26), so a bug that only a click triggers needs a spec flow (`run` runs flows; see [ai.md](ai.md)).
 - Fingerprints ignore the viewport (D18): a known finding that spreads to a new viewport is not new.
-- Caps: 5000 elements per page for overflow, 10 elements per rule per page for a11y, 20 element screenshots per page pass.
+- Caps: 5000 elements per page for overflow, 10 known (baseline or suppressed) elements per rule per route for a11y, with no cap on new ones, 20 element screenshots per page pass.
 - Only Chromium is used.

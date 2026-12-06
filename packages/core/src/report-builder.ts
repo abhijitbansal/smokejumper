@@ -73,6 +73,46 @@ function cmp(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** At most this many a11y findings per route and rule that are not `new` (D25, moved here from the check by D174). */
+const MAX_A11Y_NODES_PER_RULE = 10;
+
+/**
+ * Caps the baseline and suppressed a11y findings of one rule on one route at `MAX_A11Y_NODES_PER_RULE` minus the
+ * rule's `new` findings, and counts what it dropped in `details.omittedNodes` of the findings it kept. A `new`
+ * finding is never dropped: the cap runs after the baseline status is known, so ten known nodes earlier in the DOM
+ * cannot push an eleventh, new one out of the report (D174). Keeps the order it is given.
+ */
+function capA11yNodes(findings: Finding[]): Finding[] {
+  const groups = new Map<string, Finding[]>();
+  for (const f of findings) {
+    const rule = f.source === 'a11y' ? f.details?.ruleId : undefined;
+    if (typeof rule !== 'string') continue;
+    const key = `${f.route}\u0000${rule}`;
+    const list = groups.get(key);
+    if (list) list.push(f);
+    else groups.set(key, [f]);
+  }
+  const dropped = new Set<Finding>();
+  const omittedBy = new Map<Finding, number>();
+  for (const group of groups.values()) {
+    if (group.length <= MAX_A11Y_NODES_PER_RULE) continue;
+    const fresh = group.filter((f) => f.status === 'new');
+    const known = group.filter((f) => f.status !== 'new');
+    const room = Math.max(0, MAX_A11Y_NODES_PER_RULE - fresh.length);
+    const omitted = known.length - Math.min(room, known.length);
+    if (omitted === 0) continue;
+    for (const f of known.slice(room)) dropped.add(f);
+    for (const f of [...fresh, ...known.slice(0, room)]) omittedBy.set(f, omitted);
+  }
+  if (dropped.size === 0) return findings;
+  return findings
+    .filter((f) => !dropped.has(f))
+    .map((f) => {
+      const omitted = omittedBy.get(f);
+      return omitted === undefined ? f : { ...f, details: { ...f.details, omittedNodes: omitted } };
+    });
+}
+
 export function buildReport(
   outcome: RunOutcome,
   meta: ReportMeta,
@@ -90,7 +130,7 @@ export function buildReport(
     else groups.set(fp, [raw]);
   }
 
-  const findings: Finding[] = [];
+  const built: Finding[] = [];
   for (const [fp, group] of groups) {
     const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
     // A `page` finding says the page was never tested (it did not load, or landed elsewhere), so a baseline entry
@@ -125,9 +165,10 @@ export function buildReport(
     const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
     if (suppression) finding.suppression = suppression;
     if (first.details !== undefined) finding.details = first.details;
-    findings.push(finding);
+    built.push(finding);
   }
 
+  const findings = capA11yNodes(built);
   findings.sort(
     (a, b) =>
       Number(b.gating) - Number(a.gating) ||
