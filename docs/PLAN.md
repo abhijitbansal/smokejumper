@@ -253,7 +253,7 @@ Order matters: M1 before any AI work. If the code checks are noisy, nothing buil
 
 The tool's own test suite is a fixture app with planted bugs and planted traps, scored on recall and false positives. That turns "is it noisy?" from a feeling into a number, and gives Claude Code a tight loop to iterate against.
 
-`fixtures/buggy-shop` (Next.js App Router, about 10 routes). Each planted item has a manifest entry `{ id, route, check, expected: finding | no-finding }`:
+`fixtures/buggy-shop` (Next.js App Router, about 10 routes). Each planted item has a manifest entry `{ id, route, check, expected: finding | no-finding | clean }` (plus `modes`, `viewports`, `match`, `needs`, `pending`; a `clean` entry is a control route that must stay finding-free, and a bug counts as found only as a new gating finding at exactly its viewports; see CONTRIBUTING.md):
 
 - **Planted bugs (must be found):** a long product name that overflows its card at 375 px; a fixed-width table that makes the page scroll sideways; a `useEffect` without deps that fires `GET /api/cart` twice; a broken image (404); an uncaught promise rejection on button click; a missing form label; a dead internal link; an order total that ignores shipping (judge invariant).
 - **Planted traps (must NOT be flagged):** an intentional horizontal carousel; a `pre` block with scroll; cart polling every 5 s; a prefetch link; a 401 on a route marked expected; a `ResizeObserver` warning.

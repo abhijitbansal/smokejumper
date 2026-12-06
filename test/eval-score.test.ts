@@ -139,6 +139,20 @@ describe('scoreRun', () => {
     expect(gate(s).pass).toBe(false);
   });
 
+  it('a bug found only non-gating is a miss but not a false positive', () => {
+    const s = scoreRun(report([finding({ gating: false })]), [bug()], opts);
+    expect(s.missed).toEqual(['bug-overflow']);
+    expect(s.falsePositives).toEqual([]);
+    expect(gate(s).reasons).toEqual(['recall 0%, missed: bug-overflow']);
+  });
+
+  it('a bug found only at the wrong viewport set is a miss but not a false positive', () => {
+    const items = [bug({ id: 'bug-sideways-table', route: '/compare', viewports: [375, 768], match: { selectorIncludes: 'table' } })];
+    const s = scoreRun(report([finding({ route: '/compare', selector: 'table', viewports: [375, 1440] })]), items, opts);
+    expect(s.missed).toEqual(['bug-sideways-table']);
+    expect(s.falsePositives).toEqual([]);
+  });
+
   it('rejects a planted bug found only as a baseline finding', () => {
     const s = scoreRun(report([finding({ status: 'baseline' })]), [bug()], opts);
     expect(s.missed).toEqual(['bug-overflow']);
@@ -221,6 +235,23 @@ describe('scoreRun', () => {
     it('a pending item outside the mode is not in the pending total', () => {
       const s = scoreRun(report([finding()]), [bug(), { ...pending, modes: ['run'] }], opts);
       expect(s.pending).toEqual({ found: 0, total: 0 });
+    });
+
+    it('a pending bug reported non-gating is not a false positive and does not fail the gate', () => {
+      const f = finding({ source: 'vitals', route: '/slow', message: 'lcp 4s', selector: undefined, gating: false });
+      const s = scoreRun(report([finding(), f]), [bug(), pending], opts);
+      expect(s.falsePositives).toEqual([]);
+      expect(s.pending).toEqual({ found: 0, total: 1 });
+      expect(gate(s)).toEqual({ pass: true, reasons: [] });
+    });
+
+    it('a pending bug reported as baseline or at another viewport set is not a false positive', () => {
+      const baseline = finding({ source: 'vitals', route: '/slow', message: 'lcp 4s', selector: undefined, status: 'baseline' });
+      const pinned = { ...pending, viewports: [375] };
+      const wrongViewports = finding({ source: 'vitals', route: '/slow', message: 'lcp 4s', selector: undefined, viewports: [1440] });
+      const s = scoreRun(report([finding(), baseline, wrongViewports]), [bug(), pinned], opts);
+      expect(s.falsePositives).toEqual([]);
+      expect(gate(s).pass).toBe(true);
     });
 
     it('pending items alone do not demand exit code 1', () => {

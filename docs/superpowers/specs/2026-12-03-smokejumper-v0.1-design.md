@@ -390,7 +390,7 @@ Outputs per run: the run directory above. `--json` prints the report JSON to std
 
 ## Fixture: `fixtures/buggy-shop`
 
-Next.js 16 App Router, production build served on port 3100 (`FIXTURE_PORT`), `NEXT_TELEMETRY_DISABLED=1`. Header nav links every top-level route. `manifest.json` lists every planted item as `{ id, route, check, expected: 'finding' | 'no-finding', modes: ['crawl','run'], viewports?, match: { selectorIncludes? | request? | rule? | url? | messageIncludes? }, requiresModel? }`.
+Next.js 16 App Router, production build served on port 3100 (`FIXTURE_PORT`), `NEXT_TELEMETRY_DISABLED=1`. Header nav links every top-level route. `manifest.json` lists every planted item as `{ id, route, check, expected: 'finding' | 'no-finding' | 'clean', modes: ['crawl','run'], viewports?, match: { selectorIncludes? | request? | rule? | url? | messageIncludes? }, needs?: 'flows' | 'model', pending? }`. `clean` is a control route (`check: '*'`, `match: {}`) on which any non-suppressed finding fails the gate. A `finding` item needs a non-empty `match`. `viewports` is the exact width set. `pending` scores an item without counting it in recall or the gate.
 
 | Route | Planted bug (must be found) | Planted trap (must not be flagged) |
 | --- | --- | --- |
@@ -411,7 +411,7 @@ Next.js 16 App Router, production build served on port 3100 (`FIXTURE_PORT`), `N
 
 Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`. Only the 401 trap uses a spec suppression; every other trap must pass on the checks' built-in rules. `smokejumper/auth.setup.ts` signs in through `/login`, which sets the `session` cookie. Flows: `checkout.md` `place-order` (fill shipping, select standard shipping, place order, expect an order number), `deals.md` `apply-coupon` (click Apply coupon). The committed `.smokejumper/cache/` makes eval replay model-free.
 
-`pnpm eval` builds the CLI and the fixture, starts it, runs `smokejumper run` (all specs) and `smokejumper crawl http://localhost:3100/`, and scores each against the manifest. Recall is the planted bugs found out of those the mode can reach (items with `requiresModel` are skipped when no model is configured). A false positive is any finding that matches no planted bug. It prints a table and exits 1 unless recall is 100% and false positives are 0 in both modes. It also records wall time and model calls.
+`pnpm eval` builds the CLI and the fixture, starts it, runs `smokejumper run` (all specs) and `smokejumper crawl http://localhost:3100/`, and scores each against the manifest. Recall is the planted bugs found out of those the mode can reach (items with `needs: 'model'` are skipped when no model is configured, and `pending` items are left out). A bug counts as found only as a new gating finding with exactly the item's viewports. A false positive is any finding that matches no planted bug by check, route and `match` keys. It prints a table and exits 1 unless, in both modes, recall is 100%, false positives are 0, no clean control route has a finding, and the CLI itself exited 1. It also records wall time and model calls.
 
 ## Test strategy
 

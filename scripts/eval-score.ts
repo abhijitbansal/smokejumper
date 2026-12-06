@@ -77,14 +77,12 @@ function sameSet(a: number[], b: number[]): boolean {
 }
 
 /**
- * Whether a finding hits a manifest item. A planted bug (`expected: 'finding'`) is only hit by a new
- * gating finding, so a non-gating or baseline report of it does not count as detection. Traps ignore
- * gating and status: any finding that lands on a trap is a hit.
+ * Whether a finding is about a manifest item: same check and route and every `match` key. Ignores
+ * gating, status and viewports. It decides what is a false positive and which trap a finding hit, so
+ * a finding that describes a planted bug is never noise, however it is reported.
  */
-export function matches(finding: EvalFinding, item: ManifestItem): boolean {
+export function contentMatches(finding: EvalFinding, item: ManifestItem): boolean {
   if (finding.source !== item.check || finding.route !== item.route) return false;
-  if (item.expected === 'finding' && !(finding.gating && finding.status === 'new')) return false;
-  if (item.viewports && !sameSet(finding.viewports, item.viewports)) return false;
   const m = item.match;
   if (m.selectorIncludes !== undefined && !(finding.selector ?? '').includes(m.selectorIncludes)) return false;
   if (m.rule !== undefined && finding.details?.ruleId !== m.rule) return false;
@@ -98,6 +96,17 @@ export function matches(finding: EvalFinding, item: ManifestItem): boolean {
     if (!haystack.some((h) => h !== undefined && h.includes(m.url as string))) return false;
   }
   return true;
+}
+
+/**
+ * Whether a finding counts as detecting a planted bug: it content-matches, it is a new gating finding
+ * (a non-gating or baseline report does not fail a build), and its viewport set equals the item's
+ * exactly when the item gives one.
+ */
+export function matches(finding: EvalFinding, item: ManifestItem): boolean {
+  if (!contentMatches(finding, item)) return false;
+  if (!(finding.gating && finding.status === 'new')) return false;
+  return !item.viewports || sameSet(finding.viewports, item.viewports);
 }
 
 function applicable(item: ManifestItem, opts: ScoreOptions): boolean {
@@ -120,9 +129,9 @@ export function scoreRun(
   const live = report.findings.filter((f) => f.status !== 'suppressed');
   const found = counted.filter((b) => live.some((f) => matches(f, b))).map((b) => b.id);
   const missed = counted.filter((b) => !found.includes(b.id)).map((b) => b.id);
-  const falsePositives = live.filter((f) => !planted.some((b) => matches(f, b)));
+  const falsePositives = live.filter((f) => !planted.some((b) => contentMatches(f, b)));
   const trapHits = [
-    ...new Set(falsePositives.flatMap((f) => traps.filter((t) => matches(f, t)).map((t) => t.id))),
+    ...new Set(falsePositives.flatMap((f) => traps.filter((t) => contentMatches(f, t)).map((t) => t.id))),
   ];
   const onClean = live.filter((f) => cleanRoutes.has(f.route));
   return {

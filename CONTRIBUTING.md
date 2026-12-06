@@ -104,15 +104,15 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 
 ## The fixture and the eval loop
 
-`fixtures/buggy-shop` is a Next.js App Router app with planted bugs, which must be found, and planted traps, which must not be flagged. `fixtures/buggy-shop/manifest.json` lists each one as `{ id, route, check, expected, modes, viewports?, match, needs? }`, where `expected` is `finding` or `no-finding`, `modes` says whether `run`, `crawl` or both can reach it, and `needs` marks items that need flows or a model. Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`.
+`fixtures/buggy-shop` is a Next.js App Router app with planted bugs, which must be found, and planted traps, which must not be flagged. `fixtures/buggy-shop/manifest.json` lists each one as `{ id, route, check, expected, modes, viewports?, match, needs?, pending? }`, where `expected` is `finding` (a planted bug), `no-finding` (a trap) or `clean` (a control route: `check` is `*`, `match` is `{}`, and any non-suppressed finding on it fails the gate). `modes` says whether `run`, `crawl` or both can reach it, `needs` marks items that need flows or a model, and `viewports` is the exact set of widths the finding must carry. A `finding` item needs a non-empty `match`. `pending: true` scores an item without counting it in recall or the gate until a later change makes it detectable. Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`.
 
 `npx -y pnpm@12.23.0 eval`:
 
 1. Builds the CLI, and the fixture unless its sources and the lockfile are unchanged since the last build.
 2. Refuses a busy port (exit 2), then starts the fixture on port 3100 (`FIXTURE_PORT`) with `PREVIEW_URL` pointing at it.
 3. Starts one browser server and runs the built CLI twice at once against it, in the fixture directory: `smokejumper run --json` and `smokejumper crawl http://localhost:3100/ --json`.
-4. Scores each run against the manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model are skipped). A false positive is any finding that matches no planted bug, suppressed findings aside.
-5. Prints a table, then exits 0 only when recall is 100% and false positives are 0 in both modes; 1 otherwise; 2 when the eval itself fails.
+4. Scores each run against the manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model, and pending items, are left out). A bug counts as found only when a new gating finding matches its check, route and `match` keys with exactly the item's `viewports`; a bug seen only as a non-gating, baseline or other-viewport finding is a miss. A false positive is any finding that matches no planted bug by check, route and `match` keys (pending bugs included), suppressed findings aside.
+5. Prints a table, then exits 0 only when, in both modes, recall is 100%, false positives are 0, no clean control route has a finding, and the CLI itself exited 1 (it must gate on the planted bugs); 1 otherwise; 2 when the eval itself fails or the manifest is malformed.
 
 The loop for a check change: add or adjust a trigger page and a clean page, run the check's browser test, then run the eval. When the eval reports a false positive, fix the check, never the expectation.
 
