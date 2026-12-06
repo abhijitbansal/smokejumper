@@ -20,6 +20,8 @@ export interface UrlFinding {
 export interface UrlRunReport {
   /** The CLI's exit code. 3 means the run did not complete; 1 (a gating finding) hides that, so `pages[].incomplete` is read too. */
   exitCode: number;
+  /** `summary.budgetExhausted` of the report: the crawl stopped on its time budget, which exit 1 hides just as it hides an incomplete page. Absent counts as false. */
+  budgetExhausted?: boolean;
   findings: UrlFinding[];
   /** `skipped` is set on a pass the time budget cut off before it started; `incomplete` lists the checks that threw on the pass (PageResult). */
   pages: Array<{ route: string; url: string; viewport: number; skipped?: 'time'; incomplete?: string[] }>;
@@ -43,6 +45,8 @@ export interface UrlEval {
   exitCode: number;
   /** Distinct pages on which a check threw (`pages[].incomplete`): the figures do not cover what that check would have found. */
   incompletePages: number;
+  /** The crawl stopped on its time budget: pages it never reached are in no count here, so the figures are not a measurement. */
+  budgetExhausted: boolean;
   wallMs: number;
   pagesPerMinute: number;
   /** Distinct `groupKey`s among non-suppressed findings: one defect repeated by a template is one. */
@@ -54,8 +58,19 @@ export interface UrlEval {
 
 const isLive = (f: UrlFinding): boolean => f.status !== 'suppressed';
 
-/** Whether the figures of a crawl stand: it exited with anything but 3 and no check threw on a page. */
-export const isMeasured = (summary: Pick<UrlEval, 'exitCode' | 'incompletePages'>): boolean => summary.exitCode !== 3 && summary.incompletePages === 0;
+type MeasuredFields = Pick<UrlEval, 'exitCode' | 'incompletePages' | 'budgetExhausted'>;
+
+/** Whether the figures of a crawl stand: it exited with anything but 3, no check threw on a page and the time budget did not run out. */
+export const isMeasured = (summary: MeasuredFields): boolean => summary.exitCode !== 3 && summary.incompletePages === 0 && summary.budgetExhausted !== true;
+
+/** Why a crawl is not a measurement, for the console and the job summary; empty when it is one. */
+export function unmeasuredReasons(summary: MeasuredFields): string[] {
+  return [
+    summary.exitCode === 3 ? 'exit 3' : null,
+    summary.incompletePages > 0 ? `a check threw on ${summary.incompletePages} page(s)` : null,
+    summary.budgetExhausted === true ? 'the time budget ran out' : null,
+  ].filter((reason) => reason !== null);
+}
 
 export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: number): UrlEval {
   const pageUrls = new Map<string, string>();
@@ -77,6 +92,7 @@ export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: numbe
     skippedPages,
     exitCode: report.exitCode,
     incompletePages: incompleteRoutes.size,
+    budgetExhausted: report.budgetExhausted === true,
     wallMs,
     pagesPerMinute: wallMs > 0 ? pageUrls.size / (wallMs / 60_000) : 0,
     templateGroups: new Set(live.map((f) => f.groupKey ?? f.fingerprint)).size,

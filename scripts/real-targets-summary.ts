@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { FALSE_POSITIVE_TARGET_PER_20_PAGES, parseLabels, scoreLabels, type Label, type UrlEval, type UrlFinding } from './eval-url.ts';
+import { FALSE_POSITIVE_TARGET_PER_20_PAGES, parseLabels, scoreLabels, unmeasuredReasons, type Label, type UrlEval, type UrlFinding } from './eval-url.ts';
 
 const USAGE = 'usage: real-targets-summary.ts <site> <eval-url.json> <labels.json>';
 const MAX_MESSAGE_CHARS = 200;
@@ -51,8 +51,7 @@ export function renderRealTargetSummary(site: string, summary: UrlEval | null, l
     );
   } else {
     // a crawl that stopped early or lost a check found less than the site holds: no rate, no verdict
-    const why = [summary.exitCode === 3 ? 'exit 3' : null, summary.incompletePages > 0 ? `a check threw on ${summary.incompletePages} page(s)` : null].filter((p) => p !== null);
-    lines.push(`- **not measured: the crawl did not complete (${why.join('; ')}); the figures cover the pages and checks that ran, so there is no false-positive rate and no target verdict**`, '');
+    lines.push(`- **not measured: the crawl did not complete (${unmeasuredReasons(summary).join('; ')});the figures cover the pages and checks that ran, so there is no false-positive rate and no target verdict**`, '');
   }
   if (unlabelled.length === 0) {
     lines.push('All findings are labelled.', '');

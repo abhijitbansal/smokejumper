@@ -118,6 +118,13 @@ describe('summarizeUrlRun', () => {
     expect(s).toMatchObject({ exitCode: 1, incompletePages: 0 });
   });
 
+  it('records whether the time budget ran out, and false when the report says it did not or says nothing', () => {
+    const base = { exitCode: 0, findings: [], pages: [page('/a')] };
+    expect(summarizeUrlRun('https://example.test/', { ...base, budgetExhausted: true }, MINUTE).budgetExhausted).toBe(true);
+    expect(summarizeUrlRun('https://example.test/', { ...base, budgetExhausted: false }, MINUTE).budgetExhausted).toBe(false);
+    expect(summarizeUrlRun('https://example.test/', base, MINUTE).budgetExhausted).toBe(false);
+  });
+
   it('carries the fingerprint and the fields a reviewer needs to label a finding', () => {
     const report: UrlRunReport = { exitCode: 0, findings: [finding({ fingerprint: 'abc', selector: 'li.card', severity: 'high' })], pages: [page('/a')] };
     expect(summarizeUrlRun('https://example.test/', report, MINUTE).findings).toEqual([
@@ -233,6 +240,16 @@ describe('scoreLabels', () => {
     it('does not meet the target when a check threw on a page, though findings made the exit code 1', () => {
       const s = summarizeUrlRun('https://example.test/', { exitCode: 1, findings: [finding()], pages: [page('/a'), incompletePage('/b', 1440, ['a11y'])] }, MINUTE);
       expect(scoreLabels(s, real)).toMatchObject({ measured: false, targetMet: false });
+    });
+
+    it('does not meet the target when the time budget ran out, though a gating finding made the exit code 1', () => {
+      const s = summarizeUrlRun('https://example.test/', { exitCode: 1, budgetExhausted: true, findings: [finding()], pages: [page('/a'), page('/b')] }, MINUTE);
+      expect(scoreLabels(s, real)).toMatchObject({ measured: false, targetMet: false });
+    });
+
+    it('does not meet the target when the time budget ran out and nothing was found (exit 0)', () => {
+      const s = summarizeUrlRun('https://example.test/', { exitCode: 0, budgetExhausted: true, findings: [], pages: [page('/a')] }, MINUTE);
+      expect(scoreLabels(s, [])).toMatchObject({ measured: false, targetMet: false });
     });
 
     it('measures a crawl that completed, with findings or without', () => {

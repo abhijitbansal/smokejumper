@@ -278,6 +278,7 @@ const evalOf = (findings: UrlFinding[], over: Partial<UrlEval> = {}): UrlEval =>
   skippedPages: 0,
   exitCode: 0,
   incompletePages: 0,
+  budgetExhausted: false,
   wallMs: 120_000,
   pagesPerMinute: 2,
   templateGroups: findings.length,
@@ -365,6 +366,13 @@ describe('renderRealTargetSummary', () => {
       const md = renderRealTargetSummary('foundry', evalOf(clean, { exitCode: 1, incompletePages: 2 }), labels);
       expect(md).toContain('not measured: the crawl did not complete');
       expect(md).toContain('a check threw on 2 page(s)');
+      expect(md).not.toMatch(/target met|target NOT met/);
+    });
+
+    it('says not measured, and that the time budget ran out, although a finding made the exit code 1', () => {
+      const md = renderRealTargetSummary('foundry', evalOf(clean, { exitCode: 1, budgetExhausted: true }), labels);
+      expect(md).toContain('not measured: the crawl did not complete');
+      expect(md).toContain('the time budget ran out');
       expect(md).not.toMatch(/target met|target NOT met/);
     });
 

@@ -10,7 +10,7 @@ import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
-import { isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
+import { isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(root, 'fixtures', 'buggy-shop');
@@ -130,7 +130,7 @@ async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRu
     exitCode: r.code ?? -1,
     modelCalls: report.summary.modelCalls,
     skippedFlows: report.summary.flows.skipped,
-    urlReport: { exitCode: r.code ?? -1, findings: report.findings, pages: report.pages },
+    urlReport: { exitCode: r.code ?? -1, budgetExhausted: report.summary.budgetExhausted, findings: report.findings, pages: report.pages },
   };
 }
 
@@ -315,7 +315,7 @@ async function urlEval(url: string, labelsPath: string | undefined): Promise<num
     const measured = isMeasured(summary);
     // exit 3 tells the weekly workflow to warn; the figures are written either way, with the exit code and the incomplete-page count
     const finish = measured ? 0 : 3;
-    if (!measured) console.log(`  not measured: the crawl did not complete (exit ${summary.exitCode}, a check threw on ${summary.incompletePages} page(s)); the figures cover the pages and checks that ran, and there is no target verdict`);
+    if (!measured) console.log(`  not measured: the crawl did not complete (${unmeasuredReasons(summary).join('; ')}); the figures cover the pages and checks that ran, and there is no target verdict`);
     console.log(`  wall ${(summary.wallMs / 1000).toFixed(1)} s, ${summary.pagesPerMinute.toFixed(1)} pages per minute`);
     console.log(`  wrote ${file}`);
     if (labels === undefined) return finish;
