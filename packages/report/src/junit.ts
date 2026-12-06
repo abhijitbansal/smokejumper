@@ -28,6 +28,8 @@ interface TestCase {
   errors: Finding[];
   /** The check threw while it ran on a page behind this testcase, so it did not complete: an error, not a pass. */
   incomplete: boolean;
+  /** The flow behind this testcase never ran (status `error`: its page did not load or landed elsewhere): an error, not a pass. */
+  notRun: string | null;
 }
 
 // Characters outside XML 1.0's Char production, lone surrogates included (the `u` flag reads a
@@ -82,7 +84,8 @@ function failureText(f: Finding): string {
  * for the budget or for want of a model, and page passes skipped for time, are `<skipped/>`.
  * A gating `page` finding (the page never loaded) makes every check testcase at its widths an
  * `<error>`: the checks could not run, so none of them may read as passed. So does a check that
- * threw on a page (`incomplete` in the report): its testcase at that width is an `<error>`.
+ * threw on a page (`incomplete` in the report): its testcase at that width is an `<error>`. A flow
+ * with status `error` (it never ran) is an `<error type="incomplete">` in its testcase.
  * A crashed run (`exitCode` 2) adds a `run` testcase, an `<error type="crashed">` naming the crash,
  * since the pages after it never ran and have no testcase of their own.
  * Non-gating findings (baseline, suppressed, report-only) are left to report.json.
@@ -93,7 +96,7 @@ export function renderJunit(report: Report): string {
     let cases = suites.get(route);
     if (cases === undefined) suites.set(route, (cases = new Map()));
     let tc = cases.get(name);
-    if (tc === undefined) cases.set(name, (tc = { name, ...init, ran: false, skip: null, timeMs: null, failures: [], errors: [], incomplete: false }));
+    if (tc === undefined) cases.set(name, (tc = { name, ...init, ran: false, skip: null, timeMs: null, failures: [], errors: [], incomplete: false, notRun: null }));
     return tc;
   };
   const checkCase = (route: string, source: string, width: number | null): TestCase => {
@@ -128,6 +131,8 @@ export function renderJunit(report: Report): string {
     const skip = SKIP_FLOW[f.status];
     if (skip === undefined) tc.ran = true;
     else tc.skip ??= skip;
+    // An `error` flow has no flow finding (D143), so nothing else would stop it reading as passed (D177).
+    if (f.status === 'error') tc.notRun ??= `flow ${f.flowId} did not run${f.error === undefined || f.error === '' ? '' : `: ${f.error}`}`;
   }
 
   // A flow finding's target is `flow:<flowId>:<stepIndex>` (the expect step is steps.length), so
@@ -200,10 +205,13 @@ export function renderJunit(report: Report): string {
     let suiteSkipped = 0;
     for (const tc of cases) {
       const open = `    <testcase name="${xmlAttr(tc.name)}" classname="${xmlAttr(route)}"${tc.timeMs === null ? '' : ` time="${seconds(tc.timeMs)}"`}`;
-      if (tc.errors.length > 0 || tc.failures.length > 0 || tc.incomplete) {
-        if (tc.errors.length > 0 || tc.incomplete) suiteErrored++;
+      if (tc.errors.length > 0 || tc.failures.length > 0 || tc.incomplete || tc.notRun !== null) {
+        if (tc.errors.length > 0 || tc.incomplete || tc.notRun !== null) suiteErrored++;
         else suiteFailed++;
         lines.push(`${open}>`);
+        if (tc.notRun !== null) {
+          lines.push(`      <error message="${xmlAttr(tc.notRun)}" type="incomplete">${xmlText(tc.notRun)}</error>`);
+        }
         if (tc.incomplete) {
           const message = `${tc.name.replace(/@\d+$/, '')} did not complete: the check threw while it ran (see the report warnings)`;
           lines.push(`      <error message="${xmlAttr(message)}" type="incomplete">${xmlText(message)}</error>`);

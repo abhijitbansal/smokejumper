@@ -199,6 +199,42 @@ describe('renderJunit', () => {
     expect(checkout.attrs).toMatchObject({ tests: '5', failures: '0', errors: '0', skipped: '2' });
   });
 
+  // Final review A7: a flow that never ran because its page did not load, or landed on the login page or another
+  // origin (status `error`, attempts 0), has no flow finding (D143), so it used to read as a passed testcase.
+  it('writes a flow with status error as an <error type="incomplete"> with its message, counted in errors, never a pass', () => {
+    const why = 'the page did not load: net::ERR_CONNECTION_REFUSED';
+    const root = parse(
+      renderJunit(
+        report([], {
+          pages: [],
+          flows: [flow({ flowId: 'a-passed' }), flow({ flowId: 'b-error', status: 'error', attempts: 0, steps: [], error: why })],
+        }),
+      ),
+    );
+    const checkout = suite(root, '/checkout');
+    expect(checkout.children.map((c) => [c.attrs.name, c.children.map((x) => `${x.name}|${x.attrs.type}|${x.attrs.message}`)])).toEqual([
+      ['flow:a-passed', []],
+      ['flow:b-error', [`error|incomplete|flow b-error did not run: ${why}`]],
+    ]);
+    expect(checkout.attrs).toMatchObject({ tests: '2', failures: '0', errors: '1', skipped: '0' });
+    expect(root.attrs).toMatchObject({ errors: '1' });
+  });
+
+  it('writes an error flow without a message as an error that says the flow did not run', () => {
+    const root = parse(renderJunit(report([], { pages: [], flows: [flow({ flowId: 'x', status: 'error', attempts: 0, steps: [] })] })));
+    expect(testcase(root, '/checkout', 'flow:x').children.map((c) => [c.name, c.attrs.type, c.attrs.message])).toEqual([
+      ['error', 'incomplete', 'flow x did not run'],
+    ]);
+  });
+
+  it('counts an error flow once as an error when a gating flow finding also fails its testcase', () => {
+    const at = fingerprint('flow', '/checkout', 'flow:place-order:0');
+    const f = make(0, { id: findingId(at), fingerprint: at, source: 'flow', route: '/checkout', viewports: [1440], message: 'Flow place-order failed' });
+    const root = parse(renderJunit(report([f], { pages: [], flows: [flow({ status: 'error', attempts: 0, steps: [], error: 'boom' })] })));
+    const checkout = suite(root, '/checkout');
+    expect(checkout.attrs).toMatchObject({ tests: '1', failures: '0', errors: '1' });
+  });
+
   it('attaches a gating flow finding to the testcase of the flow whose step it names', () => {
     const steps: FlowResult['steps'] = [
       { index: 0, text: 'Fill Email with a@b.co', status: 'passed', resolvedBy: 'rules' },
