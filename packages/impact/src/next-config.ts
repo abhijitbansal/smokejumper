@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const CONFIG_FILES = ['next.config.js', 'next.config.mjs', 'next.config.cjs', 'next.config.ts', 'next.config.mts', 'next.config.cts'];
+// The scanner below reads one top-level option (Next.js `basePath`, Astro `base`) out of a
+// framework config without running it. Both configs share the shape it understands.
+const NEXT_CONFIG_FILES = ['next.config.js', 'next.config.mjs', 'next.config.cjs', 'next.config.ts', 'next.config.mts', 'next.config.cts'];
+const ASTRO_CONFIG_FILES = ['astro.config.js', 'astro.config.mjs', 'astro.config.cjs', 'astro.config.ts', 'astro.config.mts', 'astro.config.cts'];
 
-const OPTION = 'basePath';
 // What follows the key: `: '/docs'`, one quoted string with no escape and no substitution, then the end of the entry.
 const VALUE = /\s*:\s*(?:'([^'"`\\$\n]*)'|"([^'"`\\$\n]*)"|`([^'"`\\$\n]*)`)(?=\s*(?:[,}]|$))/y;
 // The export of the config object: `export default {`, `module.exports = {`, or wrapped in calls (`withX({`).
@@ -20,17 +22,31 @@ interface Mention {
   groupOpen: number;
 }
 
+/** A `{ ... }` group opened at brace depth 0: a candidate for the exported config object. */
+interface Group {
+  /** Index in the stripped text of its `{`. */
+  open: number;
+  /** True when it holds `...x` as one of its own entries (not inside a call, an array or a nested object). */
+  spreads: boolean;
+}
+
 const isWordChar = (c: string | undefined): boolean => c !== undefined && /[\w$]/.test(c);
 
 /**
- * The text without comments (strings kept, so `'//x'` survives), and every mention of the option
- * outside a string, or as a quoted key, with its brace depth. A mention in a comment is not a mention.
+ * The text without comments (strings kept, so `'//x'` survives), every mention of the option
+ * outside a string, or as a quoted key, with its brace depth, and every top-level group with
+ * whether it spreads another object into itself. A mention in a comment is not a mention.
  */
-function scan(text: string): { stripped: string; mentions: Mention[] } {
+function scan(text: string, option: string): { stripped: string; mentions: Mention[]; groups: Group[] } {
   const mentions: Mention[] = [];
+  const groups: Group[] = [];
   let out = '';
   let depth = 0;
   let groupOpen = -1;
+  let current: Group | undefined;
+  // Parentheses and brackets open since the start; a spread counts only at the nesting its group opened at.
+  let nest = 0;
+  let nestAtOpen = 0;
   let i = 0;
   while (i < text.length) {
     const c = text[i] as string;
@@ -50,26 +66,37 @@ function scan(text: string): { stripped: string; mentions: Mention[] } {
       while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
       const literal = text.slice(i, j + 1);
       out += literal;
-      if (c !== '`' && literal.slice(1, -1) === OPTION) mentions.push({ end: out.length, depth, groupOpen });
+      if (c !== '`' && literal.slice(1, -1) === option) mentions.push({ end: out.length, depth, groupOpen });
       i = j + 1;
       continue;
     }
-    if (text.startsWith(OPTION, i) && !isWordChar(text[i - 1]) && !isWordChar(text[i + OPTION.length])) {
-      out += OPTION;
+    if (text.startsWith(option, i) && !isWordChar(text[i - 1]) && !isWordChar(text[i + option.length])) {
+      out += option;
       mentions.push({ end: out.length, depth, groupOpen });
-      i += OPTION.length;
+      i += option.length;
       continue;
     }
+    if (depth === 1 && current !== undefined && nest === nestAtOpen && text.startsWith('...', i)) current.spreads = true;
     if (c === '{') {
       depth++;
-      if (depth === 1) groupOpen = out.length;
+      if (depth === 1) {
+        groupOpen = out.length;
+        current = { open: out.length, spreads: false };
+        groups.push(current);
+        nestAtOpen = nest;
+      }
     } else if (c === '}') {
       depth--;
+      if (depth === 0) current = undefined;
+    } else if (c === '(' || c === '[') {
+      nest++;
+    } else if (c === ')' || c === ']') {
+      nest--;
     }
     out += c;
     i++;
   }
-  return { stripped: out, mentions };
+  return { stripped: out, mentions, groups };
 }
 
 /** True when the object opened at `open` is what the file exports as the config. */
@@ -83,46 +110,84 @@ function isExportedConfig(stripped: string, open: number): boolean {
 }
 
 /**
- * The `basePath` a Next.js config sets, read from its text without running it: the literal
- * string of `basePath: '/docs'` (a trailing slash dropped), or `''` when the config never
- * mentions `basePath` outside a comment. `null` when the option is there but is not one plain
- * literal at the top level of the exported config (a nested object, an object that is never
- * exported, an environment variable, a ternary, a shorthand property, a template with a
- * substitution, two different values, a value Next.js rejects): the caller cannot know the prefix.
+ * The reading of one option: its literal value (a trailing slash dropped, `''` for none), or why
+ * it is unknown. `value`: the option is there but is not one plain literal at the top level of
+ * the exported config. `config`: the exported value is not one object literal without a
+ * top-level spread (a call, a `require`, a function, a name bound to a call, `{ ...shared }`), so
+ * the option may be set anywhere.
  */
-export function parseBasePath(text: string): string | null {
-  const { stripped, mentions } = scan(text);
-  if (mentions.length === 0) return '';
+type OptionReading = { value: string } | { unknown: 'value' | 'config' };
+
+function readOption(text: string, option: string): OptionReading {
+  const { stripped, mentions, groups } = scan(text, option);
+  const exported = groups.filter((group) => isExportedConfig(stripped, group.open));
+  if (exported.length === 0 || exported.some((group) => group.spreads)) return { unknown: 'config' };
+  if (mentions.length === 0) return { value: '' };
   const values = new Set<string>();
   for (const mention of mentions) {
-    if (mention.depth !== 1 || !isExportedConfig(stripped, mention.groupOpen)) return null;
+    if (mention.depth !== 1 || !isExportedConfig(stripped, mention.groupOpen)) return { unknown: 'value' };
     VALUE.lastIndex = mention.end;
     const match = VALUE.exec(stripped);
-    if (match === null) return null;
+    if (match === null) return { unknown: 'value' };
     values.add(match[1] ?? match[2] ?? match[3] ?? '');
   }
-  if (values.size !== 1) return null;
+  if (values.size !== 1) return { unknown: 'value' };
   const raw = [...values][0] as string;
   const basePath = raw.replace(/\/+$/, '');
-  return basePath === '' || basePath.startsWith('/') ? basePath : null;
+  return basePath === '' || basePath.startsWith('/') ? { value: basePath } : { unknown: 'value' };
 }
 
-/** `{ basePath }` (`''` for none), or `{ unknown }` naming the config file whose basePath cannot be read as a literal. */
-export type NextBasePath = { basePath: string } | { unknown: string };
+/**
+ * The `basePath` a Next.js config sets, read from its text without running it: the literal
+ * string of `basePath: '/docs'` (a trailing slash dropped), or `''` when the exported config is
+ * one object literal that never mentions `basePath` outside a comment. `null` when the prefix
+ * cannot be known: the option is not one plain literal at the top level of the exported config (a
+ * nested object, an object that is never exported, an environment variable, a ternary, a
+ * shorthand property, a template with a substitution, two different values, a value Next.js
+ * rejects), or the export is not an object literal (a `require`, a call, a function) or spreads
+ * another object into itself.
+ */
+export function parseBasePath(text: string): string | null {
+  const reading = readOption(text, 'basePath');
+  return 'value' in reading ? reading.value : null;
+}
 
-/** Reads the basePath from the project's `next.config.*` files (never executed). No config means no basePath. */
-export function readNextBasePath(projectRoot: string): NextBasePath {
+/** The `base` an Astro config sets: the same reading as `parseBasePath`, for the option `base`. */
+export function parseAstroBase(text: string): string | null {
+  const reading = readOption(text, 'base');
+  return 'value' in reading ? reading.value : null;
+}
+
+/**
+ * `{ basePath }` (`''` for none), or `{ unknown }` naming the config file whose prefix cannot be
+ * read: `option` is the option name, `why` is `value` (the option is not a string literal) or
+ * `config` (the file exports something that is not one object literal without a spread).
+ */
+export type BasePath = { basePath: string } | { unknown: string; option: string; why: 'value' | 'config' };
+
+function readFromConfigs(projectRoot: string, files: readonly string[], option: string): BasePath {
   let basePath = '';
-  for (const file of CONFIG_FILES) {
+  for (const file of files) {
     let text: string;
     try {
       text = readFileSync(join(projectRoot, file), 'utf8');
     } catch {
       continue;
     }
-    const parsed = parseBasePath(text);
-    if (parsed === null || (basePath !== '' && parsed !== '' && parsed !== basePath)) return { unknown: file };
-    if (parsed !== '') basePath = parsed;
+    const reading = readOption(text, option);
+    if (!('value' in reading)) return { unknown: file, option, why: reading.unknown };
+    if (basePath !== '' && reading.value !== '' && reading.value !== basePath) return { unknown: file, option, why: 'value' };
+    if (reading.value !== '') basePath = reading.value;
   }
   return { basePath };
+}
+
+/** Reads the basePath from the project's `next.config.*` files (never executed). No config means no basePath. */
+export function readNextBasePath(projectRoot: string): BasePath {
+  return readFromConfigs(projectRoot, NEXT_CONFIG_FILES, 'basePath');
+}
+
+/** Reads the `base` from the project's `astro.config.*` files (never executed). No config means no base. */
+export function readAstroBase(projectRoot: string): BasePath {
+  return readFromConfigs(projectRoot, ASTRO_CONFIG_FILES, 'base');
 }

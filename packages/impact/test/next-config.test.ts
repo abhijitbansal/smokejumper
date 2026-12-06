@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest';
-import { parseBasePath, readNextBasePath } from '../src/next-config';
+import { parseAstroBase, parseBasePath, readAstroBase, readNextBasePath } from '../src/next-config';
 import { makeTempDir, removeTempDirs, writeFile } from './helpers';
 
 describe('parseBasePath', () => {
@@ -40,8 +40,53 @@ describe('parseBasePath', () => {
     ['a literal in an object that is not the exported config', "const other = { basePath: '/docs' };\nconst nextConfig = {};\nexport default nextConfig;\n"],
     ['the same literal written in two objects', "const a = { basePath: '/docs' };\nexport default { basePath: '/docs' };\n"],
     ['a read of the property', "import c from './c';\nexport default { basePath: c.basePath };\n"],
+    // Final review B8: a config whose export is not an object literal can set basePath elsewhere.
+    ['a config re-exported from another file', "module.exports = require('../../next.base.config');\n"],
+    ['a top-level spread of a shared config', 'import shared from "./shared.mjs";\nexport default { ...shared };\n'],
+    ['a top-level spread next to other options', "export default { reactStrictMode: true, ...shared };\n"],
+    ['a spread next to a literal, which could override it', "export default { basePath: '/docs', ...shared };\n"],
+    ['a call that builds the whole config', 'export default createConfig();\n'],
+    ['a function config', 'export default async () => ({ reactStrictMode: true });\n'],
+    ['a config bound to a name whose value is a call', "const nextConfig = createConfig();\nexport default nextConfig;\n"],
+    ['no export at all', "const nextConfig = { reactStrictMode: true };\n"],
   ])('returns null for %s', (_name, text) => {
     expect(parseBasePath(text)).toBeNull();
+  });
+
+  it.each<[string, string]>([
+    ['the create-next-app shape', "import type { NextConfig } from 'next';\n\nconst nextConfig: NextConfig = {\n  /* config options here */\n};\n\nexport default nextConfig;\n"],
+    ['a bound config wrapped by a plugin', "const nextConfig = { reactStrictMode: true };\nexport default withMDX(nextConfig);\n"],
+    ['a config wrapped in defineConfig', "export default defineConfig({ reactStrictMode: true });\n"],
+    ['an array spread in an option', "export default { pageExtensions: [...base, 'mdx'], reactStrictMode: true };\n"],
+    ['a call spread in an option', "export default { env: pick(...keys), reactStrictMode: true };\n"],
+    ['a spread in a nested object', "export default { experimental: { ...flags }, reactStrictMode: true };\n"],
+    ['a spread inside a method body', "export default {\n  async rewrites() {\n    return [...extra];\n  },\n};\n"],
+  ])('still reads no basePath from %s', (_name, text) => {
+    expect(parseBasePath(text)).toBe('');
+  });
+});
+
+describe('parseAstroBase', () => {
+  it.each<[string, string, string]>([
+    ['a config without a base', "export default defineConfig({ site: 'https://example.com' });\n", ''],
+    ['a single-quoted base', "export default defineConfig({ base: '/repo' });\n", '/repo'],
+    ['a base with a trailing slash', "export default { base: '/repo/' };\n", '/repo'],
+    ['a base of /', "export default { base: '/' };\n", ''],
+    ['an integration list that holds calls', "export default defineConfig({ integrations: [mdx(), sitemap()], base: '/repo' });\n", '/repo'],
+    ['a commented-out base', "export default defineConfig({\n  // base: '/repo',\n  site: 'https://example.com',\n});\n", ''],
+  ])('reads %s', (_name, text, expected) => {
+    expect(parseAstroBase(text)).toBe(expected);
+  });
+
+  it.each<[string, string]>([
+    ['an environment variable', 'export default defineConfig({ base: process.env.BASE });\n'],
+    ['a shorthand property', "const base = '/repo';\nexport default defineConfig({ base });\n"],
+    ['a base without a leading slash', "export default { base: 'repo' };\n"],
+    ['a spread of a shared config', 'export default defineConfig({ ...shared, site: "https://example.com" });\n'],
+    ['a config built by a call', 'export default makeConfig();\n'],
+    ['a base nested in the vite option, which is the bundler base', "export default defineConfig({ vite: { base: '/x' } });\n"],
+  ])('returns null for %s', (_name, text) => {
+    expect(parseAstroBase(text)).toBeNull();
   });
 });
 
@@ -65,13 +110,42 @@ describe('readNextBasePath', () => {
   it('names the config file when its basePath is not a literal', () => {
     const root = makeTempDir('sj-nextcfg-unknown-');
     writeFile(root, 'next.config.mjs', 'export default { basePath: process.env.BASE_PATH };\n');
-    expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.mjs' });
+    expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.mjs', option: 'basePath', why: 'value' });
   });
 
   it('is unknown when one of two config files has a non-literal basePath', () => {
     const root = makeTempDir('sj-nextcfg-two-');
     writeFile(root, 'next.config.js', "module.exports = { basePath: '/docs' };\n");
     writeFile(root, 'next.config.ts', 'export default { basePath: process.env.BASE_PATH };\n');
-    expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.ts' });
+    expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.ts', option: 'basePath', why: 'value' });
+  });
+
+  it('names the config file and says the config cannot be read when it exports something other than an object literal', () => {
+    const root = makeTempDir('sj-nextcfg-shape-');
+    writeFile(root, 'next.config.js', "module.exports = require('../../next.base.config');\n");
+    expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.js', option: 'basePath', why: 'config' });
+  });
+});
+
+describe('readAstroBase', () => {
+  afterAll(removeTempDirs);
+
+  it('reports no base when there is no astro.config', () => {
+    expect(readAstroBase(makeTempDir('sj-astrocfg-none-'))).toEqual({ basePath: '' });
+  });
+
+  it.each(['astro.config.mjs', 'astro.config.js', 'astro.config.cjs', 'astro.config.ts', 'astro.config.mts', 'astro.config.cts'])(
+    'reads a literal base from %s',
+    (file) => {
+      const root = makeTempDir('sj-astrocfg-file-');
+      writeFile(root, file, "export default { base: '/repo' };\n");
+      expect(readAstroBase(root)).toEqual({ basePath: '/repo' });
+    },
+  );
+
+  it('names the config file and the option when the base is not a literal', () => {
+    const root = makeTempDir('sj-astrocfg-unknown-');
+    writeFile(root, 'astro.config.mjs', 'export default { base: process.env.BASE };\n');
+    expect(readAstroBase(root)).toEqual({ unknown: 'astro.config.mjs', option: 'base', why: 'value' });
   });
 });

@@ -940,6 +940,43 @@ const CASES: GoldenCase[] = [
     expected: { affected: [], escalated: false, ignored: ['README.md'] },
   },
 
+  // A config whose export is not an object literal can set basePath anywhere (final review B8).
+  ...[
+    ['a config re-exported from another file', 'next.config.js', "module.exports = require('../../next.base.config');\n"],
+    ['a config that spreads a shared one', 'next.config.mjs', "import shared from '../shared.mjs';\n\nexport default { ...shared };\n"],
+    ['a config built by a call', 'next.config.mjs', "import createConfig from '../create.mjs';\n\nexport default createConfig();\n"],
+  ].map(([what, file, text]): GoldenCase => ({
+    name: `basePath: ${what} escalates a change that reaches a page, instead of reading as no basePath`,
+    setup: (r) => writeFile(r, file as string, text as string),
+    specs: (base, r) => [...base.filter((s) => s.id !== 'about'), extraSpec(r, 'docs-about', '/docs/about')],
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: {
+      affected: [...ALL.filter((id) => id !== 'about'), 'docs-about'].sort(),
+      escalated: true,
+      rule: 'basepath-unknown',
+      detail: `${file} exports its config in a way that cannot be read as one object literal (a call, an import, a function or a spread), so basePath is unknown and spec routes cannot be matched to pages`,
+      warning: /app\/about\/page\.tsx.*basePath is unknown/,
+    },
+  })),
+  {
+    name: 'basePath: the create-next-app config shape (a bound, typed, empty object) still reads as no basePath (control)',
+    setup: (r) => writeFile(r, 'next.config.ts', "import type { NextConfig } from 'next';\n\nconst nextConfig: NextConfig = {};\n\nexport default nextConfig;\n"),
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: ['about'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'basePath: a config with an array spread in an option still reads as no basePath (control)',
+    setup: (r) => writeFile(r, 'next.config.mjs', "const extra = ['mdx'];\n\nexport default { pageExtensions: ['tsx', ...extra] };\n"),
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: ['about'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'basePath: a config that spreads a shared one does not escalate a change that reaches no page and names a sources glob',
+    setup: (r) => writeFile(r, 'next.config.mjs', "import shared from '../shared.mjs';\n\nexport default { ...shared };\n"),
+    edit: (r) => append(r, 'app/api/cart/route.ts'),
+    expected: { affected: ['cart'], escalated: false },
+  },
+
   // The generic adapter: spec files, sources globs and global globs only.
   {
     name: 'generic: a file matched by a sources glob selects that spec',
@@ -1234,8 +1271,14 @@ const SITE_FILES_VITE: Record<string, string> = {
 };
 
 /** Runs each case on a fresh branch of a small temp repo built from `files`, with one spec per `routes` entry. */
-function describeSite(framework: string, files: Record<string, string>, routes: Record<string, { route: string; sources?: string[]; url?: string }>, cases: SiteCase[]): void {
-  describe(`computeImpact with framework ${framework}`, () => {
+function describeSite(
+  framework: string,
+  files: Record<string, string>,
+  routes: Record<string, { route: string; sources?: string[]; url?: string }>,
+  cases: SiteCase[],
+  label = framework,
+): void {
+  describe(`computeImpact with framework ${label}`, () => {
     let site: string;
     let siteSpecs: Spec[];
 
@@ -1403,6 +1446,65 @@ describeSite(
       expected: { affected: ASTRO_IDS, escalated: true, rule: 'global', detail: 'matches the global pattern "astro.config.*"' },
     },
   ],
+);
+
+// Astro's base option (final review B7): the GitHub Pages setup, where plan writes /repo/about.
+const SITE_FILES_ASTRO_BASE = (config: string): Record<string, string> => ({
+  'package.json': '{ "name": "site", "version": "0.0.0" }\n',
+  'astro.config.mjs': config,
+  'README.md': '# Site\n',
+  'src/pages/index.astro': '---\n---\n<h1>Home</h1>\n',
+  'src/pages/about.astro': '---\n---\n<h1>About</h1>\n',
+});
+const ASTRO_BASE_SPECS = { home: { route: '/repo' }, about: { route: '/repo/about' } };
+
+describeSite(
+  'astro',
+  SITE_FILES_ASTRO_BASE("export default { base: '/repo' };\n"),
+  ASTRO_BASE_SPECS,
+  [
+    {
+      name: 'a page is matched to the spec written for its route under the base',
+      edit: (r) => append(r, 'src/pages/about.astro', '\n<p>new</p>\n'),
+      expected: { affected: ['about'], escalated: false, newRoutes: [], reason: { about: ['src/pages/about.astro'] } },
+    },
+    {
+      name: 'the index page is matched to the spec of the bare base',
+      edit: (r) => append(r, 'src/pages/index.astro', '\n<p>new</p>\n'),
+      expected: { affected: ['home'], escalated: false, newRoutes: [] },
+    },
+    {
+      name: 'a new page with no spec is reported as a new route under the base',
+      edit: (r) => writeFile(r, 'src/pages/pricing.astro', '---\n---\n<h1>Pricing</h1>\n'),
+      expected: { affected: [], escalated: false, newRoutes: ['/repo/pricing'] },
+    },
+  ],
+  'astro with base /repo',
+);
+
+describeSite(
+  'astro',
+  SITE_FILES_ASTRO_BASE('export default { base: process.env.BASE };\n'),
+  ASTRO_BASE_SPECS,
+  [
+    {
+      name: 'a base that is not a string literal escalates a change that reaches a page',
+      edit: (r) => append(r, 'src/pages/about.astro', '\n<p>new</p>\n'),
+      expected: {
+        affected: ['about', 'home'],
+        escalated: true,
+        rule: 'basepath-unknown',
+        detail: 'astro.config.mjs sets base to something other than a string literal, so spec routes cannot be matched to pages',
+        warning: /src\/pages\/about\.astro.*base/,
+      },
+    },
+    {
+      name: 'a base that is not a string literal does not escalate a README edit (control)',
+      edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+      expected: { affected: [], escalated: false, ignored: ['README.md'] },
+    },
+  ],
+  'astro with a base that is not a literal',
 );
 
 describeSite(

@@ -5,7 +5,7 @@ import picomatch from 'picomatch';
 import { astroAdapter, createNextjsAppAdapter, genericAdapter, viteAdapter } from './adapters';
 import { collectChanges, GitError, runGit, type ChangeSet } from './git';
 import { createImportGraph, isCodeFile, listProjectFiles } from './graph';
-import { type NextBasePath, readNextBasePath } from './next-config';
+import { type BasePath, readAstroBase, readNextBasePath } from './next-config';
 import { createSpecMatcher, prefixBasePath } from './routes';
 import type { ChangedFile, FrameworkAdapter, ImpactResult, ImportGraph } from './types';
 
@@ -223,9 +223,11 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       return route === null ? [] : [{ rel, route }];
     }));
   const pagesUnder = (dir: string) => pageList().filter((p) => p.rel.startsWith(`${dir}/`));
-  // Spec routes are what the browser sees; with a Next.js basePath the page routes lack that prefix.
-  let nextBasePath: NextBasePath | undefined;
-  const basePathOf = () => (nextBasePath ??= opts.framework === 'nextjs-app' ? readNextBasePath(projectRoot) : { basePath: '' });
+  // Spec routes are what the browser sees; with a Next.js basePath or an Astro base the page routes lack that prefix.
+  let configuredBase: BasePath | undefined;
+  const basePathOf = (): BasePath =>
+    (configuredBase ??=
+      opts.framework === 'nextjs-app' ? readNextBasePath(projectRoot) : opts.framework === 'astro' ? readAstroBase(projectRoot) : { basePath: '' });
   /** A page route as the browser sees it. The basePath is known whenever a route is reported (an unknown one escalated first). */
   const browserRoute = (route: string): string => {
     const base = basePathOf();
@@ -342,13 +344,17 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   }
 
   /**
-   * A change that reaches a page route cannot be matched to specs when the Next.js config sets a
-   * basePath that is not a string literal: the prefix of the spec routes is unknown, so escalate.
+   * A change that reaches a page route cannot be matched to specs when the Next.js basePath (or
+   * the Astro base) is not a string literal, or its config cannot be read as one object literal:
+   * the prefix of the spec routes is unknown, so escalate.
    */
   function basePathEscalation(rel: string): FileResult | null {
     const base = basePathOf();
     if (!('unknown' in base)) return null;
-    const detail = `${base.unknown} sets basePath to something other than a string literal, so spec routes cannot be matched to pages`;
+    const detail =
+      base.why === 'value'
+        ? `${base.unknown} sets ${base.option} to something other than a string literal, so spec routes cannot be matched to pages`
+        : `${base.unknown} exports its config in a way that cannot be read as one object literal (a call, an import, a function or a spread), so ${base.option} is unknown and spec routes cannot be matched to pages`;
     return escalate(rel, 'basepath-unknown', detail, `${rel}: ${detail}; running all specs`);
   }
 
