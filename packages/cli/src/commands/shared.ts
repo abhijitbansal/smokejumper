@@ -17,6 +17,7 @@ import {
   createRunDir,
   executeRun,
   InfraError,
+  RunInterruptedError,
   readBaseline,
   writeBaseline,
   silentLogger,
@@ -174,6 +175,7 @@ export async function buildRunReport(
   const browser = nothingToRun ? null : await launchBrowser(io);
   const ai = args.mode === 'run' && !nothingToRun ? buildAi(args, runDir, log) : null;
   let outcome: RunOutcome;
+  let crash: { reason: unknown; message: string } | undefined;
   try {
     if (nothingToRun || !browser) {
       outcome = { pages: [], findings: [], flows: [], judgments: [], warnings: [], startedAt: new Date().toISOString(), durationMs: 0, budgetExhausted: false };
@@ -201,14 +203,19 @@ export async function buildRunReport(
       },
     );
     }
+  } catch (e) {
+    // a job threw (the browser disconnected): keep what the run measured and write it as a report below
+    if (!(e instanceof RunInterruptedError)) throw e;
+    outcome = e.partial;
+    crash = { reason: e.reason, message: e.message.split('\n')[0] ?? 'unknown error' };
   } finally {
-    await browser?.close();
+    await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
   }
 
   let drafts: ReportDraft[] = [];
   let draftTexts: Record<string, string> = {};
   let draftClient: ModelClient | null = null;
-  if (args.changed && args.mode === 'run' && args.changed.impact.newRoutes.some((r) => !/\[.+\]/.test(r))) {
+  if (!crash && args.changed && args.mode === 'run' && args.changed.impact.newRoutes.some((r) => !/\[.+\]/.test(r))) {
     const made = clientFromConfig(io, config, cli, () => join(runDir, 'llm.jsonl'));
     draftClient = ai ? ai.client : made.client;
     const draftBrowser = await launchBrowser(io);
@@ -238,6 +245,7 @@ export async function buildRunReport(
       costUsd: (ai?.client ?? draftClient)?.spentUsd ?? 0,
       ...(drafts.length > 0 ? { drafts } : {}),
       ...(args.changed ? { changed: { base: args.changed.base }, impact: args.changed.impact } : {}),
+      ...(crash ? { crash: crash.message } : {}),
     },
     { baseline, specs: args.specs },
   );
@@ -246,6 +254,10 @@ export async function buildRunReport(
   await writeFile(join(runDir, 'report.html'), renderHtml(report));
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
   await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts }));
+  if (crash) {
+    io.err(`partial report (${report.summary.pages} page passes before the run stopped): ${join(runDir, 'report.html')}\n`);
+    throw crash.reason; // the caller reports the original error and exits 2
+  }
   return { report, runDir };
 }
 

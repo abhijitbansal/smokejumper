@@ -9,7 +9,7 @@ import {
   type ChecksConfig,
   type Spec,
 } from '@smokejumper/spec';
-import { InfraError } from './errors';
+import { InfraError, RunInterruptedError } from './errors';
 import { createLinkStatusCache } from './link-status';
 import { runFlowPass } from './flow-pass';
 import { classifyLanding } from './landing';
@@ -202,14 +202,28 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     }
   }
 
+  /**
+   * Runs `fn` over `items` with `size` workers. After the first error no worker takes a new item, the items
+   * already running finish (their results are kept), and then the error is thrown as a `PoolFailure`.
+   */
   async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>): Promise<void> {
     let next = 0;
+    let failure: PoolFailure | undefined;
     const worker = async (): Promise<void> => {
-      for (let i = next++; i < items.length; i = next++) await fn(items[i] as T);
+      for (let i = next++; i < items.length && failure === undefined; i = next++) {
+        try {
+          await fn(items[i] as T);
+        } catch (e) {
+          failure ??= new PoolFailure(e);
+          return;
+        }
+      }
     };
-    await Promise.all(Array.from({ length: Math.max(1, Math.min(size, items.length)) }, worker));
+    await Promise.allSettled(Array.from({ length: Math.max(1, Math.min(size, items.length)) }, worker));
+    if (failure) throw failure;
   }
 
+  let crash: PoolFailure | undefined;
   try {
     if (plan.mode === 'run') {
       const jobs: Job[] = plan.targets.flatMap((t) =>
@@ -315,6 +329,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       }
       if (capped > 0) warnings.push(`crawl stopped at maxPages (${crawl.maxPages}); ${capped} more link(s) not visited`);
     }
+  } catch (e) {
+    if (!(e instanceof PoolFailure)) throw e;
+    crash = e;
   } finally {
     for (const p of caches.values()) {
       try {
@@ -334,7 +351,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   }
   pages.sort((a, b) => a.url.localeCompare(b.url) || a.viewport - b.viewport || a.kind.localeCompare(b.kind));
   flowResults.sort((a, b) => a.route.localeCompare(b.route) || a.flowId.localeCompare(b.flowId));
-  return {
+  const outcome: RunOutcome = {
     pages,
     findings,
     flows: flowResults,
@@ -344,4 +361,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     durationMs: Date.now() - started,
     budgetExhausted,
   };
+  if (crash) throw new RunInterruptedError(crash.reason, outcome);
+  return outcome;
+}
+
+/** The first error of a job, carried out of `pool` so `executeRun` can add what the run measured. */
+class PoolFailure {
+  constructor(readonly reason: unknown) {}
 }

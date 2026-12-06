@@ -29,7 +29,7 @@ const evidence = z.object({
   specLine: z.number().optional(),
 });
 const details = z.record(z.string(), z.unknown());
-const exitCode = z.union([z.literal(0), z.literal(1), z.literal(3)]);
+const exitCode = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 
 const finding = z.object({
   id: z.string(),

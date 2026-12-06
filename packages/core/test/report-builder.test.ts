@@ -194,6 +194,29 @@ describe('flow counts in the summary', () => {
   });
 });
 
+describe('a crashed run (meta.crash)', () => {
+  const crashed = (findings: Raw[], over: Partial<RunOutcome> = {}) =>
+    buildReport(outcome(findings, over), { ...meta, crash: 'Target page, context or browser has been closed' }, { baseline: null, specs: [spec('a', 'approved')] });
+
+  it('exits 2 and names the error in the warnings, after the warnings the run already had', () => {
+    const r = crashed([], { warnings: ['an earlier warning'] });
+    expect(r.summary.exitCode).toBe(2);
+    expect(r.warnings).toEqual(['an earlier warning', 'run stopped early: Target page, context or browser has been closed']);
+    expect(ReportSchema.safeParse(r).success).toBe(true);
+  });
+
+  it('exits 2 even when a finding gates, and keeps that finding', () => {
+    const r = crashed([raw()]);
+    expect(r.summary).toMatchObject({ exitCode: 2, gating: 1, findings: 1 });
+  });
+
+  it('a run without meta.crash is unchanged (positive control)', () => {
+    const r = build([]);
+    expect(r.summary.exitCode).toBe(0);
+    expect(r.warnings).toEqual([]);
+  });
+});
+
 describe('exitCodeFor (D20)', () => {
   it.each<[string, Partial<RunOutcome>, Raw[], 0 | 1 | 3]>([
     ['nothing', {}, [], 0],

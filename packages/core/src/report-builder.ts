@@ -172,8 +172,9 @@ export function buildReport(
     ...(meta.impact ? { impact: meta.impact } : {}),
     newRoutes: meta.newRoutes ?? meta.impact?.newRoutes ?? [],
     ...(meta.drafts && meta.drafts.length > 0 ? { drafts: meta.drafts } : {}),
-    warnings: outcome.warnings,
+    warnings: meta.crash === undefined ? outcome.warnings : [...outcome.warnings, `run stopped early: ${meta.crash}`],
   };
-  report.summary.exitCode = exitCodeFor(report);
+  // a run that stopped early has no complete verdict, so 2 outranks even a gating finding
+  report.summary.exitCode = meta.crash === undefined ? exitCodeFor(report) : 2;
   return ReportSchema.parse(report) as Report;
 }

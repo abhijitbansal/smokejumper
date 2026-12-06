@@ -76,6 +76,14 @@ describe('renderHtml', () => {
     expect(renderHtml(report([], { summary: { ...report([]).summary, exitCode: 3 } }))).toContain('INCOMPLETE');
   });
 
+  it('a crashed run (exit code 2) reads INCOMPLETE, never PASS, even when a finding gates', () => {
+    const base = report();
+    const crashed = renderHtml({ ...base, summary: { ...base.summary, exitCode: 2 } });
+    expect(crashed).toContain('INCOMPLETE');
+    expect(crashed).not.toContain('>PASS<');
+    expect(crashed).not.toContain('>FAIL<');
+  });
+
   it('shows which checks did not complete on a page row (D140)', () => {
     const base = report([]);
     const html = renderHtml({

@@ -4,7 +4,7 @@ export { ReportSchema } from './report-schema';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
 export { runPagePass, DEFAULT_EXCLUDES, type PagePassInput, type PagePassResult } from './page-pass';
-export { InfraError } from './errors';
+export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir } from './run-dir';
 export { captureAriaSnapshot } from './aria';

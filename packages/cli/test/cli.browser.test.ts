@@ -1,7 +1,8 @@
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { startWsCutter } from '../../../test/helpers/ws-cutter';
 import { BUGGY_PAGE, CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
 
 describe('smokejumper CLI (built dist/cli.js)', () => {
@@ -143,6 +144,41 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       const d = await runCli(['run'], { cwd: draft, env: { PREVIEW_URL: server.url } });
       expect(d.code).toBe(0);
       expect((await latestRun(draft)).report.findings.length).toBeGreaterThan(0);
+    });
+
+    it('a browser disconnect mid-run leaves a partial report and exits 2', async () => {
+      const cutter = await startWsCutter(inject('wsEndpoint'));
+      const site = await startServer({
+        routes: {
+          '/a': respond.html(CLEAN_PAGE),
+          '/b': (_req, res) => {
+            cutter.cut(); // the browser connection drops before this page answers
+            res.writeHead(200).end();
+          },
+        },
+      });
+      try {
+        const cwd = await tempProject(
+          {
+            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], concurrency: 1 });\n`,
+            'smokejumper/specs/a.md': spec('/a'),
+            'smokejumper/specs/b.md': spec('/b'),
+          },
+          { linkCli: true },
+        );
+        const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_BROWSER_WS: cutter.endpoint } });
+        expect(r.code).toBe(2);
+        expect(r.stderr).toMatch(/closed|disconnected/i);
+        const { dir, report } = await latestRun(cwd);
+        expect(report.schemaVersion).toBe(1);
+        expect(report.summary.exitCode).toBe(2);
+        expect(report.pages.map((p: { route: string; status: number }) => [p.route, p.status])).toEqual([['/a', 200]]);
+        expect(report.warnings.some((w: string) => w.startsWith('run stopped early: '))).toBe(true);
+        await access(join(dir, 'report.html'));
+      } finally {
+        await site.close();
+        await cutter.close();
+      }
     });
 
     it('--spec filters by id or file, and a pattern matching nothing exits 2 listing the spec ids', async () => {

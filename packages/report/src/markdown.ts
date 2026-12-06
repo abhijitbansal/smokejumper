@@ -172,15 +172,19 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
     if (total > maxRows) blocks.push([`…and ${plural(total - maxRows, noun)}${tail}.`]);
   };
 
-  const verdict = s.gating > 0 || s.exitCode === 1 ? 'FAIL' : s.exitCode === 3 ? 'INCOMPLETE' : 'PASS';
+  const crashed = s.exitCode === 2; // the run stopped early: no complete verdict, whatever gated before it
+  const verdict = crashed ? 'INCOMPLETE' : s.gating > 0 || s.exitCode === 1 ? 'FAIL' : s.exitCode === 3 ? 'INCOMPLETE' : 'PASS';
   blocks.push([COMMENT_MARKER, `## smokejumper: ${verdict}`]);
   const incompletePages = report.pages.filter((p) => (p.incomplete?.length ?? 0) > 0);
-  const lead =
-    verdict === 'FAIL'
-      ? `**${plural(s.gating, 'gating finding')}.**`
-      : verdict === 'INCOMPLETE'
-        ? `**No gating findings, but ${incompleteLead(report, incompletePages.length)}.**`
-        : '**No gating findings.**';
+  let lead = '**No gating findings.**';
+  if (crashed) {
+    const found = s.gating > 0 ? plural(s.gating, 'gating finding') : 'No gating findings';
+    lead = `**${found}, but the run stopped early after an error (see the warnings).**`;
+  } else if (verdict === 'FAIL') {
+    lead = `**${plural(s.gating, 'gating finding')}.**`;
+  } else if (verdict === 'INCOMPLETE') {
+    lead = `**No gating findings, but ${incompleteLead(report, incompletePages.length)}.**`;
+  }
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
   let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${plural(s.pages, 'page pass', 'page passes')}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;

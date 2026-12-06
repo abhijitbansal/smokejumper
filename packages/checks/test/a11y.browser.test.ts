@@ -58,6 +58,33 @@ describe('a11y check', () => {
     expect(labels[0]!.details).toMatchObject({ omittedNodes: 2 });
   });
 
+  describe('the 10-node cap counts unsuppressed nodes first', () => {
+    const ignoreLegacy = { a11y: { ignore: [{ pattern: 'label .legacy' }] } };
+
+    it('an 11th unsuppressed node gates when 10 earlier nodes are suppressed', async () => {
+      const r = await run('trigger-suppressed-before-live.html', { checksConfig: ignoreLegacy });
+      const labels = r.findings.filter((f) => f.details?.ruleId === 'label');
+      // the live node comes first, then nine of the ten suppressed ones; one node is left out of the report
+      expect(labels.map((f) => [f.target, f.gating, f.suppressedBy?.pattern])).toEqual([
+        ['label #late', true, undefined],
+        ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n): [string, boolean, string] => [`label #l${n}`, false, 'label .legacy']),
+      ]);
+      expect(labels[0]!.details).toMatchObject({ omittedNodes: 1 });
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('raises nothing that gates on a page whose only violations are 10 suppressed nodes (positive control: they are still reported as suppressed)', async () => {
+      const r = await run('clean-suppressed-only.html', { checksConfig: ignoreLegacy });
+      const labels = r.findings.filter((f) => f.details?.ruleId === 'label');
+      expect(labels.map((f) => [f.target, f.gating, f.suppressedBy?.pattern])).toEqual(
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n): [string, boolean, string] => [`label #l${n}`, false, 'label .legacy']),
+      );
+      expect(labels.some((f) => 'omittedNodes' in (f.details ?? {}))).toBe(false);
+      expect(r.findings.filter((f) => f.gating).map((f) => f.target)).toEqual([]);
+      expect(r.warnings).toEqual([]);
+    });
+  });
+
   it('raises nothing on a clean form', async () => {
     const r = await run('clean-form.html');
     expect(summarize(r)).toEqual([]);

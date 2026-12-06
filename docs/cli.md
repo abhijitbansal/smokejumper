@@ -318,7 +318,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | --- | --- | --- |
 | 0 | Pass | No gating findings. `impact`, `init`, `report`, `comment` and `baseline` exit 0 when they did their job. |
 | 1 | Gating findings | A new finding from a gating check, on a spec that is not a draft or on a crawled page that no draft spec covers. |
-| 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a browser that is not installed (`npx playwright install chromium`), a GitHub API error. |
+| 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
 | 3 | Budget exceeded before completion | The time budget (`budget.maxMinutes`) ran out and page passes were skipped, with no gating finding. |
 
 1 wins over 3: a run with gating findings and skipped passes exits 1.

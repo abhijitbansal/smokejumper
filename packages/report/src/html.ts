@@ -22,6 +22,7 @@ function verdict(report: Report): { label: string; cls: string } {
   switch (report.summary.exitCode) {
     case 1:
       return { label: 'FAIL', cls: 'fail' };
+    case 2:
     case 3:
       return { label: 'INCOMPLETE', cls: 'incomplete' };
     default:

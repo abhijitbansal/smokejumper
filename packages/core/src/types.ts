@@ -269,6 +269,8 @@ export interface ReportMeta {
   drafts?: ReportDraft[];
   modelCalls: number;
   costUsd: number;
+  /** the message of the error that stopped the run early; the report then has exit code 2 */
+  crash?: string;
 }
 
 export interface Report {
@@ -285,7 +287,7 @@ export interface Report {
     judge: 'off' | 'advisory';
   };
   summary: {
-    exitCode: 0 | 1 | 3;
+    exitCode: 0 | 1 | 2 | 3;
     pages: number;
     findings: number;
     gating: number;

@@ -95,11 +95,16 @@ describe('ReportSchema', () => {
     r.impact = { affected: [], reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: [], warnings: [] };
     expect(ReportSchema.safeParse(r).success).toBe(true);
   });
-  it('rejects schemaVersion 2 and a bad exit code', () => {
+  it('rejects schemaVersion 2 and an exit code the CLI never writes', () => {
     expect(ReportSchema.safeParse({ ...minimalReport(), schemaVersion: 2 }).success).toBe(false);
     const r = minimalReport();
-    (r.summary as { exitCode: number }).exitCode = 2;
+    (r.summary as { exitCode: number }).exitCode = 4;
     expect(ReportSchema.safeParse(r).success).toBe(false);
+  });
+  it.each([0, 1, 2, 3] as const)('accepts exit code %i', (code) => {
+    const r = minimalReport();
+    r.summary.exitCode = code;
+    expect(ReportSchema.safeParse(r).success).toBe(true);
   });
 });
 

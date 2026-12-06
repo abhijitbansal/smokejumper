@@ -1,17 +1,19 @@
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Browser } from 'playwright';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { chromium, type Browser } from 'playwright';
+import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { parseSpec, resolveConfig, ConfigError, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { startWsCutter } from '../../../test/helpers/ws-cutter';
 import {
   buildReport,
   createAuthStates,
   executeRun,
   exitCodeFor,
   InfraError,
+  RunInterruptedError,
   silentLogger,
   type CheckPlugin,
   type FlowExecutor,
@@ -185,6 +187,79 @@ describe('executeRun', () => {
     expect(outcome.pages.map((p) => p.skipped)).toEqual(['time', 'time']);
     expect(outcome.budgetExhausted).toBe(true);
     expect(server.requests).toEqual([]);
+  });
+
+  describe('a run that crashes keeps what it measured', () => {
+    const meta: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: 'http://localhost', devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
+    const target = (spec: Spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null });
+    const interrupted = async (run: Promise<unknown>): Promise<RunInterruptedError> => {
+      const error = await run.then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(RunInterruptedError);
+      return error as RunInterruptedError;
+    };
+
+    it('a browser that disconnects mid-run throws with the pages finished before it, and the report that follows exits 2', async () => {
+      await fresh();
+      const cutter = await startWsCutter(inject('wsEndpoint'));
+      const own = await chromium.connect(cutter.endpoint);
+      const site = await startServer({
+        routes: {
+          '/a': page('A'),
+          '/b': (_req, res) => {
+            cutter.cut(); // the browser is gone before this page answers
+            res.writeHead(200).end();
+          },
+          '/c': page('C'),
+        },
+      });
+      try {
+        const specs = ['a', 'b', 'c'].map((n) => mkSpec(n, `route: /${n}\npurpose: p\nstatus: approved`));
+        const error = await interrupted(
+          executeRun(basePlan({ baseURL: site.url, concurrency: 1, targets: specs.map(target) }), { checks: [], log: silentLogger, browser: own }),
+        );
+        expect(error.partial.pages.map((p) => [p.route, p.status])).toEqual([['/a', 200]]);
+        expect(error.reason).toBeInstanceOf(Error);
+        expect((error.reason as Error).message).toMatch(/closed|disconnected/i);
+        const report = buildReport(error.partial, { ...meta, crash: (error.reason as Error).message }, { baseline: null, specs });
+        expect(report.summary.exitCode).toBe(2);
+        expect(report.pages.map((p) => p.route)).toEqual(['/a']);
+        expect(report.warnings.some((w) => w.includes((error.reason as Error).message))).toBe(true);
+      } finally {
+        await site.close();
+        await cutter.close();
+      }
+    });
+
+    it('stops scheduling pages after the first error, and lets a page already running finish into the partial result', async () => {
+      await fresh();
+      const slow = mkSpec('slow', 'route: /slow1\npurpose: p\nstatus: approved');
+      const bad = mkSpec('bad', 'route: /whoami\npurpose: p\nauth: broken\nstatus: approved');
+      const queuedA = mkSpec('queued-a', 'route: /a\npurpose: p\nstatus: approved');
+      const queuedB = mkSpec('queued-b', 'route: /b\npurpose: p\nstatus: approved');
+      server.requests.length = 0;
+      // concurrency 2: the two workers take `slow` and `bad` first; `bad` fails at once, `slow` is still loading
+      const error = await interrupted(
+        executeRun(basePlan({ concurrency: 2, targets: [slow, bad, queuedA, queuedB].map(target) }), {
+          checks: [],
+          log: silentLogger,
+          browser,
+          auth: {
+            async storageStatePath(name) {
+              throw new InfraError(`auth "${name}" is not available`);
+            },
+          },
+        }),
+      );
+      expect((error.reason as Error).message).toBe('auth "broken" is not available');
+      // /slow1 was in flight when `bad` failed and finished; /a and /b were still queued and never started
+      expect(error.partial.pages.map((p) => p.route)).toEqual(['/slow1']);
+      expect(server.requests.map((q) => q.url)).not.toContain('/a');
+      expect(server.requests.map((q) => q.url)).not.toContain('/b');
+      expect(server.requests.map((q) => q.url)).toContain('/slow1');
+    });
   });
 
   describe('a check that did not complete is never a pass (D140)', () => {

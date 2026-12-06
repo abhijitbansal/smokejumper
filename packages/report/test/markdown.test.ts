@@ -171,6 +171,20 @@ describe('renderMarkdown', () => {
     expect(md).toContain('\n**No gating findings, but the budget ran out before the run completed.** ');
   });
 
+  it('headlines INCOMPLETE and says the run stopped early after a crash (exit code 2), without claiming the budget ran out', () => {
+    const base = report([]);
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 2 }, warnings: ['run stopped early: browser has been closed'] });
+    expect(md.split('\n')[1]).toBe('## smokejumper: INCOMPLETE');
+    expect(md).toContain('\n**No gating findings, but the run stopped early after an error (see the warnings).** ');
+    expect(md).not.toContain('budget ran out');
+  });
+
+  it('a crash outranks a gating finding in the headline, since the verdict is not complete', () => {
+    const base = report([finding({ gating: true })]);
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 2 } });
+    expect(md.split('\n')[1]).toBe('## smokejumper: INCOMPLETE');
+  });
+
   it('headlines INCOMPLETE and names the checks that did not complete, without claiming the budget ran out (D140)', () => {
     const base = report([]);
     const md = renderMarkdown({

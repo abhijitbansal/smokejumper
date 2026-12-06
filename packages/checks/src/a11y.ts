@@ -110,8 +110,10 @@ class A11ySession implements CheckSession {
     const out: RawFinding[] = [];
     for (const rule of this.results) {
       const mapping = SEVERITY[rule.impact ?? 'minor'] ?? { severity: 'low' as Severity, gating: false };
-      const omitted = Math.max(0, rule.nodes.length - MAX_NODES_PER_RULE);
-      for (const node of rule.nodes.slice(0, MAX_NODES_PER_RULE)) {
+      // Unsuppressed nodes come first, so the cap can never cut off a node that gates behind suppressed ones.
+      const ordered = [...rule.nodes.filter((n) => n.suppressedIdx < 0), ...rule.nodes.filter((n) => n.suppressedIdx >= 0)];
+      const omitted = Math.max(0, ordered.length - MAX_NODES_PER_RULE);
+      for (const node of ordered.slice(0, MAX_NODES_PER_RULE)) {
         const suppression: Suppression | undefined =
           node.suppressedIdx >= 0 ? this.ctx.suppressions[node.suppressedIdx] : undefined;
         const finding: RawFinding = {
