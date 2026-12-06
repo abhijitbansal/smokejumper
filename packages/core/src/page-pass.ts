@@ -139,25 +139,34 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
   try {
     await input.onContext?.(context);
     await context.tracing.start({ screenshots: true, snapshots: true });
-    const page = await context.newPage();
-    const requestLog = recordRequests(page);
+    // Each attempt gets its own page and its own check sessions, so a request that failed during a
+    // discarded attempt never reaches a check's findings or the request log (D139).
+    const startAttempt = async (): Promise<{
+      page: Page;
+      requestLog: RequestLogEntry[];
+      sessions: Array<{ plugin: CheckPlugin; session: CheckSession }>;
+    }> => {
+      const attemptPage = await context.newPage();
+      const attemptSessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks.map((plugin) => ({
+        plugin,
+        session: plugin.create({
+          route: input.route,
+          url: input.url,
+          origin,
+          viewport,
+          suppressions: suppressionsFor(input.checksConfig, plugin.id),
+          devServer: input.devServer,
+          phase: () => 'load',
+          links: input.links,
+          excludes,
+        }),
+      }));
+      const attemptLog = recordRequests(attemptPage);
+      for (const { session } of attemptSessions) await session.setup(attemptPage);
+      return { page: attemptPage, requestLog: attemptLog, sessions: attemptSessions };
+    };
 
-    const sessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks.map((plugin) => ({
-      plugin,
-      session: plugin.create({
-        route: input.route,
-        url: input.url,
-        origin,
-        viewport,
-        suppressions: suppressionsFor(input.checksConfig, plugin.id),
-        devServer: input.devServer,
-        phase: () => 'load',
-        links: input.links,
-        excludes,
-      }),
-    }));
-    for (const { session } of sessions) await session.setup(page);
-
+    let { page, requestLog, sessions } = await startAttempt();
     let status: number | null = null;
     let navigated = false;
     let navigationError: string | null = null;
@@ -168,8 +177,13 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         navigated = true;
       } catch (e) {
         navigationError = (e as Error).message.split('\n')[0] as string;
-        // A timed-out navigation stays pending in the browser and swallows the retry: cancel it first.
-        if (attempt < NAVIGATION_ATTEMPTS) await page.goto('about:blank').catch(() => undefined);
+        if (attempt < NAVIGATION_ATTEMPTS) {
+          // Closing the page cancels a navigation that timed out and is still pending (it would swallow a retry).
+          await page.close().catch((closeError: unknown) => {
+            warnings.push(`could not close the page before the navigation retry: ${(closeError as Error).message.split('\n')[0]}`);
+          });
+          ({ page, requestLog, sessions } = await startAttempt());
+        }
       }
     }
     if (!navigated) warnings.push(`navigation failed for ${input.url}: ${navigationError}`);

@@ -105,4 +105,58 @@ describe('failed-requests check', () => {
     });
     expect(wrongStatus.findings[0]).toMatchObject({ gating: true });
   });
+
+  describe('when the first document request is dropped and the navigation retry loads the page (D139)', () => {
+    const okPage = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>ok</h1></main></body></html>';
+    const boomPage = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>ok</h1><script>fetch('/api/boom').catch(function () {});</script></main></body></html>`;
+
+    const flakyServer = (secondAttemptBody: string) => {
+      const state = { attempts: 0 };
+      const promise = startServer({
+        routes: {
+          '/flaky': (req, res) => {
+            state.attempts++;
+            if (state.attempts === 1) {
+              req.socket.destroy();
+              return;
+            }
+            respond.html(secondAttemptBody)(req, res);
+          },
+          '/api/boom': respond.json(500, { error: 'boom' }),
+          '/favicon.ico': respond.status(404),
+        },
+      });
+      return { state, promise };
+    };
+
+    it('records no finding for the dropped first attempt', async () => {
+      const { state, promise } = flakyServer(okPage);
+      const flaky = await promise;
+      try {
+        const r = await env.run({ path: '/flaky', server: flaky, checks: [failedRequests] });
+        expect(state.attempts).toBe(2);
+        expect(r.page.status).toBe(200);
+        expect(r.findings.filter((f) => f.gating)).toEqual([]);
+        expect(summarize(r).map((f) => f.check)).not.toContain('page');
+      } finally {
+        await flaky.close();
+      }
+    });
+
+    it('still records a failure the retried page itself triggers (positive control)', async () => {
+      const { state, promise } = flakyServer(boomPage);
+      const flaky = await promise;
+      try {
+        const r = await env.run({ path: '/flaky', server: flaky, checks: [failedRequests] });
+        expect(state.attempts).toBe(2);
+        expect(r.findings.filter((f) => f.gating)).toHaveLength(1);
+        expect(r.findings.find((f) => f.gating)).toMatchObject({
+          checkId: 'failed-requests',
+          target: 'GET /api/boom 500',
+        });
+      } finally {
+        await flaky.close();
+      }
+    });
+  });
 });
