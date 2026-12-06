@@ -11,6 +11,9 @@ const IMAGE_EXTENSIONS = new Set(['ico', 'jpg', 'jpeg', 'png', 'gif', 'svg', 'we
 const GLOBAL_FILE =
   /^(?:src\/)?(?:middleware|proxy|instrumentation|instrumentation-client|mdx-components)\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 
+// A Pages Router file (`pages/` or `src/pages/`): the adapter maps only the App Router, so it cannot say which route one serves.
+const PAGES_ROUTER_FILE = /^(?:src\/)?pages\/.+\.(?:tsx|ts|jsx|js|mdx|md)$/;
+
 function isMetadata(name: string, ext: string, atRoot: boolean): boolean {
   if (METADATA_IMAGE.test(name)) {
     if (CODE_EXTENSIONS.has(ext) || IMAGE_EXTENSIONS.has(ext)) return true;
@@ -90,7 +93,8 @@ export function createNextjsAppAdapter(appDir?: string): FrameworkAdapter {
   const classify = (relPath: string): EntryClassification | null => {
     if (GLOBAL_FILE.test(relPath)) return { kind: 'global' };
     const dir = appDirs.find((d) => relPath.startsWith(`${d}/`));
-    return dir === undefined ? null : classifyInAppDir(dir, relPath);
+    if (dir !== undefined) return classifyInAppDir(dir, relPath);
+    return PAGES_ROUTER_FILE.test(relPath) ? { kind: 'unroutable' } : null;
   };
   return {
     name: 'nextjs-app',

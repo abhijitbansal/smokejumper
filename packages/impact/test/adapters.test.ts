@@ -109,11 +109,19 @@ describe('nextjsAppAdapter.classify', () => {
       'app/page.css',
       'app/_components/page.tsx',
       'app/blog/_drafts/layout.tsx',
-      'pages/index.tsx',
       'src/lib/page.tsx',
+      'components/pages/Tabs.tsx',
+      'pages/styles.css',
     ]) {
       expect(classify(file), file).toBeNull();
     }
+  });
+
+  it('classifies a Pages Router file as unroutable, because the adapter cannot map it to a route', () => {
+    for (const file of ['pages/index.tsx', 'pages/legacy.js', 'src/pages/about.ts', 'pages/blog/[slug].jsx', 'pages/api/hello.ts', 'pages/_app.tsx', 'pages/docs.mdx']) {
+      expect(classify(file), file).toEqual({ kind: 'unroutable' });
+    }
+    expect(nextjsAppAdapter.routeOfPage('pages/index.tsx')).toBeNull();
   });
 });
 

@@ -271,6 +271,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     const routes = new Set<string>();
     const apis: string[] = [];
     const metadata: string[] = [];
+    const unroutable: string[] = [];
     const start = join(projectRoot, rel);
     const queue = [start];
     const seen = new Set(queue);
@@ -281,7 +282,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       // A file a global config imports (tailwind.config.*, next.config.*) changes every page.
       const globalGlob = i > 0 && inside ? globalBy(r) : null;
       if (globalGlob !== null) {
-        return { routes, apis, metadata, global: `reaches ${r}, which matches the global pattern "${globalGlob}"` };
+        return { routes, apis, metadata, unroutable, global: `reaches ${r}, which matches the global pattern "${globalGlob}"` };
       }
       const entry = inside ? adapter.classify(r) : null;
       if (entry?.kind === 'page' && entry.route !== undefined) {
@@ -289,11 +290,13 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       } else if (entry?.kind === 'layout' && entry.coversDir !== undefined) {
         for (const page of pagesUnder(entry.coversDir)) routes.add(page.route);
       } else if (entry?.kind === 'root-layout' || entry?.kind === 'global') {
-        return { routes, apis, metadata, global: `reaches ${r} (${entry.kind}), which applies to every route` };
+        return { routes, apis, metadata, unroutable, global: `reaches ${r} (${entry.kind}), which applies to every route` };
       } else if (entry?.kind === 'api') {
         apis.push(r);
       } else if (entry?.kind === 'metadata') {
         metadata.push(r);
+      } else if (entry?.kind === 'unroutable') {
+        unroutable.push(r);
       }
       for (const importer of g.importersOf(abs)) {
         if (!seen.has(importer)) {
@@ -302,7 +305,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
         }
       }
     }
-    return { routes, apis, metadata, global: null };
+    return { routes, apis, metadata, unroutable, global: null };
   }
 
   const sourcesFor = (rel: string) => sources.filter((s) => s.match(rel) !== null).map((s) => s.id);
@@ -368,7 +371,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       // Anything step 5 collects keeps the file: a page, a global file, an API route or a metadata
       // file (the unmapped rules then apply, as for the same file at a path no glob ignores).
       const walk = walkUp(rel);
-      if (walk.routes.size > 0 || walk.global !== null || walk.apis.length > 0 || walk.metadata.length > 0) return null;
+      if (walk.routes.size > 0 || walk.global !== null || walk.apis.length > 0 || walk.metadata.length > 0 || walk.unroutable.length > 0) return null;
     }
     return ignored();
   }
@@ -433,6 +436,11 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
         if (unreadable !== null) return unreadable;
         const walk = walkUp(rel);
         if (walk.global !== null) return escalate(rel, 'global', walk.global);
+        // A Pages Router file may serve any route; the walk cannot tell which, so the selection could miss one.
+        if (walk.unroutable.length > 0) {
+          const files = walk.unroutable.join(', ');
+          return unmapped(rel, `reaches ${files}, a Pages Router file that ${adapter.name} does not map to a route`);
+        }
         if (walk.routes.size > 0) {
           const unknownBasePath = basePathEscalation(rel);
           if (unknownBasePath !== null) return unknownBasePath;

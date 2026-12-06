@@ -683,6 +683,59 @@ const CASES: GoldenCase[] = [
     expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/fenced\.ts/ },
   },
 
+  // A project that mixes the App Router and the Pages Router: the walk cannot map a pages/ file (final review B3).
+  {
+    name: 'a component imported by an app page and by a pages/ file escalates as unmapped',
+    specs: (base, r) => [...base, extraSpec(r, 'legacy', '/legacy')],
+    setup: (r) => {
+      writeFile(r, 'components/C.tsx', CALLOUT);
+      writeFile(r, 'pages/legacy.tsx', "import C from '../components/C';\n\nexport default function Legacy() {\n  return C();\n}\n");
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport C from '../../components/C';\n\nexport const c = C;");
+    },
+    edit: (r) => append(r, 'components/C.tsx'),
+    expected: {
+      affected: [...ALL, 'legacy'].sort(),
+      escalated: true,
+      rule: 'unmapped',
+      detail: 'reaches pages/legacy.tsx, a Pages Router file that nextjs-app does not map to a route',
+      warning: /components\/C\.tsx.*pages\/legacy\.tsx/,
+    },
+  },
+  {
+    name: 'a component imported by an app page and by a src/pages file escalates as unmapped',
+    specs: (base, r) => [...base, extraSpec(r, 'legacy', '/legacy')],
+    setup: (r) => {
+      writeFile(r, 'components/C.tsx', CALLOUT);
+      writeFile(r, 'src/pages/legacy.tsx', "import C from '../../components/C';\n\nexport default function Legacy() {\n  return C();\n}\n");
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport C from '../../components/C';\n\nexport const c = C;");
+    },
+    edit: (r) => append(r, 'components/C.tsx'),
+    expected: {
+      affected: [...ALL, 'legacy'].sort(),
+      escalated: true,
+      rule: 'unmapped',
+      detail: 'reaches src/pages/legacy.tsx, a Pages Router file that nextjs-app does not map to a route',
+    },
+  },
+  {
+    name: 'a mock only a pages/ file imports is not ignored: it escalates as unmapped',
+    setup: (r) => {
+      writeFile(r, 'tests/mocks/legacy.ts', 'export const legacy = 1;\n');
+      writeFile(r, 'pages/legacy.tsx', "import { legacy } from '../tests/mocks/legacy';\n\nexport default function Legacy() {\n  return legacy;\n}\n");
+    },
+    edit: (r) => append(r, 'tests/mocks/legacy.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', ignored: [] },
+  },
+  {
+    name: 'a folder named pages inside the app directory or the components is not a Pages Router folder (control)',
+    setup: (r) => {
+      writeFile(r, 'components/pages/Tabs.tsx', CALLOUT);
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport Tabs from '../../components/pages/Tabs';\n\nexport const tabs = Tabs;");
+    },
+    edit: (r) => append(r, 'components/pages/Tabs.tsx'),
+    expected: { affected: ['about'], escalated: false },
+  },
+
   // The ignore rescue covers everything step 5 collects, not only pages (final review B9).
   {
     name: 'an ignored mock that only an uncovered API route imports escalates as unmapped, not ignored',

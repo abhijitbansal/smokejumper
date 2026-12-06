@@ -21,7 +21,8 @@ export interface ImportGraph {
   configErrors: string[];
 }
 
-export type EntryKind = 'page' | 'layout' | 'root-layout' | 'api' | 'metadata' | 'global';
+/** `unroutable`: a file that serves routes in a way the adapter cannot map (Pages Router files next to the App Router). */
+export type EntryKind = 'page' | 'layout' | 'root-layout' | 'api' | 'metadata' | 'global' | 'unroutable';
 
 /** What a framework adapter knows about one project-relative path. */
 export interface EntryClassification {
