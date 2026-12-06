@@ -100,6 +100,18 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   impact: ['ignore', 'global'],
 };
 
+const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
+
+/** The model API key goes to this URL: https:, or http: only on a loopback host (a local model server). */
+function isSecureModelURL(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK_HOST.test(u.hostname));
+  } catch {
+    return false;
+  }
+}
+
 const pricing = z.object({ inputPerMTok: z.number().min(0), outputPerMTok: z.number().min(0) }).strict();
 const ConfigSchema = z.object({
   baseURL: z.string().refine((v) => {
@@ -117,7 +129,10 @@ const ConfigSchema = z.object({
   loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
   model: z
     .object({
-      baseURL: z.string().min(1).default('https://api.anthropic.com/v1'),
+      baseURL: z
+        .string()
+        .refine(isSecureModelURL, 'must be an absolute https: URL, or http: on localhost, 127.x.x.x or [::1] (the model API key is sent to it)')
+        .default('https://api.anthropic.com/v1'),
       name: z.string().min(1).default('claude-haiku-4-5'),
       planner: z.string().min(1).default('claude-sonnet-4-5'),
       apiKeyEnv: z.string().min(1).default('SMOKEJUMPER_API_KEY'),

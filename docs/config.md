@@ -51,7 +51,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
 | `loginPaths` | string[] | `['/login', '/signin', '/sign-in', '/auth']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
-| `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; a loopback URL needs no key |
+| `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; an absolute `https:` URL, or `http:` on localhost, 127.x.x.x or `[::1]`; a loopback URL needs no key |
 | `model.name` | string | `'claude-haiku-4-5'` | resolves flow steps and expectations, and judges |
 | `model.planner` | string | `'claude-sonnet-4-5'` | drafts specs (`plan`, new-route drafts) |
 | `model.apiKeyEnv` | string | `'SMOKEJUMPER_API_KEY'` | the environment variable that holds the key |
@@ -137,7 +137,7 @@ In `crawl`, the link check follows redirects before a page is visited. A page th
 
 ### `model`
 
-The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name` (the resolver and judge model), `planner`, `apiKeyEnv` (the environment variable that holds the key), `judge` (`off` or `advisory`) and `pricing` (USD per million input and output tokens, per model id, each at least 0). `baseURL` and `apiKeyEnv` pick the endpoint and the environment variable that holds the key (a key is never a config value; a loopback `baseURL` needs none); `name` resolves flow steps and expectations that the cache and rules cannot, and judges invariants; `planner` drafts specs for `plan`; `judge: off` skips the judge (`--no-judge` does too) and the report then says `run.judge: "off"`; `pricing` overrides the built-in prices used for the budget. See [ai.md](ai.md).
+The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name` (the resolver and judge model), `planner`, `apiKeyEnv` (the environment variable that holds the key), `judge` (`off` or `advisory`) and `pricing` (USD per million input and output tokens, per model id, each at least 0). `baseURL` and `apiKeyEnv` pick the endpoint and the environment variable that holds the key (a key is never a config value; a loopback `baseURL` needs none). Because the key is sent to `baseURL`, it must be an absolute `https:` URL, or `http:` on a loopback host (a local model server); any other value is a config error (exit 2); `name` resolves flow steps and expectations that the cache and rules cannot, and judges invariants; `planner` drafts specs for `plan`; `judge: off` skips the judge (`--no-judge` does too) and the report then says `run.judge: "off"`; `pricing` overrides the built-in prices used for the budget. See [ai.md](ai.md).
 
 ### `cache`
 

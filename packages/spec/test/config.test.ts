@@ -90,6 +90,40 @@ describe('resolveConfig', () => {
   });
 });
 
+describe('model.baseURL (the model API key is sent to it)', () => {
+  const resolveModelURL = (baseURL: unknown) => resolveConfig({ baseURL: 'http://x', model: { baseURL } }, '/r', null).model.baseURL;
+
+  it.each([
+    ['an https URL', 'https://api.anthropic.com/v1'],
+    ['an https URL on a proxy with a path and port', 'https://llm-proxy.example.com:8443/v1/'],
+    ['http on localhost', 'http://localhost:11434/v1'],
+    ['http on 127.0.0.1', 'http://127.0.0.1:8080'],
+    ['http on [::1]', 'http://[::1]:1234/v1'],
+  ])('accepts %s', (_name, baseURL) => {
+    expect(resolveModelURL(baseURL)).toBe(baseURL);
+  });
+
+  it('keeps the https default when model.baseURL is not set', () => {
+    expect(resolveConfig({ baseURL: 'http://x' }, '/r', null).model.baseURL).toBe('https://api.anthropic.com/v1');
+  });
+
+  it.each([
+    ['http on a public host', 'http://api.example.com/v1'],
+    ['http on a host that only starts like localhost', 'http://localhost.evil.example/v1'],
+    ['http on a host that only starts like a loopback address', 'http://127.0.0.1.evil.example'],
+    ['a scheme-less host', 'api.anthropic.com/v1'],
+    ['a relative path', '/v1'],
+    ['another scheme', 'ftp://api.example.com'],
+    ['an empty string', ''],
+  ])('rejects %s, naming the key', (_name, baseURL) => {
+    expect(() => resolveModelURL(baseURL)).toThrow(/invalid config key "model\.baseURL".*https: URL/s);
+  });
+
+  it('rejects a value that is not a string', () => {
+    expect(() => resolveModelURL(42)).toThrow(/invalid config key "model\.baseURL"/);
+  });
+});
+
 describe('concurrency default (D93c)', () => {
   it.each([
     [0, 2],
