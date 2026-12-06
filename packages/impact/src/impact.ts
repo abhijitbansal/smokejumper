@@ -98,6 +98,8 @@ interface FileResult {
   newRoutes: string[];
   escalation?: Escalation;
   warning?: string;
+  /** The change reached a page route (as a page, or through a layout it covers), so route-based selection applied. */
+  reachedRoute?: true;
 }
 
 const STYLESHEET = /\.(?:css|scss|sass|less)$/i;
@@ -233,13 +235,19 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     const base = basePathOf();
     return prefixBasePath(route, 'basePath' in base ? base.basePath : '');
   };
+  let routeList: string[] | undefined;
+  /** Every page route, the pages deleted in this diff included: they still serve the specs written for them. */
+  const allRoutes = (): string[] => {
+    if (routeList === undefined) {
+      const deleted = changes.files.flatMap((f) => (f.status === 'D' && isInside(f.path) ? [adapter.routeOfPage(shown(f.path))] : []));
+      routeList = sorted([...pageList().map((p) => p.route), ...deleted.filter((r): r is string => r !== null)]);
+    }
+    return routeList;
+  };
   const specsForRoute = (route: string): string[] => {
     if (specsFor === undefined) {
-      // Pages deleted in this diff still serve the specs written for them.
-      const deleted = changes.files.flatMap((f) => (f.status === 'D' && isInside(f.path) ? [adapter.routeOfPage(shown(f.path))] : []));
-      const routes = [...pageList().map((p) => p.route), ...deleted.filter((r): r is string => r !== null)];
       const base = basePathOf();
-      specsFor = createSpecMatcher(opts.specs, sorted(routes), 'basePath' in base ? base.basePath : '');
+      specsFor = createSpecMatcher(opts.specs, allRoutes(), 'basePath' in base ? base.basePath : '');
     }
     return specsFor(route);
   };
@@ -437,6 +445,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       // 5. walk the import graph up to routes.
       const newRoutes: string[] = [];
       let metadata: string[] = [];
+      let reachedRoute = false;
       if (mapsRoutes) {
         const unreadable = tsconfigEscalation(rel);
         if (unreadable !== null) return unreadable;
@@ -459,6 +468,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
         // Every route reached, as a page or through a layout, selects its specs or is a new route.
         for (const route of walk.routes) {
           mapped = true;
+          reachedRoute = true;
           const ids = specsForRoute(route);
           for (const id of ids) select.add(id);
           if (ids.length === 0) newRoutes.push(browserRoute(route));
@@ -480,7 +490,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       }
       // 7. nothing selected it and it reached no route.
       if (!mapped) return unmapped(rel, unmappedDetail(rel, metadata));
-      return { select: [...select], newRoutes };
+      return { select: [...select], newRoutes, ...(reachedRoute ? { reachedRoute: true as const } : {}) };
     }
 
     // 6. a deleted file is classified by its path alone. A deleted page never adds a new route;
@@ -491,12 +501,15 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       const unknownBasePath = basePathEscalation(rel);
       if (unknownBasePath !== null) return unknownBasePath;
     }
+    let reachedRoute = false;
     if (entry?.kind === 'page' && entry.route !== undefined) {
       mapped = true;
+      reachedRoute = true;
       for (const id of specsForRoute(entry.route)) select.add(id);
     } else if (entry?.kind === 'layout' && entry.coversDir !== undefined) {
       for (const page of pagesUnder(entry.coversDir)) {
         mapped = true;
+        reachedRoute = true;
         const ids = specsForRoute(page.route);
         for (const id of ids) select.add(id);
         if (ids.length === 0) newRoutes.push(browserRoute(page.route));
@@ -506,10 +519,10 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       // A renamed file is judged by its new name, which was evaluated in the first pass.
       const target = renameTarget(gitPath);
       const moved = target === null ? undefined : results.get(target);
-      if (moved !== undefined && moved.ignored !== true) return { select: moved.select, newRoutes: [] };
+      if (moved !== undefined && moved.ignored !== true) return { select: moved.select, newRoutes: [], ...(moved.reachedRoute ? { reachedRoute: true as const } : {}) };
       return escalate(rel, 'deleted', 'deleted, and its path maps to no route');
     }
-    return { select: [...select], newRoutes };
+    return { select: [...select], newRoutes, ...(reachedRoute ? { reachedRoute: true as const } : {}) };
   }
 
   // Rename sources go second so they can lean on their target's result.
@@ -533,6 +546,22 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     for (const route of result.newRoutes) newRoutes.add(route);
     if (result.escalation) escalations.push(result.escalation);
     if (result.warning) warnings.push(result.warning);
+  }
+
+  // A spec whose route no page file serves (an Astro base or default locale the config does not
+  // spell out, a Next.js rewrite, a pages/ route) can never be selected through a page. Whenever a
+  // change reached a page route, run it too (the fail-open choice) and say why. A spec with
+  // `sources` globs has its own mapping and is left alone.
+  const routeReaching = changes.files.filter((c) => results.get(c.path)?.reachedRoute === true).map((c) => shown(c.path));
+  if (mapsRoutes && routeReaching.length > 0 && escalations.length === 0) {
+    const served = new Set(allRoutes().flatMap((route) => specsForRoute(route)));
+    const orphans = opts.specs.filter((s) => !served.has(s.id) && s.frontmatter.sources.length === 0).sort((a, b) => a.id.localeCompare(b.id));
+    for (const spec of orphans) {
+      selected.set(spec.id, new Set([...(selected.get(spec.id) ?? []), ...routeReaching]));
+      warnings.push(
+        `spec ${spec.id} (route ${spec.frontmatter.route}) matches no page file; --changed selected it because a change reached a page route, and can otherwise select it only through sources or an escalation`,
+      );
+    }
   }
 
   const escalated = escalations.length > 0;

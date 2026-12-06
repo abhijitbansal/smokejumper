@@ -138,6 +138,8 @@ A route that a change reaches selects every spec whose `route`:
 
 Pages deleted in the diff still count when matching, so their specs are selected.
 
+A spec whose route no page file serves or matches (a Next.js rewrite, a locale prefix the page tree does not have such as `/en/about`, a `pages/` route, a route a shared config prefixes) can never be selected through a page. So whenever a change reaches a page route (as a page, through a layout, or as a deleted page), every such spec is selected as well, and a warning names each: `spec X (route R) matches no page file; --changed selected it because a change reached a page route, and can otherwise select it only through sources or an escalation` (D190). A spec with `sources` globs has its own mapping and is left out, and a change that reaches no page selects none of them. This applies to the adapters that map routes (`nextjs-app`, `astro`).
+
 With `nextjs-app` and a `basePath` in `next.config.*` (or `astro` and a `base` in `astro.config.*`), the spec routes are the paths the browser sees, so the `basePath` is stripped from each spec route before this matching: with `basePath: '/docs'`, a spec for `/docs/about` is selected by `app/about/page.tsx`, and a spec for `/docs` by `app/page.tsx`. A spec route outside the `basePath` is matched as written. A page with no spec is reported in `newRoutes` as the browser route, with the prefix (`/docs/about`, and `/docs` for the home page).
 
 ## Adapters

@@ -33,6 +33,8 @@ interface Expected {
   newRoutes?: string[];
   ignored?: string[];
   warning?: RegExp;
+  /** No warning matches this. */
+  noWarning?: RegExp;
   reason?: Record<string, string[]>;
   /** Some escalation has exactly this detail. */
   detail?: string;
@@ -940,6 +942,50 @@ const CASES: GoldenCase[] = [
     expected: { affected: [], escalated: false, ignored: ['README.md'] },
   },
 
+  // A spec whose route no page file serves (a rewrite, a locale prefix, a pages/ route) is selected when a page changes (final review B6).
+  {
+    name: 'a spec for a route no page serves is selected, with a warning, when a change reaches a page (a Next.js rewrite)',
+    specs: (base, r) => [...base, extraSpec(r, 'old-about', '/old-about')],
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: {
+      affected: ['about', 'old-about'],
+      escalated: false,
+      newRoutes: [],
+      reason: { about: ['app/about/page.tsx'], 'old-about': ['app/about/page.tsx'] },
+      warning: /^spec old-about \(route \/old-about\) matches no page file; --changed selected it because a change reached a page route/,
+    },
+  },
+  {
+    name: 'a spec for a route no page serves is also selected when the change reaches the page through a layout',
+    specs: (base, r) => [...base, extraSpec(r, 'old-shop', '/old-shop')],
+    edit: (r) => append(r, 'app/(shop)/layout.tsx'),
+    expected: { affected: ['cart', 'old-shop', 'products', 'products-id'], escalated: false, warning: /spec old-shop \(route \/old-shop\)/ },
+  },
+  {
+    name: 'a spec for a route no page serves is selected when a page is deleted',
+    specs: (base, r) => [...base, extraSpec(r, 'old-about', '/old-about')],
+    edit: (r) => removeFile(r, 'app/about/page.tsx'),
+    expected: { affected: ['about', 'old-about'], escalated: false, warning: /spec old-about \(route \/old-about\)/ },
+  },
+  {
+    name: 'a spec for a route no page serves is not selected by a change that reaches no page (control)',
+    specs: (base, r) => [...base, extraSpec(r, 'old-about', '/old-about')],
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'], noWarning: /old-about/ },
+  },
+  {
+    name: 'a spec with sources globs for a route no page serves keeps its own mapping and is not selected by a page change (control)',
+    specs: (base, r) => [...base, extraSpec(r, 'health', '/health', ['app/api/health/**'])],
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: ['about'], escalated: false, noWarning: /health/ },
+  },
+  {
+    name: 'a spec for a concrete URL that a dynamic page serves is not an orphan (control)',
+    specs: (base, r) => [...base, extraSpec(r, 'blog-hello', '/blog/hello')],
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: ['about'], escalated: false, noWarning: /matches no page file/ },
+  },
+
   // A config whose export is not an object literal can set basePath anywhere (final review B8).
   ...[
     ['a config re-exported from another file', 'next.config.js', "module.exports = require('../../next.base.config');\n"],
@@ -1049,6 +1095,7 @@ function check(name: string, result: ImpactResult, expected: Expected): void {
   if (expected.newRoutes) expect(result.newRoutes).toEqual(expected.newRoutes);
   if (expected.ignored) expect(result.ignoredFiles).toEqual(expected.ignored);
   if (expected.warning) expect(result.warnings.some((w) => expected.warning!.test(w))).toBe(true);
+  if (expected.noWarning) expect(result.warnings.filter((w) => expected.noWarning!.test(w))).toEqual([]);
   if (expected.reason) expect(result.reason).toEqual(expected.reason);
   if (expected.detail) expect(result.escalations.map((e) => e.detail)).toContain(expected.detail);
 }
@@ -1505,6 +1552,24 @@ describeSite(
     },
   ],
   'astro with a base that is not a literal',
+);
+
+describeSite(
+  'astro',
+  SITE_FILES_ASTRO_BASE('export default {};\n'),
+  { home: { route: '/' }, about: { route: '/about' }, 'about-en': { route: '/en/about' } },
+  [
+    {
+      name: 'a spec for the default-locale route no page file serves is selected, with a warning, when a page changes (final review B6)',
+      edit: (r) => append(r, 'src/pages/about.astro', '\n<p>new</p>\n'),
+      expected: {
+        affected: ['about', 'about-en'],
+        escalated: false,
+        warning: /^spec about-en \(route \/en\/about\) matches no page file/,
+      },
+    },
+  ],
+  'astro with a locale-prefixed spec',
 );
 
 describeSite(
