@@ -96,7 +96,7 @@ A `deployment_status` event carries no pull request base ref and no pull request
 The example above uses Netlify's deploy-preview URL pattern; use the pattern your host gives a pull request's preview.
 
 - The runner must be able to reach the URL. A preview behind deployment protection (Vercel Authentication, a Netlify password) answers 401, which the wait never accepts, or redirects to a login page, which then is what gets tested. Send the bypass header (see [Protected previews](#protected-previews)), allow the runner through, or test a server started in the job.
-- `base-url` overrides the config's `baseURL` for the run, so the config needs no preview URL for the action. `npx smokejumper baseline` has no `--base-url`: to record a baseline against a preview, set `PREVIEW_URL` (which the `init` config template reads) to its URL.
+- `base-url` overrides the config's `baseURL` for the run, so the config needs no preview URL for the action. To record a baseline against a preview, pass the same URL to `npx smokejumper baseline --base-url <preview URL>` (add `--dev-server` for a development server).
 - A URL that never answers 2xx or 3xx within `wait-timeout` fails the job with exit 2 and names the last status.
 
 ## Protected previews

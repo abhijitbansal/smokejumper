@@ -222,19 +222,27 @@ Usage: smokejumper baseline [options]
 record the current findings so that later runs fail only on new ones
 
 Options:
-  --spec <glob>  only specs whose id or file matches this glob
-  --crawl <url>  record what a crawl of this URL finds instead of running the
-                 specs
-  -h, --help     display help for command
+  --spec <glob>     only specs whose id or file matches this glob; the other
+                    routes keep their entries
+  --crawl <url>     record what a crawl of this URL finds instead of running the
+                    specs
+  --base-url <url>  override baseURL from the config
+  --dev-server      the target is a dev server: duplicate requests do not gate
+  --prune           also drop the entries of routes this run did not visit (a
+                    complete run only: not with --spec)
+  -h, --help        display help for command
 ```
 
 Records the current findings, so that later runs fail only on new ones.
 
-- Without `--crawl`, it runs the specs like `run`, against the config's `baseURL` (`--spec <glob>` picks some). With `--crawl <url>`, it crawls like `crawl`, from that URL's origin, and ignores `--spec`; that form works without a config. Viewports and `crawl.maxPages` come from the config. There is no `--base-url`, `--dev-server`, `--viewports`, `--max-pages` or `--json`. A URL whose origin is not the config's `baseURL` is crawled anonymously, as with `crawl` (no `--project` here).
-- Any existing baseline is ignored while it runs. Every finding that is not suppressed is written to `baseline.file` (default `smokejumper/baseline.json`), sorted by fingerprint, and stderr gets `baseline: wrote N finding(s) to <file>`.
-- The file is replaced, not merged: a baseline recorded with `--spec checkout` holds only that spec's findings.
+- Without `--crawl`, it runs the specs like `run`, against the config's `baseURL` (`--spec <glob>` picks some; `--base-url <url>` replaces `baseURL` for this run, so a baseline can be recorded against a preview). With `--crawl <url>`, it crawls like `crawl`, from that URL's origin, and ignores `--spec`; that form works without a config, and `--base-url` with it exits 2 (the crawl URL is the base). `--dev-server` applies to both and marks the run the same way as for `run` and `crawl`. Viewports and `crawl.maxPages` come from the config. There is no `--viewports`, `--max-pages` or `--json`. A URL whose origin is not the config's `baseURL` is crawled anonymously, as with `crawl` (no `--project` here).
+- Any existing baseline is ignored while it runs, so every finding shows. Every finding that is not suppressed is written to `baseline.file` (default `smokejumper/baseline.json`), sorted by fingerprint, and stderr gets `baseline: wrote N finding(s) to <file>`, with N the entries of the whole file.
+- The file is merged, by route (D160): the entries of every route the run visited are replaced, so a finding you fixed drops out, and the entries of every other route are kept. A baseline recorded with `--spec checkout` therefore changes only the routes of that spec, and a full run keeps the entries of a route that has lost its spec. stderr then says `baseline: kept N entries of routes this run did not visit`.
+- `--prune` also drops the entries of routes the run did not visit (a deleted page or spec) and says `baseline: pruned N entries of routes this run did not visit`. It needs a complete run, so `--prune` with `--spec` exits 2. With `--crawl`, pages past `crawl.maxPages` count as not visited.
+- A run that did not complete never rewrites the file: when a page pass was skipped for the time budget, or a check did not finish on a page, stderr says `error: baseline not written: the run did not complete (...)`, the file stays as it was (or is not created) and the exit code is 3. A baseline run calls no model, so a flow that needs one does not count.
+- A baseline file that is not a version 1 baseline exits 2 before any browser starts, and is not overwritten.
 - The run directory and its reports are written as for any run, but no verdict line is printed.
-- Exit 0 whatever was found; 2 for a config, spec or infrastructure error.
+- Exit 0 whatever was found; 3 when the run did not complete; 2 for a flag conflict, a config, spec, baseline-file or infrastructure error.
 
 ## report
 
@@ -329,7 +337,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | 0 | Pass | No gating findings. `impact`, `init`, `report`, `comment` and `baseline` exit 0 when they did their job. |
 | 1 | Gating findings | A new finding from a gating check, on a spec that is not a draft or on a crawled page that no draft spec covers. |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a Node older than 22.18 (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
-| 3 | Budget exceeded before completion | The time budget (`budget.maxMinutes`) ran out and page passes were skipped, with no gating finding. |
+| 3 | Budget exceeded before completion | The time budget (`budget.maxMinutes`) ran out and page passes were skipped, with no gating finding. `baseline` exits 3 for the same cause, or a check that did not finish, whatever it found, and then writes no file. |
 
 1 wins over 3: a run with gating findings and skipped passes exits 1.
 

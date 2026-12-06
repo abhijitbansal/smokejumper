@@ -19,6 +19,7 @@ import {
   executeRun,
   InfraError,
   RunInterruptedError,
+  carryOverEntries,
   readBaseline,
   writeBaseline,
   silentLogger,
@@ -289,14 +290,49 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   return report.summary.exitCode;
 }
 
-export async function recordBaseline(args: ExecuteArgs): Promise<number> {
+const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
+const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);
+
+/**
+ * Why the pages of a run are not the whole picture, empty when they are. `summary.exitCode` cannot say: a
+ * baseline run gates on everything it finds, and exit 1 hides an exit-3 cause. A flow that needs a model is
+ * not counted: a baseline run never calls one (D160).
+ */
+function incompleteReasons(report: Report): string[] {
+  const skipped = report.pages.filter((p) => p.skipped !== undefined).length;
+  const unfinished = report.pages.filter((p) => (p.incomplete?.length ?? 0) > 0).length;
+  const reasons: string[] = [];
+  if (skipped > 0) reasons.push(`${passes(skipped)} skipped for the time budget`);
+  if (unfinished > 0) reasons.push(`a check did not finish on ${passes(unfinished)}`);
+  // a skipped pass sets this flag too: name it only when no pass shows why
+  if (report.summary.budgetExhausted && skipped === 0) reasons.push('the budget ran out');
+  return reasons;
+}
+
+/**
+ * Runs without the baseline and writes what it found: the entries of every route the run visited are
+ * replaced, those of other routes stay, and `prune` drops them (D160). A run that did not complete writes
+ * nothing and exits 3: a partial view would delete the entries of the pages it never reached.
+ */
+export async function recordBaseline(args: ExecuteArgs, options: { prune?: boolean } = {}): Promise<number> {
   // recording a baseline never spends model budget: flows replay from the cache and rules only
   args = { ...args, opts: { ...args.opts, model: false, judge: false } };
-  const { report } = await buildRunReport(args, { useBaseline: false });
   const file = resolve(args.config.root, args.config.baseline.file);
-  const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed'));
+  // read first, so a file that is not a baseline stops the command before a browser starts
+  const existing = await readBaseline(file);
+  const { report } = await buildRunReport(args, { useBaseline: false });
+  const reasons = incompleteReasons(report);
+  if (reasons.length > 0) {
+    args.io.err(`error: baseline not written: the run did not complete (${reasons.join('; ')}). The baseline file was not changed.\n`);
+    return 3;
+  }
+  const visited = new Set(report.pages.map((p) => p.route));
+  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true);
+  const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed'), kept);
   const n = baseline.entries.length;
   args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
+  if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
+  if (pruned > 0) args.io.err(`baseline: pruned ${entries(pruned)} of routes this run did not visit\n`);
   return 0;
 }
 

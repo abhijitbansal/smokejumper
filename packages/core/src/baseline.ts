@@ -23,8 +23,26 @@ export async function readBaseline(file: string): Promise<Baseline | null> {
   return data;
 }
 
-export async function writeBaseline(file: string, findings: Finding[]): Promise<Baseline> {
-  const byFingerprint = new Map<string, Baseline['entries'][number]>();
+export type BaselineEntry = Baseline['entries'][number];
+
+/**
+ * What a run leaves of the baseline already on disk, keyed by route (D160). A run replaces the entries of
+ * every route it visited, so a fixed finding drops out and a re-baselined route never keeps a stale one.
+ * The entries of routes it did not visit stay (a `--spec` run is narrow), unless `prune` drops them too:
+ * pruning is for a run that visited every route there is. `pruned` counts only what `prune` dropped.
+ */
+export function carryOverEntries(
+  existing: Baseline | null,
+  visitedRoutes: ReadonlySet<string>,
+  prune: boolean,
+): { kept: BaselineEntry[]; pruned: number } {
+  const unvisited = (existing?.entries ?? []).filter((e) => !visitedRoutes.has(e.route));
+  return prune ? { kept: [], pruned: unvisited.length } : { kept: unvisited, pruned: 0 };
+}
+
+/** Writes the findings and the entries to keep, one per fingerprint (a finding wins), sorted by fingerprint. */
+export async function writeBaseline(file: string, findings: Finding[], keep: BaselineEntry[] = []): Promise<Baseline> {
+  const byFingerprint = new Map<string, BaselineEntry>(keep.map((e) => [e.fingerprint, e]));
   for (const f of findings) {
     byFingerprint.set(f.fingerprint, { fingerprint: f.fingerprint, source: f.source, route: f.route, message: f.message });
   }

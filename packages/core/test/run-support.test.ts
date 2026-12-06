@@ -2,7 +2,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../src/index';
-import { createRunDir, pageKey, readBaseline, routeSlug, writeBaseline } from '../src/index';
+import { carryOverEntries, createRunDir, pageKey, readBaseline, routeSlug, writeBaseline } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('createRunDir', () => {
@@ -44,6 +44,41 @@ describe('baseline files', () => {
     const text = await readFile(file, 'utf8');
     expect(text.endsWith('\n')).toBe(true);
     expect(await readBaseline(file)).toEqual(written);
+  });
+
+  describe('merging a run into an existing baseline', () => {
+    const entry = (fingerprint: string, route: string) => ({ fingerprint, source: 'overflow' as const, route, message: `m ${fingerprint}` });
+    const existing = { version: 1 as const, createdAt: '2026-12-01T00:00:00.000Z', entries: [entry('a1', '/a'), entry('a2', '/a'), entry('b1', '/b'), entry('c1', '/c')] };
+
+    it('keeps the entries of routes the run did not visit and drops those of routes it did', () => {
+      expect(carryOverEntries(existing, new Set(['/a', '/c']), false)).toEqual({ kept: [entry('b1', '/b')], pruned: 0 });
+    });
+
+    it('keeps nothing with prune, and counts the entries it dropped from routes the run did not visit', () => {
+      expect(carryOverEntries(existing, new Set(['/a']), true)).toEqual({ kept: [], pruned: 2 });
+    });
+
+    it('keeps every entry when the run visited no route in it, and none are pruned when every route was visited', () => {
+      expect(carryOverEntries(existing, new Set(['/x']), false).kept).toEqual(existing.entries);
+      expect(carryOverEntries(existing, new Set(['/a', '/b', '/c']), true)).toEqual({ kept: [], pruned: 0 });
+    });
+
+    it('has nothing to carry over without a baseline file', () => {
+      expect(carryOverEntries(null, new Set(['/a']), false)).toEqual({ kept: [], pruned: 0 });
+      expect(carryOverEntries(null, new Set(['/a']), true)).toEqual({ kept: [], pruned: 0 });
+    });
+
+    it('writeBaseline writes the new findings together with the kept entries, sorted by fingerprint, the new finding winning a shared fingerprint', async () => {
+      const dir = await makeTempDir('sj-base-');
+      const file = join(dir, 'b.json');
+      const written = await writeBaseline(file, [finding('b2', '/b'), finding('a0', '/a')], [entry('c1', '/c'), entry('b2', '/stale')]);
+      expect(written.entries).toEqual([
+        { fingerprint: 'a0', source: 'overflow', route: '/a', message: 'm a0' },
+        { fingerprint: 'b2', source: 'overflow', route: '/b', message: 'm b2' },
+        { fingerprint: 'c1', source: 'overflow', route: '/c', message: 'm c1' },
+      ]);
+      expect(await readBaseline(file)).toEqual(written);
+    });
   });
 
   it('rejects a file that is not a baseline', async () => {

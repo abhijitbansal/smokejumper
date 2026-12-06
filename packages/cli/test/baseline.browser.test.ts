@@ -79,6 +79,133 @@ describe('baseline command and baseline-aware runs', () => {
     expect(file.entries.map((e: { route: string; source: string }) => `${e.source} ${e.route}`)).toEqual(['overflow /other']);
   });
 
+  describe('merging into an existing baseline file', () => {
+    const baselineFile = (cwd: string) => join(cwd, 'smokejumper', 'baseline.json');
+    /** `<source> <route>` of every entry, sorted: the file orders them by fingerprint, which says nothing here. */
+    const entriesOf = async (cwd: string): Promise<string[]> =>
+      (JSON.parse(await readFile(baselineFile(cwd), 'utf8')) as { entries: Array<{ source: string; route: string }> }).entries
+        .map((e) => `${e.source} ${e.route}`)
+        .sort();
+    /** A baseline that holds one entry for a route no spec covers any more. */
+    const GONE = {
+      version: 1,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      entries: [{ fingerprint: 'f'.repeat(64), source: 'overflow', route: '/gone', message: 'a wide table on a deleted page' }],
+    };
+
+    it('--spec replaces the entries of the selected routes and keeps those of every other route', async () => {
+      const cwd = await project({ 'smokejumper/specs/other.md': spec('/other') });
+      extraBug = true;
+      try {
+        expect((await runCli(['baseline'], { cwd })).code).toBe(0);
+      } finally {
+        extraBug = false;
+      }
+      expect(await entriesOf(cwd)).toEqual(['a11y /page', 'overflow /other', 'overflow /page']);
+
+      // /page no longer has the wide table: its overflow entry goes, /other's stays
+      const r = await runCli(['baseline', '--spec', 'page'], { cwd });
+      expect(r.code).toBe(0);
+      expect(await entriesOf(cwd)).toEqual(['a11y /page', 'overflow /other']);
+      expect(r.stderr).toContain('baseline: wrote 2 findings to ');
+      expect(r.stderr).toContain('baseline: kept 1 entry of routes this run did not visit');
+    });
+
+    it('a run without --spec also keeps the entries of routes it did not visit, and --prune drops them', async () => {
+      const cwd = await project({ 'smokejumper/baseline.json': JSON.stringify(GONE) });
+      const merged = await runCli(['baseline'], { cwd });
+      expect(merged.code).toBe(0);
+      expect(await entriesOf(cwd)).toEqual(['a11y /page', 'overflow /gone']);
+      expect(merged.stderr).toContain('baseline: kept 1 entry of routes this run did not visit');
+
+      const pruned = await runCli(['baseline', '--prune'], { cwd });
+      expect(pruned.code).toBe(0);
+      expect(await entriesOf(cwd)).toEqual(['a11y /page']);
+      expect(pruned.stderr).toContain('baseline: wrote 1 finding to ');
+      expect(pruned.stderr).toContain('baseline: pruned 1 entry of routes this run did not visit');
+      expect(pruned.stderr).not.toContain('kept');
+    });
+
+    it('--prune with --spec exits 2 and leaves the file alone, since a narrowed run has not seen every route', async () => {
+      const cwd = await project({ 'smokejumper/baseline.json': JSON.stringify(GONE) });
+      const before = await readFile(baselineFile(cwd), 'utf8');
+      const r = await runCli(['baseline', '--prune', '--spec', 'page'], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toBe('error: --prune needs a complete run: leave out --spec\n');
+      expect(await readFile(baselineFile(cwd), 'utf8')).toBe(before);
+    });
+
+    // maxMinutes must be positive, and 1e-300 minutes is added to the clock as nothing at all: the deadline is the
+    // moment the run starts, so every page pass is skipped for the time budget, however fast the machine is.
+    const noTime = (): string => `export default { baseURL: '${server.url}', viewports: [375], budget: { maxMinutes: 1e-300 } };\n`;
+
+    it('a run that did not complete exits 3 and never rewrites the file', async () => {
+      const cwd = await project({ 'smokejumper.config.ts': noTime(), 'smokejumper/baseline.json': JSON.stringify(GONE) });
+      const before = await readFile(baselineFile(cwd), 'utf8');
+      const r = await runCli(['baseline', '--prune'], { cwd });
+      expect(r.code).toBe(3);
+      expect(r.stderr).toContain('error: baseline not written: the run did not complete (1 page pass skipped for the time budget)');
+      expect(await readFile(baselineFile(cwd), 'utf8')).toBe(before);
+      // the report of the incomplete run is still written, so the user can see why
+      expect((await latestRun(cwd)).report.pages).toMatchObject([{ route: '/page', skipped: 'time' }]);
+    });
+
+    it('a run that did not complete creates no baseline file when there was none', async () => {
+      const cwd = await project({ 'smokejumper.config.ts': noTime() });
+      const r = await runCli(['baseline'], { cwd });
+      expect(r.code).toBe(3);
+      await expect(readFile(baselineFile(cwd), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    it('a baseline file that is not a baseline stops the run with exit 2 instead of being overwritten', async () => {
+      const cwd = await project({ 'smokejumper/baseline.json': '{"version":9}' });
+      const r = await runCli(['baseline'], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('is not a smokejumper baseline');
+      expect(await readFile(baselineFile(cwd), 'utf8')).toBe('{"version":9}');
+    });
+  });
+
+  describe('--base-url and --dev-server', () => {
+    it('--base-url records the findings of that URL, where the config baseURL does not answer', async () => {
+      const dead = await startServer();
+      const deadUrl = dead.url;
+      await dead.close();
+      const cwd = await tempProject({ 'smokejumper.config.ts': config(deadUrl), 'smokejumper/specs/page.md': spec('/page') }, { linkCli: true });
+      const without = await runCli(['baseline'], { cwd });
+      expect(without.code).toBe(2);
+      expect(without.stderr).toContain(`cannot reach ${deadUrl}`);
+
+      const r = await runCli(['baseline', '--base-url', server.url], { cwd });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('baseline: wrote 1 finding to ');
+      expect((await latestRun(cwd)).report.run.baseURL).toBe(server.url);
+    });
+
+    it('--base-url that is not an http(s) URL exits 2', async () => {
+      const r = await runCli(['baseline', '--base-url', 'ftp://example.com'], { cwd: await project() });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toBe('error: --base-url "ftp://example.com" is not an http(s) URL\n');
+    });
+
+    it('--dev-server marks the run as a dev server run, and a run without it is not', async () => {
+      const cwd = await project();
+      expect((await runCli(['baseline'], { cwd })).code).toBe(0);
+      expect((await latestRun(cwd)).report.run.devServer).toBe(false);
+      expect((await runCli(['baseline', '--dev-server'], { cwd })).code).toBe(0);
+      expect((await latestRun(cwd)).report.run.devServer).toBe(true);
+    });
+
+    it('--dev-server applies to --crawl too, and --base-url does not (the crawl URL is the base)', async () => {
+      const cwd = await tempProject();
+      expect((await runCli(['baseline', '--crawl', `${server.url}/other`, '--dev-server'], { cwd })).code).toBe(0);
+      expect((await latestRun(cwd)).report.run.devServer).toBe(true);
+      const r = await runCli(['baseline', '--crawl', `${server.url}/other`, '--base-url', server.url], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toBe('error: --base-url does not apply with --crawl: the crawl URL is the base\n');
+    });
+  });
+
   it('--crawl <url> records what a crawl finds, without a config', async () => {
     const cwd = await tempProject();
     const r = await runCli(['baseline', '--crawl', `${server.url}/other`], { cwd });
