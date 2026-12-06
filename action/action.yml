@@ -285,6 +285,14 @@ runs:
         fi
         unset SJ_HEADERS
 
+        # `npx --no-install` exits 1 when the CLI is not a dependency of the project, the same code as "gating
+        # findings", so say what is wrong and record exit 2 (a setup error) before anything runs.
+        if ! npx --no-install smokejumper --version > /dev/null; then
+          echo "::error::smokejumper: smokejumper is not installed in $PWD (the working-directory). Add it to the project (npm i -D smokejumper) and install your dependencies before this action."
+          echo "exit-code=2" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
         runs="$SJ_RUNS_DIR"
         before="$(cat "$runs/latest.txt" 2>/dev/null || true)"
         json="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper-report.json"

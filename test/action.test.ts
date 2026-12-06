@@ -406,6 +406,12 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       join(bin, 'npx'),
       [
         '#!/usr/bin/env bash',
+        // the install check (`npx --no-install smokejumper --version`) is answered on its own, so FAKE_ARGS keeps the arguments of the real command
+        'if [ "${3:-}" = "--version" ]; then',
+        '  echo "0.0.0-fake"',
+        '  if [ "${FAKE_VERSION_EXIT:-0}" != 0 ]; then echo "npm error npx canceled due to missing packages (fake)" >&2; fi',
+        '  exit "${FAKE_VERSION_EXIT:-0}"',
+        'fi',
         'printf "%s\\n" "$@" > "$FAKE_ARGS"',
         'printf "%s" "${SMOKEJUMPER_API_KEY-<unset>}" > "$FAKE_KEY"',
         'printf "%s" "${GITHUB_TOKEN-<unset>}" > "$FAKE_TOKEN"',
@@ -647,6 +653,27 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(args()).toContain(`origin/${hostile}`);
       expect(() => readFileSync(join(work, 'pwned'))).toThrow();
       expect(() => readFileSync(join(work, 'pwned2'))).toThrow();
+    });
+
+    it('records exit 2 with an error naming the missing install, and runs nothing, when smokejumper is not installed (final review C1)', async () => {
+      const ran = await runStepScript('run', { extraEnv: { FAKE_VERSION_EXIT: '1', FAKE_RUN_ID: 'r1', FAKE_EXIT: '1' } });
+      expect(ran.code).toBe(0);
+      expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '2' });
+      const errors = ran.stdout.split('\n').filter((l) => l.startsWith('::error::'));
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(/smokejumper is not installed/);
+      expect(errors[0]).toContain('npm i -D smokejumper');
+      expect(errors[0]).not.toMatch(/gating findings/);
+      expect(existsSync(join(dir, 'args'))).toBe(false);
+      expect(existsSync(join(work, '.smokejumper'))).toBe(false);
+    });
+
+    it('does not run the install check as the real command, and passes it when the CLI answers', async () => {
+      const ran = await runStepScript('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
+      expect(ran.code).toBe(0);
+      expect(ran.stdout).not.toContain('::error::');
+      expect(args()).toContain('run');
+      expect(parseOutputs(outputFile)['exit-code']).toBe('0');
     });
 
     it('records exit 2 and no report when smokejumper fails before it writes one', async () => {
@@ -941,7 +968,8 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       const { action } = loadAction();
       const scripts = action.runs.steps.map((s) => s.run ?? '').join('\n');
       expect(scripts).not.toMatch(/npx\s+smokejumper/);
-      expect(scripts.match(/npx --no-install smokejumper/g)).toHaveLength(2);
+      // the install check, the run and the comment
+      expect(scripts.match(/npx --no-install smokejumper/g)).toHaveLength(3);
     });
 
     it('comments on pull requests only, with the token from github-token, without failing the job', async () => {
