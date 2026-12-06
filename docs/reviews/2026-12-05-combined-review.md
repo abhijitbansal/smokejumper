@@ -6,7 +6,7 @@
 
 **Not ready to launch publicly. Ready to dogfood locally as a QA assistant.** The architecture is right and unusually disciplined, the code checks find real bugs with evidence, and every plan item exists. But a launch means strangers run it on apps it was never tuned on, and today it can say PASS when it tested nothing, a stranger's first CI run fails at job setup, and the generated workflow points at a GitHub account someone else owns.
 
-The fix is not more features. It is six workstreams that make every "I could not test this" loud, make the test harness prove the gate, close two credential paths, and make the first ten minutes work for a stranger on a non-Next.js app. All of it fits before the npm release.
+The fix is not more features. It is seven phases of work (Phases 1-7 of the plan, after the owner actions) that make every "I could not test this" loud, make the test harness prove the gate, close two credential paths, and make the first ten minutes work for a stranger on a non-Next.js app. All of it fits before the npm release.
 
 ## What launch means (owner, 2026-12-05)
 
@@ -79,7 +79,7 @@ The CI path for a new user is also broken end to end: `init` writes `uses: smoke
 
 | Decision | Today | Change |
 | --- | --- | --- |
-| D62 | A failed `goto` or a throwing check is a warning | A page that never loaded, or a required check that did not complete, yields a gating `page-unreachable` / `check-incomplete` result on approved specs and never a passing JUnit case |
+| D62 | A failed `goto` or a throwing check is a warning | A page that never loaded, or a required check that did not complete, yields a gating `checkId: 'page'` finding (target `unreachable`), or exit 3 with the check listed in `PageResult.incomplete`, and never a passing JUnit case |
 | D82 | One draft raw makes the whole merged group non-gating; `skipped-no-model` is not incomplete | Gating is decided per observation before grouping; an approved flow that did not run is reported as incomplete (exit 3 or a `--require-flows` gate) |
 | D28 | Suppressions may omit a reason (warning) | Unchanged for drafts; approved specs may later require reasons (roadmap) |
 | D31 | Three framework values silently mean generic | Unchanged, but `init` and `impact` print the effective adapter; `.md`/`.mdx` pages and explicit `sources` beat built-in ignores |
