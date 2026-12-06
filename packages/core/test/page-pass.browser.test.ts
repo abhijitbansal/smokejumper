@@ -244,4 +244,73 @@ describe('runPagePass', () => {
     expect(r.page.status).toBeNull();
     expect(r.warnings.join(' ')).toMatch(/navigation failed/);
   });
+
+  it('a navigation timeout yields one gating page finding after one retry', async () => {
+    // A handler that never answers: the document request stays open until the navigation times out.
+    const hung = await startServer({ routes: { '/hang': () => {} } });
+    try {
+      const r = await runPagePass(
+        await input({
+          route: '/hang',
+          url: `${hung.url}/hang`,
+          key: 'hang@1440',
+          checks: [stubCheck({})],
+          timeouts: { navigationMs: 1000, networkIdleMs: 1500, settleMs: 50 },
+        }),
+      );
+      expect(hung.requests.filter((q) => q.url === '/hang')).toHaveLength(2);
+      expect(r.findings).toHaveLength(1);
+      expect(r.findings[0]).toMatchObject({
+        checkId: 'page',
+        target: 'unreachable',
+        severity: 'high',
+        gating: true,
+        route: '/hang',
+        viewport: 1440,
+      });
+      expect(r.findings[0]!.message).toMatch(/^Page did not load: .*Timeout 1000ms exceeded/);
+      expect(r.page.status).toBeNull();
+    } finally {
+      await hung.close();
+    }
+  });
+
+  it('a page that loads on the retry yields no page finding', async () => {
+    let attempts = 0;
+    const flaky = await startServer({
+      routes: {
+        '/flaky': (req, res) => {
+          attempts++;
+          if (attempts === 1) {
+            req.socket.destroy();
+            return;
+          }
+          res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+          res.end('<!doctype html><title>ok</title><h1>ok</h1>');
+        },
+      },
+    });
+    try {
+      const r = await runPagePass(
+        await input({ route: '/flaky', url: `${flaky.url}/flaky`, key: 'flaky@1440', checks: [stubCheck({})] }),
+      );
+      expect(attempts).toBe(2);
+      expect(r.page.status).toBe(200);
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
+    } finally {
+      await flaky.close();
+    }
+  });
+
+  it('a page that loads at once is requested once and yields no page finding', async () => {
+    const own = await startServer({ dir: pagesDir });
+    try {
+      const r = await runPagePass(await input({ url: `${own.url}/basic.html`, checks: [stubCheck({})] }));
+      expect(own.requests.filter((q) => q.url === '/basic.html')).toHaveLength(1);
+      expect(r.findings).toEqual([]);
+    } finally {
+      await own.close();
+    }
+  });
 });

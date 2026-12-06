@@ -20,6 +20,8 @@ interface TestCase {
   skip: string | null;
   timeMs: number | null;
   failures: Finding[];
+  /** The page behind this testcase never loaded, so the check could not run: an error, not a pass. */
+  errors: Finding[];
 }
 
 // Characters outside XML 1.0's Char production, lone surrogates included (the `u` flag reads a
@@ -72,6 +74,8 @@ function failureText(f: Finding): string {
  * Every gating finding is a `<failure>` in the testcase of each width it was seen at (a gating
  * `flow` finding in its flow's testcase), so the failures match the exit code. Flows skipped
  * for the budget or for want of a model, and page passes skipped for time, are `<skipped/>`.
+ * A gating `page` finding (the page never loaded) makes every check testcase at its widths an
+ * `<error>`: the checks could not run, so none of them may read as passed.
  * Non-gating findings (baseline, suppressed, report-only) are left to report.json.
  */
 export function renderJunit(report: Report): string {
@@ -80,7 +84,7 @@ export function renderJunit(report: Report): string {
     let cases = suites.get(route);
     if (cases === undefined) suites.set(route, (cases = new Map()));
     let tc = cases.get(name);
-    if (tc === undefined) cases.set(name, (tc = { name, ...init, ran: false, skip: null, timeMs: null, failures: [] }));
+    if (tc === undefined) cases.set(name, (tc = { name, ...init, ran: false, skip: null, timeMs: null, failures: [], errors: [] }));
     return tc;
   };
   const checkCase = (route: string, source: string, width: number | null): TestCase => {
@@ -134,6 +138,16 @@ export function renderJunit(report: Report): string {
       continue;
     }
     const widths = finding.viewports.length > 0 ? [...new Set(finding.viewports)] : [null];
+    if (finding.source === 'page') {
+      for (const width of widths) {
+        for (const check of PAGE_CHECKS) {
+          const tc = checkCase(finding.route, check, width);
+          tc.errors.push(finding);
+          tc.ran = true;
+        }
+      }
+      continue;
+    }
     for (const width of widths) {
       const tc = checkCase(finding.route, finding.source, width);
       tc.failures.push(finding);
@@ -143,6 +157,7 @@ export function renderJunit(report: Report): string {
 
   let total = 0;
   let failed = 0;
+  let errored = 0;
   let skippedTotal = 0;
   const body: string[] = [];
   for (const route of [...suites.keys()].sort(byText)) {
@@ -151,12 +166,17 @@ export function renderJunit(report: Report): string {
     );
     const lines: string[] = [];
     let suiteFailed = 0;
+    let suiteErrored = 0;
     let suiteSkipped = 0;
     for (const tc of cases) {
       const open = `    <testcase name="${xmlAttr(tc.name)}" classname="${xmlAttr(route)}"${tc.timeMs === null ? '' : ` time="${seconds(tc.timeMs)}"`}`;
-      if (tc.failures.length > 0) {
-        suiteFailed++;
+      if (tc.errors.length > 0 || tc.failures.length > 0) {
+        if (tc.errors.length > 0) suiteErrored++;
+        else suiteFailed++;
         lines.push(`${open}>`);
+        for (const f of tc.errors) {
+          lines.push(`      <error message="${xmlAttr(f.message)}" type="${xmlAttr(f.severity)}">${xmlText(failureText(f))}</error>`);
+        }
         for (const f of tc.failures) {
           lines.push(`      <failure message="${xmlAttr(f.message)}" type="${xmlAttr(f.severity)}">${xmlText(failureText(f))}</failure>`);
         }
@@ -170,9 +190,10 @@ export function renderJunit(report: Report): string {
     }
     total += cases.length;
     failed += suiteFailed;
+    errored += suiteErrored;
     skippedTotal += suiteSkipped;
     body.push(
-      `  <testsuite name="${xmlAttr(route)}" tests="${cases.length}" failures="${suiteFailed}" errors="0" skipped="${suiteSkipped}" time="${seconds(suiteMs.get(route) ?? 0)}">`,
+      `  <testsuite name="${xmlAttr(route)}" tests="${cases.length}" failures="${suiteFailed}" errors="${suiteErrored}" skipped="${suiteSkipped}" time="${seconds(suiteMs.get(route) ?? 0)}">`,
       ...lines,
       '  </testsuite>',
     );
@@ -180,7 +201,7 @@ export function renderJunit(report: Report): string {
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<testsuites name="smokejumper" tests="${total}" failures="${failed}" errors="0" skipped="${skippedTotal}" time="${seconds(report.run.durationMs)}">`,
+    `<testsuites name="smokejumper" tests="${total}" failures="${failed}" errors="${errored}" skipped="${skippedTotal}" time="${seconds(report.run.durationMs)}">`,
     ...body,
     '</testsuites>',
     '',

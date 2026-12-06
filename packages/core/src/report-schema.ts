@@ -11,6 +11,7 @@ const source = z.enum([
   'broken-links',
   'vitals',
   'flow',
+  'page',
 ]);
 const suppression = z.object({ pattern: z.string(), reason: z.string().optional() });
 const requestRef = z.object({

@@ -248,6 +248,49 @@ describe('renderJunit', () => {
     expect(a.attrs).toMatchObject({ tests: '12', skipped: '6' });
   });
 
+  it('junit marks checks of an unreachable page as errored', () => {
+    const unreachable = make(1, {
+      source: 'page',
+      severity: 'high',
+      route: '/slow',
+      viewports: [375, 1440],
+      message: 'Page did not load: page.goto: Timeout 30000ms exceeded.',
+    });
+    const real = make(2, { source: 'overflow', route: '/ok', viewports: [375], message: 'Page scrolls sideways' });
+    const root = parse(
+      renderJunit(
+        report([unreachable, real], {
+          pages: [page('/slow', 375, { status: null }), page('/slow', 1440, { status: null }), page('/ok', 375)],
+        }),
+      ),
+    );
+    const slow = suite(root, '/slow');
+    expect(slow.children.map((c) => c.attrs.name)).toEqual([
+      'overflow@375',
+      'duplicate-requests@375',
+      'console@375',
+      'failed-requests@375',
+      'a11y@375',
+      'broken-links@375',
+      'overflow@1440',
+      'duplicate-requests@1440',
+      'console@1440',
+      'failed-requests@1440',
+      'a11y@1440',
+      'broken-links@1440',
+    ]);
+    for (const tc of slow.children) {
+      expect(tc.children.map((c) => [c.name, c.attrs.message, c.attrs.type])).toEqual([
+        ['error', 'Page did not load: page.goto: Timeout 30000ms exceeded.', 'high'],
+      ]);
+    }
+    expect(slow.attrs).toMatchObject({ tests: '12', failures: '0', errors: '12', skipped: '0' });
+    // Positive control: an ordinary gating finding on another route is still a <failure>, not an <error>.
+    expect(failureMessages(testcase(root, '/ok', 'overflow@375'))).toEqual(['Page scrolls sideways']);
+    expect(suite(root, '/ok').attrs).toMatchObject({ tests: '6', failures: '1', errors: '0' });
+    expect(root.attrs).toMatchObject({ tests: '18', failures: '1', errors: '12' });
+  });
+
   it('does not mark a width skipped when another pass of the same route ran at it', () => {
     const root = parse(renderJunit(report([], { pages: [page('/p', 375, { url: 'http://x/p/1' }), page('/p', 375, { url: 'http://x/p/2', skipped: 'time' })] })));
     expect(suite(root, '/p').attrs.skipped).toBe('0');

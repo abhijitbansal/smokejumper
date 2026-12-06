@@ -10,8 +10,12 @@ import type {
   Evidence,
   LinkStatusCache,
   PageResult,
+  RawFinding,
   RunOutcome,
 } from './types';
+
+/** One try and one retry (D139): a single slow or dropped first request must not gate a run. */
+const NAVIGATION_ATTEMPTS = 2;
 
 export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**/sign-out*'];
 
@@ -156,13 +160,19 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
 
     let status: number | null = null;
     let navigated = false;
-    try {
-      const response = await page.goto(input.url, { waitUntil: 'load', timeout: navigationMs });
-      status = response?.status() ?? null;
-      navigated = true;
-    } catch (e) {
-      warnings.push(`navigation failed for ${input.url}: ${(e as Error).message.split('\n')[0]}`);
+    let navigationError: string | null = null;
+    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
+      try {
+        const response = await page.goto(input.url, { waitUntil: 'load', timeout: navigationMs });
+        status = response?.status() ?? null;
+        navigated = true;
+      } catch (e) {
+        navigationError = (e as Error).message.split('\n')[0] as string;
+        // A timed-out navigation stays pending in the browser and swallows the retry: cancel it first.
+        if (attempt < NAVIGATION_ATTEMPTS) await page.goto('about:blank').catch(() => undefined);
+      }
     }
+    if (!navigated) warnings.push(`navigation failed for ${input.url}: ${navigationError}`);
 
     if (navigated) {
       try {
@@ -180,11 +190,22 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       }
     }
 
-    const raw: Array<{ plugin: CheckPlugin; finding: Awaited<ReturnType<CheckSession['evaluate']>>[number] }> = [];
+    const raw: Array<{ finding: RawFinding }> = [];
+    if (!navigated) {
+      raw.push({
+        finding: {
+          checkId: 'page',
+          target: 'unreachable',
+          severity: 'high',
+          gating: true,
+          message: `Page did not load: ${navigationError}`,
+        },
+      });
+    }
     const metrics: Record<string, number | null> = {};
     for (const { plugin, session } of sessions) {
       try {
-        for (const finding of await session.evaluate()) raw.push({ plugin, finding });
+        for (const finding of await session.evaluate()) raw.push({ finding });
       } catch (e) {
         warnings.push(`check ${plugin.id} failed during evaluate: ${(e as Error).message.split('\n')[0]}`);
       }

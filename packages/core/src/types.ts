@@ -9,7 +9,7 @@ export type CheckId =
   | 'a11y'
   | 'broken-links'
   | 'vitals';
-export type FindingSource = CheckId | 'flow';
+export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
 export interface RequestRef {
