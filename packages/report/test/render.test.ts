@@ -95,6 +95,102 @@ describe('renderHtml', () => {
     expect(renderHtml(base)).not.toContain('incomplete:');
   });
 
+  it('prints the model cost with four decimals, never a raw float', () => {
+    const base = report([]);
+    const html = renderHtml({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
+    expect(html).toContain('$0.3000');
+    expect(html).not.toContain('0.30000000000000004');
+  });
+
+  it('prints vitals with their units and says not measured for a null one', () => {
+    const html = renderHtml(report());
+    expect(html).toContain('LCP 120 ms');
+    expect(html).toContain('CLS 0');
+    expect(html).toContain('INP not measured');
+    expect(html).toContain('TTFB 5 ms');
+    expect(html).not.toContain('n/a');
+    expect(html).not.toContain('null');
+  });
+
+  it('lists new routes and the drafts written for them, linked relative to the run directory', () => {
+    const html = renderHtml(
+      report([], {
+        newRoutes: ['/pricing', '/about'],
+        drafts: [{ route: '/pricing', file: 'drafts/pricing.md', drafted: 'skeleton' }],
+      }),
+    );
+    expect(html).toContain('<code>/pricing</code>');
+    expect(html).toContain('<code>/about</code>');
+    expect(html).toContain('href="drafts/pricing.md"');
+    expect(html).toContain('skeleton');
+    const none = renderHtml(report([]));
+    expect(none).not.toContain('New routes');
+    expect(none).not.toContain('Drafts');
+  });
+
+  it('shows the proposed expectation and an expectation error of a flow, escaped', () => {
+    const html = renderHtml(
+      report([], {
+        flows: [
+          {
+            specId: 'checkout', route: '/checkout', flowId: 'place-order', viewport: 375, status: 'failed', attempts: 1,
+            steps: [], modelCalls: 1, durationMs: 10,
+            expect: { text: 'Order confirmed', status: 'failed', proposed: { selector: '<h1>', text: 'Thanks' }, error: 'No heading matched' },
+          },
+        ],
+      }),
+    );
+    expect(html).toContain('Proposed expectation');
+    expect(html).toContain('&quot;text&quot;: &quot;Thanks&quot;');
+    expect(html).toContain('&lt;h1&gt;');
+    expect(html).not.toContain('<h1>"');
+    expect(html).toContain('No heading matched');
+  });
+
+  it('links a judgment screenshot', () => {
+    const html = renderHtml(
+      report([], {
+        judgments: [{ specId: 'a', route: '/a', invariant: 'Looks right', verdict: 'unsure', reason: 'Hard to tell', evidence: { screenshot: 'judge/a b.png' } }],
+      }),
+    );
+    expect(html).toContain('href="judge/a%20b.png"');
+  });
+
+  it('links the axe rule help for an https helpUrl and ignores any other scheme', () => {
+    const url = 'https://dequeuniversity.com/rules/axe/4.10/image-alt';
+    const linked = renderHtml(report([finding({ source: 'a11y', details: { helpUrl: url } })]));
+    expect(linked).toContain(`href="${url}"`);
+    expect(linked).toContain('rel="noopener noreferrer"');
+    const unsafe = renderHtml(report([finding({ source: 'a11y', details: { helpUrl: 'javascript:alert(1)' } })]));
+    expect(unsafe).not.toContain('javascript:');
+    expect(renderHtml(report([finding({ details: { helpUrl: 42 } })]))).not.toContain('rule help');
+  });
+
+  it('gives every trace a show-trace command to copy', () => {
+    const html = renderHtml(report());
+    expect(html).toContain('npx playwright show-trace traces/products@375.zip');
+  });
+
+  it('shows the gating findings as cards before the full table, and only those', () => {
+    const html = renderHtml(
+      report([
+        finding({ id: 'gate000000001', message: 'gating message one', gating: true }),
+        finding({ id: 'base000000002', fingerprint: 'b'.repeat(64), message: 'baseline message two', gating: false, status: 'baseline' }),
+      ]),
+    );
+    const tableAt = html.indexOf('<table><caption>2 findings');
+    expect(tableAt).toBeGreaterThan(-1);
+    const before = html.slice(0, tableAt);
+    expect(before).toContain('gating message one');
+    expect(before).not.toContain('baseline message two');
+    expect(html.slice(tableAt)).toContain('baseline message two');
+  });
+
+  it('says there is nothing gating when no finding gates', () => {
+    const html = renderHtml(report([finding({ gating: false, status: 'baseline' })]));
+    expect(html).toContain('No gating findings.');
+  });
+
   it('shows warnings, flows, judgments and impact when present', () => {
     const html = renderHtml(
       report([], {
