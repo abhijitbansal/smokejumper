@@ -85,7 +85,7 @@ tailwind.config.*  postcss.config.*  next.config.*  middleware.*  src/middleware
 .env*  tsconfig*.json  smokejumper.config.*
 ```
 
-So does any `.css`, `.scss`, `.sass` or `.less` file that is not a CSS module (`*.module.*`), and any file the adapter classifies as root-level: for `nextjs-app`, the root layout family and `global-error` in the app directory, and `middleware`, `proxy`, `instrumentation` and `instrumentation-client` at the project root or in `src/`.
+So does any `.css`, `.scss`, `.sass` or `.less` file that is not a CSS module (`*.module.*`), and any file the adapter classifies as root-level: for `nextjs-app`, the root layout family and `global-error` in the app directory, and `middleware`, `proxy`, `instrumentation`, `instrumentation-client` and `mdx-components` at the project root or in `src/`.
 
 Globs are matched against paths relative to the project root, dot files included, and parentheses and brackets also match literally, so `app/(shop)/**` works as written.
 
@@ -150,7 +150,7 @@ The Next.js App Router, in `app/` or, when there is none, `src/app/`.
 - **Layouts**: `layout`, `template`, `loading`, `error`, `not-found`, `default`, `forbidden` and `unauthorized` cover every page under their directory. At the app root they are root-level, as is `global-error`. A parallel slot's `default` covers the directory that holds the slot.
 - **API routes**: `route.ts`, `route.tsx`, `route.js`, `route.jsx`.
 - **Metadata files**: `icon`, `apple-icon`, `opengraph-image` and `twitter-image` (optionally numbered, as code or images, plus `opengraph-image.alt.txt` and `twitter-image.alt.txt`), `favicon.ico` at the app root, `sitemap`, `robots` and `manifest`.
-- **Global files**: `middleware`, `proxy` (the Next.js 16 name for middleware), `instrumentation` and `instrumentation-client`, at the project root or in `src/`.
+- **Global files**: `middleware`, `proxy` (the Next.js 16 name for middleware), `instrumentation`, `instrumentation-client` and `mdx-components` (Next injects it into every MDX page, so nothing imports it and a component it imports reaches every MDX page), at the project root or in `src/`.
 - **`basePath`**: read from `next.config.js`, `.mjs`, `.cjs`, `.ts`, `.mts` or `.cts` at the project root with a regex, never by running the config. It must be one string literal (`basePath: '/docs'`, quoted any of three ways, no substitution). Comments are ignored, so a commented-out `// basePath: '/docs'` does not count. No config, or a config that never mentions `basePath` outside comments, means none. A `basePath` that is anything else (`process.env.X`, a ternary, a shorthand `{ basePath }`, a literal nested in another object such as `env: { basePath: '/docs' }` or in an object the file does not export, two different values) is unknown, and every changed file that reaches a page route, and every deleted page or layout, escalates as `basepath-unknown` with a warning naming the config, because the spec routes cannot be matched to pages. To narrow it again, write the literal in the config, or add `sources` globs to your specs.
 
 ### `astro`

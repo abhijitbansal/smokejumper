@@ -6,8 +6,10 @@ const CODE_EXTENSIONS = new Set(['tsx', 'ts', 'jsx', 'js']);
 const LAYOUT_NAMES = new Set(['layout', 'template', 'loading', 'error', 'not-found', 'default', 'forbidden', 'unauthorized']);
 const METADATA_IMAGE = /^(?:icon|apple-icon|opengraph-image|twitter-image)\d*$/;
 const IMAGE_EXTENSIONS = new Set(['ico', 'jpg', 'jpeg', 'png', 'gif', 'svg', 'webp']);
-// middleware (proxy since Next.js 16) and instrumentation run for every route.
-const GLOBAL_FILE = /^(?:src\/)?(?:middleware|proxy|instrumentation|instrumentation-client)\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
+// middleware (proxy since Next.js 16) and instrumentation run for every route. mdx-components is
+// injected into every MDX page, so nothing imports it and the graph could never reach it.
+const GLOBAL_FILE =
+  /^(?:src\/)?(?:middleware|proxy|instrumentation|instrumentation-client|mdx-components)\.(?:ts|tsx|js|jsx|mjs|cjs|mts|cts)$/;
 
 function isMetadata(name: string, ext: string, atRoot: boolean): boolean {
   if (METADATA_IMAGE.test(name)) {

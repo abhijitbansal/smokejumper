@@ -673,6 +673,37 @@ const CASES: GoldenCase[] = [
     expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/fenced\.ts/ },
   },
 
+  // mdx-components is injected by Next into every MDX page, so nothing imports it (final review B4).
+  {
+    name: 'a component imported by mdx-components.tsx and by one TSX page escalates as global, because every MDX page renders it',
+    specs: (base, r) => [...base, extraSpec(r, 'docs', '/docs')],
+    setup: (r) => {
+      writeFile(r, 'components/Callout.tsx', CALLOUT);
+      writeFile(r, 'mdx-components.tsx', "import Callout from './components/Callout';\n\nexport function useMDXComponents() {\n  return { Callout };\n}\n");
+      writeFile(r, 'app/docs/page.mdx', '# Docs\n\n<Callout />\n');
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport Callout from '../../components/Callout';\n\nexport const callout = Callout;");
+    },
+    edit: (r) => append(r, 'components/Callout.tsx'),
+    expected: {
+      affected: [...ALL, 'docs'].sort(),
+      escalated: true,
+      rule: 'global',
+      detail: 'reaches mdx-components.tsx (global), which applies to every route',
+    },
+  },
+  {
+    name: 'editing src/mdx-components.ts escalates as global',
+    setup: (r) => writeFile(r, 'src/mdx-components.ts', 'export function useMDXComponents() {\n  return {};\n}\n'),
+    edit: (r) => append(r, 'src/mdx-components.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'global', detail: 'runs on every request' },
+  },
+  {
+    name: 'a file named mdx-components.tsx outside the project root and src/ is an ordinary file (control)',
+    setup: (r) => writeFile(r, 'lib/mdx-components.tsx', 'export const mdx = 1;\n'),
+    edit: (r) => append(r, 'lib/mdx-components.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/mdx-components\.tsx/ },
+  },
+
   // Next.js basePath (Task 3.3): spec routes are what the browser sees, page routes are what the files say.
   {
     name: 'basePath: a spec written for /docs/about is selected by an edit to the about page',
