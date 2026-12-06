@@ -72,13 +72,14 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | `action/` | The composite GitHub Action. |
 | `skills/smokejumper/` | The Claude Code skill; `.claude-plugin/plugin.json` makes the repository a plugin. |
 | `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
+| `fixtures/held-out-vite/` | The Vite and React held-out fixture: other bugs and traps, scored separately (D165). |
 | `scripts/` | The eval and fixture scripts. |
 | `test/` | Repository-wide tests: package boundaries, the network guard, the action, the skill, the docs. |
 
 The six libraries are private and export their TypeScript source (`"exports": "./src/index.ts"`), with no build of their own; tsup bundles them into the CLI. They depend on each other only along this graph (D14):
 
 - `spec` <- `core` <- `checks`; `ai` and `report` depend on `core` (and `ai` on `spec`); `impact` depends only on `spec`.
-- `smokejumper` (`packages/cli`) depends on all six. `fixtures/buggy-shop` depends on `smokejumper` only.
+- `smokejumper` (`packages/cli`) depends on all six. `fixtures/buggy-shop` and `fixtures/held-out-vite` depend on `smokejumper` only.
 - `checks` never imports `ai`. `core` imports none of `checks`, `ai`, `impact` and `report`: the CLI injects the checks (and later the flow executor and the judge) into the runner.
 
 `test/boundaries.test.ts` fails on any edge outside this graph and on a workspace import that is not declared as a dependency.
@@ -104,15 +105,17 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 
 ## The fixture and the eval loop
 
-`fixtures/buggy-shop` is a Next.js App Router app with planted bugs, which must be found, and planted traps, which must not be flagged. `fixtures/buggy-shop/manifest.json` lists each one as `{ id, route, check, expected, modes, viewports?, match, needs?, pending? }`, where `expected` is `finding` (a planted bug), `no-finding` (a trap) or `clean` (a control route: `check` is `*`, `match` is `{}`, and any non-suppressed finding on it fails the gate). `modes` says whether `run`, `crawl` or both can reach it, `needs` marks items that need flows or a model, and `viewports` is the exact set of widths the finding must carry. A `finding` item needs a non-empty `match`. `pending: true` scores an item without counting it in recall or the gate until a later change makes it detectable. Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`.
+`fixtures/buggy-shop` is a Next.js App Router app with planted bugs, which must be found, and planted traps, which must not be flagged. `fixtures/buggy-shop/manifest.json` lists each one as `{ id, route, check, expected, modes, viewports?, match, needs?, pending? }`, where `expected` is `finding` (a planted bug), `no-finding` (a trap) or `clean` (a control route: `check` is `*`, `match` is `{}`, and any non-suppressed finding on it fails the gate). `modes` says whether `run`, `crawl` or both can reach it, `needs` marks items that need flows or a model, and `viewports` is the exact set of widths the finding must carry. A `finding` item needs a non-empty `match`. `pending: true` scores an item without counting it in recall or the gate until a later change makes it detectable; a pending item also carries a `pendingReason` that says why no check sees it yet (the lint rejects one without it, and a reason on an item that is not pending). Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`.
+
+`fixtures/held-out-vite` is a second app, a Vite and React single-page app with client routing, built to be different from the first on purpose: its bugs and traps are not buggy-shop's, so a check tuned on one is tested on the other. Nobody tunes a check against it; a check change that needs an edit of `fixtures/held-out-vite/manifest.json` needs a decision entry that says why (D165). It has the same manifest format, and its score is printed apart from buggy-shop's and gated the same way (recall over the items that are not pending is 100%, no false positive, no clean-route finding, no model call). It is served by `vite preview` on a free port that `eval` reads from the preview's output, next to two loopback backends that `scripts/held-out-backends.ts` starts on free ports: the app's separate API origin, which its config lists in `apiOrigins`, and a third party that it does not list.
 
 `npx -y pnpm@12.23.0 eval`:
 
-1. Builds the CLI, and the fixture unless its sources and the lockfile are unchanged since the last build.
-2. Refuses a busy port (exit 2), then starts the fixture on port 3100 (`FIXTURE_PORT`) with `PREVIEW_URL` pointing at it.
-3. Starts one browser server and runs the built CLI twice at once against it, in the fixture directory: `smokejumper run --json` and `smokejumper crawl http://localhost:3100/ --json`.
-4. Scores each run against the manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model, and pending items, are left out). A bug counts as found only when a new gating finding matches its check, route and `match` keys with exactly the item's `viewports`; a bug seen only as a non-gating, baseline or other-viewport finding is a miss. A false positive is any finding that matches no planted bug by check, route and `match` keys (pending bugs included), suppressed findings aside.
-5. Prints a table, then exits 0 only when, in both modes, recall is 100%, false positives are 0, no clean control route has a finding, and the CLI itself exited 1 (it must gate on the planted bugs); 1 otherwise; 2 when the eval itself fails or the manifest is malformed.
+1. Builds the CLI, and the buggy-shop fixture unless its sources and the lockfile are unchanged since the last build; the held-out app is built on every run.
+2. Refuses a busy port (exit 2), then starts buggy-shop on port 3100 (`FIXTURE_PORT`) with `PREVIEW_URL` pointing at it, and, once the browser is about to start, the held-out backends and preview on free ports.
+3. Starts one browser server and runs the built CLI twice at once against it for buggy-shop, in its directory: `smokejumper run --json` and `smokejumper crawl http://localhost:3100/ --json`; then the same two runs for the held-out app, with its own preview URL.
+4. Scores each run against its fixture's manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model, and pending items, are left out). A bug counts as found only when a new gating finding matches its check, route and `match` keys with exactly the item's `viewports`; a bug seen only as a non-gating, baseline or other-viewport finding is a miss. A false positive is any finding that matches no planted bug by check, route and `match` keys (pending bugs included), suppressed findings aside.
+5. Prints one table per fixture (the held-out one also lists its pending items and why), then exits 0 only when, for both fixtures and in both modes, recall is 100%, false positives are 0, no clean control route has a finding, and the CLI itself exited 1 (it must gate on the planted bugs); 1 otherwise; 2 when the eval itself fails or a manifest is malformed.
 
 The loop for a check change: add or adjust a trigger page and a clean page, run the check's browser test, then run the eval. When the eval reports a false positive, fix the check, never the expectation.
 

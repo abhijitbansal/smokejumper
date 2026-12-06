@@ -7,10 +7,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserServer } from 'playwright';
 import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
+import { startBackends, type Backends } from './held-out-backends.ts';
 import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score } from './eval-score.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(root, 'fixtures', 'buggy-shop');
+const heldOutDir = join(root, 'fixtures', 'held-out-vite');
+const viteBin = join(heldOutDir, 'node_modules', 'vite', 'bin', 'vite.js');
 const cliBin = join(root, 'packages', 'cli', 'dist', 'cli.js');
 const port = Number(process.env.FIXTURE_PORT ?? 3100);
 const baseURL = `http://localhost:${port}`;
@@ -77,24 +80,32 @@ interface CliRun {
   skippedFlows: number;
 }
 
+/** One app the eval runs the CLI against: its folder (config, specs, manifest), its URL and what its config reads from the environment. */
+interface Target {
+  name: string;
+  dir: string;
+  baseURL: string;
+  env: Record<string, string>;
+}
+
 /** Each mode writes to its own runs dir (read by the fixture config), so parallel runs never share `latest.txt`. */
-async function runCli(mode: EvalMode, ws: string): Promise<CliRun> {
-  const args = mode === 'run' ? ['run', '--json', '--no-model'] : ['crawl', `${baseURL}/`, '--json'];
+async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRun> {
+  const args = mode === 'run' ? ['run', '--json', '--no-model'] : ['crawl', `${target.baseURL}/`, '--json'];
   const runsDir = await mkdtemp(join(tmpdir(), `sj-evalruns-${mode}-`));
   const started = Date.now();
   let r: Awaited<ReturnType<typeof exec>>;
   try {
-    r = await exec(process.execPath, [cliBin, ...args], fixtureDir, { SMOKEJUMPER_BROWSER_WS: ws, SMOKEJUMPER_RUNS_DIR: runsDir }, true);
+    r = await exec(process.execPath, [cliBin, ...args], target.dir, { ...target.env, SMOKEJUMPER_BROWSER_WS: ws, SMOKEJUMPER_RUNS_DIR: runsDir }, true);
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }
   const wallMs = Date.now() - started;
-  process.stderr.write(`--- ${mode} ---\n${r.stderr}`);
+  process.stderr.write(`--- ${target.name} ${mode} ---\n${r.stderr}`);
   let report: { findings: EvalFinding[]; pages: unknown[]; summary: { modelCalls: number; flows: { skipped: number } } };
   try {
     report = JSON.parse(r.stdout);
   } catch {
-    throw new Error(`smokejumper ${mode} printed no report (exit ${r.code})`);
+    throw new Error(`smokejumper ${mode} on ${target.name} printed no report (exit ${r.code})`);
   }
   return { mode, wallMs, pages: report.pages.length, findings: report.findings, exitCode: r.code ?? -1, modelCalls: report.summary.modelCalls, skippedFlows: report.summary.flows.skipped };
 }
@@ -129,10 +140,12 @@ async function planCheck(): Promise<{ ok: boolean; drafted: number; detail: stri
   }
 }
 
-let server: ChildProcess | undefined;
+const servers: ChildProcess[] = [];
+let backends: Backends | undefined;
 let browserServer: BrowserServer | undefined;
-function stopServer(): void {
-  if (server?.pid) {
+function stopServers(): void {
+  for (const server of servers) {
+    if (!server.pid) continue;
     try {
       process.kill(-server.pid, 'SIGTERM');
     } catch {
@@ -141,8 +154,93 @@ function stopServer(): void {
   }
 }
 async function stopAll(): Promise<void> {
-  stopServer();
+  stopServers();
+  await backends?.close().catch(() => undefined);
   await browserServer?.close().catch(() => undefined);
+}
+
+/** `vite preview` on port 0 prints the address it got; read it from there, so no fixed port is ever used. */
+function readPreviewOrigin(preview: ChildProcess, ms: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let out = '';
+    const timer = setTimeout(() => reject(new Error(`vite preview printed no address within ${ms / 1000} s: ${out.slice(-300)}`)), ms);
+    const onData = (d: Buffer): void => {
+      out += d;
+      const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(out);
+      if (m) {
+        clearTimeout(timer);
+        resolve(`http://127.0.0.1:${m[1]}`);
+      }
+    };
+    preview.stdout?.on('data', onData);
+    preview.stderr?.on('data', onData);
+    preview.once('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`vite preview exited ${code}: ${out.slice(-300)}`));
+    });
+  });
+}
+
+/** Builds the held-out app, starts its two backends and `vite preview` on free ports, and returns the target to run the CLI against. */
+async function startHeldOut(): Promise<Target> {
+  await build('held-out build', process.execPath, [viteBin, 'build'], heldOutDir);
+  backends = await startBackends();
+  const runtimeEnv = { HELD_OUT_API_ORIGIN: backends.apiOrigin, HELD_OUT_THIRD_PARTY_ORIGIN: backends.thirdPartyOrigin };
+  const preview = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', '0', '--strictPort'], {
+    cwd: heldOutDir,
+    env: { ...env, ...runtimeEnv },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: true,
+  });
+  servers.push(preview);
+  const origin = await readPreviewOrigin(preview, 60_000);
+  await waitFor200(`${origin}/`, 60_000);
+  return { name: 'held-out-vite', dir: heldOutDir, baseURL: origin, env: { ...runtimeEnv, PREVIEW_URL: origin } };
+}
+
+interface ScoredRun {
+  run: CliRun;
+  score: Score;
+}
+
+async function scoreTarget(target: Target, manifest: ManifestItem[], ws: string): Promise<ScoredRun[]> {
+  const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(target, mode, ws)));
+  return runs.map((run) => ({
+    run,
+    score: scoreRun({ findings: run.findings, summary: { exitCode: run.exitCode } }, manifest, { mode: run.mode, flows: run.mode === 'run', model: false }),
+  }));
+}
+
+/** Prints one score table and the gate failures of its rows; true when every row passes the gate. */
+function printScores(results: ScoredRun[]): boolean {
+  console.log('\nmode   recall        pending  clean hits  false positives  trap hits  exit  pages  model calls  wall');
+  let pass = true;
+  for (const { run: r, score } of results) {
+    console.log(
+      `${r.mode.padEnd(6)} ${`${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable})`.padEnd(13)} ${`${score.pending.found}/${score.pending.total}`.padEnd(8)} ${String(score.cleanRouteFindings).padEnd(11)} ${String(score.falsePositives.length).padEnd(16)} ${(score.trapHits.join(',') || '-').padEnd(10)} ${String(score.exitCode).padEnd(5)} ${String(r.pages).padEnd(6)} ${String(r.modelCalls).padEnd(12)} ${(r.wallMs / 1000).toFixed(1)} s`,
+    );
+    const g = gate(score);
+    if (r.modelCalls > 0 || r.skippedFlows > 0) {
+      g.pass = false;
+      g.reasons.push(`${r.modelCalls} model call(s) and ${r.skippedFlows} skipped flow(s): the committed action cache should replay every fixture flow with no model`);
+    }
+    if (!g.pass) {
+      pass = false;
+      for (const reason of g.reasons) console.log(`  GATE FAIL (${r.mode}): ${reason}`);
+    }
+  }
+  return pass;
+}
+
+/** The pending items and why they are not scored; a pending item that a run found says so, because its flag is now stale. */
+function printPending(manifest: ManifestItem[], results: ScoredRun[]): void {
+  const pending = manifest.filter((i) => i.pending);
+  if (pending.length === 0) return;
+  console.log('\npending (planted bugs no check detects yet, not in recall):');
+  for (const i of pending) console.log(`  ${i.id} [${i.modes.join(', ')}]: ${i.pendingReason ?? ''}`);
+  for (const { run, score } of results) {
+    if (score.pending.found > 0) console.log(`  NOTE (${run.mode}): ${score.pending.found} pending item(s) are now detected; remove the pending flag (and its reason) with the check change that did it`);
+  }
 }
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
@@ -162,46 +260,43 @@ async function main(): Promise<number> {
   ]);
   console.log(`fixture build: ${fixtureState}`);
 
-  server = spawn(process.execPath, [join(root, 'scripts', 'fixture.ts'), 'start'], { cwd: root, env: { ...env, FIXTURE_PORT: String(port) }, stdio: 'ignore', detached: true });
+  servers.push(spawn(process.execPath, [join(root, 'scripts', 'fixture.ts'), 'start'], { cwd: root, env: { ...env, FIXTURE_PORT: String(port) }, stdio: 'ignore', detached: true }));
   try {
     await waitFor200(`${baseURL}/`, 60_000);
-    browserServer = await chromium.launchServer({ headless: true });
-    const ws = browserServer.wsEndpoint();
-    const manifest = JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[];
-    const lint = lintManifest(manifest);
+    const manifests = {
+      buggyShop: JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[],
+      heldOut: JSON.parse(readFileSync(join(heldOutDir, 'manifest.json'), 'utf8')) as ManifestItem[],
+    };
+    const lint = [...lintManifest(manifests.buggyShop), ...lintManifest(manifests.heldOut)];
     if (lint.length > 0) {
       for (const error of lint) console.error(`eval: ${error}`);
       return 2;
     }
-    const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(mode, ws)));
-    const results = runs.map((cli) => ({
-      run: cli,
-      score: scoreRun({ findings: cli.findings, summary: { exitCode: cli.exitCode } }, manifest, { mode: cli.mode, flows: cli.mode === 'run', model: false }),
-    }));
-    console.log('\nmode   recall        pending  clean hits  false positives  trap hits  exit  pages  model calls  wall');
-    let pass = true;
-    for (const { run: r, score } of results) {
-      console.log(
-        `${r.mode.padEnd(6)} ${`${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable})`.padEnd(13)} ${`${score.pending.found}/${score.pending.total}`.padEnd(8)} ${String(score.cleanRouteFindings).padEnd(11)} ${String(score.falsePositives.length).padEnd(16)} ${(score.trapHits.join(',') || '-').padEnd(10)} ${String(score.exitCode).padEnd(5)} ${String(r.pages).padEnd(6)} ${String(r.modelCalls).padEnd(12)} ${(r.wallMs / 1000).toFixed(1)} s`,
-      );
-      const g = gate(score);
-      if (r.modelCalls > 0 || r.skippedFlows > 0) {
-        g.pass = false;
-        g.reasons.push(`${r.modelCalls} model call(s) and ${r.skippedFlows} skipped flow(s): the committed action cache should replay every fixture flow with no model`);
-      }
-      if (!g.pass) {
-        pass = false;
-        for (const reason of g.reasons) console.log(`  GATE FAIL (${r.mode}): ${reason}`);
-      }
-    }
+    const heldOut = await startHeldOut();
+    browserServer = await chromium.launchServer({ headless: true });
+    const ws = browserServer.wsEndpoint();
+
+    // The two apps run one after the other: a pass of one never competes with a pass of the other for the CPU.
+    const buggyShop = await scoreTarget({ name: 'buggy-shop', dir: fixtureDir, baseURL, env: {} }, manifests.buggyShop, ws);
+    console.log('\n== buggy-shop (Next.js) ==');
+    const scoresPass = printScores(buggyShop);
     const planned = await planCheck();
     console.log(`\nplan --no-model --all: ${planned.drafted} drafts, ${planned.ok ? 'all validate' : `INVALID: ${planned.detail}`}`);
-    if (!planned.ok) pass = false;
+    const buggyShopPass = scoresPass && planned.ok;
     console.log('\nfindings per route:');
-    for (const { run: r } of results) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
+    for (const { run: r } of buggyShop) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
     console.log('\nnot scored: the shipping-total judge bug (needs a model).');
+
+    const heldOutScores = await scoreTarget(heldOut, manifests.heldOut, ws);
+    console.log('\n== held-out-vite (Vite and React; its bugs differ from buggy-shop on purpose, scored separately) ==');
+    const heldOutPass = printScores(heldOutScores);
+    printPending(manifests.heldOut, heldOutScores);
+    console.log('\nfindings per route:');
+    for (const { run: r } of heldOutScores) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
+
+    console.log(`\nbuggy-shop: ${buggyShopPass ? 'pass' : 'FAIL'}; held-out-vite: ${heldOutPass ? 'pass' : 'FAIL'}`);
     console.log(`eval wall time: ${((Date.now() - started) / 1000).toFixed(1)} s`);
-    return pass ? 0 : 1;
+    return buggyShopPass && heldOutPass ? 0 : 1;
   } finally {
     await stopAll();
   }

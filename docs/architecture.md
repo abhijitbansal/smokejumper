@@ -39,7 +39,7 @@ flowchart BT
   report["report: json, html, junit, markdown, GitHub comment"]
   impact["impact: diff to specs"]
   cli["smokejumper (packages/cli): the only built package"]
-  fixture["fixtures/buggy-shop"]
+  fixture["fixtures/buggy-shop, fixtures/held-out-vite"]
   core --> spec
   checks --> core
   ai --> core
