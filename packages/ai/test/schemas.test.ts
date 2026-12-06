@@ -163,6 +163,7 @@ describe('AssertionSchema', () => {
       { kind: 'visible', target: { text: 'Order #' } },
       { kind: 'text', target: { testId: 'total' }, contains: '$42.00' },
       { kind: 'url', pathIncludes: '/checkout/confirmation' },
+      { kind: 'url', pathIncludes: '/checkout/confirmation', anchored: true },
     ]) {
       expect(ok(AssertionSchema, a), JSON.stringify(a)).toBe(true);
     }
@@ -175,6 +176,7 @@ describe('AssertionSchema', () => {
       { kind: 'text', target: { testId: 'total' }, contains: '' },
       { kind: 'url', pathIncludes: '' },
       { kind: 'url', pathIncludes: '/x', origin: 'https://evil.example' },
+      { kind: 'url', pathIncludes: '/x', anchored: false },
       { kind: 'visible', target: { role: 'wizard', name: 'x' } },
     ]) {
       expect(ok(AssertionSchema, a), JSON.stringify(a)).toBe(false);

@@ -229,7 +229,8 @@ const PATH = String.raw`(?:"(\/[^"]*)"|“(\/[^”]*)”|'(\/[^']*)'|(\/[^\s,]*)
 const CLAUSES: ReadonlyArray<readonly [RegExp, (value: string) => Assertion]> = [
   [new RegExp(String.raw`(?:shows|displays|contains)\s+(?:the\s+text\s+)?${QUOTED_TEXT}`, 'iy'), (text) => ({ kind: 'visible', target: { text } })],
   [new RegExp(String.raw`(?:the\s+)?url\s+(?:contains|includes)\s+${PATH}`, 'iy'), (pathIncludes) => ({ kind: 'url', pathIncludes })],
-  [new RegExp(String.raw`(?:goes|redirects)\s+to\s+${PATH}`, 'iy'), (pathIncludes) => ({ kind: 'url', pathIncludes })],
+  // "goes to /cart" names where the page ends up, so the path must start with it ("URL contains" may match anywhere in it)
+  [new RegExp(String.raw`(?:goes|redirects)\s+to\s+${PATH}`, 'iy'), (pathIncludes) => ({ kind: 'url', pathIncludes, anchored: true })],
 ];
 const AND = /,?\s+and\s+/iy;
 // A subject must be a plain noun phrase ("Order confirmation page", "The cart badge"). Anything that

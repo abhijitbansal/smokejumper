@@ -48,7 +48,8 @@ export const ASSERTION_KINDS = ['visible', 'text', 'url'] as const;
 export type Assertion =
   | { kind: 'visible'; target: Locator }
   | { kind: 'text'; target: Locator; contains: string }
-  | { kind: 'url'; pathIncludes: string };
+  /** `anchored`: the pattern must start at the beginning of the path ("goes to /cart"); absent means it may start anywhere in it ("URL contains /cart"). */
+  | { kind: 'url'; pathIncludes: string; anchored?: true };
 
 const LOCATOR_KEYS = ['role', 'label', 'placeholder', 'testId', 'text', 'css'] as const;
 const nonEmpty = (max: number) => z.string().min(1).max(max);
@@ -121,7 +122,7 @@ export const AssertionSchema = z.discriminatedUnion(
   [
     z.strictObject({ kind: z.literal('visible'), target: LocatorSchema }),
     z.strictObject({ kind: z.literal('text'), target: LocatorSchema, contains: nonEmpty(500) }),
-    z.strictObject({ kind: z.literal('url'), pathIncludes: nonEmpty(500) }),
+    z.strictObject({ kind: z.literal('url'), pathIncludes: nonEmpty(500), anchored: z.literal(true).optional() }),
   ],
   { error: kindError(ASSERTION_KINDS) },
 ) satisfies z.ZodType<Assertion>;

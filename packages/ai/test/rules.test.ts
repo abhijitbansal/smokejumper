@@ -150,6 +150,7 @@ describe('parseStepRule (D33)', () => {
 
 const visible = (text: string): Assertion => ({ kind: 'visible', target: { text } });
 const url = (pathIncludes: string): Assertion => ({ kind: 'url', pathIncludes });
+const goesTo = (pathIncludes: string): Assertion => ({ kind: 'url', pathIncludes, anchored: true });
 
 describe('parseExpectRule', () => {
   const table: Array<[string, Assertion[]]> = [
@@ -160,9 +161,11 @@ describe('parseExpectRule', () => {
     ["Page shows 'Order #'.", [visible('Order #')]],
     ['URL contains /checkout/confirmation', [url('/checkout/confirmation')]],
     ['the url includes "/confirmation"', [url('/confirmation')]],
-    ['Goes to /checkout/confirmation', [url('/checkout/confirmation')]],
-    ['Redirects to /login.', [url('/login')]],
-    ['Clicking Place order goes to /checkout/confirmation and shows "Order #"', [url('/checkout/confirmation'), visible('Order #')]],
+    ['URL contains /search?q=sale', [url('/search?q=sale')]],
+    ['Goes to /checkout/confirmation', [goesTo('/checkout/confirmation')]],
+    ['Redirects to /login.', [goesTo('/login')]],
+    ['Redirects to /', [goesTo('/')]],
+    ['Clicking Place order goes to /checkout/confirmation and shows "Order #"', [goesTo('/checkout/confirmation'), visible('Order #')]],
     ['shows "Order #" and URL contains /confirmation', [visible('Order #'), url('/confirmation')]],
     ['shows "Order #", and the URL contains /confirmation', [visible('Order #'), url('/confirmation')]],
     ['shows "Order #" and the page shows "Thank you"', [visible('Order #'), visible('Thank you')]],

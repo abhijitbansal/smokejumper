@@ -210,6 +210,10 @@ describe('flow executor', () => {
     ['goes to /cart', 'Delta', 'passed'],
     ['URL contains /search?q=sale', 'Charlie', 'passed'],
     ['URL contains /search?q=sale', 'Foxtrot', 'failed', '/search?q=salesman'],
+    ['goes to /cart', 'Juliet', 'failed', '/shop/cart'],
+    ['URL contains /cart', 'Juliet', 'passed'],
+    ['goes to /cart', 'Kilo', 'failed', '/login?next=/cart'],
+    ['URL contains /cart', 'Kilo', 'failed', '/login?next=/cart'],
   ])('%s after clicking %s is %s', async (expectText, button, outcome, shown) => {
     const dir = await makeTempDir('sj-flow-');
     const s = spec('flow-nav.html', `  - id: nav\n    steps:\n      - Click ${button}\n    expect: '${expectText}'\n`);
