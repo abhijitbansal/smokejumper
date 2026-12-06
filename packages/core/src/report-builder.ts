@@ -31,6 +31,26 @@ function withoutDraftIncomplete(specById: Map<string, Spec>): (page: PageResult)
   };
 }
 
+type Raw = RunOutcome['findings'][number];
+
+function isDraftRaw(raw: Raw, specById: Map<string, Spec>): boolean {
+  return raw.specId !== undefined && specById.get(raw.specId)?.frontmatter.status === 'draft';
+}
+
+/** A fixed order, so the representative raw never depends on which pass finished first. */
+function compareRaws(a: Raw, b: Raw): number {
+  return (
+    a.viewport - b.viewport ||
+    cmp(a.specId ?? '', b.specId ?? '') ||
+    cmp(a.url, b.url) ||
+    cmp(a.message, b.message)
+  );
+}
+
+function cmp(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 export function buildReport(
   outcome: RunOutcome,
   meta: ReportMeta,
@@ -38,7 +58,7 @@ export function buildReport(
 ): Report {
   const specById = new Map(opts.specs.map((s) => [s.id, s]));
   const known = new Set(opts.baseline?.entries.map((e) => e.fingerprint) ?? []);
-  const raws = [...outcome.findings].sort((a, b) => a.viewport - b.viewport);
+  const raws = [...outcome.findings].sort(compareRaws);
 
   const groups = new Map<string, RunOutcome['findings']>();
   for (const raw of raws) {
@@ -50,11 +70,13 @@ export function buildReport(
 
   const findings: Finding[] = [];
   for (const [fp, group] of groups) {
-    const first = group[0] as RunOutcome['findings'][number];
     const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
     const status: Finding['status'] = allSuppressed ? 'suppressed' : known.has(fp) ? 'baseline' : 'new';
-    const draft = group.some((r) => r.specId !== undefined && specById.get(r.specId)?.frontmatter.status === 'draft');
-    const gating = status === 'new' && !draft && group.some((r) => r.gating && r.suppressedBy === undefined);
+    const isEligible = (r: Raw): boolean => r.gating && r.suppressedBy === undefined && !isDraftRaw(r, specById);
+    const gating = status === 'new' && group.some(isEligible);
+    // the raw whose message, selector and evidence stand for the group: the first that could gate,
+    // else the first unsuppressed one, else the first (the group is already in a fixed order)
+    const first = (group.find(isEligible) ?? group.find((r) => r.suppressedBy === undefined) ?? group[0]) as Raw;
     const severity = group.reduce<Severity>(
       (best, r) => (SEVERITY_RANK[r.severity] < SEVERITY_RANK[best] ? r.severity : best),
       first.severity,

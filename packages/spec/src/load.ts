@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { SpecError, type SpecWarning } from './errors';
+import { ConfigError, SpecError, type SpecWarning } from './errors';
 import { parseSpec } from './parse';
 import type { Spec } from './schema';
 
@@ -29,5 +29,26 @@ export async function loadSpecs(
       else throw e;
     }
   }
+  assertNoDuplicateTargets(specs);
   return { specs, errors, warnings };
+}
+
+/**
+ * Two specs with the same route and the same resolved url (`url`, else `route`) would test one page
+ * twice and merge their findings under one fingerprint, so it is a config error naming both files.
+ */
+function assertNoDuplicateTargets(specs: Spec[]): void {
+  const seen = new Map<string, Spec>();
+  for (const spec of specs) {
+    const { route, url } = spec.frontmatter;
+    const target = url ?? route;
+    const key = JSON.stringify([route, target]);
+    const first = seen.get(key);
+    if (first) {
+      throw new ConfigError(
+        `${first.relFile} and ${spec.relFile} both target route ${route} at ${target}; give one of them a different url or remove it`,
+      );
+    }
+    seen.set(key, spec);
+  }
 }

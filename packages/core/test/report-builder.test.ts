@@ -63,6 +63,54 @@ describe('buildReport', () => {
     expect(r.summary).toMatchObject({ gating: 0, new: 1, exitCode: 0 });
   });
 
+  it('an approved gating raw still gates when a draft on the same route saw it too', () => {
+    const specs = [spec('a', 'approved'), spec('d', 'draft')];
+    const r = build(
+      [raw({ specId: 'd', viewport: 375, message: 'draft view' }), raw({ specId: 'a', viewport: 1440, message: 'approved view' })],
+      specs,
+    );
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ status: 'new', gating: true, viewports: [375, 1440], message: 'approved view' });
+    expect(r.summary).toMatchObject({ gating: 1, exitCode: 1 });
+  });
+
+  it('the representative evidence comes from an unsuppressed raw', () => {
+    const r = build([
+      raw({ viewport: 375, gating: false, message: 'suppressed view', selector: '.hidden', evidence: { screenshot: 'suppressed.png' }, suppressedBy: { pattern: '.card', reason: 'x' } }),
+      raw({ viewport: 1440, message: 'live view', selector: '.live', evidence: { screenshot: 'live.png' } }),
+    ]);
+    expect(r.findings[0]).toMatchObject({
+      status: 'new',
+      gating: true,
+      message: 'live view',
+      selector: '.live',
+      evidence: { screenshot: 'live.png' },
+      viewports: [375, 1440],
+    });
+  });
+
+  it('merge order does not depend on completion order', () => {
+    const specs = [spec('a', 'approved'), spec('b', 'approved'), spec('d', 'draft')];
+    const raws = [
+      raw({ viewport: 375, specId: 'd', url: 'http://localhost:3100/a?x=2', message: 'm-d' }),
+      raw({ viewport: 375, specId: 'b', url: 'http://localhost:3100/a?x=1', message: 'm-b', selector: '.b', evidence: { screenshot: 'b.png' }, request: { method: 'GET', url: 'http://localhost:3100/b', status: 500 } }),
+      raw({ viewport: 375, specId: 'a', url: 'http://localhost:3100/a?x=1', message: 'm-a', selector: '.a', evidence: { screenshot: 'a.png' } }),
+      raw({ viewport: 768, specId: 'a', message: 'm-768', details: { z: 1 } }),
+      raw({ viewport: 1440, specId: 'a', gating: false, severity: 'low', message: 'm-1440' }),
+      raw({ viewport: 1440, specId: 'a', target: 'clip:.other', severity: 'medium', message: 'other' }),
+    ];
+    const expected = build(raws, specs);
+    const main = expected.findings.find((f) => f.message !== 'other');
+    expect(main).toMatchObject({ message: 'm-a', selector: '.a', evidence: { screenshot: 'a.png' }, gating: true, viewports: [375, 768, 1440] });
+    expect(expected.findings).toHaveLength(2);
+    const reversed = build([...raws].reverse(), specs);
+    expect(reversed).toEqual(expected);
+    const rotated = build([...raws.slice(2), ...raws.slice(0, 2)], specs);
+    expect(rotated).toEqual(expected);
+    const interleaved = build([raws[3]!, raws[5]!, raws[1]!, raws[4]!, raws[0]!, raws[2]!], specs);
+    expect(interleaved).toEqual(expected);
+  });
+
   it('marks a suppressed finding suppressed and non-gating', () => {
     const r = build([raw({ gating: false, suppressedBy: { pattern: '.card', reason: 'x' } })]);
     expect(r.findings[0]).toMatchObject({ status: 'suppressed', gating: false, suppression: { pattern: '.card' } });

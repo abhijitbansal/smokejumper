@@ -92,10 +92,12 @@ describe('buildReport merged finding', () => {
     expect(r.findings[0]).toMatchObject({ status: 'suppressed', suppression: { pattern: '.card', reason: 'known' } });
   });
 
-  it('does not gate when any raw of the group comes from a draft spec, and still gates for an approved or unknown spec', () => {
+  it('does not gate when every raw of the group comes from a draft spec, and gates for an approved or unknown spec (D142)', () => {
     const specs = [spec('a', 'approved'), spec('d', 'draft')];
-    const draft = build(outcome({ findings: [raw({ specId: 'a', viewport: 375 }), raw({ specId: 'd', viewport: 768 })] }), specs);
-    expect(draft.findings[0]!.gating).toBe(false);
+    const draftOnly = build(outcome({ findings: [raw({ specId: 'd', viewport: 375 }), raw({ specId: 'd', viewport: 768 })] }), specs);
+    expect(draftOnly.findings[0]!.gating).toBe(false);
+    const mixed = build(outcome({ findings: [raw({ specId: 'a', viewport: 375 }), raw({ specId: 'd', viewport: 768 })] }), specs);
+    expect(mixed.findings[0]!.gating).toBe(true);
     expect(build(outcome({ findings: [raw({ specId: 'a' })] }), specs).findings[0]!.gating).toBe(true);
     expect(build(outcome({ findings: [raw({ specId: 'ghost' })] }), specs).findings[0]!.gating).toBe(true);
     expect(build(outcome({ findings: [raw({ specId: undefined })] }), specs).findings[0]!.gating).toBe(true);
