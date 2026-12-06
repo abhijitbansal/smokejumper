@@ -52,6 +52,7 @@ npm i -D /tmp/smokejumper-0.0.0.tgz
 
 Then follow the [README quickstart](README.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know three things about this build:
 
+- Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
 - The version is `0.0.0` until a release.
 - The tarball holds `dist/`, the Claude Code skill (`skills/smokejumper/SKILL.md`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
 - Its type declarations (`dist/index.d.ts`) import no module, so `defineConfig` is typed with no `@smokejumper/*` package installed (D55; `packages/cli/test/packaging.test.ts` runs `tsc` on a config to prove it).

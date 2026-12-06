@@ -62,13 +62,19 @@ It writes `smokejumper.config.ts` (`.mts` when `package.json` has no `"type": "m
 
 In a package without `"type": "module"`, `init` writes `.mts` files so Node prints no `MODULE_TYPELESS_PACKAGE_JSON` warning.
 
+`init` offers the `nextjs-app` and `generic` adapters. For an Astro or Vite app, change `framework` in the config to `'astro'` or `'vite'`; it only matters for `impact` and `run --changed` (step 8).
+
 ### 4. Crawl the running app
 
-Start your app, then crawl it (use your app's URL if it is not on port 3000):
+Start your app. If it is not at `http://localhost:3000`, set `baseURL` in `smokejumper.config.ts` (or `.mts`) to its address first. Then crawl it:
 
 ```sh
 npx smokejumper crawl http://localhost:3000
 ```
+
+A crawl applies the project's specs, auth and baseline only when the URL has the origin of the config's `baseURL`. Another origin (`localhost` and `127.0.0.1` differ) prints `crawl: <origin> is not this project's baseURL; running anonymously` and ignores them; `--project` applies them anyway.
+
+If the front end calls an API on another origin (another host or port), list that origin in `apiOrigins` in the config. A failed fetch or XHR to an origin that is not listed is ignored, so without the key the crawl and `run` miss a broken API call: see [docs/config.md](docs/config.md#apiorigins).
 
 The crawl follows same-origin links from the start URL (up to 50 pages), loads each page at 375, 768 and 1440 px, and runs every check. It needs no specs and never clicks or submits anything. It prints a verdict line and the path of `report.html` on stderr; `npx smokejumper report` opens the latest report, and `npx smokejumper report --print` prints its path.
 
@@ -95,6 +101,10 @@ npx smokejumper run
 ```
 
 It loads every spec in `smokejumper/specs/` and runs the checks on each spec's URL at each viewport, against the config's `baseURL` (`PREVIEW_URL` when set, else `http://localhost:3000`; edit it if your app runs elsewhere). `--base-url` overrides it and `--spec <glob>` picks specs by id. A finding on an approved spec that gates makes the exit code 1. Add `--dev-server` against a development server, as with the crawl.
+
+Without `SMOKEJUMPER_API_KEY` the run prints `1 warning(s)`: the model is off, so flows replay from the cache and the judge is skipped. Code checks are unaffected; `--no-model` silences the warning.
+
+When a run fails, each finding line names the check, the route with its viewports and the target. Open `report.html` for the evidence, then fix the app, suppress the finding in the spec with a reason (a 403 on an admin link or a poller that asks again on purpose are typical: [docs/specs.md](docs/specs.md#suppressions)), or record it in the baseline (step 7).
 
 ### 7. Record a baseline on an existing app
 
