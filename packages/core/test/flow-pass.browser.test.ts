@@ -100,6 +100,55 @@ describe('flow pass', () => {
     expect(outcome.warnings.filter((w) => w.includes('page-pass-only')).length).toBe(2); // positive control: it did run in both page passes
   });
 
+  it('a flows page that was redirected to another origin runs no flow and no check there', async () => {
+    const foreign = await startServer({ routes: { '/landing': respond.html('<!doctype html><title>f</title><h1>Foreign</h1>') } });
+    const sender = await startServer({ routes: { '/shop': (req, res) => respond.redirect(`${foreign.url}/landing`)(req, res) } });
+    try {
+      const flowCalls: string[] = [];
+      const flows: FlowExecutor = {
+        async run(_page, input) {
+          flowCalls.push(input.flow.id);
+          return flowResult(input.flow.id, 'passed');
+        },
+      };
+      const seen: string[] = [];
+      const listener: CheckPlugin = {
+        id: 'console',
+        listener: true,
+        create: () => ({
+          async setup() {
+            seen.push('setup');
+          },
+          async collect() {
+            seen.push('collect');
+          },
+          async evaluate() {
+            seen.push('evaluate');
+            return [];
+          },
+        }),
+      };
+      const s = spec(FLOWS);
+      const runDir = await makeTempDir('sj-fp-');
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: sender.url, targets: [{ spec: s, url: '/shop', viewports: [1440], flowViewport: null }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
+        },
+        { checks: [listener], log: silentLogger, browser, flows },
+      );
+      expect(flowCalls).toEqual([]);
+      expect(seen.filter((x) => x !== 'setup')).toEqual([]);
+      expect(outcome.findings.filter((f) => f.checkId === 'page').map((f) => [f.target, f.gating])).toEqual([
+        ['redirected-offsite', true],
+        ['redirected-offsite', true],
+      ]); // one from the page pass, one from the flows pass: the report builder merges them
+    } finally {
+      await foreign.close();
+      await sender.close();
+    }
+  });
+
   it('turns a failed flow into a high, gating finding with source flow and the failing step in the target', async () => {
     const flows: FlowExecutor = {
       async run(_page, input) {

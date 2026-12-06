@@ -11,7 +11,7 @@ import {
 import { InfraError } from './errors';
 import { createLinkStatusCache } from './link-status';
 import { runFlowPass } from './flow-pass';
-import { DEFAULT_EXCLUDES, runPagePass } from './page-pass';
+import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
 import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
@@ -87,6 +87,25 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     return p;
   };
 
+  const refreshNotes = new Set<string>();
+  /**
+   * A page of a spec with `auth` was sent to the login page: sign in again with the state's setup script (once per
+   * run, however many pages ask) and return the new state file, or null when that is not possible (D141).
+   */
+  async function refreshAuth(authName: string, route: string): Promise<string | null> {
+    if (!deps.auth?.refresh) return null;
+    try {
+      const path = await deps.auth.refresh(authName);
+      if (path !== null) refreshNotes.add(`auth state "${authName}" looked expired (${route} was sent to the login page); setup ran again`);
+      return path;
+    } catch (e) {
+      refreshNotes.add(`auth state "${authName}" could not be refreshed: ${(e as Error).message.split('\n')[0]}`);
+      return null;
+    }
+  }
+  const sentToLogin = (found: RunOutcome['findings'] | PagePassResult['findings']): boolean =>
+    found.some((f) => f.checkId === 'page' && f.target === 'redirected-to-login');
+
   async function runJob(job: Job): Promise<string[]> {
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
@@ -97,20 +116,28 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
     const key = job.key;
-    const result = await runPagePass({
-      browser,
-      route: job.route,
-      url: job.url,
-      width: job.width,
-      checks: deps.checks,
-      ...(job.spec ? { checksConfig: job.spec.frontmatter.checks } : {}),
-      ...(storageState ? { storageState } : {}),
-      devServer: plan.devServer,
-      links,
-      excludes: plan.excludes,
-      runDir: plan.runDir,
-      key,
-    });
+    const pass = (state: string | undefined) =>
+      runPagePass({
+        browser,
+        route: job.route,
+        url: job.url,
+        width: job.width,
+        checks: deps.checks,
+        ...(job.spec ? { checksConfig: job.spec.frontmatter.checks } : {}),
+        ...(state ? { storageState: state } : {}),
+        hasAuth: authName !== undefined,
+        ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
+        devServer: plan.devServer,
+        links,
+        excludes: plan.excludes,
+        runDir: plan.runDir,
+        key,
+      });
+    let result = await pass(storageState);
+    if (authName !== undefined && sentToLogin(result.findings)) {
+      const fresh = await refreshAuth(authName, job.route);
+      if (fresh) result = await pass(fresh);
+    }
     const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
     pages.push(page);
     for (const w of result.warnings) warnings.push(`${job.route}@${job.width}: ${w}`);
@@ -139,22 +166,29 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     const authName = spec.frontmatter.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
-    const result = await runFlowPass({
-      browser,
-      spec,
-      baseURL: plan.baseURL,
-      width,
-      checks: deps.checks.filter((c) => c.listener),
-      checksConfig: spec.frontmatter.checks,
-      ...(storageState ? { storageState } : {}),
-      devServer: plan.devServer,
-      links,
-      excludes: plan.excludes,
-      runDir: plan.runDir,
-      key,
-      flows: deps.flows as NonNullable<RunDeps['flows']>,
-      ...(deps.judge ? { judge: deps.judge } : {}),
-    });
+    const pass = (state: string | undefined) =>
+      runFlowPass({
+        browser,
+        spec,
+        baseURL: plan.baseURL,
+        width,
+        checks: deps.checks.filter((c) => c.listener),
+        checksConfig: spec.frontmatter.checks,
+        ...(state ? { storageState: state } : {}),
+        ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
+        devServer: plan.devServer,
+        links,
+        excludes: plan.excludes,
+        runDir: plan.runDir,
+        key,
+        flows: deps.flows as NonNullable<RunDeps['flows']>,
+        ...(deps.judge ? { judge: deps.judge } : {}),
+      });
+    let result = await pass(storageState);
+    if (authName !== undefined && sentToLogin(result.findings)) {
+      const fresh = await refreshAuth(authName, route);
+      if (fresh) result = await pass(fresh);
+    }
     pages.push(result.page);
     flowResults.push(...result.flows);
     judgments.push(...result.judgments);
@@ -283,7 +317,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     if (!deps.browser) await browser.close();
   }
 
-  for (const w of [...(deps.flows?.warnings?.() ?? []), ...(deps.judge?.warnings?.() ?? [])]) {
+  for (const w of [...refreshNotes, ...(deps.flows?.warnings?.() ?? []), ...(deps.judge?.warnings?.() ?? [])]) {
     if (!warnings.includes(w)) warnings.push(w);
   }
   if (flowResults.some((f) => f.status === 'skipped-budget') || judgments.some((j) => j.verdict === 'skipped-budget')) {

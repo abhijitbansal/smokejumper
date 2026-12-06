@@ -181,6 +181,7 @@ export async function buildRunReport(
         specs: args.specs,
         excludes: config.crawl.exclude,
         concurrency: config.concurrency,
+        loginPaths: config.loginPaths,
         devServer: cli.devServer === true,
         runDir,
         deadline: Date.now() + config.budget.maxMinutes * 60_000,

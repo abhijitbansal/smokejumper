@@ -151,6 +151,11 @@ export interface Judge {
 }
 export interface AuthStates {
   storageStatePath(name: string): Promise<string>;
+  /**
+   * Signs in again once per run (the saved state looked expired). Resolves to the state file's path, or null
+   * when the state has no setup script and cannot be refreshed.
+   */
+  refresh?(name: string): Promise<string | null>;
 }
 
 export interface SpecTarget {
@@ -170,6 +175,8 @@ export interface RunPlan {
   devServer: boolean;
   runDir: string;
   deadline: number;
+  /** Paths that count as the login page for a spec with `auth` (config `loginPaths`); default `DEFAULT_LOGIN_PATHS`. */
+  loginPaths?: string[];
 }
 export interface RunDeps {
   checks: CheckPlugin[];

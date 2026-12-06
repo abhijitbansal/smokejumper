@@ -8,6 +8,9 @@ import { ConfigError } from './errors';
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
 
+/** Paths that mean "the app sent me to sign in" when a spec with `auth` lands on one (D141). */
+export const DEFAULT_LOGIN_PATHS: readonly string[] = ['/login', '/signin', '/sign-in', '/auth'];
+
 export interface ModelPricing {
   inputPerMTok: number;
   outputPerMTok: number;
@@ -18,6 +21,7 @@ export interface SmokejumperConfig {
   specsDir?: string;
   viewports?: number[];
   auth?: Record<string, { storageState: string; setup?: string }>;
+  loginPaths?: string[];
   model?: {
     baseURL?: string;
     name?: string;
@@ -40,6 +44,7 @@ export interface ResolvedConfig {
   specsDir: string;
   viewports: number[];
   auth: Record<string, { storageState: string; setup?: string }>;
+  loginPaths: string[];
   model: {
     baseURL: string;
     name: string;
@@ -74,6 +79,7 @@ const TOP_KEYS = [
   'specsDir',
   'viewports',
   'auth',
+  'loginPaths',
   'model',
   'cache',
   'budget',
@@ -106,6 +112,7 @@ const ConfigSchema = z.object({
   specsDir: z.string().min(1).default('smokejumper/specs'),
   viewports: z.array(z.number().int().min(200).max(4000)).min(1).default([375, 768, 1440]),
   auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),
+  loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
   model: z
     .object({
       baseURL: z.string().min(1).default('https://api.anthropic.com/v1'),

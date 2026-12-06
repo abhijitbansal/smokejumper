@@ -65,6 +65,16 @@ describe('resolveConfig', () => {
     );
   });
 
+  it('loginPaths defaults to the common sign-in paths and accepts an override', () => {
+    expect(resolveConfig({ baseURL: 'http://x' }, '/r', null).loginPaths).toEqual(['/login', '/signin', '/sign-in', '/auth']);
+    expect(resolveConfig({ baseURL: 'http://x', loginPaths: ['/sso/**'] }, '/r', null).loginPaths).toEqual(['/sso/**']);
+  });
+
+  it('loginPaths rejects a non-array and an empty entry, naming the key', () => {
+    expect(() => resolveConfig({ baseURL: 'http://x', loginPaths: '/login' }, '/r', null)).toThrow(/invalid config key "loginPaths"/);
+    expect(() => resolveConfig({ baseURL: 'http://x', loginPaths: [''] }, '/r', null)).toThrow(/invalid config key "loginPaths\.0"/);
+  });
+
   it('requires baseURL and validates values', () => {
     expect(() => resolveConfig({}, '/r', null)).toThrow(/missing required config key "baseURL"/);
     expect(() => resolveConfig({ baseURL: 'nope' }, '/r', null)).toThrow(/baseURL/);

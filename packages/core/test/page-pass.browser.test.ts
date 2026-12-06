@@ -303,6 +303,96 @@ describe('runPagePass', () => {
     }
   });
 
+  describe('where the page landed', () => {
+    let foreign: TestServer;
+    let sameOrigin: TestServer;
+    beforeAll(async () => {
+      foreign = await startServer({ routes: { '/landing': respond.html('<!doctype html><title>f</title><h1>Foreign</h1>') } });
+      const ok = respond.html('<!doctype html><html lang="en"><title>ok</title><h1>ok</h1></html>');
+      sameOrigin = await startServer({
+        routes: {
+          '/go-offsite': (req, res) => respond.redirect(`${foreign.url}/landing`)(req, res),
+          '/go-login': respond.redirect('/login?next=%2Fgo-login'),
+          '/go-sso': respond.redirect('/sso/start'),
+          '/go-dashboard': respond.redirect('/dashboard'),
+          '/login': ok,
+          '/sso/start': ok,
+          '/dashboard': ok,
+        },
+      });
+    });
+    afterAll(async () => {
+      await foreign.close();
+      await sameOrigin.close();
+    });
+
+    const land = async (path: string, over: Partial<PagePassInput> = {}, findings: RawFinding[] = []) => {
+      const calls: string[] = [];
+      const r = await runPagePass(
+        await input({
+          route: path,
+          url: `${sameOrigin.url}${path}`,
+          key: 'landing@1440',
+          checks: [stubCheck({ calls, findings })],
+          ...over,
+        }),
+      );
+      return { r, calls };
+    };
+    const trigger: RawFinding = { checkId: 'overflow', severity: 'high', gating: true, message: 'm', target: 'clip:#x' };
+
+    it('a redirect to another origin gates and runs no checks there', async () => {
+      const { r, calls } = await land('/go-offsite', {}, [trigger]);
+      expect(foreign.requests.some((q) => q.url === '/landing')).toBe(true);
+      expect(calls).toEqual(['setup']);
+      expect(r.findings).toHaveLength(1);
+      expect(r.findings[0]).toMatchObject({
+        checkId: 'page',
+        target: 'redirected-offsite',
+        severity: 'high',
+        gating: true,
+        route: '/go-offsite',
+        viewport: 1440,
+      });
+      expect(r.findings[0]!.message).toContain(`${foreign.url}/landing`);
+      expect(r.links).toEqual([]);
+    });
+
+    it('a spec with auth that lands on /login gates as redirected to the login page and runs no checks', async () => {
+      const { r, calls } = await land('/go-login', { hasAuth: true }, [trigger]);
+      expect(calls).toEqual(['setup']);
+      expect(r.findings).toHaveLength(1);
+      expect(r.findings[0]).toMatchObject({ checkId: 'page', target: 'redirected-to-login', severity: 'high', gating: true, route: '/go-login' });
+      expect(r.findings[0]!.message).toContain('redirected to the login page');
+      expect(r.findings[0]!.message).toContain('/login');
+    });
+
+    it('the same redirect without auth is an ordinary page: checks run and nothing gates', async () => {
+      const { r, calls } = await land('/go-login', {}, [trigger]);
+      expect(calls).toEqual(['setup', 'collect', 'evaluate']);
+      expect(r.findings.map((f) => f.checkId)).toEqual(['overflow']);
+    });
+
+    it('a redirect to a page that is not a login path is an ordinary page even with auth', async () => {
+      const { r, calls } = await land('/go-dashboard', { hasAuth: true });
+      expect(calls).toEqual(['setup', 'collect', 'evaluate']);
+      expect(r.findings).toEqual([]);
+    });
+
+    it('configured loginPaths replace the defaults', async () => {
+      const sso = await land('/go-sso', { hasAuth: true, loginPaths: ['/sso/**'] });
+      expect(sso.r.findings.map((f) => f.target)).toEqual(['redirected-to-login']);
+      const defaults = await land('/go-login', { hasAuth: true, loginPaths: ['/sso/**'] });
+      expect(defaults.r.findings).toEqual([]);
+    });
+
+    it('a login page requested directly is not a redirect', async () => {
+      const { r, calls } = await land('/login', { hasAuth: true });
+      expect(calls).toEqual(['setup', 'collect', 'evaluate']);
+      expect(r.findings).toEqual([]);
+    });
+  });
+
   it('a page that loads at once is requested once and yields no page finding', async () => {
     const own = await startServer({ dir: pagesDir });
     try {

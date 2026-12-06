@@ -86,7 +86,6 @@
     "route": "/members",
     "check": "page",
     "expected": "finding",
-    "pending": true,
     "modes": ["run"],
     "viewports": [375, 768, 1440],
     "match": { "messageIncludes": "redirected to the login page" }

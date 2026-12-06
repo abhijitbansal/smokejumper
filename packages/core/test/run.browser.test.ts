@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -93,6 +93,11 @@ describe('executeRun', () => {
         '/slow4': respond.delay(700, page('s4')),
         '/whoami': page('who'),
         '/login': respond.cookie('session', 'from-setup', page('Login')),
+        // /members wants the cookie only a working sign-in sets; the two setup routes decide whether it does
+        '/members': (req, res) =>
+          (req.headers.cookie ?? '').includes('members-session=fresh') ? page('Members')(req, res) : respond.redirect('/login')(req, res),
+        '/setup-fresh': respond.cookie('members-session', 'fresh', page('Signed in')),
+        '/setup-stale': page('Still signed out'),
       },
     });
     void slowHits;
@@ -326,7 +331,8 @@ describe('executeRun', () => {
       expect(paths).toContain('/landing'); // the browser followed the redirect, as a browser does
       expect(paths).not.toContain('/b1');
       expect(paths).not.toContain('/b2');
-      expect(outcome.warnings.some((w) => w.includes('another origin') && w.includes(`${other.url}/b1`))).toBe(true);
+      // Task 2.3 (D141): the page that landed elsewhere gates as redirected-offsite and its links are never read
+      expect(outcome.findings.map((f) => [f.checkId, f.target, f.route, f.gating])).toEqual([['page', 'redirected-offsite', '/hop', true]]);
       expect(outcome.pages.every((p) => new URL(p.url).origin === new URL(home.url).origin)).toBe(true);
 
       // positive control: served on the crawl origin, the same links are probed and visited
@@ -454,6 +460,58 @@ describe('executeRun', () => {
     });
     expect(server.requests.find((q) => q.url === '/whoami')?.headers.cookie).toContain('session=test-user');
   });
+
+  describe('a spec with auth that is sent to the login page', () => {
+    /** A saved login that /members no longer accepts, and a setup script that visits `setupRoute`. */
+    const expiredLogin = async (setupRoute: string) => {
+      await fresh();
+      await mkdir(join(root, '.auth'), { recursive: true });
+      await mkdir(join(root, 'smokejumper'), { recursive: true });
+      await writeFile(
+        join(root, '.auth', 'user.json'),
+        JSON.stringify({ cookies: [{ name: 'members-session', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+      );
+      await writeFile(
+        join(root, 'smokejumper', 'auth.setup.ts'),
+        `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '${setupRoute}'); };\n`,
+      );
+      const config = resolveConfig(
+        { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
+        root,
+        null,
+      );
+      const spec = mkSpec('members', 'route: /members\npurpose: p\nauth: user\nstatus: approved');
+      server.requests.length = 0;
+      const outcome = await executeRun(
+        basePlan({ targets: [{ spec, url: '/members', viewports: [375, 768, 1440], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser, auth: createAuthStates(config, { browser, baseURL: server.url }) },
+      );
+      const hits = (path: string) => server.requests.filter((q) => q.url === path).length;
+      return { outcome, hits };
+    };
+
+    it('re-runs the auth setup once, however many viewports hit the redirect, then gates', async () => {
+      const { outcome, hits } = await expiredLogin('/setup-stale');
+      expect(hits('/setup-stale')).toBe(1);
+      expect(hits('/members')).toBe(6); // each of the three viewports: the first try and one retry
+      const login = outcome.findings.filter((f) => f.checkId === 'page').sort((a, b) => a.viewport - b.viewport);
+      expect(login.map((f) => [f.target, f.viewport, f.gating, f.severity])).toEqual([
+        ['redirected-to-login', 375, true, 'high'],
+        ['redirected-to-login', 768, true, 'high'],
+        ['redirected-to-login', 1440, true, 'high'],
+      ]);
+      expect(login[0]!.message).toContain('redirected to the login page');
+      expect(outcome.findings).toHaveLength(3);
+      expect(outcome.warnings).toContain('auth state "user" looked expired (/members was sent to the login page); setup ran again');
+    });
+
+    it('passes without a finding when the re-run setup signs in again', async () => {
+      const { outcome, hits } = await expiredLogin('/setup-fresh');
+      expect(hits('/setup-fresh')).toBe(1);
+      expect(outcome.findings).toEqual([]);
+      expect(outcome.pages.map((p) => [p.viewport, p.status])).toEqual([[375, 200], [768, 200], [1440, 200]]);
+    });
+  });
 });
 
 describe('createAuthStates', () => {
@@ -488,6 +546,56 @@ describe('createAuthStates', () => {
     server.requests.length = 0;
     expect(await states.storageStatePath('user')).toBe(path);
     expect(server.requests).toEqual([]);
+  });
+
+  it('storage state files are written 0600, also when setup runs again', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await mkdir(join(root, 'smokejumper'), { recursive: true });
+    await writeFile(
+      join(root, 'smokejumper', 'auth.setup.ts'),
+      `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '/login'); };\n`,
+    );
+    const config = resolveConfig(
+      { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
+      root,
+      null,
+    );
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    const path = await states.storageStatePath('user');
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    await chmod(path, 0o644);
+    expect(await states.refresh?.('user')).toBe(path);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(await readdir(join(root, '.auth'))).toEqual(['user.json']);
+  });
+
+  it('refresh runs the setup again only once per name, and gives no path when there is no setup script', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await mkdir(join(root, 'smokejumper'), { recursive: true });
+    await writeFile(
+      join(root, 'smokejumper', 'auth.setup.ts'),
+      `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '/login'); };\n`,
+    );
+    const config = resolveConfig(
+      {
+        baseURL: server.url,
+        auth: {
+          user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' },
+          manual: { storageState: '.auth/manual.json' },
+        },
+      },
+      root,
+      null,
+    );
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    await states.storageStatePath('user');
+    server.requests.length = 0;
+    const [a, b] = await Promise.all([states.refresh?.('user'), states.refresh?.('user')]);
+    expect(a).toBe(join(root, '.auth', 'user.json'));
+    expect(b).toBe(a);
+    expect(await states.refresh?.('user')).toBe(a);
+    expect(server.requests.filter((q) => q.url === '/login')).toHaveLength(1);
+    expect(await states.refresh?.('manual')).toBeNull();
   });
 
   it('throws ConfigError for an unknown name (listing the keys) and for a missing file without setup', async () => {

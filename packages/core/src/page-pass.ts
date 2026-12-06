@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
-import { CHECK_KEYS, matchesPathGlobs, type ChecksConfig, type Suppression } from '@smokejumper/spec';
+import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesPathGlobs, type ChecksConfig, type Suppression } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
+import { classifyLanding, landingFinding } from './landing';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -30,6 +31,10 @@ export interface PagePassInput {
   checks: CheckPlugin[];
   checksConfig?: ChecksConfig;
   storageState?: string;
+  /** The spec that asked for this page signs in (`auth`): landing on a login path is then a gating finding. */
+  hasAuth?: boolean;
+  /** Paths that count as the login page; default `DEFAULT_LOGIN_PATHS`. */
+  loginPaths?: string[];
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -190,7 +195,16 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
     if (!navigated) warnings.push(`navigation failed for ${input.url}: ${navigationError}`);
 
-    if (navigated) {
+    // A page that landed on another origin, or on the login page for a spec that signs in, is not the page
+    // the spec asked for: record that and run no check on it (D141).
+    const landing = navigated
+      ? classifyLanding(input.url, page.url(), {
+          hasAuth: input.hasAuth === true,
+          loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS,
+        })
+      : null;
+
+    if (navigated && landing === null) {
       try {
         await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
       } catch {
@@ -219,8 +233,9 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         },
       });
     }
+    if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url()) });
     const metrics: Record<string, number | null> = {};
-    for (const { plugin, session } of sessions) {
+    for (const { plugin, session } of landing === null ? sessions : []) {
       try {
         for (const finding of await session.evaluate()) raw.push({ finding });
       } catch (e) {
@@ -232,7 +247,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     let links: string[] = [];
-    if (navigated) {
+    if (navigated && landing === null) {
       try {
         const hrefs = await page.evaluate(() =>
           Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href),

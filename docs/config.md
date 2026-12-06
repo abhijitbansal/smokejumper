@@ -33,7 +33,7 @@ The generated file's comment on `framework` mentions changed-only runs, which `r
 Config errors exit 2 and name the file. Unknown keys, at the top level or inside `model`, `cache`, `budget`, `crawl`, `baseline` and `impact`, list the accepted keys:
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, model, cache, budget, crawl, baseline, impact, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, model, cache, budget, crawl, baseline, impact, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -50,6 +50,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact` |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
+| `loginPaths` | string[] | `['/login', '/signin', '/sign-in', '/auth']` | `run`, `crawl`, `baseline`: a spec with `auth` that lands on one gates |
 | `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; a loopback URL needs no key |
 | `model.name` | string | `'claude-haiku-4-5'` | resolves flow steps and expectations, and judges |
 | `model.planner` | string | `'claude-sonnet-4-5'` | drafts specs (`plan`, new-route drafts) |
@@ -99,6 +100,8 @@ auth: {
 - `storageState`: a Playwright storage state file (cookies and local storage), relative to the config's directory.
 - `setup` (optional): a script that signs in. When the state file is missing, the CLI imports the script, calls its default export with `{ page, context, baseURL }` in a fresh browser context (whose `baseURL` is set, so `page.goto('/login')` also works), then saves the context's storage state to `storageState`, creating folders as needed.
 - The state file is reused for as long as it exists. Delete it to sign in again. On a CI runner it does not exist, so the script runs once per run.
+- The state file is written with mode `0600`: it holds a session, so only its owner may read it.
+- If a page of a spec with `auth` lands on a login path (see [`loginPaths`](#loginpaths)), the saved sign-in looks expired: the `setup` script runs again (once per run and state, however many pages hit it) and the page is tried once more with the new state. If it lands on the login page again, or the state has no `setup` script, the page gates with a `page` finding whose message starts `Page was redirected to the login page`. No check runs on the login page.
 - Page passes of a spec with `auth` use the state, and so do the link checks made from that spec's page. In a crawl, a link whose path matches such a spec is also checked with that session before it is followed.
 - These exit 2: a spec naming a state that is not in `auth`; a missing state file with no `setup`; a `setup` file that does not exist; a script without a default-exported function.
 - `init` adds `.auth/` to `.gitignore`. Never commit a session.
@@ -123,6 +126,12 @@ export default async function setup({ page, baseURL }: { page: SetupPage; baseUR
 ```
 
 `page` and `context` are real Playwright objects; the template declares a small interface so the file needs no Playwright import. `SMOKEJUMPER_USER_EMAIL` and `SMOKEJUMPER_USER_PASSWORD` are read by this template only, not by the CLI.
+
+### `loginPaths`
+
+Path globs that mean "the app sent me to sign in", default `['/login', '/signin', '/sign-in', '/auth']`. A path is matched with and without its leading slash and a trailing slash is ignored, so `/login/` matches `/login`, but `/login-help` and `/account/login` do not; write `/sso/**` to cover everything under `/sso`. Setting `loginPaths` replaces the defaults. It applies only to a spec with `auth`, and only when the page landed there after being sent somewhere else (a spec whose own route is the login page is fine).
+
+A page of any spec (or crawled page) that lands on another origin gates too, with a `page` finding whose message starts `Page was redirected to another origin`, whatever `loginPaths` says. Neither case runs a check on the page it landed on.
 
 ### `model`
 
@@ -172,6 +181,7 @@ export default defineConfig({
   specsDir: 'smokejumper/specs',
   viewports: [375, 768, 1440],
   auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
+  loginPaths: ['/login', '/signin', '/sign-in', '/auth'],
   model: {
     baseURL: 'https://api.anthropic.com/v1',
     name: 'claude-haiku-4-5',

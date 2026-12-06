@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
-import { resolveSpecUrl, type ChecksConfig, type Spec } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Spec } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
+import { classifyLanding, landingFinding } from './landing';
 import { cropFinding, DEFAULT_EXCLUDES, MAX_CROPS, recordRequests, suppressionsFor } from './page-pass';
 import { viewportFor } from './viewport';
 import type {
@@ -27,6 +28,9 @@ export interface FlowPassInput {
   checks: CheckPlugin[];
   checksConfig?: ChecksConfig;
   storageState?: string;
+  /** The spec signs in (`auth`): landing on a login path gates the pass. Derived from the spec when omitted. */
+  hasAuth?: boolean;
+  loginPaths?: string[];
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -106,9 +110,14 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       warnings.push(`navigation failed for ${url}: ${(e as Error).message.split('\n')[0]}`);
     }
 
+    // Another origin, or the login page for a spec that signs in: no check or flow runs there (D141).
+    const landing = navigated
+      ? classifyLanding(url, page.url(), { hasAuth: input.hasAuth ?? spec.frontmatter.auth !== undefined, loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS })
+      : null;
+
     const flows: FlowResult[] = [];
     const judgments: Judgment[] = [];
-    if (navigated) {
+    if (navigated && landing === null) {
       try {
         await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
       } catch {
@@ -158,7 +167,10 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     }
 
     const raw: RunOutcome['findings'] = [];
-    for (const { plugin, session } of sessions) {
+    if (landing !== null) {
+      raw.push({ ...landingFinding(landing, url, page.url()), route, url, viewport: input.width, specId: spec.id, evidence: {} });
+    }
+    for (const { plugin, session } of landing === null ? sessions : []) {
       try {
         for (const f of await session.evaluate()) {
           raw.push({ ...f, route, url, viewport: input.width, specId: spec.id, evidence: {} });
