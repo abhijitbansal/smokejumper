@@ -1346,6 +1346,41 @@ describeSite(
       edit: (r) => append(r, 'src/content/docs/api.mdx', '\nMore words.\n'),
       expected: { affected: ['intro'], escalated: false, ignored: [] },
     },
+    // The graph does not read .astro files, so a walk cannot narrow a non-page change (final review B1).
+    {
+      name: 'a component that one MDX page and one .astro page import escalates as unmapped, never selecting only the MDX page',
+      setup: (r) => {
+        writeFile(r, 'src/pages/docs/intro.mdx', "import Card from '../../components/Card.astro';\n\n# Intro\n\n<Card />\n");
+        writeFile(r, 'src/pages/index.astro', "---\nimport Card from '../components/Card.astro';\n---\n<h1>Home</h1>\n<Card />\n");
+      },
+      edit: (r) => append(r, 'src/components/Card.astro', '\n<p>new</p>\n'),
+      expected: {
+        affected: ASTRO_IDS,
+        escalated: true,
+        rule: 'unmapped',
+        ignored: [],
+        detail: "reaches no route the import graph can fully see (it does not read .astro files), and no spec's sources glob matches it",
+        warning: /src\/components\/Card\.astro/,
+      },
+    },
+    {
+      name: 'a util that an MDX page and a .astro component import escalates as unmapped',
+      setup: (r) => {
+        writeFile(r, 'src/lib/format.ts', 'export const format = (n: number) => String(n);\n');
+        writeFile(r, 'src/pages/docs/intro.mdx', "import { format } from '../../lib/format';\n\n# Intro {format(1)}\n");
+        writeFile(r, 'src/components/Card.astro', "---\nimport { format } from '../lib/format';\n---\n<div>{format(2)}</div>\n");
+      },
+      edit: (r) => append(r, 'src/lib/format.ts'),
+      expected: { affected: ASTRO_IDS, escalated: true, rule: 'unmapped', ignored: [], warning: /src\/lib\/format\.ts/ },
+    },
+    {
+      name: 'editing a page still selects its own spec and the page that imports it (control: a page is mapped)',
+      setup: (r) => {
+        writeFile(r, 'src/pages/docs/intro.mdx', "import Home from '../index.astro';\n\n# Intro\n");
+      },
+      edit: (r) => append(r, 'src/pages/index.astro', '\n<p>new</p>\n'),
+      expected: { affected: ['home', 'intro'], escalated: false, ignored: [] },
+    },
     // astro.config.* is a global file (final review B5): a plugin it imports rewrites every Markdown page.
     {
       name: 'a plugin that astro.config.mjs and one MDX page import escalates as global',

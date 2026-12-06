@@ -441,6 +441,10 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
           const files = walk.unroutable.join(', ');
           return unmapped(rel, `reaches ${files}, a Pages Router file that ${adapter.name} does not map to a route`);
         }
+        // The graph misses some importers (.astro files): a walk from a non-page file cannot narrow the pages.
+        if (adapter.partialImportGraph === true && adapter.classify(rel)?.kind !== 'page' && !mapped) {
+          return unmapped(rel, "reaches no route the import graph can fully see (it does not read .astro files), and no spec's sources glob matches it");
+        }
         if (walk.routes.size > 0) {
           const unknownBasePath = basePathEscalation(rel);
           if (unknownBasePath !== null) return unknownBasePath;

@@ -123,13 +123,15 @@ function astroRoute(relPath: string): string | null {
 
 /**
  * Astro: `.astro`, `.md` and `.mdx` files under `src/pages` are pages. Components and layouts
- * are not classified: the import graph reads code files only, so a change to an `.astro`
- * component reaches no page and falls open to every spec unless a `sources` glob matches it.
+ * are not classified, and the import graph does not read `.astro` files (`partialImportGraph`),
+ * so a change to anything but a page falls open to every spec unless a `sources` glob matches it
+ * (a walk that reached an MDX page would miss the `.astro` pages that import the same file).
  * Content collections (`src/content`) are rendered through `getCollection`, which the graph cannot
  * see, so their Markdown is never ignored: a `sources` glob narrows it, else it escalates.
  */
 export const astroAdapter: FrameworkAdapter = {
   name: 'astro',
+  partialImportGraph: true,
   contentGlobs: ['src/content/**/*.{md,mdx}'],
   classify(relPath) {
     const route = astroRoute(relPath);

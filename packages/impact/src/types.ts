@@ -41,6 +41,12 @@ export interface FrameworkAdapter {
    */
   readonly mapsRoutes?: boolean;
   /**
+   * True when the import graph misses importers of this framework's pages (Astro: `.astro` files
+   * are not read). A walk from a file that is not itself a page then proves nothing about which
+   * pages use it: such a file selects through `sources` globs or escalates as unmapped.
+   */
+  readonly partialImportGraph?: boolean;
+  /**
    * Globs of content files that become pages through the framework without being imported (Astro
    * content collections). Added to the content-page globs, so an ignore glob such as `**\/*.md`
    * does not hide them; a `sources` glob is what narrows them, else they escalate as unmapped.
