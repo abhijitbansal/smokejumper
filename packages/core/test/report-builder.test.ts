@@ -270,6 +270,64 @@ describe('a11y node cap per route and rule', () => {
   });
 });
 
+// D178 (final review A8, A12, A13): a credential carried in a URL never reaches report.json, and so no output rendered from it.
+describe('URL credentials never reach the report', () => {
+  const SECRET = 'eyJhbGciOiJIUzI1NiJ9.s3cret';
+  const dump = (r: ReturnType<typeof build>): string => JSON.stringify(r);
+
+  it('redacts the value of a sensitive query parameter in a finding url, message, request and details, and keeps the name', () => {
+    const r = build([
+      raw({
+        checkId: 'failed-requests',
+        target: `GET /api/export?access_token=${SECRET}`,
+        url: `http://localhost:3100/a?token=${SECRET}&tab=2`,
+        message: `GET /api/export?access_token=${SECRET} returned 500`,
+        request: { method: 'GET', url: `http://localhost:3100/api/export?access_token=${SECRET}`, status: 500 },
+        details: { html: `<a href="/dl?sig=${SECRET}&page=2">dl</a>` },
+      }),
+    ]);
+    const f = r.findings[0]!;
+    expect(f.url).toBe('http://localhost:3100/a?token=REDACTED&tab=2');
+    expect(f.message).toBe('GET /api/export?access_token=REDACTED returned 500');
+    expect(f.request?.url).toBe('http://localhost:3100/api/export?access_token=REDACTED');
+    expect(f.details?.html).toBe('<a href="/dl?sig=REDACTED&page=2">dl</a>');
+    expect(dump(r)).not.toContain(SECRET);
+  });
+
+  it('redacts user info in the run baseURL, a page url, a flow error and a warning, and keeps the host', () => {
+    const base = 'https://ci:hunter2@preview.example.com';
+    const r = buildReport(
+      outcome([], {
+        pages: [{ route: '/a', url: `${base}/a`, viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: {} }],
+        flows: [{ specId: 'a', route: '/a', flowId: 'f', viewport: 375, status: 'error', attempts: 0, steps: [], modelCalls: 0, durationMs: 0, error: `Page did not load: ${base}/a?x=1 net::ERR` }],
+        warnings: [`link to another origin ${base}/out not probed`],
+      }),
+      { ...meta, baseURL: base },
+      { baseline: null, specs: [spec('a', 'approved')] },
+    );
+    expect(r.run.baseURL).toBe('https://REDACTED@preview.example.com');
+    expect(r.pages[0]!.url).toBe('https://REDACTED@preview.example.com/a');
+    expect(r.flows[0]!.error).toBe('Page did not load: https://REDACTED@preview.example.com/a?x=1 net::ERR');
+    expect(r.warnings).toEqual(['link to another origin https://REDACTED@preview.example.com/out not probed']);
+    expect(JSON.stringify(r)).not.toContain('hunter2');
+  });
+
+  it('leaves an ordinary URL and an insensitive query untouched (positive control)', () => {
+    const url = 'http://localhost:3100/a?tab=2&page=3#top';
+    const r = build([raw({ url, message: `see ${url} and mail me@example.com` })]);
+    expect(r.findings[0]!.url).toBe(url);
+    expect(r.findings[0]!.message).toBe(`see ${url} and mail me@example.com`);
+  });
+
+  it('keeps the fingerprint of the raw target, so a baseline written before redaction still matches', () => {
+    const target = `GET /api/export?access_token=${SECRET}`;
+    const fp = fingerprint('failed-requests', '/a', target);
+    const baseline: Baseline = { version: 1, createdAt: 'x', entries: [{ fingerprint: fp, source: 'failed-requests', route: '/a', message: 'm' }] };
+    const r = build([raw({ checkId: 'failed-requests', target })], [spec('a', 'approved')], baseline);
+    expect(r.findings[0]).toMatchObject({ fingerprint: fp, status: 'baseline' });
+  });
+});
+
 describe('impact escalation rules in the report schema', () => {
   const withRule = (rule: string) =>
     buildReport(outcome([]), {

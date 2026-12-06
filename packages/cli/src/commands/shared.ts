@@ -21,6 +21,7 @@ import {
   RunInterruptedError,
   carryOverEntries,
   readBaseline,
+  redactText,
   writeBaseline,
   silentLogger,
   type FlowExecutor,
@@ -345,13 +346,14 @@ export async function guarded(io: Io, opts: GlobalOptions, fn: () => Promise<num
   try {
     return await fn();
   } catch (e) {
+    // an error message may quote a URL (`cannot reach http://user:pw@host`): a credential in it is not printed (D178)
     if (e instanceof InfraError || e instanceof ConfigError || (e instanceof Error && e.name === 'CacheError')) {
-      io.err(`error: ${e.message}\n`);
+      io.err(`error: ${redactText(e.message)}\n`);
     } else if (e instanceof SpecError) {
-      io.err(`error: ${e.message}\n`);
+      io.err(`error: ${redactText(e.message)}\n`);
     } else {
-      io.err(`error: unexpected failure: ${(e as Error).message}\n`);
-      if (opts.verbose) io.err(`${(e as Error).stack ?? ''}\n`);
+      io.err(`error: unexpected failure: ${redactText((e as Error).message)}\n`);
+      if (opts.verbose) io.err(`${redactText((e as Error).stack ?? '')}\n`);
     }
     return 2;
   }

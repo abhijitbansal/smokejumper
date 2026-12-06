@@ -368,7 +368,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           (problem === 'redirected-offsite' && spec !== undefined) ||
           (problem === 'redirected-to-login' && (spec !== undefined || isStart));
         if (problem === 'redirected-offsite' && !keepRequested) {
-          warnings.push(`cross-origin redirect from ${url} to ${final}; not visited`);
+          // the landing URL as origin and path only: an identity provider's carries state, nonce and client_id (D178)
+          warnings.push(`cross-origin redirect from ${url} to ${new URL(final).origin}${new URL(final).pathname}; not visited`);
           return null;
         }
         const admitted = keepRequested ? normalizeUrl(requested) : final;

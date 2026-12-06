@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOGIN_PATHS } from '@smokejumper/spec';
-import { classifyLanding, isSameSiteMove } from '../src/landing';
+import { classifyLanding, isSameSiteMove, landingFinding } from '../src/landing';
 
 const base = 'http://127.0.0.1:3000';
 const defaults = { loginPaths: DEFAULT_LOGIN_PATHS };
@@ -67,6 +67,27 @@ describe('classifyLanding', () => {
   it('reports no problem when the page stayed where it was sent', () => {
     expect(classifyLanding(`${base}/a?x=1#top`, `${base}/a?x=1`, defaults)).toBeNull();
     expect(classifyLanding(`${base}/old`, `${base}/new`, defaults)).toBeNull();
+  });
+});
+
+describe('landingFinding', () => {
+  // Final review A13: an identity provider's landing URL carries state, nonce, client_id and redirect_uri.
+  it('names the landing origin and path only, never its query or user info, for an offsite redirect', () => {
+    const f = landingFinding(
+      'redirected-offsite',
+      `${base}/members?tab=2`,
+      'https://user:pw@idp.example.com/authorize?client_id=abc&state=s3cret&nonce=n0nce&redirect_uri=http%3A%2F%2F127.0.0.1%3A3000%2Fcb',
+    );
+    expect(f).toMatchObject({ checkId: 'page', target: 'redirected-offsite', severity: 'high', gating: true });
+    expect(f.message).toBe(
+      'Page was redirected to another origin (https://idp.example.com) and not checked there: http://127.0.0.1:3000/members landed on https://idp.example.com/authorize',
+    );
+  });
+
+  it('names the landing path only for a login redirect (the message already did)', () => {
+    const f = landingFinding('redirected-to-login', `${base}/members`, `${base}/login?next=%2Fmembers&token=abc`);
+    expect(f.message).toContain('redirected to the login page (/login)');
+    expect(f.message).not.toContain('token');
   });
 });
 

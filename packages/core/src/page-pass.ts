@@ -5,6 +5,7 @@ import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesPathGlobs, type ChecksConfig, t
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { redactText } from './redact';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -76,43 +77,14 @@ export function duplicateCrossOriginFor(config: ChecksConfig | undefined): boole
   return config?.['duplicate-requests']?.crossOrigin === true;
 }
 
-const SENSITIVE_QUERY_KEY = /token|key|secret|sig|code|auth|session|password/i;
-const REDACTED = 'REDACTED';
-
-function decodedKey(key: string): string {
-  try {
-    return decodeURIComponent(key);
-  } catch {
-    return key;
-  }
-}
-
-/** The request log is a run artifact people upload: a credential carried in a query value must not reach it. */
-function redactQuery(url: string): string {
-  const q = url.indexOf('?');
-  if (q === -1) return url;
-  const hash = url.indexOf('#', q);
-  const queryEnd = hash === -1 ? url.length : hash;
-  const query = url
-    .slice(q + 1, queryEnd)
-    .split('&')
-    .map((pair) => {
-      const eq = pair.indexOf('=');
-      if (eq === -1) return pair;
-      const key = pair.slice(0, eq);
-      return SENSITIVE_QUERY_KEY.test(decodedKey(key)) ? `${key}=${REDACTED}` : pair;
-    })
-    .join('&');
-  return url.slice(0, q + 1) + query + url.slice(queryEnd);
-}
-
 export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestLogEntry[] {
   const log: RequestLogEntry[] = [];
   const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number }>();
   page.on('request', (req) => {
     const entry: RequestLogEntry = {
       method: req.method(),
-      url: redactQuery(req.url()),
+      // the request log is a run artifact people upload: a credential in a URL must not reach it (D178)
+      url: redactText(req.url()),
       resourceType: req.resourceType(),
       phase: phase(),
     };

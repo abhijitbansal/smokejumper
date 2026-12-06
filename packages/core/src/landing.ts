@@ -48,9 +48,11 @@ export function isSameSiteMove(from: string, to: string): boolean {
 /** The raw `page` finding for a landing problem; the message names where the page landed. */
 export function landingFinding(problem: LandingProblem, requested: string, landed: string): RawFinding {
   const where = new URL(landed);
+  // origin and path only: a landing URL at an identity provider carries state, nonce, client_id and user info (D178)
+  const plain = (u: URL): string => `${u.origin}${u.pathname}`;
   const message =
     problem === 'redirected-offsite'
-      ? `Page was redirected to another origin (${where.origin}) and not checked there: ${requested} landed on ${landed}`
+      ? `Page was redirected to another origin (${where.origin}) and not checked there: ${plain(new URL(requested))} landed on ${plain(where)}`
       : `Page was redirected to the login page (${where.pathname}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)`;
   return { checkId: 'page', target: problem, severity: 'high', gating: true, message };
 }

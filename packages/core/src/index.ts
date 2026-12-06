@@ -14,5 +14,6 @@ export type { BaselineEntry } from './baseline';
 export { createAuthStates } from './auth';
 export { apiContextOptions, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
+export { redactText, redactDeep } from './redact';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

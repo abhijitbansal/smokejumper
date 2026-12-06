@@ -811,7 +811,7 @@ describe('executeRun', () => {
         routes: {
           '/': page('Home', '<a href="/sso">sso</a> <a href="/out">out</a>'),
           '/sso': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
-          '/out': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+          '/out': (req, res) => respond.redirect(`${other.url}/x?state=s3cr3t-state&nonce=n0nce`)(req, res),
         },
       });
       try {
@@ -828,6 +828,10 @@ describe('executeRun', () => {
         expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/sso']);
         expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/sso', 'page', 'redirected-offsite', true]]);
         expect(outcome.warnings.some((w) => w.includes('cross-origin redirect') && w.includes('/out'))).toBe(true);
+        // the landing URL is named by origin and path, never its query (final review A13)
+        expect(outcome.warnings.filter((w) => w.includes('cross-origin redirect'))).toEqual([
+          `cross-origin redirect from ${site.url}/out to ${other.url}/x; not visited`,
+        ]);
       } finally {
         await site.close();
       }
