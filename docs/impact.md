@@ -81,15 +81,15 @@ A file matching one of these globs, or a glob in the config's `impact.global`, e
 
 ```text
 package.json  pnpm-lock.yaml  package-lock.json  npm-shrinkwrap.json  yarn.lock  bun.lock  bun.lockb
-tailwind.config.*  postcss.config.*  next.config.*  middleware.*  src/middleware.*  instrumentation.*
-.env*  tsconfig*.json  smokejumper.config.*
+tailwind.config.*  postcss.config.*  next.config.*  astro.config.*  vite.config.*  svelte.config.*
+middleware.*  src/middleware.*  instrumentation.*  .env*  tsconfig*.json  smokejumper.config.*
 ```
 
 So does any `.css`, `.scss`, `.sass` or `.less` file that is not a CSS module (`*.module.*`), and any file the adapter classifies as root-level: for `nextjs-app`, the root layout family and `global-error` in the app directory, and `middleware`, `proxy`, `instrumentation`, `instrumentation-client` and `mdx-components` at the project root or in `src/`.
 
 Globs are matched against paths relative to the project root, dot files included, and parentheses and brackets also match literally, so `app/(shop)/**` works as written.
 
-A file that one of these files imports is global too: the walk of step 5 stops at the first importer that matches a global glob, so a change to a helper that `tailwind.config.ts` or `next.config.mjs` imports escalates (rule `global`), however many pages also import it. This holds for the adapters that walk the import graph (`nextjs-app`, `astro`).
+A file that one of these files imports is global too: the walk of step 5 stops at the first importer that matches a global glob, so a change to a helper that `tailwind.config.ts`, `next.config.mjs` or `astro.config.mjs` (a remark plugin, say) imports escalates (rule `global`), however many pages also import it. This holds for the adapters that walk the import graph (`nextjs-app`, `astro`).
 
 ### 4. `sources` globs
 

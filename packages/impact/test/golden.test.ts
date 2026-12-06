@@ -1072,6 +1072,8 @@ describe('computeImpact in a monorepo (project root below the git root)', () => 
 
 interface SiteCase {
   name: string;
+  /** Committed on top of the base before the edit; the setup commit becomes the case's base. */
+  setup?: (repo: string) => void;
   edit: (repo: string) => void;
   expected: Expected;
 }
@@ -1117,16 +1119,22 @@ function describeSite(framework: string, files: Record<string, string>, routes: 
       siteSpecs = Object.entries(routes).map(([id, { route, sources, url }]) => extraSpec(site, id, route, sources, url));
     });
 
-    const run = () => computeImpact({ projectRoot: site, base: 'base', framework, specs: siteSpecs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    const run = (base = 'base') => computeImpact({ projectRoot: site, base, framework, specs: siteSpecs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
     let n = 0;
 
     for (const c of cases) {
       it(c.name, async () => {
         git(site, 'checkout', '-q', '-f', '-B', `site-${++n}`, 'base');
         git(site, 'clean', '-fdq');
+        let base = 'base';
+        if (c.setup) {
+          c.setup(site);
+          commitAll(site, `setup: ${c.name}`);
+          base = git(site, 'rev-parse', 'HEAD').trim();
+        }
         c.edit(site);
         commitAll(site, c.name);
-        check(`${framework}: ${c.name}`, await run(), c.expected);
+        check(`${framework}: ${c.name}`, await run(base), c.expected);
       });
     }
 
@@ -1208,6 +1216,27 @@ describeSite(
       edit: (r) => append(r, 'src/content/docs/api.mdx', '\nMore words.\n'),
       expected: { affected: ['intro'], escalated: false, ignored: [] },
     },
+    // astro.config.* is a global file (final review B5): a plugin it imports rewrites every Markdown page.
+    {
+      name: 'a plugin that astro.config.mjs and one MDX page import escalates as global',
+      setup: (r) => {
+        writeFile(r, 'src/plugins/remark-toc.mjs', 'export default function remarkToc() {\n  return (tree) => tree;\n}\n');
+        writeFile(r, 'astro.config.mjs', "import remarkToc from './src/plugins/remark-toc.mjs';\n\nexport default { markdown: { remarkPlugins: [remarkToc] } };\n");
+        writeFile(r, 'src/pages/docs/intro.mdx', "import note from '../../plugins/remark-toc.mjs';\n\n# Intro\n");
+      },
+      edit: (r) => append(r, 'src/plugins/remark-toc.mjs'),
+      expected: {
+        affected: ASTRO_IDS,
+        escalated: true,
+        rule: 'global',
+        detail: 'reaches astro.config.mjs, which matches the global pattern "astro.config.*"',
+      },
+    },
+    {
+      name: 'editing astro.config.mjs escalates as global',
+      edit: (r) => append(r, 'astro.config.mjs', '// edited\n'),
+      expected: { affected: ASTRO_IDS, escalated: true, rule: 'global', detail: 'matches the global pattern "astro.config.*"' },
+    },
   ],
 );
 
@@ -1245,6 +1274,18 @@ describeSite(
       name: 'a Markdown file under src/content is still ignored (the content-collection rule is astro only)',
       edit: (r) => append(r, 'src/content/note.md', '\nMore words.\n'),
       expected: { affected: [], escalated: false, ignored: ['src/content/note.md'] },
+    },
+    // vite.config.* and svelte.config.* are global files (final review B5).
+    {
+      name: 'editing vite.config.ts escalates as global',
+      edit: (r) => append(r, 'vite.config.ts', '// edited\n'),
+      expected: { affected: ['home', 'settings'], escalated: true, rule: 'global', detail: 'matches the global pattern "vite.config.*"' },
+    },
+    {
+      name: 'editing svelte.config.js escalates as global',
+      setup: (r) => writeFile(r, 'svelte.config.js', 'export default {};\n'),
+      edit: (r) => append(r, 'svelte.config.js', '// edited\n'),
+      expected: { affected: ['home', 'settings'], escalated: true, rule: 'global', detail: 'matches the global pattern "svelte.config.*"' },
     },
   ],
 );
