@@ -73,6 +73,7 @@ function extraSpec(repo: string, id: string, route: string, sources: string[] = 
 const without = (...ids: string[]) => (base: Spec[]) => base.filter((spec) => !ids.includes(spec.id));
 
 const PAGE = "export default function Page() {\n  return <h1>Deals</h1>;\n}\n";
+const CALLOUT = 'export default function Callout() {\n  return <aside>note</aside>;\n}\n';
 
 const CASES: GoldenCase[] = [
   // The Task 5.3 list.
@@ -608,6 +609,150 @@ const CASES: GoldenCase[] = [
     setup: (r) => writeFile(r, 'app/docs/page.md', '# Docs\n'),
     edit: (r) => append(r, 'app/docs/page.md', '\nMore words.\n'),
     expected: { affected: ALL, escalated: true, rule: 'unmapped', ignored: [], warning: /app\/docs\/page\.md/ },
+  },
+
+  // MDX files are importers (Task 3.3).
+  {
+    name: 'an MDX page and a TSX page that share a component are both selected',
+    specs: (base, r) => [...base, extraSpec(r, 'docs', '/docs')],
+    setup: (r) => {
+      writeFile(r, 'components/Callout.tsx', CALLOUT);
+      writeFile(r, 'app/docs/page.mdx', "import Callout from '../../components/Callout';\n\n# Docs\n\n<Callout />\n");
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport Callout from '../../components/Callout';\n\nexport const callout = Callout;");
+    },
+    edit: (r) => append(r, 'components/Callout.tsx'),
+    expected: { affected: ['about', 'docs'], escalated: false, newRoutes: [], ignored: [], reason: { about: ['components/Callout.tsx'], docs: ['components/Callout.tsx'] } },
+  },
+  {
+    name: 'a component only an MDX page imports selects that page alone',
+    specs: (base, r) => [...base, extraSpec(r, 'docs', '/docs')],
+    setup: (r) => {
+      writeFile(r, 'components/Callout.tsx', CALLOUT);
+      writeFile(r, 'app/docs/page.mdx', "import Callout from '../../components/Callout';\n\n# Docs\n\n<Callout />\n");
+    },
+    edit: (r) => append(r, 'components/Callout.tsx'),
+    expected: { affected: ['docs'], escalated: false, newRoutes: [], ignored: [] },
+  },
+  {
+    name: 'an MDX import through the @/ alias, with no extension and over several lines, is followed',
+    specs: (base, r) => [...base, extraSpec(r, 'docs', '/docs')],
+    setup: (r) => {
+      writeFile(r, 'components/Callout.tsx', 'export const Callout = () => null;\nexport const Warning = () => null;\n');
+      writeFile(r, 'app/docs/page.mdx', "import {\n  Callout,\n  Warning,\n} from '@/components/Callout';\n\n# Docs\n\n<Callout />\n<Warning />\n");
+    },
+    edit: (r) => append(r, 'components/Callout.tsx'),
+    expected: { affected: ['docs'], escalated: false, newRoutes: [], ignored: [] },
+  },
+  {
+    name: 'a side-effect import in an MDX page is followed',
+    specs: (base, r) => [...base, extraSpec(r, 'docs', '/docs')],
+    setup: (r) => {
+      writeFile(r, 'components/docs.module.css', '.docs {\n  color: black;\n}\n');
+      writeFile(r, 'app/docs/page.mdx', "import '../../components/docs.module.css';\n\n# Docs\n");
+    },
+    edit: (r) => append(r, 'components/docs.module.css', '\n.docs { margin: 0; }\n'),
+    expected: { affected: ['docs'], escalated: false, newRoutes: [], ignored: [] },
+  },
+  {
+    name: 'a lib that only an MDX component imports reaches the TSX page that imports the component',
+    setup: (r) => {
+      writeFile(r, 'lib/note-util.ts', 'export const noteLabel = "Note";\n');
+      writeFile(r, 'components/Note.mdx', "import { noteLabel } from '@/lib/note-util';\n\n**{noteLabel}**\n");
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport Note from '../../components/Note.mdx';\n\nexport const note = Note;");
+    },
+    edit: (r) => append(r, 'lib/note-util.ts'),
+    expected: { affected: ['about'], escalated: false, ignored: [] },
+  },
+  {
+    name: 'an import written inside a fenced code block of an MDX page is not an import (control)',
+    setup: (r) => {
+      writeFile(r, 'lib/fenced.ts', 'export const fenced = 1;\n');
+      writeFile(r, 'app/docs/page.mdx', "# Docs\n\n```js\nimport { fenced } from '../../lib/fenced';\n```\n");
+    },
+    edit: (r) => append(r, 'lib/fenced.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/fenced\.ts/ },
+  },
+
+  // Next.js basePath (Task 3.3): spec routes are what the browser sees, page routes are what the files say.
+  {
+    name: 'basePath: a spec written for /docs/about is selected by an edit to the about page',
+    setup: (r) => writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n"),
+    specs: (base, r) => [...base.filter((s) => s.id !== 'about'), extraSpec(r, 'docs-about', '/docs/about')],
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: ['docs-about'], escalated: false, newRoutes: [], reason: { 'docs-about': ['app/about/page.tsx'] } },
+  },
+  {
+    name: 'basePath: a spec written for the bare basePath is selected by an edit to the home page',
+    setup: (r) => writeFile(r, 'next.config.js', "module.exports = { basePath: '/docs/' };\n"),
+    specs: (base, r) => [...base.filter((s) => s.id !== 'index'), extraSpec(r, 'docs-home', '/docs')],
+    edit: (r) => append(r, 'app/page.tsx'),
+    expected: { affected: ['docs-home'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'basePath: a shared component reaches the prefixed specs of every page that imports it',
+    setup: (r) => writeFile(r, 'next.config.ts', 'export default { basePath: "/docs" };\n'),
+    specs: (base, r) => [
+      ...base.filter((s) => s.id !== 'products' && s.id !== 'products-id'),
+      extraSpec(r, 'docs-products', '/docs/products'),
+      extraSpec(r, 'docs-product', '/docs/products/[id]', [], '/docs/products/7'),
+    ],
+    edit: (r) => append(r, 'components/ProductCard.tsx'),
+    expected: { affected: ['docs-product', 'docs-products'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'basePath: a spec whose route is not under the basePath still matches the page by its own route, so it over-selects and never misses (control)',
+    setup: (r) => writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n"),
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: ['about'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'basePath: a page nobody wrote a prefixed spec for is a new route',
+    setup: (r) => writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n"),
+    specs: (base) => base.filter((s) => s.id !== 'about'),
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: [], escalated: false, newRoutes: ['/about'] },
+  },
+  {
+    name: 'a next.config without a basePath leaves matching as it was (control)',
+    setup: (r) => writeFile(r, 'next.config.mjs', 'export default { reactStrictMode: true };\n'),
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: ['about'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'a basePath that is not a string literal escalates a change that reaches a page',
+    setup: (r) => writeFile(r, 'next.config.mjs', 'export default { basePath: process.env.BASE_PATH };\n'),
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'basepath-unknown',
+      detail: 'next.config.mjs sets basePath to something other than a string literal, so spec routes cannot be matched to pages',
+      warning: /app\/about\/page\.tsx.*basePath/,
+    },
+  },
+  {
+    name: 'a shorthand basePath property escalates a change to a shared component',
+    setup: (r) => writeFile(r, 'next.config.mjs', "const basePath = '/docs';\n\nexport default { basePath };\n"),
+    edit: (r) => append(r, 'components/ProductCard.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'basepath-unknown' },
+  },
+  {
+    name: 'a non-literal basePath escalates the deletion of a page',
+    setup: (r) => writeFile(r, 'next.config.mjs', 'export default { basePath: process.env.BASE_PATH };\n'),
+    edit: (r) => removeFile(r, 'app/about/page.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'basepath-unknown' },
+  },
+  {
+    name: 'a non-literal basePath does not escalate a change that reaches no route and names a sources glob',
+    setup: (r) => writeFile(r, 'next.config.mjs', 'export default { basePath: process.env.BASE_PATH };\n'),
+    edit: (r) => append(r, 'app/api/cart/route.ts'),
+    expected: { affected: ['cart'], escalated: false },
+  },
+  {
+    name: 'a non-literal basePath does not escalate a README edit (control)',
+    setup: (r) => writeFile(r, 'next.config.mjs', 'export default { basePath: process.env.BASE_PATH };\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'] },
   },
 
   // The generic adapter: spec files, sources globs and global globs only.

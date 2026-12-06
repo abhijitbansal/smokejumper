@@ -31,7 +31,7 @@
 | `affected` | Spec ids to run, sorted. Every spec when `escalated`. |
 | `reason` | Spec id to the changed files that selected it. When escalated, every escalating file is listed under every spec. |
 | `escalated` | True when any file escalated. |
-| `escalations` | `{ file, rule, detail }` per escalating file; `rule` is `global`, `unmapped`, `deleted`, `tsconfig-unreadable` or `git-error` (whose `file` is empty). |
+| `escalations` | `{ file, rule, detail }` per escalating file; `rule` is `global`, `unmapped`, `deleted`, `tsconfig-unreadable`, `basepath-unknown` or `git-error` (whose `file` is empty). |
 | `changedFiles` | `{ path, status }` with `status` `A`, `M` or `D`; paths relative to the repository root. |
 | `ignoredFiles` | Changed files that an ignore rule dropped. |
 | `newRoutes` | Routes a change reaches that have no spec. |
@@ -123,7 +123,7 @@ A file that nothing selected and that reached no route escalates as `unmapped`, 
 
 ### Escalation
 
-One escalation is enough: `escalated` becomes true, `affected` is every spec, and every spec's `reason` lists the files that selected it plus every escalating file. When git fails (an unknown base, a shallow clone, a directory outside any repository), the result is a single `git-error` escalation with git's message as the `detail`, never an empty result. When the project's tsconfig cannot be read (see [the import graph](#the-import-graph)), every changed file that needs the graph escalates as `tsconfig-unreadable`, with a warning that names the config and why.
+One escalation is enough: `escalated` becomes true, `affected` is every spec, and every spec's `reason` lists the files that selected it plus every escalating file. When git fails (an unknown base, a shallow clone, a directory outside any repository), the result is a single `git-error` escalation with git's message as the `detail`, never an empty result. When the project's tsconfig cannot be read (see [the import graph](#the-import-graph)), every changed file that needs the graph escalates as `tsconfig-unreadable`, with a warning that names the config and why. When a Next.js `basePath` cannot be read as a literal (see [`nextjs-app`](#nextjs-app)), a changed file that reaches a page, or a deleted page or layout, escalates as `basepath-unknown`.
 
 ## Route to spec
 
@@ -134,6 +134,8 @@ A route that a change reaches selects every spec whose `route`:
 - or is a concrete path that the page serves when no more specific page does: a spec for `/blog/hello` is selected by a change to `app/blog/[slug]/page.tsx`. Static segments are more specific than `[x]`, then `[...x]`, then `[[...x]]`, as in Next.js.
 
 Pages deleted in the diff still count when matching, so their specs are selected.
+
+With `nextjs-app` and a `basePath` in `next.config.*`, the spec routes are the paths the browser sees, so the `basePath` is stripped from each spec route before this matching: with `basePath: '/docs'`, a spec for `/docs/about` is selected by `app/about/page.tsx`, and a spec for `/docs` by `app/page.tsx`. A spec route outside the `basePath` is matched as written.
 
 ## Adapters
 
@@ -148,6 +150,7 @@ The Next.js App Router, in `app/` or, when there is none, `src/app/`.
 - **API routes**: `route.ts`, `route.tsx`, `route.js`, `route.jsx`.
 - **Metadata files**: `icon`, `apple-icon`, `opengraph-image` and `twitter-image` (optionally numbered, as code or images, plus `opengraph-image.alt.txt` and `twitter-image.alt.txt`), `favicon.ico` at the app root, `sitemap`, `robots` and `manifest`.
 - **Global files**: `middleware`, `proxy` (the Next.js 16 name for middleware), `instrumentation` and `instrumentation-client`, at the project root or in `src/`.
+- **`basePath`**: read from `next.config.js`, `.mjs`, `.cjs`, `.ts`, `.mts` or `.cts` at the project root with a regex, never by running the config. It must be one string literal (`basePath: '/docs'`, quoted any of three ways, no substitution). No config, or a config that never mentions `basePath`, means none. A `basePath` that is anything else (`process.env.X`, a ternary, a shorthand `{ basePath }`, two different values) is unknown, and every changed file that reaches a page route, and every deleted page or layout, escalates as `basepath-unknown` with a warning naming the config, because the spec routes cannot be matched to pages. To narrow it again, write the literal in the config, or add `sources` globs to your specs.
 
 ### `astro`
 
@@ -169,6 +172,7 @@ Classifies nothing, so only steps 1 to 4 and 7 apply: a changed source file that
 
 - The files are what `git ls-files -co --exclude-standard` lists in the project: tracked files plus untracked files git does not ignore, minus files deleted from the working tree. Outside a git repository, a directory walk is used that skips `node_modules`, `.next`, `dist` and `.git`.
 - Code files are `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts` and `.cts`. Their imports are read with TypeScript's `preProcessFile`: static imports and re-exports, dynamic `import()` and `require()`, plus `export * as ns from '...'`, which `preProcessFile` does not report and a regex pass adds.
+- `.mdx` files are importers too. A regex reads their top-level `import` lines (`import X from '...'`, a named import over several lines, a bare `import '...'`), skipping fenced code blocks, and resolves them like a code file's. So a component shared by an MDX page and a TSX page selects both, and a component an `.mdx` component imports reaches the pages that import that component. Imports inside JSX expressions are not read.
 - Paths are compared case-insensitively on a case-insensitive file system, so `./Header` and `./header` are one file.
 - A CSS module (`*.module.css`, `.scss`, `.sass`, `.less`) is an importer of what it pulls in: each `@import` and each `composes: x from '...'`. A change to a composed module therefore reaches the code that imports the module that composes it. Sass and Less imports without an extension are looked up next to the file, also as an underscore partial. `@use` and `@forward` are not read.
 - Specifiers resolve with TypeScript's module resolution and the project's `tsconfig.json` (else `jsconfig.json`), `paths` included, with `allowJs` forced on. The configs listed in `references` (a file, or a directory with a `tsconfig.json`; followed recursively) are loaded too, each with its own `paths`, and tried after the root config. A config that cannot be read or parsed, an `extends` that cannot be found, or a reference that is missing is never skipped silently: it makes every changed file that needs the graph escalate as `tsconfig-unreadable`. Imports of `.css`, `.scss`, `.sass`, `.less`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp` and `.json` files, and any specifier TypeScript cannot resolve, are tried as literal paths, relative or through `paths` and `baseUrl`. Bundler queries such as `?url` and `?raw` are dropped. Packages in `node_modules` are left out.

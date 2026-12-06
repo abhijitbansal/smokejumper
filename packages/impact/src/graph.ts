@@ -252,6 +252,10 @@ function resolveSpecifier(raw: string, importer: string, resolvers: readonly Res
 // `export * as ns from '...'` is the one re-export form `ts.preProcessFile` does not report.
 const NAMESPACE_REEXPORT = /export\s*\*\s*as\s+\w+\s+from\s+['"]([^'"]+)['"]/g;
 const STYLE_MODULE = /\.module\.(?:css|scss|sass|less)$/i;
+const MDX_FILE = /\.mdx$/i;
+const FENCED_CODE = /^ {0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm;
+// An ESM import at the start of a line: `import X from '...'`, `import { a,\n b } from '...'`, `import '...'`.
+const MDX_IMPORT = /^import\s+(?:[^'";]*?\s+from\s+)?(['"])([^'"\n]+)\1/gm;
 const NOT_A_FILE_SPECIFIER = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i; // https:, data:, //cdn...
 
 /**
@@ -278,6 +282,12 @@ function styleCandidates(spec: string, importer: string): string[] {
   const slash = withExt.lastIndexOf('/');
   const partial = `${withExt.slice(0, slash + 1)}_${withExt.slice(slash + 1)}`;
   return [withExt, partial];
+}
+
+/** The specifiers an MDX file imports. MDX has no JavaScript parser here: lines starting with `import`, outside fenced code. */
+function mdxSpecifiers(text: string): string[] {
+  const prose = text.replace(FENCED_CODE, '');
+  return [...prose.matchAll(MDX_IMPORT)].map((match) => match[2] as string);
 }
 
 /** Resolves a style specifier: Sass and Less look next to the importer first, then `paths` and `baseUrl` apply. */
@@ -315,6 +325,7 @@ export function createImportGraph(projectRoot: string, files: readonly string[])
     return ordered;
   };
   const codeFiles = files.filter(isCodeFile).map((rel) => join(root, rel));
+  const mdxFiles = files.filter((rel) => MDX_FILE.test(rel)).map((rel) => join(root, rel));
   const styleModules = files.filter((rel) => STYLE_MODULE.test(rel)).map((rel) => join(root, rel));
   const importers = new Map<string, Set<string>>();
 
@@ -341,6 +352,12 @@ export function createImportGraph(projectRoot: string, files: readonly string[])
     for (const match of text.matchAll(NAMESPACE_REEXPORT)) specs.push(match[1] as string);
     for (const spec of specs) addEdge(resolveSpecifier(spec, file, resolvers(file), root), file);
   }
+  // An MDX file imports components and data like a code file does, so a change to them reaches the MDX page.
+  for (const file of mdxFiles) {
+    const text = read(file);
+    if (text === null) continue;
+    for (const spec of mdxSpecifiers(text)) addEdge(resolveSpecifier(spec, file, resolvers(file), root), file);
+  }
   // A CSS module's own imports and composes make it an importer, so a change reaches the code that imports the module.
   for (const file of styleModules) {
     const text = read(file);
@@ -348,7 +365,7 @@ export function createImportGraph(projectRoot: string, files: readonly string[])
     for (const spec of styleSpecifiers(text)) addEdge(resolveStyleSpecifier(spec, file, resolvers(file), root), file);
   }
 
-  const known = new Set(codeFiles.map(canonical));
+  const known = new Set([...codeFiles, ...mdxFiles].map(canonical));
   return {
     files: codeFiles,
     has: (file) => known.has(canonical(resolve(file))) || importers.has(canonical(resolve(file))),
@@ -362,7 +379,8 @@ export function createImportGraph(projectRoot: string, files: readonly string[])
  * untracked. Imports come from `ts.preProcessFile` (static, dynamic `import()`, `require`) plus
  * `export * as ns from`, and are resolved with the project's tsconfig.json (or jsconfig.json)
  * `paths` and those of its `references`; CSS, image and JSON specifiers are resolved as literal
- * paths. CSS modules import what they `@import` or `composes ... from`. Keys are case-folded on a
+ * paths. CSS modules import what they `@import` or `composes ... from`, and `.mdx` files what their
+ * top-level `import` lines name (read with a regex, fenced code skipped). Keys are case-folded on a
  * case-insensitive file system. External packages are left out. Configs that could not be read
  * are listed in `configErrors`.
  */

@@ -41,6 +41,40 @@ describe('servingRoute precedence is independent of the order of the page routes
   });
 });
 
+describe('selectSpecsForRoute under a basePath', () => {
+  const pages = ['/', '/about', '/blog/[...slug]', '/products/[id]'];
+  const specs = [
+    spec('home', '/docs'),
+    spec('home-slash', '/docs/'),
+    spec('about', '/docs/about'),
+    spec('blog-hello', '/docs/blog/hello'),
+    spec('product', '/docs/products/[productId]'),
+    spec('outside', '/other/about'),
+    spec('lookalike', '/docsify'),
+  ];
+  const ids = (route: string) => selectSpecsForRoute(route, specs, pages, '/docs').sort();
+
+  it('strips the basePath from a spec route before matching a page route', () => {
+    expect(ids('/about')).toEqual(['about']);
+    expect(ids('/products/[id]')).toEqual(['product']);
+    expect(ids('/blog/[...slug]')).toEqual(['blog-hello']);
+  });
+
+  it('matches the home page by the bare basePath, with or without a trailing slash', () => {
+    expect(ids('/')).toEqual(['home', 'home-slash']);
+  });
+
+  it('leaves a spec route outside the basePath alone, so a lookalike prefix is not stripped', () => {
+    expect(selectSpecsForRoute('/other/about', specs, ['/other/about'], '/docs')).toEqual(['outside']);
+    expect(selectSpecsForRoute('/ify', specs, ['/ify'], '/docs')).toEqual([]);
+    expect(selectSpecsForRoute('/docsify', specs, ['/docsify'], '/docs')).toEqual(['lookalike']);
+  });
+
+  it('does not match an unprefixed page route to a prefixed spec when no basePath is given (control)', () => {
+    expect(selectSpecsForRoute('/about', specs, pages)).toEqual([]);
+  });
+});
+
 describe('selectSpecsForRoute', () => {
   const pages = ['/', '/about', '/blog/featured', '/blog/[...slug]', '/products/[id]'];
   const specs = [

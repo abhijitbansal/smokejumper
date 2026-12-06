@@ -247,7 +247,7 @@ export interface ImpactSummary {
   escalated: boolean;
   escalations: Array<{
     file: string;
-    rule: 'global' | 'unmapped' | 'deleted' | 'git-error' | 'tsconfig-unreadable';
+    rule: 'global' | 'unmapped' | 'deleted' | 'git-error' | 'tsconfig-unreadable' | 'basepath-unknown';
     detail: string;
   }>;
   changedFiles: ChangedFile[];

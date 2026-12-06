@@ -164,6 +164,34 @@ describe('buildReport', () => {
   });
 });
 
+describe('impact escalation rules in the report schema', () => {
+  const withRule = (rule: string) =>
+    buildReport(outcome([]), {
+      ...meta,
+      impact: {
+        affected: ['a'],
+        reason: { a: ['app/about/page.tsx'] },
+        escalated: true,
+        escalations: [{ file: 'app/about/page.tsx', rule: rule as 'global', detail: 'why' }],
+        changedFiles: [{ path: 'app/about/page.tsx', status: 'M' }],
+        ignoredFiles: [],
+        newRoutes: [],
+        warnings: [],
+      },
+    }, { baseline: null, specs: [spec('a', 'approved')] });
+
+  // buildReport validates the report it builds, so a rule the schema does not list throws.
+  it('accepts basepath-unknown', () => {
+    const report = withRule('basepath-unknown');
+    expect(report.impact?.escalations.map((e) => e.rule)).toEqual(['basepath-unknown']);
+    expect(ReportSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('still rejects a rule it does not know (control)', () => {
+    expect(() => withRule('no-such-rule')).toThrow(/Invalid option/);
+  });
+});
+
 const pageOf = (over: Partial<RunOutcome['pages'][number]> = {}): RunOutcome['pages'][number] => ({
   route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: {}, ...over,
 });

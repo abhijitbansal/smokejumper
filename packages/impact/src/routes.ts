@@ -38,12 +38,28 @@ export function servingRoute(path: string, pageRoutes: readonly string[]): strin
 }
 
 /**
+ * A route as the page files see it: the Next.js `basePath` removed from a route the browser
+ * sees (`/docs/about` becomes `/about`, `/docs` becomes `/`). A route outside the basePath, or one
+ * that only starts with the same letters (`/docsify`), is returned as it is.
+ */
+export function stripBasePath(route: string, basePath: string): string {
+  if (basePath === '') return route;
+  if (route === basePath) return '/';
+  return route.startsWith(`${basePath}/`) ? route.slice(basePath.length) : route;
+}
+
+/**
  * Returns a function from a page route to the ids of the specs it selects. A spec is selected when
  * its route equals the page route (trailing slash ignored), when its route pattern matches the page
  * route (`routeMatches`), or when its route is a path the page serves, such as `/blog/hello` for
- * the page `/blog/[...slug]` (and no more specific page serves it).
+ * the page `/blog/[...slug]` (and no more specific page serves it). With a Next.js `basePath`, the
+ * spec routes are the ones the browser sees, so the basePath is stripped from each before matching.
  */
-export function createSpecMatcher(specs: readonly Spec[], pageRoutes: readonly string[]): (route: string) => string[] {
+export function createSpecMatcher(
+  specs: readonly Spec[],
+  pageRoutes: readonly string[],
+  basePath = '',
+): (route: string) => string[] {
   const served = new Map<string, string | null>();
   const servedBy = (specRoute: string): string | null => {
     if (!served.has(specRoute)) served.set(specRoute, servingRoute(specRoute, pageRoutes));
@@ -53,13 +69,18 @@ export function createSpecMatcher(specs: readonly Spec[], pageRoutes: readonly s
     const target = trimSlash(route);
     return specs
       .filter((spec) => {
-        const specRoute = trimSlash(spec.frontmatter.route);
+        const specRoute = stripBasePath(trimSlash(spec.frontmatter.route), basePath);
         return specRoute === target || routeMatches(specRoute, target) || servedBy(specRoute) === target;
       })
       .map((spec) => spec.id);
   };
 }
 
-export function selectSpecsForRoute(route: string, specs: readonly Spec[], pageRoutes: readonly string[]): string[] {
-  return createSpecMatcher(specs, pageRoutes)(route);
+export function selectSpecsForRoute(
+  route: string,
+  specs: readonly Spec[],
+  pageRoutes: readonly string[],
+  basePath = '',
+): string[] {
+  return createSpecMatcher(specs, pageRoutes, basePath)(route);
 }

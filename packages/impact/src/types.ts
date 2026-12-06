@@ -57,7 +57,11 @@ export interface ImpactResult {
   /** Spec id -> changed files (project-relative) that selected it; escalating files are listed under every spec. */
   reason: Record<string, string[]>;
   escalated: boolean;
-  escalations: Array<{ file: string; rule: 'global' | 'unmapped' | 'deleted' | 'git-error' | 'tsconfig-unreadable'; detail: string }>;
+  escalations: Array<{
+    file: string;
+    rule: 'global' | 'unmapped' | 'deleted' | 'git-error' | 'tsconfig-unreadable' | 'basepath-unknown';
+    detail: string;
+  }>;
   /** Repo-root-relative, as getChangedFiles returns them. */
   changedFiles: ChangedFile[];
   /** Project-relative (files outside the project root as ../ paths). */

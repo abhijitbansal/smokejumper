@@ -5,6 +5,7 @@ import picomatch from 'picomatch';
 import { astroAdapter, createNextjsAppAdapter, genericAdapter, viteAdapter } from './adapters';
 import { collectChanges, GitError, runGit, type ChangeSet } from './git';
 import { createImportGraph, isCodeFile, listProjectFiles } from './graph';
+import { type NextBasePath, readNextBasePath } from './next-config';
 import { createSpecMatcher } from './routes';
 import type { ChangedFile, FrameworkAdapter, ImpactResult, ImportGraph } from './types';
 
@@ -211,12 +212,16 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       return route === null ? [] : [{ rel, route }];
     }));
   const pagesUnder = (dir: string) => pageList().filter((p) => p.rel.startsWith(`${dir}/`));
+  // Spec routes are what the browser sees; with a Next.js basePath the page routes lack that prefix.
+  let nextBasePath: NextBasePath | undefined;
+  const basePathOf = () => (nextBasePath ??= opts.framework === 'nextjs-app' ? readNextBasePath(projectRoot) : { basePath: '' });
   const specsForRoute = (route: string): string[] => {
     if (specsFor === undefined) {
       // Pages deleted in this diff still serve the specs written for them.
       const deleted = changes.files.flatMap((f) => (f.status === 'D' && isInside(f.path) ? [adapter.routeOfPage(shown(f.path))] : []));
       const routes = [...pageList().map((p) => p.route), ...deleted.filter((r): r is string => r !== null)];
-      specsFor = createSpecMatcher(opts.specs, sorted(routes));
+      const base = basePathOf();
+      specsFor = createSpecMatcher(opts.specs, sorted(routes), 'basePath' in base ? base.basePath : '');
     }
     return specsFor(route);
   };
@@ -301,6 +306,17 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   }
 
   /**
+   * A change that reaches a page route cannot be matched to specs when the Next.js config sets a
+   * basePath that is not a string literal: the prefix of the spec routes is unknown, so escalate.
+   */
+  function basePathEscalation(rel: string): FileResult | null {
+    const base = basePathOf();
+    if (!('unknown' in base)) return null;
+    const detail = `${base.unknown} sets basePath to something other than a string literal, so spec routes cannot be matched to pages`;
+    return escalate(rel, 'basepath-unknown', detail, `${rel}: ${detail}; running all specs`);
+  }
+
+  /**
    * What happens to a file an ignore glob (built-in or config) matches: null when an explicit hint
    * keeps it in play (a spec's `sources` glob, a content page, or an import-graph walk from the file
    * that reaches a page or a global file), else the result for an ignored file. Only an ignored
@@ -376,6 +392,10 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
         if (unreadable !== null) return unreadable;
         const walk = walkUp(rel);
         if (walk.global !== null) return escalate(rel, 'global', walk.global);
+        if (walk.routes.size > 0) {
+          const unknownBasePath = basePathEscalation(rel);
+          if (unknownBasePath !== null) return unknownBasePath;
+        }
         metadata = walk.metadata; // metadata reached alongside a page or API route is ignored
         // Every route reached, as a page or through a layout, selects its specs or is a new route.
         for (const route of walk.routes) {
@@ -408,6 +428,10 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     // the surviving pages a deleted layout covered do, when they have no spec.
     const entry = adapter.classify(rel);
     const newRoutes: string[] = [];
+    if ((entry?.kind === 'page' && entry.route !== undefined) || (entry?.kind === 'layout' && entry.coversDir !== undefined)) {
+      const unknownBasePath = basePathEscalation(rel);
+      if (unknownBasePath !== null) return unknownBasePath;
+    }
     if (entry?.kind === 'page' && entry.route !== undefined) {
       mapped = true;
       for (const id of specsForRoute(entry.route)) select.add(id);
