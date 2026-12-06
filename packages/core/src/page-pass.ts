@@ -176,9 +176,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     ...httpContextOptions(input.http),
   });
   try {
+    // tracing first: sendAccessTo sets the credentials, and a trace writes the options it starts with out in clear
+    await context.tracing.start({ screenshots: true, snapshots: true });
     await sendAccessTo(context, input.http, origin);
     await input.onContext?.(context);
-    await context.tracing.start({ screenshots: true, snapshots: true });
     // Each attempt gets its own page and its own check sessions, so a request that failed during a
     // discarded attempt never reaches a check's findings or the request log (D139).
     const startAttempt = async (): Promise<{

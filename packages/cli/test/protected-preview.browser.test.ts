@@ -37,6 +37,7 @@ describe('protected previews through the CLI (D154)', () => {
   let app: TestServer;
   let foreign: TestServer;
   let walled: TestServer;
+  let walledBasic: TestServer;
   beforeAll(async () => {
     app = await startServer({
       routes: {
@@ -51,11 +52,23 @@ describe('protected previews through the CLI (D154)', () => {
     foreign = await startServer({ routes: { '/clean': respond.html(CLEAN_PAGE) } });
     // drops every request that lacks the header or the credentials, the base URL included
     walled = await startServer({ routes: { '/': dropsWithout(respond.html(CLEAN_PAGE)), '/guarded': dropsWithout(respond.html(CLEAN_PAGE)) } });
+    // the base URL is dropped without credentials; the page answers a Basic challenge
+    walledBasic = await startServer({
+      routes: {
+        '/': dropsWithout(respond.html(CLEAN_PAGE)),
+        '/basic': (req, res) => {
+          if (req.headers.authorization === BASIC) return respond.html(CLEAN_PAGE)(req, res);
+          res.writeHead(401, { 'www-authenticate': 'Basic realm="p"' });
+          res.end('no');
+        },
+      },
+    });
   });
   afterAll(async () => {
     await app.close();
     await foreign.close();
     await walled.close();
+    await walledBasic.close();
   });
 
   const config = (http: string, baseURL = app.url) =>
@@ -140,8 +153,12 @@ describe('protected previews through the CLI (D154)', () => {
       expect(r.stdout + r.stderr).not.toContain(BASIC.slice(6));
     });
 
-    it('sends the basic auth credentials', async () => {
-      const cwd = await project(`{ credentials: { username: '${USER}', password: '${PASSWORD}' } }`, '/guarded', walled.url);
+    it('sends the basic auth credentials up front, to a server that drops the base URL request without them', async () => {
+      // the browser only offers them after a 401 challenge (D155), so the page itself is a challenged route
+      const bare = await runCli(['run'], { cwd: await project('', '/basic', walledBasic.url) });
+      expect(bare.code).toBe(2);
+      expect(bare.stderr).toContain(`cannot reach ${walledBasic.url}`);
+      const cwd = await project(`{ credentials: { username: '${USER}', password: '${PASSWORD}' } }`, '/basic', walledBasic.url);
       const r = await runCli(['run'], { cwd });
       expect(r.stderr).not.toContain('cannot reach');
       expect(r.code).toBe(0);

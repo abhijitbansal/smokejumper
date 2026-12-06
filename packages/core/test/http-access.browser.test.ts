@@ -87,6 +87,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
         '/to-other': needsHeader((req, res) => respond.redirect(`${other.url}/pixel.svg`)(req, res)),
         '/linked': needsHeader(page('Linked')),
         '/basic': needsBasic(page('Basic', `<img src="${other.url}/challenge.svg" alt="">`)),
+        '/basic-to-other': needsBasic((req, res) => respond.redirect(`${other.url}/pixel.svg`)(req, res)),
         '/open': page('Open'),
       },
     });
@@ -166,14 +167,27 @@ describe('protected previews: http headers and credentials (D154)', () => {
   // KNOWN LIMIT (D154, docs/config.md): Playwright routes only the first request of a redirect chain, and Chromium
   // carries the overridden headers onto each hop, so a redirect from the app to another origin delivers them there.
   // This pins today's behaviour; when it fails because the leak is gone, change the limit in the docs and this test.
-  it('KNOWN LIMIT: an app redirect to another origin carries the headers and the credentials to that one request', async () => {
+  it('KNOWN LIMIT: an app redirect to another origin carries the headers (not the Basic password) to that one request', async () => {
     await fresh();
     await run(mkSpec('/to-other'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
     expect(sent(app).map((r) => r.url)).toContain('/to-other');
-    expect(sent(other).filter((r) => r.url === '/pixel.svg')).toEqual([
-      { url: '/pixel.svg', bypass: BYPASS, authorization: expect.stringMatching(/^Basic /) },
-    ]);
+    expect(sent(other).filter((r) => r.url === '/pixel.svg')).toEqual([{ url: '/pixel.svg', bypass: BYPASS, authorization: undefined }]);
     expect(sent(other).map((r) => r.url)).toEqual(['/pixel.svg']); // and nothing else from the page reached it with them
+  });
+
+  it('a Basic password goes to the app origin only after the app challenges, so an app redirect to another origin never carries it', async () => {
+    await fresh();
+    await run(mkSpec('/basic-to-other'), { credentials: { username: USER, password: PASSWORD } });
+    // positive controls: the app first answered 401, then got the password; the redirect target was requested
+    expect(sent(app).filter((r) => r.url === '/basic-to-other').map((r) => r.authorization)).toEqual([undefined, BASIC]);
+    expect(sent(other).map((r) => [r.url, r.authorization])).toEqual([['/pixel.svg', undefined]]);
+  });
+
+  it('a Basic password also stays off the redirect target when headers are configured too', async () => {
+    await fresh();
+    await run(mkSpec('/basic-to-other'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
+    expect(sent(app).filter((r) => r.url === '/basic-to-other').map((r) => r.authorization)).toContain(BASIC);
+    expect(sent(other).map((r) => r.authorization)).toEqual([undefined]);
   });
 
   it('basic auth credentials reach the page pass and the flows pass, and not an unrelated origin that challenges', async () => {

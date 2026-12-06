@@ -19,29 +19,39 @@ export function httpContextOptions(http: HttpOptions | undefined): Pick<BrowserC
 export function apiContextOptions(http: HttpOptions | undefined, origin: string) {
   return {
     ...httpContextOptions(http),
-    // 'always': like the browser contexts, offer the credentials up front instead of waiting for a 401 challenge
+    // 'always': there is no redirect to leak to, so offer the credentials up front instead of waiting for a challenge
     ...(http?.credentials ? { httpCredentials: { ...http.credentials, origin, send: 'always' as const } } : {}),
     ...(http?.headers && Object.keys(http.headers).length > 0 ? { extraHTTPHeaders: http.headers } : {}),
   };
 }
 
 /**
- * Adds `http.headers`, and an `Authorization: Basic` header for `http.credentials`, to every request the context
- * sends to `origin`: the first one, each hop of a redirect, images, scripts and fetches. A request to any other
- * origin goes out as it was, so a third party never sees a bypass token or a password, and a cross-origin fetch
- * triggers no CORS preflight over a header the page did not set. An `Authorization` header the page set itself wins.
+ * Gives a browser context access to the app at `origin`.
  *
- * KNOWN LIMIT: Playwright routes only the first request of a redirect chain, and Chromium carries the overridden
- * headers (Authorization included) onto every hop. So when the app itself answers a request with a redirect to another
- * origin (an OAuth hop to an identity provider, say), that origin receives the headers on that one redirected request.
- * Pinned by a test in http-access.browser.test.ts, documented in docs/config.md and D154.
- * (Credentials are not given to the context as `httpCredentials`: a trace writes those out in clear.)
+ * `http.headers` are added to every request the context sends to `origin`: the first one, each hop of a redirect,
+ * images, scripts and fetches. A request to any other origin goes out as it was, so a third party never sees a bypass
+ * token and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A header the page
+ * sent itself is replaced by the configured one of the same name.
+ *
+ * `http.credentials` are offered to `origin` only, and only after it answers 401 with a Basic challenge (Playwright's
+ * origin-scoped credentials). They are never sent up front, so an app redirect to another origin cannot carry the
+ * password there. Call this after `tracing.start`: a trace writes the context options out in clear, and credentials
+ * set later are not among them.
+ *
+ * KNOWN LIMIT (headers only): Playwright routes only the first request of a redirect chain, and Chromium carries the
+ * overridden headers onto every hop. So when the app itself answers a request with a redirect to another origin (an
+ * OAuth hop to an identity provider, say), that origin receives `http.headers` on that one redirected request.
+ * Answering the request with `route.fetch` and `route.fulfill` would avoid that, but the hop that follows a fulfilled
+ * redirect is not routed, so a same-origin redirect would then reach the protected app without the header and answer
+ * 401 (read in the playwright-core 1.64.1 source, `_onRequest`). Pinned by a test in http-access.browser.test.ts, documented in
+ * docs/config.md and D154. Do not put a secret in `http.headers` that must not reach an identity provider.
  */
 export async function sendAccessTo(context: BrowserContext, http: HttpOptions | undefined, origin: string): Promise<void> {
   const added = new Map(Object.entries(http?.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
-  const credentials = http?.credentials;
-  const basic = credentials ? `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString('base64')}` : undefined;
-  if (added.size === 0 && basic === undefined) return;
+  if (http?.credentials) {
+    await context.setHTTPCredentials({ username: http.credentials.username, password: http.credentials.password, origin });
+  }
+  if (added.size === 0) return;
   await context.route('**/*', (route) => {
     const request = route.request();
     let target: string;
@@ -51,9 +61,6 @@ export async function sendAccessTo(context: BrowserContext, http: HttpOptions | 
       return route.fallback();
     }
     if (target !== origin) return route.fallback();
-    const sent = request.headers();
-    const preemptive: Record<string, string> =
-      basic !== undefined && !('authorization' in sent) && !added.has('authorization') ? { authorization: basic } : {};
-    return route.fallback({ headers: { ...sent, ...preemptive, ...Object.fromEntries(added) } });
+    return route.fallback({ headers: { ...request.headers(), ...Object.fromEntries(added) } });
   });
 }
