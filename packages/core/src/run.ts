@@ -362,9 +362,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // page still gates there instead of becoming the crawl's first page.
         const requested = movedOrigin ? normalizeUrl(new URL(new URL(url).pathname + new URL(url).search, origin).href) : url;
         const problem = classifyLanding(requested, final, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS });
+        // A start URL sent to the login page is kept whether or not a spec covers it: crawling the login page as the
+        // first page would read PASS for an app the crawl never got into (D173).
         const keepRequested =
           (problem === 'redirected-offsite' && spec !== undefined) ||
-          (problem === 'redirected-to-login' && spec !== undefined);
+          (problem === 'redirected-to-login' && (spec !== undefined || isStart));
         if (problem === 'redirected-offsite' && !keepRequested) {
           warnings.push(`cross-origin redirect from ${url} to ${final}; not visited`);
           return null;

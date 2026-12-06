@@ -871,6 +871,46 @@ describe('executeRun', () => {
       }
     });
 
+    // Final review A2: a crawl of a login-walled app used to admit /login as its first page and exit 0.
+    it('a start URL with no spec that the probe sees sent to /login gates redirected-to-login and the login page is not crawled as a page', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/': respond.redirect('/login'),
+          '/login': page('Login', '<a href="/signup">sign up</a> <a href="/forgot">forgot</a>'),
+          '/signup': page('Signup'),
+          '/forgot': page('Forgot'),
+        },
+      });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/', 'page', 'redirected-to-login', true]]);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname)).toEqual(['/']);
+        const report = buildReport(outcome, { toolVersion: '0.0.0', runId: 'r', mode: 'crawl', baseURL: site.url, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 }, { baseline: null, specs: [] });
+        expect(report.summary.exitCode).toBe(1);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a start URL that is itself the login page is crawled as asked (positive control: no redirect, no finding)', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/login': page('Login', '<a href="/signup">sign up</a>'), '/signup': page('Signup') } });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/login`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/login', '/signup']);
+      } finally {
+        await site.close();
+      }
+    });
+
     it('an http start URL that the site upgrades to https crawls the https origin, links and all, and says so', async () => {
       await fresh();
       const site = await startServer({ routes: { '/': page('Home', '<a href="/inner">inner</a>'), '/inner': page('Inner') } });
