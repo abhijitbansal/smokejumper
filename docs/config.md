@@ -35,7 +35,7 @@ Config errors exit 2 and name the file. Unknown keys, at the top level or inside
 ```text
 error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, model, cache, budget, crawl, baseline, impact, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
-error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic (got "vue")
+error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
 ```
 
@@ -46,7 +46,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | Key | Type | Default | Used today by |
 | --- | --- | --- | --- |
 | `baseURL` | string | required | `run`, `baseline`, auth setup |
-| `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic'` | `'generic'` | `impact` |
+| `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact` |
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact` |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
@@ -77,7 +77,7 @@ Before any browser starts, `run` and `baseline` fetch this URL (a crawl fetches 
 
 ### `framework`
 
-The impact-map adapter. Only `nextjs-app` (the Next.js App Router) and `generic` have adapters in v0.1. `nextjs-pages`, `remix` and `react-router` are accepted and run the generic adapter, which is coarser but still correct, with a warning. See [impact.md](impact.md#adapters).
+The impact-map adapter. `nextjs-app` (the Next.js App Router), `astro`, `vite` and `generic` have adapters. `nextjs-pages`, `remix` and `react-router` are accepted and run the generic adapter, which is coarser but still correct, with a warning. `init` writes only `nextjs-app` or `generic`; set `astro` or `vite` by hand. See [impact.md](impact.md#adapters).
 
 ### `specsDir`
 
@@ -160,7 +160,7 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `impact`
 
-`ignore` and `global` are globs added to the impact map's built-in lists: a matching changed file is ignored, or makes every spec run. They are matched against paths relative to the config's directory. The built-in lists are in [impact.md](impact.md#3-global-files).
+`ignore` and `global` are globs added to the impact map's built-in lists: a matching changed file is ignored, or makes every spec run. They are matched against paths relative to the config's directory. The built-in lists are in [impact.md](impact.md#3-global-files). An ignore glob (yours or built in) gives way to explicit hints: a file that a spec's `sources` glob matches, a file a page imports, and a content page (a Markdown or Astro page under `app/`, `src/app/` or `src/pages/`) is not ignored. So `ignore: ['lib/**']` hides a change to `lib/unused.ts` that no page imports, but not a change to a `lib` file that a page imports. Rules in [impact.md](impact.md#2-ignored-files).
 
 ### `runsDir`
 

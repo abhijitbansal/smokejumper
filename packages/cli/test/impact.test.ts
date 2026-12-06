@@ -195,7 +195,7 @@ describe('smokejumper impact', () => {
     expect(r.code).toBe(2);
     expect(r.stdout).toBe('');
     expect(r.stderr).toBe(
-      `error: ${join(dir, 'smokejumper.config.mjs')}: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic (got "nextjs")\n`,
+      `error: ${join(dir, 'smokejumper.config.mjs')}: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "nextjs")\n`,
     );
   });
 

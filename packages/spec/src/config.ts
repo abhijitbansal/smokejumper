@@ -5,8 +5,10 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { ConfigError } from './errors';
 
-export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic'] as const;
+export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
+/** The frameworks with an impact adapter of their own; the others run the generic one, with a warning (D31, D147). */
+const HAS_ADAPTER: readonly Framework[] = ['nextjs-app', 'generic', 'astro', 'vite'];
 
 /** Paths that mean "the app sent me to sign in" when a page lands on one (D141). */
 export const DEFAULT_LOGIN_PATHS: readonly string[] = ['/login', '/signin', '/sign-in', '/auth'];
@@ -193,7 +195,7 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
   }
   const warnings: string[] = [];
   const v = result.data;
-  if (v.framework !== 'nextjs-app' && v.framework !== 'generic') {
+  if (!HAS_ADAPTER.includes(v.framework)) {
     warnings.push(
       `framework "${v.framework}" has no dedicated adapter in v0.1; the generic adapter is used (coarser, still correct)`,
     );

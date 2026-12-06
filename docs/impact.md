@@ -49,7 +49,7 @@ Without `--json` the same result prints as a table ([cli.md](cli.md#impact)). Al
 
 ## Rules
 
-Each changed file goes through these steps in order. Steps 1 to 3 decide on their own; from step 4 on, the selections add up, and any escalation wins.
+Each changed file goes through these steps in order. Steps 1 to 3 decide on their own; from step 4 on, the selections add up, and any escalation wins. An ignore glob (step 2) is the weakest rule: a spec's `sources` glob, the import graph and the page directories all beat it, in that order of strength: a file that a `sources` glob matches, a file reached by the import graph from a page, a page file in a known pages directory, then your `impact.ignore`, then the built-in ignores.
 
 ### 1. smokejumper's own files
 
@@ -65,6 +65,14 @@ A file matching one of these globs, or a glob in the config's `impact.ignore`, i
 .github/**  LICENSE*  .gitignore  .vscode/**  .claude/**  .cursor/**  .agents/**  .smokejumper/runs/**
 ```
 
+Not ignored, though a glob matches, when:
+
+- a spec's `sources` glob matches the file (a Markdown file under `content/**` that a spec names selects that spec);
+- the import graph walks from the file up to a page, a layout or a global file, as for a helper under `components/__tests__/` that a page imports, or a Markdown file a page imports (the walk is for adapters that map routes: `nextjs-app` and `astro`);
+- it is a content page by its path, whatever the framework: `app/**/page.md` and `page.mdx` (also under `src/app/`), and `src/pages/**/*.md`, `*.mdx` and `*.astro`. `nextjs-app` and `astro` map it to a route; the other frameworks cannot, so the file escalates as `unmapped`.
+
+A Markdown file with none of these (a README, a changelog) is still ignored, and so is a test file that nothing imports. With an unreadable tsconfig an ignored code file escalates as `tsconfig-unreadable`, because it may be imported through an alias; other ignored files stay ignored.
+
 ### 3. Global files
 
 A file matching one of these globs, or a glob in the config's `impact.global`, escalates (rule `global`), because it can change every page:
@@ -79,13 +87,15 @@ So does any `.css`, `.scss`, `.sass` or `.less` file that is not a CSS module (`
 
 Globs are matched against paths relative to the project root, dot files included, and parentheses and brackets also match literally, so `app/(shop)/**` works as written.
 
+A file that one of these files imports is global too: the walk of step 5 stops at the first importer that matches a global glob, so a change to a helper that `tailwind.config.ts` or `next.config.mjs` imports escalates (rule `global`), however many pages also import it. This holds for the adapters that walk the import graph (`nextjs-app`, `astro`).
+
 ### 4. `sources` globs
 
 Every spec whose `sources` glob matches the file is selected, and the file still goes on to the next step, which can select more specs or escalate.
 
 ### 5. The import graph
 
-For a file that exists (adapters that map routes only, which today means `nextjs-app`), the importers are walked upward, the file itself included, and every entry the adapter knows is collected:
+For a file that exists (adapters that map routes only: `nextjs-app` and `astro`), the importers are walked upward, the file itself included, and every entry the adapter knows is collected:
 
 - A page gives its route; a layout gives the route of every page under its directory. Route groups such as `(shop)` count for which pages a layout covers, not for the URL.
 - Reaching a root-level entry (the root layout, a global file) escalates as `global`.
@@ -132,11 +142,22 @@ The config's `framework` picks the adapter.
 
 The Next.js App Router, in `app/` or, when there is none, `src/app/`.
 
-- **Pages**: `page.tsx`, `page.ts`, `page.jsx`, `page.js` or `page.mdx`. The route is the directory path with route groups `(x)` and parallel slots `@x` dropped and dynamic segments kept; an intercepting segment (`(.)x`, `(..)x`, `(..)(..)x`, `(...)x`) resolves to the route it intercepts. Folders starting with `_` are private and not routed.
+- **Pages**: `page.tsx`, `page.ts`, `page.jsx`, `page.js`, `page.mdx` or `page.md`. The route is the directory path with route groups `(x)` and parallel slots `@x` dropped and dynamic segments kept; an intercepting segment (`(.)x`, `(..)x`, `(..)(..)x`, `(...)x`) resolves to the route it intercepts. Folders starting with `_` are private and not routed.
 - **Layouts**: `layout`, `template`, `loading`, `error`, `not-found`, `default`, `forbidden` and `unauthorized` cover every page under their directory. At the app root they are root-level, as is `global-error`. A parallel slot's `default` covers the directory that holds the slot.
 - **API routes**: `route.ts`, `route.tsx`, `route.js`, `route.jsx`.
 - **Metadata files**: `icon`, `apple-icon`, `opengraph-image` and `twitter-image` (optionally numbered, as code or images, plus `opengraph-image.alt.txt` and `twitter-image.alt.txt`), `favicon.ico` at the app root, `sitemap`, `robots` and `manifest`.
 - **Global files**: `middleware`, `proxy` (the Next.js 16 name for middleware), `instrumentation` and `instrumentation-client`, at the project root or in `src/`.
+
+### `astro`
+
+Astro file-based routing in `src/pages/`.
+
+- **Pages**: `.astro`, `.md` and `.mdx` files. `index` stands for its directory (`src/pages/index.astro` is `/`, `src/pages/blog/index.md` is `/blog`), `[slug]` and `[...slug]` segments stay as written (in a file name or a folder), and a file or folder whose name starts with `_` is not routed.
+- Nothing else is classified. The import graph reads code files only (not `.astro`), so a change to a component or layout in `.astro` reaches no page and escalates as `unmapped` unless a `sources` glob matches it; edit a page file, or add `sources` to the specs that use the component, to narrow it. A `.ts` file that only `.astro` pages import behaves the same.
+
+### `vite`
+
+A Vite single-page app: the generic adapter, plus `index.html` and `src/main.*` as global files (every page loads them). It does not walk the import graph, so a source file selects specs through `sources` globs only and otherwise escalates as `unmapped`.
 
 ### `generic`
 

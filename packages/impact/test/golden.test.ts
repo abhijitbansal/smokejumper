@@ -63,10 +63,11 @@ function replaceIn(repo: string, rel: string, from: string, to: string): void {
   writeFile(repo, rel, text.replace(from, to));
 }
 
-function extraSpec(repo: string, id: string, route: string, sources: string[] = []): Spec {
+function extraSpec(repo: string, id: string, route: string, sources: string[] = [], url?: string): Spec {
   const file = join(repo, SPECS_DIR, `${id}.md`);
   const globs = sources.length > 0 ? `sources:\n${sources.map((g) => `  - "${g}"\n`).join('')}` : '';
-  return parseSpec(`---\nroute: ${route}\npurpose: Extra spec for a test.\n${globs}status: approved\n---\n`, file, repo).spec;
+  const visit = url === undefined ? '' : `url: ${url}\n`;
+  return parseSpec(`---\nroute: ${route}\n${visit}purpose: Extra spec for a test.\n${globs}status: approved\n---\n`, file, repo).spec;
 }
 
 const without = (...ids: string[]) => (base: Spec[]) => base.filter((spec) => !ids.includes(spec.id));
@@ -410,8 +411,114 @@ const CASES: GoldenCase[] = [
   {
     name: 'config ignore globs are added to the built-in list',
     ignore: ['lib/**'],
+    edit: (r) => writeFile(r, 'lib/unused.ts', 'export const unused = 1;\n'),
+    expected: { affected: [], escalated: false, ignored: ['lib/unused.ts'] },
+  },
+  {
+    name: 'a file a page imports is selected even when a config ignore glob matches it',
+    ignore: ['lib/**'],
     edit: (r) => append(r, 'lib/format.ts'),
-    expected: { affected: [], escalated: false, ignored: ['lib/format.ts'] },
+    expected: { affected: ['cart', 'index', 'products', 'products-id'], escalated: false, ignored: [] },
+  },
+  {
+    name: 'a config ignore glob still ignores a file that reaches no route (control)',
+    ignore: ['components/**'],
+    edit: (r) => writeFile(r, 'components/Orphan.tsx', 'export default function Orphan() {\n  return null;\n}\n'),
+    expected: { affected: [], escalated: false, ignored: ['components/Orphan.tsx'] },
+  },
+
+  // Content pages and explicit hints beat the ignore lists (Task 3.2).
+  {
+    name: 'a Markdown page under the app directory is selected, not ignored as a doc',
+    specs: (base, r) => [...base, extraSpec(r, 'docs', '/docs')],
+    setup: (r) => writeFile(r, 'app/docs/page.md', '# Docs\n'),
+    edit: (r) => append(r, 'app/docs/page.md', '\nMore words.\n'),
+    expected: { affected: ['docs'], escalated: false, newRoutes: [], ignored: [], reason: { docs: ['app/docs/page.md'] } },
+  },
+  {
+    name: 'a Markdown page with no spec is a new route, not ignored',
+    setup: (r) => writeFile(r, 'app/docs/page.md', '# Docs\n'),
+    edit: (r) => append(r, 'app/docs/page.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, newRoutes: ['/docs'], ignored: [] },
+  },
+  {
+    name: 'deleting a Markdown page selects the specs of its route',
+    specs: (base, r) => [...base, extraSpec(r, 'docs', '/docs')],
+    setup: (r) => writeFile(r, 'app/docs/page.md', '# Docs\n'),
+    edit: (r) => removeFile(r, 'app/docs/page.md'),
+    expected: { affected: ['docs'], escalated: false, ignored: [] },
+  },
+  {
+    name: 'a component under __tests__ that a page imports selects that page',
+    setup: (r) => {
+      writeFile(r, 'components/__tests__/Fixture.tsx', 'export const fixture = 1;\n');
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport { fixture } from '../../components/__tests__/Fixture';\n\nexport const used = fixture;");
+    },
+    edit: (r) => append(r, 'components/__tests__/Fixture.tsx'),
+    expected: { affected: ['about'], escalated: false, ignored: [], reason: { about: ['components/__tests__/Fixture.tsx'] } },
+  },
+  {
+    name: 'a Markdown file a page imports selects that page',
+    setup: (r) => {
+      writeFile(r, 'content/terms.md', '# Terms\n');
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport terms from '../../content/terms.md';\n\nexport const text = terms;");
+    },
+    edit: (r) => append(r, 'content/terms.md', '\nMore terms.\n'),
+    expected: { affected: ['about'], escalated: false, ignored: [] },
+  },
+  {
+    name: 'a test file nothing imports is still ignored (control)',
+    setup: (r) => writeFile(r, 'components/__tests__/Lonely.test.tsx', 'export const lonely = 1;\n'),
+    edit: (r) => append(r, 'components/__tests__/Lonely.test.tsx'),
+    expected: { affected: [], escalated: false, ignored: ['components/__tests__/Lonely.test.tsx'] },
+  },
+  {
+    name: 'a README edit still selects nothing next to the content-page rules (control)',
+    setup: (r) => writeFile(r, 'app/docs/page.md', '# Docs\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'] },
+  },
+  {
+    name: 'deleting a README selects nothing (control)',
+    edit: (r) => removeFile(r, 'README.md'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'] },
+  },
+  {
+    name: 'a tsconfig that does not parse still lets a README edit be ignored (control)',
+    setup: (r) => writeFile(r, 'tsconfig.json', '{ "compilerOptions": { "paths": '),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'] },
+  },
+  {
+    name: 'a tsconfig that does not parse escalates an ignored code file, which a page might import through an alias',
+    setup: (r) => writeFile(r, 'tsconfig.json', '{ "compilerOptions": { "paths": '),
+    edit: (r) => append(r, 'components/ProductCard.test.tsx'),
+    expected: { affected: ALL, escalated: true, rule: 'tsconfig-unreadable', warning: /tsconfig\.json/ },
+  },
+  {
+    name: 'a file imported by tailwind.config.ts escalates as global even though pages import it too',
+    setup: (r) => writeFile(r, 'tailwind.config.ts', "import { formatPrice } from './lib/format';\n\nexport default { content: [], safelist: [String(formatPrice)] };\n"),
+    edit: (r) => append(r, 'lib/format.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'global', detail: 'reaches tailwind.config.ts, which matches the global pattern "tailwind.config.*"' },
+  },
+  {
+    name: 'a file imported by next.config.mjs escalates as global',
+    setup: (r) => {
+      writeFile(r, 'lib/env.ts', "export const basePath = '';\n");
+      writeFile(r, 'next.config.mjs', "import { basePath } from './lib/env';\n\nexport default { basePath };\n");
+    },
+    edit: (r) => append(r, 'lib/env.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'global', detail: 'reaches next.config.mjs, which matches the global pattern "next.config.*"' },
+  },
+  {
+    name: 'a file imported by a file that impact.global names escalates as global',
+    global: ['lib/tokens.ts'],
+    setup: (r) => {
+      writeFile(r, 'lib/theme.ts', "export const accent = 'red';\n");
+      writeFile(r, 'lib/tokens.ts', "import { accent } from './theme';\n\nexport const tokens = { accent };\n");
+    },
+    edit: (r) => append(r, 'lib/theme.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'global', detail: 'reaches lib/tokens.ts, which matches the global pattern "lib/tokens.ts"' },
   },
   {
     name: 'config global globs are added to the built-in list',
@@ -454,6 +561,53 @@ const CASES: GoldenCase[] = [
     },
     edit: (r) => append(r, 'components/shared.module.css', '\n.pad { margin: 0; }\n'),
     expected: { affected: ['products', 'products-id'], escalated: false },
+  },
+
+  {
+    name: 'a sources glob beats the built-in Markdown ignore',
+    specs: (base, r) => [...base, extraSpec(r, 'shop', '/shop', ['content/**'])],
+    setup: (r) => writeFile(r, 'content/shop.md', '# Shop\n'),
+    edit: (r) => append(r, 'content/shop.md', '\nMore words.\n'),
+    expected: { affected: ['shop'], escalated: false, ignored: [], reason: { shop: ['content/shop.md'] } },
+  },
+  {
+    name: 'generic: a sources glob beats the built-in Markdown ignore',
+    framework: 'generic',
+    specs: (base, r) => [...base, extraSpec(r, 'shop', '/shop', ['content/**'])],
+    setup: (r) => writeFile(r, 'content/shop.md', '# Shop\n'),
+    edit: (r) => append(r, 'content/shop.md', '\nMore words.\n'),
+    expected: { affected: ['shop'], escalated: false, ignored: [], reason: { shop: ['content/shop.md'] } },
+  },
+  {
+    name: 'generic: a Markdown file no sources glob matches is still ignored (control)',
+    framework: 'generic',
+    specs: (base, r) => [...base, extraSpec(r, 'shop', '/shop', ['content/**'])],
+    setup: (r) => writeFile(r, 'content/shop.md', '# Shop\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'] },
+  },
+  {
+    name: 'generic: a sources glob beats a config ignore glob',
+    framework: 'generic',
+    ignore: ['content/**'],
+    specs: (base, r) => [...base, extraSpec(r, 'shop', '/shop', ['content/**'])],
+    setup: (r) => writeFile(r, 'content/shop.md', '# Shop\n'),
+    edit: (r) => append(r, 'content/shop.md', '\nMore words.\n'),
+    expected: { affected: ['shop'], escalated: false, ignored: [] },
+  },
+  {
+    name: 'generic: a Markdown page under src/pages escalates as unmapped, never ignored',
+    framework: 'generic',
+    setup: (r) => writeFile(r, 'src/pages/about.md', '# About\n'),
+    edit: (r) => append(r, 'src/pages/about.md', '\nMore words.\n'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', ignored: [], warning: /src\/pages\/about\.md/ },
+  },
+  {
+    name: 'generic: a Markdown page under app/ named page escalates as unmapped, never ignored',
+    framework: 'generic',
+    setup: (r) => writeFile(r, 'app/docs/page.md', '# Docs\n'),
+    edit: (r) => append(r, 'app/docs/page.md', '\nMore words.\n'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', ignored: [], warning: /app\/docs\/page\.md/ },
   },
 
   // The generic adapter: spec files, sources globs and global globs only.
@@ -658,7 +812,7 @@ describe('computeImpact golden cases on the next-app fixture', () => {
   it('throws on an unknown framework, listing the accepted ones', async () => {
     await expect(
       computeImpact({ projectRoot: repo, base: 'base', framework: 'nextjs', specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR }),
-    ).rejects.toThrow(/unknown framework "nextjs".*nextjs-app, nextjs-pages, remix, react-router, generic/);
+    ).rejects.toThrow(/unknown framework "nextjs".*nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite/);
   });
 });
 
@@ -715,3 +869,158 @@ describe('computeImpact in a monorepo (project root below the git root)', () => 
     expect(result.reason.about).toEqual(['../../packages/ui/Button.tsx', 'components/Map.tsx']);
   });
 });
+
+interface SiteCase {
+  name: string;
+  edit: (repo: string) => void;
+  expected: Expected;
+}
+
+const SITE_FILES_ASTRO: Record<string, string> = {
+  'package.json': '{ "name": "site", "version": "0.0.0" }\n',
+  'astro.config.mjs': 'export default {};\n',
+  'README.md': '# Site\n',
+  'src/pages/index.astro': '---\n---\n<h1>Home</h1>\n',
+  'src/pages/about.md': '# About\n',
+  'src/pages/blog/[slug].astro': '---\n---\n<h1>Post</h1>\n',
+  'src/pages/docs/intro.mdx': '# Intro\n',
+  'src/components/Card.astro': '<div>card</div>\n',
+};
+
+const SITE_FILES_VITE: Record<string, string> = {
+  'package.json': '{ "name": "app", "version": "0.0.0" }\n',
+  'vite.config.ts': 'export default {};\n',
+  'README.md': '# App\n',
+  'index.html': '<div id="root"></div>\n',
+  'src/main.tsx': "import App from './App';\n\nexport const app = App;\n",
+  'src/App.tsx': 'export default function App() {\n  return null;\n}\n',
+  'src/lib/format.ts': 'export const format = (n: number) => String(n);\n',
+};
+
+/** Runs each case on a fresh branch of a small temp repo built from `files`, with one spec per `routes` entry. */
+function describeSite(framework: string, files: Record<string, string>, routes: Record<string, { route: string; sources?: string[]; url?: string }>, cases: SiteCase[]): void {
+  describe(`computeImpact with framework ${framework}`, () => {
+    let site: string;
+    let siteSpecs: Spec[];
+
+    beforeAll(() => {
+      scrubGitEnv();
+      site = makeTempDir(`sj-golden-${framework}-`);
+      for (const [rel, content] of Object.entries(files)) writeFile(site, rel, content);
+      initRepo(site);
+      commitAll(site, 'base');
+      git(site, 'tag', 'base');
+      siteSpecs = Object.entries(routes).map(([id, { route, sources, url }]) => extraSpec(site, id, route, sources, url));
+    });
+
+    const run = () => computeImpact({ projectRoot: site, base: 'base', framework, specs: siteSpecs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    let n = 0;
+
+    for (const c of cases) {
+      it(c.name, async () => {
+        git(site, 'checkout', '-q', '-f', '-B', `site-${++n}`, 'base');
+        git(site, 'clean', '-fdq');
+        c.edit(site);
+        commitAll(site, c.name);
+        check(`${framework}: ${c.name}`, await run(), c.expected);
+      });
+    }
+
+    it('adds no "no dedicated adapter" warning', async () => {
+      git(site, 'checkout', '-q', '-f', '-B', 'site-warn', 'base');
+      git(site, 'clean', '-fdq');
+      append(site, 'README.md');
+      commitAll(site, 'readme');
+      const result = await run();
+      expect(result.warnings).toEqual([]);
+    });
+  });
+}
+
+const ASTRO_IDS = ['about', 'blog-post', 'home', 'intro'];
+
+describeSite(
+  'astro',
+  SITE_FILES_ASTRO,
+  {
+    home: { route: '/' },
+    about: { route: '/about' },
+    'blog-post': { route: '/blog/[slug]', url: '/blog/hello' },
+    intro: { route: '/docs/intro' },
+  },
+  [
+    {
+      name: 'edit a Markdown page selects the spec of its route',
+      edit: (r) => append(r, 'src/pages/about.md', '\nMore words.\n'),
+      expected: { affected: ['about'], escalated: false, ignored: [], newRoutes: [], reason: { about: ['src/pages/about.md'] } },
+    },
+    {
+      name: 'edit an MDX page selects the spec of its route',
+      edit: (r) => append(r, 'src/pages/docs/intro.mdx', '\nMore words.\n'),
+      expected: { affected: ['intro'], escalated: false, ignored: [] },
+    },
+    {
+      name: 'edit the index page selects the spec of /',
+      edit: (r) => append(r, 'src/pages/index.astro', '\n<p>new</p>\n'),
+      expected: { affected: ['home'], escalated: false },
+    },
+    {
+      name: 'edit a dynamic page selects the spec written for its pattern',
+      edit: (r) => append(r, 'src/pages/blog/[slug].astro', '\n<p>new</p>\n'),
+      expected: { affected: ['blog-post'], escalated: false },
+    },
+    {
+      name: 'a new Markdown page with no spec is a new route',
+      edit: (r) => writeFile(r, 'src/pages/pricing.md', '# Pricing\n'),
+      expected: { affected: [], escalated: false, newRoutes: ['/pricing'], ignored: [] },
+    },
+    {
+      name: 'deleting a Markdown page selects the spec of its route',
+      edit: (r) => removeFile(r, 'src/pages/about.md'),
+      expected: { affected: ['about'], escalated: false, ignored: [] },
+    },
+    {
+      name: 'a README edit selects nothing (control)',
+      edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+      expected: { affected: [], escalated: false, ignored: ['README.md'] },
+    },
+    {
+      name: 'a component the graph cannot link to a page falls open to every spec',
+      edit: (r) => append(r, 'src/components/Card.astro', '\n<p>new</p>\n'),
+      expected: { affected: ASTRO_IDS, escalated: true, rule: 'unmapped', warning: /src\/components\/Card\.astro/ },
+    },
+  ],
+);
+
+describeSite(
+  'vite',
+  SITE_FILES_VITE,
+  { home: { route: '/', sources: ['src/App.tsx'] }, settings: { route: '/settings' } },
+  [
+    {
+      name: 'edit index.html escalates as global',
+      edit: (r) => append(r, 'index.html', '<!-- edited -->\n'),
+      expected: { affected: ['home', 'settings'], escalated: true, rule: 'global' },
+    },
+    {
+      name: 'edit src/main.tsx escalates as global',
+      edit: (r) => append(r, 'src/main.tsx'),
+      expected: { affected: ['home', 'settings'], escalated: true, rule: 'global' },
+    },
+    {
+      name: 'edit a file a sources glob matches selects that spec only',
+      edit: (r) => append(r, 'src/App.tsx'),
+      expected: { affected: ['home'], escalated: false, reason: { home: ['src/App.tsx'] } },
+    },
+    {
+      name: 'edit a source file no sources glob matches escalates as unmapped',
+      edit: (r) => append(r, 'src/lib/format.ts'),
+      expected: { affected: ['home', 'settings'], escalated: true, rule: 'unmapped', warning: /src\/lib\/format\.ts/ },
+    },
+    {
+      name: 'a README edit selects nothing (control)',
+      edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+      expected: { affected: [], escalated: false, ignored: ['README.md'] },
+    },
+  ],
+);

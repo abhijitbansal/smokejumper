@@ -2,13 +2,23 @@ import { statSync } from 'node:fs';
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { FRAMEWORKS, type Spec } from '@smokejumper/spec';
 import picomatch from 'picomatch';
-import { createNextjsAppAdapter, genericAdapter } from './adapters';
+import { astroAdapter, createNextjsAppAdapter, genericAdapter, viteAdapter } from './adapters';
 import { collectChanges, GitError, runGit, type ChangeSet } from './git';
-import { createImportGraph, listProjectFiles } from './graph';
+import { createImportGraph, isCodeFile, listProjectFiles } from './graph';
 import { createSpecMatcher } from './routes';
 import type { ChangedFile, FrameworkAdapter, ImpactResult, ImportGraph } from './types';
 
-/** Changes to these never select a spec. Tested against project-relative paths (repo-relative outside the project). */
+/**
+ * Content pages: Markdown and Astro files that are pages by where they live. They are never
+ * ignored as docs, whatever the framework (an adapter that cannot map one escalates it).
+ */
+const CONTENT_PAGE_GLOBS: readonly string[] = ['app/**/page.{md,mdx}', 'src/app/**/page.{md,mdx}', 'src/pages/**/*.{md,mdx,astro}'];
+
+/**
+ * Changes to these never select a spec, unless the file is something a spec `sources` glob names,
+ * a file a page imports (reached by the import graph) or a content page. Tested against
+ * project-relative paths (repo-relative outside the project).
+ */
 export const BUILT_IN_IGNORE: readonly string[] = [
   '**/*.md',
   'docs/**',
@@ -126,6 +136,8 @@ function adapterFor(framework: string, projectRoot: string): { adapter: Framewor
     return { adapter: createNextjsAppAdapter(appDir), warnings: [] };
   }
   if (framework === 'generic') return { adapter: genericAdapter, warnings: [] };
+  if (framework === 'astro') return { adapter: astroAdapter, warnings: [] };
+  if (framework === 'vite') return { adapter: viteAdapter, warnings: [] };
   return { adapter: genericAdapter, warnings: [`framework "${framework}" has no dedicated adapter in v0.1; using generic`] };
 }
 
@@ -182,7 +194,8 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   const sources = opts.specs
     .filter((s) => s.frontmatter.sources.length > 0)
     .map((s) => ({ id: s.id, match: globMatcher(s.frontmatter.sources) }));
-  const mapsRoutes = adapter !== genericAdapter;
+  const mapsRoutes = adapter.mapsRoutes ?? true;
+  const contentPageBy = globMatcher(CONTENT_PAGE_GLOBS);
   const statusOf = new Map(changes.files.map((f) => [f.path, f.status]));
 
   // Built on first use: most diffs never need the file list or the import graph.
@@ -243,7 +256,13 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     for (let i = 0; i < queue.length; i++) {
       const abs = queue[i] as string;
       const r = relative(projectRoot, abs).split(sep).join('/');
-      const entry = r.startsWith('../') ? null : adapter.classify(r);
+      const inside = !r.startsWith('../');
+      // A file a global config imports (tailwind.config.*, next.config.*) changes every page.
+      const globalGlob = i > 0 && inside ? globalBy(r) : null;
+      if (globalGlob !== null) {
+        return { routes, apis, metadata, global: `reaches ${r}, which matches the global pattern "${globalGlob}"` };
+      }
+      const entry = inside ? adapter.classify(r) : null;
       if (entry?.kind === 'page' && entry.route !== undefined) {
         routes.add(entry.route);
       } else if (entry?.kind === 'layout' && entry.coversDir !== undefined) {
@@ -271,6 +290,32 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     if (adapter.classify(rel)?.kind === 'metadata') return "metadata file that no spec's sources glob matches";
     if (metadata.length > 0) return `reaches only metadata files (${metadata.join(', ')}), no page, and no spec's sources glob matches it`;
     return mapsRoutes ? "reaches no route and no spec's sources glob matches it" : "no spec's sources glob matches it";
+  }
+
+  /** An unreadable tsconfig leaves alias imports unresolved, so a walk could miss an importer: escalate. */
+  function tsconfigEscalation(rel: string): FileResult | null {
+    const configErrors = importGraph().configErrors;
+    if (configErrors.length === 0) return null;
+    const detail = `import graph unreliable: ${configErrors.join('; ')}`;
+    return escalate(rel, 'tsconfig-unreadable', detail, `tsconfig unreadable (${configErrors.join('; ')}); running all specs`);
+  }
+
+  /**
+   * What happens to a file an ignore glob (built-in or config) matches: null when an explicit hint
+   * keeps it in play (a spec's `sources` glob, a content page, or an import-graph walk from the file
+   * that reaches a page or a global file), else the result for an ignored file. Only an ignored
+   * code file escalates when the tsconfig is unreadable, since it may be imported through an alias.
+   */
+  function ignoreVerdict(change: ChangedFile, rel: string): FileResult | null {
+    if (sourcesFor(rel).length > 0 || contentPageBy(rel) !== null) return null;
+    if (!mapsRoutes || change.status === 'D') return ignored();
+    const unreadable = isCodeFile(rel) ? tsconfigEscalation(rel) : null;
+    if (unreadable !== null) return unreadable;
+    if (importGraph().configErrors.length === 0 && importGraph().has(join(projectRoot, rel))) {
+      const walk = walkUp(rel);
+      if (walk.routes.size > 0 || walk.global !== null) return null;
+    }
+    return ignored();
   }
 
   /** The surviving target of a rename (following chains of renames), or null. */
@@ -310,8 +355,11 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       return id !== null && specIds.has(id) ? { select: [id], newRoutes: [] } : ignored();
     }
 
-    // 2. ignore globs; 3. global files.
-    if (ignoredBy(rel) !== null) return ignored();
+    // 2. ignore globs, unless an explicit hint rescues the file; 3. global files.
+    if (ignoredBy(rel) !== null) {
+      const verdict = ignoreVerdict(change, rel);
+      if (verdict !== null) return verdict;
+    }
     const global = globalReason(rel);
     if (global !== null) return escalate(rel, 'global', global);
 
@@ -324,12 +372,8 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       const newRoutes: string[] = [];
       let metadata: string[] = [];
       if (mapsRoutes) {
-        // An unreadable tsconfig leaves alias imports unresolved, so the walk could miss an importer.
-        const configErrors = importGraph().configErrors;
-        if (configErrors.length > 0) {
-          const detail = `import graph unreliable: ${configErrors.join('; ')}`;
-          return escalate(rel, 'tsconfig-unreadable', detail, `tsconfig unreadable (${configErrors.join('; ')}); running all specs`);
-        }
+        const unreadable = tsconfigEscalation(rel);
+        if (unreadable !== null) return unreadable;
         const walk = walkUp(rel);
         if (walk.global !== null) return escalate(rel, 'global', walk.global);
         metadata = walk.metadata; // metadata reached alongside a page or API route is ignored

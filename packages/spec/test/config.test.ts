@@ -52,8 +52,14 @@ describe('resolveConfig', () => {
     expect(c.framework).toBe('nextjs-pages');
     expect(c.warnings.join()).toContain('nextjs-pages');
     expect(() => resolveConfig({ baseURL: 'http://x', framework: 'nextjs' }, '/r', null)).toThrow(
-      /nextjs-app, nextjs-pages, remix, react-router, generic/,
+      /nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite/,
     );
+  });
+
+  it.each(['astro', 'vite'] as const)('accepts framework %s without a warning (it has its own adapter)', (framework) => {
+    const c = resolveConfig({ baseURL: 'http://x', framework }, '/r', null);
+    expect(c.framework).toBe(framework);
+    expect(c.warnings).toEqual([]);
   });
 
   it('rejects unknown keys at the top level and in sections, listing accepted keys', () => {

@@ -62,6 +62,8 @@ function classifyInAppDir(appDir: string, relPath: string): EntryClassification 
   const atRoot = dirs.length === 0;
   const route = routeOf(dirs);
 
+  // A Markdown page (page.md) is a content page; a layout or special file is never Markdown.
+  if (name === 'page' && ext === 'md') return { kind: 'page', route };
   if (SPECIAL_EXTENSIONS.has(ext)) {
     if (name === 'page') return { kind: 'page', route };
     if (name === 'global-error') return atRoot ? { kind: 'root-layout' } : null;
@@ -100,9 +102,47 @@ export function createNextjsAppAdapter(appDir?: string): FrameworkAdapter {
 
 export const nextjsAppAdapter: FrameworkAdapter = createNextjsAppAdapter();
 
+// Astro file-based routing: https://docs.astro.build/en/guides/routing/
+const ASTRO_PAGE = /^src\/pages\/(.+)\.(?:astro|md|mdx)$/;
+
+/** The route of an Astro page file, or null: `index` is its directory, `[slug]` and `[...slug]` stay, a `_` segment is not routed. */
+function astroRoute(relPath: string): string | null {
+  const match = ASTRO_PAGE.exec(relPath);
+  if (match === null) return null;
+  const segments = (match[1] as string).split('/');
+  if (segments.some((segment) => segment.startsWith('_'))) return null;
+  if (segments[segments.length - 1] === 'index') segments.pop();
+  return `/${segments.join('/')}`;
+}
+
+/**
+ * Astro: `.astro`, `.md` and `.mdx` files under `src/pages` are pages. Components and layouts
+ * are not classified: the import graph reads code files only, so a change to an `.astro`
+ * component reaches no page and falls open to every spec unless a `sources` glob matches it.
+ */
+export const astroAdapter: FrameworkAdapter = {
+  name: 'astro',
+  classify(relPath) {
+    const route = astroRoute(relPath);
+    return route === null ? null : { kind: 'page', route };
+  },
+  routeOfPage: astroRoute,
+};
+
+const VITE_GLOBAL = /^(?:index\.html|src\/main\.[^/]+)$/;
+
+/** Vite (a single-page app): generic, plus the HTML entry and `src/main.*`, which load every page, as global. */
+export const viteAdapter: FrameworkAdapter = {
+  name: 'vite',
+  mapsRoutes: false,
+  classify: (relPath) => (VITE_GLOBAL.test(relPath) ? { kind: 'global' } : null),
+  routeOfPage: () => null,
+};
+
 /** Classifies nothing: impact falls back to spec files, sources globs and global escalation. */
 export const genericAdapter: FrameworkAdapter = {
   name: 'generic',
+  mapsRoutes: false,
   classify: () => null,
   routeOfPage: () => null,
 };

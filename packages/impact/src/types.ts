@@ -34,6 +34,11 @@ export interface EntryClassification {
 
 export interface FrameworkAdapter {
   readonly name: string;
+  /**
+   * Whether pages are found by walking the import graph up from a changed file. Default true;
+   * an adapter that only knows global files (generic, vite) sets false and leans on `sources`.
+   */
+  readonly mapsRoutes?: boolean;
   /** Classifies a project-relative posix path; null when the path is no framework entry. */
   classify(relPath: string): EntryClassification | null;
   routeOfPage(relPath: string): string | null;
