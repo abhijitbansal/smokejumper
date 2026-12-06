@@ -119,6 +119,12 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 
 The loop for a check change: add or adjust a trigger page and a clean page, run the check's browser test, then run the eval. When the eval reports a false positive, fix the check, never the expectation.
 
+### Measuring noise on a real app: `eval --url`
+
+`npx -y pnpm@12.23.0 eval --url https://your-app.example/` skips both fixtures, crawls that URL anonymously with no model (the crawl runs from an empty folder, so no project config, specs or auth apply), and writes `eval-url.json` (git-ignored) in the working directory: the findings per page, the distinct template groups (`groupKey`), the wall time and the pages per minute. There is no planted truth, so it exits 0 whatever it finds; it exits 2 for a bad flag or an unreadable labels file. Only `--url` and `--labels` are accepted.
+
+To measure the PLAN.md M7 target, review `eval-url.json` once and write `labels.json`, a list of `{ "fingerprint": "<finding fingerprint>", "label": "real" }` (or `"false-positive"`), then run the same command with `--labels labels.json`. It prints the false positives per 20 pages (distinct pages crawled, not viewport passes) against the target of under 1, and lists findings nobody labelled and labels that match no finding in the run (the rate is a lower bound until none are unlabelled). The exit code stays 0 (D167).
+
 ## Commits
 
 Conventional commit messages, one logical change each, named files staged (never `git add -A`). Every commit message ends with:

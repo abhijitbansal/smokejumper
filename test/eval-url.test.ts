@@ -1,0 +1,198 @@
+import { describe, expect, it } from 'vitest';
+import { parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, type UrlFinding, type UrlRunReport } from '../scripts/eval-url.ts';
+
+const finding = (over: Partial<UrlFinding> = {}): UrlFinding => ({
+  fingerprint: 'fp-1',
+  groupKey: 'group-a',
+  source: 'overflow',
+  severity: 'medium',
+  status: 'new',
+  gating: true,
+  route: '/a',
+  message: 'Text is clipped',
+  ...over,
+});
+const page = (route: string, viewport = 1440) => ({ route, url: `https://example.test${route}`, viewport });
+const MINUTE = 60_000;
+
+describe('summarizeUrlRun', () => {
+  it('counts a page once however many viewports it ran at, and reports pages per minute from the wall time', () => {
+    const report: UrlRunReport = { findings: [], pages: [page('/a', 375), page('/a', 1440), page('/b', 375), page('/b', 1440)] };
+    const s = summarizeUrlRun('https://example.test/', report, 30_000);
+    expect(s.pages).toBe(2);
+    expect(s.wallMs).toBe(30_000);
+    expect(s.pagesPerMinute).toBe(4);
+  });
+
+  it('lists findings per page, including a page with none', () => {
+    const report: UrlRunReport = {
+      findings: [finding({ fingerprint: 'f1', route: '/a' }), finding({ fingerprint: 'f2', route: '/a', source: 'a11y' }), finding({ fingerprint: 'f3', route: '/b' })],
+      pages: [page('/a'), page('/b'), page('/c')],
+    };
+    const s = summarizeUrlRun('https://example.test/', report, MINUTE);
+    expect(s.perPage).toEqual([
+      { route: '/a', url: 'https://example.test/a', findings: 2 },
+      { route: '/b', url: 'https://example.test/b', findings: 1 },
+      { route: '/c', url: 'https://example.test/c', findings: 0 },
+    ]);
+  });
+
+  it('counts distinct template groups: one defect repeated on three routes is one group', () => {
+    const report: UrlRunReport = {
+      findings: [
+        finding({ fingerprint: 'f1', route: '/a', groupKey: 'shared' }),
+        finding({ fingerprint: 'f2', route: '/b', groupKey: 'shared' }),
+        finding({ fingerprint: 'f3', route: '/c', groupKey: 'shared' }),
+        finding({ fingerprint: 'f4', route: '/a', groupKey: 'other' }),
+      ],
+      pages: [page('/a'), page('/b'), page('/c')],
+    };
+    const s = summarizeUrlRun('https://example.test/', report, MINUTE);
+    expect(s.templateGroups).toBe(2);
+    expect(s.findings).toHaveLength(4);
+  });
+
+  it('treats a finding without a groupKey (an old report) as its own group', () => {
+    const report: UrlRunReport = {
+      findings: [finding({ fingerprint: 'f1', groupKey: undefined }), finding({ fingerprint: 'f2', groupKey: undefined, route: '/b' })],
+      pages: [page('/a'), page('/b')],
+    };
+    expect(summarizeUrlRun('https://example.test/', report, MINUTE).templateGroups).toBe(2);
+  });
+
+  it('leaves suppressed findings out of the per-page and group counts but keeps them in the findings list', () => {
+    const report: UrlRunReport = {
+      findings: [finding({ fingerprint: 'f1', status: 'suppressed', groupKey: 'quiet' }), finding({ fingerprint: 'f2', groupKey: 'loud' })],
+      pages: [page('/a')],
+    };
+    const s = summarizeUrlRun('https://example.test/', report, MINUTE);
+    expect(s.templateGroups).toBe(1);
+    expect(s.perPage).toEqual([{ route: '/a', url: 'https://example.test/a', findings: 1 }]);
+    expect(s.findings.map((f) => f.fingerprint)).toEqual(['f1', 'f2']);
+  });
+
+  it('reports zero pages per minute for a zero wall time instead of dividing by zero', () => {
+    const s = summarizeUrlRun('https://example.test/', { findings: [], pages: [page('/a')] }, 0);
+    expect(s.pagesPerMinute).toBe(0);
+  });
+
+  it('carries the fingerprint and the fields a reviewer needs to label a finding', () => {
+    const report: UrlRunReport = { findings: [finding({ fingerprint: 'abc', selector: 'li.card', severity: 'high' })], pages: [page('/a')] };
+    expect(summarizeUrlRun('https://example.test/', report, MINUTE).findings).toEqual([
+      { fingerprint: 'abc', groupKey: 'group-a', source: 'overflow', severity: 'high', status: 'new', gating: true, route: '/a', message: 'Text is clipped', selector: 'li.card' },
+    ]);
+  });
+});
+
+describe('parseLabels', () => {
+  it('reads a list of fingerprint and label pairs', () => {
+    expect(parseLabels([{ fingerprint: 'a', label: 'real' }, { fingerprint: 'b', label: 'false-positive' }])).toEqual({
+      labels: [
+        { fingerprint: 'a', label: 'real' },
+        { fingerprint: 'b', label: 'false-positive' },
+      ],
+    });
+  });
+
+  it.each([
+    ['not a list', { fingerprint: 'a', label: 'real' }, /must be a list/],
+    ['an entry that is not an object', ['a'], /entry 0 must be an object/],
+    ['a missing fingerprint', [{ label: 'real' }], /entry 0: "fingerprint" must be a non-empty string/],
+    ['an empty fingerprint', [{ fingerprint: '', label: 'real' }], /entry 0: "fingerprint" must be a non-empty string/],
+    ['an unknown label', [{ fingerprint: 'a', label: 'maybe' }], /entry 0: "label" must be "real" or "false-positive" \(got "maybe"\)/],
+    ['an unknown key', [{ fingerprint: 'a', label: 'real', note: 'x' }], /entry 0: unknown key "note"; accepted: fingerprint, label/],
+    ['two conflicting labels for one fingerprint', [{ fingerprint: 'a', label: 'real' }, { fingerprint: 'a', label: 'false-positive' }], /entry 1: "a" is labelled both/],
+  ])('rejects %s', (_name, raw, message) => {
+    const result = parseLabels(raw);
+    expect(result).toHaveProperty('error');
+    expect((result as { error: string }).error).toMatch(message);
+  });
+
+  it('accepts the same fingerprint twice with the same label', () => {
+    expect(parseLabels([{ fingerprint: 'a', label: 'real' }, { fingerprint: 'a', label: 'real' }])).toEqual({
+      labels: [{ fingerprint: 'a', label: 'real' }],
+    });
+  });
+
+  it('accepts an empty list', () => {
+    expect(parseLabels([])).toEqual({ labels: [] });
+  });
+});
+
+describe('scoreLabels', () => {
+  const run = (fingerprints: string[], pages: number, over: Partial<UrlFinding> = {}) =>
+    summarizeUrlRun(
+      'https://example.test/',
+      {
+        findings: fingerprints.map((fp, i) => finding({ fingerprint: fp, route: `/p${i}`, ...over })),
+        pages: Array.from({ length: pages }, (_, i) => page(`/p${i}`)),
+      },
+      MINUTE,
+    );
+
+  it('computes false positives per 20 pages: 3 false positives over 40 pages is 1.5, above the target', () => {
+    const s = run(['a', 'b', 'c', 'd'], 40);
+    const score = scoreLabels(s, [
+      { fingerprint: 'a', label: 'false-positive' },
+      { fingerprint: 'b', label: 'false-positive' },
+      { fingerprint: 'c', label: 'false-positive' },
+      { fingerprint: 'd', label: 'real' },
+    ]);
+    expect(score).toMatchObject({ falsePositives: 3, real: 1, unlabelled: 0, unknownLabels: [], pages: 40, falsePositivesPer20Pages: 1.5, targetMet: false });
+  });
+
+  it('meets the target below 1 per 20 pages: 1 false positive over 40 pages is 0.5', () => {
+    const score = scoreLabels(run(['a'], 40), [{ fingerprint: 'a', label: 'false-positive' }]);
+    expect(score).toMatchObject({ falsePositivesPer20Pages: 0.5, targetMet: true });
+  });
+
+  it('misses the target at exactly 1 per 20 pages, because the target is under 1', () => {
+    const score = scoreLabels(run(['a'], 20), [{ fingerprint: 'a', label: 'false-positive' }]);
+    expect(score).toMatchObject({ falsePositivesPer20Pages: 1, targetMet: false });
+  });
+
+  it('meets the target with no false positive', () => {
+    const score = scoreLabels(run(['a'], 20), [{ fingerprint: 'a', label: 'real' }]);
+    expect(score).toMatchObject({ falsePositives: 0, real: 1, falsePositivesPer20Pages: 0, targetMet: true });
+  });
+
+  it('counts findings nobody labelled and labels that match no finding, so a short label file is visible', () => {
+    const score = scoreLabels(run(['a', 'b'], 20), [{ fingerprint: 'a', label: 'real' }, { fingerprint: 'gone', label: 'false-positive' }]);
+    expect(score).toMatchObject({ falsePositives: 0, real: 1, unlabelled: 1, unknownLabels: ['gone'] });
+  });
+
+  it('does not count a false-positive label on a suppressed finding, and lists it as matching no live finding', () => {
+    const score = scoreLabels(run(['a'], 20, { status: 'suppressed' }), [{ fingerprint: 'a', label: 'false-positive' }]);
+    expect(score).toMatchObject({ falsePositives: 0, real: 0, unlabelled: 0, unknownLabels: ['a'], falsePositivesPer20Pages: 0 });
+  });
+
+  it('gives no rate and an unmet target when the crawl reached no page', () => {
+    const score = scoreLabels(run([], 0), []);
+    expect(score).toMatchObject({ pages: 0, falsePositivesPer20Pages: null, targetMet: false });
+  });
+});
+
+describe('parseEvalArgs', () => {
+  it('reads no flags as the fixture eval', () => {
+    expect(parseEvalArgs([])).toEqual({});
+  });
+
+  it('reads --url and --labels, as separate values or with =', () => {
+    expect(parseEvalArgs(['--url', 'https://example.test/', '--labels', 'labels.json'])).toEqual({ url: 'https://example.test/', labels: 'labels.json' });
+    expect(parseEvalArgs(['--url=https://example.test/', '--labels=labels.json'])).toEqual({ url: 'https://example.test/', labels: 'labels.json' });
+  });
+
+  it.each([
+    ['an unknown flag', ['--nope'], /unknown flag "--nope"; accepted: --url, --labels/],
+    ['a stray argument', ['https://example.test/'], /unexpected argument "https:\/\/example.test\/"; accepted flags: --url, --labels/],
+    ['--url without a value', ['--url'], /--url needs a value/],
+    ['--labels without a value', ['--url', 'https://example.test/', '--labels'], /--labels needs a value/],
+    ['a --url that is not http(s)', ['--url', 'ftp://example.test/'], /--url must be an http\(s\) URL \(got "ftp:\/\/example.test\/"\)/],
+    ['a --url that is not a URL', ['--url', 'example'], /--url must be an http\(s\) URL \(got "example"\)/],
+    ['--labels without --url', ['--labels', 'labels.json'], /--labels needs --url/],
+  ])('rejects %s', (_name, argv, message) => {
+    const result = parseEvalArgs(argv);
+    expect(result).toHaveProperty('error');
+    expect((result as { error: string }).error).toMatch(message);
+  });
+});

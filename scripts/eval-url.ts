@@ -1,0 +1,170 @@
+/** The PLAN.md M7 target: under this many false positives per 20 pages on a real app. */
+export const FALSE_POSITIVE_TARGET_PER_20_PAGES = 1;
+const PAGES_PER_RATE_UNIT = 20;
+
+/** The finding fields `eval --url` keeps: enough for a person to label each one by its fingerprint. */
+export interface UrlFinding {
+  fingerprint: string;
+  /** Absent in a report written before D157: such a finding is its own template group. */
+  groupKey?: string;
+  source: string;
+  severity: string;
+  status: 'new' | 'baseline' | 'suppressed';
+  gating: boolean;
+  route: string;
+  message: string;
+  selector?: string;
+}
+
+/** The part of a crawl's report.json that `eval --url` reads. */
+export interface UrlRunReport {
+  findings: UrlFinding[];
+  pages: Array<{ route: string; url: string; viewport: number }>;
+}
+
+export interface UrlPageRow {
+  route: string;
+  url: string;
+  /** Non-suppressed findings on the page. */
+  findings: number;
+}
+
+/** The content of `eval-url.json`. */
+export interface UrlEval {
+  url: string;
+  /** Distinct pages crawled: a page that ran at three viewports is one. */
+  pages: number;
+  wallMs: number;
+  pagesPerMinute: number;
+  /** Distinct `groupKey`s among non-suppressed findings: one defect repeated by a template is one. */
+  templateGroups: number;
+  perPage: UrlPageRow[];
+  /** Every finding, suppressed ones included. */
+  findings: UrlFinding[];
+}
+
+const isLive = (f: UrlFinding): boolean => f.status !== 'suppressed';
+
+export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: number): UrlEval {
+  const pageUrls = new Map<string, string>();
+  for (const p of report.pages) if (!pageUrls.has(p.route)) pageUrls.set(p.route, p.url);
+  const live = report.findings.filter(isLive);
+  const counts = new Map<string, number>();
+  for (const f of live) counts.set(f.route, (counts.get(f.route) ?? 0) + 1);
+  const routes = [...new Set([...pageUrls.keys(), ...counts.keys()])].sort();
+  return {
+    url,
+    pages: pageUrls.size,
+    wallMs,
+    pagesPerMinute: wallMs > 0 ? pageUrls.size / (wallMs / 60_000) : 0,
+    templateGroups: new Set(live.map((f) => f.groupKey ?? f.fingerprint)).size,
+    perPage: routes.map((route) => ({ route, url: pageUrls.get(route) ?? '', findings: counts.get(route) ?? 0 })),
+    findings: report.findings.map((f) => ({
+      fingerprint: f.fingerprint,
+      ...(f.groupKey !== undefined ? { groupKey: f.groupKey } : {}),
+      source: f.source,
+      severity: f.severity,
+      status: f.status,
+      gating: f.gating,
+      route: f.route,
+      message: f.message,
+      ...(f.selector !== undefined ? { selector: f.selector } : {}),
+    })),
+  };
+}
+
+export type LabelValue = 'real' | 'false-positive';
+export interface Label {
+  fingerprint: string;
+  label: LabelValue;
+}
+
+const LABEL_KEYS = ['fingerprint', 'label'];
+
+/** Validates a parsed labels file. Errors name the entry and list what is accepted. */
+export function parseLabels(raw: unknown): { labels: Label[] } | { error: string } {
+  if (!Array.isArray(raw)) return { error: 'labels file must be a list of { fingerprint, label } objects' };
+  const byFingerprint = new Map<string, LabelValue>();
+  for (const [i, entry] of raw.entries()) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return { error: `labels entry ${i} must be an object` };
+    const record = entry as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+      if (!LABEL_KEYS.includes(key)) return { error: `labels entry ${i}: unknown key "${key}"; accepted: ${LABEL_KEYS.join(', ')}` };
+    }
+    const { fingerprint, label } = record;
+    if (typeof fingerprint !== 'string' || fingerprint === '') return { error: `labels entry ${i}: "fingerprint" must be a non-empty string` };
+    if (label !== 'real' && label !== 'false-positive') {
+      return { error: `labels entry ${i}: "label" must be "real" or "false-positive" (got ${JSON.stringify(label)})` };
+    }
+    const earlier = byFingerprint.get(fingerprint);
+    if (earlier !== undefined && earlier !== label) return { error: `labels entry ${i}: "${fingerprint}" is labelled both "${earlier}" and "${label}"` };
+    byFingerprint.set(fingerprint, label);
+  }
+  return { labels: [...byFingerprint].map(([fingerprint, label]) => ({ fingerprint, label })) };
+}
+
+export interface LabelScore {
+  falsePositives: number;
+  real: number;
+  /** Non-suppressed findings with no label: the rate is a lower bound while this is above 0. */
+  unlabelled: number;
+  /** Labelled fingerprints that match no non-suppressed finding in this run. */
+  unknownLabels: string[];
+  pages: number;
+  /** Null when the crawl reached no page. */
+  falsePositivesPer20Pages: number | null;
+  targetMet: boolean;
+}
+
+export function scoreLabels(summary: UrlEval, labels: Label[]): LabelScore {
+  const labelOf = new Map(labels.map((l) => [l.fingerprint, l.label]));
+  const live = summary.findings.filter(isLive);
+  const liveFingerprints = new Set(live.map((f) => f.fingerprint));
+  const falsePositives = [...liveFingerprints].filter((fp) => labelOf.get(fp) === 'false-positive').length;
+  const real = [...liveFingerprints].filter((fp) => labelOf.get(fp) === 'real').length;
+  const rate = summary.pages === 0 ? null : (falsePositives / summary.pages) * PAGES_PER_RATE_UNIT;
+  return {
+    falsePositives,
+    real,
+    unlabelled: [...liveFingerprints].filter((fp) => !labelOf.has(fp)).length,
+    unknownLabels: labels.map((l) => l.fingerprint).filter((fp) => !liveFingerprints.has(fp)),
+    pages: summary.pages,
+    falsePositivesPer20Pages: rate,
+    targetMet: rate !== null && rate < FALSE_POSITIVE_TARGET_PER_20_PAGES,
+  };
+}
+
+export interface EvalArgs {
+  url?: string;
+  labels?: string;
+}
+
+const FLAGS = ['--url', '--labels'];
+
+/** The eval's own flags. Unknown flags and stray arguments are errors that list the accepted ones. */
+export function parseEvalArgs(argv: string[]): EvalArgs | { error: string } {
+  const out: EvalArgs = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] as string;
+    if (!arg.startsWith('--')) return { error: `unexpected argument "${arg}"; accepted flags: ${FLAGS.join(', ')}` };
+    const eq = arg.indexOf('=');
+    const flag = eq === -1 ? arg : arg.slice(0, eq);
+    if (!FLAGS.includes(flag)) return { error: `unknown flag "${flag}"; accepted: ${FLAGS.join(', ')}` };
+    const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
+    if (value === undefined || value === '') return { error: `${flag} needs a value` };
+    if (flag === '--url') out.url = value;
+    else out.labels = value;
+  }
+  if (out.url !== undefined && !isHttpUrl(out.url)) return { error: `--url must be an http(s) URL (got "${out.url}")` };
+  if (out.labels !== undefined && out.url === undefined) return { error: '--labels needs --url' };
+  return out;
+}
+
+function isHttpUrl(value: string): boolean {
+  try {
+    const protocol = new URL(value).protocol;
+    return protocol === 'http:' || protocol === 'https:';
+  } catch {
+    return false;
+  }
+}

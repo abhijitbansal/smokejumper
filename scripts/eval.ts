@@ -3,12 +3,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserServer } from 'playwright';
 import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { startBackends, type Backends } from './held-out-backends.ts';
 import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score } from './eval-score.ts';
+import { parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(root, 'fixtures', 'buggy-shop');
@@ -78,6 +79,8 @@ interface CliRun {
   exitCode: number;
   modelCalls: number;
   skippedFlows: number;
+  /** The report fields `eval --url` keeps. */
+  urlReport: UrlRunReport;
 }
 
 /** One app the eval runs the CLI against: its folder (config, specs, manifest), its URL and what its config reads from the environment. */
@@ -86,11 +89,13 @@ interface Target {
   dir: string;
   baseURL: string;
   env: Record<string, string>;
+  /** The crawl's start URL; defaults to the origin's root. */
+  startURL?: string;
 }
 
 /** Each mode writes to its own runs dir (read by the fixture config), so parallel runs never share `latest.txt`. */
 async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRun> {
-  const args = mode === 'run' ? ['run', '--json', '--no-model'] : ['crawl', `${target.baseURL}/`, '--json'];
+  const args = mode === 'run' ? ['run', '--json', '--no-model'] : ['crawl', target.startURL ?? `${target.baseURL}/`, '--json'];
   const runsDir = await mkdtemp(join(tmpdir(), `sj-evalruns-${mode}-`));
   const started = Date.now();
   let r: Awaited<ReturnType<typeof exec>>;
@@ -101,13 +106,22 @@ async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRu
   }
   const wallMs = Date.now() - started;
   process.stderr.write(`--- ${target.name} ${mode} ---\n${r.stderr}`);
-  let report: { findings: EvalFinding[]; pages: unknown[]; summary: { modelCalls: number; flows: { skipped: number } } };
+  let report: { findings: Array<EvalFinding & UrlFinding>; pages: UrlRunReport['pages']; summary: { modelCalls: number; flows: { skipped: number } } };
   try {
     report = JSON.parse(r.stdout);
   } catch {
     throw new Error(`smokejumper ${mode} on ${target.name} printed no report (exit ${r.code})`);
   }
-  return { mode, wallMs, pages: report.pages.length, findings: report.findings, exitCode: r.code ?? -1, modelCalls: report.summary.modelCalls, skippedFlows: report.summary.flows.skipped };
+  return {
+    mode,
+    wallMs,
+    pages: report.pages.length,
+    findings: report.findings,
+    exitCode: r.code ?? -1,
+    modelCalls: report.summary.modelCalls,
+    skippedFlows: report.summary.flows.skipped,
+    urlReport: { findings: report.findings, pages: report.pages },
+  };
 }
 
 function perRoute(findings: EvalFinding[]): string {
@@ -248,7 +262,67 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   });
 }
 
+const urlReportFile = 'eval-url.json';
+
+/** Reads and validates a labels file; null (after printing why) when it cannot be used. */
+function readLabels(path: string): Label[] | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (e) {
+    console.error(`eval: cannot read labels file ${path}: ${(e as Error).message}`);
+    return null;
+  }
+  const parsed = parseLabels(raw);
+  if ('error' in parsed) {
+    console.error(`eval: ${path}: ${parsed.error}`);
+    return null;
+  }
+  return parsed.labels;
+}
+
+/**
+ * `eval --url <url>`: crawl any URL with no model and write `eval-url.json`. There is no planted truth, so it exits 0
+ * whatever it finds; with `--labels` it also prints the false positives per 20 pages against the M7 target.
+ */
+async function urlEval(url: string, labelsPath: string | undefined): Promise<number> {
+  const labels = labelsPath === undefined ? undefined : readLabels(labelsPath);
+  if (labels === null) return 2;
+  await build('CLI build', join(root, 'node_modules', '.bin', 'tsup'), [], join(root, 'packages', 'cli'));
+  // an empty folder: no project config, specs or auth, so the crawl is anonymous (D152)
+  const dir = await mkdtemp(join(tmpdir(), 'sj-evalurl-'));
+  try {
+    browserServer = await chromium.launchServer({ headless: true });
+    const run = await runCli({ name: url, dir, baseURL: new URL(url).origin, startURL: url, env: {} }, 'crawl', browserServer.wsEndpoint());
+    if (run.modelCalls > 0) throw new Error(`the crawl made ${run.modelCalls} model call(s); a URL eval runs with no model`);
+    const summary = summarizeUrlRun(url, run.urlReport, run.wallMs);
+    const file = resolve(urlReportFile);
+    await writeFile(file, `${JSON.stringify(summary, null, 2)}\n`);
+    console.log(`\neval --url ${url}`);
+    console.log(`  pages ${summary.pages}, findings ${summary.findings.length}, template groups ${summary.templateGroups}`);
+    console.log(`  wall ${(summary.wallMs / 1000).toFixed(1)} s, ${summary.pagesPerMinute.toFixed(1)} pages per minute`);
+    console.log(`  wrote ${file}`);
+    if (labels === undefined) return 0;
+    const score = scoreLabels(summary, labels);
+    const rate = score.falsePositivesPer20Pages === null ? 'no rate (no page crawled)' : score.falsePositivesPer20Pages.toFixed(2);
+    console.log(`  labels: ${score.falsePositives} false positive(s), ${score.real} real, ${score.unlabelled} unlabelled`);
+    if (score.unknownLabels.length > 0) console.log(`  labels matching no finding in this run: ${score.unknownLabels.join(', ')}`);
+    console.log(`  false positives per 20 pages: ${rate} (target: under ${FALSE_POSITIVE_TARGET_PER_20_PAGES}); ${score.targetMet ? 'target met' : 'target NOT met'}`);
+    if (score.unlabelled > 0) console.log('  the rate counts labelled findings only; label the rest for the real figure');
+    return 0;
+  } finally {
+    await stopAll();
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function main(): Promise<number> {
+  const args = parseEvalArgs(process.argv.slice(2));
+  if ('error' in args) {
+    console.error(`eval: ${args.error}`);
+    return 2;
+  }
+  if (args.url !== undefined) return urlEval(args.url, args.labels);
   const started = Date.now();
   if (!(await portFree(port))) {
     console.error(`eval: port ${port} is busy. Stop whatever uses it or set FIXTURE_PORT to a free port.`);
