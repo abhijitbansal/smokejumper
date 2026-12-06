@@ -307,6 +307,23 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
 
   const sourcesFor = (rel: string) => sources.filter((s) => s.match(rel) !== null).map((s) => s.id);
 
+  /** True when a file that no ignore glob matches imports `rel`, directly or through ignored files. */
+  function isImportedByNonIgnored(rel: string): boolean {
+    const g = importGraph();
+    const queue = [join(projectRoot, rel)];
+    const seen = new Set(queue);
+    for (let i = 0; i < queue.length; i++) {
+      for (const importer of g.importersOf(queue[i] as string)) {
+        if (seen.has(importer)) continue;
+        seen.add(importer);
+        const r = relative(projectRoot, importer).split(sep).join('/');
+        if (r.startsWith('../') || ignoredBy(r) === null) return true;
+        queue.push(importer);
+      }
+    }
+    return false;
+  }
+
   function unmappedDetail(rel: string, metadata: readonly string[]): string {
     if (adapter.classify(rel)?.kind === 'metadata') return "metadata file that no spec's sources glob matches";
     if (metadata.length > 0) return `reaches only metadata files (${metadata.join(', ')}), no page, and no spec's sources glob matches it`;
@@ -340,9 +357,13 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
    */
   function ignoreVerdict(change: ChangedFile, rel: string): FileResult | null {
     if (sourcesFor(rel).length > 0 || contentPageBy(rel) !== null) return null;
-    if (!mapsRoutes || change.status === 'D') return ignored();
+    if (change.status === 'D') return ignored();
     const unreadable = isCodeFile(rel) ? tsconfigEscalation(rel) : null;
     if (unreadable !== null) return unreadable;
+    if (!mapsRoutes) {
+      // No walk to a route here, but a file that app code imports is source, not a doc.
+      return importGraph().configErrors.length === 0 && isImportedByNonIgnored(rel) ? null : ignored();
+    }
     if (importGraph().configErrors.length === 0 && importGraph().has(join(projectRoot, rel))) {
       // Anything step 5 collects keeps the file: a page, a global file, an API route or a metadata
       // file (the unmapped rules then apply, as for the same file at a path no glob ignores).

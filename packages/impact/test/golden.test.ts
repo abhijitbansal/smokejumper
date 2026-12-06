@@ -597,6 +597,16 @@ const CASES: GoldenCase[] = [
     expected: { affected: ['shop'], escalated: false, ignored: [] },
   },
   {
+    name: 'generic: a Markdown file that a page imports with ?raw escalates as unmapped, not ignored',
+    framework: 'generic',
+    setup: (r) => {
+      writeFile(r, 'content/terms.md', '# Terms\n');
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport terms from '../../content/terms.md?raw';\n\nexport const text = terms;");
+    },
+    edit: (r) => append(r, 'content/terms.md', '\nMore terms.\n'),
+    expected: { affected: ALL, escalated: true, rule: 'unmapped', ignored: [], warning: /content\/terms\.md/ },
+  },
+  {
     name: 'generic: a Markdown page under src/pages escalates as unmapped, never ignored',
     framework: 'generic',
     setup: (r) => writeFile(r, 'src/pages/about.md', '# About\n'),
@@ -1341,6 +1351,35 @@ describeSite(
       name: 'a Markdown file under src/content is still ignored (the content-collection rule is astro only)',
       edit: (r) => append(r, 'src/content/note.md', '\nMore words.\n'),
       expected: { affected: [], escalated: false, ignored: ['src/content/note.md'] },
+    },
+    // Without a graph walk, an ignored file an app file imports is still source (final review B10).
+    {
+      name: 'a Markdown file that app code imports with ?raw escalates as unmapped, not ignored',
+      setup: (r) => {
+        writeFile(r, 'src/content/changelog.md', '# Changelog\n');
+        writeFile(r, 'src/App.tsx', "import changelog from './content/changelog.md?raw';\n\nexport default function App() {\n  return changelog;\n}\n");
+      },
+      edit: (r) => append(r, 'src/content/changelog.md', '\nMore words.\n'),
+      expected: { affected: ['home', 'settings'], escalated: true, rule: 'unmapped', ignored: [], warning: /src\/content\/changelog\.md/ },
+    },
+    {
+      name: 'a Markdown file that app code imports through an ignored file still escalates as unmapped',
+      setup: (r) => {
+        writeFile(r, 'src/content/changelog.md', '# Changelog\n');
+        writeFile(r, 'tests/changelog.ts', "import changelog from '../src/content/changelog.md?raw';\n\nexport default changelog;\n");
+        writeFile(r, 'src/lib/format.ts', "import changelog from '../../tests/changelog';\n\nexport const format = () => changelog;\n");
+      },
+      edit: (r) => append(r, 'src/content/changelog.md', '\nMore words.\n'),
+      expected: { affected: ['home', 'settings'], escalated: true, rule: 'unmapped', ignored: [] },
+    },
+    {
+      name: 'a Markdown file that only a test file imports is still ignored (control)',
+      setup: (r) => {
+        writeFile(r, 'src/content/changelog.md', '# Changelog\n');
+        writeFile(r, 'src/changelog.test.ts', "import changelog from './content/changelog.md?raw';\n\nexport const text = changelog;\n");
+      },
+      edit: (r) => append(r, 'src/content/changelog.md', '\nMore words.\n'),
+      expected: { affected: [], escalated: false, ignored: ['src/content/changelog.md'] },
     },
     // vite.config.* and svelte.config.* are global files (final review B5).
     {
