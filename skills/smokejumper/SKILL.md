@@ -13,17 +13,18 @@ Code checks decide pass or fail. A model is used only for flow steps missing fro
 2. **See what the change touches**:
    `npx smokejumper impact --base <base> --json`
    It prints `affected` (spec ids), `reason` (spec id to the changed files that selected it), `escalated` (true when every spec runs: a global file changed, or a file reaches no route) and `newRoutes` (routes with no spec). If `affected` and `newRoutes` are both empty, say there is nothing to test and stop.
-3. **Start the dev server** if it is not running (the project's `dev` script, in the background) and check that the config's `baseURL` answers. When the server listens elsewhere, add `--base-url http://localhost:<port>` to the next command.
+3. **Check for another browser run, then start the dev server.** Every run starts its own Chromium, and two at once can wedge a machine. Run `pgrep -fl chrome-headless-shell`: when it lists a process, another run owns the browser, so wait until it is gone. Then start the dev server if it is not running (the project's `dev` script, in the background; note its process id) and check that the config's `baseURL` answers. When the server listens elsewhere, add `--base-url http://localhost:<port>` to the next command. A server that was already running is not yours to stop.
 4. **Run the affected specs**:
-   `npx smokejumper run --changed --base <base> --dev-server --json`
-   `--dev-server` stops duplicate requests from gating (React StrictMode doubles effects in development). The report JSON goes to stdout; the verdict and the `report.html` path go to stderr.
-5. **Read the report**: `report.json` sits next to that `report.html`, in the run directory `.smokejumper/runs/<run id>/` (the config's `runsDir`). `.smokejumper/runs/latest.txt` holds the latest run id. Gating findings only:
-   `jq '.findings[] | select(.gating)' ".smokejumper/runs/$(cat .smokejumper/runs/latest.txt)/report.json"`
-6. **Fix every gating finding** (`gating: true`) in the app code. To re-check one spec fast: `npx smokejumper run --spec <spec id> --dev-server --json`. Finish with the full step 4 command, and repeat until it exits 0. Report anything you could not fix.
+   `npx smokejumper run --changed --base <base> --dev-server`
+   `--dev-server` stops duplicate requests from gating (React StrictMode doubles effects in development). Do not add `--json`: it prints the whole report on stdout and floods your context. The verdict, the findings that gate and a last line `report: <path>/report.html` go to stderr.
+5. **Read the report**: the run directory is the folder of that path (`.smokejumper/runs/<run id>/`, the config's `runsDir`) and `report.json` sits in it. Take the path from the printed line, never from the newest folder: another run may have written one since. Gating findings only:
+   `jq '.findings[] | select(.gating)' "<run directory>/report.json"`
+6. **Fix every gating finding** (`gating: true`) in the app code. To re-check one spec fast: `npx smokejumper run --spec <spec id> --dev-server`. Finish with the full step 4 command, and repeat until it exits 0. Report anything you could not fix.
 7. **Propose spec updates** when the change altered what a page is for, a flow's steps or an invariant: show the user the edit to the spec file. For each route in `newRoutes`, offer `npx smokejumper plan <route>`, which drafts a `status: draft` spec and never overwrites one.
+8. **Clean up.** Stop the dev server you started in step 3, also when a step failed: end that process id, not whatever else listens on the port.
 
-For a page with no spec, or a quick look at one URL:
-`npx smokejumper crawl http://localhost:<port>/<path> --max-pages 1 --dev-server --json`
+For a page with no spec, or a quick look at one URL (same checks and cleanup):
+`npx smokejumper crawl http://localhost:<port>/<path> --max-pages 1 --dev-server`
 
 ## Reading a finding
 

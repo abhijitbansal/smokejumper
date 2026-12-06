@@ -63,9 +63,8 @@ describe('skills/smokejumper/SKILL.md', () => {
     const { body } = loadSkill();
     for (const text of [
       'npx smokejumper impact --base <base> --json',
-      'npx smokejumper run --changed --base <base> --dev-server --json',
+      'npx smokejumper run --changed --base <base> --dev-server',
       'report.json',
-      'latest.txt',
       'gating: true',
       'npx playwright show-trace',
       'status: approved',
@@ -74,6 +73,32 @@ describe('skills/smokejumper/SKILL.md', () => {
     }
     const exitCodes: Array<[string, string]> = [['0', 'pass'], ['1', 'gating'], ['2', 'config'], ['3', 'budget']];
     for (const [code, meaning] of exitCodes) expect(body).toMatch(new RegExp(`\x60${code}\x60[^\\n]*${meaning}`, 'i'));
+  });
+
+  it('never has a run, a re-check or a crawl print the whole report on stdout: only the small impact result is read as JSON', () => {
+    const { body } = loadSkill();
+    const lines = body.split('\n');
+    // positive control: the checked lines exist (the run, the re-check and the crawl) and the impact command keeps its flag
+    const printed = lines.filter((l) => /npx smokejumper (run|crawl)\b/.test(l));
+    expect(printed).toHaveLength(3);
+    for (const line of printed) expect(line, line).not.toContain('--json');
+    expect(lines.filter((l) => l.includes('npx smokejumper impact'))).toEqual([expect.stringContaining('npx smokejumper impact --base <base> --json')]);
+    expect(body).toContain('Do not add `--json`');
+  });
+
+  it('finds the run directory from the report: line the run prints, never from latest.txt that a parallel run can overwrite', () => {
+    const { body } = loadSkill();
+    expect(body).toContain('`report: <path>/report.html`');
+    expect(body).toMatch(/run directory is the folder of that path/i);
+    expect(body).not.toContain('latest.txt');
+  });
+
+  it('tells the agent to stop the dev server it started and to check for another browser run first', () => {
+    const { body } = loadSkill();
+    expect(body).toContain('Stop the dev server you started');
+    expect(body).toContain('pgrep -fl chrome-headless-shell');
+    // the check comes before the run it protects
+    expect(body.indexOf('pgrep -fl chrome-headless-shell')).toBeLessThan(body.indexOf('npx smokejumper run --changed'));
   });
 
   it('stays under 120 lines', () => {
