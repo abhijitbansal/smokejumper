@@ -78,6 +78,8 @@ export interface Score {
   incompletePasses: string[];
   /** The run hit its time or model budget. */
   budgetExhausted: boolean;
+  /** Ids of the clean controls and traps of this mode whose route no completed page pass reached: they tested nothing. */
+  unvisited: string[];
 }
 
 function pathOf(url: string): string {
@@ -144,6 +146,8 @@ function incompletePassesOf(pages: ScorePage[]): string[] {
   });
 }
 
+const isCompletedPass = (p: ScorePage): boolean => p.skipped === undefined && (p.incomplete?.length ?? 0) === 0 && p.status !== null;
+
 export function scoreRun(
   report: { findings: EvalFinding[]; pages: ScorePage[]; summary: { exitCode: number; budgetExhausted?: boolean } },
   manifest: ManifestItem[],
@@ -162,6 +166,9 @@ export function scoreRun(
     ...new Set(falsePositives.flatMap((f) => traps.filter((t) => contentMatches(f, t)).map((t) => t.id))),
   ];
   const onClean = live.filter((f) => cleanRoutes.has(f.route));
+  // a clean control or trap is a claim that nothing is found there; it holds only if a check ran there
+  const reached = new Set(report.pages.filter(isCompletedPass).map((p) => p.route));
+  const unvisited = manifest.filter((i) => (i.expected === 'clean' || i.expected === 'no-finding') && i.modes.includes(opts.mode) && !reached.has(i.route));
   return {
     applicable: counted.length,
     found,
@@ -175,6 +182,7 @@ export function scoreRun(
     pending: { found: pendingBugs.filter((b) => live.some((f) => matches(f, b))).length, total: pendingBugs.length },
     incompletePasses: incompletePassesOf(report.pages),
     budgetExhausted: report.summary.budgetExhausted === true,
+    unvisited: unvisited.map((i) => i.id),
   };
 }
 
@@ -214,6 +222,7 @@ export function gate(score: Score): { pass: boolean; reasons: string[] } {
   if (score.incompletePasses.length > 0) {
     reasons.push(`${score.incompletePasses.length} page pass(es) did not complete, so a clean control or trap on them tested nothing: ${score.incompletePasses.join('; ')}`);
   }
+  if (score.unvisited.length > 0) reasons.push(`clean control(s) and trap(s) whose route no completed page pass reached: ${score.unvisited.join(', ')}`);
   if (score.budgetExhausted) reasons.push('the run exhausted its budget, so it did not test everything');
   return { pass: reasons.length === 0, reasons };
 }

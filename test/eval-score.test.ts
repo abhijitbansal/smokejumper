@@ -39,7 +39,9 @@ const finding = (over: Partial<EvalFinding> = {}): EvalFinding => ({
   ...over,
 });
 const pass = (route: string, over: Partial<ScorePage> = {}): ScorePage => ({ route, viewport: 1440, status: 200, ...over });
-const report = (findings: EvalFinding[], exitCode = 1, pages: ScorePage[] = [], budgetExhausted = false) => ({
+// By default a report models a complete run that reached every route these tests name.
+const ROUTES = ['/', '/products', '/login', '/compare', '/cart', '/orders', '/slow'];
+const report = (findings: EvalFinding[], exitCode = 1, pages: ScorePage[] = ROUTES.map((r) => pass(r)), budgetExhausted = false) => ({
   findings,
   pages,
   summary: { exitCode, budgetExhausted },
@@ -227,7 +229,6 @@ describe('scoreRun', () => {
       expect(s).toMatchObject({ recall: 1, exitCode: 1, cleanRouteFindings: 0, falsePositives: [] });
       const g = gate(s);
       expect(g.pass).toBe(false);
-      expect(g.reasons).toHaveLength(1);
       expect(g.reasons[0]).toMatch(/did not complete/);
       expect(g.reasons[0]).toContain('/login');
       expect(g.reasons[0]).toContain('a11y, vitals');
@@ -255,6 +256,50 @@ describe('scoreRun', () => {
     it('passes when every page pass completed', () => {
       const pages = [pass('/products'), pass('/login', { incomplete: [] })];
       expect(gate(scoreRun(report([finding()], 1, pages), [bug(), clean()], opts))).toEqual({ pass: true, reasons: [] });
+    });
+  });
+
+  describe('a clean control or trap whose route no completed pass reached (it would score green having tested nothing)', () => {
+    it('fails the gate naming a clean control the crawl never reached', () => {
+      const s = scoreRun(report([finding()], 1, [pass('/products')]), [bug(), clean()], opts);
+      expect(s).toMatchObject({ recall: 1, cleanRouteFindings: 0, falsePositives: [], unvisited: ['clean-login'] });
+      expect(gate(s)).toEqual({ pass: false, reasons: ['clean control(s) and trap(s) whose route no completed page pass reached: clean-login'] });
+    });
+
+    it('fails the gate naming a trap whose route was never checked', () => {
+      const s = scoreRun(report([finding()], 1, [pass('/products')]), [bug(), trap()], opts);
+      expect(s.unvisited).toEqual(['trap-carousel']);
+      expect(gate(s).reasons.join()).toContain('reached: trap-carousel');
+    });
+
+    it('does not count a pass that was skipped, that had a check throw, or whose navigation failed', () => {
+      const pages = [pass('/', { status: null, skipped: 'time' }), pass('/login', { incomplete: ['console'] }), pass('/slow', { status: null })];
+      const items = [trap(), clean(), clean({ id: 'clean-slow', route: '/slow' })];
+      expect(scoreRun(report([finding()], 1, pages), [bug(), ...items], opts).unvisited).toEqual(['trap-carousel', 'clean-login', 'clean-slow']);
+    });
+
+    it('counts a route reached by one completed pass even when another viewport of it was skipped', () => {
+      const pages = [pass('/login', { viewport: 375 }), pass('/login', { viewport: 1440, skipped: 'time', status: null })];
+      expect(scoreRun(report([finding()], 1, pages), [bug(), clean()], opts).unvisited).toEqual([]);
+    });
+
+    it('asks only for the items that apply to the mode', () => {
+      const runOnly = [trap({ modes: ['run'] }), clean({ modes: ['run'] })];
+      const pages = [pass('/products')];
+      expect(scoreRun(report([finding()], 1, pages), [bug(), ...runOnly], opts).unvisited).toEqual([]);
+      expect(scoreRun(report([finding()], 1, pages), [bug(), ...runOnly], { ...opts, mode: 'run' }).unvisited).toEqual(['trap-carousel', 'clean-login']);
+    });
+
+    it('does not ask a planted bug to be visited: a missed bug is a recall failure of its own', () => {
+      const s = scoreRun(report([], 1, []), [bug()], opts);
+      expect(s.unvisited).toEqual([]);
+      expect(gate(s).reasons).toEqual(['recall 0%, missed: bug-overflow']);
+    });
+
+    it('passes when every clean control and trap route has a completed pass', () => {
+      const s = scoreRun(report([finding()], 1, [pass('/products'), pass('/login'), pass('/')]), [bug(), clean(), trap()], opts);
+      expect(s.unvisited).toEqual([]);
+      expect(gate(s)).toEqual({ pass: true, reasons: [] });
     });
   });
 
