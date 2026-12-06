@@ -22,7 +22,15 @@ How it fits together: [docs/architecture.md](docs/architecture.md) (with an [int
 
 - Node.js 22.18 or later. Node strips TypeScript types itself, which is how `smokejumper.config.ts` and the auth setup script load. On an older Node the CLI exits 2 at once and says which version it found.
 - Chromium, installed through Playwright (step 2 below).
-- git, for `npx smokejumper impact`.
+- git, for `npx smokejumper impact` and `run --changed`.
+
+## What it supports
+
+| Use | Works on | Notes |
+| --- | --- | --- |
+| `crawl <url>` and `run` | Any web app that serves pages over HTTP, whatever it is built with | Chromium only. A crawl needs no setup; `run` needs a spec per route. |
+| `impact` and `run --changed`, precise | Next.js App Router (`framework: 'nextjs-app'`) and Astro (`'astro'`) | The import graph maps a changed file to the routes and specs it reaches. |
+| `impact` and `run --changed`, coarse | Vite, Next.js Pages Router, Remix, React Router and everything else (`'vite'`, `'generic'`, ...) | A changed source file selects specs only through the specs' `sources` globs, and otherwise runs every spec (it fails open, never to nothing). See [docs/impact.md](docs/impact.md#adapters). |
 
 ## Quickstart
 
@@ -106,7 +114,7 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 
 ### 9. Run it in CI
 
-`init` wrote `.github/workflows/smokejumper.yml`, which uses the composite GitHub Action in [action/](action/README.md): it restores the action cache, installs Chromium, starts your app (`start-command`) or waits for your preview deploy, runs the specs, uploads the run directory and upserts one pull request comment. Pull requests run only the specs the diff touches (`run --changed`); see [docs/action.md](docs/action.md).
+`init` wrote `.github/workflows/smokejumper.yml`, which uses the composite GitHub Action in [action/](action/README.md), `abhijitbansal/smokejumper/action@v0.1.0` (a release tag of this repository; a commit SHA works too): it restores the action cache, installs Chromium, starts your app (`start-command`) or waits for your preview deploy, runs the specs, uploads the run directory and upserts one pull request comment. Pull requests run only the specs the diff touches (`run --changed`); see [docs/action.md](docs/action.md).
 
 ### 10. Use the Claude Code skill
 
