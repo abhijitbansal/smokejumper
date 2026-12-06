@@ -89,6 +89,11 @@ describe('protected previews: http headers and credentials (D154)', () => {
         '/redirect': needsHeader(respond.redirect('/protected')),
         '/to-other': needsHeader((req, res) => respond.redirect(`${other.url}/pixel.svg`)(req, res)),
         '/to-chain': needsHeader((req, res) => respond.redirect(`${other.url}/hop`)(req, res)),
+        '/sub-to-other': needsHeader(
+          page('Subresources redirected', `<img src="/img-to-other" alt=""><script>fetch('/fetch-to-other').catch(function () {});</script>`),
+        ),
+        '/img-to-other': needsHeader((req, res) => respond.redirect(`${other.url}/pixel.svg`)(req, res)),
+        '/fetch-to-other': needsHeader((req, res) => respond.redirect(`${other.url}/data`)(req, res)),
         '/linked': needsHeader(page('Linked')),
         '/basic': needsBasic(page('Basic', `<img src="${other.url}/challenge.svg" alt="">`)),
         '/basic-to-other': needsBasic((req, res) => respond.redirect(`${other.url}/pixel.svg`)(req, res)),
@@ -190,6 +195,20 @@ describe('protected previews: http headers and credentials (D154)', () => {
     expect(sent(app).map((r) => [r.url, r.bypass])).toEqual([['/to-chain', BYPASS]]);
     expect(sent(other).map((r) => [r.url, r.bypass])).toEqual([['/hop', BYPASS]]);
     expect(sent(third).map((r) => [r.url, r.bypass])).toEqual([['/end.svg', BYPASS]]);
+  });
+
+  it('KNOWN LIMIT: an image or a fetch the app redirects to another origin carries the headers there too', async () => {
+    await fresh();
+    await run(mkSpec('/sub-to-other'), { headers: { 'X-Bypass': BYPASS } });
+    expect(sent(app).map((r) => [r.url, r.bypass]).sort()).toEqual([
+      ['/fetch-to-other', BYPASS],
+      ['/img-to-other', BYPASS],
+      ['/sub-to-other', BYPASS],
+    ]);
+    expect(other.requests.map((r) => [r.method, r.url, r.headers['x-bypass']]).sort()).toEqual([
+      ['GET', '/data', BYPASS],
+      ['GET', '/pixel.svg', BYPASS],
+    ]);
   });
 
   it('a Basic password goes to the app origin only after the app challenges, so an app redirect to another origin never carries it', async () => {

@@ -45,7 +45,7 @@ export function apiContextOptions(http: HttpOptions | undefined, origin: string)
  * with `route.fetch` and `route.fulfill` would avoid that, but the hop that follows a fulfilled redirect is not
  * routed, so a same-origin redirect would then reach the protected app without the header and answer 401 (read in
  * the playwright-core 1.64.1 source, `_onRequest` and `InterceptableRequest`, and measured in fix round 2). Pinned by
- * two tests in http-access.browser.test.ts, documented in docs/config.md, D154 and D156. Do not put a secret in
+ * three tests in http-access.browser.test.ts (a page, a chain, an image and a fetch), documented in docs/config.md, D154 and D156. Do not put a secret in
  * `http.headers` that must not reach an identity provider.
  */
 export async function sendAccessTo(context: BrowserContext, http: HttpOptions | undefined, origin: string): Promise<void> {
