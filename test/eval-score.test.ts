@@ -279,4 +279,24 @@ describe('lintManifest', () => {
     expect(errors[0]).toContain('bug-one');
     expect(errors[1]).toContain('bug-two');
   });
+
+  it('rejects a pending item that does not say why no check sees it yet', () => {
+    const errors = lintManifest([bug({ id: 'bug-later', pending: true })]);
+    expect(errors).toEqual(['manifest item bug-later: a pending item needs a pendingReason that says why no check detects it yet']);
+  });
+
+  it('rejects a pending item whose reason is blank', () => {
+    const errors = lintManifest([bug({ id: 'bug-later', pending: true, pendingReason: '   ' })]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('bug-later');
+  });
+
+  it('accepts a pending item with a reason', () => {
+    expect(lintManifest([bug({ id: 'bug-later', pending: true, pendingReason: 'no occlusion check yet' })])).toEqual([]);
+  });
+
+  it('rejects a pendingReason left on an item that is no longer pending', () => {
+    const errors = lintManifest([bug({ id: 'bug-now-found', pendingReason: 'no occlusion check yet' })]);
+    expect(errors).toEqual(['manifest item bug-now-found: has a pendingReason but is not pending; remove the reason with the flag']);
+  });
 });

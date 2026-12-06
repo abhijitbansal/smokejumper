@@ -25,6 +25,8 @@ export interface ManifestItem {
   needs?: 'flows' | 'model';
   /** Scored but excluded from recall and the gate until a later task makes it detectable. Reported in `Score.pending`. */
   pending?: boolean;
+  /** Why no check detects a `pending` item yet. Required with `pending`, and only allowed with it. */
+  pendingReason?: string;
 }
 
 export interface EvalFinding {
@@ -148,11 +150,25 @@ export function scoreRun(
   };
 }
 
-/** Manifest errors that make a score meaningless. An empty `match` on a planted bug would let any finding on the route count as detection. */
+/**
+ * Manifest errors that make a score meaningless. An empty `match` on a planted bug would let any finding on the
+ * route count as detection; a `pending` item with no reason hides why a bug is not scored, and a reason left
+ * behind after the flag is removed is stale.
+ */
 export function lintManifest(manifest: ManifestItem[]): string[] {
-  return manifest
-    .filter((i) => i.expected === 'finding' && Object.values(i.match).every((v) => v === undefined))
-    .map((i) => `manifest item ${i.id}: a planted bug needs a non-empty match object (empty match accepts any finding on ${i.route})`);
+  const errors: string[] = [];
+  for (const i of manifest) {
+    if (i.expected === 'finding' && Object.values(i.match).every((v) => v === undefined)) {
+      errors.push(`manifest item ${i.id}: a planted bug needs a non-empty match object (empty match accepts any finding on ${i.route})`);
+    }
+    if (i.pending && !(i.pendingReason ?? '').trim()) {
+      errors.push(`manifest item ${i.id}: a pending item needs a pendingReason that says why no check detects it yet`);
+    }
+    if (!i.pending && i.pendingReason !== undefined) {
+      errors.push(`manifest item ${i.id}: has a pendingReason but is not pending; remove the reason with the flag`);
+    }
+  }
+  return errors;
 }
 
 export function gate(score: Score): { pass: boolean; reasons: string[] } {
