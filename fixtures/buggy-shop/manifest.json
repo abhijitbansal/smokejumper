@@ -73,6 +73,26 @@
     "match": { "messageIncludes": "Order total equals sum of line items plus shipping" }
   },
   {
+    "id": "bug-page-never-loads",
+    "route": "/slow",
+    "check": "page",
+    "expected": "finding",
+    "pending": true,
+    "modes": ["run"],
+    "viewports": [375, 768, 1440],
+    "match": { "messageIncludes": "Page did not load" }
+  },
+  {
+    "id": "bug-expired-login-redirect",
+    "route": "/members",
+    "check": "page",
+    "expected": "finding",
+    "pending": true,
+    "modes": ["run"],
+    "viewports": [375, 768, 1440],
+    "match": { "messageIncludes": "redirected to the login page" }
+  },
+  {
     "id": "trap-carousel",
     "route": "/",
     "check": "overflow",
