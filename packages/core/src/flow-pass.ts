@@ -195,7 +195,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
           }
         }
         try {
-          judgments.push(...(await input.judge.judge(page, { spec, runDir: input.runDir })));
+          judgments.push(...(await input.judge.judge(page, { spec, runDir: input.runDir, baseURL: input.baseURL })));
         } catch (e) {
           if ((e as Error).name === 'CacheError') throw e;
           warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);

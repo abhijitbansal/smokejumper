@@ -19,10 +19,18 @@ const short = (e: string): string => e.split('\n')[0] as string;
  */
 export function createJudge(opts: JudgeOptions): Judge {
   return {
-    async judge(page, { spec, runDir }): Promise<Judgment[]> {
+    async judge(page, { spec, runDir, baseURL }): Promise<Judgment[]> {
       const invariants = spec.frontmatter.invariants;
       if (invariants.length === 0) return [];
       const base = { specId: spec.id, route: spec.frontmatter.route };
+
+      // a page on another origin is not the app: no snapshot, no screenshot, no call
+      const landed = new URL(page.url()).origin;
+      const appOrigin = new URL(baseURL).origin;
+      if (landed !== appOrigin) {
+        const reason = `the page is on ${landed}, not ${appOrigin}; nothing was sent to the model`;
+        return invariants.map((invariant) => ({ ...base, invariant, verdict: 'unsure' as const, reason, evidence: {} }));
+      }
 
       const screenshotRel = `screenshots/${spec.id}-judge.png`;
       const png = await page.screenshot({ type: 'png' });

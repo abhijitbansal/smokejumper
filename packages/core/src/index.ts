@@ -8,6 +8,7 @@ export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir } from './run-dir';
 export { captureAriaSnapshot } from './aria';
+export { guardOrigin, type OriginGuard } from './origin-guard';
 export { readBaseline, writeBaseline } from './baseline';
 export { createAuthStates } from './auth';
 export { buildReport, exitCodeFor } from './report-builder';

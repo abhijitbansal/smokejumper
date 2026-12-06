@@ -31,7 +31,11 @@ describe('flow executor', () => {
     other = await startServer({ routes: { '/x': respond.html('<!doctype html><title>other</title><h1>other</h1>') } });
     server = await startServer({
       dir: pagesDir,
-      routes: { '/out': (req, res) => respond.redirect(`${other.url}/x`)(req, res) },
+      routes: {
+        '/out': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+        '/leave': respond.html(`<!doctype html><html lang="en"><title>leave</title><body><main><a href="${other.url}/x">Leave the shop</a></main></body></html>`),
+        '/leave-by-script': respond.html(`<!doctype html><html lang="en"><title>leave</title><body><main><button onclick="location.href='${other.url}/x'">Sign in elsewhere</button></main></body></html>`),
+      },
     });
   });
   afterAll(async () => {
@@ -276,7 +280,33 @@ describe('flow executor', () => {
     const { result, close } = await run(executor(dir, client(fake)), leave);
     expect(result.status).toBe('failed');
     expect(result.steps[0]).toMatchObject({ status: 'failed' });
-    expect(result.steps[0]!.error).toContain('another origin');
+    expect(result.steps[0]!.error).toBe(`navigated off-origin to ${other.url}`);
+    await close();
+  });
+
+  it.each([
+    ['a link click', 'leave', 'Click Leave the shop'],
+    ['a script that sets location', 'leave-by-script', 'Click Sign in elsewhere'],
+  ])('%s that navigates off-origin fails the step and sends nothing to the model', async (_how, page, stepText) => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([{ when: 'Click', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'unused' } }] } }]);
+    const hitsBefore = other.requests.length;
+    const leave = spec(page, `  - id: leave\n    steps:\n      - ${stepText}\n    expect: 'shows "other"'\n`);
+    const { result, close } = await run(executor(dir, client(fake)), leave);
+    expect(fake.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', modelCalls: 0 });
+    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'rules', error: `navigated off-origin to ${other.url}` })]);
+    expect(result.expect).toBeUndefined();
+    expect(other.requests.length).toBe(hitsBefore);
+    await close();
+  });
+
+  it('a click that stays on the app origin is not mistaken for leaving it', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]);
+    const { result, close } = await run(executor(dir, client(fake)), placeOrder());
+    expect(result.status).toBe('passed');
+    expect(result.steps.map((s) => s.error)).toEqual([undefined, undefined, undefined]);
     await close();
   });
 

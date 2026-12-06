@@ -90,6 +90,48 @@ describe('plan command', () => {
     expect(planPrompt).toContain('heading');
   });
 
+  describe('a page that redirects to another origin', () => {
+    let elsewhere: TestServer;
+    let shop: TestServer;
+    beforeAll(async () => {
+      elsewhere = await startServer({ routes: { '/landing': respond.html(page('<h1>Elsewhere</h1><p>Foreign secret</p>')) } });
+      shop = await startServer({
+        routes: {
+          '/': respond.html(`<!doctype html><html lang="en"><head><title>Home | Shop</title></head><body><main><h1>Home</h1><a href="/about">About</a> <a href="/hop">Hop</a></main></body></html>`),
+          '/about': respond.html(page('<p>About us</p>')),
+          '/hop': (req, res) => respond.redirect(`${elsewhere.url}/landing`)(req, res),
+        },
+      });
+    });
+    afterAll(async () => {
+      await shop.close();
+      await elsewhere.close();
+    });
+    const shopProject = (model = '') =>
+      tempProject(
+        { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${shop.url}', viewports: [1440]${model} });\n` },
+        { linkCli: true },
+      );
+
+    it('plan --all does not draft it and sends none of its content to the model', async () => {
+      fake.requests.length = 0;
+      const cwd = await shopProject(`, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
+      const r = await runCli(['plan', '--all'], { cwd });
+      expect(r.code).toBe(0);
+      expect(await specsOf(cwd)).toEqual(['about.md', 'index.md']);
+      expect(fake.requests).toHaveLength(2);
+      expect(JSON.stringify(fake.requests.map((q) => q.body.messages))).not.toContain('Foreign secret');
+    });
+
+    it('plan /hop exits 2 and names the other origin', async () => {
+      const cwd = await shopProject();
+      const r = await runCli(['plan', '/hop', '--no-model'], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(`cannot plan /hop: redirected to another origin (${elsewhere.url})`);
+      expect(await readdir(join(cwd, 'smokejumper', 'specs')).catch(() => [])).toEqual([]);
+    });
+  });
+
   it('--no-model never contacts the model, even when one is configured', async () => {
     fake.requests.length = 0;
     const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);

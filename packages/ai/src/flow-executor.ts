@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
-import { captureAriaSnapshot, type FlowExecutor, type FlowResult, type Logger, type StepResult } from '@smokejumper/core';
+import { captureAriaSnapshot, guardOrigin, type FlowExecutor, type FlowResult, type Logger, type OriginGuard, type StepResult } from '@smokejumper/core';
 import { resolveSpecUrl, type Flow, type Spec } from '@smokejumper/spec';
 import { ActionCache, cacheKey } from './cache';
 import type { ModelClient } from './model-client';
@@ -32,6 +32,13 @@ export interface ConfiguredFlowExecutor extends FlowExecutor {
 type Skip = 'skipped-budget' | 'skipped-no-model';
 const POLL_MS = 100;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** A step left the app origin (D151); never healed, never retried through the model. */
+class OffOriginError extends Error {
+  constructor(origin: string) {
+    super(`navigated off-origin to ${origin}`);
+    this.name = 'OffOriginError';
+  }
+}
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] as string;
 
 function locate(page: Page, t: Locator): PwLocator {
@@ -99,14 +106,28 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     return p;
   };
 
-  async function runAction(page: Page, action: Action, base: URL): Promise<string | undefined> {
+  /** One action, then the origin check: a navigation the guard aborted, or a page that is not on the app origin, fails the step. */
+  async function runAction(page: Page, action: Action, base: URL, guard: OriginGuard): Promise<string | undefined> {
+    let fp: string | undefined;
+    try {
+      fp = await perform(page, action, base);
+    } catch (e) {
+      const blocked = guard.takeBlocked();
+      if (blocked !== null) throw new OffOriginError(blocked);
+      throw e;
+    }
+    const foreign = guard.foreignOrigin(page);
+    if (foreign !== null) throw new OffOriginError(foreign);
+    return fp;
+  }
+
+  async function perform(page: Page, action: Action, base: URL): Promise<string | undefined> {
     switch (action.kind) {
       case 'goto': {
         const url = new URL(resolveSpecUrl(base.href, action.path));
         if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
+        // a redirect hop is not routable, so where the goto ended is checked by runAction
         await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
-        const landed = new URL(page.url()).origin;
-        if (landed !== base.origin) throw new Error(`navigation ended on another origin (${landed}); expected ${base.origin}`);
         return undefined;
       }
       case 'wait':
@@ -135,10 +156,10 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     }
   }
 
-  async function runActions(page: Page, actions: Action[], base: URL): Promise<string | undefined> {
+  async function runActions(page: Page, actions: Action[], base: URL, guard: OriginGuard): Promise<string | undefined> {
     let first: string | undefined;
     for (const a of actions) {
-      const fp = await runAction(page, a, base);
+      const fp = await runAction(page, a, base, guard);
       first ??= fp;
     }
     return first;
@@ -188,6 +209,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     spec: Spec,
     flow: Flow,
     base: URL,
+    guard: OriginGuard,
     setPhase: (p: string) => void,
     counters: { calls: number },
   ): Promise<Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean }> {
@@ -224,14 +246,19 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         cache.set(entry);
       };
 
+      // a page that drifted off the app (a timer, a late redirect) is never snapshotted or sent to the model
+      const drifted = guard.foreignOrigin(page);
+      if (drifted !== null) return done('failed', undefined, new OffOriginError(drifted).message);
+
       if (cached?.kind === 'step' && cached.actions && cached.actions.length > 0) {
         try {
-          const fp = await runActions(page, cached.actions, base);
+          const fp = await runActions(page, cached.actions, base, guard);
           if (cached.domFingerprint && fp && fp !== cached.domFingerprint) {
             warn(`${spec.id} flow ${flow.id} step ${index} ("${text}"): the target element differs from the one cached`);
           }
           return done('passed', 'cache');
         } catch (e) {
+          if (e instanceof OffOriginError) return done('failed', 'cache', msg(e));
           healedFrom = cached.actions;
           lastError = msg(e);
         }
@@ -242,10 +269,11 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         const alt = await firstResolvable(page, alternatives);
         if (alt) {
           try {
-            const fp = await runActions(page, [alt], base);
+            const fp = await runActions(page, [alt], base, guard);
             remember([alt], fp, 'rules');
             return done(healedFrom ? 'healed' : 'passed', 'rules');
           } catch (e) {
+            if (e instanceof OffOriginError) return done('failed', 'rules', msg(e));
             lastError = msg(e);
           }
         }
@@ -270,7 +298,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       }
       counters.calls += 1;
       try {
-        const fp = await runActions(page, res.value.actions, base);
+        const fp = await runActions(page, res.value.actions, base, guard);
         remember(res.value.actions, fp, 'model');
         return done(healedFrom ? 'healed' : 'passed', 'model');
       } catch (e) {
@@ -299,7 +327,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         expectResult = { text: expectText, status: skipped };
       } else {
         setPhase(`flow:${flow.id}:${steps.length}`);
-        expectResult = await resolveExpect(spec, flow, steps.length, expectText, page, base, cache, counters);
+        expectResult = await resolveExpect(spec, flow, steps.length, expectText, page, base, guard, cache, counters);
         if (expectResult.status === 'skipped-budget' || expectResult.status === 'skipped-no-model') skipped = expectResult.status;
       }
     }
@@ -317,10 +345,13 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     text: string,
     page: Page,
     base: URL,
+    guard: OriginGuard,
     cache: ActionCache,
     counters: { calls: number },
   ): Promise<NonNullable<FlowResult['expect']>> {
     const route = spec.frontmatter.route;
+    const drifted = guard.foreignOrigin(page);
+    if (drifted !== null) return { text, status: 'failed', error: new OffOriginError(drifted).message };
     const key = cacheKey(route, flow.id, index, text);
     const remember = (assertions: Assertion[], by: 'rules' | 'model'): void =>
       cache.set({
@@ -391,14 +422,22 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       const base = new URL(baseURL);
       const startUrl = resolveSpecUrl(baseURL, spec.frontmatter.url ?? spec.frontmatter.route);
       const counters = { calls: 0 };
+      // before the first goto, so not even the first page of a flow can be redirected off the app
+      const guard = await guardOrigin(page.context(), base.origin);
       let attempts = 0;
       let outcome: Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean } = { status: 'error', steps: [] };
       for (let attempt = 1; attempt <= 2; attempt++) {
         attempts = attempt;
         try {
           setPhase(`flow:${flow.id}:0`);
-          await page.goto(startUrl, { waitUntil: 'load', timeout: 30_000 });
-          outcome = await runFlow(page, spec, flow, base, setPhase, counters);
+          guard.takeBlocked();
+          try {
+            await page.goto(startUrl, { waitUntil: 'load', timeout: 30_000 });
+          } catch (e) {
+            const blocked = guard.takeBlocked();
+            throw blocked !== null ? new OffOriginError(blocked) : e;
+          }
+          outcome = await runFlow(page, spec, flow, base, guard, setPhase, counters);
         } catch (e) {
           if ((e as Error).name === 'CacheError') throw e;
           outcome = { status: 'error', steps: [], error: msg(e) };

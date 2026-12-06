@@ -1,4 +1,4 @@
-import { captureAriaSnapshot } from '@smokejumper/core';
+import { captureAriaSnapshot, guardOrigin } from '@smokejumper/core';
 import type { Browser } from 'playwright';
 
 export interface Crawled {
@@ -13,18 +13,25 @@ export interface Crawled {
 export async function visit(browser: Browser, url: string, withScreenshot: boolean): Promise<Crawled | { status: number | null; error?: string }> {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
+    // a page that sends the visitor to another origin is never opened: the planner would draft the other site
+    const guard = await guardOrigin(context, new URL(url).origin);
     const page = await context.newPage();
+    const elsewhere = (origin: string) => ({ status: null, error: `redirected to another origin (${origin})` });
     let response;
     try {
       response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });
     } catch (e) {
-      return { status: null, error: (e as Error).message.split('\n')[0] as string };
+      const blocked = guard.takeBlocked();
+      return blocked !== null ? elsewhere(blocked) : { status: null, error: (e as Error).message.split('\n')[0] as string };
     }
     const status = response?.status() ?? null;
     const type = (response?.headers()['content-type'] ?? '').toLowerCase();
     if (status === null || status >= 400 || !type.includes('html')) return { status };
     await page.waitForLoadState('networkidle', { timeout: 3000 }).catch(() => undefined);
     const links = await page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href));
+    // a script may have sent the page on while it settled; the check precedes any snapshot or screenshot
+    const foreign = guard.foreignOrigin(page);
+    if (foreign !== null) return elsewhere(foreign);
     const final = new URL(page.url());
     return {
       url: page.url(),

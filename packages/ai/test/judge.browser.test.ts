@@ -37,13 +37,13 @@ describe('createJudge', () => {
       baseURL: 'https://api.anthropic.com/v1',
     });
 
-  async function judge(s: Spec, fake: FakeModel, maxUsd = 10) {
+  async function judge(s: Spec, fake: FakeModel, maxUsd = 10, at = `${server.url}/c`) {
     const context = await browser.newContext();
     try {
       const page = await context.newPage();
-      await page.goto(`${server.url}/c`);
+      await page.goto(at);
       const runDir = await makeTempDir('sj-judge-');
-      const out = await createJudge({ client: client(fake, maxUsd), model: 'claude-haiku-4-5' }).judge(page, { spec: s, runDir });
+      const out = await createJudge({ client: client(fake, maxUsd), model: 'claude-haiku-4-5' }).judge(page, { spec: s, runDir, baseURL: server.url });
       return { out, runDir };
     } finally {
       await context.close();
@@ -105,6 +105,22 @@ describe('createJudge', () => {
     const { out } = await judge(spec(INV), bad);
     expect(out.map((j) => j.verdict)).toEqual(['unsure', 'unsure']);
     expect(out[0]!.reason).toContain('the judge call failed (invalid');
+  });
+
+  it('a page on another origin than the base URL gets unsure for every invariant, with no call and no screenshot', async () => {
+    const elsewhere = await startServer({ routes: { '/c': respond.html('<!doctype html><html lang="en"><title>e</title><body><main><h1>Foreign page</h1></main></body></html>') } });
+    try {
+      const fake = fakeModel([{ when: 'Purpose:', reply: { verdicts: [] } }]);
+      const { out, runDir } = await judge(spec(INV), fake, 10, `${elsewhere.url}/c`);
+      expect(fake.requests).toHaveLength(0);
+      expect(out.map((j) => [j.invariant, j.verdict, j.reason])).toEqual(
+        INV.map((i) => [i, 'unsure', `the page is on ${elsewhere.url}, not ${server.url}; nothing was sent to the model`]),
+      );
+      expect(out.map((j) => j.evidence)).toEqual([{}, {}]);
+      expect(existsSync(join(runDir, 'screenshots/checkout-judge.png'))).toBe(false);
+    } finally {
+      await elsewhere.close();
+    }
   });
 
   it('a spec without invariants makes no call and returns nothing', async () => {

@@ -148,7 +148,8 @@ export interface FlowExecutor {
   warnings?(): string[];
 }
 export interface Judge {
-  judge(page: Page, input: { spec: Spec; runDir: string }): Promise<Judgment[]>;
+  /** baseURL: the app origin; a page on another origin is never sent to the model */
+  judge(page: Page, input: { spec: Spec; runDir: string; baseURL: string }): Promise<Judgment[]>;
   warnings?(): string[];
 }
 export interface AuthStates {
