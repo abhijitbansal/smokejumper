@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { Io } from '../packages/cli/src/io';
-import { buildProgram } from '../packages/cli/src/program';
+import { buildProgram, runCli } from '../packages/cli/src/program';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -326,5 +326,40 @@ describe('README.md, CONTRIBUTING.md and docs/*.md', () => {
     );
     const withFlags = new Set(invocations.filter((i) => i.flags.length > 0).map((i) => i.command));
     expect([...withFlags]).toEqual(expect.arrayContaining(['crawl', 'impact', 'run', 'baseline', 'report', 'comment']));
+  });
+});
+
+describe('docs/cli.md copies of the CLI output', () => {
+  const cliDoc = readFileSync(join(root, 'docs/cli.md'), 'utf8');
+  const textBlocks = [...cliDoc.matchAll(/```text\n([\s\S]*?)\n```/g)].map((m) => m[1] as string);
+
+  /** What `--help` prints at the 80 columns the page promises, for the program (`undefined`) or one command. */
+  function helpText(command?: string): string {
+    const program = buildProgram(silentIo, () => {});
+    const target = command === undefined ? program : program.commands.find((c) => c.name() === command);
+    if (target === undefined) throw new Error(`no command ${command}`);
+    return target.configureHelp({ helpWidth: 80 }).helpInformation().trimEnd();
+  }
+
+  const helpBlocks = textBlocks.filter((block) => block.startsWith('Usage: smokejumper'));
+
+  it('has one help block for the program and one for each command but help', () => {
+    const named = helpBlocks.map((block) => /^Usage: smokejumper (?:([a-z][\w-]*) )?\[options\]/.exec(block)?.[1] ?? '(program)');
+    const registered = buildProgram(silentIo, () => {}).commands.map((c) => c.name()).filter((name) => name !== 'help');
+    expect(named.sort()).toEqual(['(program)', ...registered].sort());
+  });
+
+  it.each(helpBlocks.map((block) => [block.split('\n')[0] as string, block] as const))('the block "%s" is what --help prints', (usage, block) => {
+    const command = /^Usage: smokejumper (?:([a-z][\w-]*) )?\[options\]/.exec(usage)?.[1];
+    expect(block).toBe(helpText(command));
+  });
+
+  it('shows the error that a mistyped flag really prints, with every option the command accepts', async () => {
+    const block = textBlocks.find((b) => b.startsWith("error: unknown option '--dev-sever'"));
+    expect(block).toBeDefined();
+    let stderr = '';
+    const code = await runCli(['run', '--dev-sever'], { ...silentIo, err: (text) => (stderr += text) });
+    expect(code).toBe(2);
+    expect(`${block}\n`).toBe(stderr);
   });
 });

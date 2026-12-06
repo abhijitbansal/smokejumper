@@ -7,7 +7,7 @@ The CLI never prompts. A missing argument, an unknown command or an unknown flag
 ```text
 error: unknown option '--dev-sever'
 (Did you mean --dev-server?)
-accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --json, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
+accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
 ```
 
 ## Global options
@@ -100,8 +100,8 @@ Options:
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
   --dev-server       the target is a dev server: duplicate requests do not gate
   --json             print report.json on stdout
-  --project          use the project's specs, auth and baseline even when the URL
-                     is not the config baseURL
+  --project          use the project's specs, auth and baseline even when the
+                     URL is not the config baseURL
   -h, --help         display help for command
 ```
 
@@ -110,7 +110,7 @@ Crawls from `<url>` and runs every check on each page it finds, at each viewport
 - **Anonymous when foreign.** When a config exists and the origin of `<url>` is not the origin of its `baseURL`, stderr says `crawl: <origin> is not this project's baseURL; running anonymously` and the crawl ignores the project's specs, `auth` (no setup script is imported and no saved state is read or written) and baseline. `--project` opts back in: they apply, with the origin of `<url>` as the base URL. Origins are compared exactly, so `localhost` and `127.0.0.1` differ. Without a config there is nothing to ignore.
 
 - **Start.** `<url>` must be `http://` or `https://`. It is fetched first (10 s timeout); no answer exits 2. In the browser crawl, the start URL must answer below 400 with an HTML content type, or the crawl exits 2 (`cannot crawl <url>: status 404`). A start URL on an excluded path, or one that redirects to another site, exits 2 too. A redirect to the same site with another scheme or a `www.` change moves the crawl origin there (warning `crawl origin moved to <origin>`).
-- **Discovery.** Breadth-first rounds. Links are read from the widest viewport's pass of each page: `a[href]`, http or https, same origin, hash removed, not excluded. A link is followed when its status (HEAD, then GET) is below 400 and its content type contains `html`. A redirect is followed to its final URL when that is on the same origin (a page reached twice counts once); a redirect to another origin is a warning and is not visited. URLs are normalised (hash dropped, trailing slash removed, query kept) and each round's new URLs are visited in sorted order, so the same site gives the same pages.
+- **Discovery.** Breadth-first rounds. Links are read from the widest viewport's pass of each page: `a[href]`, http or https, same origin, hash removed, not excluded. A link is followed when its status (HEAD, then GET) is below 400 and its content type contains `html`. A redirect is followed to its final URL when that is on the same origin (a page reached twice counts once); a redirect to another origin is a warning and is not visited. URLs are normalised (hash dropped; query and trailing slash kept, because some servers serve `/dir/` and answer 404 for `/dir`) and each round's new URLs are visited in sorted order, so the same site gives the same pages.
 - **Limits.** At most `--max-pages` distinct URLs (default `crawl.maxPages`, 50); when more were found, a warning says how many were not visited. Paths matching `**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*` or `crawl.exclude` are never visited. The crawl never clicks, types or submits.
 - **Specs.** With a config and a URL on the config's origin (or with `--project`), the crawl reads the specs. A crawled path takes the route of the spec whose `route` equals it, else of the first spec whose pattern matches it, else the path itself; a matching spec also brings its suppressions, sign-in state and draft status. Invalid specs are skipped with a warning.
 - **Without a config,** the defaults apply: viewports 375, 768 and 1440, runs in `.smokejumper/runs/` and the baseline read from `smokejumper/baseline.json`, both relative to the working directory.
@@ -337,9 +337,9 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | Code | Meaning | Typical causes |
 | --- | --- | --- |
 | 0 | Pass | No gating findings. `impact`, `init`, `report`, `comment` and `baseline` exit 0 when they did their job. |
-| 1 | Gating findings | A new finding from a gating check, on a spec that is not a draft or on a crawled page that no draft spec covers. |
+| 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a Node older than 22.18 (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
-| 3 | Budget exceeded before completion | The time budget (`budget.maxMinutes`) ran out and page passes were skipped, with no gating finding. `baseline` exits 3 for the same cause, or a check that did not finish, whatever it found, and then writes no file. |
+| 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete, whatever it found, and then writes no file. |
 
 1 wins over 3: a run with gating findings and skipped passes exits 1.
 
