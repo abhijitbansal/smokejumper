@@ -16,7 +16,7 @@ import type {
 } from './types';
 
 /** One try and one retry (D139): a single slow or dropped first request must not gate a run. */
-const NAVIGATION_ATTEMPTS = 2;
+export const NAVIGATION_ATTEMPTS = 2;
 
 export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**/sign-out*'];
 

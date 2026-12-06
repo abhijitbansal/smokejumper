@@ -182,7 +182,65 @@ describe('flow pass', () => {
     }
   });
 
-  it('a flow pass that cannot load records every flow as error, runs none, and adds no finding of its own', async () => {
+  it('a flows page whose first load drops and whose retry loads runs the flows and raises nothing (D139)', async () => {
+    let hits = 0;
+    const html = respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main></body></html>');
+    const flaky = await startServer({
+      routes: {
+        '/shop': (req, res) => {
+          hits++;
+          if (hits === 1) {
+            req.socket.destroy();
+            return;
+          }
+          html(req, res);
+        },
+      },
+    });
+    try {
+      const flowCalls: string[] = [];
+      const flows: FlowExecutor = {
+        async run(_page, input) {
+          flowCalls.push(input.flow.id);
+          return flowResult(input.flow.id, 'passed');
+        },
+      };
+      // A listener check that turns any failed request it saw into a finding: the discarded attempt's must not reach it.
+      const failedRequests: CheckPlugin = {
+        id: 'failed-requests',
+        listener: true,
+        create: () => {
+          let failed = 0;
+          return {
+            async setup(page) {
+              page.on('requestfailed', () => failed++);
+            },
+            async collect() {},
+            async evaluate() {
+              return failed === 0 ? [] : [{ checkId: 'failed-requests', target: 'x', severity: 'high', gating: true, message: `${failed} failed` }];
+            },
+          };
+        },
+      };
+      const s = spec(FLOWS);
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: flaky.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir: await makeTempDir('sj-fp-'), deadline: Date.now() + 60_000,
+        },
+        { checks: [failedRequests], log: silentLogger, browser, flows },
+      );
+      expect(hits).toBe(2);
+      expect(flowCalls).toEqual(['buy', 'pay']);
+      expect(outcome.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'passed'], ['pay', 'passed']]);
+      expect(outcome.findings).toEqual([]);
+      expect(outcome.warnings.filter((w) => w.includes('navigation failed'))).toEqual([]);
+    } finally {
+      await flaky.close();
+    }
+  });
+
+  it('a flow pass that cannot load records every flow as error, runs none, and adds no flow finding', async () => {
     const gone = await startServer({ routes: {} });
     const deadUrl = gone.url;
     await gone.close();

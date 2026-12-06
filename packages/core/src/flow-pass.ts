@@ -1,10 +1,18 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Browser, BrowserContext } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Flow, type Spec } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
-import { cropFinding, DEFAULT_EXCLUDES, MAX_CROPS, recordRequests, suppressionsFor } from './page-pass';
+import {
+  cropFinding,
+  DEFAULT_EXCLUDES,
+  MAX_CROPS,
+  NAVIGATION_ATTEMPTS,
+  recordRequests,
+  suppressionsFor,
+  type RequestLogEntry,
+} from './page-pass';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -81,39 +89,58 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
   try {
     await input.onContext?.(context);
     await context.tracing.start({ screenshots: true, snapshots: true });
-    const page = await context.newPage();
     let phase = 'load';
-    const requestLog = recordRequests(page, () => phase);
-    const sessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks
-      .filter((c) => c.listener)
-      .map((plugin) => ({
-        plugin,
-        session: plugin.create({
-          route,
-          url,
-          origin: new URL(url).origin,
-          viewport,
-          suppressions: suppressionsFor(input.checksConfig, plugin.id),
-          devServer: input.devServer,
-          phase: () => phase,
-          links: input.links,
-          excludes,
-        }),
-      }));
-    for (const { session } of sessions) await session.setup(page);
+    // Each attempt gets its own page and its own check sessions, so a request that failed during a
+    // discarded attempt never reaches a check's findings or the request log (D139, as in the page pass).
+    const startAttempt = async (): Promise<{
+      page: Page;
+      requestLog: RequestLogEntry[];
+      sessions: Array<{ plugin: CheckPlugin; session: CheckSession }>;
+    }> => {
+      const attemptPage = await context.newPage();
+      const attemptLog = recordRequests(attemptPage, () => phase);
+      const attemptSessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks
+        .filter((c) => c.listener)
+        .map((plugin) => ({
+          plugin,
+          session: plugin.create({
+            route,
+            url,
+            origin: new URL(url).origin,
+            viewport,
+            suppressions: suppressionsFor(input.checksConfig, plugin.id),
+            devServer: input.devServer,
+            phase: () => phase,
+            links: input.links,
+            excludes,
+          }),
+        }));
+      for (const { session } of attemptSessions) await session.setup(attemptPage);
+      return { page: attemptPage, requestLog: attemptLog, sessions: attemptSessions };
+    };
 
+    let { page, requestLog, sessions } = await startAttempt();
     let status: number | null = null;
     let navigated = false;
     let navigationError = '';
     /** Listener checks that threw: the flows page may not be called clean for them (D140). */
     const incomplete = new Set<string>();
-    try {
-      status = (await page.goto(url, { waitUntil: 'load', timeout: navigationMs }))?.status() ?? null;
-      navigated = true;
-    } catch (e) {
-      navigationError = (e as Error).message.split('\n')[0] as string;
-      warnings.push(`navigation failed for ${url}: ${navigationError}`);
+    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
+      try {
+        status = (await page.goto(url, { waitUntil: 'load', timeout: navigationMs }))?.status() ?? null;
+        navigated = true;
+      } catch (e) {
+        navigationError = (e as Error).message.split('\n')[0] as string;
+        if (attempt < NAVIGATION_ATTEMPTS) {
+          // Closing the page cancels a navigation that timed out and is still pending (it would swallow a retry).
+          await page.close().catch((closeError: unknown) => {
+            warnings.push(`could not close the page before the navigation retry: ${(closeError as Error).message.split('\n')[0]}`);
+          });
+          ({ page, requestLog, sessions } = await startAttempt());
+        }
+      }
     }
+    if (!navigated) warnings.push(`navigation failed for ${url}: ${navigationError}`);
 
     // Another origin, or the login page for a spec that signs in: no check or flow runs there (D141).
     const classify = (): LandingProblem | null =>
