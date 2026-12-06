@@ -35,13 +35,21 @@ inputs:
     required: false
     default: smokejumper/specs
   runs-dir:
-    description: Folder the runs are written to (the config's runsDir), relative to working-directory. Uploaded as the artifact.
+    description: Folder the runs are written to (the config's runsDir), relative to working-directory. The run this job wrote is uploaded as the artifact, never the whole folder.
     required: false
     default: .smokejumper/runs
   wait-timeout:
     description: Seconds to wait for base-url to answer 2xx or 3xx before failing.
     required: false
     default: '300'
+  upload-traces:
+    description: "'true' also uploads the Playwright traces. A trace holds every request and response of the page, cookies and authorization headers included, so the default leaves them out."
+    required: false
+    default: 'false'
+  retention-days:
+    description: Days the run artifact is kept, from 1 to 90.
+    required: false
+    default: '7'
 
 runs:
   using: composite
@@ -54,6 +62,8 @@ runs:
         SJ_MODE: ${{ inputs.mode }}
         SJ_JUDGE: ${{ inputs.judge }}
         SJ_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        SJ_UPLOAD_TRACES: ${{ inputs.upload-traces }}
+        SJ_RETENTION_DAYS: ${{ inputs.retention-days }}
       run: |
         fail() {
           printf '::error::smokejumper: %s\n' "$1"
@@ -67,9 +77,20 @@ runs:
           true | false) ;;
           *) fail "judge must be one of: true, false (got $(printf '%q' "$SJ_JUDGE"))" ;;
         esac
+        case "$SJ_UPLOAD_TRACES" in
+          true | false) ;;
+          *) fail "upload-traces must be one of: true, false (got $(printf '%q' "$SJ_UPLOAD_TRACES"))" ;;
+        esac
         case "$SJ_WAIT_TIMEOUT" in
           '' | *[!0-9]*) fail "wait-timeout must be a whole number of seconds (got $(printf '%q' "$SJ_WAIT_TIMEOUT"))" ;;
         esac
+        retention_message="retention-days must be a whole number of days from 1 to 90 (got $(printf '%q' "$SJ_RETENTION_DAYS"))"
+        case "$SJ_RETENTION_DAYS" in
+          '' | *[!0-9]*) fail "$retention_message" ;;
+        esac
+        if [ "${#SJ_RETENTION_DAYS}" -gt 3 ] || [ "$((10#$SJ_RETENTION_DAYS))" -lt 1 ] || [ "$((10#$SJ_RETENTION_DAYS))" -gt 90 ]; then
+          fail "$retention_message"
+        fi
         case "$SJ_BASE_URL" in
           http://?* | https://?*) ;;
           *) fail "base-url must be an http:// or https:// URL (got $(printf '%q' "$SJ_BASE_URL"))" ;;
@@ -83,7 +104,7 @@ runs:
     # committed cache, so a CI copy never overwrites newer committed entries.
     - id: cache
       name: Restore the action cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ inputs.working-directory }}/.smokejumper/cache
         key: smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/{1}/**', inputs.working-directory, inputs.specs-dir), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}
@@ -152,7 +173,7 @@ runs:
         before="$(cat "$runs/latest.txt" 2>/dev/null || true)"
         json="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper-report.json"
         code=0
-        npx smokejumper "${args[@]}" > "$json" || code=$?
+        npx --no-install smokejumper "${args[@]}" > "$json" || code=$?
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
 
         # The run directory is the one latest.txt names, if this run wrote it.
@@ -175,18 +196,24 @@ runs:
     - id: cache-save
       name: Save the action cache
       if: always() && steps.run.outputs.cache-dir == 'present' && steps.cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: ${{ inputs.working-directory }}/.smokejumper/cache
         key: ${{ steps.cache.outputs.cache-primary-key }}
 
+    # Only the run this job wrote: the runs folder can hold earlier runs, and a run id is
+    # the only proof that this job produced the folder. Traces stay out unless upload-traces
+    # is 'true' (the second path line is an exclusion, or empty).
     - id: upload
       name: Upload the run directory
-      if: always()
-      uses: actions/upload-artifact@v4
+      if: always() && steps.run.outputs.run-id != ''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: smokejumper-${{ steps.run.outputs.run-id || github.job }}
-        path: ${{ inputs.working-directory }}/${{ inputs.runs-dir }}/
+        name: smokejumper-${{ steps.run.outputs.run-id }}
+        path: |
+          ${{ inputs.working-directory }}/${{ inputs.runs-dir }}/${{ steps.run.outputs.run-id }}/
+          ${{ inputs.upload-traces != 'true' && format('!{0}/{1}/{2}/traces/**', inputs.working-directory, inputs.runs-dir, steps.run.outputs.run-id) || '' }}
+        retention-days: ${{ inputs.retention-days }}
         if-no-files-found: warn
         # .smokejumper is a dot directory; upload-artifact skips hidden paths by default.
         include-hidden-files: true
@@ -201,7 +228,7 @@ runs:
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         SJ_REPORT: ${{ steps.run.outputs.report }}
-      run: npx smokejumper comment --report "$SJ_REPORT"
+      run: npx --no-install smokejumper comment --report "$SJ_REPORT"
 
     - id: exit
       name: Exit with the smokejumper result

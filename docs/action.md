@@ -2,7 +2,7 @@
 
 The composite action in [action/](../action/README.md) runs the CLI on a pull request: it checks its inputs, restores the action cache, installs Chromium, waits for your app, runs the specs, saves the cache, uploads the run directory as an artifact, upserts one pull request comment, and exits with the CLI's exit code. [action/README.md](../action/README.md) is the reference for its inputs, its steps and its exit codes; this page adds a complete workflow and notes on preview URLs.
 
-The run step calls `npx smokejumper run --base-url ... --json`, adds `--no-judge` unless the `judge` input is `'true'`, and in `changed` mode (the default) adds `--changed --base origin/<base-ref>`. All of these flags exist: a pull request runs only the specs the diff touches, and the comment step posts `npx smokejumper comment --report <report.json>`.
+The run step calls `npx --no-install smokejumper run --base-url ... --json`, adds `--no-judge` unless the `judge` input is `'true'`, and in `changed` mode (the default) adds `--changed --base origin/<base-ref>`. All of these flags exist: a pull request runs only the specs the diff touches, and the comment step posts `npx --no-install smokejumper comment --report <report.json>`.
 
 ## A complete workflow
 
@@ -39,7 +39,7 @@ jobs:
 
 - `fetch-depth: 0` gives the impact map the base branch. With a shallow clone git cannot diff, so every spec runs.
 - The workflow `init` writes uses `smokejumper/action@v1`, the planned release reference, which does not resolve yet. Until it does, use the action from this repository (`abhijitbansal/smokejumper`) with a release tag or a commit SHA, as above.
-- Install your dependencies before the action. It runs `npx smokejumper` and `npx playwright` from `working-directory`, so both resolve to your project's install. With pnpm or Yarn, add `playwright` at the version the CLI uses (1.64.1) to your devDependencies, so the installed Chromium matches.
+- Install your dependencies before the action. It runs `npx --no-install smokejumper` and `npx playwright` from `working-directory`, so both resolve to your project's install; a CLI that is not installed fails the step instead of downloading a package of that name. With pnpm or Yarn, add `playwright` at the version the CLI uses (1.64.1) to your devDependencies, so the installed Chromium matches.
 - In a monorepo, set `working-directory` to the folder that holds `smokejumper.config.ts`; the workflow file itself must live in the repository root's `.github/workflows/`.
 - Set `runs-dir` and `specs-dir` when the config's `runsDir` or `specsDir` differ from the defaults: `runs-dir` is where the run step reads `latest.txt` and what the artifact upload collects, `specs-dir` is part of the cache key. The cache folder is still `.smokejumper/cache` under `working-directory`.
 - `api-key` becomes `SMOKEJUMPER_API_KEY` for the run step only. It is read from `model.apiKeyEnv` (default `SMOKEJUMPER_API_KEY`); without it flows replay from the committed action cache and the judge is skipped.
@@ -94,6 +94,6 @@ The example above uses Netlify's deploy-preview URL pattern; use the pattern you
 
 ## Results
 
-- The run directory (`report.json`, `report.html`, screenshots, traces, request logs) is uploaded as the artifact `smokejumper-<run id>`, even when the run fails.
+- The run directory this job wrote (`report.json`, `report.html`, screenshots, request logs) is uploaded as the artifact `smokejumper-<run id>`, even when the run fails, and kept for `retention-days` (default 7). Earlier runs in `runs-dir` are never uploaded. Traces hold cookies and authorization headers, so they are left out unless you set `upload-traces: 'true'`.
 - On `pull_request` events the comment step creates or updates one comment, found by the marker `<!-- smokejumper:report -->`. On a pull request from a fork the token is read-only: the comment step fails without failing the job.
 - The job's result is the CLI's exit code: 0 passes; 1, 2 and 3 fail with an annotation that says which.

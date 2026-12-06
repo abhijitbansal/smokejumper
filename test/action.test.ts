@@ -125,7 +125,30 @@ function parseOutputs(file: string): Record<string, string> {
   return out;
 }
 
-const ACCEPTED_INPUTS = ['api-key', 'base-ref', 'base-url', 'github-token', 'judge', 'mode', 'runs-dir', 'specs-dir', 'wait-timeout', 'working-directory'];
+const ACCEPTED_INPUTS = [
+  'api-key',
+  'base-ref',
+  'base-url',
+  'github-token',
+  'judge',
+  'mode',
+  'retention-days',
+  'runs-dir',
+  'specs-dir',
+  'upload-traces',
+  'wait-timeout',
+  'working-directory',
+];
+
+// The commits that the v4 tags of these actions pointed at when they were pinned (looked up with `gh api repos/<repo>/git/ref/tags/v4`).
+const CACHE_SHA = '0057852bfaa89a56745cba8c7296529d2fc39830';
+const UPLOAD_ARTIFACT_SHA = 'ea165f8d65b6e75b540449e92b4886f43607fa02';
+const SHA_PINNED_USES = /^actions\/[\w/-]+@[0-9a-f]{40}$/;
+
+/** `uses:` values that name an action by a tag or branch instead of a full commit SHA. */
+function unpinnedUses(steps: Step[]): string[] {
+  return steps.map((s) => s.uses).filter((u): u is string => u !== undefined && !SHA_PINNED_USES.test(u));
+}
 
 describe('action.yml shape', () => {
   it('is a composite action', () => {
@@ -156,6 +179,8 @@ describe('action.yml shape', () => {
       'specs-dir': 'smokejumper/specs',
       'runs-dir': '.smokejumper/runs',
       'wait-timeout': '300',
+      'upload-traces': 'false',
+      'retention-days': '7',
     });
     for (const name of ACCEPTED_INPUTS.filter((n) => n !== 'base-url')) {
       expect(action.inputs[name]?.required, `inputs.${name}.required`).not.toBe(true);
@@ -200,8 +225,29 @@ describe('action.yml shape', () => {
     for (const s of action.runs.steps) {
       expect(s.name, `step ${s.id} has a name`).toMatch(/\S/);
       if (s.run !== undefined) expect(s.shell, `step ${s.id} declares shell: bash`).toBe('bash');
-      if (s.uses !== undefined) expect(s.uses, `step ${s.id} pins a major version`).toMatch(/^actions\/[\w/-]+@v\d+$/);
     }
+  });
+
+  it('pins every actions/* step to a full commit SHA, with the tag it was taken from in a comment', () => {
+    const { raw, action } = loadAction();
+    expect(unpinnedUses(action.runs.steps)).toEqual([]);
+    const usesLines = raw.split('\n').filter((l) => /^\s*(- )?uses:/.test(l));
+    expect(usesLines.map((l) => l.trim().replace(/^- /, ''))).toEqual([
+      `uses: actions/cache/restore@${CACHE_SHA} # v4`,
+      `uses: actions/cache/save@${CACHE_SHA} # v4`,
+      `uses: actions/upload-artifact@${UPLOAD_ARTIFACT_SHA} # v4`,
+    ]);
+  });
+
+  it('the pin check fires on a tag, a branch and a short SHA', () => {
+    const steps = [
+      { uses: 'actions/cache/restore@v4' },
+      { uses: 'actions/upload-artifact@main' },
+      { uses: 'actions/cache/save@0057852' },
+      { uses: `actions/cache/save@${CACHE_SHA}` },
+      { run: 'echo hi' },
+    ] as Step[];
+    expect(unpinnedUses(steps)).toEqual(['actions/cache/restore@v4', 'actions/upload-artifact@main', 'actions/cache/save@0057852']);
   });
 
   it('runs project commands from working-directory', () => {
@@ -318,6 +364,8 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     'specs-dir': 'smokejumper/specs',
     'runs-dir': '.smokejumper/runs',
     'wait-timeout': '300',
+    'upload-traces': 'false',
+    'retention-days': '7',
   };
 
   async function runStepScript(
@@ -355,11 +403,23 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
         [{ 'base-url': '' }, 'base-url must be an http:// or https:// URL'],
         [{ 'base-url': 'ftp://example.com' }, 'base-url must be an http:// or https:// URL'],
         [{ 'base-url': 'https://example.com/a b' }, 'base-url must not contain spaces or control characters'],
+        [{ 'upload-traces': 'yes' }, 'upload-traces must be one of: true, false'],
+        [{ 'retention-days': 'week' }, 'retention-days must be a whole number of days from 1 to 90'],
+        [{ 'retention-days': '0' }, 'retention-days must be a whole number of days from 1 to 90'],
+        [{ 'retention-days': '91' }, 'retention-days must be a whole number of days from 1 to 90'],
+        [{ 'retention-days': '' }, 'retention-days must be a whole number of days from 1 to 90'],
       ];
       for (const [inputs, message] of cases) {
         const ran = await runStepScript('validate', { inputs });
         expect(ran.code, JSON.stringify(inputs)).toBe(2);
         expect(ran.stdout, JSON.stringify(inputs)).toContain(message);
+      }
+    });
+
+    it('accepts retention-days at 1 and 90 and upload-traces true', async () => {
+      for (const inputs of [{ 'retention-days': '1' }, { 'retention-days': '90' }, { 'upload-traces': 'true' }]) {
+        const ran = await runStepScript('validate', { inputs });
+        expect(ran.code, JSON.stringify(inputs)).toBe(0);
       }
     });
 
@@ -378,6 +438,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       });
       expect(ran.code).toBe(0);
       expect(args()).toEqual([
+        '--no-install',
         'smokejumper',
         'run',
         '--base-url',
@@ -412,7 +473,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     it('runs every spec with the judge on for mode all and judge true, and sets no key when api-key is empty', async () => {
       const ran = await runStepScript('run', { inputs: { mode: 'all', judge: 'true' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
-      expect(args()).toEqual(['smokejumper', 'run', '--base-url', 'http://127.0.0.1:3100', '--json']);
+      expect(args()).toEqual(['--no-install', 'smokejumper', 'run', '--base-url', 'http://127.0.0.1:3100', '--json']);
       expect(readFileSync(join(dir, 'key'), 'utf8')).toBe('<unset>');
       expect(parseOutputs(outputFile)['exit-code']).toBe('0');
     });
@@ -425,7 +486,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     it('falls back to every spec, with a warning, when mode is changed and base-ref is empty', async () => {
       const ran = await runStepScript('run', { inputs: { 'base-ref': '' }, extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(ran.code).toBe(0);
-      expect(args()).toEqual(['smokejumper', 'run', '--base-url', 'http://127.0.0.1:3100', '--json', '--no-judge']);
+      expect(args()).toEqual(['--no-install', 'smokejumper', 'run', '--base-url', 'http://127.0.0.1:3100', '--json', '--no-judge']);
       expect(ran.stdout).toContain('::warning::');
     });
 
@@ -517,13 +578,13 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     it('restores and saves .smokejumper/cache under a key from the specs (and any committed cache)', () => {
       const { action } = loadAction();
       const restore = step(action, 'cache');
-      expect(restore.uses).toBe('actions/cache/restore@v4');
+      expect(restore.uses).toBe(`actions/cache/restore@${CACHE_SHA}`);
       expect(restore.with?.path).toBe('${{ inputs.working-directory }}/.smokejumper/cache');
       expect(restore.with?.key).toBe(
         "smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/{1}/**', inputs.working-directory, inputs.specs-dir), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}",
       );
       const save = step(action, 'cache-save');
-      expect(save.uses).toBe('actions/cache/save@v4');
+      expect(save.uses).toBe(`actions/cache/save@${CACHE_SHA}`);
       expect(save.with?.path).toBe(restore.with?.path);
       expect(save.with?.key).toBe('${{ steps.cache.outputs.cache-primary-key }}');
       expect(save.if).toBe(
@@ -531,14 +592,33 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       );
     });
 
-    it('uploads the runs directory even when an earlier step failed', () => {
+    it('uploads only this run directory, even when an earlier step failed, and never the whole runs directory', () => {
       const { action } = loadAction();
       const upload = step(action, 'upload');
-      expect(upload.uses).toBe('actions/upload-artifact@v4');
-      expect(upload.if).toBe('always()');
-      expect(upload.with?.path).toBe('${{ inputs.working-directory }}/${{ inputs.runs-dir }}/');
+      expect(upload.uses).toBe(`actions/upload-artifact@${UPLOAD_ARTIFACT_SHA}`);
+      // no run-id means this run wrote nothing: uploading `<runs-dir>//` would send every earlier run
+      expect(upload.if).toBe("always() && steps.run.outputs.run-id != ''");
+      const lines = String(upload.with?.path).split('\n').filter((l) => l.trim() !== '');
+      expect(lines[0]).toBe('${{ inputs.working-directory }}/${{ inputs.runs-dir }}/${{ steps.run.outputs.run-id }}/');
       expect(String(upload.with?.['include-hidden-files'])).toBe('true');
-      expect(upload.with?.name).toBe('smokejumper-${{ steps.run.outputs.run-id || github.job }}');
+      expect(upload.with?.name).toBe('smokejumper-${{ steps.run.outputs.run-id }}');
+      expect(upload.with?.['retention-days']).toBe('${{ inputs.retention-days }}');
+    });
+
+    it('leaves the traces out of the upload unless upload-traces is true', () => {
+      const { action } = loadAction();
+      const lines = String(step(action, 'upload').with?.path).split('\n').filter((l) => l.trim() !== '');
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toBe(
+        "${{ inputs.upload-traces != 'true' && format('!{0}/{1}/{2}/traces/**', inputs.working-directory, inputs.runs-dir, steps.run.outputs.run-id) || '' }}",
+      );
+    });
+
+    it('every smokejumper command in a script runs with npx --no-install, so it never downloads a package by that name', () => {
+      const { action } = loadAction();
+      const scripts = action.runs.steps.map((s) => s.run ?? '').join('\n');
+      expect(scripts).not.toMatch(/npx\s+smokejumper/);
+      expect(scripts.match(/npx --no-install smokejumper/g)).toHaveLength(2);
     });
 
     it('comments on pull requests only, with the token from github-token, without failing the job', async () => {
@@ -550,7 +630,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       const report = join(work, '.smokejumper/runs/r1/report.json');
       const ran = await runStepScript('comment', { steps: { run: { report } } });
       expect(ran.code).toBe(0);
-      expect(args()).toEqual(['smokejumper', 'comment', '--report', report]);
+      expect(args()).toEqual(['--no-install', 'smokejumper', 'comment', '--report', report]);
       expect(readFileSync(join(dir, 'token'), 'utf8')).toBe('ghs_fake');
     });
   });
