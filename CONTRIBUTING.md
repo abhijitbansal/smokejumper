@@ -125,6 +125,8 @@ The loop for a check change: add or adjust a trigger page and a clean page, run 
 
 To measure the PLAN.md M7 target, review `eval-url.json` once and write `labels.json`, a list of `{ "fingerprint": "<finding fingerprint>", "label": "real" }` (or `"false-positive"`), then run the same command with `--labels labels.json`. It prints the false positives per 20 pages (distinct pages checked, not viewport passes; pages the time budget skipped are left out and counted in `skippedPages`, with a warning when any were skipped or the crawl exited 3) against the target of under 1, and lists findings nobody labelled and labels that match no finding in the run (the rate is a lower bound until none are unlabelled). The exit code stays 0 (D167).
 
+The weekly workflow `.github/workflows/real-targets.yml` runs this command on two real sites and lists every finding with no label in its job summary; it fails only when the eval exits 2. The labels live in `fixtures/real-targets/<site>.labels.json` (see `fixtures/real-targets/README.md`). It needs the optional secret `FOUNDRY_REPO_TOKEN` (read access to the private `abhijitbansal/foundry` repository) for the foundry job, which skips without it.
+
 ## Commits
 
 Conventional commit messages, one logical change each, named files staged (never `git add -A`). Every commit message ends with:
