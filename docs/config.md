@@ -54,7 +54,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
 | `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
 | `http.ignoreHTTPSErrors` | boolean | not set | every browser context and link probe: accept an invalid TLS certificate |
-| `apiOrigins` | string[] | `[]` | `run`, `crawl`, `baseline`: a failed fetch or XHR to one of these origins gates |
+| `apiOrigins` | string[] | `[]` | `run`, `crawl`, `baseline`: a failed fetch or XHR to one of these origins gates; its duplicate requests count; an exception thrown by its scripts gates |
 | `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; an absolute `https:` URL, or `http:` on localhost, 127.x.x.x or `[::1]`; a loopback URL needs no key |
 | `model.name` | string | `'claude-haiku-4-5'` | resolves flow steps and expectations, and judges |
 | `model.planner` | string | `'claude-sonnet-4-5'` | drafts specs (`plan`, new-route drafts) |
@@ -166,7 +166,7 @@ http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_B
 
 ### `apiOrigins`
 
-Origins of an API on another host from the page, such as `https://api.example.com` for a front end on a preview URL. A fetch or XHR that returns 4xx or 5xx, or fails at the network, on a listed origin is reported by the `failed-requests` check like a same-origin one: a gating, high-severity finding whose target is `<METHOD> <full URL> <status or failure>`. Without the key, failures on other origins are ignored (analytics and beacons), except scripts and stylesheets. Only fetch and XHR count: an image or font from the API host does not. Each entry must be an origin (http or https, a host, an optional port; no path, query or user info) and is reduced to `URL.origin`. An `allow` entry in a spec's `failed-requests` checks matches by path, so `GET /orders 500` also allows that path on an API origin. `apiOrigins` is not given the `http` headers or credentials.
+Origins of an API on another host from the page, such as `https://api.example.com` for a front end on a preview URL. A fetch or XHR that returns 4xx or 5xx, or fails at the network, on a listed origin is reported by the `failed-requests` check like a same-origin one: a gating, high-severity finding whose target is `<METHOD> <full URL> <status or failure>`. Without the key, failures on other origins are ignored (analytics and beacons), except scripts and stylesheets. Only fetch and XHR count: an image or font from the API host does not. Each entry must be an origin (http or https, a host, an optional port; no path, query or user info) and is reduced to `URL.origin`. An `allow` entry in a spec's `failed-requests` checks matches by path, so `GET /orders 500` also allows that path on an API origin. `apiOrigins` is not given the `http` headers or credentials. The same list marks origins the app owns for two more checks (D157): `duplicate-requests` also counts a repeated fetch or XHR to a listed origin, and `console` treats an uncaught exception whose top stack frame is a script on a listed origin as the app's own (high, gating) instead of a third party's (medium, non-gating). List the CDN or asset host that serves your bundle (a Next.js `assetPrefix`, CloudFront) for that last case.
 
 ### `model`
 

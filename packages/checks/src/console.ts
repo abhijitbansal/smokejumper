@@ -44,6 +44,11 @@ class ConsoleSession implements CheckSession {
   private readonly seen = new Map<string, Seen>();
   constructor(private readonly ctx: CheckContext) {}
 
+  /** The page's origin, or one the app named in `apiOrigins` (its own API or asset/CDN host, D157). */
+  private isFirstParty(origin: string): boolean {
+    return origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin);
+  }
+
   private record(kind: Seen['kind'], text: string, location?: string, scriptOrigin?: string): void {
     const target = `${kind}:${normalizeMessage(text)}`;
     const existing = this.seen.get(target);
@@ -74,7 +79,7 @@ class ConsoleSession implements CheckSession {
       if (/ResizeObserver loop/.test(text)) return;
       // a throw whose top frame is another origin's script is that script's bug, not the app's: reported, never gating
       const origin = topFrameOrigin(error.stack);
-      this.record('exception', text, undefined, origin !== undefined && origin !== this.ctx.origin ? origin : undefined);
+      this.record('exception', text, undefined, origin !== undefined && !this.isFirstParty(origin) ? origin : undefined);
     });
   }
 

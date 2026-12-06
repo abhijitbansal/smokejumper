@@ -375,6 +375,16 @@ describe('groupKey: one template defect on many routes (Task 5.2)', () => {
     expect(known.summary).toMatchObject({ findings: 20, baseline: 20, new: 0, gating: 0, exitCode: 0 });
   });
 
+  it('gives a flow or page failure a groupKey per route, so only a check defect merges across routes', () => {
+    const flow = (route: string) => raw({ route, url: `http://localhost:3100${route}`, checkId: 'flow', target: 'flow:login:2' });
+    const page = (route: string) => raw({ route, url: `http://localhost:3100${route}`, checkId: 'page', target: 'unreachable' });
+    const r = build([flow('/a'), flow('/b'), page('/a'), page('/b'), raw({ route: '/a', target: FOOTER }), raw({ route: '/b', target: FOOTER })]);
+    const keys = (source: string) => r.findings.filter((f) => f.source === source).map((f) => f.groupKey);
+    expect(new Set(keys('flow')).size).toBe(2);
+    expect(new Set(keys('page')).size).toBe(2);
+    expect(new Set(keys('overflow')).size).toBe(1);
+  });
+
   it('the report with groupKey still parses', () => {
     expect(ReportSchema.safeParse(build(footerRaws)).success).toBe(true);
   });

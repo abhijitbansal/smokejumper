@@ -84,6 +84,18 @@ describe('console check', () => {
     expect(r.findings[0]!.message).toBe('Uncaught exception: secret cross-origin failure');
   });
 
+  it('an exception thrown by a script on an origin listed in apiOrigins (the app\'s own CDN) stays high and gating', async () => {
+    const r = await run('trigger-script-error.html', { apiOrigins: [other.url] });
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ severity: 'high', gating: true, target: 'exception:secret cross-origin failure' });
+    expect(r.findings[0]!.details).not.toHaveProperty('scriptOrigin');
+  });
+
+  it('an unlisted CDN origin is still third-party when apiOrigins lists a different host', async () => {
+    const r = await run('trigger-script-error.html', { apiOrigins: ['http://127.0.0.1:1'] });
+    expect(r.findings[0]).toMatchObject({ severity: 'medium', gating: false, details: { scriptOrigin: other.url } });
+  });
+
   it('an exception whose top frame is the app stays high and gating, even when a third-party script is further down the stack', async () => {
     const r = await run('trigger-callback-through-third-party.html');
     expect(r.warnings).toEqual([]);

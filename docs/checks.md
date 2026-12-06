@@ -30,7 +30,7 @@ A finding gates when its check marks it as gating, it is `new` (not suppressed a
 
 ## One row per fix: a defect that a template repeats
 
-A footer with a contrast problem is one defect on every route, and it has one fix. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (the axe rule id for `a11y`, empty for other checks), without the route. `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
+A footer with a contrast problem is one defect on every route, and it has one fix. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (the axe rule id for `a11y`, empty for other checks), without the route. `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
 
 ## One finding across viewports
 
@@ -72,7 +72,7 @@ Limits: the check sees the requests made during the page pass, from navigation u
 
 ## console
 
-Detects `console.error` messages (medium) and uncaught exceptions and unhandled promise rejections (high), which look the same to the browser. An exception whose top stack frame is a script of another origin is medium and never gates, with that script's origin in `details.scriptOrigin` (D157); when the same message is also thrown from the app's own script, the finding is high and gating again. Repeats of one message, with digits normalised, are one finding with `details.count`. Messages: `console.error: <text>` and `Uncaught exception: <message>`, cut at 500 characters.
+Detects `console.error` messages (medium) and uncaught exceptions and unhandled promise rejections (high), which look the same to the browser. An exception whose top stack frame is a script of another origin is medium and never gates, with that script's origin in `details.scriptOrigin` (D157); an origin listed in `apiOrigins` counts as the app's own, so an app that serves its bundle from a CDN or asset host lists that host there to keep its exceptions gating; when the same message is also thrown from the app's own script, the finding is high and gating again. Repeats of one message, with digits normalised, are one finding with `details.count`. Messages: `console.error: <text>` and `Uncaught exception: <message>`, cut at 500 characters.
 
 Built-in ignores:
 
@@ -84,7 +84,7 @@ Built-in ignores:
 
 Suppress with message patterns in `checks.console.ignore`.
 
-Limits: `console.warn`, `console.info` and `console.log` are not checked. Errors thrown by scripts from other origins are reported with their real message, as medium non-gating findings. The top frame is read from the stack of the error, so an exception that a third-party script throws from inside an app callback (the app's frame on top) still gates, and one thrown with no readable stack counts as the app's. `console.error` lines are not attributed to a script origin.
+Limits: `console.warn`, `console.info` and `console.log` are not checked. Errors thrown by scripts from other origins are reported with their real message, as medium non-gating findings. **Known limit:** a bundle that the app serves from another origin (a Next.js `assetPrefix`, CloudFront or S3, a Vite `base` on a CDN) is "another origin" too, so every uncaught exception it throws is medium and the run passes until that host is listed in `apiOrigins`. The top frame is read from the stack of the error, so an exception that a third-party script throws from inside an app callback (the app's frame on top) still gates, and one thrown with no readable stack counts as the app's. `console.error` lines are not attributed to a script origin.
 
 ## failed-requests
 

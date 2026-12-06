@@ -40,8 +40,13 @@ function isDraftRaw(raw: Raw, specById: Map<string, Spec>): boolean {
   return raw.specId !== undefined && specById.get(raw.specId)?.frontmatter.status === 'draft';
 }
 
-/** The rule a check named for a finding (the axe rule id of a11y); '' when the check has none. */
+/**
+ * The part of a groupKey beyond the check and target: the axe rule id of a11y; the route for `flow` and
+ * `page` failures, whose targets are constant (`flow:<id>:<step>`, `unreachable`) while the cause differs
+ * per route, so they never merge across routes; '' for every other check.
+ */
 function ruleOf(raw: Raw): string {
+  if (raw.checkId === 'flow' || raw.checkId === 'page') return `route:${raw.route}`;
   const rule = raw.details?.ruleId;
   return typeof rule === 'string' ? rule : '';
 }

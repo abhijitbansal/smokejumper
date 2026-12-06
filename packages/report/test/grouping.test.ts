@@ -135,3 +135,39 @@ describe('one footer defect on 20 routes renders as one row', () => {
     expect(findingRows(renderMarkdown(report(rows)))).toHaveLength(2);
   });
 });
+
+describe('flow and page failures are never merged across routes (each is its own fix)', () => {
+  const flowRaw = (route: string, error: string): Raw =>
+    raw(route, { checkId: 'flow', target: 'flow:login:2', message: `Flow "login" failed: ${error}` });
+  const pageRaw = (route: string, message: string): Raw =>
+    raw(route, { checkId: 'page', target: 'unreachable', message });
+
+  it('two specs whose "login" flow fails at step 2 for different reasons are two rows that each show their own error, in both formats', () => {
+    const r = build([flowRaw('/a', 'selector #user not found'), flowRaw('/b', 'timeout waiting for dashboard')]);
+    expect(r.findings).toHaveLength(2);
+    const html = renderHtml(r);
+    expect(htmlRows(html)).toHaveLength(2);
+    expect(html).toContain('selector #user not found');
+    expect(html).toContain('timeout waiting for dashboard');
+    expect(html).not.toContain('seen on');
+    const md = renderMarkdown(r);
+    const rows = findingRows(md);
+    expect(rows).toHaveLength(2);
+    expect(rows.join('\n')).toContain('selector #user not found');
+    expect(rows.join('\n')).toContain('timeout waiting for dashboard');
+  });
+
+  it('unrelated pages that did not load are one row each, naming their own URL', () => {
+    const r = build([pageRaw('/a', 'Page did not load: http://localhost:3100/a'), pageRaw('/b', 'Page did not load: http://localhost:3100/b')]);
+    expect(htmlRows(renderHtml(r))).toHaveLength(2);
+    const rows = findingRows(renderMarkdown(r));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toContain('/a');
+    expect(rows[1]).toContain('/b');
+  });
+
+  it('a check finding keeps merging across routes next to them (the footer defect on 2 routes is still one row)', () => {
+    const r = build([flowRaw('/a', 'x'), flowRaw('/b', 'y'), raw('/a'), raw('/b')]);
+    expect(htmlRows(renderHtml(r))).toHaveLength(3);
+  });
+});
