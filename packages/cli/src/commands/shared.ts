@@ -81,6 +81,8 @@ export interface ExecuteArgs {
   reachableURL: string;
   specs: Spec[];
   targets: SpecTarget[];
+  /** a crawl of a URL that is not the project's baseURL: it reads no baseline (specs and auth are already left out) */
+  anonymous?: boolean;
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
@@ -263,7 +265,7 @@ export async function buildRunReport(
 }
 
 export async function executeAndReport(args: ExecuteArgs): Promise<number> {
-  const { report, runDir } = await buildRunReport(args, { useBaseline: true });
+  const { report, runDir } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
   if (args.changed && args.targets.length === 0) {
     const head = args.changed.head ?? 'HEAD';
     args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);

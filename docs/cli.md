@@ -99,15 +99,19 @@ Options:
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
   --dev-server       the target is a dev server: duplicate requests do not gate
   --json             print report.json on stdout
+  --project          use the project's specs, auth and baseline even when the URL
+                     is not the config baseURL
   -h, --help         display help for command
 ```
 
 Crawls from `<url>` and runs every check on each page it finds, at each viewport. No specs are needed. The origin of `<url>` becomes the base URL; the config's `baseURL` is not used.
 
+- **Anonymous when foreign.** When a config exists and the origin of `<url>` is not the origin of its `baseURL`, stderr says `crawl: <origin> is not this project's baseURL; running anonymously` and the crawl ignores the project's specs, `auth` (no setup script is imported and no saved state is read or written) and baseline. `--project` opts back in: they apply, with the origin of `<url>` as the base URL. Origins are compared exactly, so `localhost` and `127.0.0.1` differ. Without a config there is nothing to ignore.
+
 - **Start.** `<url>` must be `http://` or `https://`. It is fetched first (10 s timeout); no answer exits 2. In the browser crawl, the start URL must answer below 400 with an HTML content type, or the crawl exits 2 (`cannot crawl <url>: status 404`). A start URL on an excluded path, or one that redirects to another site, exits 2 too. A redirect to the same site with another scheme or a `www.` change moves the crawl origin there (warning `crawl origin moved to <origin>`).
 - **Discovery.** Breadth-first rounds. Links are read from the widest viewport's pass of each page: `a[href]`, http or https, same origin, hash removed, not excluded. A link is followed when its status (HEAD, then GET) is below 400 and its content type contains `html`. A redirect is followed to its final URL when that is on the same origin (a page reached twice counts once); a redirect to another origin is a warning and is not visited. URLs are normalised (hash dropped, trailing slash removed, query kept) and each round's new URLs are visited in sorted order, so the same site gives the same pages.
 - **Limits.** At most `--max-pages` distinct URLs (default `crawl.maxPages`, 50); when more were found, a warning says how many were not visited. Paths matching `**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*` or `crawl.exclude` are never visited. The crawl never clicks, types or submits.
-- **Specs.** With a config, the crawl reads the specs. A crawled path takes the route of the spec whose `route` equals it, else of the first spec whose pattern matches it, else the path itself; a matching spec also brings its suppressions, sign-in state and draft status. Invalid specs are skipped with a warning.
+- **Specs.** With a config and a URL on the config's origin (or with `--project`), the crawl reads the specs. A crawled path takes the route of the spec whose `route` equals it, else of the first spec whose pattern matches it, else the path itself; a matching spec also brings its suppressions, sign-in state and draft status. Invalid specs are skipped with a warning.
 - **Without a config,** the defaults apply: viewports 375, 768 and 1440, runs in `.smokejumper/runs/` and the baseline read from `smokejumper/baseline.json`, both relative to the working directory.
 - `--viewports 375,1440` sets the widths for this crawl: integers from 200 to 4000.
 - `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate.
@@ -225,7 +229,7 @@ Options:
 
 Records the current findings, so that later runs fail only on new ones.
 
-- Without `--crawl`, it runs the specs like `run`, against the config's `baseURL` (`--spec <glob>` picks some). With `--crawl <url>`, it crawls like `crawl`, from that URL's origin, and ignores `--spec`; that form works without a config. Viewports and `crawl.maxPages` come from the config. There is no `--base-url`, `--dev-server`, `--viewports`, `--max-pages` or `--json`.
+- Without `--crawl`, it runs the specs like `run`, against the config's `baseURL` (`--spec <glob>` picks some). With `--crawl <url>`, it crawls like `crawl`, from that URL's origin, and ignores `--spec`; that form works without a config. Viewports and `crawl.maxPages` come from the config. There is no `--base-url`, `--dev-server`, `--viewports`, `--max-pages` or `--json`. A URL whose origin is not the config's `baseURL` is crawled anonymously, as with `crawl` (no `--project` here).
 - Any existing baseline is ignored while it runs. Every finding that is not suppressed is written to `baseline.file` (default `smokejumper/baseline.json`), sorted by fingerprint, and stderr gets `baseline: wrote N finding(s) to <file>`.
 - The file is replaced, not merged: a baseline recorded with `--spec checkout` holds only that spec's findings.
 - The run directory and its reports are written as for any run, but no verdict line is printed.

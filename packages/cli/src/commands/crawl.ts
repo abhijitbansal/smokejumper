@@ -9,6 +9,7 @@ export interface CrawlOptions extends GlobalOptions {
   viewports?: string;
   devServer?: boolean;
   json?: boolean;
+  project?: boolean;
 }
 
 function usageError(io: Io, message: string): number {
@@ -48,12 +49,15 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
 
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const found = await loadConfig(cwd, options.config);
+  // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)
+  const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
+  if (foreign) io.err(`crawl: ${start.origin} is not this project's baseURL; running anonymously\n`);
   const config: ResolvedConfig = found
-    ? { ...found, baseURL: start.origin }
+    ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {} } : {}) }
     : resolveConfig({ baseURL: start.origin }, cwd, null);
 
   let specs: Spec[] = [];
-  if (found) {
+  if (found && !foreign) {
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     for (const err of loaded.errors) io.err(`warning: ignoring spec: ${err.message}\n`);
     specs = loaded.specs;
@@ -68,6 +72,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
     reachableURL: url,
     specs,
     targets: [],
+    ...(foreign ? { anonymous: true } : {}),
     crawl: {
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,
@@ -93,6 +98,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--viewports <w,w>', 'viewport widths, comma-separated (default 375,768,1440)')
     .option('--dev-server', 'the target is a dev server: duplicate requests do not gate')
     .option('--json', 'print report.json on stdout')
+    .option('--project', "use the project's specs, auth and baseline even when the URL is not the config baseURL")
     .action(async (url: string, _opts: CrawlOptions, cmd: Command) => {
       setCode(await runCrawl(url, cmd.optsWithGlobals<CrawlOptions>(), io));
     });

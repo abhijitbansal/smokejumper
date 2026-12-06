@@ -1,4 +1,4 @@
-import { access } from 'node:fs/promises';
+import { access, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -90,6 +90,83 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440', '--json'], { cwd });
       expect(r.code).toBe(0);
       expect(JSON.parse(r.stdout).summary.exitCode).toBe(0);
+    });
+
+    describe('a URL that is not the config baseURL', () => {
+      let foreign: TestServer;
+      beforeAll(async () => {
+        foreign = await startServer({
+          routes: {
+            '/clean': respond.html(page('<p><a href="/a">a</a></p>')),
+            '/a': respond.html(CLEAN_PAGE),
+            '/buggy': respond.html(BUGGY_PAGE),
+          },
+        });
+      });
+      afterAll(() => foreign.close());
+
+      const SPEC = (route: string, auth: string) => `---\nroute: ${route}\npurpose: test\nstatus: approved\nauth: ${auth}\n---\n`;
+      const EMPTY_STATE = '{"cookies":[],"origins":[]}\n';
+
+      /** A project whose specs sign in; `auth/setup.mjs` leaves a marker file the moment it is imported. */
+      async function authProject(baseURL: string): Promise<{ cwd: string; marker: string; gone: string; kept: string }> {
+        const cwd = await tempProject(
+          {
+            'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440], auth: { gone: { storageState: 'auth/gone.json', setup: 'auth/setup.mjs' }, kept: { storageState: 'auth/kept.json' } } });\n`,
+            'auth/setup.mjs': "import { writeFileSync } from 'node:fs';\nwriteFileSync(new URL('./imported.marker', import.meta.url), 'imported');\nexport default async () => {};\n",
+            'auth/kept.json': EMPTY_STATE,
+            'smokejumper/specs/gone.md': SPEC('/clean', 'gone'),
+            'smokejumper/specs/kept.md': SPEC('/a', 'kept'),
+          },
+          { linkCli: true },
+        );
+        return { cwd, marker: join(cwd, 'auth', 'imported.marker'), gone: join(cwd, 'auth', 'gone.json'), kept: join(cwd, 'auth', 'kept.json') };
+      }
+      const exists = (path: string) => access(path).then(() => true, () => false);
+      const NOTICE = (url: string) => `crawl: ${new URL(url).origin} is not this project's baseURL; running anonymously`;
+
+      it('crawl of a foreign origin runs no auth setup and leaves storage state untouched', async () => {
+        const { cwd, marker, gone, kept } = await authProject(server.url);
+        const longAgo = new Date('2020-01-01T00:00:00Z');
+        await utimes(kept, longAgo, longAgo);
+        const r = await runCli(['crawl', `${foreign.url}/clean`], { cwd });
+        expect(r.stderr).toContain(NOTICE(foreign.url));
+        expect(await exists(marker), 'the setup module was imported').toBe(false);
+        expect(await exists(gone), 'a state file was written').toBe(false);
+        expect((await stat(kept)).mtimeMs).toBe(longAgo.getTime());
+        expect(r.code).toBe(0);
+        // both pages were crawled, so the spec for /clean and the one for /a had every chance to apply
+        expect((await latestRun(cwd)).report.pages.map((p: { route: string }) => p.route).sort()).toEqual(['/a', '/clean']);
+      });
+
+      it('a crawl of the baseURL origin runs the project auth, and --project opts a foreign origin back in', async () => {
+        const own = await authProject(server.url);
+        const ownRun = await runCli(['crawl', `${server.url}/clean`], { cwd: own.cwd });
+        expect(ownRun.stderr).not.toContain('running anonymously');
+        expect(await exists(own.marker), 'auth setup ran for the project origin').toBe(true);
+        expect(await exists(own.gone)).toBe(true);
+
+        const optIn = await authProject(server.url);
+        const r = await runCli(['crawl', `${foreign.url}/clean`, '--project'], { cwd: optIn.cwd });
+        expect(r.stderr).not.toContain('running anonymously');
+        expect(await exists(optIn.marker), 'auth setup ran with --project').toBe(true);
+        expect(await exists(optIn.gone)).toBe(true);
+      });
+
+      it('a foreign crawl ignores the project baseline; --project reads it', async () => {
+        const cwd = await tempProject(
+          { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [375] });\n` },
+          { linkCli: true },
+        );
+        const record = await runCli(['baseline', '--crawl', `${server.url}/buggy`], { cwd });
+        expect(record.code).toBe(0);
+        expect(await exists(join(cwd, 'smokejumper', 'baseline.json'))).toBe(true);
+
+        const anonymous = await runCli(['crawl', `${foreign.url}/buggy`, '--viewports', '375'], { cwd });
+        expect(anonymous.code, 'known findings of the project must not hide a foreign site\'s').toBe(1);
+        const optIn = await runCli(['crawl', `${foreign.url}/buggy`, '--viewports', '375', '--project'], { cwd });
+        expect(optIn.code, 'positive control: the baseline does apply with --project').toBe(0);
+      });
     });
 
     it('exits 2 when the site is unreachable or the start page is a 404', async () => {
