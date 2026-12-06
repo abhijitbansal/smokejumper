@@ -1,3 +1,4 @@
+import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { computeImpact } from '@smokejumper/impact';
@@ -28,7 +29,13 @@ export interface RunOptions extends GlobalOptions {
   allowEmpty?: boolean;
 }
 
-const NO_SPECS_YET = 'no specs yet: run smokejumper plan <url> to draft some';
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -117,8 +124,11 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
       });
       // No spec and no new page in the diff: the check has nothing to do, and a failing first pull request would
       // only teach the user to switch it off. A new page falls through to the drafting path (a draft is not a gate).
+      // Exit 0 stays (D159), but nothing was tested and the run says so, for a misnamed specsDir as for a fresh project (D180).
       if (loaded.specs.length === 0 && impact.newRoutes.length === 0) {
-        io.err(`${NO_SPECS_YET}\n`);
+        const why = (await isDirectory(resolve(config.root, config.specsDir))) ? 'the folder has no spec file' : 'the folder does not exist';
+        io.err(`warning: no specs found in ${config.specsDir} (${why}): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>\n`);
+        io.err(`smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in ${config.specsDir}\n`);
         return 0;
       }
       const affected = new Set(impact.affected);

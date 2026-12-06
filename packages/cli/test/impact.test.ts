@@ -367,21 +367,48 @@ describe('run --changed says what the impact map decided', () => {
       Object.entries(BASE).filter(([file]) => !file.startsWith('smokejumper/specs/')).concat([['smokejumper/specs/.gitkeep', '']]),
     );
     /** A committed project with no spec; `repo` merges over BASE, so build it directly. */
-    function noSpecRepo(): string {
+    function noSpecRepo(opts: { specsFolder?: boolean } = {}): string {
       const dir = mkdtempSync(join(tmpdir(), 'sj-nospec-'));
       dirs.push(dir);
-      writeFiles(dir, NO_SPECS);
+      const files = opts.specsFolder === false ? Object.fromEntries(Object.entries(NO_SPECS).filter(([file]) => !file.startsWith('smokejumper/specs/'))) : NO_SPECS;
+      writeFiles(dir, files);
       git(dir, 'init', '-q', '-b', 'main');
       commitAll(dir, 'base');
       return dir;
     }
 
-    it('run --changed exits 0 and says how to draft specs when the diff touches no route', async () => {
+    // Final review A15 (D180): exit 0 stays (a fresh project's first pull request passes), but the run says, loudly,
+    // that nothing was tested and why, so a misnamed specsDir is not a green check nobody can explain.
+    const EMPTY_WARNING =
+      'warning: no specs found in smokejumper/specs (the folder has no spec file): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>\n' +
+      'smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in smokejumper/specs\n';
+    const MISSING_WARNING =
+      'warning: no specs found in smokejumper/specs (the folder does not exist): nothing was tested. If specsDir in the config names the wrong folder, correct it; otherwise draft specs with: smokejumper plan <url>\n' +
+      'smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in smokejumper/specs\n';
+
+    it('run --changed exits 0 and warns that nothing was tested when the specs folder is empty and the diff touches no route', async () => {
       const dir = noSpecRepo();
       writeFiles(dir, { 'README.md': '# shop v2\n' });
       const r = await prepare(dir, {});
       expect(r.result).toBe(0);
-      expect(r.stderr).toBe('no specs yet: run smokejumper plan <url> to draft some\n');
+      expect(r.stderr).toBe(EMPTY_WARNING);
+    });
+
+    it('names a specs folder that does not exist as missing, and still exits 0', async () => {
+      const dir = noSpecRepo({ specsFolder: false });
+      writeFiles(dir, { 'README.md': '# shop v2\n' });
+      const r = await prepare(dir, {});
+      expect(r.result).toBe(0);
+      expect(r.stderr).toBe(MISSING_WARNING);
+    });
+
+    it('names the configured folder when specsDir is not the default', async () => {
+      const dir = noSpecRepo({ specsFolder: false });
+      writeFiles(dir, { 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000', framework: 'nextjs-app', specsDir: 'qa/specs' };\n", 'README.md': '# shop v2\n' });
+      const r = await prepare(dir, {});
+      expect(r.result).toBe(0);
+      expect(r.stderr).toContain('warning: no specs found in qa/specs (the folder does not exist)');
+      expect(r.stderr).toContain('because there is no spec in qa/specs');
     });
 
     it('says it also with --quiet, since it is the only reason nothing ran', async () => {
@@ -389,7 +416,7 @@ describe('run --changed says what the impact map decided', () => {
       writeFiles(dir, { 'README.md': '# shop v2\n' });
       const r = await prepare(dir, { quiet: true });
       expect(r.result).toBe(0);
-      expect(r.stderr).toBe('no specs yet: run smokejumper plan <url> to draft some\n');
+      expect(r.stderr).toBe(EMPTY_WARNING);
     });
 
     it('run without --changed still exits 2 for a project with no spec (positive control)', async () => {
