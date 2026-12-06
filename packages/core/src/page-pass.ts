@@ -66,13 +66,43 @@ export function suppressionsFor(config: ChecksConfig | undefined, id: string): S
   return entry?.[kind] ?? [];
 }
 
+const SENSITIVE_QUERY_KEY = /token|key|secret|sig|code|auth|session|password/i;
+const REDACTED = 'REDACTED';
+
+function decodedKey(key: string): string {
+  try {
+    return decodeURIComponent(key);
+  } catch {
+    return key;
+  }
+}
+
+/** The request log is a run artifact people upload: a credential carried in a query value must not reach it. */
+function redactQuery(url: string): string {
+  const q = url.indexOf('?');
+  if (q === -1) return url;
+  const hash = url.indexOf('#', q);
+  const queryEnd = hash === -1 ? url.length : hash;
+  const query = url
+    .slice(q + 1, queryEnd)
+    .split('&')
+    .map((pair) => {
+      const eq = pair.indexOf('=');
+      if (eq === -1) return pair;
+      const key = pair.slice(0, eq);
+      return SENSITIVE_QUERY_KEY.test(decodedKey(key)) ? `${key}=${REDACTED}` : pair;
+    })
+    .join('&');
+  return url.slice(0, q + 1) + query + url.slice(queryEnd);
+}
+
 export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestLogEntry[] {
   const log: RequestLogEntry[] = [];
   const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number }>();
   page.on('request', (req) => {
     const entry: RequestLogEntry = {
       method: req.method(),
-      url: req.url(),
+      url: redactQuery(req.url()),
       resourceType: req.resourceType(),
       phase: phase(),
     };

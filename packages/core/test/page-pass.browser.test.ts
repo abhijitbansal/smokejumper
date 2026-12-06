@@ -218,6 +218,50 @@ describe('runPagePass', () => {
     expect(ext?.failure).toBeTruthy();
   });
 
+  describe('the request log redacts secrets in query strings', () => {
+    const fetches = [
+      '/api/tick?token=s3cr3t-token&page=2',
+      '/api/tick?api_key=k-123&Signature=sig-456&q=hello%20world',
+      '/api/tick?code=oauth-code&state=abc&sessionId=sess-789&PASSWORD=hunter2&auth=bearer-1&secret=shh',
+      '/api/tick?to%6Ben=encoded-key-value&flag&token=a&token=b',
+    ];
+    const secrets = ['s3cr3t-token', 'k-123', 'sig-456', 'oauth-code', 'sess-789', 'hunter2', 'bearer-1', 'shh', 'encoded-key-value'];
+
+    async function loggedUrls(): Promise<string[]> {
+      const own = await startServer({
+        routes: {
+          '/api/tick': respond.json(200, { ok: true }),
+          '/p': respond.html(`<!doctype html><title>p</title><script>${fetches.map((u) => `fetch(${JSON.stringify(u)});`).join('')}</script>`),
+        },
+      });
+      try {
+        const r = await runPagePass(await input({ url: `${own.url}/p?access_token=nav-secret&view=full`, checks: [] }));
+        const log = JSON.parse(readFileSync(join(runDir, r.page.requestLog!), 'utf8')) as Array<{ url: string }>;
+        return log.map((e) => e.url.replace(own.url, ''));
+      } finally {
+        await own.close();
+      }
+    }
+
+    it('replaces the value of a sensitive key and keeps every other value, in the request log file', async () => {
+      const urls = await loggedUrls();
+      expect(urls).toEqual(
+        expect.arrayContaining([
+          '/p?access_token=REDACTED&view=full',
+          '/api/tick?token=REDACTED&page=2',
+          '/api/tick?api_key=REDACTED&Signature=REDACTED&q=hello%20world',
+          '/api/tick?code=REDACTED&state=abc&sessionId=REDACTED&PASSWORD=REDACTED&auth=REDACTED&secret=REDACTED',
+          '/api/tick?to%6Ben=REDACTED&flag&token=REDACTED&token=REDACTED',
+        ]),
+      );
+    });
+
+    it('leaves none of the secret values anywhere in the log', async () => {
+      const text = (await loggedUrls()).join('\n');
+      for (const secret of [...secrets, 'nav-secret']) expect(text).not.toContain(secret);
+    });
+  });
+
   it('captures a truncated aria snapshot', async () => {
     const ctx = await browser.newContext();
     const p = await ctx.newPage();
