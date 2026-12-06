@@ -51,6 +51,8 @@ async function installSmokejumperStub(dir: string): Promise<void> {
 }
 
 const NEXT = JSON.stringify({ dependencies: { next: '16.4.6', react: '19.3.1' } });
+const ASTRO = JSON.stringify({ dependencies: { astro: '5.14.0' } });
+const VITE = JSON.stringify({ devDependencies: { vite: '7.1.0' } });
 const TYPELESS = JSON.stringify({ name: 'site' });
 const MODULE = JSON.stringify({ name: 'site', type: 'module' });
 
@@ -110,6 +112,15 @@ describe('smokejumper init', () => {
     ['next as a peer dependency only', { 'package.json': JSON.stringify({ peerDependencies: { next: '16.4.6' } }) }, ['app'], 'generic', 'next is not a dependency'],
     ['app/ and no package.json', {}, ['app'], 'generic', 'no package.json'],
     ['a package.json with a BOM', { 'package.json': `\uFEFF${NEXT}` }, ['app'], 'nextjs-app', 'next is a dependency and app/ exists'],
+    // Final review B2: Astro and Vite sites got generic, whose ignore list hides src/content Markdown.
+    ['astro in dependencies', { 'package.json': ASTRO }, [], 'astro', 'astro is a dependency'],
+    ['astro in devDependencies', { 'package.json': JSON.stringify({ devDependencies: { astro: '5.14.0' } }) }, [], 'astro', 'astro is a dependency'],
+    ['vite in devDependencies', { 'package.json': VITE }, [], 'vite', 'vite is a dependency'],
+    ['vite in dependencies', { 'package.json': JSON.stringify({ dependencies: { vite: '7.1.0' } }) }, [], 'vite', 'vite is a dependency'],
+    ['astro and vite, which Astro bundles and some sites list', { 'package.json': JSON.stringify({ dependencies: { astro: '5.14.0', vite: '7.1.0' } }) }, [], 'astro', 'astro is a dependency'],
+    ['next with app/ and vite (vitest sites list vite)', { 'package.json': JSON.stringify({ dependencies: { next: '16.4.6' }, devDependencies: { vite: '7.1.0' } }) }, ['app'], 'nextjs-app', 'next is a dependency and app/ exists'],
+    ['next with only pages/ and vite stays generic, not the Vite adapter', { 'package.json': JSON.stringify({ dependencies: { next: '16.4.6' }, devDependencies: { vite: '7.1.0' } }) }, ['pages'], 'generic', 'next is a dependency, but there is no app/ or src/app/ directory'],
+    ['a name that only contains astro', { 'package.json': JSON.stringify({ dependencies: { 'astro-icon': '1.1.5' } }) }, [], 'generic', 'next is not a dependency'],
   ])('detects the framework: %s', async (_label, files, emptyDirs, framework, why) => {
     // No package.json here says "type": "module", so the config is .mts (D109).
     const dir = await project(files, emptyDirs);
@@ -125,11 +136,19 @@ describe('smokejumper init', () => {
     expect(await read(dir, 'smokejumper.config.mts')).toContain("\n  framework: 'generic',\n");
   });
 
+  it.each(['astro', 'vite', 'nextjs-app'])('accepts --framework %s and writes it into the config', async (framework) => {
+    const dir = await project({ 'package.json': TYPELESS });
+    const r = await init(dir, { framework });
+    expect(r.code).toBe(0);
+    expect(r.stdout.split('\n')[0]).toBe(`created smokejumper.config.mts (framework ${framework}: from --framework)`);
+    expect(await read(dir, 'smokejumper.config.mts')).toContain(`\n  framework: '${framework}',\n`);
+  });
+
   it.each(['remix', 'nextjs', 'react-router', ''])('exits 2 for --framework "%s", lists the accepted values and writes nothing', async (framework) => {
     const dir = await project();
     const r = await init(dir, { framework });
     expect(r.code).toBe(2);
-    expect(r.stderr).toBe(`error: --framework must be one of nextjs-app, generic (got "${framework}")\n`);
+    expect(r.stderr).toBe(`error: --framework must be one of nextjs-app, astro, vite, generic (got "${framework}")\n`);
     expect(r.stdout).toBe('');
     expect(await readdir(dir)).toEqual([]);
   });
@@ -238,6 +257,8 @@ describe('smokejumper init', () => {
     ['nextjs-app', 'smokejumper.config.mts', { 'package.json': NEXT }, ['app']],
     ['generic', 'smokejumper.config.mts', {}, []],
     ['generic', 'smokejumper.config.ts', { 'package.json': MODULE }, []],
+    ['astro', 'smokejumper.config.mts', { 'package.json': ASTRO }, []],
+    ['vite', 'smokejumper.config.mts', { 'package.json': VITE }, []],
   ])('writes a %s config (%s) that loadConfig resolves, whose auth paths are the files init wrote and ignores', async (framework, name, files, emptyDirs) => {
     const dir = await project(files, emptyDirs);
     await init(dir);

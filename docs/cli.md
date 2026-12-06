@@ -65,8 +65,8 @@ write a starter config, the specs folder, an auth setup stub, a GitHub workflow
 and .gitignore lines (never overwrites)
 
 Options:
-  --framework <name>  impact-map adapter: nextjs-app or generic (default:
-                      detected from package.json and app/)
+  --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
+                      (default: detected from package.json and app/)
   -h, --help          display help for command
 ```
 
@@ -80,7 +80,7 @@ Writes these files into the working directory, and never overwrites one:
 | `.github/workflows/smokejumper.yml` | A pull request workflow that uses the GitHub Action `abhijitbansal/smokejumper/action@v0.1.0`, with `start-command: npm start` so the action starts and stops your app. Skipped when `smokejumper.yaml` exists there. |
 | `.gitignore` | Gets `**/.smokejumper/runs/` and `.auth/` under a `# smokejumper` header, unless they are already listed (or negated). |
 
-- The framework is `nextjs-app` when `package.json` lists `next` (in `dependencies` or `devDependencies`) and `app/` or `src/app/` is a directory; otherwise `generic`. `--framework nextjs-app` or `--framework generic` overrides the detection.
+- The framework is `nextjs-app` when `package.json` lists `next` (in `dependencies` or `devDependencies`) and `app/` or `src/app/` is a directory. Without `next`, it is `astro` when `package.json` lists `astro`, else `vite` when it lists `vite`; otherwise `generic` (a Next.js project with no `app/` stays `generic`, even if it lists `vite`). `--framework nextjs-app`, `astro`, `vite` or `generic` overrides the detection. The first stdout line names the framework written and why, for example `created smokejumper.config.mts (framework astro: astro is a dependency)`.
 - stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then two `next:` lines when the config was created (not with `--quiet`): `next: start your app, then run npx smokejumper crawl http://localhost:3000` and `next: or draft a spec for a page with npx smokejumper plan http://localhost:3000`.
 - When the working directory is not the root of its git repository, a warning says to move the workflow to the repository root and set the action's `working-directory`: GitHub runs workflows only from the root.
 - Exit 0, or 2 for a bad `--framework`, a `--config` flag, a missing directory or a file that cannot be written.

@@ -14,7 +14,7 @@ The config is one file at the root of your app, `smokejumper.config.ts`, which `
 
 `run`, `baseline` (without `--crawl`), `impact` and `plan` need a config and exit 2 without one. `crawl`, `baseline --crawl` and `report` work without one, using the defaults below (`crawl` takes its base URL from the URL you give it). `comment` reads the config only for the `specsDir` of its adopt line, and only when the report has drafts; without a config it says `smokejumper/specs/`.
 
-This is the config `init` writes, without its comments (the framework is `nextjs-app` or `generic`, as detected):
+This is the config `init` writes, without its comments (the framework is `nextjs-app`, `astro`, `vite` or `generic`, as detected):
 
 ```ts
 import { defineConfig } from 'smokejumper';
@@ -81,7 +81,7 @@ Before any browser starts, `run` and `baseline` request this URL (a crawl reques
 
 ### `framework`
 
-The impact-map adapter. `nextjs-app` (the Next.js App Router), `astro`, `vite` and `generic` have adapters. `nextjs-pages`, `remix` and `react-router` are accepted and run the generic adapter, which is coarser but still correct, with a warning. `init` writes only `nextjs-app` or `generic`; set `astro` or `vite` by hand. See [impact.md](impact.md#adapters).
+The impact-map adapter. `nextjs-app` (the Next.js App Router), `astro`, `vite` and `generic` have adapters. `nextjs-pages`, `remix` and `react-router` are accepted and run the generic adapter, which is coarser but still correct, with a warning. `init` writes the one it detects (`nextjs-app`, `astro`, `vite` or `generic`). See [impact.md](impact.md#adapters).
 
 ### `specsDir`
 

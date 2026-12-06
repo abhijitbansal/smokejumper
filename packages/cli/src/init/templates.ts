@@ -1,5 +1,5 @@
 /** The impact-map adapters init can write (the other three framework values run generic, D31). */
-export const INIT_FRAMEWORKS = ['nextjs-app', 'generic'] as const;
+export const INIT_FRAMEWORKS = ['nextjs-app', 'astro', 'vite', 'generic'] as const;
 export type InitFramework = (typeof INIT_FRAMEWORKS)[number];
 
 /** The app's URL in the templates: the default port of Next.js and most dev servers. */
@@ -12,7 +12,7 @@ export function configTemplate(framework: InitFramework, authSetupFile = 'smokej
 export default defineConfig({
   // The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.
   baseURL: process.env.PREVIEW_URL ?? '${DEFAULT_BASE_URL}',
-  // Impact-map adapter for \`smokejumper run --changed\`: nextjs-app or generic.
+  // Impact-map adapter for \`smokejumper run --changed\`: nextjs-app, astro, vite or generic.
   framework: '${framework}',
   // Specs that set \`auth: user\` sign in once with this script; the session is kept in .auth/ (git-ignored).
   auth: { user: { storageState: '.auth/user.json', setup: '${authSetupFile}' } },

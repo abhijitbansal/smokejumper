@@ -1023,6 +1023,34 @@ const CASES: GoldenCase[] = [
     expected: { affected: ['cart'], escalated: false },
   },
 
+  // An Astro site configured as generic (what init wrote before final review B2) is told so.
+  {
+    name: 'generic: a package.json that lists astro adds a warning naming the framework to set',
+    framework: 'generic',
+    setup: (r) => writeFile(r, 'package.json', '{ "name": "site", "devDependencies": { "astro": "5.14.0" } }\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: {
+      affected: [],
+      escalated: false,
+      ignored: ['README.md'],
+      warning: /^package\.json lists astro but the framework is "generic": src\/content Markdown and Astro pages are not mapped; set framework: 'astro' in the smokejumper config$/,
+    },
+  },
+  {
+    name: 'astro: a package.json that lists astro adds no framework warning (control)',
+    framework: 'astro',
+    setup: (r) => writeFile(r, 'package.json', '{ "name": "site", "devDependencies": { "astro": "5.14.0" } }\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'], noWarning: /astro/ },
+  },
+  {
+    name: 'generic: a package.json that does not list astro adds no framework warning (control)',
+    framework: 'generic',
+    setup: (r) => writeFile(r, 'package.json', '{ "name": "site", "dependencies": { "astro-icon": "1.1.5" } }\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'], noWarning: /astro/ },
+  },
+
   // The generic adapter: spec files, sources globs and global globs only.
   {
     name: 'generic: a file matched by a sources glob selects that spec',

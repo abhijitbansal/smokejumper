@@ -88,7 +88,12 @@ interface Detection {
   warning?: string;
 }
 
-/** nextjs-app when package.json lists next (dependencies or devDependencies) and app/ or src/app/ is a directory. */
+/**
+ * nextjs-app when package.json lists next (dependencies or devDependencies) and app/ or src/app/ is
+ * a directory; a Next.js project without one stays generic (never the Vite adapter, whose package
+ * often lists vite for its tests). Without next: astro when it lists astro, else vite when it lists
+ * vite (Astro bundles Vite, so astro wins), else generic. D191.
+ */
 async function detectFramework(cwd: string, pkg: PackageJson): Promise<Detection> {
   if (pkg.state === 'missing') return { framework: 'generic', why: 'no package.json' };
   if (pkg.state === 'unreadable') {
@@ -97,11 +102,16 @@ async function detectFramework(cwd: string, pkg: PackageJson): Promise<Detection
   if (pkg.state === 'invalid') {
     return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${pkg.message}); using framework generic` };
   }
-  const listsNext = (field: string): boolean => {
-    const deps = (pkg.value as Record<string, unknown> | null)?.[field];
-    return typeof deps === 'object' && deps !== null && Object.hasOwn(deps, 'next');
-  };
-  if (!listsNext('dependencies') && !listsNext('devDependencies')) return { framework: 'generic', why: 'next is not a dependency' };
+  const lists = (name: string): boolean =>
+    ['dependencies', 'devDependencies'].some((field) => {
+      const deps = (pkg.value as Record<string, unknown> | null)?.[field];
+      return typeof deps === 'object' && deps !== null && Object.hasOwn(deps, name);
+    });
+  if (!lists('next')) {
+    if (lists('astro')) return { framework: 'astro', why: 'astro is a dependency' };
+    if (lists('vite')) return { framework: 'vite', why: 'vite is a dependency' };
+    return { framework: 'generic', why: 'next is not a dependency' };
+  }
   for (const dir of ['app', 'src/app']) {
     if (await isDirectory(join(cwd, dir))) return { framework: 'nextjs-app', why: `next is a dependency and ${dir}/ exists` };
   }
@@ -249,7 +259,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   program
     .command('init')
     .description('write a starter config, the specs folder, an auth setup stub, a GitHub workflow and .gitignore lines (never overwrites)')
-    .option('--framework <name>', 'impact-map adapter: nextjs-app or generic (default: detected from package.json and app/)')
+    .option('--framework <name>', 'impact-map adapter: nextjs-app, astro, vite or generic (default: detected from package.json and app/)')
     .action(async (_opts: InitOptions, cmd: Command) => {
       setCode(await runInit(cmd.optsWithGlobals<InitOptions>(), io));
     });

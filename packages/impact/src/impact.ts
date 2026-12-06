@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { FRAMEWORKS, type Spec } from '@smokejumper/spec';
 import picomatch from 'picomatch';
@@ -138,6 +138,19 @@ function projectDir(dir: string, root: string): string {
   return norm === '.' ? '' : norm;
 }
 
+/** True when the project's package.json lists `name` in dependencies or devDependencies. Unreadable or invalid: false. */
+function listsDependency(projectRoot: string, name: string): boolean {
+  try {
+    const pkg: unknown = JSON.parse(readFileSync(join(projectRoot, 'package.json'), 'utf8').replace(/^﻿/, ''));
+    return ['dependencies', 'devDependencies'].some((field) => {
+      const deps = (pkg as Record<string, unknown> | null)?.[field];
+      return typeof deps === 'object' && deps !== null && Object.hasOwn(deps, name);
+    });
+  } catch {
+    return false;
+  }
+}
+
 function adapterFor(framework: string, projectRoot: string): { adapter: FrameworkAdapter; warnings: string[] } {
   if (!(FRAMEWORKS as readonly string[]).includes(framework)) {
     throw new Error(`unknown framework "${framework}"; accepted: ${FRAMEWORKS.join(', ')}`);
@@ -146,10 +159,17 @@ function adapterFor(framework: string, projectRoot: string): { adapter: Framewor
     const appDir = ['app', 'src/app'].find((dir) => isDirectory(join(projectRoot, dir)));
     return { adapter: createNextjsAppAdapter(appDir), warnings: [] };
   }
-  if (framework === 'generic') return { adapter: genericAdapter, warnings: [] };
   if (framework === 'astro') return { adapter: astroAdapter, warnings: [] };
-  if (framework === 'vite') return { adapter: viteAdapter, warnings: [] };
-  return { adapter: genericAdapter, warnings: [`framework "${framework}" has no dedicated adapter in v0.1; using generic`] };
+  // An Astro site run as generic or vite ignores src/content Markdown and maps no page (init wrote generic for it before D191).
+  const astroWarning = listsDependency(projectRoot, 'astro')
+    ? [`package.json lists astro but the framework is "${framework}": src/content Markdown and Astro pages are not mapped; set framework: 'astro' in the smokejumper config`]
+    : [];
+  if (framework === 'generic') return { adapter: genericAdapter, warnings: astroWarning };
+  if (framework === 'vite') return { adapter: viteAdapter, warnings: astroWarning };
+  return {
+    adapter: genericAdapter,
+    warnings: [`framework "${framework}" has no dedicated adapter in v0.1; using generic`, ...astroWarning],
+  };
 }
 
 function sorted(values: Iterable<string>): string[] {
