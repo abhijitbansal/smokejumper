@@ -95,7 +95,9 @@ jobs:
             echo "::error::eval --url exited 2 for $SITE: the eval itself failed"
             exit 2
           fi
-          if [ "$code" -ne 0 ]; then
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::eval --url exited 3 for $SITE: the crawl did not complete (time budget, model budget or a check that threw), so its figures are not a measurement; only exit 2 fails this job"
+          elif [ "$code" -ne 0 ]; then
             echo "::warning::eval --url exited $code for $SITE; only exit 2 fails this job"
           fi
       - name: Stop astro preview
@@ -151,7 +153,9 @@ jobs:
             echo "::error::eval --url exited 2 for $SITE: the eval itself failed"
             exit 2
           fi
-          if [ "$code" -ne 0 ]; then
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::eval --url exited 3 for $SITE: the crawl did not complete (time budget, model budget or a check that threw), so its figures are not a measurement; only exit 2 fails this job"
+          elif [ "$code" -ne 0 ]; then
             echo "::warning::eval --url exited $code for $SITE; only exit 2 fails this job"
           fi
       - id: summary

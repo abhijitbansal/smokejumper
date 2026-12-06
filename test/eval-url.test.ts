@@ -14,11 +14,12 @@ const finding = (over: Partial<UrlFinding> = {}): UrlFinding => ({
 });
 const page = (route: string, viewport = 1440) => ({ route, url: `https://example.test${route}`, viewport });
 const skippedPage = (route: string, viewport = 1440) => ({ ...page(route, viewport), skipped: 'time' as const });
+const incompletePage = (route: string, viewport: number, incomplete: string[]) => ({ ...page(route, viewport), incomplete });
 const MINUTE = 60_000;
 
 describe('summarizeUrlRun', () => {
   it('does not count a route whose every pass was skipped for the time budget, and reports it as skipped', () => {
-    const report: UrlRunReport = { findings: [], pages: [page('/a', 375), page('/a', 1440), skippedPage('/b', 375), skippedPage('/b', 1440)] };
+    const report: UrlRunReport = { exitCode: 0, findings: [], pages: [page('/a', 375), page('/a', 1440), skippedPage('/b', 375), skippedPage('/b', 1440)] };
     const s = summarizeUrlRun('https://example.test/', report, MINUTE);
     expect(s.pages).toBe(1);
     expect(s.skippedPages).toBe(1);
@@ -27,21 +28,21 @@ describe('summarizeUrlRun', () => {
   });
 
   it('counts a route checked at one viewport and skipped at another as checked', () => {
-    const report: UrlRunReport = { findings: [], pages: [page('/a', 375), skippedPage('/a', 1440)] };
+    const report: UrlRunReport = { exitCode: 0, findings: [], pages: [page('/a', 375), skippedPage('/a', 1440)] };
     const s = summarizeUrlRun('https://example.test/', report, MINUTE);
     expect(s.pages).toBe(1);
     expect(s.skippedPages).toBe(0);
   });
 
   it('counts a checked route once when a skipped pass is listed before the pass that ran', () => {
-    const report: UrlRunReport = { findings: [], pages: [skippedPage('/a', 375), page('/a', 1440)] };
+    const report: UrlRunReport = { exitCode: 0, findings: [], pages: [skippedPage('/a', 375), page('/a', 1440)] };
     const s = summarizeUrlRun('https://example.test/', report, MINUTE);
     expect(s.perPage).toEqual([{ route: '/a', url: 'https://example.test/a', findings: 0 }]);
     expect(s.pages).toBe(1);
   });
 
   it('counts a page once however many viewports it ran at, and reports pages per minute from the wall time', () => {
-    const report: UrlRunReport = { findings: [], pages: [page('/a', 375), page('/a', 1440), page('/b', 375), page('/b', 1440)] };
+    const report: UrlRunReport = { exitCode: 0, findings: [], pages: [page('/a', 375), page('/a', 1440), page('/b', 375), page('/b', 1440)] };
     const s = summarizeUrlRun('https://example.test/', report, 30_000);
     expect(s.pages).toBe(2);
     expect(s.wallMs).toBe(30_000);
@@ -49,7 +50,7 @@ describe('summarizeUrlRun', () => {
   });
 
   it('lists findings per page, including a page with none', () => {
-    const report: UrlRunReport = {
+    const report: UrlRunReport = { exitCode: 0,
       findings: [finding({ fingerprint: 'f1', route: '/a' }), finding({ fingerprint: 'f2', route: '/a', source: 'a11y' }), finding({ fingerprint: 'f3', route: '/b' })],
       pages: [page('/a'), page('/b'), page('/c')],
     };
@@ -62,7 +63,7 @@ describe('summarizeUrlRun', () => {
   });
 
   it('counts distinct template groups: one defect repeated on three routes is one group', () => {
-    const report: UrlRunReport = {
+    const report: UrlRunReport = { exitCode: 0,
       findings: [
         finding({ fingerprint: 'f1', route: '/a', groupKey: 'shared' }),
         finding({ fingerprint: 'f2', route: '/b', groupKey: 'shared' }),
@@ -77,7 +78,7 @@ describe('summarizeUrlRun', () => {
   });
 
   it('treats a finding without a groupKey (an old report) as its own group', () => {
-    const report: UrlRunReport = {
+    const report: UrlRunReport = { exitCode: 0,
       findings: [finding({ fingerprint: 'f1', groupKey: undefined }), finding({ fingerprint: 'f2', groupKey: undefined, route: '/b' })],
       pages: [page('/a'), page('/b')],
     };
@@ -85,7 +86,7 @@ describe('summarizeUrlRun', () => {
   });
 
   it('leaves suppressed findings out of the per-page and group counts but keeps them in the findings list', () => {
-    const report: UrlRunReport = {
+    const report: UrlRunReport = { exitCode: 0,
       findings: [finding({ fingerprint: 'f1', status: 'suppressed', groupKey: 'quiet' }), finding({ fingerprint: 'f2', groupKey: 'loud' })],
       pages: [page('/a')],
     };
@@ -96,12 +97,29 @@ describe('summarizeUrlRun', () => {
   });
 
   it('reports zero pages per minute for a zero wall time instead of dividing by zero', () => {
-    const s = summarizeUrlRun('https://example.test/', { findings: [], pages: [page('/a')] }, 0);
+    const s = summarizeUrlRun('https://example.test/', { exitCode: 0, findings: [], pages: [page('/a')] }, 0);
     expect(s.pagesPerMinute).toBe(0);
   });
 
+  it('records the exit code, and counts a page whose check threw once however many viewports it ran at', () => {
+    const report: UrlRunReport = {
+      exitCode: 3,
+      findings: [],
+      pages: [incompletePage('/a', 375, ['a11y']), incompletePage('/a', 1440, ['a11y', 'vitals']), page('/b', 375), incompletePage('/c', 375, ['console'])],
+    };
+    const s = summarizeUrlRun('https://example.test/', report, MINUTE);
+    expect(s.exitCode).toBe(3);
+    expect(s.incompletePages).toBe(2);
+  });
+
+  it('records no incomplete page for a pass whose incomplete list is empty or absent', () => {
+    const report: UrlRunReport = { exitCode: 1, findings: [finding()], pages: [page('/a'), incompletePage('/b', 1440, [])] };
+    const s = summarizeUrlRun('https://example.test/', report, MINUTE);
+    expect(s).toMatchObject({ exitCode: 1, incompletePages: 0 });
+  });
+
   it('carries the fingerprint and the fields a reviewer needs to label a finding', () => {
-    const report: UrlRunReport = { findings: [finding({ fingerprint: 'abc', selector: 'li.card', severity: 'high' })], pages: [page('/a')] };
+    const report: UrlRunReport = { exitCode: 0, findings: [finding({ fingerprint: 'abc', selector: 'li.card', severity: 'high' })], pages: [page('/a')] };
     expect(summarizeUrlRun('https://example.test/', report, MINUTE).findings).toEqual([
       { fingerprint: 'abc', groupKey: 'group-a', source: 'overflow', severity: 'high', status: 'new', gating: true, route: '/a', message: 'Text is clipped', selector: 'li.card' },
     ]);
@@ -144,10 +162,11 @@ describe('parseLabels', () => {
 });
 
 describe('scoreLabels', () => {
-  const run = (fingerprints: string[], pages: number, over: Partial<UrlFinding> = {}) =>
+  const run = (fingerprints: string[], pages: number, over: Partial<UrlFinding> = {}, exitCode = 0) =>
     summarizeUrlRun(
       'https://example.test/',
       {
+        exitCode,
         findings: fingerprints.map((fp, i) => finding({ fingerprint: fp, route: `/p${i}`, ...over })),
         pages: Array.from({ length: pages }, (_, i) => page(`/p${i}`)),
       },
@@ -195,12 +214,31 @@ describe('scoreLabels', () => {
     const skipped = Array.from({ length: 60 }, (_, i) => skippedPage(`/s${i}`));
     const s = summarizeUrlRun(
       'https://example.test/',
-      { findings: ['a', 'b', 'c'].map((fp, i) => finding({ fingerprint: fp, route: `/p${i}` })), pages: [...checked, ...skipped] },
+      { exitCode: 3, findings: ['a', 'b', 'c'].map((fp, i) => finding({ fingerprint: fp, route: `/p${i}` })), pages: [...checked, ...skipped] },
       MINUTE,
     );
     const score = scoreLabels(s, ['a', 'b', 'c'].map((fingerprint) => ({ fingerprint, label: 'false-positive' as const })));
     expect(score).toMatchObject({ pages: 20, falsePositivesPer20Pages: 3, targetMet: false });
     expect(s.skippedPages).toBe(60);
+  });
+
+  describe('a crawl that did not complete is not a measurement', () => {
+    const real = [{ fingerprint: 'a', label: 'real' as const }];
+
+    it('does not meet the target after an exit 3 crawl that found nothing wrong, and says it was not measured', () => {
+      const score = scoreLabels(run(['a'], 40, {}, 3), real);
+      expect(score).toMatchObject({ falsePositivesPer20Pages: 0, measured: false, targetMet: false });
+    });
+
+    it('does not meet the target when a check threw on a page, though findings made the exit code 1', () => {
+      const s = summarizeUrlRun('https://example.test/', { exitCode: 1, findings: [finding()], pages: [page('/a'), incompletePage('/b', 1440, ['a11y'])] }, MINUTE);
+      expect(scoreLabels(s, real)).toMatchObject({ measured: false, targetMet: false });
+    });
+
+    it('measures a crawl that completed, with findings or without', () => {
+      expect(scoreLabels(run(['a'], 40, {}, 1), real)).toMatchObject({ measured: true, targetMet: true });
+      expect(scoreLabels(run([], 40, {}, 0), [])).toMatchObject({ measured: true, targetMet: true });
+    });
   });
 
   it('gives no rate and an unmet target when the crawl reached no page', () => {

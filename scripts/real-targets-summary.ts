@@ -42,10 +42,18 @@ export function renderRealTargetSummary(site: string, summary: UrlEval | null, l
     `- URL: ${summary.url}`,
     `- pages checked ${summary.pages} (skipped for the time budget ${summary.skippedPages}), findings ${summary.findings.length}, template groups ${summary.templateGroups}`,
     `- wall ${(summary.wallMs / 1000).toFixed(1)} s, ${summary.pagesPerMinute.toFixed(1)} pages per minute`,
-    `- labels: ${score.falsePositives} false positive${score.falsePositives === 1 ? '' : 's'}, ${score.real} real, ${score.unlabelled} unlabelled`,
-    `- false positives per 20 pages: ${rate} (target: under ${FALSE_POSITIVE_TARGET_PER_20_PAGES}); ${score.targetMet ? 'target met' : 'target NOT met'}`,
-    '',
   );
+  if (score.measured) {
+    lines.push(
+      `- labels: ${score.falsePositives} false positive${score.falsePositives === 1 ? '' : 's'}, ${score.real} real, ${score.unlabelled} unlabelled`,
+      `- false positives per 20 pages: ${rate} (target: under ${FALSE_POSITIVE_TARGET_PER_20_PAGES}); ${score.targetMet ? 'target met' : 'target NOT met'}`,
+      '',
+    );
+  } else {
+    // a crawl that stopped early or lost a check found less than the site holds: no rate, no verdict
+    const why = [summary.exitCode === 3 ? 'exit 3' : null, summary.incompletePages > 0 ? `a check threw on ${summary.incompletePages} page(s)` : null].filter((p) => p !== null);
+    lines.push(`- **not measured: the crawl did not complete (${why.join('; ')}); the figures cover the pages and checks that ran, so there is no false-positive rate and no target verdict**`, '');
+  }
   if (unlabelled.length === 0) {
     lines.push('All findings are labelled.', '');
   } else {

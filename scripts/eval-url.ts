@@ -18,9 +18,11 @@ export interface UrlFinding {
 
 /** The part of a crawl's report.json that `eval --url` reads. */
 export interface UrlRunReport {
+  /** The CLI's exit code. 3 means the run did not complete; 1 (a gating finding) hides that, so `pages[].incomplete` is read too. */
+  exitCode: number;
   findings: UrlFinding[];
-  /** `skipped` is set on a pass the time budget cut off before it started (PageResult.skipped). */
-  pages: Array<{ route: string; url: string; viewport: number; skipped?: 'time' }>;
+  /** `skipped` is set on a pass the time budget cut off before it started; `incomplete` lists the checks that threw on the pass (PageResult). */
+  pages: Array<{ route: string; url: string; viewport: number; skipped?: 'time'; incomplete?: string[] }>;
 }
 
 export interface UrlPageRow {
@@ -37,6 +39,10 @@ export interface UrlEval {
   pages: number;
   /** Distinct pages whose every pass was skipped for the time budget: listed nowhere else, and left out of `pages` and the rate. */
   skippedPages: number;
+  /** The crawl's exit code; 3 means it did not complete. */
+  exitCode: number;
+  /** Distinct pages on which a check threw (`pages[].incomplete`): the figures do not cover what that check would have found. */
+  incompletePages: number;
   wallMs: number;
   pagesPerMinute: number;
   /** Distinct `groupKey`s among non-suppressed findings: one defect repeated by a template is one. */
@@ -48,12 +54,17 @@ export interface UrlEval {
 
 const isLive = (f: UrlFinding): boolean => f.status !== 'suppressed';
 
+/** Whether the figures of a crawl stand: it exited with anything but 3 and no check threw on a page. */
+export const isMeasured = (summary: Pick<UrlEval, 'exitCode' | 'incompletePages'>): boolean => summary.exitCode !== 3 && summary.incompletePages === 0;
+
 export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: number): UrlEval {
   const pageUrls = new Map<string, string>();
   const skippedRoutes = new Set<string>();
+  const incompleteRoutes = new Set<string>();
   for (const p of report.pages) {
     if (p.skipped !== undefined) skippedRoutes.add(p.route);
     else if (!pageUrls.has(p.route)) pageUrls.set(p.route, p.url);
+    if ((p.incomplete?.length ?? 0) > 0) incompleteRoutes.add(p.route);
   }
   const skippedPages = [...skippedRoutes].filter((route) => !pageUrls.has(route)).length;
   const live = report.findings.filter(isLive);
@@ -64,6 +75,8 @@ export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: numbe
     url,
     pages: pageUrls.size,
     skippedPages,
+    exitCode: report.exitCode,
+    incompletePages: incompleteRoutes.size,
     wallMs,
     pagesPerMinute: wallMs > 0 ? pageUrls.size / (wallMs / 60_000) : 0,
     templateGroups: new Set(live.map((f) => f.groupKey ?? f.fingerprint)).size,
@@ -122,6 +135,8 @@ export interface LabelScore {
   pages: number;
   /** Null when the crawl reached no page. */
   falsePositivesPer20Pages: number | null;
+  /** False when the crawl did not complete (see `isMeasured`): the rate is then not a result and the target is never met. */
+  measured: boolean;
   targetMet: boolean;
 }
 
@@ -139,7 +154,8 @@ export function scoreLabels(summary: UrlEval, labels: Label[]): LabelScore {
     unknownLabels: labels.map((l) => l.fingerprint).filter((fp) => !liveFingerprints.has(fp)),
     pages: summary.pages,
     falsePositivesPer20Pages: rate,
-    targetMet: rate !== null && rate < FALSE_POSITIVE_TARGET_PER_20_PAGES,
+    measured: isMeasured(summary),
+    targetMet: isMeasured(summary) && rate !== null && rate < FALSE_POSITIVE_TARGET_PER_20_PAGES,
   };
 }
 

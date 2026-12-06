@@ -10,7 +10,7 @@ import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
-import { parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
+import { isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(root, 'fixtures', 'buggy-shop');
@@ -130,7 +130,7 @@ async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRu
     exitCode: r.code ?? -1,
     modelCalls: report.summary.modelCalls,
     skippedFlows: report.summary.flows.skipped,
-    urlReport: { findings: report.findings, pages: report.pages },
+    urlReport: { exitCode: r.code ?? -1, findings: report.findings, pages: report.pages },
   };
 }
 
@@ -293,7 +293,8 @@ function readLabels(path: string): Label[] | null {
 
 /**
  * `eval --url <url>`: crawl any URL with no model and write `eval-url.json`. There is no planted truth, so it exits 0
- * whatever it finds; with `--labels` it also prints the false positives per 20 pages against the M7 target.
+ * whatever it finds, but 3 when the crawl did not complete (its figures are then not a measurement); with `--labels`
+ * it also prints the false positives per 20 pages against the M7 target.
  */
 async function urlEval(url: string, labelsPath: string | undefined): Promise<number> {
   const labels = labelsPath === undefined ? undefined : readLabels(labelsPath);
@@ -311,17 +312,20 @@ async function urlEval(url: string, labelsPath: string | undefined): Promise<num
     console.log(`\neval --url ${url}`);
     console.log(`  pages ${summary.pages}, findings ${summary.findings.length}, template groups ${summary.templateGroups}`);
     if (summary.skippedPages > 0) console.log(`  WARNING: ${summary.skippedPages} page(s) skipped for the time budget; they are not counted in pages or the rate`);
-    if (run.exitCode === 3) console.log('  WARNING: the crawl exited 3 (the run did not complete: time budget, model budget or a check that threw); the figures cover the pages it checked');
+    const measured = isMeasured(summary);
+    // exit 3 tells the weekly workflow to warn; the figures are written either way, with the exit code and the incomplete-page count
+    const finish = measured ? 0 : 3;
+    if (!measured) console.log(`  not measured: the crawl did not complete (exit ${summary.exitCode}, a check threw on ${summary.incompletePages} page(s)); the figures cover the pages and checks that ran, and there is no target verdict`);
     console.log(`  wall ${(summary.wallMs / 1000).toFixed(1)} s, ${summary.pagesPerMinute.toFixed(1)} pages per minute`);
     console.log(`  wrote ${file}`);
-    if (labels === undefined) return 0;
+    if (labels === undefined) return finish;
     const score = scoreLabels(summary, labels);
     const rate = score.falsePositivesPer20Pages === null ? 'no rate (no page crawled)' : score.falsePositivesPer20Pages.toFixed(2);
     console.log(`  labels: ${score.falsePositives} false positive(s), ${score.real} real, ${score.unlabelled} unlabelled`);
     if (score.unknownLabels.length > 0) console.log(`  labels matching no finding in this run: ${score.unknownLabels.join(', ')}`);
-    console.log(`  false positives per 20 pages: ${rate} (target: under ${FALSE_POSITIVE_TARGET_PER_20_PAGES}); ${score.targetMet ? 'target met' : 'target NOT met'}`);
+    console.log(`  false positives per 20 pages: ${rate} (target: under ${FALSE_POSITIVE_TARGET_PER_20_PAGES}); ${score.measured ? (score.targetMet ? 'target met' : 'target NOT met') : 'not measured'}`);
     if (score.unlabelled > 0) console.log('  the rate counts labelled findings only; label the rest for the real figure');
-    return 0;
+    return finish;
   } finally {
     await stopAll();
     await rm(dir, { recursive: true, force: true });

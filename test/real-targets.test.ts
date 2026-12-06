@@ -127,6 +127,16 @@ describe.each(SITES)('real-targets job $job', ({ job: jobName, site }) => {
     ]);
   });
 
+  it('warns, without failing the job, when eval exits 3 because the crawl did not complete, and warns about no other code but its own', async () => {
+    const evalStep = stepById(job, 'eval');
+    const dir = await makeTempDir('sj-rt-');
+    const incomplete = await stubbedEvalOutput(dir, evalStep, 3, join(dir, 'args.txt'));
+    expect(incomplete.code).toBe(0);
+    expect(incomplete.stdout).toMatch(/::warning::.*exited 3.*the crawl did not complete.*not a measurement/);
+    const clean = await stubbedEvalOutput(await makeTempDir('sj-rt-'), evalStep, 0, join(dir, 'args2.txt'));
+    expect(clean.stdout).not.toContain('::warning::');
+  });
+
   it('uploads eval-url.json under a name of its own even when an earlier step failed', () => {
     const upload = everyStep.find((s) => s.uses?.startsWith('actions/upload-artifact@'));
     expect(upload?.with?.path).toBe('eval-url.json');
@@ -143,6 +153,10 @@ describe.each(SITES)('real-targets job $job', ({ job: jobName, site }) => {
 });
 
 async function stubbedEval(dir: string, evalStep: Step, exitCode: number, argsFile: string): Promise<number> {
+  return (await stubbedEvalOutput(dir, evalStep, exitCode, argsFile)).code;
+}
+
+async function stubbedEvalOutput(dir: string, evalStep: Step, exitCode: number, argsFile: string): Promise<{ code: number; stdout: string }> {
   const bin = join(dir, 'bin');
   const pnpm = join(bin, 'pnpm');
   const script = join(dir, 'step.sh');
@@ -151,13 +165,13 @@ async function stubbedEval(dir: string, evalStep: Step, exitCode: number, argsFi
   chmodSync(pnpm, 0o755);
   writeFileSync(script, evalStep.run as string);
   try {
-    await run('bash', ['-e', '-o', 'pipefail', script], {
+    const { stdout } = await run('bash', ['-e', '-o', 'pipefail', script], {
       cwd: dir,
       env: { PATH: `${bin}:${process.env.PATH}`, ...evalStep.env, ARGS_FILE: argsFile, STUB_EXIT: String(exitCode) },
     });
-    return 0;
+    return { code: 0, stdout };
   } catch (e) {
-    return (e as { code: number }).code;
+    return { code: (e as { code: number }).code, stdout: (e as { stdout: string }).stdout };
   }
 }
 
@@ -262,6 +276,8 @@ const evalOf = (findings: UrlFinding[], over: Partial<UrlEval> = {}): UrlEval =>
   url: 'https://example.test/',
   pages: 4,
   skippedPages: 0,
+  exitCode: 0,
+  incompletePages: 0,
   wallMs: 120_000,
   pagesPerMinute: 2,
   templateGroups: findings.length,
@@ -332,6 +348,36 @@ describe('renderRealTargetSummary', () => {
   it('prints the false positives per 20 pages against the target', () => {
     const md = renderRealTargetSummary('foundry', evalOf([finding({ fingerprint: 'fp-a' })]), [{ fingerprint: 'fp-a', label: 'false-positive' }]);
     expect(md).toContain('false positives per 20 pages: 5.00 (target: under 1); target NOT met');
+  });
+
+  describe('a crawl that did not complete', () => {
+    const labels = [{ fingerprint: 'fp-a', label: 'real' as const }];
+    const clean = [finding({ fingerprint: 'fp-a' })];
+
+    it('says not measured after exit 3, and prints no target verdict, though no false positive was labelled', () => {
+      const md = renderRealTargetSummary('foundry', evalOf(clean, { exitCode: 3 }), labels);
+      expect(md).toContain('not measured: the crawl did not complete (exit 3');
+      expect(md).not.toMatch(/target met|target NOT met/);
+      expect(md).not.toContain('0 false positives');
+    });
+
+    it('says not measured, and how many pages, when a check threw although findings made the exit code 1', () => {
+      const md = renderRealTargetSummary('foundry', evalOf(clean, { exitCode: 1, incompletePages: 2 }), labels);
+      expect(md).toContain('not measured: the crawl did not complete');
+      expect(md).toContain('a check threw on 2 page(s)');
+      expect(md).not.toMatch(/target met|target NOT met/);
+    });
+
+    it('still lists the findings to label', () => {
+      const md = renderRealTargetSummary('foundry', evalOf([finding({ fingerprint: 'fp-new' })], { exitCode: 3 }), []);
+      expect(md).toContain('| `fp-new` |');
+    });
+
+    it('prints the verdict for a crawl that completed', () => {
+      const md = renderRealTargetSummary('foundry', evalOf(clean, { exitCode: 1 }), labels);
+      expect(md).toContain('target met');
+      expect(md).not.toContain('not measured');
+    });
   });
 
   it('says no report was written when eval produced none', () => {
