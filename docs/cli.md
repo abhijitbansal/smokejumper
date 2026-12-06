@@ -344,6 +344,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | `GITHUB_SERVER_URL`, `GITHUB_RUN_ID` | `comment` | With `GITHUB_REPOSITORY`, the link to the workflow run in the comment. |
 | `PREVIEW_URL` | the `init` config template | The app's URL; the template falls back to `http://localhost:3000`. |
 | `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |
+| `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only. The Action's `headers` input sets it. A bad line exits 2, naming its number. |
 | `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. |
 
 The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, holds the model API key (never a config value). `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.

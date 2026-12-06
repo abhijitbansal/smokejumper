@@ -4,6 +4,7 @@ import type { Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, DEFAULT_EXCLUDES, InfraError } from '@smokejumper/core';
 import {
+  applyEnvHeaders,
   loadConfig,
   loadSpecs,
   matchesPathGlobs,
@@ -44,7 +45,7 @@ async function crawlAll(browser: Browser, start: URL, config: ResolvedConfig, wi
     let next = 0;
     const worker = async (): Promise<void> => {
       for (let i = next++; i < frontier.length; i = next++) {
-        const r = await visit(browser, frontier[i] as string, withScreenshot);
+        const r = await visit(browser, frontier[i] as string, withScreenshot, config.http);
         if ('title' in r) results[i] = r;
         else if (i === 0 && pages.length === 0 && frontier[i] === start.href) throw new InfraError(`cannot plan ${start.href}: ${r.error ?? `status ${r.status}`}`);
       }
@@ -82,7 +83,8 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       return 2;
     };
     const cwd = resolve(io.cwd, options.cwd ?? '.');
-    const config = await loadConfig(cwd, options.config);
+    const found = await loadConfig(cwd, options.config);
+    const config = found === null ? null : applyEnvHeaders(found, io.env);
     if (!config) return fail(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init`);
     if (routeArg === undefined && !options.all) return fail('give a route or URL to plan (for example /checkout), or use --all to crawl for routes without a spec');
     let baseURL = config.baseURL;
@@ -103,7 +105,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
     const covers = (specs: Spec[], pathname: string): boolean =>
       specs.some((s) => s.frontmatter.route === pathname || routeMatches(s.frontmatter.route, pathname));
 
-    await checkReachable(baseURL);
+    await checkReachable(baseURL, config.http);
     const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
     for (const w of warnings) io.err(`warning: ${w.replace('flows run from the action cache and rules only and the judge is skipped', 'specs are drafted as skeletons')}\n`);
@@ -116,7 +118,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       } else {
         const url = normalize(routeArg as string, baseURL);
         if (url.origin !== new URL(baseURL).origin) return fail(`${routeArg} is on another origin than ${baseURL}`);
-        const page = await visit(browser, url.href, client !== null);
+        const page = await visit(browser, url.href, client !== null, config.http);
         if (!('title' in page)) return fail(`cannot plan ${url.pathname}: ${page.error ?? `status ${page.status}`}`);
         crawled = [page];
       }

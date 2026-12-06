@@ -4,6 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { ConfigError, type ResolvedConfig } from '@smokejumper/spec';
+import { httpContextOptions, sendAccessTo } from './http-access';
 import type { AuthStates } from './types';
 
 type SetupFn = (input: { page: Page; context: BrowserContext; baseURL: string }) => Promise<void>;
@@ -12,7 +13,7 @@ type SetupFn = (input: { page: Page; context: BrowserContext; baseURL: string })
 const STATE_FILE_MODE = 0o600;
 
 export function createAuthStates(
-  config: Pick<ResolvedConfig, 'auth' | 'root'>,
+  config: Pick<ResolvedConfig, 'auth' | 'root'> & Partial<Pick<ResolvedConfig, 'http'>>,
   opts: { browser: Browser; baseURL: string },
 ): AuthStates & { refresh(name: string): Promise<string | null> } {
   const pending = new Map<string, Promise<string>>();
@@ -36,8 +37,11 @@ export function createAuthStates(
     if (typeof mod.default !== 'function') {
       throw new ConfigError(`auth setup ${setup} must export a default async function ({ page, context, baseURL })`);
     }
-    const context = await opts.browser.newContext({ baseURL: opts.baseURL });
+    // sign-in happens behind the same protection as the pages (D154)
+    const origin = new URL(opts.baseURL).origin;
+    const context = await opts.browser.newContext({ baseURL: opts.baseURL, ...httpContextOptions(config.http) });
     try {
+      await sendAccessTo(context, config.http, origin);
       const page = await context.newPage();
       await mod.default({ page, context, baseURL: opts.baseURL });
       await mkdir(dirname(statePath), { recursive: true });

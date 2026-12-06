@@ -70,6 +70,26 @@ class FailedRequestsSession implements CheckSession {
     });
   }
 
+  /** A fetch or XHR to an origin named in apiOrigins (D154): reported like a same-origin one, with the full URL in the target. */
+  private addApiOrigin(
+    req: { method(): string; url(): string; resourceType(): string },
+    outcome: string,
+    detail: string,
+    extra: { status?: number; failure?: string },
+  ): boolean {
+    const type = req.resourceType();
+    if ((type !== 'fetch' && type !== 'xhr') || !(this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin)) return false;
+    this.add({
+      target: `${req.method()} ${req.url()} ${outcome}`,
+      message: `${req.method()} ${req.url()} ${detail} (${type}) on an API origin`,
+      severity: 'high',
+      gating: true,
+      request: { method: req.method(), url: req.url(), resourceType: type, ...extra },
+      phase: this.ctx.phase(),
+    });
+    return true;
+  }
+
   async setup(page: Page): Promise<void> {
     page.on('response', (res) => {
       const status = res.status();
@@ -77,7 +97,7 @@ class FailedRequestsSession implements CheckSession {
       const req = res.request();
       if (isPrefetch(req)) return;
       if (new URL(req.url()).origin !== this.ctx.origin) {
-        this.addCrossOrigin(req, `${status}`, { status });
+        if (!this.addApiOrigin(req, `${status}`, `returned ${status}`, { status })) this.addCrossOrigin(req, `${status}`, { status });
         return;
       }
       const path = pathOf(req.url());
@@ -97,7 +117,7 @@ class FailedRequestsSession implements CheckSession {
       const failure = req.failure()?.errorText ?? 'failed';
       if (failure.includes('ERR_ABORTED')) return;
       if (new URL(req.url()).origin !== this.ctx.origin) {
-        this.addCrossOrigin(req, failure, { failure });
+        if (!this.addApiOrigin(req, failure, `failed: ${failure}`, { failure })) this.addCrossOrigin(req, failure, { failure });
         return;
       }
       const path = pathOf(req.url());

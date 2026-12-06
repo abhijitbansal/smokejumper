@@ -30,10 +30,10 @@ The generated file's comment on `framework` mentions changed-only runs, which `r
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `model`, `cache`, `budget`, `crawl`, `baseline` and `impact`, list the accepted keys:
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline` and `impact`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, model, cache, budget, crawl, baseline, impact, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -51,6 +51,10 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
 | `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
 | `loginPaths` | string[] | `['/login', '/signin', '/sign-in', '/auth']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
+| `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
+| `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
+| `http.ignoreHTTPSErrors` | boolean | not set | every browser context and link probe: accept an invalid TLS certificate |
+| `apiOrigins` | string[] | `[]` | `run`, `crawl`, `baseline`: a failed fetch or XHR to one of these origins gates |
 | `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; an absolute `https:` URL, or `http:` on localhost, 127.x.x.x or `[::1]`; a loopback URL needs no key |
 | `model.name` | string | `'claude-haiku-4-5'` | resolves flow steps and expectations, and judges |
 | `model.planner` | string | `'claude-sonnet-4-5'` | drafts specs (`plan`, new-route drafts) |
@@ -73,7 +77,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 
 The app under test: an absolute `http://` or `https://` URL. `run --base-url <url>` overrides it (trailing slashes are dropped), and `crawl <url>` replaces it with the origin of `<url>`. The config is a module, so an expression such as `process.env.PREVIEW_URL ?? 'http://localhost:3000'` works.
 
-Before any browser starts, `run` and `baseline` fetch this URL (a crawl fetches its start URL instead) with a 10 s timeout. Any HTTP answer counts as reachable; no answer exits 2 (`cannot reach http://localhost:3000: ECONNREFUSED`). Spec URLs are relative to its path: `url: /checkout` against `https://host/app` loads `https://host/app/checkout` (see [specs.md](specs.md#url)).
+Before any browser starts, `run` and `baseline` request this URL (a crawl requests its start URL instead; both send the [`http`](#http) options) with a 10 s timeout and follow no redirect. Any HTTP answer counts as reachable; no answer exits 2 (`cannot reach http://localhost:3000: ECONNREFUSED`). Spec URLs are relative to its path: `url: /checkout` against `https://host/app` loads `https://host/app/checkout` (see [specs.md](specs.md#url)).
 
 ### `framework`
 
@@ -135,6 +139,37 @@ A page of any spec (or crawled page) that lands on another origin gates too, wit
 
 In `crawl`, the link check follows redirects before a page is visited. A page that a spec covers keeps the URL as written when that check sees it sent to a login path or to another origin, so the browser meets the same redirect and the page gates. Any other link is crawled where it lands, or skipped with a warning when that is another origin. The start URL is handled apart (D145): a redirect to the same site under another scheme or with `www.` added or dropped makes the landing origin the crawl origin, with the warning `crawl origin moved to <origin>`; a redirect anywhere else, or a start URL on an excluded path, exits 2 with `cannot crawl <url>: ...` instead of crawling nothing.
 
+### `http`
+
+Access to a protected preview (a Vercel Deployment Protection bypass, Cloudflare Access, a Netlify or nginx password), applied to everything Smokejumper requests from the app: every page and flow context, the sign-in `setup` script's context, the link probes, the reachability check, and `plan` and the drafts of `run --changed`.
+
+```ts
+http: {
+  headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' },
+  credentials: { username: 'ci', password: process.env.PREVIEW_PASSWORD ?? '' },
+  ignoreHTTPSErrors: false,
+},
+```
+
+- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set.
+- `credentials`: sent as an `Authorization: Basic` header on every request to the app's own origin, without waiting for a 401 challenge. The `username` may not contain `:`. An `Authorization` header that the page or `http.headers` sets is kept instead. They are not Playwright's `httpCredentials`, because a trace writes those options out in clear.
+- `ignoreHTTPSErrors`: accept a self-signed or otherwise invalid certificate. It applies to the pages and the probes.
+- The app's own origin is the origin of `baseURL` (after `--base-url`), and for a crawl the origin it starts on or moves to by a scheme or `www.` redirect. A spec page whose own `url` is on another origin gets none of it, and `crawl <url>` on a URL that is not the config's `baseURL` is anonymous (D152): it takes none of the project's `http` values.
+- The Action's `headers` input, and any run, can add headers with the `SMOKEJUMPER_HEADERS` environment variable: one `Name: value` per line, merged over `http.headers` (the variable wins on the same name, in any letter case, and it applies to a crawl of any URL because you gave it for that run). A bad line exits 2 naming its number, never its text.
+
+What is and is not recorded. The values are written to no `report.json`, `report.html`, `junit.xml`, `summary.md`, `requests/*.json`, `llm.jsonl`, log line or error message (a rejected value is not echoed). A **Playwright trace** (`traces/*.zip`, written when a page has a finding) records every request as it was sent, headers included, in its network log and its action log, so treat a trace as holding the secret: the Action leaves traces out of the artifact by default (`upload-traces: 'false'`), and a trace's recorded context options carry no header or password. The screenshot and the page's own text can show what the page itself displays.
+
+```ts
+// Vercel: the bypass secret from the project's settings (Protection Bypass for Automation)
+http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
+```
+
+Setting `x-vercel-set-bypass-cookie: true` as a second header makes Vercel answer with a bypass cookie, which keeps a page that navigates through links signed in even where a request lacks the header.
+
+### `apiOrigins`
+
+Origins of an API on another host from the page, such as `https://api.example.com` for a front end on a preview URL. A fetch or XHR that returns 4xx or 5xx, or fails at the network, on a listed origin is reported by the `failed-requests` check like a same-origin one: a gating, high-severity finding whose target is `<METHOD> <full URL> <status or failure>`. Without the key, failures on other origins are ignored (analytics and beacons), except scripts and stylesheets. Only fetch and XHR count: an image or font from the API host does not. Each entry must be an origin (http or https, a host, an optional port; no path, query or user info) and is reduced to `URL.origin`. An `allow` entry in a spec's `failed-requests` checks matches by path, so `GET /orders 500` also allows that path on an API origin. `apiOrigins` is not given the `http` headers or credentials.
+
 ### `model`
 
 The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name` (the resolver and judge model), `planner`, `apiKeyEnv` (the environment variable that holds the key), `judge` (`off` or `advisory`) and `pricing` (USD per million input and output tokens, per model id, each at least 0). `baseURL` and `apiKeyEnv` pick the endpoint and the environment variable that holds the key (a key is never a config value; a loopback `baseURL` needs none). Because the key is sent to `baseURL`, it must be an absolute `https:` URL, or `http:` on a loopback host (a local model server); any other value is a config error (exit 2); `name` resolves flow steps and expectations that the cache and rules cannot, and judges invariants; `planner` drafts specs for `plan`; `judge: off` skips the judge (`--no-judge` does too) and the report then says `run.judge: "off"`; `pricing` overrides the built-in prices used for the budget. See [ai.md](ai.md).
@@ -172,7 +207,7 @@ How many page passes run at once, all in one browser: an integer from 1 to 16. T
 
 ## A config with every key
 
-Every key at its default, except `baseURL`, `framework`, `auth`, the `crawl.exclude` and `impact` entries, and `concurrency`:
+Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, the `crawl.exclude` and `impact` entries, and `concurrency`:
 
 ```ts
 import { defineConfig } from 'smokejumper';
@@ -184,6 +219,8 @@ export default defineConfig({
   viewports: [375, 768, 1440],
   auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
   loginPaths: ['/login', '/signin', '/sign-in', '/auth'],
+  http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
+  apiOrigins: ['https://api.example.com'],
   model: {
     baseURL: 'https://api.anthropic.com/v1',
     name: 'claude-haiku-4-5',

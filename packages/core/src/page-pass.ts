@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
-import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesPathGlobs, type ChecksConfig, type Suppression } from '@smokejumper/spec';
+import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesPathGlobs, type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
+import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { viewportFor } from './viewport';
 import type {
@@ -33,6 +34,10 @@ export interface PagePassInput {
   storageState?: string;
   /** Paths that count as the login page (landing on one is a gating finding); default `DEFAULT_LOGIN_PATHS`. */
   loginPaths?: string[];
+  /** Config `http` (D154): headers for the page's origin, basic-auth credentials, the TLS opt-out. */
+  http?: HttpOptions;
+  /** Config `apiOrigins`, handed to every check. */
+  apiOrigins?: string[];
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -168,8 +173,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     isMobile: viewport.isMobile,
     hasTouch: viewport.isMobile,
     ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
+    ...httpContextOptions(input.http),
   });
   try {
+    await sendAccessTo(context, input.http, origin);
     await input.onContext?.(context);
     await context.tracing.start({ screenshots: true, snapshots: true });
     // Each attempt gets its own page and its own check sessions, so a request that failed during a
@@ -192,6 +199,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           phase: () => 'load',
           links: input.links,
           excludes,
+          ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
         }),
       }));
       const attemptLog = recordRequests(attemptPage);

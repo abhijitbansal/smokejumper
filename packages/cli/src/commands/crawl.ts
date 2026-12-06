@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
-import { loadConfig, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { applyEnvHeaders, loadConfig, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
@@ -52,9 +52,14 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
   // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)
   const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
   if (foreign) io.err(`crawl: ${start.origin} is not this project's baseURL; running anonymously\n`);
-  const config: ResolvedConfig = found
-    ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {} } : {}) }
-    : resolveConfig({ baseURL: start.origin }, cwd, null);
+  // The project's http options (D154) are for its own origin: an anonymous crawl takes none of them. Headers given
+  // for this run in SMOKEJUMPER_HEADERS are the owner's word for the URL being crawled and always apply.
+  const config: ResolvedConfig = applyEnvHeaders(
+    found
+      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [] } : {}) }
+      : resolveConfig({ baseURL: start.origin }, cwd, null),
+    io.env,
+  );
 
   let specs: Spec[] = [];
   if (found && !foreign) {

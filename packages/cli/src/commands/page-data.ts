@@ -1,4 +1,5 @@
-import { captureAriaSnapshot, guardOrigin } from '@smokejumper/core';
+import { captureAriaSnapshot, guardOrigin, httpContextOptions, sendAccessTo } from '@smokejumper/core';
+import type { HttpOptions } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 
 export interface Crawled {
@@ -13,9 +14,16 @@ export interface Crawled {
 /** The start of the `error` of a page that was refused because it ended on, or was sent to, another origin. */
 export const OFF_ORIGIN_ERROR = 'redirected to another origin';
 
-export async function visit(browser: Browser, url: string, withScreenshot: boolean): Promise<Crawled | { status: number | null; error?: string }> {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+export async function visit(
+  browser: Browser,
+  url: string,
+  withScreenshot: boolean,
+  http?: HttpOptions,
+): Promise<Crawled | { status: number | null; error?: string }> {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...httpContextOptions(http) });
   try {
+    // the protected preview's headers and credentials go to the visited page's origin only (D154)
+    await sendAccessTo(context, http, new URL(url).origin);
     // a page that sends the visitor to another origin is never opened: the planner would draft the other site
     const guard = await guardOrigin(context, new URL(url).origin);
     const page = await context.newPage();

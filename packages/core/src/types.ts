@@ -1,5 +1,5 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
-import type { Flow, Spec, Suppression } from '@smokejumper/spec';
+import type { Flow, HttpOptions, Spec, Suppression } from '@smokejumper/spec';
 
 export type CheckId =
   | 'overflow'
@@ -49,6 +49,8 @@ export interface CheckContext {
   readonly phase: () => string;
   readonly links: LinkStatusCache;
   readonly excludes: readonly string[];
+  /** Origins of an API on another host (config `apiOrigins`): failed fetch and XHR requests to them are reported like same-origin ones. */
+  readonly apiOrigins?: readonly string[];
 }
 export interface RawFinding {
   checkId: FindingSource;
@@ -182,6 +184,10 @@ export interface RunPlan {
   deadline: number;
   /** Paths that count as the login page (config `loginPaths`); default `DEFAULT_LOGIN_PATHS`. */
   loginPaths?: string[];
+  /** Config `http` (D154): headers, basic-auth credentials and the TLS opt-out, applied to every context of the run. */
+  http?: HttpOptions;
+  /** Config `apiOrigins`, as origins. */
+  apiOrigins?: string[];
 }
 export interface RunDeps {
   checks: CheckPlugin[];

@@ -1,6 +1,6 @@
 import { writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { chromium, type Browser } from 'playwright';
+import { chromium, request as pwRequest, type Browser } from 'playwright';
 import {
   Budget,
   createFlowExecutor,
@@ -12,6 +12,7 @@ import {
 } from '@smokejumper/ai';
 import { defaultChecks } from '@smokejumper/checks';
 import {
+  apiContextOptions,
   buildReport,
   createAuthStates,
   createRunDir,
@@ -32,7 +33,7 @@ import {
 } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown } from '@smokejumper/report';
 import { draftNewRoutes } from './drafts';
-import { ConfigError, SpecError, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { ConfigError, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
 
@@ -43,12 +44,22 @@ export interface GlobalOptions {
   verbose?: boolean;
 }
 
-export async function checkReachable(url: string): Promise<void> {
+const NETWORK_ERROR_CODE = /\b(E[A-Z]{3,}[A-Z0-9_]*|ERR_[A-Z0-9_]+)\b/;
+
+/**
+ * Any HTTP answer counts as reachable. It sends the config's `http` options like a page pass does (D154): a protected
+ * preview may drop a request that lacks the bypass header. Redirects are not followed, so nothing leaves the origin.
+ * Only the first line of a Playwright error is used: its call log lists the request headers.
+ */
+export async function checkReachable(url: string, http?: HttpOptions): Promise<void> {
+  const api = await pwRequest.newContext(apiContextOptions(http, new URL(url).origin));
   try {
-    await fetch(url, { signal: AbortSignal.timeout(10_000), redirect: 'follow' });
+    await api.get(url, { timeout: 10_000, maxRedirects: 0, failOnStatusCode: false });
   } catch (e) {
-    const cause = (e as { cause?: { code?: string; message?: string } }).cause;
-    throw new InfraError(`cannot reach ${url}: ${cause?.code ?? cause?.message ?? (e as Error).message}`);
+    const firstLine = (e as Error).message.split('\n')[0] ?? 'unknown error';
+    throw new InfraError(`cannot reach ${url}: ${NETWORK_ERROR_CODE.exec(firstLine)?.[1] ?? firstLine}`);
+  } finally {
+    await api.dispose();
   }
 }
 
@@ -171,7 +182,7 @@ export async function buildRunReport(
   const log = cli.quiet ? silentLogger : logger(io, cli);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
-  if (!nothingToRun) await checkReachable(args.reachableURL);
+  if (!nothingToRun) await checkReachable(args.reachableURL, config.http);
 
   const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir));
   const browser = nothingToRun ? null : await launchBrowser(io);
@@ -192,6 +203,8 @@ export async function buildRunReport(
         excludes: config.crawl.exclude,
         concurrency: config.concurrency,
         loginPaths: config.loginPaths,
+        http: config.http,
+        apiOrigins: config.apiOrigins,
         devServer: cli.devServer === true,
         runDir,
         deadline: Date.now() + config.budget.maxMinutes * 60_000,

@@ -11,6 +11,7 @@ export { captureAriaSnapshot } from './aria';
 export { guardOrigin, type OriginGuard } from './origin-guard';
 export { readBaseline, writeBaseline } from './baseline';
 export { createAuthStates } from './auth';
+export { apiContextOptions, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

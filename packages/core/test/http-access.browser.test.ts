@@ -1,0 +1,315 @@
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { request as pwRequest, type Browser } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { parseSpec, resolveConfig, type HttpOptions, type Spec } from '@smokejumper/spec';
+import { connectBrowser } from '../../../test/helpers/browser';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import {
+  createAuthStates,
+  executeRun,
+  silentLogger,
+  type CheckPlugin,
+  type FlowExecutor,
+  type RunOutcome,
+  type RunPlan,
+} from '../src/index';
+
+const BYPASS = 'tok-9f3a71';
+const USER = 'ci-user';
+const PASSWORD = 'pw-5c2e88';
+const BASIC = `Basic ${Buffer.from(`${USER}:${PASSWORD}`).toString('base64')}`;
+
+const page = (title: string, body = '') =>
+  respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`);
+const needsHeader =
+  (inner: RouteHandler): RouteHandler =>
+  (req, res) =>
+    req.headers['x-bypass'] === BYPASS ? inner(req, res) : respond.status(401, 'protected')(req, res);
+const needsBasic =
+  (inner: RouteHandler): RouteHandler =>
+  (req, res) => {
+    if (req.headers.authorization === BASIC) return inner(req, res);
+    res.writeHead(401, { 'www-authenticate': 'Basic realm="preview"', 'content-type': 'text/plain' });
+    res.end('protected');
+  };
+const PIXEL = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+
+/** Reports what the link probe saw for /linked, the way broken-links asks for a link's status. */
+const linkProbe: CheckPlugin = {
+  id: 'broken-links',
+  listener: false,
+  create: (ctx) => {
+    let status: number | null = null;
+    return {
+      async setup() {},
+      async collect() {
+        status = (await ctx.links.check(`${new URL(ctx.url).origin}/linked`)).status;
+      },
+      async evaluate() {
+        return [{ checkId: 'broken-links', severity: 'info', gating: false, message: 'probe', target: `probe:${status}` }];
+      },
+    };
+  },
+};
+
+describe('protected previews: http headers and credentials (D154)', () => {
+  let browser: Browser;
+  let app: TestServer;
+  let other: TestServer;
+  let root: string;
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    other = await startServer({
+      routes: {
+        '/pixel.svg': respond.text(200, PIXEL, 'image/svg+xml'),
+        '/data': respond.json(200, { ok: true }, { 'access-control-allow-origin': '*' }),
+        '/challenge.svg': (_req, res) => {
+          res.writeHead(401, { 'www-authenticate': 'Basic realm="other"', 'content-type': 'text/plain' });
+          res.end('other realm');
+        },
+      },
+    });
+    app = await startServer({
+      routes: {
+        '/protected': needsHeader(
+          page(
+            'Protected',
+            `<img src="/pixel.svg" alt=""><img src="${other.url}/pixel.svg" alt=""><script>fetch('${other.url}/data').catch(function () {});</script>`,
+          ),
+        ),
+        '/pixel.svg': needsHeader(respond.text(200, PIXEL, 'image/svg+xml')),
+        '/redirect': needsHeader(respond.redirect('/protected')),
+        '/linked': needsHeader(page('Linked')),
+        '/basic': needsBasic(page('Basic', `<img src="${other.url}/challenge.svg" alt="">`)),
+        '/open': page('Open'),
+      },
+    });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await app.close();
+    await other.close();
+  });
+
+  const fresh = async () => {
+    root = await makeTempDir('sj-http-');
+    await mkdir(join(root, 'specs'), { recursive: true });
+    app.requests.length = 0;
+    other.requests.length = 0;
+  };
+  const mkSpec = (route: string, extra = ''): Spec =>
+    parseSpec(`---\nroute: ${route}\npurpose: p\n${extra}status: approved\n---\n`, join(root, 'specs', 'one.md'), root).spec;
+  const plan = (spec: Spec, over: Partial<RunPlan> = {}): RunPlan => ({
+    mode: 'run',
+    baseURL: app.url,
+    targets: [{ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null }],
+    specs: [spec],
+    excludes: [],
+    concurrency: 1,
+    devServer: false,
+    runDir: root,
+    deadline: Date.now() + 60_000,
+    ...over,
+  });
+  const run = (spec: Spec, http: HttpOptions | undefined, checks: CheckPlugin[] = [], extra: Partial<RunPlan> = {}): Promise<RunOutcome> =>
+    executeRun(plan(spec, { ...(http ? { http } : {}), ...extra }), { checks, log: silentLogger, browser });
+  const statusOf = (outcome: RunOutcome, kind: 'page' | 'flows' = 'page') => outcome.pages.find((p) => p.kind === kind)?.status;
+  const sent = (server: TestServer) => server.requests.map((r) => ({ url: r.url, bypass: r.headers['x-bypass'], authorization: r.headers.authorization }));
+
+  it('a page behind a required header loads when http.headers is set, and answers 401 without it', async () => {
+    await fresh();
+    const spec = mkSpec('/protected');
+    expect(statusOf(await run(spec, undefined))).toBe(401);
+    expect(statusOf(await run(spec, { headers: { 'X-Bypass': BYPASS } }))).toBe(200);
+  });
+
+  it('sends the headers on the first request, a same-origin redirect hop and a same-origin subresource', async () => {
+    await fresh();
+    const outcome = await run(mkSpec('/redirect'), { headers: { 'X-Bypass': BYPASS } });
+    expect(statusOf(outcome)).toBe(200);
+    const byUrl = new Map(sent(app).map((r) => [r.url, r.bypass]));
+    expect(byUrl.get('/redirect')).toBe(BYPASS);
+    expect(byUrl.get('/protected')).toBe(BYPASS);
+    expect(byUrl.get('/pixel.svg')).toBe(BYPASS);
+  });
+
+  it('never sends the headers or the credentials to another origin (positive control: that origin was requested)', async () => {
+    await fresh();
+    await run(mkSpec('/protected'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
+    expect(sent(other).map((r) => r.url).sort()).toEqual(['/data', '/pixel.svg']);
+    expect(sent(other).filter((r) => r.bypass !== undefined || r.authorization !== undefined)).toEqual([]);
+    expect(other.requests.filter((r) => r.method === 'OPTIONS')).toEqual([]);
+  });
+
+  it('gives nothing to a spec page whose own URL is on another origin than baseURL', async () => {
+    await fresh();
+    const spec = mkSpec('/elsewhere');
+    const outcome = await executeRun(
+      plan(spec, {
+        targets: [{ spec, url: `${other.url}/pixel.svg`, viewports: [1440], flowViewport: null }],
+        http: { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } },
+      }),
+      { checks: [], log: silentLogger, browser },
+    );
+    expect(statusOf(outcome)).toBe(200);
+    expect(sent(other).map((r) => r.url)).toContain('/pixel.svg');
+    expect(sent(other).filter((r) => r.bypass !== undefined || r.authorization !== undefined)).toEqual([]);
+  });
+
+  it('basic auth credentials reach the page pass and the flows pass, and not an unrelated origin that challenges', async () => {
+    await fresh();
+    const flows: FlowExecutor = {
+      async run(_page, input) {
+        return { specId: input.spec.id, route: '/basic', flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+      },
+    };
+    const spec = mkSpec('/basic', 'flows:\n  - id: f\n    steps: [Click x]\n');
+    const http: HttpOptions = { credentials: { username: USER, password: PASSWORD } };
+    const without = await executeRun(plan(spec), { checks: [], log: silentLogger, browser, flows });
+    expect([statusOf(without), statusOf(without, 'flows')]).toEqual([401, 401]);
+    await fresh();
+    const outcome = await executeRun(plan(spec, { http }), { checks: [], log: silentLogger, browser, flows });
+    expect([statusOf(outcome), statusOf(outcome, 'flows')]).toEqual([200, 200]);
+    expect(sent(other).filter((r) => r.authorization !== undefined)).toEqual([]);
+    expect(sent(other).map((r) => r.url)).toContain('/challenge.svg');
+  });
+
+  it('the link probe sends the headers too, so a protected page that is linked is not a broken link', async () => {
+    await fresh();
+    const spec = mkSpec('/open');
+    const bare = await run(spec, undefined, [linkProbe]);
+    expect(bare.findings.map((f) => f.target)).toEqual(['probe:401']);
+    const outcome = await run(spec, { headers: { 'X-Bypass': BYPASS } }, [linkProbe]);
+    expect(outcome.findings.map((f) => f.target)).toEqual(['probe:200']);
+  });
+
+  it('the link probe sends basic auth credentials', async () => {
+    await fresh();
+    const probeBasic: CheckPlugin = {
+      ...linkProbe,
+      create: (ctx) => {
+        let status: number | null = null;
+        return {
+          async setup() {},
+          async collect() {
+            status = (await ctx.links.check(`${new URL(ctx.url).origin}/basic`)).status;
+          },
+          async evaluate() {
+            return [{ checkId: 'broken-links', severity: 'info', gating: false, message: 'probe', target: `probe:${status}` }];
+          },
+        };
+      },
+    };
+    const outcome = await run(mkSpec('/open'), { credentials: { username: USER, password: PASSWORD } }, [probeBasic]);
+    expect(outcome.findings.map((f) => f.target)).toEqual(['probe:200']);
+  });
+
+  it('a crawl sends the headers to the start URL probe and every page', async () => {
+    await fresh();
+    const outcome = await executeRun(
+      plan(mkSpec('/open'), {
+        mode: 'crawl',
+        targets: [],
+        specs: [],
+        http: { headers: { 'X-Bypass': BYPASS } },
+        crawl: { startURL: `${app.url}/protected`, maxPages: 3, excludes: [], viewports: [1440] },
+      }),
+      { checks: [], log: silentLogger, browser },
+    );
+    expect(outcome.pages.map((p) => [p.route, p.status])).toEqual([['/protected', 200]]);
+    expect(sent(app).filter((r) => r.url === '/protected').map((r) => r.bypass)).toEqual([BYPASS, BYPASS]);
+  });
+
+  it('ignoreHTTPSErrors reaches every browser context and the link-probe context', async () => {
+    await fresh();
+    const contexts: Array<{ ignoreHTTPSErrors?: boolean }> = [];
+    const realNew = browser.newContext.bind(browser);
+    const spyBrowser = vi.spyOn(browser, 'newContext').mockImplementation(async (options) => {
+      contexts.push({ ...(options?.ignoreHTTPSErrors !== undefined ? { ignoreHTTPSErrors: options.ignoreHTTPSErrors } : {}) });
+      return realNew(options);
+    });
+    const apis: Array<{ ignoreHTTPSErrors?: boolean }> = [];
+    const realApi = pwRequest.newContext.bind(pwRequest);
+    const spyApi = vi.spyOn(pwRequest, 'newContext').mockImplementation(async (options) => {
+      apis.push({ ...(options?.ignoreHTTPSErrors !== undefined ? { ignoreHTTPSErrors: options.ignoreHTTPSErrors } : {}) });
+      return realApi(options);
+    });
+    try {
+      const flows: FlowExecutor = {
+        async run(_page, input) {
+          return { specId: input.spec.id, route: '/open', flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+        },
+      };
+      await executeRun(plan(mkSpec('/open', 'flows:\n  - id: f\n    steps: [Click x]\n'), { http: { ignoreHTTPSErrors: true } }), { checks: [], log: silentLogger, browser, flows });
+    } finally {
+      spyBrowser.mockRestore();
+      spyApi.mockRestore();
+    }
+    expect(contexts).toEqual([{ ignoreHTTPSErrors: true }, { ignoreHTTPSErrors: true }]); // the page pass and the flows pass
+    expect(apis).toEqual([{ ignoreHTTPSErrors: true }]);
+  });
+
+  it('a trace records no header value or password in its context options (the requests it sent are in its network log, which docs/config.md says)', async () => {
+    await fresh();
+    const withFinding: CheckPlugin = {
+      id: 'overflow',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect() {},
+        async evaluate() {
+          return [{ checkId: 'overflow', severity: 'high', gating: true, message: 'stub', target: 'clip:h1' }];
+        },
+      }),
+    };
+    const outcome = await run(mkSpec('/basic'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } }, [withFinding]);
+    expect(statusOf(outcome)).toBe(200);
+    const zip = join(root, outcome.pages[0]?.trace ?? 'no-trace.zip');
+    const read = (name: string) => execFileSync('unzip', ['-p', zip, name], { maxBuffer: 1 << 26 }).toString();
+    const options = read('trace.trace')
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as { type: string; options?: Record<string, unknown> })
+      .find((entry) => entry.type === 'context-options')?.options;
+    expect(options, 'the trace has a context-options entry').toMatchObject({ viewport: { width: 1440, height: 900 } });
+    expect(Object.keys(options ?? {})).not.toContain('httpCredentials');
+    expect(Object.keys(options ?? {})).not.toContain('extraHTTPHeaders');
+    expect(JSON.stringify(options)).not.toContain(PASSWORD);
+    expect(JSON.stringify(options)).not.toContain(BYPASS);
+    expect(read('trace.network')).toContain(BYPASS); // the known limit: the network log shows the request as sent
+  });
+
+  describe('the sign-in setup script', () => {
+    const setupConfig = async (http: HttpOptions | undefined) => {
+      const dir = await makeTempDir('sj-http-auth-');
+      await mkdir(join(dir, 'smokejumper'), { recursive: true });
+      await writeFile(
+        join(dir, 'smokejumper', 'auth.setup.ts'),
+        `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<{ status(): number } | null> }; baseURL: string }) => {\n` +
+          `  const r = await page.goto(baseURL + '/protected');\n  if (r?.status() !== 200) throw new Error('setup page answered ' + r?.status());\n};\n`,
+      );
+      return resolveConfig(
+        { baseURL: app.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } }, ...(http ? { http } : {}) },
+        dir,
+        null,
+      );
+    };
+
+    it('runs behind the same protection: it loads the protected page when http.headers is set', async () => {
+      await fresh();
+      const states = createAuthStates(await setupConfig({ headers: { 'X-Bypass': BYPASS } }), { browser, baseURL: app.url });
+      const path = await states.storageStatePath('user');
+      expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ cookies: [] });
+    });
+
+    it('fails with the page status when no http option is set (positive control)', async () => {
+      await fresh();
+      const states = createAuthStates(await setupConfig(undefined), { browser, baseURL: app.url });
+      await expect(states.storageStatePath('user')).rejects.toThrow('setup page answered 401');
+    });
+  });
+});

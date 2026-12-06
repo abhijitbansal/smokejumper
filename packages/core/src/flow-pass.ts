@@ -1,8 +1,9 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Flow, type Spec } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
+import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import {
   cropFinding,
@@ -38,6 +39,10 @@ export interface FlowPassInput {
   storageState?: string;
   /** Paths that count as the login page (landing on one gates the pass); default `DEFAULT_LOGIN_PATHS`. */
   loginPaths?: string[];
+  /** Config `http` (D154): headers for the page's origin, basic-auth credentials, the TLS opt-out. */
+  http?: HttpOptions;
+  /** Config `apiOrigins`, handed to every check. */
+  apiOrigins?: string[];
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -85,8 +90,10 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     isMobile: viewport.isMobile,
     hasTouch: viewport.isMobile,
     ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
+    ...httpContextOptions(input.http),
   });
   try {
+    await sendAccessTo(context, input.http, new URL(url).origin);
     await input.onContext?.(context);
     await context.tracing.start({ screenshots: true, snapshots: true });
     let phase = 'load';
@@ -113,6 +120,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
             phase: () => phase,
             links: input.links,
             excludes,
+            ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
           }),
         }));
       for (const { session } of attemptSessions) await session.setup(attemptPage);

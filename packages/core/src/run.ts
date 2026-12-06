@@ -7,9 +7,11 @@ import {
   CHECK_KEYS,
   DEFAULT_LOGIN_PATHS,
   type ChecksConfig,
+  type HttpOptions,
   type Spec,
 } from '@smokejumper/spec';
 import { InfraError, RunInterruptedError } from './errors';
+import { apiContextOptions } from './http-access';
 import { createLinkStatusCache } from './link-status';
 import { runFlowPass } from './flow-pass';
 import { classifyLanding, isSameSiteMove } from './landing';
@@ -81,13 +83,21 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           if (!deps.auth) throw new InfraError(`spec requires auth state "${name}" but no auth provider was given`);
           storageState = await deps.auth.storageStatePath(name);
         }
-        const api = await pwRequest.newContext(storageState ? { storageState } : {});
+        const api = await pwRequest.newContext({
+          ...(storageState ? { storageState } : {}),
+          ...apiContextOptions(plan.http, new URL(plan.baseURL).origin),
+        });
         return { api, links: createLinkStatusCache(api) };
       })();
       caches.set(key, p);
     }
     return p;
   };
+
+  // The http options (D154) belong to the app under test: a page of a spec that names another site's URL gets none.
+  const trustedOrigins = new Set([new URL(plan.baseURL).origin]);
+  const httpFor = (url: string): HttpOptions | undefined =>
+    plan.http !== undefined && trustedOrigins.has(new URL(url).origin) ? plan.http : undefined;
 
   const refreshNotes = new Set<string>();
   /**
@@ -128,6 +138,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(job.spec ? { checksConfig: job.spec.frontmatter.checks } : {}),
         ...(state ? { storageState: state } : {}),
         ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
+        ...(httpFor(job.url) ? { http: httpFor(job.url) } : {}),
+        ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,
@@ -177,6 +189,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         checksConfig: spec.frontmatter.checks,
         ...(state ? { storageState: state } : {}),
         ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
+        ...(httpFor(url) ? { http: httpFor(url) } : {}),
+        ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,
@@ -254,6 +268,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
       const startURL = normalizeUrl(crawl.startURL);
       let origin = new URL(startURL).origin;
+      trustedOrigins.add(origin);
       const widest = Math.max(...crawl.viewports);
       const visited = new Set<string>();
       let capped = 0;
@@ -294,6 +309,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             throw new InfraError(`cannot crawl ${url}: it redirects to ${final}, another site; start the crawl at ${final} to crawl that site`);
           }
           origin = new URL(final).origin;
+          trustedOrigins.add(origin);
           movedOrigin = true;
           warnings.push(`crawl origin moved to ${origin}`);
         }

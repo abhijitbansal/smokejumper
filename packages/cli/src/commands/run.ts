@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { computeImpact } from '@smokejumper/impact';
 import {
+  applyEnvHeaders,
   loadConfig,
   loadSpecs,
   matchesPathGlobs,
@@ -41,11 +42,12 @@ function printImpact(io: Io, impact: ImpactSummary, specCount: number): void {
 export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteArgs | number> {
   {
     const cwd = resolve(io.cwd, options.cwd ?? '.');
-    const found = await loadConfig(cwd, options.config);
-    if (!found) {
+    const loadedConfig = await loadConfig(cwd, options.config);
+    if (!loadedConfig) {
       io.err(`error: no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init\n`);
       return 2;
     }
+    const found = applyEnvHeaders(loadedConfig, io.env);
     let baseURL = found.baseURL;
     if (options.baseUrl !== undefined) {
       try {

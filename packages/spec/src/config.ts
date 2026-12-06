@@ -17,6 +17,18 @@ export interface ModelPricing {
   inputPerMTok: number;
   outputPerMTok: number;
 }
+/**
+ * Access to a protected preview (D154). Headers go only to the origin of the page being tested, credentials are
+ * offered only to that origin, and none of it is written to a report, a request log or a log file.
+ */
+export interface HttpOptions {
+  /** Sent with every request to the page's own origin, such as `x-vercel-protection-bypass`. */
+  headers?: Record<string, string>;
+  /** HTTP basic auth, offered to the page's own origin when it answers 401. */
+  credentials?: { username: string; password: string };
+  ignoreHTTPSErrors?: boolean;
+}
+
 export interface SmokejumperConfig {
   baseURL: string;
   framework?: Framework;
@@ -24,6 +36,9 @@ export interface SmokejumperConfig {
   viewports?: number[];
   auth?: Record<string, { storageState: string; setup?: string }>;
   loginPaths?: string[];
+  http?: HttpOptions;
+  /** Origins of an API on another host: a fetch or XHR to one that fails is a finding, as on the page's own origin. */
+  apiOrigins?: string[];
   model?: {
     baseURL?: string;
     name?: string;
@@ -47,6 +62,8 @@ export interface ResolvedConfig {
   viewports: number[];
   auth: Record<string, { storageState: string; setup?: string }>;
   loginPaths: string[];
+  http: HttpOptions;
+  apiOrigins: string[];
   model: {
     baseURL: string;
     name: string;
@@ -82,6 +99,8 @@ const TOP_KEYS = [
   'viewports',
   'auth',
   'loginPaths',
+  'http',
+  'apiOrigins',
   'model',
   'cache',
   'budget',
@@ -92,6 +111,7 @@ const TOP_KEYS = [
   'concurrency',
 ] as const;
 const NESTED_KEYS: Record<string, readonly string[]> = {
+  http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
   cache: ['dir'],
   budget: ['maxUsdPerRun', 'maxMinutes'],
@@ -112,7 +132,76 @@ function isSecureModelURL(value: string): boolean {
   }
 }
 
+/** An RFC 9110 header field name (a token). */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/;
+
+/** The variable the Action's `headers` input arrives in: one `Name: value` per line, merged over `http.headers`. */
+export const HEADERS_ENV = 'SMOKEJUMPER_HEADERS';
+
+/** `true` when `value` is exactly an origin: http(s), a host, an optional port, no path, query or user info. */
+function isOrigin(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return (
+      (u.protocol === 'http:' || u.protocol === 'https:') &&
+      u.username === '' &&
+      u.password === '' &&
+      u.pathname === '/' &&
+      u.search === '' &&
+      u.hash === ''
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Parses `Name: value` lines (blank lines and CRLF endings allowed). A bad line is named by its number only: the
+ * text is a secret, so it never reaches an error message.
+ */
+export function parseHeaderLines(text: string, source: string = HEADERS_ENV): Record<string, string> {
+  const headers: Record<string, string> = {};
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (line.trim() === '') return;
+    const colon = line.indexOf(':');
+    const name = colon === -1 ? '' : line.slice(0, colon).trim();
+    const value = colon === -1 ? '' : line.slice(colon + 1).trim();
+    if (!HEADER_NAME.test(name) || value === '' || HEADER_VALUE_FORBIDDEN.test(value)) {
+      throw new ConfigError(`${source} line ${index + 1} must be "Name: value" with a valid header name and a value`);
+    }
+    headers[name] = value;
+  });
+  return headers;
+}
+
+/** The config with the headers of `SMOKEJUMPER_HEADERS` added over `http.headers` (a header of the same name, in any letter case, is replaced). */
+export function applyEnvHeaders(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): ResolvedConfig {
+  const raw = env[HEADERS_ENV];
+  if (raw === undefined || raw.trim() === '') return config;
+  const fromEnv = parseHeaderLines(raw, HEADERS_ENV);
+  const replaced = new Set(Object.keys(fromEnv).map((n) => n.toLowerCase()));
+  const kept = Object.fromEntries(Object.entries(config.http.headers ?? {}).filter(([n]) => !replaced.has(n.toLowerCase())));
+  return { ...config, http: { ...config.http, headers: { ...kept, ...fromEnv } } };
+}
+
 const pricing = z.object({ inputPerMTok: z.number().min(0), outputPerMTok: z.number().min(0) }).strict();
+const httpSchema = z.object({
+  headers: z
+    .record(
+      z.string().regex(HEADER_NAME, 'must be a valid HTTP header name'),
+      z.string().refine((v) => !HEADER_VALUE_FORBIDDEN.test(v), 'must not contain a line break'),
+    )
+    .optional(),
+  credentials: z
+    .object({
+      username: z.string().min(1).refine((v) => !v.includes(':') && !HEADER_VALUE_FORBIDDEN.test(v), "must not contain ':' or a line break"),
+      password: z.string(),
+    })
+    .strict()
+    .optional(),
+  ignoreHTTPSErrors: z.boolean().optional(),
+});
 const ConfigSchema = z.object({
   baseURL: z.string().refine((v) => {
     try {
@@ -127,6 +216,15 @@ const ConfigSchema = z.object({
   viewports: z.array(z.number().int().min(200).max(4000)).min(1).default([375, 768, 1440]),
   auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),
   loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
+  http: httpSchema.prefault({}),
+  apiOrigins: z
+    .array(
+      z
+        .string()
+        .refine(isOrigin, 'must be an origin such as https://api.example.com (http or https, a host, optional port; no path, query or user info)')
+        .transform((v) => new URL(v).origin),
+    )
+    .default([]),
   model: z
     .object({
       baseURL: z
@@ -196,6 +294,14 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
       }
     }
   }
+  const credentials = (data.http as { credentials?: unknown } | undefined)?.credentials;
+  if (typeof credentials === 'object' && credentials !== null && !Array.isArray(credentials)) {
+    for (const key of Object.keys(credentials)) {
+      if (key !== 'username' && key !== 'password') {
+        throw new ConfigError(`${where}: unknown config key "http.credentials.${key}"; accepted keys: username, password`);
+      }
+    }
+  }
   const result = ConfigSchema.safeParse(data);
   if (!result.success) {
     const issue = result.error.issues[0]!;
@@ -205,7 +311,9 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
       cursor = typeof cursor === 'object' && cursor !== null ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
     }
     if (cursor === undefined) throw new ConfigError(`${where}: missing required config key "${path}"`);
-    const got = typeof cursor === 'string' ? ` (got "${cursor}")` : '';
+    // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
+    const secret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins';
+    const got = typeof cursor === 'string' && !secret ? ` (got "${cursor}")` : '';
     throw new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}`);
   }
   const warnings: string[] = [];

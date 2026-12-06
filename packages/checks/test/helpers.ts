@@ -16,6 +16,7 @@ export interface RunOptions {
   checksConfig?: ChecksConfig;
   devServer?: boolean;
   excludes?: string[];
+  apiOrigins?: string[];
   server?: TestServer;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
 }
@@ -49,6 +50,7 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         devServer: opts.devServer ?? false,
         links,
         excludes: opts.excludes ?? [],
+        ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
         runDir,
         key: `test@${width}`,
         timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },

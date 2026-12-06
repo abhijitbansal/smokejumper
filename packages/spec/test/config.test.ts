@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { availableParallelism } from 'node:os';
-import { ConfigError, defaultConcurrency, defineConfig, loadConfig, resolveConfig } from '../src/index';
+import { applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, loadConfig, parseHeaderLines, resolveConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('resolveConfig', () => {
@@ -189,5 +189,133 @@ describe('model.pricing entries (Lane G item 8)', () => {
   it('accepts a valid entry (positive control)', () => {
     const c = resolveConfig({ baseURL: 'http://x', model: { pricing: { m: { inputPerMTok: 1, outputPerMTok: 2 } } } }, '/r', null);
     expect(c.model.pricing.m).toEqual({ inputPerMTok: 1, outputPerMTok: 2 });
+  });
+});
+
+describe('http and apiOrigins (protected previews, D154)', () => {
+  const resolve = (extra: Record<string, unknown>) => resolveConfig({ baseURL: 'http://x', ...extra }, '/r', null);
+
+  it('defaults to no http options and no api origins', () => {
+    const c = resolve({});
+    expect(c.http).toEqual({});
+    expect(c.apiOrigins).toEqual([]);
+  });
+
+  it('keeps headers, credentials and ignoreHTTPSErrors as given', () => {
+    const c = resolve({
+      http: {
+        headers: { 'x-vercel-protection-bypass': 's3cret', 'x-vercel-set-bypass-cookie': 'true' },
+        credentials: { username: 'ci', password: 'pw' },
+        ignoreHTTPSErrors: true,
+      },
+    });
+    expect(c.http).toEqual({
+      headers: { 'x-vercel-protection-bypass': 's3cret', 'x-vercel-set-bypass-cookie': 'true' },
+      credentials: { username: 'ci', password: 'pw' },
+      ignoreHTTPSErrors: true,
+    });
+  });
+
+  it('lists http and apiOrigins among the accepted top-level keys', () => {
+    expect(() => resolve({ bogus: 1 })).toThrow(/accepted keys: .*\bhttp, apiOrigins\b/);
+  });
+
+  it('rejects an unknown key under http and under http.credentials, listing the accepted ones', () => {
+    expect(() => resolve({ http: { header: {} } })).toThrow(/unknown config key "http\.header"; accepted keys: headers, credentials, ignoreHTTPSErrors/);
+    expect(() => resolve({ http: { credentials: { user: 'a', password: 'b' } } })).toThrow(
+      /unknown config key "http\.credentials\.user"; accepted keys: username, password/,
+    );
+  });
+
+  it('requires both credential fields', () => {
+    expect(() => resolve({ http: { credentials: { username: 'ci' } } })).toThrow(/missing required config key "http\.credentials\.password"/);
+  });
+
+  it.each([
+    ['a header name with a space', { 'x bypass': 'v' }, 'http.headers'],
+    ['an empty header name', { '': 'v' }, 'http.headers'],
+    ['a header value with a line break', { 'x-bypass': 'v\r\nx-injected: 1' }, 'http.headers.x-bypass'],
+    ['a header value that is not a string', { 'x-bypass': 5 }, 'http.headers.x-bypass'],
+  ])('rejects %s, naming the key', (_name, headers, key) => {
+    expect(() => resolve({ http: { headers } })).toThrow(new RegExp(`invalid config key "${key.replace(/\./g, '\\.')}`));
+  });
+
+  it('never echoes a rejected header value or password in the error', () => {
+    const secret = 'sk-do-not-print';
+    for (const http of [{ headers: { 'x-bypass': `${secret}\n` } }, { credentials: { username: 'ci', password: 7 as unknown as string } }, { credentials: { username: `${secret}\n`, password: 'p' } }]) {
+      let message = '';
+      try {
+        resolve({ http });
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message, JSON.stringify(http)).toMatch(/invalid config key "http\./);
+      expect(message).not.toContain(secret);
+    }
+  });
+
+  it('reduces each apiOrigins entry to its origin', () => {
+    expect(resolve({ apiOrigins: ['https://api.example.com', 'http://127.0.0.1:4000/', 'https://API.example.org:443'] }).apiOrigins).toEqual([
+      'https://api.example.com',
+      'http://127.0.0.1:4000',
+      'https://api.example.org',
+    ]);
+  });
+
+  it.each([
+    ['a path', 'https://api.example.com/v1'],
+    ['a query', 'https://api.example.com?x=1'],
+    ['a non-http scheme', 'ftp://api.example.com'],
+    ['a bare host', 'api.example.com'],
+    ['user info', 'https://user:pw@api.example.com'],
+  ])('rejects an apiOrigins entry with %s, asking for an origin', (_name, entry) => {
+    expect(() => resolve({ apiOrigins: [entry] })).toThrow(/invalid config key "apiOrigins\.0": must be an origin/);
+  });
+});
+
+describe('SMOKEJUMPER_HEADERS (the Action headers input)', () => {
+  const base = () => resolveConfig({ baseURL: 'http://x', http: { headers: { 'X-Keep': 'a', 'X-Over': 'old' } } }, '/r', null);
+
+  it('parses Name: value lines, skipping blank lines and CRLF endings, and keeps colons inside a value', () => {
+    expect(parseHeaderLines('x-a: 1\r\n\r\nX-B:  two words \nx-c: https://h:80/p\n')).toEqual({
+      'x-a': '1',
+      'X-B': 'two words',
+      'x-c': 'https://h:80/p',
+    });
+  });
+
+  it.each([
+    ['a line without a colon', 'x-a 1', 1],
+    ['an empty value', 'x-a: 1\nx-b:   ', 2],
+    ['an invalid header name', 'x-a: 1\nx b: 2', 2],
+    ['an empty name', ': value', 1],
+  ])('rejects %s and names the line but not the text', (_name, text, line) => {
+    let message = '';
+    try {
+      parseHeaderLines(text, 'SMOKEJUMPER_HEADERS');
+    } catch (e) {
+      expect(e).toBeInstanceOf(ConfigError);
+      message = (e as Error).message;
+    }
+    expect(message).toBe(`SMOKEJUMPER_HEADERS line ${line} must be "Name: value" with a valid header name and a value`);
+  });
+
+  it('merges the env headers over the config headers, replacing a header of the same name in any letter case', () => {
+    const merged = applyEnvHeaders(base(), { SMOKEJUMPER_HEADERS: 'x-over: new\nX-Added: 1' });
+    expect(merged.http.headers).toEqual({ 'X-Keep': 'a', 'x-over': 'new', 'X-Added': '1' });
+  });
+
+  it('leaves the config untouched when the variable is unset or blank', () => {
+    expect(applyEnvHeaders(base(), {}).http.headers).toEqual({ 'X-Keep': 'a', 'X-Over': 'old' });
+    expect(applyEnvHeaders(base(), { SMOKEJUMPER_HEADERS: ' \n ' }).http.headers).toEqual({ 'X-Keep': 'a', 'X-Over': 'old' });
+  });
+
+  it('keeps credentials and ignoreHTTPSErrors when it adds headers to a config that had none', () => {
+    const c = resolveConfig({ baseURL: 'http://x', http: { credentials: { username: 'u', password: 'p' }, ignoreHTTPSErrors: true } }, '/r', null);
+    expect(applyEnvHeaders(c, { SMOKEJUMPER_HEADERS: 'x-a: 1' }).http).toEqual({
+      headers: { 'x-a': '1' },
+      credentials: { username: 'u', password: 'p' },
+      ignoreHTTPSErrors: true,
+    });
   });
 });
