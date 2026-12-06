@@ -673,6 +673,73 @@ const CASES: GoldenCase[] = [
     expected: { affected: ALL, escalated: true, rule: 'unmapped', warning: /lib\/fenced\.ts/ },
   },
 
+  // The ignore rescue covers everything step 5 collects, not only pages (final review B9).
+  {
+    name: 'an ignored mock that only an uncovered API route imports escalates as unmapped, not ignored',
+    setup: (r) => {
+      writeFile(r, 'tests/mocks/products.ts', 'export const products = [1, 2];\n');
+      writeFile(r, 'app/api/products/route.ts', "import { products } from '../../../tests/mocks/products';\n\nexport async function GET() {\n  return Response.json(products);\n}\n");
+    },
+    edit: (r) => append(r, 'tests/mocks/products.ts'),
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'unmapped',
+      ignored: [],
+      detail: "reaches API route app/api/products/route.ts, which no spec's sources glob matches",
+      warning: /tests\/mocks\/products\.ts/,
+    },
+  },
+  {
+    name: 'an ignored JSON file that only an uncovered API route imports escalates as unmapped, not ignored',
+    setup: (r) => {
+      writeFile(r, 'docs/openapi.json', '{ "openapi": "3.1.0" }\n');
+      writeFile(r, 'app/api/products/route.ts', "import spec from '../../../docs/openapi.json';\n\nexport async function GET() {\n  return Response.json(spec);\n}\n");
+    },
+    edit: (r) => append(r, 'docs/openapi.json', '\n'),
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'unmapped',
+      ignored: [],
+      detail: "reaches API route app/api/products/route.ts, which no spec's sources glob matches",
+    },
+  },
+  {
+    name: 'an ignored mock that only an API route covered by a sources glob imports selects that spec',
+    specs: (base, r) => [...base, extraSpec(r, 'products-api', '/api/products', ['app/api/products/**'])],
+    setup: (r) => {
+      writeFile(r, 'tests/mocks/products.ts', 'export const products = [1, 2];\n');
+      writeFile(r, 'app/api/products/route.ts', "import { products } from '../../../tests/mocks/products';\n\nexport async function GET() {\n  return Response.json(products);\n}\n");
+    },
+    edit: (r) => append(r, 'tests/mocks/products.ts'),
+    expected: { affected: ['products-api'], escalated: false, ignored: [], reason: { 'products-api': ['tests/mocks/products.ts'] } },
+  },
+  {
+    name: 'an ignored file that only a metadata file imports escalates as unmapped, not ignored',
+    setup: (r) => {
+      writeFile(r, 'tests/mocks/title.ts', "export const title = 'Mock';\n");
+      writeFile(r, 'app/opengraph-image.tsx', "import { title } from '../tests/mocks/title';\n\nexport default function Image() {\n  return title;\n}\n");
+    },
+    edit: (r) => append(r, 'tests/mocks/title.ts'),
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'unmapped',
+      ignored: [],
+      detail: "reaches only metadata files (app/opengraph-image.tsx), no page, and no spec's sources glob matches it",
+    },
+  },
+  {
+    name: 'an ignored test helper that only a test file imports is still ignored (control)',
+    setup: (r) => {
+      writeFile(r, 'tests/helpers.ts', 'export const helper = 1;\n');
+      writeFile(r, 'tests/a.test.ts', "import { helper } from './helpers';\n\nexport const used = helper;\n");
+    },
+    edit: (r) => append(r, 'tests/helpers.ts'),
+    expected: { affected: [], escalated: false, ignored: ['tests/helpers.ts'] },
+  },
+
   // mdx-components is injected by Next into every MDX page, so nothing imports it (final review B4).
   {
     name: 'a component imported by mdx-components.tsx and by one TSX page escalates as global, because every MDX page renders it',

@@ -69,7 +69,7 @@ A file matching one of these globs, or a glob in the config's `impact.ignore`, i
 Not ignored, though a glob matches, when:
 
 - a spec's `sources` glob matches the file (a Markdown file under `content/**` that a spec names selects that spec);
-- the import graph walks from the file up to a page, a layout or a global file, as for a helper under `components/__tests__/` that a page imports, or a Markdown file a page imports (the walk is for adapters that map routes: `nextjs-app` and `astro`);
+- the import graph walks from the file up to a page, a layout, a global file, an API route or a metadata file, as for a helper under `components/__tests__/` that a page imports, a Markdown file a page imports, or a mock under `tests/` that an API route imports (the walk is for adapters that map routes: `nextjs-app` and `astro`; the rules of step 5 then apply, so a mock only an uncovered API route imports escalates as `unmapped`);
 - it is a content page by its path, whatever the framework: `app/**/page.md` and `page.mdx` (also under `src/app/`), and `src/pages/**/*.md`, `*.mdx` and `*.astro`. `nextjs-app` and `astro` map it to a route; the other frameworks cannot, so the file escalates as `unmapped`;
 - under `astro` only, it is a Markdown or MDX file under `src/content/` (a content collection; see [`astro`](#astro)): it escalates as `unmapped` unless a `sources` glob names it.
 

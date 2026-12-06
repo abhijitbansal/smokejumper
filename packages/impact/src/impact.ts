@@ -335,7 +335,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   /**
    * What happens to a file an ignore glob (built-in or config) matches: null when an explicit hint
    * keeps it in play (a spec's `sources` glob, a content page, or an import-graph walk from the file
-   * that reaches a page or a global file), else the result for an ignored file. Only an ignored
+   * that reaches a page, a global file, an API route or a metadata file), else the result for an ignored file. Only an ignored
    * code file escalates when the tsconfig is unreadable, since it may be imported through an alias.
    */
   function ignoreVerdict(change: ChangedFile, rel: string): FileResult | null {
@@ -344,8 +344,10 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     const unreadable = isCodeFile(rel) ? tsconfigEscalation(rel) : null;
     if (unreadable !== null) return unreadable;
     if (importGraph().configErrors.length === 0 && importGraph().has(join(projectRoot, rel))) {
+      // Anything step 5 collects keeps the file: a page, a global file, an API route or a metadata
+      // file (the unmapped rules then apply, as for the same file at a path no glob ignores).
       const walk = walkUp(rel);
-      if (walk.routes.size > 0 || walk.global !== null) return null;
+      if (walk.routes.size > 0 || walk.global !== null || walk.apis.length > 0 || walk.metadata.length > 0) return null;
     }
     return ignored();
   }
