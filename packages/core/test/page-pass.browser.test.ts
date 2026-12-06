@@ -304,6 +304,8 @@ describe('runPagePass', () => {
   });
 
   describe('where the page landed', () => {
+    const jsPage = (script: string) =>
+      `<!doctype html><html lang="en"><title>js</title><body><h1>js</h1><script>setTimeout(() => { ${script}; }, 100);</script></body></html>`;
     let foreign: TestServer;
     let sameOrigin: TestServer;
     beforeAll(async () => {
@@ -315,6 +317,10 @@ describe('runPagePass', () => {
           '/go-login': respond.redirect('/login?next=%2Fgo-login'),
           '/go-sso': respond.redirect('/sso/start'),
           '/go-dashboard': respond.redirect('/dashboard'),
+          // client-side redirects: the page loads, then a script sends the browser on while the pass waits for idle
+          '/js-login': respond.html(jsPage("location.replace('/login')")),
+          '/js-offsite': (req, res) => respond.html(jsPage(`location.replace('${foreign.url}/landing')`))(req, res),
+          '/js-stay': respond.html(jsPage("document.title = 'still here'")),
           '/login': ok,
           '/sso/start': ok,
           '/dashboard': ok,
@@ -358,8 +364,8 @@ describe('runPagePass', () => {
       expect(r.links).toEqual([]);
     });
 
-    it('a spec with auth that lands on /login gates as redirected to the login page and runs no checks', async () => {
-      const { r, calls } = await land('/go-login', { hasAuth: true }, [trigger]);
+    it('a page that lands on /login gates as redirected to the login page and runs no checks', async () => {
+      const { r, calls } = await land('/go-login', {}, [trigger]);
       expect(calls).toEqual(['setup']);
       expect(r.findings).toHaveLength(1);
       expect(r.findings[0]).toMatchObject({ checkId: 'page', target: 'redirected-to-login', severity: 'high', gating: true, route: '/go-login' });
@@ -367,29 +373,42 @@ describe('runPagePass', () => {
       expect(r.findings[0]!.message).toContain('/login');
     });
 
-    it('the same redirect without auth is an ordinary page: checks run and nothing gates', async () => {
-      const { r, calls } = await land('/go-login', {}, [trigger]);
-      expect(calls).toEqual(['setup', 'collect', 'evaluate']);
-      expect(r.findings.map((f) => f.checkId)).toEqual(['overflow']);
-    });
-
-    it('a redirect to a page that is not a login path is an ordinary page even with auth', async () => {
-      const { r, calls } = await land('/go-dashboard', { hasAuth: true });
+    it('a redirect to a page that is not a login path is an ordinary page', async () => {
+      const { r, calls } = await land('/go-dashboard');
       expect(calls).toEqual(['setup', 'collect', 'evaluate']);
       expect(r.findings).toEqual([]);
     });
 
     it('configured loginPaths replace the defaults', async () => {
-      const sso = await land('/go-sso', { hasAuth: true, loginPaths: ['/sso/**'] });
+      const sso = await land('/go-sso', { loginPaths: ['/sso/**'] });
       expect(sso.r.findings.map((f) => f.target)).toEqual(['redirected-to-login']);
-      const defaults = await land('/go-login', { hasAuth: true, loginPaths: ['/sso/**'] });
+      const defaults = await land('/go-login', { loginPaths: ['/sso/**'] });
       expect(defaults.r.findings).toEqual([]);
     });
 
     it('a login page requested directly is not a redirect', async () => {
-      const { r, calls } = await land('/login', { hasAuth: true });
+      const { r, calls } = await land('/login');
       expect(calls).toEqual(['setup', 'collect', 'evaluate']);
       expect(r.findings).toEqual([]);
+    });
+
+    it('a script that sends the page to /login after load gates and runs no check on the login page', async () => {
+      const { r, calls } = await land('/js-login', {}, [trigger]);
+      expect(calls).toEqual(['setup']);
+      expect(r.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-to-login', true]]);
+      expect(r.links).toEqual([]);
+    });
+
+    it('a script that sends the page to another origin after load gates and runs no check there', async () => {
+      const { r, calls } = await land('/js-offsite', {}, [trigger]);
+      expect(calls).toEqual(['setup']);
+      expect(r.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-offsite', true]]);
+    });
+
+    it('a script that changes the page without leaving it is an ordinary page (positive control)', async () => {
+      const { r, calls } = await land('/js-stay', {}, [trigger]);
+      expect(calls).toEqual(['setup', 'collect', 'evaluate']);
+      expect(r.findings.map((f) => f.checkId)).toEqual(['overflow']);
     });
   });
 

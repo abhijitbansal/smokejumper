@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Spec } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
-import { classifyLanding, landingFinding } from './landing';
+import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { cropFinding, DEFAULT_EXCLUDES, MAX_CROPS, recordRequests, suppressionsFor } from './page-pass';
 import { viewportFor } from './viewport';
 import type {
@@ -28,8 +28,7 @@ export interface FlowPassInput {
   checks: CheckPlugin[];
   checksConfig?: ChecksConfig;
   storageState?: string;
-  /** The spec signs in (`auth`): landing on a login path gates the pass. Derived from the spec when omitted. */
-  hasAuth?: boolean;
+  /** Paths that count as the login page (landing on one gates the pass); default `DEFAULT_LOGIN_PATHS`. */
   loginPaths?: string[];
   devServer: boolean;
   links: LinkStatusCache;
@@ -111,9 +110,9 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     }
 
     // Another origin, or the login page for a spec that signs in: no check or flow runs there (D141).
-    const landing = navigated
-      ? classifyLanding(url, page.url(), { hasAuth: input.hasAuth ?? spec.frontmatter.auth !== undefined, loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS })
-      : null;
+    const classify = (): LandingProblem | null =>
+      classifyLanding(url, page.url(), { loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS });
+    let landing = navigated ? classify() : null;
 
     const flows: FlowResult[] = [];
     const judgments: Judgment[] = [];
@@ -124,6 +123,11 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         warnings.push(`network did not go idle within ${networkIdleMs} ms on ${url}; continuing`);
       }
       await page.waitForTimeout(settleMs);
+      // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
+      landing = classify();
+    }
+
+    if (navigated && landing === null) {
       for (const { plugin, session } of sessions) {
         try {
           await session.collect(page);

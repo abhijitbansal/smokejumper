@@ -149,6 +149,39 @@ describe('flow pass', () => {
     }
   });
 
+  it('a flows page that a script sends to /login after load runs no flow and gates (D141)', async () => {
+    const sender = await startServer({
+      routes: {
+        '/shop': respond.html(
+          '<!doctype html><html lang="en"><title>s</title><body><h1>Shop</h1><script>setTimeout(() => { location.replace("/login"); }, 100);</script></body></html>',
+        ),
+        '/login': respond.html('<!doctype html><title>l</title><h1>Login</h1>'),
+      },
+    });
+    try {
+      const flowCalls: string[] = [];
+      const flows: FlowExecutor = {
+        async run(_page, input) {
+          flowCalls.push(input.flow.id);
+          return flowResult(input.flow.id, 'passed');
+        },
+      };
+      const s = spec(FLOWS);
+      const runDir = await makeTempDir('sj-fp-');
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: sender.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
+        },
+        { checks: [], log: silentLogger, browser, flows },
+      );
+      expect(flowCalls).toEqual([]);
+      expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-to-login', true]]);
+    } finally {
+      await sender.close();
+    }
+  });
+
   it('turns a failed flow into a high, gating finding with source flow and the failing step in the target', async () => {
     const flows: FlowExecutor = {
       async run(_page, input) {

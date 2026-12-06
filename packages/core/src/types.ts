@@ -175,7 +175,7 @@ export interface RunPlan {
   devServer: boolean;
   runDir: string;
   deadline: number;
-  /** Paths that count as the login page for a spec with `auth` (config `loginPaths`); default `DEFAULT_LOGIN_PATHS`. */
+  /** Paths that count as the login page (config `loginPaths`); default `DEFAULT_LOGIN_PATHS`. */
   loginPaths?: string[];
 }
 export interface RunDeps {

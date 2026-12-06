@@ -8,7 +8,7 @@ import { ConfigError } from './errors';
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
 
-/** Paths that mean "the app sent me to sign in" when a spec with `auth` lands on one (D141). */
+/** Paths that mean "the app sent me to sign in" when a page lands on one (D141). */
 export const DEFAULT_LOGIN_PATHS: readonly string[] = ['/login', '/signin', '/sign-in', '/auth'];
 
 export interface ModelPricing {

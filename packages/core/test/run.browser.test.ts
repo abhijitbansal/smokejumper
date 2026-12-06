@@ -14,6 +14,8 @@ import {
   InfraError,
   silentLogger,
   type CheckPlugin,
+  type FlowExecutor,
+  type FlowResult,
   type RawFinding,
   type ReportMeta,
   type RunPlan,
@@ -463,7 +465,7 @@ describe('executeRun', () => {
 
   describe('a spec with auth that is sent to the login page', () => {
     /** A saved login that /members no longer accepts, and a setup script that visits `setupRoute`. */
-    const expiredLogin = async (setupRoute: string) => {
+    const expiredLogin = async (setupRoute: string, opts: { setupSource?: string; flows?: boolean } = {}) => {
       await fresh();
       await mkdir(join(root, '.auth'), { recursive: true });
       await mkdir(join(root, 'smokejumper'), { recursive: true });
@@ -473,21 +475,38 @@ describe('executeRun', () => {
       );
       await writeFile(
         join(root, 'smokejumper', 'auth.setup.ts'),
-        `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '${setupRoute}'); };\n`,
+        opts.setupSource ??
+          `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '${setupRoute}'); };\n`,
       );
       const config = resolveConfig(
         { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
         root,
         null,
       );
-      const spec = mkSpec('members', 'route: /members\npurpose: p\nauth: user\nstatus: approved');
+      const flowCalls: string[] = [];
+      const flows: FlowExecutor = {
+        async run(_page, input): Promise<FlowResult> {
+          flowCalls.push(input.flow.id);
+          return { specId: input.spec.id, route: '/members', flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+        },
+      };
+      // flows only: no page job, so the first sign-in problem is met by the flows pass alone (no race with a page job's refresh)
+      const spec = opts.flows
+        ? mkSpec('members', 'route: /members\npurpose: p\nauth: user\nflows:\n  - id: buy\n    steps: [Click buy]\nstatus: approved')
+        : mkSpec('members', 'route: /members\npurpose: p\nauth: user\nstatus: approved');
+      const target = opts.flows
+        ? { spec, url: '/members', viewports: [], flowViewport: 1440 }
+        : { spec, url: '/members', viewports: [375, 768, 1440], flowViewport: null };
       server.requests.length = 0;
-      const outcome = await executeRun(
-        basePlan({ targets: [{ spec, url: '/members', viewports: [375, 768, 1440], flowViewport: null }] }),
-        { checks: [], log: silentLogger, browser, auth: createAuthStates(config, { browser, baseURL: server.url }) },
-      );
+      const outcome = await executeRun(basePlan({ targets: [target] }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+        ...(opts.flows ? { flows } : {}),
+        auth: createAuthStates(config, { browser, baseURL: server.url }),
+      });
       const hits = (path: string) => server.requests.filter((q) => q.url === path).length;
-      return { outcome, hits };
+      return { outcome, hits, flowCalls };
     };
 
     it('re-runs the auth setup once, however many viewports hit the redirect, then gates', async () => {
@@ -510,6 +529,159 @@ describe('executeRun', () => {
       expect(hits('/setup-fresh')).toBe(1);
       expect(outcome.findings).toEqual([]);
       expect(outcome.pages.map((p) => [p.viewport, p.status])).toEqual([[375, 200], [768, 200], [1440, 200]]);
+    });
+
+    it('a setup script that throws on refresh warns with its message and the page still gates', async () => {
+      const { outcome, hits } = await expiredLogin('/unused', { setupSource: "export default async () => { throw new Error('idp is down'); };\n" });
+      expect(hits('/members')).toBe(3); // no retry: there is no fresh state to try
+      const byViewport = [...outcome.findings].sort((a, b) => a.viewport - b.viewport);
+      expect(byViewport.map((f) => [f.checkId, f.target, f.viewport, f.gating])).toEqual([
+        ['page', 'redirected-to-login', 375, true],
+        ['page', 'redirected-to-login', 768, true],
+        ['page', 'redirected-to-login', 1440, true],
+      ]);
+      expect(outcome.warnings).toContain('auth state "user" could not be refreshed: idp is down');
+      expect(outcome.warnings.some((w) => w.includes('setup ran again'))).toBe(false);
+    });
+
+    it('the flows pass signs in again once and runs its flows after a fresh sign-in', async () => {
+      const { outcome, hits, flowCalls } = await expiredLogin('/setup-fresh', { flows: true });
+      expect(hits('/setup-fresh')).toBe(1);
+      expect(hits('/members')).toBe(2); // the first try and one retry
+      expect(flowCalls).toEqual(['buy']);
+      expect(outcome.findings).toEqual([]);
+      expect(outcome.pages.map((p) => [p.kind, p.viewport, p.status])).toEqual([['flows', 1440, 200]]);
+    });
+
+    it('the flows pass runs no flow and gates when the sign-in is still stale after the re-run', async () => {
+      const { outcome, hits, flowCalls } = await expiredLogin('/setup-stale', { flows: true });
+      expect(hits('/setup-stale')).toBe(1);
+      expect(hits('/members')).toBe(2);
+      expect(flowCalls).toEqual([]);
+      expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating, f.specId])).toEqual([['page', 'redirected-to-login', true, 'members']]);
+      expect(outcome.warnings).toContain('auth state "user" looked expired (/members was sent to the login page); setup ran again');
+    });
+  });
+
+  describe('a spec without auth that is sent to the login page (Review Focus 1)', () => {
+    it('every such spec gates as redirected to the login page, never a pass, and no check runs on the login page', async () => {
+      await fresh();
+      const wall = await startServer({
+        routes: { '/': respond.redirect('/login'), '/pricing': respond.redirect('/login'), '/login': page('Login') },
+      });
+      try {
+        const seen: string[] = [];
+        const recorder: CheckPlugin = {
+          id: 'overflow',
+          listener: false,
+          create: (ctx) => ({
+            async setup() {},
+            async collect() {
+              seen.push(new URL(ctx.url).pathname);
+            },
+            async evaluate(): Promise<RawFinding[]> {
+              return [];
+            },
+          }),
+        };
+        const home = mkSpec('home', 'route: /\npurpose: p\nstatus: approved');
+        const pricing = mkSpec('pricing', 'route: /pricing\npurpose: p\nstatus: approved');
+        const outcome = await executeRun(
+          basePlan({
+            baseURL: wall.url,
+            targets: [
+              { spec: home, url: '/', viewports: [1440], flowViewport: null },
+              { spec: pricing, url: '/pricing', viewports: [1440], flowViewport: null },
+            ],
+          }),
+          { checks: [recorder], log: silentLogger, browser },
+        );
+        expect(seen).toEqual([]);
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating]).sort()).toEqual([
+          ['/', 'page', 'redirected-to-login', true],
+          ['/pricing', 'page', 'redirected-to-login', true],
+        ]);
+      } finally {
+        await wall.close();
+      }
+    });
+  });
+
+  describe('crawl: a spec page that the link probe already saw redirected', () => {
+    it('keeps a spec page that the probe saw sent to /login, so it gates; a link with no spec is still crawled where it lands', async () => {
+      await fresh();
+      await mkdir(join(root, '.auth'), { recursive: true });
+      await writeFile(
+        join(root, '.auth', 'user.json'),
+        JSON.stringify({ cookies: [{ name: 'members-session', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+      );
+      const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+      const site = await startServer({
+        routes: {
+          '/': page('Home', '<a href="/members">members</a> <a href="/other">other</a>'),
+          '/members': respond.redirect('/login'),
+          '/other': respond.redirect('/login'),
+          '/login': page('Login'),
+        },
+      });
+      try {
+        const spec = mkSpec('members', 'route: /members\npurpose: p\nauth: user\nstatus: approved');
+        const outcome = await executeRun(
+          basePlan({
+            mode: 'crawl',
+            baseURL: site.url,
+            specs: [spec],
+            crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] },
+          }),
+          { checks: [], log: silentLogger, browser, auth: createAuthStates(config, { browser, baseURL: site.url }) },
+        );
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/login', '/members']);
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/members', 'page', 'redirected-to-login', true]]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('keeps a spec page that the probe saw sent to another origin, so it gates; a link with no spec only warns', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/': page('Home', '<a href="/sso">sso</a> <a href="/out">out</a>'),
+          '/sso': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+          '/out': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+        },
+      });
+      try {
+        const spec = mkSpec('sso', 'route: /sso\npurpose: p\nstatus: approved');
+        const outcome = await executeRun(
+          basePlan({
+            mode: 'crawl',
+            baseURL: site.url,
+            specs: [spec],
+            crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] },
+          }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/sso']);
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/sso', 'page', 'redirected-offsite', true]]);
+        expect(outcome.warnings.some((w) => w.includes('cross-origin redirect') && w.includes('/out'))).toBe(true);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a start URL that is sent to another origin gates instead of crawling nothing', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': (req, res) => respond.redirect(`${other.url}/x`)(req, res) } });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/', 'page', 'redirected-offsite', true]]);
+      } finally {
+        await site.close();
+      }
     });
   });
 });

@@ -5,12 +5,14 @@ import {
   matchesPathGlobs,
   routeMatches,
   CHECK_KEYS,
+  DEFAULT_LOGIN_PATHS,
   type ChecksConfig,
   type Spec,
 } from '@smokejumper/spec';
 import { InfraError } from './errors';
 import { createLinkStatusCache } from './link-status';
 import { runFlowPass } from './flow-pass';
+import { classifyLanding } from './landing';
 import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
 import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
@@ -125,7 +127,6 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         checks: deps.checks,
         ...(job.spec ? { checksConfig: job.spec.frontmatter.checks } : {}),
         ...(state ? { storageState: state } : {}),
-        hasAuth: authName !== undefined,
         ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
         devServer: plan.devServer,
         links,
@@ -264,17 +265,25 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           return null;
         }
         const final = normalizeUrl(res.finalUrl ?? url);
-        if (new URL(final).origin !== origin) {
+        // The probe followed a redirect. For a page the spec asked for (or the start URL) that is a problem to
+        // report, so the page is kept as requested and the page pass finds the same redirect and gates (D141).
+        // Any other link is crawled where it landed, or skipped when that is another origin.
+        const problem = classifyLanding(url, final, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS });
+        const keepRequested =
+          (problem === 'redirected-offsite' && (spec !== undefined || isStart)) ||
+          (problem === 'redirected-to-login' && spec !== undefined);
+        if (problem === 'redirected-offsite' && !keepRequested) {
           warnings.push(`cross-origin redirect from ${url} to ${final}; not visited`);
           return null;
         }
-        if (visited.has(final)) return null;
+        const admitted = keepRequested ? normalizeUrl(url) : final;
+        if (visited.has(admitted)) return null;
         if (visited.size >= crawl.maxPages) {
           capped++;
           return null;
         }
-        visited.add(final);
-        return final;
+        visited.add(admitted);
+        return admitted;
       };
 
       let frontier: string[] = [];

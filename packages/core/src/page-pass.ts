@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
 import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesPathGlobs, type ChecksConfig, type Suppression } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
-import { classifyLanding, landingFinding } from './landing';
+import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -31,9 +31,7 @@ export interface PagePassInput {
   checks: CheckPlugin[];
   checksConfig?: ChecksConfig;
   storageState?: string;
-  /** The spec that asked for this page signs in (`auth`): landing on a login path is then a gating finding. */
-  hasAuth?: boolean;
-  /** Paths that count as the login page; default `DEFAULT_LOGIN_PATHS`. */
+  /** Paths that count as the login page (landing on one is a gating finding); default `DEFAULT_LOGIN_PATHS`. */
   loginPaths?: string[];
   devServer: boolean;
   links: LinkStatusCache;
@@ -197,12 +195,9 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
 
     // A page that landed on another origin, or on the login page for a spec that signs in, is not the page
     // the spec asked for: record that and run no check on it (D141).
-    const landing = navigated
-      ? classifyLanding(input.url, page.url(), {
-          hasAuth: input.hasAuth === true,
-          loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS,
-        })
-      : null;
+    const classify = (): LandingProblem | null =>
+      classifyLanding(input.url, page.url(), { loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS });
+    let landing = navigated ? classify() : null;
 
     if (navigated && landing === null) {
       try {
@@ -211,6 +206,11 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         warnings.push(`network did not go idle within ${networkIdleMs} ms on ${input.url}; continuing`);
       }
       await page.waitForTimeout(settleMs);
+      // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
+      landing = classify();
+    }
+
+    if (navigated && landing === null) {
       for (const { plugin, session } of sessions) {
         try {
           await session.collect(page);
