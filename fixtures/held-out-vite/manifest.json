@@ -62,7 +62,7 @@
     "pendingReason": "the error is thrown only after a native confirm() is accepted and a flow cannot accept a dialog yet; Playwright dismisses it (roadmap item 4, dialog accept and dismiss)"
   },
   {
-    "id": "trap-backoff-poller",
+    "id": "trap-backoff-poller-allowed",
     "route": "/status",
     "check": "duplicate-requests",
     "expected": "no-finding",
