@@ -28,6 +28,8 @@ export interface RunOptions extends GlobalOptions {
   allowEmpty?: boolean;
 }
 
+const NO_SPECS_YET = 'no specs yet: run smokejumper plan <url> to draft some';
+
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** What the impact map decided, on stderr before the run: the specs, each escalation with its file, each warning. */
@@ -80,7 +82,9 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
         return 2;
       }
     }
-    if (specs.length === 0) {
+    // A project that has just run init has no spec. A plain run then has nothing to run, which is an error; the
+    // pull request check (--changed) is told below, once the diff is known, whether a new page needs a draft.
+    if (specs.length === 0 && !options.changed) {
       io.err(`error: no specs found in ${config.specsDir}. Add spec files there (see the README).\n`);
       return 2;
     }
@@ -111,6 +115,12 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
         ignore: config.impact.ignore,
         global: config.impact.global,
       });
+      // No spec and no new page in the diff: the check has nothing to do, and a failing first pull request would
+      // only teach the user to switch it off. A new page falls through to the drafting path (a draft is not a gate).
+      if (loaded.specs.length === 0 && impact.newRoutes.length === 0) {
+        io.err(`${NO_SPECS_YET}\n`);
+        return 0;
+      }
       const affected = new Set(impact.affected);
       const selected = specs.filter((s) => affected.has(s.id));
       // The diff affects specs and --spec leaves every one of them out: nothing would run, and a quiet

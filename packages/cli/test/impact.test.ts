@@ -362,6 +362,61 @@ describe('run --changed says what the impact map decided', () => {
     expect(f.stderr()).toBe('error: --allow-empty only applies together with --changed\n');
   });
 
+  describe('with no spec at all (a project that has just run init)', () => {
+    const NO_SPECS: Record<string, string> = Object.fromEntries(
+      Object.entries(BASE).filter(([file]) => !file.startsWith('smokejumper/specs/')).concat([['smokejumper/specs/.gitkeep', '']]),
+    );
+    /** A committed project with no spec; `repo` merges over BASE, so build it directly. */
+    function noSpecRepo(): string {
+      const dir = mkdtempSync(join(tmpdir(), 'sj-nospec-'));
+      dirs.push(dir);
+      writeFiles(dir, NO_SPECS);
+      git(dir, 'init', '-q', '-b', 'main');
+      commitAll(dir, 'base');
+      return dir;
+    }
+
+    it('run --changed exits 0 and says how to draft specs when the diff touches no route', async () => {
+      const dir = noSpecRepo();
+      writeFiles(dir, { 'README.md': '# shop v2\n' });
+      const r = await prepare(dir, {});
+      expect(r.result).toBe(0);
+      expect(r.stderr).toBe('no specs yet: run smokejumper plan <url> to draft some\n');
+    });
+
+    it('says it also with --quiet, since it is the only reason nothing ran', async () => {
+      const dir = noSpecRepo();
+      writeFiles(dir, { 'README.md': '# shop v2\n' });
+      const r = await prepare(dir, { quiet: true });
+      expect(r.result).toBe(0);
+      expect(r.stderr).toBe('no specs yet: run smokejumper plan <url> to draft some\n');
+    });
+
+    it('run without --changed still exits 2 for a project with no spec (positive control)', async () => {
+      const f = fakeIo(noSpecRepo());
+      expect(await prepareRun({}, f.io)).toBe(2);
+      expect(f.stderr()).toBe('error: no specs found in smokejumper/specs. Add spec files there (see the README).\n');
+    });
+
+    it('run --changed with a new page and no spec goes on to the drafting path instead of the no-specs exit', async () => {
+      const dir = noSpecRepo();
+      writeFiles(dir, { 'app/pricing/page.tsx': "export default function Pricing() {\n  return 'pricing';\n}\n" });
+      const r = await prepare(dir, {});
+      expect(r.stderr).toBe('impact: 0 of 0 specs affected\n');
+      if (typeof r.result === 'number') throw new Error(`expected something to execute, got exit ${r.result}`);
+      expect(r.result.targets).toEqual([]);
+      expect(r.result.changed?.impact.newRoutes).toEqual(['/pricing']);
+    });
+
+    it('run --changed --spec still exits 2 when no spec exists to match', async () => {
+      const dir = noSpecRepo();
+      writeFiles(dir, { 'README.md': '# shop v2\n' });
+      const r = await prepare(dir, { spec: 'cart' });
+      expect(r.result).toBe(2);
+      expect(r.stderr).toBe('error: --spec "cart" matches no spec. Spec ids: (none found in smokejumper/specs)\n');
+    });
+  });
+
   it('registers --allow-empty on run', async () => {
     const dir = repo();
     await expect(programWith(registerRun, fakeIo(dir).io).run(['run', '--allow-empty', '--bogus'])).rejects.toMatchObject({ code: 'commander.unknownOption' });

@@ -172,6 +172,18 @@ describe('files the build copies into the package', () => {
     expect(r.stdout.trim()).toBe(manifest.version);
   });
 
+  it('the built CLI exits 2 on an old Node, naming the minimum and the version found', async () => {
+    // A preload makes this Node report 20.11.1; the CLI is the real bundle, run as a child process.
+    const dir = await realpath(await makeTempDir('sj-oldnode-'));
+    const preload = join(dir, 'old-node.mjs');
+    await writeFile(preload, "Object.defineProperty(process.versions, 'node', { value: '20.11.1' });\n");
+    const old = await run(process.execPath, ['--import', preload, join(cliDir, 'dist', 'cli.js'), '--version'], { cwd: dir });
+    expect(old).toEqual({ code: 2, stdout: '', stderr: 'error: smokejumper needs Node 22.18 or later (found 20.11.1)\n' });
+    // positive control: the same command on this Node answers
+    const current = await run(process.execPath, [join(cliDir, 'dist', 'cli.js'), '--version'], { cwd: dir });
+    expect(current).toMatchObject({ code: 0, stderr: '' });
+  });
+
   it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {
     const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/package.json'];
     const r = await run('git', ['check-ignore', ...paths], { cwd: repoRoot });
@@ -216,7 +228,9 @@ describe('npm pack --dry-run --json', () => {
     const [entry, ...others] = JSON.parse(pack.stdout) as Array<{ name: string; files: Array<{ path: string }> }>;
     expect(others).toEqual([]);
     const paths = (entry?.files ?? []).map((f) => f.path).sort();
-    const chunks = paths.filter((p) => /^dist\/chunk-[A-Z0-9]+\.js$/.test(p));
+    // `main-<hash>.js` is the CLI proper, which bin.ts imports only after its Node version check.
+    const chunks = paths.filter((p) => /^dist\/(chunk|main)-[A-Z0-9]+\.js$/.test(p));
+    expect(chunks.filter((p) => p.startsWith('dist/main-'))).toHaveLength(1);
     expect(paths.filter((p) => !chunks.includes(p))).toEqual([
       'LICENSE',
       'README.md',
@@ -227,7 +241,7 @@ describe('npm pack --dry-run --json', () => {
       'skills/smokejumper/SKILL.md',
     ]);
     // The shared chunks are hash-named; every one tsup wrote must ship, since index.js and cli.js import them.
-    const written = (await readdir(join(cliDir, 'dist'))).filter((f) => f.startsWith('chunk-')).map((f) => `dist/${f}`);
+    const written = (await readdir(join(cliDir, 'dist'))).filter((f) => /^(chunk|main)-/.test(f)).map((f) => `dist/${f}`);
     expect(chunks).toEqual(written.sort());
     expect(paths.filter((p) => /^(src|test)\//.test(p))).toEqual([]);
   });

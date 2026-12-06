@@ -20,7 +20,7 @@ How it fits together: [docs/architecture.md](docs/architecture.md) (with an [int
 
 ## Requirements
 
-- Node.js 22.18 or later. Node strips TypeScript types itself, which is how `smokejumper.config.ts` and the auth setup script load.
+- Node.js 22.18 or later. Node strips TypeScript types itself, which is how `smokejumper.config.ts` and the auth setup script load. On an older Node the CLI exits 2 at once and says which version it found.
 - Chromium, installed through Playwright (step 2 below).
 - git, for `npx smokejumper impact`.
 

@@ -178,7 +178,7 @@ Options:
 
 Runs the checks for the specs: each spec's `url` (or its `route`) at each of its viewports, against the config's `baseURL`.
 
-- Needs a config. Every spec in `specsDir` is parsed first: any invalid spec exits 2 with the list of errors, and suppressions without a reason print warnings. No spec at all exits 2.
+- Needs a config. Every spec in `specsDir` is parsed first: any invalid spec exits 2 with the list of errors, and suppressions without a reason print warnings. No spec at all exits 2, except for `--changed` (below).
 - `--spec <glob>` keeps the specs whose id (`checkout`) or file path (`smokejumper/specs/checkout.md`, relative to the config's directory) matches the glob, for example `--spec checkout` or `--spec 'checkout*'`. A glob that matches nothing exits 2 and lists the spec ids.
 - `--base-url <url>` replaces `baseURL` for this run (an `http://` or `https://` URL; trailing slashes are dropped).
 - A spec whose `auth` is not a key of the config's `auth` exits 2.
@@ -187,6 +187,7 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
 - `--changed --base <ref> [--head <ref>]` runs only the specs `smokejumper impact` selects. With none affected it makes no browser run, prints `no specs affected by <base>...<head>` and exits 0; the report still carries `impact` and `newRoutes`. `--base`, `--head` or `--allow-empty` without `--changed` exits 2.
 - With `--changed`, stderr says what was decided before anything runs (not with `--quiet`): `impact: 1 of 3 specs affected (cart)`, then one `impact: escalation <rule> <file>: <detail>` line for each escalation (no file for a `git-error`), then one `warning: ...` line for each impact warning. The impact warnings are also in the report's `warnings`, after the run's own, so the PR comment shows them. Impact reads `runsDir` from the config and never counts the files under it as changes.
+- `--changed` in a project with no spec yet (a fresh `init`): when the diff adds no new route either, stderr says `no specs yet: run smokejumper plan <url> to draft some` (also with `--quiet`), no browser starts and the exit code is 0, so the first pull request does not fail. A diff that adds a route without a spec takes the usual path: no spec runs, the route gets a draft, and the exit code is 0. Without `--changed`, no spec still exits 2.
 - `--changed` with `--spec`: when the diff affects specs but `--spec` leaves every one of them out, nothing would run. It prints `impact: 2 specs affected, none selected by --spec <glob>` and an `error:` line, makes no browser run and exits 2. `--allow-empty` makes that case exit 0 (the line is printed unless `--quiet`; no report is written). With no spec affected at all, `--spec` changes nothing: the usual `no specs affected` exit 0.
 - Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
 - `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: ...`.
@@ -327,7 +328,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | --- | --- | --- |
 | 0 | Pass | No gating findings. `impact`, `init`, `report`, `comment` and `baseline` exit 0 when they did their job. |
 | 1 | Gating findings | A new finding from a gating check, on a spec that is not a draft or on a crawled page that no draft spec covers. |
-| 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
+| 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a Node older than 22.18 (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
 | 3 | Budget exceeded before completion | The time budget (`budget.maxMinutes`) ran out and page passes were skipped, with no gating finding. |
 
 1 wins over 3: a run with gating findings and skipped passes exits 1.
