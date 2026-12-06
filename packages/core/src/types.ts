@@ -30,6 +30,8 @@ export interface LinkStatus {
   contentType?: string;
   error?: string;
   finalUrl?: string;
+  /** The probe stopped at a redirect whose Location is on another origin; `finalUrl` is that Location, never fetched. */
+  leftOrigin?: true;
   method: 'HEAD' | 'GET';
 }
 export interface LinkStatusCache {

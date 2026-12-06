@@ -276,7 +276,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         const res = await links.check(url);
         const html = (res.contentType ?? '').toLowerCase().includes('html');
-        if (res.status === null || res.status >= 400 || !html) {
+        // a probe that stopped at an off-origin redirect has no body to judge; the landing checks below decide
+        if (res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true)) {
           if (isStart) {
             throw new InfraError(
               `cannot crawl ${url}: ${res.status === null ? (res.error ?? 'network error') : `status ${res.status}`}${html || res.status === null ? '' : ' (not HTML)'}`,

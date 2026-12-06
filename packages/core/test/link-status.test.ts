@@ -59,6 +59,72 @@ describe('createLinkStatusCache', () => {
     expect(await createLinkStatusCache(api).check(`${server.url}/redirect`)).toMatchObject({ status: 200, finalUrl: `${server.url}/ok` });
   });
 
+  describe('redirects are followed by hand and never leave the origin', () => {
+    it('does not fetch the target of a same-origin link that redirects to another origin', async () => {
+      const elsewhere = await startServer({ routes: { '/landed': respond.text(200, 'x', 'text/html') } });
+      const origin = await startServer({ routes: { '/out': respond.redirect(`${elsewhere.url}/landed`) } });
+      try {
+        const r = await createLinkStatusCache(api).check(`${origin.url}/out`);
+        expect(elsewhere.requests).toEqual([]);
+        expect(r).toMatchObject({ status: 302, finalUrl: `${elsewhere.url}/landed`, leftOrigin: true });
+      } finally {
+        await origin.close();
+        await elsewhere.close();
+      }
+    });
+
+    it('follows same-origin hops and stops at the first off-origin Location', async () => {
+      const elsewhere = await startServer({ routes: { '/landed': respond.text(200, 'x', 'text/html') } });
+      const origin = await startServer({
+        routes: { '/one': respond.redirect('/two'), '/two': respond.redirect(`${elsewhere.url}/landed`) },
+      });
+      try {
+        const r = await createLinkStatusCache(api).check(`${origin.url}/one`);
+        expect(origin.requests.map((q) => `${q.method} ${q.url}`)).toEqual(['HEAD /one', 'HEAD /two']);
+        expect(elsewhere.requests).toEqual([]);
+        expect(r).toMatchObject({ status: 302, finalUrl: `${elsewhere.url}/landed`, leftOrigin: true });
+      } finally {
+        await origin.close();
+        await elsewhere.close();
+      }
+    });
+
+    it('resolves a relative Location against the hop that sent it', async () => {
+      const origin = await startServer({
+        routes: { '/a/start': respond.redirect('next'), '/a/next': respond.redirect('/ok'), '/ok': respond.text(200, 'fine', 'text/html') },
+      });
+      try {
+        const r = await createLinkStatusCache(api).check(`${origin.url}/a/start`);
+        expect(r).toMatchObject({ status: 200, finalUrl: `${origin.url}/ok`, method: 'HEAD' });
+        expect(r.leftOrigin).toBeUndefined();
+      } finally {
+        await origin.close();
+      }
+    });
+
+    it('gives up as an error after 5 hops', async () => {
+      const origin = await startServer({ routes: { '/loop': respond.redirect('/loop') } });
+      try {
+        const r = await createLinkStatusCache(api).check(`${origin.url}/loop`);
+        expect(r.status).toBeNull();
+        expect(r.error).toContain('redirect');
+      } finally {
+        await origin.close();
+      }
+    });
+
+    it('reports a redirect with no Location header as the response it is', async () => {
+      const origin = await startServer({ routes: { '/bare': respond.status(302) } });
+      try {
+        const r = await createLinkStatusCache(api).check(`${origin.url}/bare`);
+        expect(r).toMatchObject({ status: 302 });
+        expect(r.leftOrigin).toBeUndefined();
+      } finally {
+        await origin.close();
+      }
+    });
+  });
+
   it('shares one in-flight request per URL and caches the result', async () => {
     hits.length = 0;
     const cache = createLinkStatusCache(api);
