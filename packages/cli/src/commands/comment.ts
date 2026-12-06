@@ -1,8 +1,9 @@
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { readFile, realpath } from 'node:fs/promises';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import { ReportSchema, type Report } from '@smokejumper/core';
 import { GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment } from '@smokejumper/report';
+import { ConfigError, loadConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
 import type { GlobalOptions } from './shared';
 
@@ -38,6 +39,40 @@ function runUrlFrom(env: Io['env']): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+const isInside = (root: string, file: string): boolean => {
+  const rel = relative(root, file);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+};
+
+/**
+ * The text of each draft spec the report lists, by its `drafts[].file`, read from the report's
+ * directory. The report is untrusted input, so a path that leaves that directory (`..`, an absolute
+ * path, or a symlink that points out of it) is never read. A draft that cannot be read is skipped
+ * with a warning: the comment still names the new route, only without the draft's text.
+ */
+async function readDraftTexts(report: Report, reportDir: string, io: Io): Promise<Record<string, string>> {
+  const texts: Record<string, string> = {};
+  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${route} (${file}): ${why}\n`);
+  for (const draft of report.drafts ?? []) {
+    const target = resolve(reportDir, draft.file);
+    if (!isInside(reportDir, target)) {
+      skip(draft.route, draft.file, 'the path is outside the report directory');
+      continue;
+    }
+    try {
+      const real = await realpath(target);
+      if (!isInside(await realpath(reportDir), real)) {
+        skip(draft.route, draft.file, 'the path is outside the report directory');
+        continue;
+      }
+      texts[draft.file] = await readFile(real, 'utf8');
+    } catch (e) {
+      skip(draft.route, draft.file, `cannot read it: ${errno(e) ?? (e as Error).message}`);
+    }
+  }
+  return texts;
 }
 
 /**
@@ -79,7 +114,19 @@ export async function runComment(options: CommentOptions, io: Io): Promise<numbe
   }
   const report = parsed.data as Report;
   const runUrl = runUrlFrom(io.env);
-  const body = renderMarkdown(report, runUrl === undefined ? {} : { runUrl });
+  // Drafts are the only reason to read the config here: the adopt line names its specs folder.
+  let draftOptions: { draftTexts: Record<string, string>; specsDir?: string } | undefined;
+  if ((report.drafts ?? []).length > 0) {
+    let config: Awaited<ReturnType<typeof loadConfig>>;
+    try {
+      config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+    } catch (e) {
+      if (e instanceof ConfigError) return fail(e.message);
+      throw e;
+    }
+    draftOptions = { draftTexts: await readDraftTexts(report, dirname(file), io), ...(config === null ? {} : { specsDir: config.specsDir }) };
+  }
+  const body = renderMarkdown(report, { ...(runUrl === undefined ? {} : { runUrl }), ...draftOptions });
 
   let repo = options.repo;
   let repoFrom = '--repo';

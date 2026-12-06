@@ -8,6 +8,8 @@ export interface MarkdownOptions {
   draftTexts?: Record<string, string>;
   /** The CI run that holds the full report (http or https). Linked near the top, so a cut never drops it. */
   runUrl?: string;
+  /** The specs folder the adopt line names, as the config spells it. Default `smokejumper/specs`. */
+  specsDir?: string;
   /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
   maxRows?: number;
 }
@@ -17,6 +19,7 @@ const CELL_CHARS = 140;
 const MAX_BODY_CHARS = 60_000;
 const TRUNCATED_NOTE = '\n\n_(truncated: the full report lists everything)_\n';
 const FILES_PER_SPEC = 5;
+const DEFAULT_SPECS_DIR = 'smokejumper/specs';
 
 // Backslash escapes make each of these literal in GitHub Markdown: code spans, emphasis,
 // strikethrough, links and images, table pipes, math, and the backslash itself.
@@ -37,16 +40,19 @@ const FLOW_RANK: Record<FlowResult['status'], number> = {
 };
 const VERDICT_RANK: Record<Judgment['verdict'], number> = { fail: 0, unsure: 1, 'skipped-budget': 2, pass: 3 };
 
+/** One line of text: newlines and tabs become spaces, control characters go, and it is cut at 140 characters (code points). */
+function clip(value: unknown): string {
+  const text = String(value).replace(/\r\n?|\n|\t/g, ' ').replace(CONTROL, '').replace(LONE_SURROGATE, '');
+  const chars = Array.from(text);
+  return chars.length > CELL_CHARS ? `${chars.slice(0, CELL_CHARS - 1).join('')}…` : text;
+}
+
 /**
- * One table cell or inline value: newlines and tabs become spaces, control characters go, the
- * text is cut at 140 characters (code points, before escaping, so no escape is ever split) and
- * then escaped so it renders as the literal text and never as markup.
+ * One table cell or inline value: clipped before escaping, so no escape is ever split, then
+ * escaped so it renders as the literal text and never as markup.
  */
 function cell(value: unknown): string {
-  let text = String(value).replace(/\r\n?|\n|\t/g, ' ').replace(CONTROL, '').replace(LONE_SURROGATE, '');
-  const chars = Array.from(text);
-  if (chars.length > CELL_CHARS) text = `${chars.slice(0, CELL_CHARS - 1).join('')}…`;
-  return text
+  return clip(value)
     .replace(MARKDOWN_PUNCTUATION, '\\$&')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -57,18 +63,36 @@ function cell(value: unknown): string {
     .replace(/#(?=\d)/g, '#\u200B');
 }
 
-/** Page-controlled multi-line text for a <pre> block: HTML-escaped and with autolinks, references and mentions defused. */
+/**
+ * Page-controlled multi-line text for a <pre> block: control characters go and `&`, `<` and `>` are
+ * HTML-escaped, so the text cannot close the block or open a tag. Nothing else is changed: GitHub
+ * links no mention, URL or issue reference inside <pre>, and a zero-width space there would travel
+ * with a copy and break the spec pasted from it.
+ */
 function preText(value: string): string {
   return value
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
     .replace(LONE_SURROGATE, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(MENTION, '$1@\u200B')
-    .replace(/:\/\//g, '://\u200B')
-    .replace(/www\./gi, (m) => `${m}\u200B`)
-    .replace(/#(?=\d)/g, '#\u200B');
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * A one-line value inside an inline code span (already `clip`ped by the caller): markup is
+ * literal there, so no escaping; the fence is one backtick longer than the longest run of
+ * backticks in the text, which keeps the text from ending the span.
+ */
+function codeSpan(text: string): string {
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  if (longestRun === 0) return `\`${text}\``;
+  const fence = '`'.repeat(longestRun + 1);
+  return `${fence} ${text} ${fence}`;
+}
+
+/** The specs folder as the adopt line names it: no trailing slash, then one. */
+function folderLabel(specsDir: string): string {
+  return `${cell(specsDir.replace(/[\\/]+$/, ''))}/`;
 }
 
 function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
@@ -288,7 +312,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
       if (text !== undefined) {
         blocks.push(['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', preText(text.trimEnd()), '</pre>', '', '</details>']);
       }
-      blocks.push([`Adopt it: copy it into smokejumper/specs/ or run \`smokejumper plan ${cell(route).replace(/`/g, '')}\`.`]);
+      blocks.push([`Adopt it: copy it into ${folderLabel(opts.specsDir ?? DEFAULT_SPECS_DIR)} or run ${codeSpan(`smokejumper plan ${clip(route)}`)}.`]);
     }
     if (drafts.size === 0 && dynamic.length < report.newRoutes.length) {
       blocks.push(['Draft a spec for each with `npx smokejumper plan <route>`.']);

@@ -1,8 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
+import { parseSpec } from '@smokejumper/spec';
 import { register, runComment, type CommentOptions } from '../src/commands/comment';
 import { fakeIo, programWith } from './fake-io';
 
@@ -326,5 +327,139 @@ describe('smokejumper comment', () => {
     const f = fakeIo(dir, env);
     expect(await programWith(register, f.io).run(['comment', '--report', 'report.json', '--repo', 'octo/shop', '--pr', 'x'])).toBe(2);
     expect(f.stderr()).toBe('error: --pr must be a positive integer (got "x")\n');
+  });
+});
+
+// A draft spec as `run --changed` writes it: page-controlled text full of characters Markdown and HTML treat specially.
+const PROMO_SPEC = [
+  '---',
+  'route: /promo',
+  'purpose: "Promo & <deals> for @team, see https://shop.test/x #12 www.shop.test"',
+  'status: draft',
+  '---',
+  '',
+  'Body with a tag </pre> and <b>bold</b> & more.',
+  '',
+].join('\n');
+
+// PROMO_SPEC as it must appear inside <pre>: HTML-escaped, and nothing else changed.
+const PROMO_IN_PRE = [
+  '---',
+  'route: /promo',
+  'purpose: "Promo &amp; &lt;deals&gt; for @team, see https://shop.test/x #12 www.shop.test"',
+  'status: draft',
+  '---',
+  '',
+  'Body with a tag &lt;/pre&gt; and &lt;b&gt;bold&lt;/b&gt; &amp; more.',
+].join('\n');
+
+const ADOPT = 'Adopt it: copy it into smokejumper/specs/ or run `smokejumper plan /promo`.';
+
+function reportWithDraft(file: string): string {
+  return JSON.stringify({ ...sampleReport(false), newRoutes: ['/promo'], drafts: [{ route: '/promo', file, drafted: 'model' }] });
+}
+
+/** The text between <pre> and </pre> as GitHub shows it to someone who selects and copies it: the entities decoded. */
+function copiedFromPre(body: string): string {
+  const match = /\n<pre>\n([\s\S]*)\n<\/pre>\n/.exec(body);
+  if (match === null) throw new Error(`no <pre> block in the posted comment:\n${body}`);
+  return (match[1] as string).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+describe('smokejumper comment: drafts of new routes', () => {
+  it('posts the draft read from the run directory, escaped for HTML, with the adopt line', async () => {
+    const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
+    await mkdir(join(dir, 'drafts'));
+    await writeFile(join(dir, 'drafts', 'promo.md'), PROMO_SPEC);
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    const posted = gh.comments[0]?.body ?? '';
+    expect(posted).toContain(`\n### New routes without a spec\n\n| Route |\n| --- |\n| /promo |\n\n<details>\n<summary>/promo: draft spec (model)</summary>\n\n<pre>\n${PROMO_IN_PRE}\n</pre>\n\n</details>\n\n${ADOPT}\n`);
+    expect(posted).not.toContain('​@team');
+    expect(posted).not.toContain('Draft a spec for each');
+  });
+
+  it('shows text that copies back as a spec which parses to the same route and purpose', async () => {
+    const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
+    await mkdir(join(dir, 'drafts'));
+    await writeFile(join(dir, 'drafts', 'promo.md'), PROMO_SPEC);
+    const gh = fakeGitHub();
+    expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, env)).code).toBe(0);
+    const copied = copiedFromPre(gh.comments[0]?.body ?? '');
+    expect(copied).toBe(PROMO_SPEC.trimEnd());
+    const { spec } = parseSpec(`${copied}\n`, join(dir, 'smokejumper', 'specs', 'promo.md'), dir);
+    expect(spec.frontmatter.route).toBe('/promo');
+    expect(spec.frontmatter.purpose).toBe('Promo & <deals> for @team, see https://shop.test/x #12 www.shop.test');
+    expect(spec.frontmatter.status).toBe('draft');
+  });
+
+  it('reads the draft relative to the directory of the report, not the working directory', async () => {
+    const { dir, env } = await workspace();
+    await mkdir(join(dir, 'out', 'drafts'), { recursive: true });
+    await writeFile(join(dir, 'out', 'report.json'), reportWithDraft('drafts/promo.md'));
+    await writeFile(join(dir, 'out', 'drafts', 'promo.md'), PROMO_SPEC);
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'out/report.json', fetch: gh.fetch }, env);
+    expect(r).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    expect(copiedFromPre(gh.comments[0]?.body ?? '')).toBe(PROMO_SPEC.trimEnd());
+  });
+
+  it('names the specs folder of the config in the adopt line', async () => {
+    const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
+    await mkdir(join(dir, 'drafts'));
+    await writeFile(join(dir, 'drafts', 'promo.md'), PROMO_SPEC);
+    await writeFile(join(dir, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic', specsDir: 'qa/specs' };\n");
+    const gh = fakeGitHub();
+    expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, env)).code).toBe(0);
+    const posted = gh.comments[0]?.body ?? '';
+    expect(posted).toContain('\nAdopt it: copy it into qa/specs/ or run `smokejumper plan /promo`.\n');
+    expect(posted).not.toContain('smokejumper/specs/');
+  });
+
+  it('exits 2 naming the key when the config is invalid, before any request', async () => {
+    const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
+    await writeFile(join(dir, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', specsFolder: 'qa' };\n");
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toMatch(new RegExp(`^error: ${join(dir, 'smokejumper.config.mjs').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: unknown config key "specsFolder"; accepted keys: `));
+    expect(gh.calls).toEqual([]);
+  });
+
+  it.each([
+    ['a parent directory', '../outside.md'],
+    ['a parent directory after a folder', 'drafts/../../outside.md'],
+    ['an absolute path', 'ABSOLUTE'],
+    ['a symlink to a file outside', 'drafts/link.md'],
+  ])('does not read a draft path that escapes the report directory: %s', async (_label, entry) => {
+    const { dir, env } = await workspace();
+    await mkdir(join(dir, 'out', 'drafts'), { recursive: true });
+    await writeFile(join(dir, 'outside.md'), 'TOP-SECRET contents of a file outside the run directory\n');
+    await symlink(join(dir, 'outside.md'), join(dir, 'out', 'drafts', 'link.md'));
+    const file = entry === 'ABSOLUTE' ? join(dir, 'outside.md') : entry;
+    await writeFile(join(dir, 'out', 'report.json'), reportWithDraft(file));
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'out/report.json', fetch: gh.fetch }, env);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('created comment 500\n');
+    expect(r.stderr).toBe(`warning: skipped the draft for /promo (${file}): the path is outside the report directory\n`);
+    const posted = gh.comments[0]?.body ?? '';
+    expect(posted).not.toContain('TOP-SECRET');
+    expect(posted).not.toContain('<pre>');
+    expect(posted).toContain(`\n${ADOPT}\n`);
+  });
+
+  it('posts the comment without the draft text when the draft file is missing, and says so', async () => {
+    const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('created comment 500\n');
+    expect(r.stderr).toBe('warning: skipped the draft for /promo (drafts/promo.md): cannot read it: ENOENT\n');
+    const posted = gh.comments[0]?.body ?? '';
+    expect(posted).not.toContain('<pre>');
+    expect(posted).toContain(`\n${ADOPT}\n`);
   });
 });

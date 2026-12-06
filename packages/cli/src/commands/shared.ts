@@ -270,7 +270,7 @@ export async function buildRunReport(
   await writeFile(join(runDir, 'report.json'), json);
   await writeFile(join(runDir, 'report.html'), renderHtml(report));
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
-  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts }));
+  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir: config.specsDir }));
   if (crash) {
     io.err(`partial report (${report.summary.pages} page passes before the run stopped): ${join(runDir, 'report.html')}\n`);
     throw crash.reason; // the caller reports the original error and exits 2

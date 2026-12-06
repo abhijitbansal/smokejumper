@@ -510,15 +510,51 @@ describe('renderMarkdown drafts of new routes', () => {
     expect(md).not.toContain('Draft a spec for each');
   });
 
-  it('escapes page-controlled draft text: HTML, autolinks, issue references and mentions', () => {
-    const md = withDraft('purpose: <script>alert(1)</script> https://evil.example www.evil.example fixes #12 cc @octocat');
-    expect(md).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+  it('escapes page-controlled draft text as HTML and nothing else, so a copy from the rendered block is the spec', () => {
+    const md = withDraft('purpose: <script>alert(1)</script> https://evil.example www.evil.example fixes #12 cc @octocat a & b');
+    expect(md).toContain('\n<pre>\npurpose: &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example www.evil.example fixes #12 cc @octocat a &amp; b\n</pre>\n');
     expect(md).not.toContain('<script>');
-    expect(md).toContain('https://\u200Bevil.example');
-    expect(md).toContain('www.\u200Bevil.example');
-    expect(md).toContain('#\u200B12');
-    expect(md).toContain('@\u200Boctocat');
-    expect(md).not.toContain('</details>\n<pre>');
+    // the rest of the comment keeps its zero-width spaces (the base URL), so look at the block alone
+    expect(/<pre>([\s\S]*?)<\/pre>/.exec(md)?.[1]).not.toContain('\u200B');
+  });
+
+  it('keeps a draft that closes the pre block from escaping it', () => {
+    const md = withDraft('</pre></details>\n<img src=x onerror=alert(1)>');
+    expect(md).toContain('\n<pre>\n&lt;/pre&gt;&lt;/details&gt;\n&lt;img src=x onerror=alert(1)&gt;\n</pre>\n');
+    expect(md.match(/<\/pre>/g)).toHaveLength(1);
+    expect(md).not.toContain('<img');
+  });
+
+  it('still defuses mentions, links and issue references outside the pre block (positive control)', () => {
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' }], warnings: ['see https://evil.example fixes #12 cc @octocat'] }), {
+      draftTexts: { 'drafts/promo.md': 'purpose: Promo' },
+    });
+    expect(md).toContain('see https://\u200Bevil.example fixes #\u200B12 cc @\u200Boctocat');
+  });
+
+  it.each([
+    ['an underscore', '/my_page', '`smokejumper plan /my_page`'],
+    ['markdown punctuation and an ampersand', '/a&b~c*d|e', '`smokejumper plan /a&b~c*d|e`'],
+    ['a backtick, which needs a longer fence', '/a`b', '`` smokejumper plan /a`b ``'],
+  ])('writes the route in the adopt command exactly as it is, with %s', (_label, route, span) => {
+    const md = renderMarkdown(report([], { newRoutes: [route], drafts: [{ route, file: 'drafts/x.md', drafted: 'skeleton' }] }));
+    expect(md).toContain(`Adopt it: copy it into smokejumper/specs/ or run ${span}.`);
+  });
+
+  it('cuts a very long route in the adopt command at 140 characters', () => {
+    const route = `/${'a'.repeat(300)}`;
+    const md = renderMarkdown(report([], { newRoutes: [route], drafts: [{ route, file: 'drafts/x.md', drafted: 'skeleton' }] }));
+    expect(md).toContain(` or run \`smokejumper plan /${'a'.repeat(138)}\u2026\`.`);
+  });
+
+  it.each([
+    ['a nested folder', 'qa/specs', 'Adopt it: copy it into qa/specs/ or run'],
+    ['a trailing slash', 'qa/specs/', 'Adopt it: copy it into qa/specs/ or run'],
+    ['an underscore, which is escaped outside a code span', 'qa_specs', 'Adopt it: copy it into qa\\_specs/ or run'],
+  ])('names the configured specs folder in the adopt line: %s', (_label, specsDir, expected) => {
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' }] }), { specsDir });
+    expect(md).toContain(expected);
+    expect(md).not.toContain('smokejumper/specs/');
   });
 
   it('without drafts the old hint stays (positive control)', () => {

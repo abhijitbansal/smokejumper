@@ -311,7 +311,10 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(md).toContain('/brand-new');
     expect(md).toContain('Adopt it: copy it into smokejumper/specs/ or run `smokejumper plan /brand-new`');
     expect(md).not.toContain('<script>');
-    expect(md).not.toMatch(/https:\/\/[^\u200B]/);
+    // inside <pre> the page-controlled text is escaped but verbatim (D164), so the URL stays copyable
+    expect(md).toContain('purpose: Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example\n');
+    // everywhere else a URL is still defused
+    expect(md.replace(/<pre>[\s\S]*?<\/pre>/, '')).not.toMatch(/https?:\/\/[^\u200B]/);
     expect(report.summary.exitCode).toBe(0);
     expect(report.summary.gating).toBe(0);
   });
