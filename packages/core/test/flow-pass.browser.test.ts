@@ -182,6 +182,57 @@ describe('flow pass', () => {
     }
   });
 
+  it('a flow pass that cannot load records every flow as error, runs none, and adds no finding of its own', async () => {
+    const gone = await startServer({ routes: {} });
+    const deadUrl = gone.url;
+    await gone.close();
+    const flowCalls: string[] = [];
+    const flows: FlowExecutor = {
+      async run(_page, input) {
+        flowCalls.push(input.flow.id);
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const s = spec(FLOWS);
+    const runDir = await makeTempDir('sj-fp-');
+    const outcome = await executeRun(
+      {
+        mode: 'run', baseURL: deadUrl, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
+        specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
+      },
+      { checks: [], log: silentLogger, browser, flows },
+    );
+    expect(flowCalls).toEqual([]);
+    expect(outcome.flows.map((f) => [f.specId, f.route, f.flowId, f.viewport, f.status, f.attempts, f.steps, f.modelCalls])).toEqual([
+      ['shop', '/shop', 'buy', 1440, 'error', 0, [], 0],
+      ['shop', '/shop', 'pay', 1440, 'error', 0, [], 0],
+    ]);
+    expect(outcome.flows.every((f) => /did not load/.test(f.error ?? ''))).toBe(true);
+    expect(outcome.findings.map((f) => [f.checkId, f.target])).toEqual([['page', 'unreachable']]);
+  });
+
+  it('a flows page sent to another origin records every flow as error too', async () => {
+    const foreign = await startServer({ routes: { '/landing': respond.html('<!doctype html><title>f</title><h1>Foreign</h1>') } });
+    const sender = await startServer({ routes: { '/shop': (req, res) => respond.redirect(`${foreign.url}/landing`)(req, res) } });
+    try {
+      const flows: FlowExecutor = { async run(_p, input) { return flowResult(input.flow.id, 'passed'); } };
+      const s = spec(FLOWS);
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: sender.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir: await makeTempDir('sj-fp-'), deadline: Date.now() + 60_000,
+        },
+        { checks: [], log: silentLogger, browser, flows },
+      );
+      expect(outcome.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'error'], ['pay', 'error']]);
+      expect(outcome.flows.every((f) => /another origin/.test(f.error ?? ''))).toBe(true);
+      expect(outcome.findings.map((f) => [f.checkId, f.target])).toEqual([['page', 'redirected-offsite']]);
+    } finally {
+      await foreign.close();
+      await sender.close();
+    }
+  });
+
   it('turns a failed flow into a high, gating finding with source flow and the failing step in the target', async () => {
     const flows: FlowExecutor = {
       async run(_page, input) {

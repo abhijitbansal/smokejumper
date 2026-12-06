@@ -167,6 +167,58 @@ describe('flow executor', () => {
     await close();
   });
 
+  it('a retry pass is marked flaky; a first-try pass is not', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([{ when: 'Click Go', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'Go' } }] } }]);
+    const flaky = spec('flow-flaky.html', `  - id: go\n    steps:\n      - Click Go\n    expect: 'shows "went"'\n`);
+    const retried = await run(executor(dir, client(fake)), flaky);
+    expect(retried.result).toMatchObject({ status: 'passed', attempts: 2, flaky: true });
+    await retried.close();
+    const first = await run(executor(await makeTempDir('sj-flow-'), client(fakeModel([{ when: FILL_STEP, reply: FILL_REPLY }]))), placeOrder());
+    expect(first.result).toMatchObject({ status: 'passed', attempts: 1 });
+    expect(first.result.flaky).toBeUndefined();
+    await first.close();
+  });
+
+  it('a disabled button with no model fails the flow with the rule error instead of skipping it', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const pay = spec('flow-disabled.html', '  - id: pay\n    steps:\n      - Click Pay now\n');
+    const { result, close } = await run(executor(dir, null), pay);
+    expect(result.status).toBe('failed');
+    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'rules' })]);
+    expect(result.steps[0]!.error).toMatch(/Timeout/);
+    expect(result.error).toContain('step 0');
+    expect(result.modelCalls).toBe(0);
+    await expect(readFile(cacheFile(dir), 'utf8')).rejects.toThrow();
+    await close();
+  });
+
+  it('a step that matches no element with no model is still skipped-no-model', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const nothing = spec('flow-disabled.html', '  - id: pay\n    steps:\n      - Click Nowhere at all\n');
+    const { result, close } = await run(executor(dir, null), nothing);
+    expect(result.status).toBe('skipped-no-model');
+    await close();
+  });
+
+  // The address bar after a click, matched against the expectation text (D33 rules, run through the real executor)
+  it.each<[string, string, 'passed' | 'failed', string?]>([
+    ['redirects to /', 'Alpha', 'failed', '/orders'],
+    ['redirects to /', 'Hotel', 'passed'],
+    ['goes to /cart', 'Bravo', 'failed', '/cart-error'],
+    ['goes to /cart', 'Echo', 'passed'],
+    ['goes to /cart', 'Delta', 'passed'],
+    ['URL contains /search?q=sale', 'Charlie', 'passed'],
+    ['URL contains /search?q=sale', 'Foxtrot', 'failed', '/search?q=salesman'],
+  ])('%s after clicking %s is %s', async (expectText, button, outcome, shown) => {
+    const dir = await makeTempDir('sj-flow-');
+    const s = spec('flow-nav.html', `  - id: nav\n    steps:\n      - Click ${button}\n    expect: '${expectText}'\n`);
+    const { result, close } = await run(executor(dir, null), s);
+    expect(result.status).toBe(outcome);
+    if (shown !== undefined) expect(result.expect?.error).toContain(shown);
+    await close();
+  });
+
   it('a step that fails on every attempt fails the flow with attempts 2 and the step in the error', async () => {
     const dir = await makeTempDir('sj-flow-');
     const fake = fakeModel([{ when: 'Click Nowhere', reply: { actions: [{ kind: 'click', target: { role: 'button', name: 'Nowhere' } }] } }]);

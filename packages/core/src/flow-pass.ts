@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Spec } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Flow, type Spec } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { cropFinding, DEFAULT_EXCLUDES, MAX_CROPS, recordRequests, suppressionsFor } from './page-pass';
@@ -55,6 +55,10 @@ function failedStepIndex(flow: FlowResult): number {
   return flow.expect?.status === 'failed' ? flow.steps.length : 0;
 }
 
+function unrunFlow(spec: Spec, flow: Flow, viewport: number, error: string): FlowResult {
+  return { specId: spec.id, route: spec.frontmatter.route, flowId: flow.id, viewport, status: 'error', attempts: 0, steps: [], modelCalls: 0, durationMs: 0, error };
+}
+
 export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult> {
   const started = Date.now();
   const warnings: string[] = [];
@@ -100,13 +104,15 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
 
     let status: number | null = null;
     let navigated = false;
+    let navigationError = '';
     /** Listener checks that threw: the flows page may not be called clean for them (D140). */
     const incomplete = new Set<string>();
     try {
       status = (await page.goto(url, { waitUntil: 'load', timeout: navigationMs }))?.status() ?? null;
       navigated = true;
     } catch (e) {
-      warnings.push(`navigation failed for ${url}: ${(e as Error).message.split('\n')[0]}`);
+      navigationError = (e as Error).message.split('\n')[0] as string;
+      warnings.push(`navigation failed for ${url}: ${navigationError}`);
     }
 
     // Another origin, or the login page for a spec that signs in: no check or flow runs there (D141).
@@ -171,8 +177,18 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     }
 
     const raw: RunOutcome['findings'] = [];
+    // A page that did not load, or loaded somewhere else, ran no flow: each flow is an error result, so it
+    // never reads as passed or vanishes. The page finding below gates; the flows add none of their own.
+    const unrun: FlowResult[] = [];
+    if (!navigated) {
+      const message = `Page did not load: ${navigationError}`;
+      raw.push({ checkId: 'page', target: 'unreachable', severity: 'high', gating: true, message, route, url, viewport: input.width, specId: spec.id, evidence: {} });
+      unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${message}`)));
+    }
     if (landing !== null) {
-      raw.push({ ...landingFinding(landing, url, page.url()), route, url, viewport: input.width, specId: spec.id, evidence: {} });
+      const finding = landingFinding(landing, url, page.url());
+      raw.push({ ...finding, route, url, viewport: input.width, specId: spec.id, evidence: {} });
+      unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${finding.message}`)));
     }
     for (const { plugin, session } of landing === null ? sessions : []) {
       try {
@@ -252,7 +268,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     if (screenshot) result.screenshot = screenshot;
     if (hasReal) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
-    return { page: result, findings, flows, judgments, warnings };
+    return { page: result, findings, flows: [...flows, ...unrun], judgments, warnings };
   } finally {
     await context.close();
   }

@@ -79,6 +79,7 @@ const flowResult = z.object({
   viewport: z.number(),
   status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model', 'error']),
   attempts: z.number(),
+  flaky: z.boolean().optional(),
   steps: z.array(stepResult),
   expect: z
     .object({
@@ -138,7 +139,14 @@ export const ReportSchema = z.object({
     new: z.number(),
     baseline: z.number(),
     suppressed: z.number(),
-    flows: z.object({ passed: z.number(), healed: z.number(), failed: z.number(), skipped: z.number() }),
+    flows: z.object({
+      passed: z.number(),
+      healed: z.number(),
+      failed: z.number(),
+      skipped: z.number(),
+      flaky: z.number().optional(),
+      needModel: z.number().optional(),
+    }),
     judgments: z.object({ pass: z.number(), fail: z.number(), unsure: z.number(), skipped: z.number() }),
     modelCalls: z.number(),
     costUsd: z.number(),

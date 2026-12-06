@@ -137,10 +137,13 @@ function incompleteLead(report: Report, incompleteCount: number): string {
     report.pages.some((p) => p.skipped !== undefined) ||
     report.flows.some((f) => f.status === 'skipped-budget') ||
     report.judgments.some((j) => j.verdict === 'skipped-budget');
-  const budget = 'the budget ran out before the run completed';
-  const checks = `${plural(incompleteCount, 'page pass', 'page passes')} had a check that did not complete`;
-  if (incompleteCount === 0) return budget;
-  return skipped ? `${budget} and ${checks}` : checks;
+  const needModel = report.summary.flows.needModel ?? 0;
+  const causes: string[] = [];
+  if (skipped) causes.push('the budget ran out before the run completed');
+  if (incompleteCount > 0) causes.push(`${plural(incompleteCount, 'page pass', 'page passes')} had a check that did not complete`);
+  if (needModel > 0) causes.push(`${plural(needModel, 'flow')} ${needModel === 1 ? 'needs' : 'need'} a model or a cached action`);
+  if (causes.length === 0) return 'the budget ran out before the run completed';
+  return causes.length === 1 ? (causes[0] as string) : `${causes.slice(0, -1).join(', ')} and ${causes.at(-1)}`;
 }
 
 function cap(text: string): string {
@@ -211,7 +214,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
 
   if (report.flows.length > 0) {
     const f = s.flows;
-    blocks.push(['### Flows'], [`${f.passed} passed, ${f.healed} healed, ${f.failed} failed, ${f.skipped} skipped.`]);
+    blocks.push(['### Flows'], [`${f.passed} passed, ${f.healed} healed, ${f.failed} failed, ${f.skipped} skipped${(f.flaky ?? 0) > 0 ? `, ${f.flaky} flaky (passed only on a retry)` : ''}.`]);
     const notPassed = report.flows.filter((x) => x.status !== 'passed').sort((a, b) => FLOW_RANK[a.status] - FLOW_RANK[b.status]);
     if (notPassed.length > 0) {
       blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, x.status, flowDetail(x)]), maxRows));

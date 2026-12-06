@@ -139,6 +139,12 @@ function summary(report: Report, reportPath: string, opts: GlobalOptions): strin
   const lines = [
     `smokejumper ${verdict} (exit ${s.exitCode}): ${s.pages} pages, ${s.findings} findings (${s.gating} gating, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
   ];
+  const needModel = s.flows.needModel ?? 0;
+  const flaky = s.flows.flaky ?? 0;
+  if (s.exitCode === 3 && needModel > 0) {
+    lines.push(`INCOMPLETE: ${needModel} ${needModel === 1 ? 'flow needs' : 'flows need'} a model or a cached action`);
+  }
+  if (flaky > 0) lines.push(`${flaky} ${flaky === 1 ? 'flow' : 'flows'} passed only on a retry (flaky)`);
   if (!opts.quiet) {
     const gating = report.findings.filter((f) => f.gating);
     for (const f of gating.slice(0, 10)) {

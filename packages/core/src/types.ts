@@ -111,6 +111,8 @@ export interface FlowResult {
   viewport: number;
   status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model' | 'error';
   attempts: number;
+  /** Set (true) when the flow passed or healed only on a retry; absent otherwise. */
+  flaky?: boolean;
   steps: StepResult[];
   expect?: {
     text: string;
@@ -290,7 +292,12 @@ export interface Report {
     new: number;
     baseline: number;
     suppressed: number;
-    flows: { passed: number; healed: number; failed: number; skipped: number };
+    /**
+     * `flaky`: flows that passed or healed only on a retry. `needModel`: flows of an approved spec that
+     * were skipped for want of a model (they make the exit code 3; a draft spec's never do).
+     * Both are absent in reports written before they existed.
+     */
+    flows: { passed: number; healed: number; failed: number; skipped: number; flaky?: number; needModel?: number };
     judgments: { pass: number; fail: number; unsure: number; skipped: number };
     modelCalls: number;
     costUsd: number;

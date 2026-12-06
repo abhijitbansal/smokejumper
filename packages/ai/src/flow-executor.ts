@@ -6,6 +6,7 @@ import { ActionCache, cacheKey } from './cache';
 import type { ModelClient } from './model-client';
 import { buildResolverPrompt } from './prompts/resolver';
 import { parseExpectRule, parseStepRule } from './rules';
+import { urlAssertionHolds } from './url-match';
 import {
   ResolverExpectOutputSchema,
   ResolverStepOutputSchema,
@@ -154,12 +155,14 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     });
   }
 
-  async function check(page: Page, assertions: Assertion[]): Promise<void> {
+  async function check(page: Page, base: URL, assertions: Assertion[]): Promise<void> {
     for (const a of assertions) {
       if (a.kind === 'url') {
-        const ok = await pollUntil(resolveMs, async () => (new URL(page.url()).pathname.includes(a.pathIncludes) ? true : null));
-        if (!ok) throw new Error(`the URL path ${new URL(page.url()).pathname} does not contain ${JSON.stringify(a.pathIncludes)}`);
-        continue;
+        const ok = await pollUntil(resolveMs, async () => (urlAssertionHolds(page.url(), base.origin, a.pathIncludes) ? true : null));
+        if (ok) continue;
+        const landed = new URL(page.url());
+        if (landed.origin !== base.origin) throw new Error(`the page is on ${landed.origin}, not ${base.origin}`);
+        throw new Error(`the URL ${landed.pathname}${landed.search} does not match ${JSON.stringify(a.pathIncludes)}`);
       }
       const visible = locate(page, a.target).filter({ visible: true });
       if (a.kind === 'visible') {
@@ -248,7 +251,11 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         }
       }
 
-      if (!client) return healedFrom ? done('failed', undefined, `the cached actions no longer work (${lastError}) and no model is configured to heal the step`) : done('skipped-no-model');
+      if (!client) {
+        if (healedFrom) return done('failed', undefined, `the cached actions no longer work (${lastError}) and no model is configured to heal the step`);
+        // a rule action that ran and threw is a real failure; only a step nothing could resolve needs a model
+        return lastError ? done('failed', 'rules', lastError) : done('skipped-no-model');
+      }
       const prompt = buildResolverPrompt({
         mode: 'step',
         text,
@@ -292,7 +299,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         expectResult = { text: expectText, status: skipped };
       } else {
         setPhase(`flow:${flow.id}:${steps.length}`);
-        expectResult = await resolveExpect(spec, flow, steps.length, expectText, page, cache, counters);
+        expectResult = await resolveExpect(spec, flow, steps.length, expectText, page, base, cache, counters);
         if (expectResult.status === 'skipped-budget' || expectResult.status === 'skipped-no-model') skipped = expectResult.status;
       }
     }
@@ -309,6 +316,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     index: number,
     text: string,
     page: Page,
+    base: URL,
     cache: ActionCache,
     counters: { calls: number },
   ): Promise<NonNullable<FlowResult['expect']>> {
@@ -344,7 +352,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     const cached = cache.get(key);
     if (cached?.kind === 'expect' && cached.assertions && cached.assertions.length > 0) {
       try {
-        await check(page, cached.assertions);
+        await check(page, base, cached.assertions);
         return { text, status: 'passed' };
       } catch (e) {
         // D34: a cached assertion never heals; the model may only propose a replacement for a person to review.
@@ -356,7 +364,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     const byRule = parseExpectRule(text);
     if (byRule) {
       try {
-        await check(page, byRule);
+        await check(page, base, byRule);
       } catch (e) {
         return { text, status: 'failed', error: msg(e) };
       }
@@ -367,7 +375,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     if ('skipped' in answer) return { text, status: answer.skipped as Skip };
     if ('error' in answer) return { text, status: 'failed', error: `the model gave no usable assertions (${answer.error})` };
     try {
-      await check(page, answer.assertions);
+      await check(page, base, answer.assertions);
     } catch (e) {
       return { text, status: 'failed', error: msg(e), proposed: answer.assertions };
     }
@@ -409,6 +417,8 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         viewport,
         status: outcome.status,
         attempts,
+        // passed only on a retry: still a pass, but a flow that is not stable
+        ...(attempts > 1 && (outcome.status === 'passed' || outcome.status === 'healed') ? { flaky: true } : {}),
         steps: outcome.steps,
         ...(outcome.expect ? { expect: outcome.expect } : {}),
         modelCalls: counters.calls,

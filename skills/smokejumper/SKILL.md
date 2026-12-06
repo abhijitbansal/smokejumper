@@ -38,7 +38,7 @@ Look at the screenshot and the request log first. To step through the page state
 `npx playwright show-trace ".smokejumper/runs/<run id>/<evidence.trace>"`
 `npx smokejumper report latest` opens `report.html` for the user (`--print` prints its path).
 
-The report also has `flows[]` (each `passed`, `healed`, `failed`, `skipped-budget` or `skipped-no-model`), `judgments[]` (advisory model verdicts on the spec's invariants), `summary` and `warnings`. A `healed` step means a cached action was resolved again: its file under `.smokejumper/cache/` changed, so commit it with the fix. `skipped-no-model` means no model API key was set (`SMOKEJUMPER_API_KEY` by default); it never gates.
+The report also has `flows[]` (each `passed`, `healed`, `failed`, `skipped-budget` or `skipped-no-model`), `judgments[]` (advisory model verdicts on the spec's invariants), `summary` and `warnings`. A `healed` step means a cached action was resolved again: its file under `.smokejumper/cache/` changed, so commit it with the fix. `skipped-no-model` means a flow step had no cached action and no model API key was set (`SMOKEJUMPER_API_KEY` by default); it never gates, but an approved spec's skipped flow makes the run exit 3 (INCOMPLETE), since the flow did not run. A flow with `flaky: true` passed only on its second attempt.
 
 ## Exit codes
 

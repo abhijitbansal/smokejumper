@@ -40,7 +40,7 @@ describe('buildReport run and summary fields', () => {
 
   it('counts flows by status: passed, healed, failed (failed and error), skipped (budget and no model)', () => {
     const flows = ['passed', 'passed', 'healed', 'failed', 'error', 'skipped-budget', 'skipped-no-model'].map((s) => flow(s as FlowResult['status']));
-    expect(build(outcome({ flows })).summary.flows).toEqual({ passed: 2, healed: 1, failed: 2, skipped: 2 });
+    expect(build(outcome({ flows })).summary.flows).toEqual({ passed: 2, healed: 1, failed: 2, skipped: 2, flaky: 0, needModel: 1 });
   });
 
   it('counts judgments by verdict', () => {

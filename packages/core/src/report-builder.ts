@@ -6,9 +6,11 @@ import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Sev
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
 /**
- * 1 when a finding gates, 3 when the run is incomplete (budget, skipped passes, or a check that
- * threw on a page), else 0. `buildReport` drops `incomplete` from the pages of draft specs first
- * (their findings never gate either), so a built report's pages decide this alone.
+ * 1 when a finding gates, 3 when the run is incomplete (budget, skipped passes, a check that
+ * threw on a page, or a flow of an approved spec that needs a model and has none), else 0.
+ * `buildReport` drops `incomplete` from the pages of draft specs first (their findings never gate
+ * either) and counts `summary.flows.needModel` over approved specs only, so a built report decides
+ * this alone.
  */
 export function exitCodeFor(report: Pick<Report, 'summary' | 'pages' | 'flows' | 'judgments'>): 0 | 1 | 3 {
   if (report.summary.gating > 0) return 1;
@@ -16,6 +18,7 @@ export function exitCodeFor(report: Pick<Report, 'summary' | 'pages' | 'flows' |
     report.summary.budgetExhausted ||
     report.pages.some((p) => p.skipped !== undefined) ||
     report.pages.some((p) => (p.incomplete?.length ?? 0) > 0) ||
+    (report.summary.flows.needModel ?? 0) > 0 ||
     report.flows.some((f) => f.status === 'skipped-budget') ||
     report.judgments.some((j) => j.verdict === 'skipped-budget');
   return skipped ? 3 : 0;
@@ -124,6 +127,9 @@ export function buildReport(
     healed: outcome.flows.filter((f) => f.status === 'healed').length,
     failed: outcome.flows.filter((f) => f.status === 'failed' || f.status === 'error').length,
     skipped: outcome.flows.filter((f) => f.status === 'skipped-budget' || f.status === 'skipped-no-model').length,
+    flaky: outcome.flows.filter((f) => f.flaky === true).length,
+    // a draft spec never gates, so its flows that need a model do not make the run incomplete (D140)
+    needModel: outcome.flows.filter((f) => f.status === 'skipped-no-model' && specById.get(f.specId)?.frontmatter.status !== 'draft').length,
   };
   const judgments = {
     pass: outcome.judgments.filter((j) => j.verdict === 'pass').length,

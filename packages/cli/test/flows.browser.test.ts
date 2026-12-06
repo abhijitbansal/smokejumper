@@ -132,11 +132,13 @@ describe('flows, judge and the model through the CLI', () => {
     fake.requests.length = 0;
     const cwd = await project({ 'smokejumper/specs/shop.md': SHOP() });
     const without = await runCli(['run', '--no-model'], { cwd });
-    expect(without.code).toBe(0);
+    expect(without.code).toBe(3); // an approved flow that never ran is not a pass (D143)
+    expect(without.stderr).toContain('INCOMPLETE: 1 flow needs a model or a cached action');
     expect(calls()).toBe(0);
     const report = (await latestRun(cwd)).report;
     expect(report.flows[0]).toMatchObject({ status: 'skipped-no-model', modelCalls: 0 });
-    expect(report.summary).toMatchObject({ modelCalls: 0, costUsd: 0 });
+    expect(report.summary).toMatchObject({ modelCalls: 0, costUsd: 0, exitCode: 3 });
+    expect(report.summary.flows).toMatchObject({ skipped: 1, needModel: 1 });
     expect(report.judgments).toEqual([]);
 
     const cwd2 = await project({ 'smokejumper/specs/shop.md': SHOP() });
@@ -154,7 +156,7 @@ describe('flows, judge and the model through the CLI', () => {
     );
     fake.requests.length = 0;
     const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_API_KEY: '' } });
-    expect(r.code).toBe(0);
+    expect(r.code).toBe(3);
     const { report } = await latestRun(cwd);
     expect(report.warnings.some((w: string) => w.startsWith('no model: SMOKEJUMPER_API_KEY is not set'))).toBe(true);
     expect(report.flows[0].status).toBe('skipped-no-model');

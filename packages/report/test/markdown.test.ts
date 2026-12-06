@@ -201,6 +201,34 @@ describe('renderMarkdown', () => {
     expect(md).toContain('\n**No gating findings, but the budget ran out before the run completed and 1 page pass had a check that did not complete.** ');
   });
 
+  it('headlines INCOMPLETE and says flows need a model or a cached action, without claiming the budget ran out (D143)', () => {
+    const base = report([]);
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 3, flows: { ...base.summary.flows, skipped: 2, needModel: 2 } } });
+    expect(md.split('\n')[1]).toBe('## smokejumper: INCOMPLETE');
+    expect(md).toContain('\n**No gating findings, but 2 flows need a model or a cached action.** ');
+    expect(md).not.toContain('budget ran out');
+  });
+
+  it('lists every cause of an incomplete run, singular for one flow', () => {
+    const base = report([]);
+    const md = renderMarkdown({
+      ...base,
+      summary: { ...base.summary, exitCode: 3, budgetExhausted: true, flows: { ...base.summary.flows, needModel: 1 } },
+      pages: [{ ...base.pages[0]!, incomplete: ['console'] }],
+    });
+    expect(md).toContain(
+      '\n**No gating findings, but the budget ran out before the run completed, 1 page pass had a check that did not complete and 1 flow needs a model or a cached action.** ',
+    );
+  });
+
+  it('counts flaky flows in the flows line only when there are some', () => {
+    const base = report([]);
+    const one = { specId: 'cart', route: '/cart', flowId: 'buy', viewport: 1440, status: 'passed' as const, attempts: 2, flaky: true, steps: [], modelCalls: 0, durationMs: 1 };
+    const flows = (flaky: number) => ({ ...base, flows: [one], summary: { ...base.summary, flows: { passed: 1, healed: 0, failed: 0, skipped: 0, flaky } } });
+    expect(renderMarkdown(flows(1))).toContain('\n1 passed, 0 healed, 0 failed, 0 skipped, 1 flaky (passed only on a retry).\n');
+    expect(renderMarkdown(flows(0))).toContain('\n1 passed, 0 healed, 0 failed, 0 skipped.\n');
+  });
+
   it('says so when there is no new finding', () => {
     const md = renderMarkdown(report([make(1, { status: 'baseline', gating: false }), make(2, { status: 'baseline', gating: false })]));
     expect(md).toContain('\nNo new findings.\n');

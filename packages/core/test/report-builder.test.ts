@@ -168,6 +168,32 @@ const pageOf = (over: Partial<RunOutcome['pages'][number]> = {}): RunOutcome['pa
   route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: {}, ...over,
 });
 
+const flowOf = (over: Partial<RunOutcome['flows'][number]> = {}): RunOutcome['flows'][number] => ({
+  specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 0, ...over,
+});
+
+describe('flow counts in the summary', () => {
+  it('counts approved flows that need a model apart from skips, and flaky flows', () => {
+    const flows = [
+      flowOf({ flowId: 'one', status: 'skipped-no-model' }),
+      flowOf({ flowId: 'two', status: 'skipped-no-model' }),
+      flowOf({ flowId: 'draft', specId: 'd', status: 'skipped-no-model' }),
+      flowOf({ flowId: 'budget', status: 'skipped-budget' }),
+      flowOf({ flowId: 'flaky', attempts: 2, flaky: true }),
+      flowOf({ flowId: 'steady' }),
+    ];
+    const r = build([], [spec('a', 'approved'), spec('d', 'draft')], null, { flows });
+    expect(r.summary.flows).toEqual({ passed: 2, healed: 0, failed: 0, skipped: 4, flaky: 1, needModel: 2 });
+    expect(ReportSchema.safeParse(r).success).toBe(true);
+  });
+
+  it('keeps the flaky flag on the report flow', () => {
+    const r = build([], [spec('a', 'approved')], null, { flows: [flowOf({ attempts: 2, flaky: true })] });
+    expect(r.flows[0]).toMatchObject({ status: 'passed', attempts: 2, flaky: true });
+    expect(r.summary.exitCode).toBe(0);
+  });
+});
+
 describe('exitCodeFor (D20)', () => {
   it.each<[string, Partial<RunOutcome>, Raw[], 0 | 1 | 3]>([
     ['nothing', {}, [], 0],
@@ -176,7 +202,10 @@ describe('exitCodeFor (D20)', () => {
     ['gating beats budget', { budgetExhausted: true }, [raw()], 1],
     ['a page skipped for time', { pages: [{ route: '/a', url: 'u', viewport: 375, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time' }] }, [], 3],
     ['a flow skipped for budget', { flows: [{ specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status: 'skipped-budget', attempts: 0, steps: [], modelCalls: 0, durationMs: 0 }] }, [], 3],
-    ['a flow skipped for no model', { flows: [{ specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status: 'skipped-no-model', attempts: 0, steps: [], modelCalls: 0, durationMs: 0 }] }, [], 0],
+    ['no model and no cache for an approved flow spec', { flows: [flowOf({ status: 'skipped-no-model' })] }, [], 3],
+    ['gating beats a flow that needs a model', { flows: [flowOf({ status: 'skipped-no-model' })] }, [raw()], 1],
+    ['a draft spec flow that needs a model', { flows: [flowOf({ specId: 'd', status: 'skipped-no-model' })] }, [], 0],
+    ['a draft and an approved flow that need a model', { flows: [flowOf({ specId: 'd', status: 'skipped-no-model' }), flowOf({ flowId: 'g', status: 'skipped-no-model' })] }, [], 3],
     ['only suppressed findings', {}, [raw({ gating: false, suppressedBy: { pattern: 'x' } })], 0],
     ['an approved spec page with an incomplete check', { pages: [pageOf({ specId: 'a', incomplete: ['console'] })] }, [], 3],
     ['a crawl page (no spec) with an incomplete check', { pages: [pageOf({ incomplete: ['a11y', 'console'] })] }, [], 3],

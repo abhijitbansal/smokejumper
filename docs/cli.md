@@ -284,7 +284,7 @@ smokejumper FAIL (exit 1): 42 pages, 9 findings (7 gating, 1 suppressed, 0 basel
 report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html
 ```
 
-The verdict is PASS (exit 0), FAIL (exit 1) or INCOMPLETE (exit 3: the budget ran out or a check threw, and nothing gates). "pages" counts page passes: pages times viewports. Up to 10 gating findings are listed, then the number of warnings. With `--json`, `run` and `crawl` also print the report JSON on stdout, so `npx smokejumper run --json > report.json` keeps the log readable.
+The verdict is PASS (exit 0), FAIL (exit 1) or INCOMPLETE (exit 3: the budget ran out, a check threw, or a flow of an approved spec needs a model or a cached action, and nothing gates; a second line says how many flows need one). A line `N flow(s) passed only on a retry (flaky)` follows when a flow passed on its second attempt. "pages" counts page passes: pages times viewports. Up to 10 gating findings are listed, then the number of warnings. With `--json`, `run` and `crawl` also print the report JSON on stdout, so `npx smokejumper run --json > report.json` keeps the log readable.
 
 ## The run directory
 
