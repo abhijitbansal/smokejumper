@@ -45,7 +45,7 @@ The report also has `flows[]` (each `passed`, `healed`, `failed`, `skipped-budge
 - `0` pass: no gating findings.
 - `1` gating findings: fix them (step 6).
 - `2` config or infrastructure error: read stderr. Usual causes: the dev server is down, the browser is missing (`npx playwright install chromium`), there is no config (`npx smokejumper init` writes one), or a spec error, which names its file and line.
-- `3` budget exceeded before completion: some flow steps or judgments were skipped. Tell the user; it is not a code failure.
+- `3` the run did not complete: the budget ran out (some flow steps, judgments or page passes were skipped), or a check threw on a page (`pages[].incomplete` names it, and the warnings say why). Tell the user; it is not a code failure in the app. A check that threw is never a pass.
 
 ## Rules
 

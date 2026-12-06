@@ -7,12 +7,15 @@ import { parseSpec, resolveConfig, ConfigError, type Spec } from '@smokejumper/s
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import {
+  buildReport,
   createAuthStates,
   executeRun,
+  exitCodeFor,
   InfraError,
   silentLogger,
   type CheckPlugin,
   type RawFinding,
+  type ReportMeta,
   type RunPlan,
 } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -175,6 +178,62 @@ describe('executeRun', () => {
     expect(outcome.pages.map((p) => p.skipped)).toEqual(['time', 'time']);
     expect(outcome.budgetExhausted).toBe(true);
     expect(server.requests).toEqual([]);
+  });
+
+  describe('a check that did not complete is never a pass (D140)', () => {
+    const meta: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: 'http://localhost', devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
+    /** A check that either throws in `where` or finishes cleanly, and records which hooks ran. */
+    const check = (id: CheckPlugin['id'], throwIn: 'collect' | 'evaluate' | null, ran: string[]): CheckPlugin => ({
+      id,
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect() {
+          ran.push(`${id}:collect`);
+          if (throwIn === 'collect') throw new Error(`${id} blew up`);
+        },
+        async evaluate() {
+          ran.push(`${id}:evaluate`);
+          if (throwIn === 'evaluate') throw new Error(`${id} blew up`);
+          return [];
+        },
+      }),
+    });
+    const runSpec = async (checks: CheckPlugin[], status: 'approved' | 'draft') => {
+      await fresh();
+      const a = mkSpec('a', `route: /a\npurpose: p\nstatus: ${status}`);
+      const outcome = await executeRun(
+        basePlan({ targets: [{ spec: a, url: '/a', viewports: [375, 1440], flowViewport: null }] }),
+        { checks, log: silentLogger, browser },
+      );
+      return { outcome, report: buildReport(outcome, meta, { baseline: null, specs: [a] }) };
+    };
+
+    it.each(['collect', 'evaluate'] as const)('a throwing collector marks the check incomplete and exits 3 (throws in %s)', async (where) => {
+      const ran: string[] = [];
+      const { outcome, report } = await runSpec([check('overflow', where, ran), check('console', null, ran)], 'approved');
+      // the passing check ran beside the throwing one, and only the throwing one is incomplete
+      expect(ran).toContain('console:evaluate');
+      expect(outcome.pages.map((p) => [p.viewport, p.incomplete])).toEqual([[375, ['overflow']], [1440, ['overflow']]]);
+      expect(outcome.warnings.join('\n')).toContain(`overflow failed during ${where}`);
+      expect(report.summary).toMatchObject({ gating: 0, exitCode: 3 });
+      expect(exitCodeFor(report)).toBe(3);
+    });
+
+    it('a clean page with all checks complete still exits 0', async () => {
+      const { outcome, report } = await runSpec([check('overflow', null, []), check('console', null, [])], 'approved');
+      expect(outcome.pages).toHaveLength(2);
+      expect(outcome.pages.every((p) => p.incomplete === undefined)).toBe(true);
+      expect(report.summary.exitCode).toBe(0);
+    });
+
+    it('an incomplete check on a draft spec page does not change the exit code', async () => {
+      const { outcome, report } = await runSpec([check('overflow', 'collect', [])], 'draft');
+      expect(outcome.pages.map((p) => p.incomplete)).toEqual([['overflow'], ['overflow']]);
+      expect(report.pages.map((p) => p.incomplete)).toEqual([undefined, undefined]);
+      expect(outcome.warnings.join('\n')).toContain('overflow failed during collect');
+      expect(report.summary.exitCode).toBe(0);
+    });
   });
 
   it('crawl: follows links once, skips 404, logout, non-HTML; counts a same-origin redirect once; warns on a cross-origin redirect', async () => {

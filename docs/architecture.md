@@ -171,7 +171,7 @@ sequenceDiagram
 | --- | --- |
 | Code checks decide, a model never fails a build alone | `checks` cannot import `ai` (D14, `test/boundaries.test.ts`); the judge is advisory and cannot change the exit code (D36); skipped flows never gate (D20) |
 | Unsure means run everything | `computeImpact` escalates on git errors, unmapped files and uncovered API routes (D95) |
-| No silent failure | a budget stop exits 3 and `skipped-budget` is reported (D20); an unreadable cache is exit 2 |
+| No silent failure | a budget stop exits 3 and `skipped-budget` is reported (D20), and so does a check that threw (`pages[].incomplete`, D140); an unreadable cache is exit 2 |
 | Agent-facing CLI | unknown flags, commands and config keys exit 2 listing the accepted ones; no prompts (D86) |
 | Reviewable output | stable, sorted JSON for the action cache and the baseline (D34); one PR comment per PR (marker upsert) |
 | Page content is untrusted | closed action set, same-origin goto checked before and after navigation, JSON-schema validated model output, escaped Markdown and HTML (D33, D36, R5) |

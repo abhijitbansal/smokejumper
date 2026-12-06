@@ -130,6 +130,19 @@ function changedFiles(files: readonly string[]): string {
   return `${files.slice(0, FILES_PER_SPEC).join(', ')} and ${files.length - FILES_PER_SPEC} more`;
 }
 
+/** Why an exit code 3 report is incomplete: the budget (or skipped work), a check that threw, or both. */
+function incompleteLead(report: Report, incompleteCount: number): string {
+  const skipped =
+    report.summary.budgetExhausted ||
+    report.pages.some((p) => p.skipped !== undefined) ||
+    report.flows.some((f) => f.status === 'skipped-budget') ||
+    report.judgments.some((j) => j.verdict === 'skipped-budget');
+  const budget = 'the budget ran out before the run completed';
+  const checks = `${plural(incompleteCount, 'page pass', 'page passes')} had a check that did not complete`;
+  if (incompleteCount === 0) return budget;
+  return skipped ? `${budget} and ${checks}` : checks;
+}
+
 function cap(text: string): string {
   if (text.length <= MAX_BODY_CHARS) return text;
   // Cut at a line end, so every kept line (a table row, a sentence) is whole.
@@ -158,11 +171,12 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
 
   const verdict = s.gating > 0 || s.exitCode === 1 ? 'FAIL' : s.exitCode === 3 ? 'INCOMPLETE' : 'PASS';
   blocks.push([COMMENT_MARKER, `## smokejumper: ${verdict}`]);
+  const incompletePages = report.pages.filter((p) => (p.incomplete?.length ?? 0) > 0);
   const lead =
     verdict === 'FAIL'
       ? `**${plural(s.gating, 'gating finding')}.**`
       : verdict === 'INCOMPLETE'
-        ? '**No gating findings, but the budget ran out before the run completed.**'
+        ? `**No gating findings, but ${incompleteLead(report, incompletePages.length)}.**`
         : '**No gating findings.**';
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
   let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${plural(s.pages, 'page pass', 'page passes')}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
@@ -188,6 +202,12 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   const suppressed = report.findings.filter((f) => f.status === 'suppressed').length;
   const unlisted = [baseline > 0 ? plural(baseline, 'baseline finding') : null, suppressed > 0 ? plural(suppressed, 'suppressed finding') : null];
   if (baseline + suppressed > 0) blocks.push([`Not listed: ${unlisted.filter((p) => p !== null).join(', ')}.`]);
+
+  if (incompletePages.length > 0) {
+    blocks.push(['### Checks that did not complete'], ['A check that threw never counts as passed. The warnings below say why.']);
+    blocks.push(table(['Route', 'Viewport', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
+    more(incompletePages.length, 'more page pass', ' in the full report');
+  }
 
   if (report.flows.length > 0) {
     const f = s.flows;

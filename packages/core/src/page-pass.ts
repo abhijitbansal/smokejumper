@@ -170,6 +170,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     let status: number | null = null;
     let navigated = false;
     let navigationError: string | null = null;
+    /** Checks that threw: the page may not be called clean for them (D140). */
+    const incomplete = new Set<string>();
     for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
       try {
         const response = await page.goto(input.url, { waitUntil: 'load', timeout: navigationMs });
@@ -200,6 +202,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           await session.collect(page);
         } catch (e) {
           warnings.push(`check ${plugin.id} failed during collect: ${(e as Error).message.split('\n')[0]}`);
+          incomplete.add(plugin.id);
         }
       }
     }
@@ -222,6 +225,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         for (const finding of await session.evaluate()) raw.push({ finding });
       } catch (e) {
         warnings.push(`check ${plugin.id} failed during evaluate: ${(e as Error).message.split('\n')[0]}`);
+        incomplete.add(plugin.id);
       }
       Object.assign(metrics, session.metrics?.() ?? {});
       warnings.push(...(session.warnings?.() ?? []));
@@ -302,6 +306,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     };
     if (screenshot) result.screenshot = screenshot;
     if (hasReal) result.trace = traceRel;
+    if (incomplete.size > 0) result.incomplete = [...incomplete];
     return { page: result, findings, links, warnings };
   } finally {
     await context.close();

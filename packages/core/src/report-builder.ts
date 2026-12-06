@@ -1,18 +1,34 @@
 import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
 import { ReportSchema } from './report-schema';
-import type { Baseline, Finding, Report, ReportMeta, RunOutcome, Severity } from './types';
+import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
 
+/**
+ * 1 when a finding gates, 3 when the run is incomplete (budget, skipped passes, or a check that
+ * threw on a page), else 0. `buildReport` drops `incomplete` from the pages of draft specs first
+ * (their findings never gate either), so a built report's pages decide this alone.
+ */
 export function exitCodeFor(report: Pick<Report, 'summary' | 'pages' | 'flows' | 'judgments'>): 0 | 1 | 3 {
   if (report.summary.gating > 0) return 1;
   const skipped =
     report.summary.budgetExhausted ||
     report.pages.some((p) => p.skipped !== undefined) ||
+    report.pages.some((p) => (p.incomplete?.length ?? 0) > 0) ||
     report.flows.some((f) => f.status === 'skipped-budget') ||
     report.judgments.some((j) => j.verdict === 'skipped-budget');
   return skipped ? 3 : 0;
+}
+
+/** A draft spec's pages never gate, so a check that threw on one is a warning only and not `incomplete` (D140). */
+function withoutDraftIncomplete(specById: Map<string, Spec>): (page: PageResult) => PageResult {
+  return (page) => {
+    if (page.incomplete === undefined || page.specId === undefined) return page;
+    if (specById.get(page.specId)?.frontmatter.status !== 'draft') return page;
+    const { incomplete: _dropped, ...rest } = page;
+    return rest;
+  };
 }
 
 export function buildReport(
@@ -113,7 +129,7 @@ export function buildReport(
       costUsd: meta.costUsd,
       budgetExhausted: outcome.budgetExhausted,
     },
-    pages: outcome.pages,
+    pages: outcome.pages.map(withoutDraftIncomplete(specById)),
     findings,
     flows: outcome.flows,
     judgments: outcome.judgments,

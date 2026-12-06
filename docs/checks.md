@@ -12,7 +12,7 @@ A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) 
 4. Each check measures the page. Overflow measures twice, 1 s apart, and keeps only what it found both times, so a transient state (an animation, a late font) is not reported.
 5. Evidence is saved in the run directory: a screenshot of the viewport, a cropped screenshot of the element for each finding that has one (the element's box plus 16 px, at most 20 per pass, none for suppressed findings), the request log, and a Playwright trace when the pass has at least one finding that is not suppressed. See [cli.md](cli.md#the-run-directory).
 
-A check that throws becomes a warning in the report; it never stops the pass.
+A check that throws becomes a warning in the report; it never stops the pass. The check is also listed in `pages[].incomplete` for that page, so the run exits 3 (never 0) when nothing gates, and the JUnit testcase for that check and width is an `<error>`, not a pass (D140).
 
 ## Severity and gating
 

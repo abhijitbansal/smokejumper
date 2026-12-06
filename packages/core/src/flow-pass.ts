@@ -97,6 +97,8 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
 
     let status: number | null = null;
     let navigated = false;
+    /** Listener checks that threw: the flows page may not be called clean for them (D140). */
+    const incomplete = new Set<string>();
     try {
       status = (await page.goto(url, { waitUntil: 'load', timeout: navigationMs }))?.status() ?? null;
       navigated = true;
@@ -118,6 +120,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
           await session.collect(page);
         } catch (e) {
           warnings.push(`check ${plugin.id} failed during collect: ${(e as Error).message.split('\n')[0]}`);
+          incomplete.add(plugin.id);
         }
       }
       for (const flow of spec.frontmatter.flows) {
@@ -162,6 +165,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         }
       } catch (e) {
         warnings.push(`check ${plugin.id} failed during evaluate: ${(e as Error).message.split('\n')[0]}`);
+        incomplete.add(plugin.id);
       }
       warnings.push(...(session.warnings?.() ?? []));
     }
@@ -231,6 +235,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     };
     if (screenshot) result.screenshot = screenshot;
     if (hasReal) result.trace = traceRel;
+    if (incomplete.size > 0) result.incomplete = [...incomplete];
     return { page: result, findings, flows, judgments, warnings };
   } finally {
     await context.close();

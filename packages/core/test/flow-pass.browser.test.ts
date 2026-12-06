@@ -118,6 +118,35 @@ describe('flow pass', () => {
     expect(flowFindings[0]!.evidence.trace).toBe('traces/shop@1440-flows.zip');
   });
 
+  it('a listener check that throws marks the flows page incomplete and leaves the passing listener complete (D140)', async () => {
+    const throwing = (id: CheckPlugin['id'], where: 'collect' | 'evaluate' | 'never'): CheckPlugin => ({
+      id,
+      listener: true,
+      create: () => ({
+        async setup() {},
+        async collect() {
+          if (where === 'collect') throw new Error('boom');
+        },
+        async evaluate() {
+          if (where === 'evaluate') throw new Error('boom');
+          return [];
+        },
+      }),
+    });
+    const flows: FlowExecutor = { async run(_p, input) { return flowResult(input.flow.id, 'passed'); } };
+    const checks = [throwing('console', 'collect'), throwing('failed-requests', 'evaluate'), throwing('duplicate-requests', 'never')];
+    const { outcome } = await run(spec(FLOWS), flows, { checks });
+    const flowsPage = outcome.pages.find((p) => p.kind === 'flows')!;
+    expect(flowsPage.incomplete).toEqual(['console', 'failed-requests']);
+    expect(outcome.warnings.join('\n')).toContain('failed-requests failed during evaluate');
+  });
+
+  it('a flows page whose listener checks all complete has no incomplete list (D140)', async () => {
+    const flows: FlowExecutor = { async run(_p, input) { return flowResult(input.flow.id, 'passed'); } };
+    const { outcome } = await run(spec(FLOWS), flows, { checks: [phaseRecorder([])] });
+    expect(outcome.pages.filter((p) => p.kind === 'flows').map((p) => p.incomplete)).toEqual([undefined]);
+  });
+
   it('a failed expectation names the step index after the last step; skipped and healed flows raise nothing', async () => {
     const flows: FlowExecutor = {
       async run(_page, input) {

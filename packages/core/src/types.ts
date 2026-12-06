@@ -192,6 +192,8 @@ export interface PageResult {
   trace?: string;
   requestLog?: string;
   skipped?: 'time';
+  /** Ids of the checks that threw in `collect` or `evaluate` on this pass (D140). Absent when every check completed. */
+  incomplete?: string[];
 }
 export interface ReportDraft {
   route: string;

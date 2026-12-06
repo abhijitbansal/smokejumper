@@ -214,7 +214,7 @@ runs:
           0) exit 0 ;;
           1) echo "::error::smokejumper: gating findings (see the pull request comment or the uploaded run directory)" ;;
           2) echo "::error::smokejumper: config or infrastructure error (see the Run smokejumper step)" ;;
-          3) echo "::error::smokejumper: the budget ran out before the run completed" ;;
+          3) echo "::error::smokejumper: the run did not complete (the budget ran out, or a check did not finish; see the pull request comment)" ;;
           '' | *[!0-9]*)
             echo "::error::smokejumper: no usable exit code was recorded"
             exit 2

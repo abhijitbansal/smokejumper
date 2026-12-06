@@ -62,6 +62,7 @@ const pageResult = z.object({
   trace: z.string().optional(),
   requestLog: z.string().optional(),
   skipped: z.literal('time').optional(),
+  incomplete: z.array(z.string()).optional(),
 });
 
 const stepResult = z.object({

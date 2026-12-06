@@ -88,7 +88,7 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 | 0 | Pass. |
 | 1 | Gating findings: new findings from code checks or failed flows, on specs that are not drafts. |
 | 2 | Config or infrastructure error: a bad input, an unreachable `base-url`, an invalid spec or config, a missing browser. |
-| 3 | The model or time budget ran out before the run completed. |
+| 3 | The run did not complete: the model or time budget ran out, or a check threw on a page. |
 
 The job fails on any code other than 0.
 

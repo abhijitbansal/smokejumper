@@ -22,6 +22,8 @@ interface TestCase {
   failures: Finding[];
   /** The page behind this testcase never loaded, so the check could not run: an error, not a pass. */
   errors: Finding[];
+  /** The check threw while it ran on a page behind this testcase, so it did not complete: an error, not a pass. */
+  incomplete: boolean;
 }
 
 // Characters outside XML 1.0's Char production, lone surrogates included (the `u` flag reads a
@@ -75,7 +77,8 @@ function failureText(f: Finding): string {
  * `flow` finding in its flow's testcase), so the failures match the exit code. Flows skipped
  * for the budget or for want of a model, and page passes skipped for time, are `<skipped/>`.
  * A gating `page` finding (the page never loaded) makes every check testcase at its widths an
- * `<error>`: the checks could not run, so none of them may read as passed.
+ * `<error>`: the checks could not run, so none of them may read as passed. So does a check that
+ * threw on a page (`incomplete` in the report): its testcase at that width is an `<error>`.
  * Non-gating findings (baseline, suppressed, report-only) are left to report.json.
  */
 export function renderJunit(report: Report): string {
@@ -84,7 +87,7 @@ export function renderJunit(report: Report): string {
     let cases = suites.get(route);
     if (cases === undefined) suites.set(route, (cases = new Map()));
     let tc = cases.get(name);
-    if (tc === undefined) cases.set(name, (tc = { name, ...init, ran: false, skip: null, timeMs: null, failures: [], errors: [] }));
+    if (tc === undefined) cases.set(name, (tc = { name, ...init, ran: false, skip: null, timeMs: null, failures: [], errors: [], incomplete: false }));
     return tc;
   };
   const checkCase = (route: string, source: string, width: number | null): TestCase => {
@@ -99,6 +102,12 @@ export function renderJunit(report: Report): string {
   const suiteMs = new Map<string, number>();
   for (const p of report.pages) {
     suiteMs.set(p.route, (suiteMs.get(p.route) ?? 0) + p.durationMs);
+    // A check that threw never read as passed, on a flows pass (listener checks) or a page pass.
+    for (const check of p.incomplete ?? []) {
+      const tc = checkCase(p.route, check, p.viewport);
+      tc.ran = true;
+      tc.incomplete = true;
+    }
     if (p.kind !== 'page') continue;
     for (const check of PAGE_CHECKS) {
       const tc = checkCase(p.route, check, p.viewport);
@@ -170,10 +179,14 @@ export function renderJunit(report: Report): string {
     let suiteSkipped = 0;
     for (const tc of cases) {
       const open = `    <testcase name="${xmlAttr(tc.name)}" classname="${xmlAttr(route)}"${tc.timeMs === null ? '' : ` time="${seconds(tc.timeMs)}"`}`;
-      if (tc.errors.length > 0 || tc.failures.length > 0) {
-        if (tc.errors.length > 0) suiteErrored++;
+      if (tc.errors.length > 0 || tc.failures.length > 0 || tc.incomplete) {
+        if (tc.errors.length > 0 || tc.incomplete) suiteErrored++;
         else suiteFailed++;
         lines.push(`${open}>`);
+        if (tc.incomplete) {
+          const message = `${tc.name.replace(/@\d+$/, '')} did not complete: the check threw while it ran (see the report warnings)`;
+          lines.push(`      <error message="${xmlAttr(message)}" type="incomplete">${xmlText(message)}</error>`);
+        }
         for (const f of tc.errors) {
           lines.push(`      <error message="${xmlAttr(f.message)}" type="${xmlAttr(f.severity)}">${xmlText(failureText(f))}</error>`);
         }

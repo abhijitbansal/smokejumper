@@ -171,6 +171,36 @@ describe('renderMarkdown', () => {
     expect(md).toContain('\n**No gating findings, but the budget ran out before the run completed.** ');
   });
 
+  it('headlines INCOMPLETE and names the checks that did not complete, without claiming the budget ran out (D140)', () => {
+    const base = report([]);
+    const md = renderMarkdown({
+      ...base,
+      summary: { ...base.summary, exitCode: 3 },
+      pages: [
+        { ...base.pages[0]!, route: '/cart', viewport: 375, incomplete: ['console', 'a11y'] },
+        { ...base.pages[0]!, route: '/cart', viewport: 1440, incomplete: ['console'] },
+        { ...base.pages[0]!, route: '/ok', viewport: 375 },
+      ],
+    });
+    expect(md.split('\n')[1]).toBe('## smokejumper: INCOMPLETE');
+    expect(md).toContain('\n**No gating findings, but 2 page passes had a check that did not complete.** ');
+    expect(md).not.toContain('budget ran out');
+    expect(md).toContain('### Checks that did not complete');
+    expect(md).toContain('| /cart | 375 | console, a11y |');
+    expect(md).toContain('| /cart | 1440 | console |');
+    expect(md).not.toContain('| /ok |');
+  });
+
+  it('names both causes when the budget ran out and a check did not complete', () => {
+    const base = report([]);
+    const md = renderMarkdown({
+      ...base,
+      summary: { ...base.summary, exitCode: 3, budgetExhausted: true },
+      pages: [{ ...base.pages[0]!, incomplete: ['console'] }],
+    });
+    expect(md).toContain('\n**No gating findings, but the budget ran out before the run completed and 1 page pass had a check that did not complete.** ');
+  });
+
   it('says so when there is no new finding', () => {
     const md = renderMarkdown(report([make(1, { status: 'baseline', gating: false }), make(2, { status: 'baseline', gating: false })]));
     expect(md).toContain('\nNo new findings.\n');

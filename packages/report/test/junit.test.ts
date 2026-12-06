@@ -291,6 +291,34 @@ describe('renderJunit', () => {
     expect(root.attrs).toMatchObject({ tests: '18', failures: '1', errors: '12' });
   });
 
+  it('marks a check that did not complete an <error> at the width it threw, never a pass (D140)', () => {
+    const root = parse(
+      renderJunit(
+        report([], {
+          pages: [page('/cart', 375, { incomplete: ['console'] }), page('/cart', 1440, { incomplete: ['console', 'a11y'] }), page('/ok', 375)],
+        }),
+      ),
+    );
+    const errorsOf = (route: string, name: string) => testcase(root, route, name).children.map((c) => [c.name, c.attrs.type]);
+    expect(errorsOf('/cart', 'console@375')).toEqual([['error', 'incomplete']]);
+    expect(errorsOf('/cart', 'console@1440')).toEqual([['error', 'incomplete']]);
+    expect(errorsOf('/cart', 'a11y@1440')).toEqual([['error', 'incomplete']]);
+    // the checks that completed at the same widths, and every check on the clean page, still pass
+    expect(errorsOf('/cart', 'a11y@375')).toEqual([]);
+    expect(errorsOf('/cart', 'overflow@1440')).toEqual([]);
+    expect(errorsOf('/ok', 'console@375')).toEqual([]);
+    expect(testcase(root, '/cart', 'console@375').children[0]!.attrs.message).toContain('console did not complete');
+    expect(suite(root, '/cart').attrs).toMatchObject({ tests: '12', failures: '0', errors: '3' });
+    expect(root.attrs).toMatchObject({ tests: '18', failures: '0', errors: '3' });
+  });
+
+  it('counts an incomplete check once as an error when a gating finding already fails its testcase', () => {
+    const gating = make(1, { source: 'console', viewports: [375], route: '/cart', message: 'Console error' });
+    const root = parse(renderJunit(report([gating], { pages: [page('/cart', 375, { incomplete: ['console'] })] })));
+    expect(suite(root, '/cart').attrs).toMatchObject({ failures: '0', errors: '1' });
+    expect(testcase(root, '/cart', 'console@375').children.map((c) => c.name).sort()).toEqual(['error', 'failure']);
+  });
+
   it('does not mark a width skipped when another pass of the same route ran at it', () => {
     const root = parse(renderJunit(report([], { pages: [page('/p', 375, { url: 'http://x/p/1' }), page('/p', 375, { url: 'http://x/p/2', skipped: 'time' })] })));
     expect(suite(root, '/p').attrs.skipped).toBe('0');

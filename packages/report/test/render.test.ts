@@ -76,6 +76,17 @@ describe('renderHtml', () => {
     expect(renderHtml(report([], { summary: { ...report([]).summary, exitCode: 3 } }))).toContain('INCOMPLETE');
   });
 
+  it('shows which checks did not complete on a page row (D140)', () => {
+    const base = report([]);
+    const html = renderHtml({
+      ...base,
+      summary: { ...base.summary, exitCode: 3 },
+      pages: [{ ...base.pages[0]!, incomplete: ['console', 'a11y'] }],
+    });
+    expect(html).toContain('incomplete: console, a11y');
+    expect(renderHtml(base)).not.toContain('incomplete:');
+  });
+
   it('shows warnings, flows, judgments and impact when present', () => {
     const html = renderHtml(
       report([], {

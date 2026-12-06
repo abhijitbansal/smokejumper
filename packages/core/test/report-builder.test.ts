@@ -99,6 +99,10 @@ describe('buildReport', () => {
   });
 });
 
+const pageOf = (over: Partial<RunOutcome['pages'][number]> = {}): RunOutcome['pages'][number] => ({
+  route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: {}, ...over,
+});
+
 describe('exitCodeFor (D20)', () => {
   it.each<[string, Partial<RunOutcome>, Raw[], 0 | 1 | 3]>([
     ['nothing', {}, [], 0],
@@ -109,8 +113,32 @@ describe('exitCodeFor (D20)', () => {
     ['a flow skipped for budget', { flows: [{ specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status: 'skipped-budget', attempts: 0, steps: [], modelCalls: 0, durationMs: 0 }] }, [], 3],
     ['a flow skipped for no model', { flows: [{ specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status: 'skipped-no-model', attempts: 0, steps: [], modelCalls: 0, durationMs: 0 }] }, [], 0],
     ['only suppressed findings', {}, [raw({ gating: false, suppressedBy: { pattern: 'x' } })], 0],
+    ['an approved spec page with an incomplete check', { pages: [pageOf({ specId: 'a', incomplete: ['console'] })] }, [], 3],
+    ['a crawl page (no spec) with an incomplete check', { pages: [pageOf({ incomplete: ['a11y', 'console'] })] }, [], 3],
+    ['gating beats an incomplete check', { pages: [pageOf({ specId: 'a', incomplete: ['console'] })] }, [raw()], 1],
+    ['a page with every check complete', { pages: [pageOf({ specId: 'a' })] }, [], 0],
+    ['a page whose incomplete list is empty', { pages: [pageOf({ specId: 'a', incomplete: [] })] }, [], 0],
+    ['an incomplete check on a draft spec page', { pages: [pageOf({ specId: 'd', incomplete: ['console'] })] }, [], 0],
   ])('%s', (_name, over, findings, code) => {
-    expect(build(findings, [spec('a', 'approved')], null, over).summary.exitCode).toBe(code);
-    expect(exitCodeFor(build(findings, [spec('a', 'approved')], null, over))).toBe(code);
+    const specs = [spec('a', 'approved'), spec('d', 'draft')];
+    expect(build(findings, specs, null, over).summary.exitCode).toBe(code);
+    expect(exitCodeFor(build(findings, specs, null, over))).toBe(code);
+  });
+
+  it('drops the incomplete list from a draft spec page, so no report of it shows an error either', () => {
+    const pages = [pageOf({ specId: 'd', incomplete: ['console'] }), pageOf({ specId: 'a', viewport: 1440, incomplete: ['a11y'] })];
+    const r = build([], [spec('a', 'approved'), spec('d', 'draft')], null, { pages });
+    expect(r.pages.map((p) => p.incomplete)).toEqual([undefined, ['a11y']]);
+  });
+
+  it('an incomplete draft page beside an incomplete approved page exits 3', () => {
+    const pages = [pageOf({ specId: 'd', incomplete: ['console'] }), pageOf({ specId: 'a', viewport: 1440, incomplete: ['a11y'] })];
+    expect(build([], [spec('a', 'approved'), spec('d', 'draft')], null, { pages }).summary.exitCode).toBe(3);
+  });
+
+  it('keeps the incomplete list on the report page and passes the schema', () => {
+    const r = build([], [spec('a', 'approved')], null, { pages: [pageOf({ specId: 'a', incomplete: ['console'] })] });
+    expect(r.pages[0]!.incomplete).toEqual(['console']);
+    expect(ReportSchema.safeParse(r).success).toBe(true);
   });
 });

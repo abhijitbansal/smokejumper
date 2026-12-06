@@ -113,7 +113,7 @@ export function renderHtml(report: Report): string {
   const pageRows = report.pages
     .map(
       (p) =>
-        `<tr><td><code>${e(p.route)}</code></td><td>${e(p.viewport)}</td><td>${e(p.kind)}</td><td>${p.skipped ? `skipped (${e(p.skipped)})` : e(p.status ?? 'no response')}</td><td>${e(p.durationMs)} ms</td><td>${e(Object.entries(p.metrics).map(([k, val]) => `${k}=${val ?? 'n/a'}`).join(' '))}</td><td>${p.screenshot ? `<a href="${relativeHref(p.screenshot)}">screenshot</a>` : ''}</td></tr>`,
+        `<tr><td><code>${e(p.route)}</code></td><td>${e(p.viewport)}</td><td>${e(p.kind)}</td><td>${p.skipped ? `skipped (${e(p.skipped)})` : e(p.status ?? 'no response')}${p.incomplete && p.incomplete.length > 0 ? `<br><strong>incomplete: ${e(p.incomplete.join(', '))}</strong>` : ''}</td><td>${e(p.durationMs)} ms</td><td>${e(Object.entries(p.metrics).map(([k, val]) => `${k}=${val ?? 'n/a'}`).join(' '))}</td><td>${p.screenshot ? `<a href="${relativeHref(p.screenshot)}">screenshot</a>` : ''}</td></tr>`,
     )
     .join('');
   parts.push(
