@@ -98,21 +98,27 @@ function toPosix(path: string): string {
   return path.split(sep).join('/');
 }
 
+/** The options of one config and the directory that config lives in (its files are the ones it owns). */
+interface ConfigOptions {
+  options: ts.CompilerOptions;
+  dir: string;
+}
+
 /** Everything module resolution needs from the project's configs: one option set per config, the root's first. */
 interface ResolutionConfig {
-  optionSets: ts.CompilerOptions[];
+  optionSets: ConfigOptions[];
   errors: string[];
 }
 
 /**
  * Compiler options for module resolution: tsconfig.json, else jsconfig.json, else defaults, plus
  * the options of every config reachable through `references` (each keeps its own `paths` base, so
- * they are tried one after the other instead of being merged). A config that cannot be read, or an
+ * they are tried per importer, the owning config first, instead of being merged). A config that cannot be read, or an
  * `extends` or reference that cannot be followed, is reported in `errors`, never skipped silently.
  */
 function loadResolutionConfig(root: string, canonical: (file: string) => string): ResolutionConfig {
   const errors: string[] = [];
-  const optionSets: ts.CompilerOptions[] = [];
+  const optionSets: ConfigOptions[] = [];
   const seen = new Set<string>();
 
   const visit = (file: string): boolean => {
@@ -131,7 +137,7 @@ function loadResolutionConfig(root: string, canonical: (file: string) => string)
     for (const error of parsed.errors) {
       if (UNFOLLOWABLE_CONFIG_CODES.has(error.code)) errors.push(`${label}: ${ts.flattenDiagnosticMessageText(error.messageText, ' ')}`);
     }
-    optionSets.push(forResolution(parsed.options));
+    optionSets.push({ options: forResolution(parsed.options), dir: dirname(file) });
     const references: unknown = (read.config as { references?: unknown }).references;
     for (const ref of Array.isArray(references) ? (references as unknown[]) : []) {
       const path = typeof ref === 'object' && ref !== null ? (ref as { path?: unknown }).path : undefined;
@@ -146,10 +152,10 @@ function loadResolutionConfig(root: string, canonical: (file: string) => string)
   for (const name of ['tsconfig.json', 'jsconfig.json']) {
     const file = join(root, name);
     if (!isFile(file)) continue;
-    if (!visit(file) && optionSets.length === 0) optionSets.push(forResolution(DEFAULT_OPTIONS));
+    if (!visit(file) && optionSets.length === 0) optionSets.push({ options: forResolution(DEFAULT_OPTIONS), dir: root });
     return { optionSets, errors };
   }
-  return { optionSets: [forResolution(DEFAULT_OPTIONS)], errors };
+  return { optionSets: [{ options: forResolution(DEFAULT_OPTIONS), dir: root }], errors };
 }
 
 function forResolution(options: ts.CompilerOptions): ts.CompilerOptions {
@@ -200,6 +206,24 @@ function resolveLiteral(spec: string, importer: string, options: ts.CompilerOpti
 interface Resolver {
   options: ts.CompilerOptions;
   cache: ts.ModuleResolutionCache;
+  /** Directory of the config the options come from. */
+  dir: string;
+}
+
+/**
+ * The resolvers to try for an importer: the configs whose directory contains it first, the nearest
+ * (deepest) directory first, so an alias resolves against the config that owns the file; then the
+ * remaining configs in their original order (root first) as a fallback. Equal directories keep
+ * their original order.
+ */
+function resolversFor(resolvers: readonly Resolver[], importer: string, canonical: (file: string) => string): Resolver[] {
+  const importerDir = canonical(dirname(importer));
+  const owns = (resolver: Resolver): boolean => {
+    const dir = canonical(resolver.dir);
+    return importerDir === dir || importerDir.startsWith(dir.endsWith(sep) ? dir : `${dir}${sep}`);
+  };
+  const owners = resolvers.filter(owns).sort((a, b) => b.dir.length - a.dir.length);
+  return [...owners, ...resolvers.filter((resolver) => !owners.includes(resolver))];
 }
 
 /** `undefined` when this option set cannot resolve the specifier; `null` when it is an external package. */
@@ -214,7 +238,7 @@ function resolveWith(spec: string, importer: string, { options, cache }: Resolve
   return resolveLiteral(spec, importer, options, root) ?? undefined;
 }
 
-/** The first option set (the root config's, then each referenced config's) that resolves the specifier wins. */
+/** The first option set, in the order `resolversFor` gave, that resolves the specifier wins. */
 function resolveSpecifier(raw: string, importer: string, resolvers: readonly Resolver[], root: string): string | null {
   const spec = raw.replace(/[?#].*$/, ''); // bundler queries such as ?url or ?raw
   if (spec === '') return null;
@@ -277,7 +301,19 @@ export function createImportGraph(projectRoot: string, files: readonly string[])
   // On a case-insensitive file system `./Header` and `./header` are one file: every key is canonical.
   const canonical = ts.sys.useCaseSensitiveFileNames ? (f: string) => f : (f: string) => f.toLowerCase();
   const config = loadResolutionConfig(root, canonical);
-  const resolvers = config.optionSets.map((options) => ({ options, cache: ts.createModuleResolutionCache(root, canonical, options) }));
+  const allResolvers = config.optionSets.map(({ options, dir }) => ({
+    options,
+    dir,
+    cache: ts.createModuleResolutionCache(root, canonical, options),
+  }));
+  const resolversByDir = new Map<string, Resolver[]>();
+  // Importers of one directory share an owner order.
+  const resolvers = (importer: string): Resolver[] => {
+    const key = canonical(dirname(importer));
+    let ordered = resolversByDir.get(key);
+    if (ordered === undefined) resolversByDir.set(key, (ordered = resolversFor(allResolvers, importer, canonical)));
+    return ordered;
+  };
   const codeFiles = files.filter(isCodeFile).map((rel) => join(root, rel));
   const styleModules = files.filter((rel) => STYLE_MODULE.test(rel)).map((rel) => join(root, rel));
   const importers = new Map<string, Set<string>>();
@@ -303,13 +339,13 @@ export function createImportGraph(projectRoot: string, files: readonly string[])
     // readImportFiles + detectJavaScriptImports: static imports, export ... from, import(), require().
     const specs = ts.preProcessFile(text, true, true).importedFiles.map((ref) => ref.fileName);
     for (const match of text.matchAll(NAMESPACE_REEXPORT)) specs.push(match[1] as string);
-    for (const spec of specs) addEdge(resolveSpecifier(spec, file, resolvers, root), file);
+    for (const spec of specs) addEdge(resolveSpecifier(spec, file, resolvers(file), root), file);
   }
   // A CSS module's own imports and composes make it an importer, so a change reaches the code that imports the module.
   for (const file of styleModules) {
     const text = read(file);
     if (text === null) continue;
-    for (const spec of styleSpecifiers(text)) addEdge(resolveStyleSpecifier(spec, file, resolvers, root), file);
+    for (const spec of styleSpecifiers(text)) addEdge(resolveStyleSpecifier(spec, file, resolvers(file), root), file);
   }
 
   const known = new Set(codeFiles.map(canonical));

@@ -311,6 +311,52 @@ describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
       expect(importers(graph, root, 'tools/build.ts')).toEqual(['vite.config.ts']);
     });
 
+    it('resolves an alias that two referenced configs both declare against the config that owns the importer', () => {
+      const root = makeTempDir('sj-graph-refs-shared-alias-');
+      const paths = { '@/*': ['./src/*'] };
+      writeFiles(root, {
+        'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './web' }, { path: './admin' }] }),
+        'web/tsconfig.json': JSON.stringify({ compilerOptions: { paths } }),
+        'admin/tsconfig.json': JSON.stringify({ compilerOptions: { paths } }),
+        'web/src/Button.tsx': 'export const Button = 1;\n',
+        'admin/src/Button.tsx': 'export const Button = 2;\n',
+        'web/src/page.tsx': "import { Button } from '@/Button';\nexport { Button };\n",
+        'admin/src/page.tsx': "import { Button } from '@/Button';\nexport { Button };\n",
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'web/src/Button.tsx')).toEqual(['web/src/page.tsx']);
+      expect(importers(graph, root, 'admin/src/Button.tsx')).toEqual(['admin/src/page.tsx']);
+      expect(graph.configErrors).toEqual([]);
+    });
+
+    it('lets a referenced config redefine an alias the root also declares, for the files under that config only', () => {
+      const root = makeTempDir('sj-graph-refs-redefined-alias-');
+      writeFiles(root, {
+        'tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } }, references: [{ path: './web' }] }),
+        'web/tsconfig.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./app/*'] } } }),
+        'src/Shared.tsx': 'export const Shared = 1;\n',
+        'web/app/Shared.tsx': 'export const Shared = 2;\n',
+        'main.tsx': "import { Shared } from '@/Shared';\nexport { Shared };\n",
+        'web/app/page.tsx': "import { Shared } from '@/Shared';\nexport { Shared };\n",
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'src/Shared.tsx')).toEqual(['main.tsx']);
+      expect(importers(graph, root, 'web/app/Shared.tsx')).toEqual(['web/app/page.tsx']);
+    });
+
+    it('does not let the root config read an alias of a referenced config as an external package', () => {
+      const root = makeTempDir('sj-graph-refs-external-');
+      writeFiles(root, {
+        'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './web' }] }),
+        'web/tsconfig.json': JSON.stringify({ compilerOptions: { paths: { 'lib/*': ['./src/lib/*'] } } }),
+        'node_modules/lib/x.js': 'module.exports = 1;\n',
+        'web/src/lib/x.ts': 'export const x = 1;\n',
+        'web/src/page.ts': "import { x } from 'lib/x';\nexport { x };\n",
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'web/src/lib/x.ts')).toEqual(['web/src/page.ts']);
+    });
+
     it('stops on a reference cycle', () => {
       const root = makeTempDir('sj-graph-refs-cycle-');
       writeFiles(root, {
