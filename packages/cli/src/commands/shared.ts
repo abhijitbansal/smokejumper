@@ -223,6 +223,7 @@ export async function buildRunReport(
       const result = await draftNewRoutes({ routes: args.changed.impact.newRoutes, baseURL: args.baseURL, config, browser: draftBrowser, client: draftClient, runDir });
       drafts = result.drafts;
       draftTexts = result.texts;
+      outcome.warnings.push(...result.warnings);
     } finally {
       await draftBrowser.close();
     }

@@ -10,13 +10,16 @@ export interface Crawled {
   screenshot?: Buffer;
 }
 
+/** The start of the `error` of a page that was refused because it ended on, or was sent to, another origin. */
+export const OFF_ORIGIN_ERROR = 'redirected to another origin';
+
 export async function visit(browser: Browser, url: string, withScreenshot: boolean): Promise<Crawled | { status: number | null; error?: string }> {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
     // a page that sends the visitor to another origin is never opened: the planner would draft the other site
     const guard = await guardOrigin(context, new URL(url).origin);
     const page = await context.newPage();
-    const elsewhere = (origin: string) => ({ status: null, error: `redirected to another origin (${origin})` });
+    const elsewhere = (origin: string) => ({ status: null, error: `${OFF_ORIGIN_ERROR} (${origin})` });
     let response;
     try {
       response = await page.goto(url, { waitUntil: 'load', timeout: 30_000 });

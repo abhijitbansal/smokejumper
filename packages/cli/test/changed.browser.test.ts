@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
 import { cliDir, latestRun, page, runCli } from './helpers';
 
@@ -348,6 +348,37 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: broke });
     expect((await latestRun(broke)).report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  it('a new page that redirects to another origin gets no draft and no model call, and the report warns why', async () => {
+    const elsewhere = await startServer({ routes: { '/landing': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Elsewhere</h1><p>Foreign secret</p>')); } } });
+    const shop = await startServer({
+      routes: {
+        '/': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>home</p>')); },
+        '/hop': (req, res) => respond.redirect(`${elsewhere.url}/landing`)(req, res),
+      },
+    });
+    try {
+      fake.requests.length = 0;
+      const model = `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`;
+      const dir = await repo({
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${shop.url}', viewports: [1440], framework: 'nextjs-app'${model} });\n`,
+        'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
+        'app/page.tsx': page0,
+      });
+      await write(dir, 'app/hop/page.tsx', page0);
+      const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report, dir: runDir } = await latestRun(dir);
+      expect(report.newRoutes).toEqual(['/hop']);
+      expect(report.drafts ?? []).toEqual([]);
+      expect(existsSync(join(runDir, 'drafts'))).toBe(false);
+      expect(fake.requests).toHaveLength(0);
+      expect(report.warnings).toContain(`no draft for /hop: redirected to another origin (${elsewhere.url})`);
+    } finally {
+      await shop.close();
+      await elsewhere.close();
+    }
   });
 
   it('a changed page that already has a spec gets no draft (positive control)', async () => {

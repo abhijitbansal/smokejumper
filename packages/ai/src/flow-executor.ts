@@ -34,7 +34,7 @@ const POLL_MS = 100;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** A step left the app origin (D151); never healed, never retried through the model. */
 class OffOriginError extends Error {
-  constructor(origin: string) {
+  constructor(readonly origin: string) {
     super(`navigated off-origin to ${origin}`);
     this.name = 'OffOriginError';
   }
@@ -216,6 +216,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     const cache = await cacheFor(spec);
     const route = spec.frontmatter.route;
     const steps: StepResult[] = [];
+    let offOrigin = false;
 
     async function resolveStep(index: number, text: string): Promise<StepResult> {
       const key = cacheKey(route, flow.id, index, text);
@@ -246,9 +247,15 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         cache.set(entry);
       };
 
+      // leaving the app is deterministic: the step fails without a retry, and a retry would request the other origin again
+      const leftApp = (origin: string, resolvedBy?: StepResult['resolvedBy']): StepResult => {
+        offOrigin = true;
+        return done('failed', resolvedBy, new OffOriginError(origin).message);
+      };
+
       // a page that drifted off the app (a timer, a late redirect) is never snapshotted or sent to the model
       const drifted = guard.foreignOrigin(page);
-      if (drifted !== null) return done('failed', undefined, new OffOriginError(drifted).message);
+      if (drifted !== null) return leftApp(drifted);
 
       if (cached?.kind === 'step' && cached.actions && cached.actions.length > 0) {
         try {
@@ -258,7 +265,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
           }
           return done('passed', 'cache');
         } catch (e) {
-          if (e instanceof OffOriginError) return done('failed', 'cache', msg(e));
+          if (e instanceof OffOriginError) return leftApp(e.origin, 'cache');
           healedFrom = cached.actions;
           lastError = msg(e);
         }
@@ -273,7 +280,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
             remember([alt], fp, 'rules');
             return done(healedFrom ? 'healed' : 'passed', 'rules');
           } catch (e) {
-            if (e instanceof OffOriginError) return done('failed', 'rules', msg(e));
+            if (e instanceof OffOriginError) return leftApp(e.origin, 'rules');
             lastError = msg(e);
           }
         }
@@ -284,6 +291,9 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         // a rule action that ran and threw is a real failure; only a step nothing could resolve needs a model
         return lastError ? done('failed', 'rules', lastError) : done('skipped-no-model');
       }
+      // an earlier attempt (cached or rule actions) can have left the app without the guard seeing it: a redirect hop is not routed
+      const strayed = guard.foreignOrigin(page);
+      if (strayed !== null) return leftApp(strayed, healedFrom ? 'cache' : lastError ? 'rules' : undefined);
       const prompt = buildResolverPrompt({
         mode: 'step',
         text,
@@ -302,6 +312,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         remember(res.value.actions, fp, 'model');
         return done(healedFrom ? 'healed' : 'passed', 'model');
       } catch (e) {
+        if (e instanceof OffOriginError) return leftApp(e.origin, 'model');
         return done('failed', 'model', msg(e));
       }
     }
@@ -315,7 +326,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       setPhase(`flow:${flow.id}:${index}`);
       const step = await resolveStep(index, text);
       steps.push(step);
-      if (step.status === 'failed') return { status: 'failed', retryable: true, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` };
+      if (step.status === 'failed') return { status: 'failed', retryable: !offOrigin, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` };
       if (step.status === 'skipped-budget' || step.status === 'skipped-no-model') skipped = step.status;
       else await settle(page);
     }
@@ -367,6 +378,9 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       });
     const ask = async (previousError?: string) => {
       if (!client) return { skipped: 'skipped-no-model' as const };
+      // the cached assertions poll, so a redirect can land after the check at the top: the page is looked at again before it is snapshotted
+      const strayed = guard.foreignOrigin(page);
+      if (strayed !== null) return { offOrigin: new OffOriginError(strayed).message };
       const prompt = buildResolverPrompt({
         mode: 'expect',
         text,
@@ -389,6 +403,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         // D34: a cached assertion never heals; the model may only propose a replacement for a person to review.
         const error = msg(e);
         const proposal = await ask(error);
+        if ('offOrigin' in proposal) return { text, status: 'failed', error: proposal.offOrigin };
         return { text, status: 'failed', error, ...('assertions' in proposal ? { proposed: proposal.assertions } : {}) };
       }
     }
@@ -403,6 +418,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       return { text, status: 'passed' };
     }
     const answer = await ask();
+    if ('offOrigin' in answer) return { text, status: 'failed', error: answer.offOrigin };
     if ('skipped' in answer) return { text, status: answer.skipped as Skip };
     if ('error' in answer) return { text, status: 'failed', error: `the model gave no usable assertions (${answer.error})` };
     try {

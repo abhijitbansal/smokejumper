@@ -4,7 +4,7 @@ import { draftSpec, type ModelClient } from '@smokejumper/ai';
 import type { ReportDraft } from '@smokejumper/core';
 import { resolveSpecUrl, serializeSpec, specFileName, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
-import { visit } from './page-data';
+import { OFF_ORIGIN_ERROR, visit } from './page-data';
 
 /**
  * A draft spec for each new route of a changed-only run (PLAN.md: never silently skipped). Drafts go
@@ -18,12 +18,20 @@ export async function draftNewRoutes(opts: {
   browser: Browser;
   client: ModelClient | null;
   runDir: string;
-}): Promise<{ drafts: ReportDraft[]; texts: Record<string, string> }> {
+}): Promise<{ drafts: ReportDraft[]; texts: Record<string, string>; warnings: string[] }> {
   const drafts: ReportDraft[] = [];
   const texts: Record<string, string> = {};
+  const warnings: string[] = [];
   const taken = new Set<string>();
   const concrete = opts.routes.filter((r) => !/\[.+\]/.test(r));
-  const pages = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, resolveSpecUrl(opts.baseURL, route), opts.client !== null) })));
+  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, resolveSpecUrl(opts.baseURL, route), opts.client !== null) })));
+  // a route that lands on another origin is not the app's page: no draft of it, and the reason is reported (D151)
+  const pages = visited.filter(({ route, page }) => {
+    const error = 'error' in page ? page.error : undefined;
+    if (!error?.startsWith(OFF_ORIGIN_ERROR)) return true;
+    warnings.push(`no draft for ${route}: ${error}`);
+    return false;
+  });
   const made = await Promise.all(
     pages.map(async ({ route, page }) => {
       const known = 'title' in page;
@@ -51,5 +59,5 @@ export async function draftNewRoutes(opts: {
     drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
     texts[`drafts/${name}`] = text;
   }
-  return { drafts, texts };
+  return { drafts, texts, warnings };
 }

@@ -35,6 +35,13 @@ describe('flow executor', () => {
         '/out': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
         '/leave': respond.html(`<!doctype html><html lang="en"><title>leave</title><body><main><a href="${other.url}/x">Leave the shop</a></main></body></html>`),
         '/leave-by-script': respond.html(`<!doctype html><html lang="en"><title>leave</title><body><main><button onclick="location.href='${other.url}/x'">Sign in elsewhere</button></main></body></html>`),
+        // a click that starts a redirect off the app only after the executor has looked, and no card field to fill afterwards
+        '/pay-ok': respond.html('<!doctype html><html lang="en"><title>pay</title><body><main><button>Start</button><label>Card <input></label></main></body></html>'),
+        '/pay-late': respond.html(`<!doctype html><html lang="en"><title>pay</title><body><main><button onclick="setTimeout(() => { location.href = '/out'; }, 150)">Start</button></main></body></html>`),
+        // a page that is sent off the app by a timer while the executor is still polling its expectation
+        '/late-ok': respond.html('<!doctype html><html lang="en"><title>late</title><body><main><h1>Welcome</h1><button>Go</button></main></body></html>'),
+        '/late-redirect': respond.html(`<!doctype html><html lang="en"><title>late</title><body><main><h1>Waiting</h1><button>Go</button></main></body></html>
+<script>setTimeout(() => { location.href = '/out'; }, 900);</script>`),
       },
     });
   });
@@ -58,6 +65,10 @@ describe('flow executor', () => {
     });
   const executor = (cacheDir: string, c: ModelClient | null) =>
     createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: QUICK });
+
+  // a longer locator wait, so a redirect started by an earlier action has landed before the wait ends
+  const patientExecutor = (cacheDir: string, c: ModelClient | null) =>
+    createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, resolveMs: 1500 } });
 
   async function run(ex: ReturnType<typeof executor>, s: Spec, flowIndex = 0): Promise<{ result: FlowResult; page: Page; phases: string[]; close: () => Promise<void> }> {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -277,10 +288,47 @@ describe('flow executor', () => {
     const dir = await makeTempDir('sj-flow-');
     const fake = fakeModel([{ when: 'Leave the shop', reply: { actions: [{ kind: 'goto', path: '/out' }] } }]);
     const leave = spec('flow.html', '  - id: leave\n    steps:\n      - Leave the shop\n');
+    const hitsBefore = other.requests.length;
     const { result, close } = await run(executor(dir, client(fake)), leave);
     expect(result.status).toBe('failed');
     expect(result.steps[0]).toMatchObject({ status: 'failed' });
     expect(result.steps[0]!.error).toBe(`navigated off-origin to ${other.url}`);
+    // leaving the app is deterministic: the flow is not rerun, so the other origin is requested once (the redirect hop cannot be blocked)
+    expect(result.attempts).toBe(1);
+    expect(other.requests.length - hitsBefore).toBe(1);
+    await close();
+  });
+
+  it('a cached step whose first action starts a redirect off the app fails without a snapshot reaching the model', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const pay = (page: string) => spec(page, '  - id: pay\n    steps:\n      - Pay with the card\n');
+    const reply = { actions: [{ kind: 'click', target: { role: 'button', name: 'Start' } }, { kind: 'fill', target: { label: 'Card' }, value: '4111' }] };
+    const first = await run(executor(dir, client(fakeModel([{ when: 'Pay with the card', reply }]))), pay('pay-ok'));
+    expect(first.result.status).toBe('passed');
+    await first.close();
+    const fake = fakeModel([]);
+    const hitsBefore = other.requests.length;
+    const { result, close } = await run(patientExecutor(dir, client(fake)), pay('pay-late'));
+    expect(fake.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'cache', error: `navigated off-origin to ${other.url}` })]);
+    expect(other.requests.length - hitsBefore).toBe(1);
+    await close();
+  });
+
+  it('a cached expectation that fails because the page was sent off the app is not shown to the model', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const late = (page: string) => spec(page, `  - id: late\n    steps:\n      - Click Go\n    expect: 'shows "Welcome"'\n`);
+    const first = await run(executor(dir, null), late('late-ok'));
+    expect(first.result).toMatchObject({ status: 'passed', expect: { status: 'passed' } });
+    await first.close();
+    const fake = fakeModel([{ when: 'shows "Welcome"', reply: { assertions: [{ kind: 'visible', target: { text: 'Welcome' } }] } }]);
+    const hitsBefore = other.requests.length;
+    const { result, close } = await run(patientExecutor(dir, client(fake)), late('late-redirect'));
+    expect(fake.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+    expect(result.expect).toEqual({ text: 'shows "Welcome"', status: 'failed', error: `navigated off-origin to ${other.url}` });
+    expect(other.requests.length - hitsBefore).toBe(1);
     await close();
   });
 
@@ -294,7 +342,7 @@ describe('flow executor', () => {
     const leave = spec(page, `  - id: leave\n    steps:\n      - ${stepText}\n    expect: 'shows "other"'\n`);
     const { result, close } = await run(executor(dir, client(fake)), leave);
     expect(fake.requests).toHaveLength(0);
-    expect(result).toMatchObject({ status: 'failed', modelCalls: 0 });
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
     expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'rules', error: `navigated off-origin to ${other.url}` })]);
     expect(result.expect).toBeUndefined();
     expect(other.requests.length).toBe(hitsBefore);
