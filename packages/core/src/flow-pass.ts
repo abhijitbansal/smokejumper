@@ -11,6 +11,7 @@ import {
   MAX_CROPS,
   NAVIGATION_ATTEMPTS,
   recordRequests,
+  duplicateCrossOriginFor,
   suppressionsFor,
   type RequestLogEntry,
 } from './page-pass';
@@ -122,6 +123,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
             links: input.links,
             excludes,
             ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
+            ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
           }),
         }));
       for (const { session } of attemptSessions) await session.setup(attemptPage);

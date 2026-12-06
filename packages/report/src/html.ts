@@ -1,5 +1,6 @@
-import type { Evidence, Finding, Report } from '@smokejumper/core';
+import type { Evidence, Report } from '@smokejumper/core';
 import { escapeHtml as e, relativeHref } from './escape';
+import { groupFindings, seenOn, type FindingGroup } from './groups';
 
 const CSS = `
 body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;color:#1a1a1a;background:#fff;line-height:1.5}
@@ -39,14 +40,24 @@ function evidenceLinks(ev: Evidence): string {
   return links.join(' · ') || '<span class="muted">none</span>';
 }
 
-function findingRow(f: Finding): string {
+function routeCell(g: FindingGroup): string {
+  const seen = seenOn(g);
+  if (seen === null) return `<code>${e(g.first.route)}</code>`;
+  const items = g.members
+    .map((m) => `<li><code>${e(m.route)}</code> <span class="muted">${e(m.viewports.join(', '))} px, id <code>${e(m.id)}</code></span></li>`)
+    .join('');
+  return `<details><summary>${e(seen)}</summary><ul>${items}</ul></details>`;
+}
+
+function findingRow(g: FindingGroup): string {
+  const f = g.first;
   const target = f.selector
     ? `<code title="${e(f.selector)}">${e(f.selector)}</code>`
     : f.request
       ? `<code>${e(f.request.method)} ${e(f.request.url)}${f.request.status ? ` ${e(f.request.status)}` : ''}</code>`
       : '';
   const note = f.suppression ? `<br><span class="muted">suppressed: ${e(f.suppression.reason ?? f.suppression.pattern)}</span>` : '';
-  return `<tr id="finding-${e(f.id)}"><td>${e(f.severity)}</td><td>${f.gating ? 'gates' : e(f.status)}</td><td>${e(f.source)}</td><td><code>${e(f.route)}</code></td><td>${e(f.viewports.join(', '))}</td><td>${e(f.message)}${note}</td><td>${target}</td><td>${evidenceLinks(f.evidence)}</td><td><code>${e(f.id)}</code></td></tr>`;
+  return `<tr id="finding-${e(f.id)}"><td>${e(g.severity)}</td><td>${g.gating ? 'gates' : e(g.status)}</td><td>${e(f.source)}</td><td>${routeCell(g)}</td><td>${e(g.viewports.join(', '))}</td><td>${e(f.message)}${note}</td><td>${target}</td><td>${evidenceLinks(f.evidence)}</td><td><code>${e(f.id)}</code></td></tr>`;
 }
 
 function section(title: string, body: string): string {
@@ -65,12 +76,13 @@ export function renderHtml(report: Report): string {
     ),
   );
 
+  const groups = groupFindings(report.findings);
   parts.push(
     section(
       'Findings',
       report.findings.length === 0
         ? '<p>No findings.</p>'
-        : `<table><caption>${e(report.findings.length)} findings, gating first</caption><thead><tr><th scope="col">Severity</th><th scope="col">Status</th><th scope="col">Check</th><th scope="col">Route</th><th scope="col">Viewports</th><th scope="col">Message</th><th scope="col">Element or request</th><th scope="col">Evidence</th><th scope="col">Id</th></tr></thead><tbody>${report.findings.map(findingRow).join('')}</tbody></table>`,
+        : `<table><caption>${e(report.findings.length)} findings in ${e(groups.length)} ${groups.length === 1 ? 'row' : 'rows'}, gating first (a defect that repeats on several routes is one row; report.json lists every finding)</caption><thead><tr><th scope="col">Severity</th><th scope="col">Status</th><th scope="col">Check</th><th scope="col">Route</th><th scope="col">Viewports</th><th scope="col">Message</th><th scope="col">Element or request</th><th scope="col">Evidence</th><th scope="col">Id</th></tr></thead><tbody>${groups.map(findingRow).join('')}</tbody></table>`,
     ),
   );
 

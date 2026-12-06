@@ -10,6 +10,26 @@ interface Seen {
   phase: string;
   count: number;
   location?: string;
+  /** Set while every occurrence had a top stack frame on another origin: the origin of that script. */
+  scriptOrigin?: string;
+}
+
+/** A frame line of a V8 stack: `at fn (url:line:col)` or `at url:line:col`. */
+const STACK_FRAME_URL = /^\s*at\s+(?:.*?\()?((?:https?|file):\/\/[^\s)]+?)(?::\d+){1,2}\)?\s*$/;
+
+/** The origin of the script that threw (the top stack frame), or undefined when the stack names none. */
+function topFrameOrigin(stack: string | undefined): string | undefined {
+  for (const line of (stack ?? '').split('\n')) {
+    const match = STACK_FRAME_URL.exec(line);
+    if (!match) continue;
+    try {
+      const origin = new URL(match[1] as string).origin;
+      return origin === 'null' ? undefined : origin;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
 }
 
 export function isIgnoredConsoleError(text: string, locationUrl: string | undefined): boolean {
@@ -24,15 +44,18 @@ class ConsoleSession implements CheckSession {
   private readonly seen = new Map<string, Seen>();
   constructor(private readonly ctx: CheckContext) {}
 
-  private record(kind: Seen['kind'], text: string, location?: string): void {
+  private record(kind: Seen['kind'], text: string, location?: string, scriptOrigin?: string): void {
     const target = `${kind}:${normalizeMessage(text)}`;
     const existing = this.seen.get(target);
     if (existing) {
       existing.count++;
+      // one occurrence from the app's own script makes the finding the app's again
+      if (scriptOrigin === undefined) delete existing.scriptOrigin;
       return;
     }
     const entry: Seen = { kind, text, phase: this.ctx.phase(), count: 1 };
     if (location !== undefined) entry.location = location;
+    if (scriptOrigin !== undefined) entry.scriptOrigin = scriptOrigin;
     this.seen.set(target, entry);
   }
 
@@ -49,7 +72,9 @@ class ConsoleSession implements CheckSession {
       if (text === 'Script error.' || text === 'Script error') return;
       if (error.stack && EXTENSION_SOURCE.test(/(?:chrome|moz|safari-web)-extension:\/\/\S+/.exec(error.stack)?.[0] ?? '')) return;
       if (/ResizeObserver loop/.test(text)) return;
-      this.record('exception', text);
+      // a throw whose top frame is another origin's script is that script's bug, not the app's: reported, never gating
+      const origin = topFrameOrigin(error.stack);
+      this.record('exception', text, undefined, origin !== undefined && origin !== this.ctx.origin ? origin : undefined);
     });
   }
 
@@ -62,13 +87,19 @@ class ConsoleSession implements CheckSession {
         matchesTextPattern(s.pattern, seen.text),
       );
       const text = seen.text.length > 500 ? `${seen.text.slice(0, 500)}...` : seen.text;
+      const thirdParty = seen.scriptOrigin !== undefined;
       const finding: RawFinding = {
         checkId: 'console',
-        severity: seen.kind === 'exception' ? 'high' : 'medium',
-        gating: suppressedBy === undefined,
+        severity: seen.kind === 'exception' && !thirdParty ? 'high' : 'medium',
+        gating: suppressedBy === undefined && !thirdParty,
         message: seen.kind === 'exception' ? `Uncaught exception: ${text}` : `console.error: ${text}`,
         target,
-        details: { count: seen.count, phase: seen.phase, ...(seen.location ? { location: seen.location } : {}) },
+        details: {
+          count: seen.count,
+          phase: seen.phase,
+          ...(seen.location ? { location: seen.location } : {}),
+          ...(seen.scriptOrigin ? { scriptOrigin: seen.scriptOrigin } : {}),
+        },
       };
       if (suppressedBy) finding.suppressedBy = suppressedBy;
       out.push(finding);

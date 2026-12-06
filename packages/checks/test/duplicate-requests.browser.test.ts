@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { respond } from '../../../test/helpers/static-server';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { duplicateRequests } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
 
@@ -65,5 +65,68 @@ describe('duplicate-requests check', () => {
     const r = await run('clean-retry-503.html');
     expect(flakyHits).toBe(2);
     expect(summarize(r)).toEqual([]);
+  });
+});
+
+describe('duplicate-requests check across origins (Task 5.2)', () => {
+  const cors = { 'access-control-allow-origin': '*' };
+  const doc = (script: string) =>
+    respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><script>${script}</script></main></body></html>`);
+  const twice = (url: string, init = '') => `fetch('${url}'${init}).catch(function () {}); fetch('${url}'${init}).catch(function () {});`;
+  let env: Env;
+  let thirdParty: TestServer;
+  let api: TestServer;
+  beforeAll(async () => {
+    thirdParty = await startServer({ routes: { '/beacon': respond.json(200, { ok: true }, cors), '/api/cart': respond.json(200, { items: [] }, cors) } });
+    api = await startServer({ routes: { '/orders': respond.json(200, { ok: true }, cors) } });
+    env = await createEnv({
+      routes: {
+        '/api/cart': respond.json(200, { items: [] }),
+        '/x/trap-third-party-beacon.html': doc(twice(`${thirdParty.url}/beacon`, "")),
+        '/x/trap-third-party-same-path.html': doc(twice(`${thirdParty.url}/api/cart`)),
+        '/x/trigger-same-origin.html': doc(twice('/api/cart')),
+        '/x/trigger-api-origin.html': doc(twice(`${api.url}/orders`)),
+      },
+    });
+  });
+  afterAll(async () => {
+    await env.close();
+    await thirdParty.close();
+    await api.close();
+  });
+
+  const run = (name: string, extra: Partial<Parameters<Env['run']>[0]> = {}) => env.run({ path: `/x/${name}.html`, checks: [duplicateRequests], ...extra });
+
+  it('a third-party beacon fired twice does not gate, while the beacon really was sent twice', async () => {
+    const r = await run('trap-third-party-beacon');
+    expect(thirdParty.requests.filter((q) => q.url === '/beacon')).toHaveLength(2);
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([]);
+  });
+
+  it('a same-origin double fetch still gates (positive control for the trap above)', async () => {
+    const r = await run('trigger-same-origin');
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: 'GET /api/cart', selector: undefined, suppressed: false }]);
+  });
+
+  it('a third-party host that serves the same path as the app is still ignored', async () => {
+    const r = await run('trap-third-party-same-path');
+    expect(thirdParty.requests.filter((q) => q.url === '/api/cart')).toHaveLength(2);
+    expect(summarize(r)).toEqual([]);
+  });
+
+  it('crossOrigin: true counts the third-party beacon again, naming its origin in the target', async () => {
+    const r = await run('trap-third-party-beacon', { checksConfig: { 'duplicate-requests': { allow: [], crossOrigin: true } } });
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${thirdParty.url}/beacon`, selector: undefined, suppressed: false }]);
+  });
+
+  it('a double fetch to an apiOrigins host gates by default; an unlisted host does not', async () => {
+    const listed = await run('trigger-api-origin', { apiOrigins: [api.url] });
+    expect(listed.warnings).toEqual([]);
+    expect(summarize(listed)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${api.url}/orders`, selector: undefined, suppressed: false }]);
+    const unlisted = await run('trigger-api-origin');
+    expect(summarize(unlisted)).toEqual([]);
   });
 });

@@ -318,3 +318,64 @@ describe('exitCodeFor (D20)', () => {
     expect(ReportSchema.safeParse(r).success).toBe(true);
   });
 });
+
+describe('groupKey: one template defect on many routes (Task 5.2)', () => {
+  const FOOTER = 'clip:footer .legal';
+  const routes = Array.from({ length: 20 }, (_, i) => `/p${i + 1}`);
+  const footerRaws = routes.map((route) => raw({ route, url: `http://localhost:3100${route}`, target: FOOTER }));
+
+  it('gives the same defect on 20 routes one groupKey, sha256(checkId NUL normalizeTarget(target) NUL rule), and keeps all 20 findings', () => {
+    const r = build(footerRaws);
+    expect(r.findings).toHaveLength(20);
+    expect(new Set(r.findings.map((f) => f.groupKey))).toEqual(
+      new Set(['469c3466853bc9aca74d9c5e13e7e05d9958104fac45fb599a65e57a6ebedc14']),
+    );
+    expect(r.summary).toMatchObject({ findings: 20, gating: 20 });
+  });
+
+  it('separates a different target, a different check and a different a11y rule', () => {
+    const r = build([
+      raw({ route: '/p1', target: FOOTER }),
+      raw({ route: '/p1', target: 'clip:header .nav' }),
+      raw({ route: '/p1', checkId: 'console', target: FOOTER }),
+      raw({ route: '/p2', checkId: 'a11y', target: 'color-contrast footer a', details: { ruleId: 'color-contrast' } }),
+      raw({ route: '/p3', checkId: 'a11y', target: 'color-contrast footer a', details: { ruleId: 'link-name' } }),
+    ]);
+    expect(new Set(r.findings.map((f) => f.groupKey)).size).toBe(5);
+    const contrast = r.findings.find((f) => f.source === 'a11y' && f.details?.ruleId === 'color-contrast');
+    expect(contrast?.groupKey).toBe('b30a0b5bdabeb732eb7f94dceef21c6133b2250d1d2f97418a0606768880b5d7');
+  });
+
+  it('groups targets that differ only by origin, query value or a build hash, as fingerprints do', () => {
+    const r = build([
+      raw({ route: '/p1', checkId: 'failed-requests', target: 'GET /_next/static/chunks/app-0123456789abcdef.js 404' }),
+      raw({ route: '/p2', checkId: 'failed-requests', target: 'GET /_next/static/chunks/app-fedcba9876543210.js 404' }),
+    ]);
+    expect(r.findings).toHaveLength(2);
+    expect(r.findings[0]!.groupKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(r.findings[0]!.groupKey).toBe(r.findings[1]!.groupKey);
+  });
+
+  it('baseline fingerprints are unchanged by grouping: each of the 20 routes keeps its own pre-grouping fingerprint and matches a baseline written before it', () => {
+    const fresh = build(footerRaws);
+    expect(fresh.findings.find((f) => f.route === '/p1')?.fingerprint).toBe(
+      'd1fdf522040b7350871b42a8bb6775dcc02a5969d152bf08ec1beb6627e752d2',
+    );
+    expect(new Set(fresh.findings.map((f) => f.fingerprint)).size).toBe(20);
+    expect(fresh.findings.map((f) => f.fingerprint).sort()).toEqual(
+      routes.map((route) => fingerprint('overflow', route, FOOTER)).sort(),
+    );
+    const baseline: Baseline = {
+      version: 1,
+      createdAt: '2026-12-01T00:00:00.000Z',
+      entries: routes.map((route) => ({ fingerprint: fingerprint('overflow', route, FOOTER), source: 'overflow', route, message: 'm' })),
+    };
+    const known = build(footerRaws, [spec('a', 'approved')], baseline);
+    expect(known.findings.map((f) => f.status)).toEqual(Array(20).fill('baseline'));
+    expect(known.summary).toMatchObject({ findings: 20, baseline: 20, new: 0, gating: 0, exitCode: 0 });
+  });
+
+  it('the report with groupKey still parses', () => {
+    expect(ReportSchema.safeParse(build(footerRaws)).success).toBe(true);
+  });
+});

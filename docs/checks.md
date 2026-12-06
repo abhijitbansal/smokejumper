@@ -19,14 +19,18 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | Check | Severity | Gates |
 | --- | --- | --- |
 | `overflow` | high | yes |
-| `duplicate-requests` | medium | yes, except with `--dev-server` |
-| `console` | high for uncaught exceptions and unhandled rejections, medium for `console.error` | yes |
+| `duplicate-requests` | medium | yes, except with `--dev-server`; only requests to the page's origin and `apiOrigins` count by default |
+| `console` | high for uncaught exceptions and unhandled rejections, medium for `console.error` and for an exception thrown by another origin's script | yes, except an exception thrown by another origin's script |
 | `failed-requests` | high for document, script, stylesheet, fetch and XHR requests and CORS blocks; medium for other resource types; low for `/favicon.ico` | yes, except `/favicon.ico` |
 | `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
+
+## One row per fix: a defect that a template repeats
+
+A footer with a contrast problem is one defect on every route, and it has one fix. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (the axe rule id for `a11y`, empty for other checks), without the route. `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
 
 ## One finding across viewports
 
@@ -51,11 +55,12 @@ Limits: at most 5000 elements are examined per page; on a larger page the rest a
 
 ## duplicate-requests
 
-Detects the same fetch or XHR request, with the same method, full URL and request body, sent two or more times with at least two of them no more than 1000 ms apart. One finding per request, for example `GET /api/cart was requested 2 times within 4 ms`, with `details.count` and the times in `details.atMs`.
+Detects the same fetch or XHR request, with the same method, full URL and request body, sent two or more times with at least two of them no more than 1000 ms apart. One finding per request, for example `GET /api/cart was requested 2 times within 4 ms`, with `details.count` and the times in `details.atMs`. A request to another origin than the page's names that origin in its target and message.
 
 Built-in false-positive rules:
 
 - Only fetch and XHR count: documents, scripts, images and the like never do.
+- Only the app's own requests count: those to the page's origin and to `apiOrigins`. A third party's beacon or analytics call fired twice is not the app's defect (D157). Set `checks.duplicate-requests.crossOrigin: true` in a spec to count every origin ([specs.md](specs.md#duplicate-requestsallow-and-failed-requestsallow-request-patterns)).
 - Prefetches are dropped: requests with `Purpose: prefetch`, `Sec-Purpose: prefetch` or `Next-Router-Prefetch: 1`.
 - Retries are dropped: a request that follows a 5xx answer or a network failure of the same request.
 - Polling is dropped: three or more requests whose gaps are each within 20% of their median gap, with a median of at least 200 ms.
@@ -67,7 +72,7 @@ Limits: the check sees the requests made during the page pass, from navigation u
 
 ## console
 
-Detects `console.error` messages (medium) and uncaught exceptions and unhandled promise rejections (high), which look the same to the browser. Repeats of one message, with digits normalised, are one finding with `details.count`. Messages: `console.error: <text>` and `Uncaught exception: <message>`, cut at 500 characters.
+Detects `console.error` messages (medium) and uncaught exceptions and unhandled promise rejections (high), which look the same to the browser. An exception whose top stack frame is a script of another origin is medium and never gates, with that script's origin in `details.scriptOrigin` (D157); when the same message is also thrown from the app's own script, the finding is high and gating again. Repeats of one message, with digits normalised, are one finding with `details.count`. Messages: `console.error: <text>` and `Uncaught exception: <message>`, cut at 500 characters.
 
 Built-in ignores:
 
@@ -79,7 +84,7 @@ Built-in ignores:
 
 Suppress with message patterns in `checks.console.ignore`.
 
-Limits: `console.warn`, `console.info` and `console.log` are not checked. Errors thrown by scripts from other origins are reported with their real message, so a third-party script's exception becomes a finding.
+Limits: `console.warn`, `console.info` and `console.log` are not checked. Errors thrown by scripts from other origins are reported with their real message, as medium non-gating findings. The top frame is read from the stack of the error, so an exception that a third-party script throws from inside an app callback (the app's frame on top) still gates, and one thrown with no readable stack counts as the app's. `console.error` lines are not attributed to a script origin.
 
 ## failed-requests
 

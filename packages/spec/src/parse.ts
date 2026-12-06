@@ -19,6 +19,7 @@ import { isDynamicRoute } from './routes';
 import {
   CHECK_ID_LIST,
   CHECK_KEYS,
+  CHECK_OPTION_KEYS,
   FLOW_KEYS,
   FrontmatterSchema,
   FRONTMATTER_KEYS,
@@ -115,7 +116,7 @@ function checkUnknownKeys(data: unknown, fail: (message: string, path: string) =
       const cfg = (data.checks as Record<string, unknown>)[id];
       if (!isPlainObject(cfg)) continue;
       const kind = CHECK_KEYS[id];
-      rejectUnknownKeys(cfg, [kind], `checks.${id}`, `checks.${id}`, fail);
+      rejectUnknownKeys(cfg, [kind, ...(CHECK_OPTION_KEYS[id] ?? [])], `checks.${id}`, `checks.${id}`, fail);
       const list = cfg[kind];
       if (Array.isArray(list)) {
         list.forEach((entry, i) => {

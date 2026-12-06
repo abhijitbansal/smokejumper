@@ -71,6 +71,11 @@ export function suppressionsFor(config: ChecksConfig | undefined, id: string): S
   return entry?.[kind] ?? [];
 }
 
+/** `checks.duplicate-requests.crossOrigin` of a spec: count requests to other origins too (default: no). */
+export function duplicateCrossOriginFor(config: ChecksConfig | undefined): boolean {
+  return config?.['duplicate-requests']?.crossOrigin === true;
+}
+
 const SENSITIVE_QUERY_KEY = /token|key|secret|sig|code|auth|session|password/i;
 const REDACTED = 'REDACTED';
 
@@ -201,6 +206,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           links: input.links,
           excludes,
           ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
+          ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
         }),
       }));
       const attemptLog = recordRequests(attemptPage);

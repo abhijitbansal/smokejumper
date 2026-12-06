@@ -7,7 +7,8 @@ export interface Suppression {
 }
 export interface ChecksConfig {
   overflow?: { ignore: Suppression[] };
-  'duplicate-requests'?: { allow: Suppression[] };
+  /** `crossOrigin: true` also counts requests to origins other than the page's and `apiOrigins` (Task 5.2). */
+  'duplicate-requests'?: { allow: Suppression[]; crossOrigin?: boolean };
   console?: { ignore: Suppression[] };
   'failed-requests'?: { allow: Suppression[] };
   a11y?: { ignore: Suppression[] };
@@ -64,6 +65,8 @@ export const FRONTMATTER_KEYS = [
 ] as const;
 export const FLOW_KEYS = ['id', 'steps', 'expect'] as const;
 export const SUPPRESSION_KEYS = ['pattern', 'reason'] as const;
+/** Keys a check's config accepts besides its suppression list. */
+export const CHECK_OPTION_KEYS: Partial<Record<keyof ChecksConfig, readonly string[]>> = { 'duplicate-requests': ['crossOrigin'] };
 
 const SuppressionInput = z.union([
   z.string().min(1),
@@ -84,7 +87,7 @@ export const FlowSchema = z.object({
 
 export const ChecksSchema = z.object({
   overflow: suppressionList('ignore').optional(),
-  'duplicate-requests': suppressionList('allow').optional(),
+  'duplicate-requests': z.object({ allow: z.array(suppression).default([]), crossOrigin: z.boolean().optional() }).optional(),
   console: suppressionList('ignore').optional(),
   'failed-requests': suppressionList('allow').optional(),
   a11y: suppressionList('ignore').optional(),

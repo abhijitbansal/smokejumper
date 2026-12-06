@@ -58,6 +58,25 @@ describe('parseSpec', () => {
     expect(top.line).toBe(4);
   });
 
+  it('accepts checks.duplicate-requests.crossOrigin: true, keeps it through serializeSpec, and defaults it to absent', () => {
+    const { spec } = parse(minimal('checks:\n  duplicate-requests:\n    crossOrigin: true\n    allow: [{ pattern: "GET /api/cart", reason: "known" }]\n'));
+    expect(spec.frontmatter.checks['duplicate-requests']).toEqual({ crossOrigin: true, allow: [{ pattern: 'GET /api/cart', reason: 'known' }] });
+    const again = parse(serializeSpec(spec.frontmatter, spec.body)).spec;
+    expect(again.frontmatter.checks['duplicate-requests']).toEqual({ crossOrigin: true, allow: [{ pattern: 'GET /api/cart', reason: 'known' }] });
+    const plain = parse(minimal('checks:\n  duplicate-requests:\n    allow: ["GET /api/cart"]\n')).spec;
+    expect(plain.frontmatter.checks['duplicate-requests']?.crossOrigin).toBeUndefined();
+  });
+
+  it('rejects a non-boolean crossOrigin, and crossOrigin on any other check, listing the accepted keys', () => {
+    const wrongType = failure(minimal('checks:\n  duplicate-requests:\n    crossOrigin: "yes"\n'));
+    expect(wrongType.message).toContain('crossOrigin');
+    expect(wrongType.line).toBe(6);
+    const elsewhere = failure(minimal('checks:\n  console:\n    crossOrigin: true\n'));
+    expect(elsewhere.message).toContain('unknown key "crossOrigin" in checks.console; accepted keys: ignore');
+    const typo = failure(minimal('checks:\n  duplicate-requests:\n    crossorigin: true\n'));
+    expect(typo.message).toContain('unknown key "crossorigin" in checks.duplicate-requests; accepted keys: allow, crossOrigin');
+  });
+
   it('rejects blanket suppressions with the D28 reason', () => {
     const cases = [
       'checks:\n  overflow:\n    ignore: ["*"]\n',

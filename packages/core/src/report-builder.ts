@@ -1,5 +1,5 @@
 import type { Spec } from '@smokejumper/spec';
-import { findingId, fingerprint } from './findings';
+import { findingId, fingerprint, groupKey } from './findings';
 import { ReportSchema } from './report-schema';
 import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
@@ -38,6 +38,12 @@ type Raw = RunOutcome['findings'][number];
 
 function isDraftRaw(raw: Raw, specById: Map<string, Spec>): boolean {
   return raw.specId !== undefined && specById.get(raw.specId)?.frontmatter.status === 'draft';
+}
+
+/** The rule a check named for a finding (the axe rule id of a11y); '' when the check has none. */
+function ruleOf(raw: Raw): string {
+  const rule = raw.details?.ruleId;
+  return typeof rule === 'string' ? rule : '';
 }
 
 /**
@@ -95,6 +101,7 @@ export function buildReport(
     const finding: Finding = {
       id: findingId(fp),
       fingerprint: fp,
+      groupKey: groupKey(first.checkId, first.target, ruleOf(first)),
       source: first.checkId,
       severity,
       status,

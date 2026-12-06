@@ -36,6 +36,17 @@ export function fingerprint(source: FindingSource, route: string, target: string
     .digest('hex');
 }
 
+/**
+ * The identity of a defect that a page template repeats: the check, the normalised target and the rule,
+ * without the route. Findings of one groupKey are one fix, shown as one row (Task 5.2). It never feeds a
+ * fingerprint, so baselines are unaffected.
+ */
+export function groupKey(source: FindingSource, target: string, rule = ''): string {
+  return createHash('sha256')
+    .update(`${source}\u0000${normalizeTarget(target)}\u0000${rule}`)
+    .digest('hex');
+}
+
 export function findingId(fp: string): string {
   return fp.slice(0, 12);
 }

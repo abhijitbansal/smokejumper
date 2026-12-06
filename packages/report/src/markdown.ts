@@ -1,6 +1,7 @@
 import type { Finding, FlowResult, Judgment, Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
+import { groupFindings, seenOn, type FindingGroup } from './groups';
 
 export interface MarkdownOptions {
   /** the text of each draft spec by its `drafts[].file`; page-controlled, so escaped */
@@ -74,12 +75,28 @@ function plural(n: number, singular: string, pluralForm = `${singular}s`): strin
   return `${n} ${n === 1 ? singular : pluralForm}`;
 }
 
+/** A table cell that is already safe markup, built from `cell()` parts, so `table` writes it as it is. */
+interface RawCell {
+  raw: string;
+}
+const isRawCell = (value: unknown): value is RawCell => typeof value === 'object' && value !== null && 'raw' in value;
+
 function table(header: readonly string[], rows: ReadonlyArray<readonly unknown[]>, maxRows: number): string[] {
   return [
     `| ${header.join(' | ')} |`,
     `| ${header.map(() => '---').join(' | ')} |`,
-    ...rows.slice(0, maxRows).map((row) => `| ${row.map(cell).join(' | ')} |`),
+    ...rows.slice(0, maxRows).map((row) => `| ${row.map((value) => (isRawCell(value) ? value.raw : cell(value))).join(' | ')} |`),
   ];
+}
+
+/** The route of a finding row; a defect on several routes says so and folds the route list away. */
+function routeCell(group: FindingGroup, maxRows: number): string | RawCell {
+  const seen = seenOn(group);
+  if (seen === null) return group.first.route;
+  const shown = group.routes.slice(0, maxRows).map(cell);
+  const hidden = group.routes.length - shown.length;
+  if (hidden > 0) shown.push(`…and ${plural(hidden, 'more route')}`);
+  return { raw: `<details><summary>${seen}</summary>${shown.join('<br>')}</details>` };
 }
 
 function httpHref(runUrl: string): string {
@@ -195,14 +212,15 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
 
   const fresh = report.findings.filter((f) => f.status === 'new');
-  const listed = [...fresh.filter((f) => f.gating), ...fresh.filter((f) => !f.gating)];
+  // one row per defect: the same finding on several routes is one row, in the order gating first
+  const listed = groupFindings([...fresh.filter((f) => f.gating), ...fresh.filter((f) => !f.gating)]);
   if (listed.length === 0) {
     blocks.push(['No new findings.']);
   } else {
     blocks.push(
       table(
         ['Gates', 'Severity', 'Check', 'Route', 'Viewports', 'Finding', 'Element or request'],
-        listed.map((f) => [f.gating ? 'yes' : 'no', f.severity, f.source, f.route, f.viewports.join(', '), f.message, target(f)]),
+        listed.map((g) => [g.gating ? 'yes' : 'no', g.severity, g.first.source, routeCell(g, maxRows), g.viewports.join(', '), g.first.message, target(g.first)]),
         maxRows,
       ),
     );

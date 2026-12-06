@@ -51,6 +51,8 @@ export interface CheckContext {
   readonly excludes: readonly string[];
   /** Origins of an API on another host (config `apiOrigins`): failed fetch and XHR requests to them are reported like same-origin ones. */
   readonly apiOrigins?: readonly string[];
+  /** `checks.duplicate-requests.crossOrigin: true`: duplicate-requests also counts requests to any other origin. */
+  readonly duplicateCrossOrigin?: boolean;
 }
 export interface RawFinding {
   checkId: FindingSource;
@@ -86,6 +88,11 @@ export interface Evidence {
 export interface Finding {
   id: string;
   fingerprint: string;
+  /**
+   * sha256 of the check, the normalised target and the rule, without the route: the same defect on many
+   * routes shares one. Reports show one row per groupKey. Absent in reports written before it existed.
+   */
+  groupKey?: string;
   source: FindingSource;
   severity: Severity;
   status: 'new' | 'baseline' | 'suppressed';

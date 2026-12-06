@@ -34,6 +34,7 @@ const exitCode = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)
 const finding = z.object({
   id: z.string(),
   fingerprint: z.string(),
+  groupKey: z.string().optional(),
   source,
   severity,
   status: z.enum(['new', 'baseline', 'suppressed']),

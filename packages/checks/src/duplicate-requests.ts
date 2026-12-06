@@ -99,11 +99,22 @@ class DuplicateRequestsSession implements CheckSession {
   private readonly log: DuplicateLogEntry[] = [];
   constructor(private readonly ctx: CheckContext) {}
 
+  /**
+   * Only the app's own requests count: the page's origin and `apiOrigins` (D154). A third party's beacon or
+   * analytics call is not the app's defect and the app cannot dedupe it; `crossOrigin: true` counts every origin.
+   */
+  private counts(url: string): boolean {
+    if (this.ctx.duplicateCrossOrigin === true) return true;
+    const origin = new URL(url).origin;
+    return origin === this.ctx.origin || (this.ctx.apiOrigins ?? []).includes(origin);
+  }
+
   async setup(page: Page): Promise<void> {
     const entries = new Map<PwRequest, DuplicateLogEntry>();
     page.on('request', (req) => {
       const type = req.resourceType();
       if (type !== 'fetch' && type !== 'xhr') return;
+      if (!this.counts(req.url())) return;
       const entry: DuplicateLogEntry = {
         t: Date.now(),
         method: req.method(),
@@ -131,7 +142,8 @@ class DuplicateRequestsSession implements CheckSession {
     const t0 = this.log[0]?.t ?? 0;
     return findDuplicateRequests(this.log, { windowMs: 1000, allow: [...this.ctx.suppressions] }).map((g): RawFinding => {
       const u = new URL(g.url);
-      const path = u.pathname + u.search;
+      // a request to another origin names it, so it cannot collide with the same path on the page's own
+      const path = (u.origin === this.ctx.origin ? '' : u.origin) + u.pathname + u.search;
       const finding: RawFinding = {
         checkId: 'duplicate-requests',
         severity: 'medium',

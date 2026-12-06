@@ -6,12 +6,13 @@ function plainSuppression(s: Suppression): string | Suppression {
 }
 
 export function serializeSpec(frontmatter: SpecFrontmatter, body: string): string {
-  const checks: Record<string, Record<string, Array<string | Suppression>>> = {};
+  const checks: Record<string, Record<string, Array<string | Suppression> | boolean>> = {};
   for (const [id, cfg] of Object.entries(frontmatter.checks)) {
     if (!cfg) continue;
-    const out: Record<string, Array<string | Suppression>> = {};
-    for (const [kind, list] of Object.entries(cfg as Record<string, Suppression[]>)) {
-      out[kind] = list.map(plainSuppression);
+    const out: Record<string, Array<string | Suppression> | boolean> = {};
+    for (const [kind, value] of Object.entries(cfg as Record<string, Suppression[] | boolean | undefined>)) {
+      if (value === undefined) continue;
+      out[kind] = Array.isArray(value) ? value.map(plainSuppression) : value;
     }
     checks[id] = out;
   }
