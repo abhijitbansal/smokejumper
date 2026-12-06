@@ -1,4 +1,5 @@
-import { access, stat, utimes } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { access } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -106,37 +107,58 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       afterAll(() => foreign.close());
 
       const SPEC = (route: string, auth: string) => `---\nroute: ${route}\npurpose: test\nstatus: approved\nauth: ${auth}\n---\n`;
-      const EMPTY_STATE = '{"cookies":[],"origins":[]}\n';
+      /** A saved sign-in whose cookie is for 127.0.0.1; cookies are not port-scoped, so every loopback test server is a match. */
+      const savedState = (token: string) =>
+        `${JSON.stringify({ cookies: [{ name: 'sj_session', value: token, domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`;
 
-      /** A project whose specs sign in; `auth/setup.mjs` leaves a marker file the moment it is imported. */
-      async function authProject(baseURL: string): Promise<{ cwd: string; marker: string; gone: string; kept: string }> {
+      /**
+       * A project whose specs sign in; `auth/setup.mjs` leaves a marker file the moment it is imported, and
+       * `auth/kept.json` is a saved sign-in (no setup) whose cookie value is the returned unique `token`.
+       */
+      async function authProject(baseURL: string): Promise<{ cwd: string; marker: string; gone: string; token: string }> {
+        const token = randomUUID();
         const cwd = await tempProject(
           {
             'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440], auth: { gone: { storageState: 'auth/gone.json', setup: 'auth/setup.mjs' }, kept: { storageState: 'auth/kept.json' } } });\n`,
             'auth/setup.mjs': "import { writeFileSync } from 'node:fs';\nwriteFileSync(new URL('./imported.marker', import.meta.url), 'imported');\nexport default async () => {};\n",
-            'auth/kept.json': EMPTY_STATE,
+            'auth/kept.json': savedState(token),
             'smokejumper/specs/gone.md': SPEC('/clean', 'gone'),
             'smokejumper/specs/kept.md': SPEC('/a', 'kept'),
           },
           { linkCli: true },
         );
-        return { cwd, marker: join(cwd, 'auth', 'imported.marker'), gone: join(cwd, 'auth', 'gone.json'), kept: join(cwd, 'auth', 'kept.json') };
+        return { cwd, marker: join(cwd, 'auth', 'imported.marker'), gone: join(cwd, 'auth', 'gone.json'), token };
       }
       const exists = (path: string) => access(path).then(() => true, () => false);
+      /** True when any request this server saw carried the saved sign-in's cookie. */
+      const sawCookie = (server: TestServer, token: string) => server.requests.some((req) => (req.headers.cookie ?? '').includes(token));
       const NOTICE = (url: string) => `crawl: ${new URL(url).origin} is not this project's baseURL; running anonymously`;
 
-      it('crawl of a foreign origin runs no auth setup and leaves storage state untouched', async () => {
-        const { cwd, marker, gone, kept } = await authProject(server.url);
-        const longAgo = new Date('2020-01-01T00:00:00Z');
-        await utimes(kept, longAgo, longAgo);
+      it('crawl of a foreign origin runs no auth setup and writes no state file', async () => {
+        const { cwd, marker, gone } = await authProject(server.url);
         const r = await runCli(['crawl', `${foreign.url}/clean`], { cwd });
         expect(r.stderr).toContain(NOTICE(foreign.url));
         expect(await exists(marker), 'the setup module was imported').toBe(false);
         expect(await exists(gone), 'a state file was written').toBe(false);
-        expect((await stat(kept)).mtimeMs).toBe(longAgo.getTime());
         expect(r.code).toBe(0);
         // both pages were crawled, so the spec for /clean and the one for /a had every chance to apply
         expect((await latestRun(cwd)).report.pages.map((p: { route: string }) => p.route).sort()).toEqual(['/a', '/clean']);
+      });
+
+      it("a crawl of a foreign origin never sends the project's saved cookie to it", async () => {
+        const { cwd, token } = await authProject(server.url);
+        const r = await runCli(['crawl', `${foreign.url}/clean`], { cwd });
+        expect(r.code).toBe(0);
+        // /a is the route of the spec that uses the saved state, so it was requested with every chance to carry the cookie
+        expect(foreign.requests.some((req) => req.url === '/a')).toBe(true);
+        expect(sawCookie(foreign, token), 'the foreign server received the saved cookie').toBe(false);
+      });
+
+      it("--project sends the project's saved cookie to the foreign origin (positive control)", async () => {
+        const { cwd, token } = await authProject(server.url);
+        const r = await runCli(['crawl', `${foreign.url}/clean`, '--project'], { cwd });
+        expect(r.code).toBe(0);
+        expect(sawCookie(foreign, token)).toBe(true);
       });
 
       it('a crawl of the baseURL origin runs the project auth, and --project opts a foreign origin back in', async () => {
