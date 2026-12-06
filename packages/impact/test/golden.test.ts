@@ -1499,6 +1499,47 @@ describeSite(
       edit: (r) => append(r, 'src/pages/index.astro', '\n<p>new</p>\n'),
       expected: { affected: ['home', 'intro'], escalated: false, ignored: [] },
     },
+    // Ignore globs do not hide what .astro files import (the graph is blind to them): final review B1, ignored-file gap.
+    {
+      name: 'a Markdown file under src that only a .astro page imports escalates as unmapped, not ignored',
+      setup: (r) => {
+        writeFile(r, 'src/data/faq.md', '# FAQ\n');
+        writeFile(r, 'src/pages/faq.astro', "---\nimport Faq from '../data/faq.md';\n---\n<Faq />\n");
+      },
+      edit: (r) => append(r, 'src/data/faq.md', '\nMore words.\n'),
+      expected: { affected: ASTRO_IDS, escalated: true, rule: 'unmapped', ignored: [], warning: /src\/data\/faq\.md/ },
+    },
+    {
+      name: 'a test mock that a util imports, which only a .astro component imports, escalates as unmapped, not ignored',
+      setup: (r) => {
+        writeFile(r, 'tests/mocks/data.ts', 'export const rows = [1, 2];\n');
+        writeFile(r, 'src/lib/util.ts', "import { rows } from '../../tests/mocks/data';\n\nexport const count = rows.length;\n");
+        writeFile(r, 'src/components/Card.astro', "---\nimport { count } from '../lib/util';\n---\n<div>{count}</div>\n");
+      },
+      edit: (r) => append(r, 'tests/mocks/data.ts'),
+      expected: { affected: ASTRO_IDS, escalated: true, rule: 'unmapped', ignored: [], warning: /tests\/mocks\/data\.ts/ },
+    },
+    {
+      name: 'a test mock that only a test file imports stays ignored (control)',
+      setup: (r) => {
+        writeFile(r, 'tests/mocks/only.ts', 'export const rows = [1, 2];\n');
+        writeFile(r, 'src/lib/util.test.ts', "import { rows } from '../../tests/mocks/only';\n\nexport const count = rows.length;\n");
+      },
+      edit: (r) => append(r, 'tests/mocks/only.ts'),
+      expected: { affected: [], escalated: false, ignored: ['tests/mocks/only.ts'] },
+    },
+    {
+      name: 'a Markdown file in a test folder under src stays ignored (control)',
+      setup: (r) => writeFile(r, 'src/__tests__/notes.md', '# Notes\n'),
+      edit: (r) => append(r, 'src/__tests__/notes.md', '\nMore words.\n'),
+      expected: { affected: [], escalated: false, ignored: ['src/__tests__/notes.md'] },
+    },
+    {
+      name: 'a Markdown file outside src stays ignored (control)',
+      setup: (r) => writeFile(r, 'notes/todo.md', '# Todo\n'),
+      edit: (r) => append(r, 'notes/todo.md', '\nMore words.\n'),
+      expected: { affected: [], escalated: false, ignored: ['notes/todo.md'] },
+    },
     // astro.config.* is a global file (final review B5): a plugin it imports rewrites every Markdown page.
     {
       name: 'a plugin that astro.config.mjs and one MDX page import escalates as global',

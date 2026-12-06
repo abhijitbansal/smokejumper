@@ -20,8 +20,10 @@ const CONTENT_PAGE_GLOBS: readonly string[] = ['app/**/page.{md,mdx}', 'src/app/
  * a file a page imports (reached by the import graph) or a content page. Tested against
  * project-relative paths (repo-relative outside the project).
  */
+const MARKDOWN_IGNORE = '**/*.md';
+
 export const BUILT_IN_IGNORE: readonly string[] = [
-  '**/*.md',
+  MARKDOWN_IGNORE,
   'docs/**',
   '**/*.test.*',
   '**/*.spec.*',
@@ -223,6 +225,8 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   // '' (the project root itself) would swallow every file, so it names no runs directory.
   const runsDir = opts.runsDir === undefined ? '' : projectDir(opts.runsDir, projectRoot);
   const ignoredBy = globMatcher([...BUILT_IN_IGNORE, ...(opts.ignore ?? [])]);
+  // The ignore globs without the blanket Markdown one: a Markdown file under src/ is kept unless a test, docs or config glob also names it.
+  const ignoredByOtherThanMarkdown = globMatcher([...BUILT_IN_IGNORE.filter((g) => g !== MARKDOWN_IGNORE), ...(opts.ignore ?? [])]);
   const globalBy = globMatcher([...BUILT_IN_GLOBAL, ...(opts.global ?? [])]);
   const specIds = new Set(allIds);
   const sources = opts.specs
@@ -400,6 +404,13 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     if (!mapsRoutes) {
       // No walk to a route here, but a file that app code imports is source, not a doc.
       return importGraph().configErrors.length === 0 && isImportedByNonIgnored(rel) ? null : ignored();
+    }
+    if (adapter.partialImportGraph === true) {
+      // The graph misses the importers that are .astro files, so "nothing imports it" proves nothing:
+      // keep what non-ignored code imports, and Markdown under src/ (data or copy a page may render),
+      // for step 5 to escalate unless a sources glob matches it.
+      if (importGraph().configErrors.length === 0 && isImportedByNonIgnored(rel)) return null;
+      if (rel.startsWith('src/') && rel.endsWith('.md') && ignoredByOtherThanMarkdown(rel) === null) return null;
     }
     if (importGraph().configErrors.length === 0 && importGraph().has(join(projectRoot, rel))) {
       // Anything step 5 collects keeps the file: a page, a global file, an API route or a metadata
