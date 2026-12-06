@@ -80,13 +80,29 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
      npx smokejumper init
      ```
 
-6. **Publish (the owner, logged in to npm).** `npx -y pnpm@12.23.0 changeset publish`. In this workspace changesets publishes through pnpm: it runs `pnpm publish --access public --tag latest --no-git-checks` in `packages/cli` (where `prepack` builds first), skips a version the registry already has, and creates the git tag `smokejumper@0.1.0`. Add `--otp <code>` when npm asks for a one-time password.
+6. **Run the Action once on a runner (the owner).** The Action and the workflow `init` writes have never run on GitHub Actions: the plan's Task 6.4 was skipped, because it needs a repository on GitHub and an agent creates none. Do it once on a throwaway repository (copy `action/` and a small app, or `fixtures/held-out-vite`, into it, and call the Action as `uses: ./action`), with one pull request, and write down what you saw. These are the things no test can show:
 
-7. **Push** the release commit and the tag: `git push origin main smokejumper@0.1.0`.
+   - `set -m` with a background job (the start step) leaves the app running after its step ends, and the stop step's `kill -- -pid` ends it with its children.
+   - Chromium installs without `--with-deps` on `ubuntu-latest` (the install step passes none).
+   - The artifact listing has no `traces/` folder: the `!.../traces/**` exclusion in the upload step is the only thing that keeps traces, which hold the bypass header, out of the artifact. Open the artifact and list it.
+   - A missing `npm i -D smokejumper` ends in exit 2 with the named error, and a run with gating findings posts the one pull request comment.
 
-8. **Verify.** `npm view smokejumper@0.1.0 version` prints `0.1.0`, and in an empty directory `npx -y smokejumper@0.1.0 --version` prints it too.
+   The repository must also be public for other repositories to call the Action. Record the result in `docs/DECISIONS.md` (a new D entry); a failure here is a fix, not a note.
+
+7. **Tag the Action reference, then push the release commit and the tag.** `init` writes `uses: abhijitbansal/smokejumper/action@v0.1.0` (`packages/cli/src/init/templates.ts`), and that reference resolves only when the repository has a git tag `v0.1.0` on the release commit. The tag the publish step creates (`smokejumper@0.1.0`) has another name, so the tag goes first, before anything is on npm: otherwise every workflow `init` generates fails at job setup with "unable to resolve action".
+
+   ```sh
+   git tag v0.1.0
+   git push origin main v0.1.0
+   ```
+
+8. **Publish (the owner, logged in to npm).** `npx -y pnpm@12.23.0 changeset publish`. In this workspace changesets publishes through pnpm: it runs `pnpm publish --access public --tag latest --no-git-checks` in `packages/cli` (where `prepack` builds first), skips a version the registry already has, and creates the git tag `smokejumper@0.1.0`. Add `--otp <code>` when npm asks for a one-time password.
+
+9. **Push the publish tag:** `git push origin smokejumper@0.1.0`.
+
+10. **Verify.** `npm view smokejumper@0.1.0 version` prints `0.1.0`, and in an empty directory `npx -y smokejumper@0.1.0 --version` prints it too. Then check the Action reference resolves: a workflow with `uses: abhijitbansal/smokejumper/action@v0.1.0` gets past job setup.
 
 ## After the release
 
-- `init`'s workflow template and the docs use `abhijitbansal/smokejumper/action@v0.1.0` (P3, decided 2026-12-05). That reference resolves only once the repository has a git tag `v0.1.0` on the release commit: the release tag in step 7 (`smokejumper@0.1.0`) has a different name, so also run `git tag v0.1.0 && git push origin v0.1.0`. A later release changes the reference in `packages/cli/src/init/templates.ts` and the docs to its own tag.
+- A later release changes the Action reference in `packages/cli/src/init/templates.ts` and the docs to its own tag, and tags it before it publishes (step 7).
 - Every later user-visible change to `smokejumper` gets a changeset: `npx -y pnpm@12.23.0 changeset`.
