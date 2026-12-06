@@ -9,7 +9,7 @@ import { chromium, type BrowserServer } from 'playwright';
 import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
-import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score } from './eval-score.ts';
+import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
 import { parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -75,6 +75,9 @@ interface CliRun {
   mode: EvalMode;
   wallMs: number;
   pages: number;
+  /** Every page pass of the report: the gate reads which were skipped or incomplete. */
+  passes: ScorePage[];
+  budgetExhausted: boolean;
   findings: EvalFinding[];
   /** The process exit code; -1 when the process died on a signal. */
   exitCode: number;
@@ -107,7 +110,11 @@ async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRu
   }
   const wallMs = Date.now() - started;
   process.stderr.write(`--- ${target.name} ${mode} ---\n${r.stderr}`);
-  let report: { findings: Array<EvalFinding & UrlFinding>; pages: UrlRunReport['pages']; summary: { modelCalls: number; flows: { skipped: number } } };
+  let report: {
+    findings: Array<EvalFinding & UrlFinding>;
+    pages: Array<UrlRunReport['pages'][number] & ScorePage>;
+    summary: { modelCalls: number; budgetExhausted: boolean; flows: { skipped: number } };
+  };
   try {
     report = JSON.parse(r.stdout);
   } catch {
@@ -117,6 +124,8 @@ async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRu
     mode,
     wallMs,
     pages: report.pages.length,
+    passes: report.pages,
+    budgetExhausted: report.summary.budgetExhausted,
     findings: report.findings,
     exitCode: r.code ?? -1,
     modelCalls: report.summary.modelCalls,
@@ -222,7 +231,7 @@ async function scoreTarget(target: Target, manifest: ManifestItem[], ws: string)
   const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(target, mode, ws)));
   return runs.map((run) => ({
     run,
-    score: scoreRun({ findings: run.findings, summary: { exitCode: run.exitCode } }, manifest, { mode: run.mode, flows: run.mode === 'run', model: false }),
+    score: scoreRun({ findings: run.findings, pages: run.passes, summary: { exitCode: run.exitCode, budgetExhausted: run.budgetExhausted } }, manifest, { mode: run.mode, flows: run.mode === 'run', model: false }),
   }));
 }
 

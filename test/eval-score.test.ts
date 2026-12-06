@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gate, lintManifest, scoreRun, type EvalFinding, type ManifestItem } from '../scripts/eval-score.ts';
+import { gate, lintManifest, scoreRun, type EvalFinding, type ManifestItem, type ScorePage } from '../scripts/eval-score.ts';
 
 const bug = (over: Partial<ManifestItem> = {}): ManifestItem => ({
   id: 'bug-overflow',
@@ -38,7 +38,12 @@ const finding = (over: Partial<EvalFinding> = {}): EvalFinding => ({
   selector: 'li.card > h2',
   ...over,
 });
-const report = (findings: EvalFinding[], exitCode = 1) => ({ findings, summary: { exitCode } });
+const pass = (route: string, over: Partial<ScorePage> = {}): ScorePage => ({ route, viewport: 1440, status: 200, ...over });
+const report = (findings: EvalFinding[], exitCode = 1, pages: ScorePage[] = [], budgetExhausted = false) => ({
+  findings,
+  pages,
+  summary: { exitCode, budgetExhausted },
+});
 const opts = { mode: 'crawl' as const, flows: false, model: false };
 
 describe('scoreRun', () => {
@@ -213,6 +218,44 @@ describe('scoreRun', () => {
   it('does not require exit code 1 when no bug is planted', () => {
     const s = scoreRun(report([], 0), [trap(), clean()], opts);
     expect(gate(s)).toEqual({ pass: true, reasons: [] });
+  });
+
+  describe('a run that did not complete (exit 1 hides every exit 3 cause, because the planted bugs gate)', () => {
+    it('fails the gate when a clean control page had a check throw, though every bug was found', () => {
+      const pages = [pass('/products'), pass('/login', { incomplete: ['a11y', 'vitals'] })];
+      const s = scoreRun(report([finding()], 1, pages), [bug(), clean()], opts);
+      expect(s).toMatchObject({ recall: 1, exitCode: 1, cleanRouteFindings: 0, falsePositives: [] });
+      const g = gate(s);
+      expect(g.pass).toBe(false);
+      expect(g.reasons).toHaveLength(1);
+      expect(g.reasons[0]).toMatch(/did not complete/);
+      expect(g.reasons[0]).toContain('/login');
+      expect(g.reasons[0]).toContain('a11y, vitals');
+    });
+
+    it('fails the gate when the time budget skipped a trap page', () => {
+      const pages = [pass('/products'), pass('/', { status: null, skipped: 'time' })];
+      const g = gate(scoreRun(report([finding()], 1, pages), [bug(), trap()], opts));
+      expect(g.pass).toBe(false);
+      expect(g.reasons.join()).toMatch(/did not complete.*\/.*time budget/);
+    });
+
+    it('names every incomplete pass, with its viewport', () => {
+      const pages = [pass('/a', { viewport: 375, incomplete: ['console'] }), pass('/b', { viewport: 768, skipped: 'time' })];
+      const s = scoreRun(report([finding()], 1, pages), [bug()], opts);
+      expect(s.incompletePasses).toEqual(['/a @375: check threw: console', '/b @768: skipped for the time budget']);
+    });
+
+    it('fails the gate when the run exhausted its budget', () => {
+      const g = gate(scoreRun(report([finding()], 1, [pass('/products')], true), [bug()], opts));
+      expect(g.pass).toBe(false);
+      expect(g.reasons.join()).toMatch(/budget/);
+    });
+
+    it('passes when every page pass completed', () => {
+      const pages = [pass('/products'), pass('/login', { incomplete: [] })];
+      expect(gate(scoreRun(report([finding()], 1, pages), [bug(), clean()], opts))).toEqual({ pass: true, reasons: [] });
+    });
   });
 
   describe('pending items', () => {

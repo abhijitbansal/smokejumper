@@ -42,6 +42,18 @@ export interface EvalFinding {
   url?: string;
 }
 
+/** The part of a report's `pages[]` entry the gate reads: whether the pass ran, and whether every check on it finished. */
+export interface ScorePage {
+  route: string;
+  viewport: number;
+  /** The document's HTTP status; null when navigation failed or the pass was skipped. */
+  status?: number | null;
+  /** Set on a pass the time budget cut off before it started. */
+  skipped?: 'time';
+  /** The ids of the checks that threw on this pass. */
+  incomplete?: string[];
+}
+
 export interface ScoreOptions {
   mode: EvalMode;
   flows: boolean;
@@ -62,6 +74,10 @@ export interface Score {
   cleanRouteFindings: number;
   cleanRouteHits: string[];
   pending: { found: number; total: number };
+  /** One line per page pass that was skipped or on which a check threw. A scored run must have none. */
+  incompletePasses: string[];
+  /** The run hit its time or model budget. */
+  budgetExhausted: boolean;
 }
 
 function pathOf(url: string): string {
@@ -118,8 +134,18 @@ function applicable(item: ManifestItem, opts: ScoreOptions): boolean {
   return true;
 }
 
+/** The passes the run did not finish. Exit 1 hides this from the exit code (planted bugs always gate), so the gate reads the pages. */
+function incompletePassesOf(pages: ScorePage[]): string[] {
+  return pages.flatMap((p) => {
+    const at = `${p.route} @${p.viewport}`;
+    if (p.skipped !== undefined) return [`${at}: skipped for the time budget`];
+    if ((p.incomplete?.length ?? 0) > 0) return [`${at}: check threw: ${(p.incomplete as string[]).join(', ')}`];
+    return [];
+  });
+}
+
 export function scoreRun(
-  report: { findings: EvalFinding[]; summary: { exitCode: number } },
+  report: { findings: EvalFinding[]; pages: ScorePage[]; summary: { exitCode: number; budgetExhausted?: boolean } },
   manifest: ManifestItem[],
   opts: ScoreOptions,
 ): Score {
@@ -147,6 +173,8 @@ export function scoreRun(
     cleanRouteFindings: onClean.length,
     cleanRouteHits: [...new Set(onClean.map((f) => f.route))].sort(),
     pending: { found: pendingBugs.filter((b) => live.some((f) => matches(f, b))).length, total: pendingBugs.length },
+    incompletePasses: incompletePassesOf(report.pages),
+    budgetExhausted: report.summary.budgetExhausted === true,
   };
 }
 
@@ -183,5 +211,9 @@ export function gate(score: Score): { pass: boolean; reasons: string[] } {
     );
   }
   if (score.cleanRouteFindings > 0) reasons.push(`${score.cleanRouteFindings} finding(s) on clean control route(s): ${score.cleanRouteHits.join(', ')}`);
+  if (score.incompletePasses.length > 0) {
+    reasons.push(`${score.incompletePasses.length} page pass(es) did not complete, so a clean control or trap on them tested nothing: ${score.incompletePasses.join('; ')}`);
+  }
+  if (score.budgetExhausted) reasons.push('the run exhausted its budget, so it did not test everything');
   return { pass: reasons.length === 0, reasons };
 }
