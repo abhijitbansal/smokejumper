@@ -59,9 +59,11 @@ function findingCheck(opts: { forPath: string; suppressedBy?: { pattern: string 
  * navigation to the same Location).
  * Pass the returned `browser` to executeRun and call `restore` when done.
  */
-function tlsFront(browser: Browser, port: number): { browser: Browser; restore: () => void } {
-  const httpBase = `http://localhost:${port}`;
-  const httpsBase = `https://localhost:${port}`;
+function tlsFront(browser: Browser, port: number, hosts: string[] = ['localhost']): { browser: Browser; restore: () => void } {
+  // every host in `hosts` (`localhost`, `www.localhost`) is served over "https" from the one http server
+  const toHttp = (url: string): string => hosts.reduce((u, h) => u.replace(`https://${h}:${port}`, `http://${h}:${port}`), url);
+  const toHttps = (url: string): string => hosts.reduce((u, h) => u.replace(`http://${h}:${port}`, `https://${h}:${port}`), url);
+  const httpsHosts = new RegExp(`^https://(${hosts.map((h) => h.replace(/\./g, '\\.')).join('|')}):${port}/`);
   const bound = <T extends object>(target: T, key: string | symbol): unknown => {
     const value: unknown = Reflect.get(target, key);
     return typeof value === 'function' ? value.bind(target) : value;
@@ -73,17 +75,17 @@ function tlsFront(browser: Browser, port: number): { browser: Browser; restore: 
       get: (target, key) => {
         if (key !== 'fetch') return bound(target, key);
         return async (url: string, fetchOptions: Parameters<typeof target.fetch>[1]) => {
-          const res = await target.fetch(url.replace(httpsBase, httpBase), fetchOptions);
+          const res = await target.fetch(toHttp(url), fetchOptions);
           return new Proxy(res, {
-            get: (resTarget, resKey) => (resKey === 'url' ? () => resTarget.url().replace(httpBase, httpsBase) : bound(resTarget, resKey)),
+            get: (resTarget, resKey) => (resKey === 'url' ? () => toHttps(resTarget.url()) : bound(resTarget, resKey)),
           });
         };
       },
     });
   });
   const serveFromHttp = async (context: BrowserContext): Promise<void> => {
-    await context.route(new RegExp(`^${httpsBase}/`), async (route) => {
-      const res = await fetch(route.request().url().replace(httpsBase, `http://127.0.0.1:${port}`), { redirect: 'manual' });
+    await context.route(httpsHosts, async (route) => {
+      const res = await fetch(route.request().url().replace(/^https:\/\/[^/]+/, `http://127.0.0.1:${port}`), { redirect: 'manual' });
       const location = res.headers.get('location');
       if (res.status >= 300 && res.status < 400 && location) {
         // Playwright does not route the request that follows a fulfilled redirect, so the browser is sent on by script
@@ -963,6 +965,86 @@ describe('executeRun', () => {
         expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${httpsOrigin}/`, `${httpsOrigin}/inner`]);
         expect(outcome.findings).toEqual([]);
         expect(outcome.warnings).toEqual([`crawl origin moved to ${httpsOrigin}`]);
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    // Final review A14: the chain HSTS preloading asks for, http://example.com to https://example.com to https://www.example.com.
+    it('a start URL that moves twice (http to https, then to www.) crawls the last origin, links and all, and says so at each move', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/start': (req, res) => respond.redirect(`https://localhost:${site.port}/hop`)(req, res),
+          '/hop': (req, res) => respond.redirect(`https://www.localhost:${site.port}/home`)(req, res),
+          '/home': page('Home', '<a href="/inner">inner</a>'),
+          '/inner': page('Inner'),
+        },
+      });
+      const front = tlsFront(browser, site.port, ['localhost', 'www.localhost']);
+      try {
+        const start = `http://localhost:${site.port}/start`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser: front.browser },
+        );
+        const last = `https://www.localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${last}/home`, `${last}/inner`]);
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.warnings).toEqual([`crawl origin moved to https://localhost:${site.port}`, `crawl origin moved to ${last}`]);
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    it('a start URL that keeps changing origin stops after 3 moves with an error that names the last URL, never a crawl of a stranger', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/s0': (req, res) => respond.redirect(`https://localhost:${site.port}/s1`)(req, res),
+          '/s1': (req, res) => respond.redirect(`http://localhost:${site.port}/s2`)(req, res),
+          '/s2': (req, res) => respond.redirect(`https://localhost:${site.port}/s3`)(req, res),
+          '/s3': (req, res) => respond.redirect(`http://localhost:${site.port}/s4`)(req, res),
+          '/s4': page('End'),
+        },
+      });
+      const front = tlsFront(browser, site.port);
+      try {
+        const start = `http://localhost:${site.port}/s0`;
+        const err = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser: front.browser },
+        ).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(InfraError);
+        expect((err as Error).message).toBe(
+          `cannot crawl ${start}: it changes origin more than 3 times (the last redirect goes to http://localhost:${site.port}/s4); start the crawl at that URL`,
+        );
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    it('a start URL that moves to another site on its second hop is an InfraError that names where it went', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/start': (req, res) => respond.redirect(`https://localhost:${site.port}/hop`)(req, res),
+          '/hop': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+        },
+      });
+      const front = tlsFront(browser, site.port);
+      try {
+        const start = `http://localhost:${site.port}/start`;
+        await expect(
+          executeRun(basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }), {
+            checks: [],
+            log: silentLogger,
+            browser: front.browser,
+          }),
+        ).rejects.toThrow(new RegExp(`redirects to ${other.url}/x.*another site`));
       } finally {
         front.restore();
         await site.close();

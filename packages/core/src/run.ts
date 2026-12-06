@@ -19,6 +19,9 @@ import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass'
 import { pageKey } from './page-key';
 import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
+/** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
+const MAX_ORIGIN_MOVES = 3;
+
 interface Job {
   route: string;
   url: string;
@@ -331,7 +334,30 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           }
           return null;
         }
-        const res = await links.check(url);
+        let res = await links.check(url);
+        // A start URL that the probe saw leave its origin: another scheme or a `www.` change of the same site moves the
+        // crawl origin there and probes again from it, until the landing origin is stable (at most MAX_ORIGIN_MOVES
+        // moves, each a same-site move): `http://a.com` to `https://a.com` to `https://www.a.com` is one chain (D145,
+        // D179). Anywhere else is an error, not an empty crawl.
+        let movedOrigin = false;
+        let probedFrom = url;
+        let moves = 0;
+        while (isStart && new URL(normalizeUrl(res.finalUrl ?? probedFrom)).origin !== origin) {
+          const to = normalizeUrl(res.finalUrl ?? probedFrom);
+          if (!isSameSiteMove(probedFrom, to)) {
+            throw new InfraError(`cannot crawl ${url}: it redirects to ${to}, another site; start the crawl at ${to} to crawl that site`);
+          }
+          if (moves === MAX_ORIGIN_MOVES) {
+            throw new InfraError(`cannot crawl ${url}: it changes origin more than ${MAX_ORIGIN_MOVES} times (the last redirect goes to ${to}); start the crawl at that URL`);
+          }
+          moves++;
+          origin = new URL(to).origin;
+          trustedOrigins.add(origin);
+          movedOrigin = true;
+          warnings.push(`crawl origin moved to ${origin}`);
+          probedFrom = to;
+          res = await links.check(to);
+        }
         const html = (res.contentType ?? '').toLowerCase().includes('html');
         // a probe that stopped at an off-origin redirect has no body to judge; the landing checks below decide
         if (res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true)) {
@@ -342,19 +368,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           }
           return null;
         }
-        const final = normalizeUrl(res.finalUrl ?? url);
-        // A start URL that the probe saw leave its origin: another scheme or a `www.` change of the same site
-        // moves the crawl origin there; anywhere else is an error, not an empty crawl (D145).
-        let movedOrigin = false;
-        if (isStart && new URL(final).origin !== origin) {
-          if (!isSameSiteMove(url, final)) {
-            throw new InfraError(`cannot crawl ${url}: it redirects to ${final}, another site; start the crawl at ${final} to crawl that site`);
-          }
-          origin = new URL(final).origin;
-          trustedOrigins.add(origin);
-          movedOrigin = true;
-          warnings.push(`crawl origin moved to ${origin}`);
-        }
+        const final = normalizeUrl(res.finalUrl ?? probedFrom);
         // The probe followed a redirect. For a page the spec asked for that is a problem to report, so the page is
         // kept as requested and the page pass finds the same redirect and gates (D141). Any other link is crawled
         // where it landed, or skipped when that is another origin.
