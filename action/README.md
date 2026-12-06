@@ -27,14 +27,15 @@ jobs:
         with:
           node-version: 24
       - run: npm ci # installs smokejumper from your devDependencies
-      - run: npm run build && (npm start &) # or skip this and test a preview deploy
-      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+      - run: npm run build # skip this if your app needs no build
+      - uses: abhijitbansal/smokejumper/action@v0.1.0
         with:
           base-url: http://localhost:3000
+          start-command: npm start # the action starts the app, waits for it and stops it
           api-key: ${{ secrets.SMOKEJUMPER_API_KEY }} # optional
 ```
 
-For a preview deploy (Vercel, Netlify), pass its URL as `base-url`. The action polls it every 5 seconds for up to `wait-timeout` seconds, so the job can start before the deploy finishes.
+`start-command` makes the action start your app itself, in the background, and stop it after the run. For a preview deploy (Vercel, Netlify), leave it out and pass the preview's URL as `base-url`. The action polls the URL every 5 seconds for up to `wait-timeout` seconds, so the job can start before the deploy finishes.
 
 ### Vercel (`deployment_status`)
 
@@ -49,7 +50,7 @@ jobs:
         with:
           ref: ${{ github.event.deployment.sha }}
       - run: npm ci
-      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+      - uses: abhijitbansal/smokejumper/action@v0.1.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all
@@ -62,7 +63,8 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 | Input | Required | Default | What it does |
 | --- | --- | --- | --- |
 | `base-url` | yes | | URL of the app to test. It must answer 2xx or 3xx within `wait-timeout`. |
-| `base-ref` | no | `${{ github.base_ref }}` | Branch to diff against, without `origin/`. Used when `mode` is `changed`. |
+| `start-command` | no | | Shell command that starts the app, such as `npm start`. The action runs it in `working-directory`, in the background, before it waits for `base-url`, and stops it and its child processes after the run (its output goes to a file that the wait step prints when `base-url` never answers). Empty: nothing is started, so test a server you started yourself or a preview deploy. |
+| `base-ref` | no | `${{ github.base_ref }}` | Branch to diff against, without `origin/`. A ref that already starts with `origin/`, or a full 40 or 64 digit commit SHA, is used as given (a short hex word is taken as a branch name). Used when `mode` is `changed`. |
 | `mode` | no | `changed` | `changed` runs only the specs the diff touches; `all` runs every spec. Any other value fails with exit 2. When `base-ref` is empty (an event other than `pull_request`), `changed` runs every spec and prints a warning. |
 | `api-key` | no | | Model API key, passed to smokejumper as `SMOKEJUMPER_API_KEY`. Without one, flows replay from the cache and the plain-step rules, and the judge is skipped. |
 | `judge` | no | `'false'` | `'true'` runs the advisory judge. It needs `api-key` and never fails the job. |
@@ -75,17 +77,29 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 | `upload-traces` | no | `'false'` | `'true'` also uploads the Playwright traces. A trace holds every request and response of the page, cookies and authorization headers included, so the default leaves the `traces/` folder out. Any other value fails with exit 2. |
 | `retention-days` | no | `'7'` | Days the artifact is kept, a whole number from 1 to 90. Any other value fails with exit 2. |
 
+## Outputs
+
+| Output | What it holds |
+| --- | --- |
+| `exit-code` | smokejumper's exit code (0, 1, 2 or 3, see below). Empty when the run step never ran. |
+| `run-id` | Id of the run directory this job wrote, the artifact is `smokejumper-<run-id>`. Empty when it wrote none. |
+| `report` | Path of the `report.json` this job wrote. Empty when it wrote none. |
+
+Read them in a later step with `steps.<id>.outputs.<name>`, giving the action step an `id`. The job still fails on a non-zero exit code; use `if: always()` on a later step to read the outputs after a failure.
+
 ## What it runs
 
 1. Checks the inputs. A bad value exits 2 and names the accepted values.
 2. Restores `.smokejumper/cache` with `actions/cache/restore`. The key is the runner OS plus a hash of `smokejumper/specs/**` and any committed `.smokejumper/cache/**`.
-3. Installs Chromium: `npx playwright install --with-deps chromium`.
-4. Waits for `base-url` to answer 2xx or 3xx, sending the `headers` input when it is set.
-5. Runs `npx --no-install smokejumper run --base-url <base-url> --json`, plus `--changed --base origin/<base-ref>` when `mode` is `changed`, and `--no-judge` unless `judge` is `'true'`. The step records the exit code instead of failing.
-6. Saves the cache with `actions/cache/save` when the key is new, even after a failing run.
-7. Uploads `.smokejumper/runs/<run id>/` (report.json, report.html, screenshots, request logs, and the traces when `upload-traces` is `'true'`) as the artifact `smokejumper-<run id>`, kept for `retention-days`. A job whose run wrote no run directory uploads nothing.
-8. On `pull_request` events, runs `npx --no-install smokejumper comment` to create or update the one smokejumper comment.
-9. Exits with the saved code.
+3. With `start-command`, starts the app in the background (its own process group, output to a file in the runner's temp folder).
+4. Restores `~/.cache/ms-playwright` (key: runner OS and the Playwright version, 1.64.1), installs Chromium with `npx playwright@1.64.1 install chromium` (the exact version, so a project with no `playwright` of its own gets the browser the CLI needs), and saves the browser cache when the key was new.
+5. Waits for `base-url` to answer 2xx or 3xx, sending the `headers` input when it is set. If it never answers and `start-command` was used, the last 50 lines of the app's output are printed.
+6. Runs `npx --no-install smokejumper run --base-url <base-url> --json`, plus `--changed --base origin/<base-ref>` when `mode` is `changed`, and `--no-judge` unless `judge` is `'true'`. The step records the exit code instead of failing.
+7. With `start-command`, stops the app (even after a failing run).
+8. Saves the cache with `actions/cache/save` when the key is new, even after a failing run.
+9. Uploads `.smokejumper/runs/<run id>/` (report.json, report.html, screenshots, request logs, and the traces when `upload-traces` is `'true'`) as the artifact `smokejumper-<run id>`, kept for `retention-days`. A job whose run wrote no run directory uploads nothing.
+10. On `pull_request` events, runs `npx --no-install smokejumper comment` to create or update the one smokejumper comment.
+11. Exits with the saved code.
 
 ## Exit codes
 
@@ -101,7 +115,8 @@ The job fails on any code other than 0.
 ## Notes
 
 - The runner must be able to reach `base-url`. A preview behind deployment protection (Vercel Authentication, a Netlify password) answers 401 or redirects to a login page, so pass the bypass header in `headers` (see [docs/action.md](../docs/action.md#protected-previews)), allow the runner through, or test a server started in the job.
-- Install your dependencies before this step. The action runs `npx --no-install smokejumper` and `npx playwright` from `working-directory`, so both resolve to your project's install. `--no-install` makes a missing smokejumper a failure instead of a download of whatever package carries that name; `npx playwright` is unchanged. With pnpm or Yarn, which link only direct dependencies' binaries, add `playwright` to your devDependencies at the version smokejumper depends on, so the installed Chromium matches.
+- Install your dependencies before this step. The action runs `npx --no-install smokejumper` from `working-directory`, so it resolves to your project's install; `--no-install` makes a missing smokejumper a failure instead of a download of whatever package carries that name. The browser is installed with `npx playwright@1.64.1`, the version the CLI depends on: a project that already has that playwright uses its copy, and any other (a pnpm or Yarn project that links no playwright binary) gets the package downloaded by that exact version.
+- The Chromium install does not pass `--with-deps` (it would reinstall the system packages on every run, cached browser or not), so Chromium's system libraries must already be on the runner. A runner image that lacks them needs `sudo npx playwright@1.64.1 install-deps chromium` before this step. This was not exercised on a real runner (the action has not run on GitHub yet).
 - `fetch-depth: 0` gives `--changed` the base branch. With a shallow clone the impact map cannot diff, so every spec runs.
 - Committing `.smokejumper/cache` keeps replays deterministic and reviewable. The cache key covers the committed files, so a restored CI copy never replaces newer committed entries. A key that already exists is not saved again, so commit the cache files a run heals.
 - On a pull request from a fork the token is read-only. The comment step then fails without failing the job; the exit code still decides the result.

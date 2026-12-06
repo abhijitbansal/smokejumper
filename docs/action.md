@@ -32,17 +32,21 @@ jobs:
         with:
           node-version: 24
       - run: npm ci # installs the CLI from your devDependencies
-      - run: npm run build && (npm start &)
-      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+      - run: npm run build
+      - uses: abhijitbansal/smokejumper/action@v0.1.0
         with:
           base-url: http://localhost:3000
+          start-command: npm start # the action starts the app, waits for it and stops it
           mode: changed # or all
           api-key: ${{ secrets.SMOKEJUMPER_API_KEY }} # optional
 ```
 
 - `fetch-depth: 0` gives the impact map the base branch. With a shallow clone git cannot diff, so every spec runs.
-- The workflow `init` writes uses `smokejumper/action@v1`, the planned release reference, which does not resolve yet. Until it does, use the action from this repository (`abhijitbansal/smokejumper`) with a release tag or a commit SHA, as above.
-- Install your dependencies before the action. It runs `npx --no-install smokejumper` and `npx playwright` from `working-directory`, so both resolve to your project's install; a CLI that is not installed fails the step instead of downloading a package of that name. With pnpm or Yarn, add `playwright` at the version the CLI uses (1.64.1) to your devDependencies, so the installed Chromium matches.
+- `start-command` is run in `working-directory`, in the background, before the action waits for `base-url`, and stopped (with its child processes) after the run, even a failing one. Its output goes to a file and is printed, last 50 lines, only when `base-url` never answers. Leave it out when you start the app in an earlier step or test a preview deploy.
+- The workflow `init` writes uses `abhijitbansal/smokejumper/action@v0.1.0`, the same reference as above: a release tag of this repository. A commit SHA works too.
+- Install your dependencies before the action. It runs `npx --no-install smokejumper` from `working-directory`, so it resolves to your project's install; a CLI that is not installed fails the step instead of downloading a package of that name. Chromium is installed with `npx playwright@1.64.1 install chromium`, the version the CLI uses, so a pnpm or Yarn project needs no `playwright` of its own. The browser folder `~/.cache/ms-playwright` is cached under a key made of the runner OS and that version. The install passes no `--with-deps`, so Chromium's system libraries must already be on the runner (see [action/README.md](../action/README.md#notes)).
+- The action's outputs are `exit-code`, `run-id` and `report`; give the step an `id` to read them in a later step.
+- `base-ref` is a branch name (`main`) in the usual case and the action diffs against `origin/<base-ref>`. A value that already starts with `origin/`, or a full commit SHA, is used as given.
 - In a monorepo, set `working-directory` to the folder that holds `smokejumper.config.ts`; the workflow file itself must live in the repository root's `.github/workflows/`.
 - Set `runs-dir` and `specs-dir` when the config's `runsDir` or `specsDir` differ from the defaults: `runs-dir` is where the run step reads `latest.txt` and what the artifact upload collects, `specs-dir` is part of the cache key. The cache folder is still `.smokejumper/cache` under `working-directory`.
 - `api-key` becomes `SMOKEJUMPER_API_KEY` for the run step only. It is read from `model.apiKeyEnv` (default `SMOKEJUMPER_API_KEY`); without it flows replay from the committed action cache and the judge is skipped.
@@ -52,7 +56,7 @@ jobs:
 Pass the preview's URL as `base-url` instead of starting a server, and drop the build and start steps. The action polls the URL every 5 seconds until it answers 2xx or 3xx, for at most `wait-timeout` seconds (default 300), so the job can start before the deploy finishes. Chromium is installed before the wait, so the install overlaps the deploy.
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+      - uses: abhijitbansal/smokejumper/action@v0.1.0
         with:
           base-url: https://deploy-preview-${{ github.event.pull_request.number }}--my-site.netlify.app
           wait-timeout: '600'
@@ -79,7 +83,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+      - uses: abhijitbansal/smokejumper/action@v0.1.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all
@@ -100,7 +104,7 @@ The example above uses Netlify's deploy-preview URL pattern; use the pattern you
 A preview behind Vercel's Deployment Protection answers 401 until a request carries the project's Protection Bypass for Automation secret in the `x-vercel-protection-bypass` header. Create the secret in the Vercel project's settings, store it as the repository secret `VERCEL_AUTOMATION_BYPASS_SECRET`, and pass it in the `headers` input:
 
 ```yaml
-      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+      - uses: abhijitbansal/smokejumper/action@v0.1.0
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all

@@ -7,8 +7,12 @@ inputs:
   base-url:
     description: URL of the app to test, such as a preview deploy or a server started earlier in the job. It must answer 2xx or 3xx.
     required: true
+  start-command:
+    description: "Shell command that starts the app, such as `npm start`. The action runs it in working-directory in the background before it waits for base-url, and stops it, with its child processes, after the run. Leave it empty to test a server you started yourself or a preview deploy."
+    required: false
+    default: ''
   base-ref:
-    description: Branch the change is compared against, without "origin/". Used when mode is changed. Defaults to the pull request base branch.
+    description: Branch the change is compared against, without "origin/" (a ref that already starts with "origin/" or a full commit SHA is used as given). Used when mode is changed. Defaults to the pull request base branch.
     required: false
     default: ${{ github.base_ref }}
   mode:
@@ -53,6 +57,17 @@ inputs:
     description: Days the run artifact is kept, from 1 to 90.
     required: false
     default: '7'
+
+outputs:
+  exit-code:
+    description: "smokejumper's exit code: 0 pass, 1 gating findings, 2 config or infrastructure error, 3 the run did not complete. Empty when the run step never ran."
+    value: ${{ steps.run.outputs.exit-code }}
+  run-id:
+    description: Id of the run directory this job wrote. Empty when it wrote none.
+    value: ${{ steps.run.outputs.run-id }}
+  report:
+    description: Path of the report.json this job wrote. Empty when it wrote none.
+    value: ${{ steps.run.outputs.report }}
 
 runs:
   using: composite
@@ -133,12 +148,53 @@ runs:
         path: ${{ inputs.working-directory }}/.smokejumper/cache
         key: smokejumper-${{ runner.os }}-${{ hashFiles(format('{0}/{1}/**', inputs.working-directory, inputs.specs-dir), format('{0}/.smokejumper/cache/**', inputs.working-directory)) }}
 
-    # Installed before the wait, so a preview that is still deploying builds meanwhile.
+    # Started before Chromium is installed, so the app boots while the browser downloads. The command
+    # runs in its own process group (job control), so the stop step can end it with its children.
+    # Its output goes to a file: nothing of it keeps the step open, and the wait step shows it on failure.
+    - id: start
+      name: Start the app
+      if: inputs.start-command != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        SJ_START_COMMAND: ${{ inputs.start-command }}
+      run: |
+        if [ -z "${SJ_START_COMMAND//[[:space:]]/}" ]; then
+          exit 0
+        fi
+        log="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/smokejumper-app.log"
+        set -m
+        bash -c "$SJ_START_COMMAND" > "$log" 2>&1 < /dev/null &
+        pid=$!
+        set +m
+        echo "pid=$pid" >> "$GITHUB_OUTPUT"
+        echo "log=$log" >> "$GITHUB_OUTPUT"
+        echo "smokejumper: started the app (process $pid); its output goes to $log"
+
+    # The browser cache is keyed on the Playwright version the CLI depends on (test/action.test.ts keeps the
+    # two equal). restore + save, as for the action cache, so the save happens right after the install.
+    - id: browser-cache
+      name: Restore the Chromium cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-1.64.1
+
+    # Installed before the wait, so a preview that is still deploying builds meanwhile. The exact version
+    # means a project that links no playwright binary (pnpm, Yarn) still gets the browser the CLI needs.
     - id: browser
       name: Install Chromium
       shell: bash
       working-directory: ${{ inputs.working-directory }}
-      run: npx playwright install --with-deps chromium
+      run: npx playwright@1.64.1 install chromium
+
+    - id: browser-save
+      name: Save the Chromium cache
+      if: steps.browser-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-1.64.1
 
     - id: wait
       name: Wait for base-url
@@ -147,6 +203,7 @@ runs:
         SJ_BASE_URL: ${{ inputs.base-url }}
         SJ_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
         SJ_HEADERS: ${{ inputs.headers }}
+        SJ_START_LOG: ${{ steps.start.outputs.log }}
       run: |
         # A protected preview answers 401 without its headers. They go to curl through a file (`--header @file`),
         # never on the command line, where `ps` would show them.
@@ -173,6 +230,12 @@ runs:
           esac
           if [ "$(date +%s)" -ge "$deadline" ]; then
             case "$status" in '' | 000) status='no answer' ;; esac
+            # What the start-command printed is the likely cause. A line that starts with :: would be a workflow command.
+            if [ -n "$SJ_START_LOG" ] && [ -f "$SJ_START_LOG" ]; then
+              echo "::group::smokejumper: app log (the last 50 lines the start-command printed)"
+              tail -n 50 "$SJ_START_LOG" | sed 's/::/: :/g'
+              echo "::endgroup::"
+            fi
             echo "::error::smokejumper: $SJ_BASE_URL did not answer 2xx or 3xx within $SJ_WAIT_TIMEOUT s (last status: $status). Check that the app is deployed and that this runner can reach it."
             exit 2
           fi
@@ -195,7 +258,13 @@ runs:
         args=(run --base-url "$SJ_BASE_URL" --json)
         if [ "$SJ_MODE" = changed ]; then
           if [ -n "$SJ_BASE_REF" ]; then
-            args+=(--changed --base "origin/$SJ_BASE_REF")
+            # A branch name needs origin/ to resolve in a CI checkout. A ref that has it already, or a full
+            # commit id (a short hex word may be a branch name), is used as given.
+            base="origin/$SJ_BASE_REF"
+            if [[ "$SJ_BASE_REF" == origin/* ]] || [[ "$SJ_BASE_REF" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+              base="$SJ_BASE_REF"
+            fi
+            args+=(--changed --base "$base")
           else
             echo "::warning::smokejumper: mode is changed but base-ref is empty (github.base_ref is set only on pull_request events), so every spec runs"
           fi
@@ -238,6 +307,25 @@ runs:
           echo "cache-dir=present" >> "$GITHUB_OUTPUT"
         fi
         echo "smokejumper exited with $code (0 pass, 1 gating findings, 2 config or infrastructure error, 3 budget exceeded before completion)"
+
+    # The group the start step created, with the app's child processes. A process id that is not a number, or
+    # is 0 or 1, is never signalled: `kill -- -1` would reach every process the job owns.
+    - id: stop
+      name: Stop the app
+      if: always() && steps.start.outputs.pid != ''
+      shell: bash
+      env:
+        SJ_START_PID: ${{ steps.start.outputs.pid }}
+      run: |
+        case "$SJ_START_PID" in
+          '' | *[!0-9]*) exit 0 ;;
+        esac
+        pid=$((10#$SJ_START_PID))
+        if [ "$pid" -le 1 ]; then
+          exit 0
+        fi
+        kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+        echo "smokejumper: stopped the app (process $pid)"
 
     - id: cache-save
       name: Save the action cache

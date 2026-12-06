@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,10 +136,15 @@ const ACCEPTED_INPUTS = [
   'retention-days',
   'runs-dir',
   'specs-dir',
+  'start-command',
   'upload-traces',
   'wait-timeout',
   'working-directory',
 ];
+
+/** The Playwright version the CLI depends on (D6 pins it exactly): the action installs the same Chromium build. */
+const CLI_PLAYWRIGHT_VERSION = (JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')) as { dependencies: Record<string, string> })
+  .dependencies.playwright as string;
 
 // The commits that the v4 tags of these actions pointed at when they were pinned (looked up with `gh api repos/<repo>/git/ref/tags/v4`).
 const CACHE_SHA = '0057852bfaa89a56745cba8c7296529d2fc39830';
@@ -171,6 +176,7 @@ describe('action.yml shape', () => {
     const defaults = Object.fromEntries(Object.entries(action.inputs).map(([k, v]) => [k, v.default]));
     expect(defaults).toEqual({
       'base-url': undefined,
+      'start-command': '',
       'base-ref': '${{ github.base_ref }}',
       mode: 'changed',
       'api-key': undefined,
@@ -211,14 +217,18 @@ describe('action.yml shape', () => {
     expect(undeclaredInputs(bad)).toEqual(['artifact-name', 'verbose']);
   });
 
-  it('runs steps in order: validate, restore the cache, install, wait, run, save, upload, comment, exit', () => {
+  it('runs steps in order: validate, restore the cache, start the app, restore and install Chromium, wait, run, stop the app, save, upload, comment, exit', () => {
     const { action } = loadAction();
     expect(action.runs.steps.map((s) => s.id)).toEqual([
       'validate',
       'cache',
+      'start',
+      'browser-cache',
       'browser',
+      'browser-save',
       'wait',
       'run',
+      'stop',
       'cache-save',
       'upload',
       'comment',
@@ -236,6 +246,8 @@ describe('action.yml shape', () => {
     const usesLines = raw.split('\n').filter((l) => /^\s*(- )?uses:/.test(l));
     expect(usesLines.map((l) => l.trim().replace(/^- /, ''))).toEqual([
       `uses: actions/cache/restore@${CACHE_SHA} # v4`,
+      `uses: actions/cache/restore@${CACHE_SHA} # v4`,
+      `uses: actions/cache/save@${CACHE_SHA} # v4`,
       `uses: actions/cache/save@${CACHE_SHA} # v4`,
       `uses: actions/upload-artifact@${UPLOAD_ARTIFACT_SHA} # v4`,
     ]);
@@ -254,10 +266,45 @@ describe('action.yml shape', () => {
 
   it('runs project commands from working-directory', () => {
     const { action } = loadAction();
-    for (const id of ['browser', 'run', 'comment']) {
+    for (const id of ['start', 'browser', 'run', 'comment']) {
       expect(step(action, id)['working-directory'], id).toBe('${{ inputs.working-directory }}');
     }
-    expect(step(action, 'browser').run?.trim()).toBe('npx playwright install --with-deps chromium');
+  });
+
+  it('exposes the exit code, the run id and the report path as outputs of the run step', () => {
+    const { action } = loadAction() as { action: Action & { outputs?: Record<string, { description?: string; value?: string }> } };
+    expect(Object.keys(action.outputs ?? {}).sort()).toEqual(['exit-code', 'report', 'run-id']);
+    expect(Object.fromEntries(Object.entries(action.outputs ?? {}).map(([k, v]) => [k, v.value]))).toEqual({
+      'exit-code': '${{ steps.run.outputs.exit-code }}',
+      'run-id': '${{ steps.run.outputs.run-id }}',
+      report: '${{ steps.run.outputs.report }}',
+    });
+    for (const [name, output] of Object.entries(action.outputs ?? {})) expect(output.description, `outputs.${name}.description`).toMatch(/\S/);
+  });
+});
+
+describe('the Chromium install', () => {
+  it('installs the Playwright version the CLI depends on, by exact version, so a pnpm or Yarn project needs no playwright of its own', () => {
+    const { action } = loadAction();
+    expect(CLI_PLAYWRIGHT_VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(step(action, 'browser').run?.trim()).toBe(`npx playwright@${CLI_PLAYWRIGHT_VERSION} install chromium`);
+  });
+
+  it('caches ~/.cache/ms-playwright under a key that carries the OS and the Playwright version, and saves it right after the install', () => {
+    const { action } = loadAction();
+    const key = `playwright-\${{ runner.os }}-${CLI_PLAYWRIGHT_VERSION}`;
+    const restore = step(action, 'browser-cache');
+    expect(restore.uses).toBe(`actions/cache/restore@${CACHE_SHA}`);
+    expect(restore.with).toEqual({ path: '~/.cache/ms-playwright', key });
+    const save = step(action, 'browser-save');
+    expect(save.uses).toBe(`actions/cache/save@${CACHE_SHA}`);
+    expect(save.with).toEqual({ path: '~/.cache/ms-playwright', key });
+    // a cache hit is already stored under this key: saving it again would fail with "already exists"
+    // only after a successful install (the default success()), never a half-installed browser folder
+    expect(save.if).toBe("steps.browser-cache.outputs.cache-hit != 'true'");
+    const order = action.runs.steps.map((s) => s.id);
+    expect(order.indexOf('browser-cache')).toBeLessThan(order.indexOf('browser'));
+    expect(order.indexOf('browser')).toBeLessThan(order.indexOf('browser-save'));
   });
 });
 
@@ -397,6 +444,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
 
   const INPUTS = {
     'base-url': 'http://127.0.0.1:3100',
+    'start-command': '',
     'base-ref': 'main',
     mode: 'changed',
     'api-key': '',
@@ -575,6 +623,23 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(readFileSync(join(dir, 'headers'), 'utf8')).toBe('x-from-job: 1');
     });
 
+    it.each([
+      ['a branch name gets origin/', 'main', 'origin/main'],
+      ['a branch with a slash gets origin/', 'release/1.0', 'origin/release/1.0'],
+      ['a ref that already starts with origin/ is used as given', 'origin/main', 'origin/main'],
+      ['a full 40-digit commit SHA is used as given', '0123456789abcdef0123456789abcdef01234567', '0123456789abcdef0123456789abcdef01234567'],
+      ['a full 64-digit SHA-256 commit id is used as given', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'],
+      // short hex words stay branch names: a branch may be called deadbeef
+      ['a short hex word is a branch name', 'deadbeef', 'origin/deadbeef'],
+      ['a 40-digit hex word with an uppercase letter is a branch name', '0123456789ABCDEF0123456789abcdef01234567', 'origin/0123456789ABCDEF0123456789abcdef01234567'],
+      ['a 41-digit hex word is a branch name', '0123456789abcdef0123456789abcdef012345670', 'origin/0123456789abcdef0123456789abcdef012345670'],
+    ])('passes the --base ref the diff is taken against: %s', async (_name, baseRef, expected) => {
+      const ran = await runStepScript('run', { inputs: { 'base-ref': baseRef }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+      expect(ran.code).toBe(0);
+      const a = args();
+      expect(a.slice(a.indexOf('--changed'))).toEqual(['--changed', '--base', expected, '--no-judge']);
+    });
+
     it('passes a hostile base-ref as one argument, never as shell code', async () => {
       const hostile = 'x"; touch pwned; echo "$(touch pwned2)';
       await runStepScript('run', { inputs: { 'base-ref': hostile }, extraEnv: { FAKE_RUN_ID: 'r1' } });
@@ -609,6 +674,132 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       mkdirSync(join(work, '.smokejumper/cache'), { recursive: true });
       await runStepScript('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
       expect(parseOutputs(outputFile)['cache-dir']).toBe('present');
+    });
+  });
+
+  describe('start and stop (the start-command input)', () => {
+    // A server that lives in a child of the start shell (the command has two parts, so bash cannot exec it away)
+    // and logs one line, like `npm start`, whose node process is a child of npm.
+    const SERVER = [
+      "const http = require('node:http');",
+      "const server = http.createServer((_req, res) => res.end('up'));",
+      "server.listen(0, '127.0.0.1', () => {",
+      "  require('node:fs').writeFileSync('port.txt', String(server.address().port));",
+      "  console.log('listening on ' + server.address().port);",
+      '});',
+    ].join('\n');
+    const COMMAND = '"$NODE" server.js; echo app-exited';
+
+    /** True when a connection to the port is accepted, false when it is refused. */
+    const reachable = (port: number): Promise<boolean> =>
+      new Promise((resolve) => {
+        const socket = connect(port, '127.0.0.1');
+        socket.once('connect', () => (socket.destroy(), resolve(true)));
+        socket.once('error', () => resolve(false));
+      });
+
+    /** True while a process with this id exists (signal 0 only checks). */
+    const isRunning = (pid: number): boolean => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    /** Polls until `done` holds, at most `attempts` times (every 50 ms): the app and its shutdown are asynchronous. */
+    async function until(done: () => boolean | Promise<boolean>, what: string, attempts = 200): Promise<void> {
+      for (let i = 0; i < attempts; i++) {
+        if (await done()) return;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      throw new Error(`timed out waiting for ${what}`);
+    }
+
+    const portFile = () => join(work, 'port.txt');
+    const startApp = () =>
+      runStepScript('start', { inputs: { 'start-command': COMMAND }, extraEnv: { NODE: process.execPath } });
+
+    let started: Record<string, string> | undefined;
+    afterEach(async () => {
+      // never leave a server behind when a test failed half way
+      const pid = started?.pid;
+      started = undefined;
+      if (pid !== undefined) await runStepScript('stop', { steps: { start: { pid } } });
+    });
+
+    it('starts the command in the background, returns at once, and reports its process id and log file', async () => {
+      writeFileSync(join(work, 'server.js'), SERVER);
+      const ran = await startApp();
+      expect(ran.code).toBe(0);
+      started = parseOutputs(outputFile);
+      expect(Object.keys(started).sort()).toEqual(['log', 'pid']);
+      expect(started.pid).toMatch(/^\d+$/);
+      expect(started.log).toBe(join(runnerTemp, 'smokejumper-app.log'));
+      await until(() => existsSync(portFile()), 'the app to listen');
+      const port = Number(readFileSync(portFile(), 'utf8'));
+      expect(await reachable(port)).toBe(true);
+      await until(() => readFileSync(started?.log as string, 'utf8').includes(`listening on ${port}`), 'the app log line');
+      // nothing of the app's output reaches the step's own stdout, so the runner's log stays quiet
+      expect(ran.stdout + ran.stderr).not.toContain('listening');
+    });
+
+    it('stops the command and its child processes, so the port is free after the stop step', async () => {
+      writeFileSync(join(work, 'server.js'), SERVER);
+      await startApp();
+      started = parseOutputs(outputFile);
+      await until(() => existsSync(portFile()), 'the app to listen');
+      const port = Number(readFileSync(portFile(), 'utf8'));
+      expect(await reachable(port)).toBe(true);
+      const stopped = await runStepScript('stop', { steps: { start: { pid: started.pid as string } } });
+      expect(stopped.code).toBe(0);
+      await until(async () => !(await reachable(port)), 'the port to close');
+      await until(() => !isRunning(Number(started?.pid)), 'the start shell to end');
+      // `echo app-exited` never ran: the start shell was stopped with the server, not left to finish after it
+      expect(readFileSync(started.log as string, 'utf8')).not.toContain('app-exited');
+    });
+
+    it('does nothing for an empty start-command and records no process id', async () => {
+      for (const command of ['', '   ']) {
+        const ran = await runStepScript('start', { inputs: { 'start-command': command } });
+        expect(ran.code).toBe(0);
+        expect(parseOutputs(outputFile)).toEqual({});
+      }
+    });
+
+    it('stop does nothing without a process id and ignores one that is not a number or no longer runs', async () => {
+      for (const pid of ['', 'abc', '1; touch pwned', '999999']) {
+        const ran = await runStepScript('stop', { steps: { start: { pid } } });
+        expect(ran.code, `pid "${pid}"`).toBe(0);
+      }
+      expect(() => readFileSync(join(work, 'pwned'))).toThrow();
+    });
+
+    it('prints the start log from the wait step when the app never answers, so a crashed start is visible', async () => {
+      const closed = createServer();
+      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+      const closedPort = (closed.address() as AddressInfo).port;
+      await new Promise<void>((resolve) => closed.close(() => resolve()));
+      const log = join(runnerTemp, 'app.log');
+      writeFileSync(log, 'Error: boot failed: missing DATABASE_URL\n');
+      const ran = await runStepScript('wait', {
+        inputs: { 'base-url': `http://127.0.0.1:${closedPort}/`, 'wait-timeout': '0' },
+        steps: { start: { pid: '4242', log } },
+      });
+      expect(ran.code).toBe(2);
+      expect(ran.stdout).toContain('did not answer 2xx or 3xx within 0 s (last status: no answer)');
+      expect(ran.stdout).toContain('boot failed: missing DATABASE_URL');
+    });
+
+    it('prints no app log from the wait step when no start-command was used', async () => {
+      const closed = createServer();
+      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+      const closedPort = (closed.address() as AddressInfo).port;
+      await new Promise<void>((resolve) => closed.close(() => resolve()));
+      const ran = await runStepScript('wait', { inputs: { 'base-url': `http://127.0.0.1:${closedPort}/`, 'wait-timeout': '0' } });
+      expect(ran.code).toBe(2);
+      expect(ran.stdout).not.toContain('app log');
     });
   });
 

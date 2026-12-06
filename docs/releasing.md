@@ -87,5 +87,5 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
 
 ## After the release
 
-- `init`'s workflow template uses `smokejumper/action@v1` (P3). That needs the GitHub org and a `v1` tag for the action; until both exist, users pin `abhijitbansal/smokejumper/action@<tag or commit>`.
+- `init`'s workflow template and the docs use `abhijitbansal/smokejumper/action@v0.1.0` (P3, decided 2026-12-05). That reference resolves only once the repository has a git tag `v0.1.0` on the release commit: the release tag in step 7 (`smokejumper@0.1.0`) has a different name, so also run `git tag v0.1.0 && git push origin v0.1.0`. A later release changes the reference in `packages/cli/src/init/templates.ts` and the docs to its own tag.
 - Every later user-visible change to `smokejumper` gets a changeset: `npx -y pnpm@12.23.0 changeset`.
