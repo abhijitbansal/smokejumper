@@ -19,6 +19,7 @@ export const ALLOWED_EDGES: Record<string, string[]> = {
   '@smokejumper/report': ['@smokejumper/core'],
   [CLI_NAME]: LIBS,
   'buggy-shop': [CLI_NAME],
+  'held-out-vite': [CLI_NAME],
 };
 
 export function checkBoundaries(
@@ -83,7 +84,7 @@ export function collectWorkspace(root: string): PackageInfo[] {
         ...(manifest.devDependencies as Record<string, string> | undefined),
         ...(manifest.peerDependencies as Record<string, string> | undefined),
       });
-      const srcDirs = group === 'packages' ? ['src'] : ['app', 'lib', 'smokejumper.config.ts'];
+      const srcDirs = group === 'packages' ? ['src'] : ['app', 'lib', 'src', 'smokejumper.config.ts'];
       const imports = new Set<string>();
       for (const sub of srcDirs) {
         const target = join(pkgDir, sub);

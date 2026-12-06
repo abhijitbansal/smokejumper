@@ -38,16 +38,16 @@ describe('package boundaries', () => {
     expect(checkBoundaries([{ name: '@smokejumper/mystery', deps: [], imports: [] }])).toHaveLength(1);
   });
 
-  it('allows the fixture to use only smokejumper', () => {
+  it.each(['buggy-shop', 'held-out-vite'])('allows the fixture %s to use only smokejumper', (fixture) => {
     expect(
       checkBoundaries([
-        { name: 'buggy-shop', deps: ['smokejumper'], imports: ['smokejumper'] },
+        { name: fixture, deps: ['smokejumper'], imports: ['smokejumper'] },
         { name: 'smokejumper', deps: [], imports: [] },
       ]),
     ).toEqual([]);
     expect(
       checkBoundaries([
-        { name: 'buggy-shop', deps: ['smokejumper', '@smokejumper/core'], imports: ['@smokejumper/core'] },
+        { name: fixture, deps: ['smokejumper', '@smokejumper/core'], imports: ['@smokejumper/core'] },
         { name: 'smokejumper', deps: [], imports: [] },
         { name: '@smokejumper/core', deps: [], imports: [] },
       ]).length,

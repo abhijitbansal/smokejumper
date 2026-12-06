@@ -1,0 +1,26 @@
+{
+  "entries": {
+    "aa1972f3f3f4d6fe": {
+      "actions": [
+        {
+          "kind": "click",
+          "target": {
+            "name": "Delete project",
+            "role": "button"
+          }
+        }
+      ],
+      "domFingerprint": "57f6612cff6abecae8dd03d8ccc048fae3e2620764e0ca416c45bcfb2034df5f",
+      "flowId": "delete-project",
+      "key": "aa1972f3f3f4d6fe",
+      "kind": "step",
+      "resolvedBy": "rules",
+      "stepIndex": 0,
+      "stepText": "Click Delete project",
+      "updatedAt": "2026-12-06T12:46:05.668Z"
+    }
+  },
+  "route": "/settings",
+  "specId": "settings",
+  "version": 1
+}
