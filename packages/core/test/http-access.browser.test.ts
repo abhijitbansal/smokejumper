@@ -67,6 +67,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
       routes: {
         '/pixel.svg': respond.text(200, PIXEL, 'image/svg+xml'),
         '/data': respond.json(200, { ok: true }, { 'access-control-allow-origin': '*' }),
+        '/linked': page('Linked on the other origin'),
         '/challenge.svg': (_req, res) => {
           res.writeHead(401, { 'www-authenticate': 'Basic realm="other"', 'content-type': 'text/plain' });
           res.end('other realm');
@@ -83,6 +84,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
         ),
         '/pixel.svg': needsHeader(respond.text(200, PIXEL, 'image/svg+xml')),
         '/redirect': needsHeader(respond.redirect('/protected')),
+        '/to-other': needsHeader((req, res) => respond.redirect(`${other.url}/pixel.svg`)(req, res)),
         '/linked': needsHeader(page('Linked')),
         '/basic': needsBasic(page('Basic', `<img src="${other.url}/challenge.svg" alt="">`)),
         '/open': page('Open'),
@@ -153,11 +155,25 @@ describe('protected previews: http headers and credentials (D154)', () => {
         targets: [{ spec, url: `${other.url}/pixel.svg`, viewports: [1440], flowViewport: null }],
         http: { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } },
       }),
-      { checks: [], log: silentLogger, browser },
+      { checks: [linkProbe], log: silentLogger, browser },
     );
     expect(statusOf(outcome)).toBe(200);
-    expect(sent(other).map((r) => r.url)).toContain('/pixel.svg');
+    expect(outcome.findings.map((f) => f.target)).toEqual(['probe:200']); // the link probe asked that origin too
+    expect(sent(other).map((r) => r.url).sort()).toEqual(['/linked', '/pixel.svg']);
     expect(sent(other).filter((r) => r.bypass !== undefined || r.authorization !== undefined)).toEqual([]);
+  });
+
+  // KNOWN LIMIT (D154, docs/config.md): Playwright routes only the first request of a redirect chain, and Chromium
+  // carries the overridden headers onto each hop, so a redirect from the app to another origin delivers them there.
+  // This pins today's behaviour; when it fails because the leak is gone, change the limit in the docs and this test.
+  it('KNOWN LIMIT: an app redirect to another origin carries the headers and the credentials to that one request', async () => {
+    await fresh();
+    await run(mkSpec('/to-other'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
+    expect(sent(app).map((r) => r.url)).toContain('/to-other');
+    expect(sent(other).filter((r) => r.url === '/pixel.svg')).toEqual([
+      { url: '/pixel.svg', bypass: BYPASS, authorization: expect.stringMatching(/^Basic /) },
+    ]);
+    expect(sent(other).map((r) => r.url)).toEqual(['/pixel.svg']); // and nothing else from the page reached it with them
   });
 
   it('basic auth credentials reach the page pass and the flows pass, and not an unrelated origin that challenges', async () => {
@@ -250,7 +266,7 @@ describe('protected previews: http headers and credentials (D154)', () => {
       spyApi.mockRestore();
     }
     expect(contexts).toEqual([{ ignoreHTTPSErrors: true }, { ignoreHTTPSErrors: true }]); // the page pass and the flows pass
-    expect(apis).toEqual([{ ignoreHTTPSErrors: true }]);
+    expect(apis).toEqual([{ ignoreHTTPSErrors: true }, { ignoreHTTPSErrors: true }]); // probes of the app, and of other origins
   });
 
   it('a trace records no header value or password in its context options (the requests it sent are in its network log, which docs/config.md says)', async () => {

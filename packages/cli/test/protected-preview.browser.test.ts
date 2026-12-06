@@ -126,6 +126,20 @@ describe('protected previews through the CLI (D154)', () => {
       expect(yes.code).toBe(0);
     });
 
+    it('when nothing answers, exits 2 with "cannot reach" and prints neither header value nor password (Playwright call logs list them)', async () => {
+      const gone = await startServer({ routes: {} });
+      const goneUrl = gone.url;
+      await gone.close();
+      const http = `{ headers: { 'X-Bypass': '${SECRET}' }, credentials: { username: '${USER}', password: '${PASSWORD}' } }`;
+      const cwd = await project(http, '/guarded', goneUrl);
+      const r = await runCli(['run'], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(`cannot reach ${goneUrl}`);
+      expect(r.stdout + r.stderr).not.toContain(SECRET);
+      expect(r.stdout + r.stderr).not.toContain(PASSWORD);
+      expect(r.stdout + r.stderr).not.toContain(BASIC.slice(6));
+    });
+
     it('sends the basic auth credentials', async () => {
       const cwd = await project(`{ credentials: { username: '${USER}', password: '${PASSWORD}' } }`, '/guarded', walled.url);
       const r = await runCli(['run'], { cwd });

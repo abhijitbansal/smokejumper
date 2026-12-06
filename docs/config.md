@@ -141,7 +141,7 @@ In `crawl`, the link check follows redirects before a page is visited. A page th
 
 ### `http`
 
-Access to a protected preview (a Vercel Deployment Protection bypass, Cloudflare Access, a Netlify or nginx password), applied to everything Smokejumper requests from the app: every page and flow context, the sign-in `setup` script's context, the link probes, the reachability check, and `plan` and the drafts of `run --changed`.
+Access to a protected preview (a Vercel Deployment Protection bypass, a header token, HTTP basic auth), applied to everything Smokejumper requests from the app: every page and flow context, the sign-in `setup` script's context, the link probes, the reachability check, and `plan` and the drafts of `run --changed`.
 
 ```ts
 http: {
@@ -151,7 +151,7 @@ http: {
 },
 ```
 
-- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set.
+- `headers`: header name to value. Each is added to every request the browser sends to the app's own origin: the first request, each hop of a redirect, scripts, images and fetches. A request to any other origin (a CDN, analytics, an API on another host) goes out without them, so the secret reaches no third party and a cross-origin fetch triggers no CORS preflight over a header the page did not set. A configured header replaces a header of the same name that the page set. **Known limit:** when the app itself answers a request with a redirect to another origin (an OAuth hop to an identity provider, say), Playwright routes only the first request of the chain and Chromium carries the headers, `Authorization` included, onto the hop, so that origin receives them on that one request. A pinned test (`KNOWN LIMIT` in `http-access.browser.test.ts`) shows it.
 - `credentials`: sent as an `Authorization: Basic` header on every request to the app's own origin, without waiting for a 401 challenge. The `username` may not contain `:`. An `Authorization` header that the page or `http.headers` sets is kept instead. They are not Playwright's `httpCredentials`, because a trace writes those options out in clear.
 - `ignoreHTTPSErrors`: accept a self-signed or otherwise invalid certificate. It applies to the pages and the probes.
 - The app's own origin is the origin of `baseURL` (after `--base-url`), and for a crawl the origin it starts on or moves to by a scheme or `www.` redirect. A spec page whose own `url` is on another origin gets none of it, and `crawl <url>` on a URL that is not the config's `baseURL` is anonymous (D152): it takes none of the project's `http` values.
@@ -163,8 +163,6 @@ What is and is not recorded. The values are written to no `report.json`, `report
 // Vercel: the bypass secret from the project's settings (Protection Bypass for Automation)
 http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
 ```
-
-Setting `x-vercel-set-bypass-cookie: true` as a second header makes Vercel answer with a bypass cookie, which keeps a page that navigates through links signed in even where a request lacks the header.
 
 ### `apiOrigins`
 

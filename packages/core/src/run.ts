@@ -11,7 +11,7 @@ import {
   type Spec,
 } from '@smokejumper/spec';
 import { InfraError, RunInterruptedError } from './errors';
-import { apiContextOptions } from './http-access';
+import { apiContextOptions, httpContextOptions } from './http-access';
 import { createLinkStatusCache } from './link-status';
 import { runFlowPass } from './flow-pass';
 import { classifyLanding, isSameSiteMove } from './landing';
@@ -55,7 +55,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const started = Date.now();
   const startedAt = new Date(started).toISOString();
   const browser: Browser = deps.browser ?? (await chromium.launch({ headless: true }));
-  const caches = new Map<string, Promise<{ api: APIRequestContext; links: LinkStatusCache }>>();
+  const caches = new Map<string, Promise<{ api: APIRequestContext; links: LinkStatusCache; dispose?: () => Promise<void> }>>();
   const pages: PageResult[] = [];
   const findings: RunOutcome['findings'] = [];
   const warnings: string[] = [];
@@ -83,11 +83,27 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           if (!deps.auth) throw new InfraError(`spec requires auth state "${name}" but no auth provider was given`);
           storageState = await deps.auth.storageStatePath(name);
         }
-        const api = await pwRequest.newContext({
+        // Probes of the app under test carry the http options; a probe of any other origin (a spec page on another
+        // site, D154) goes through a context that has none, so a secret never reaches it.
+        const plain = await pwRequest.newContext({ ...(storageState ? { storageState } : {}), ...httpContextOptions(plan.http) });
+        if (plan.http === undefined) return { api: plain, links: createLinkStatusCache(plain) };
+        const secured = await pwRequest.newContext({
           ...(storageState ? { storageState } : {}),
           ...apiContextOptions(plan.http, new URL(plan.baseURL).origin),
         });
-        return { api, links: createLinkStatusCache(api) };
+        const withAccess = createLinkStatusCache(secured);
+        const without = createLinkStatusCache(plain);
+        const links: LinkStatusCache = {
+          check: (url) => (trustedOrigins.has(new URL(url).origin) ? withAccess : without).check(url),
+        };
+        return {
+          api: plain,
+          links,
+          dispose: async () => {
+            await plain.dispose();
+            await secured.dispose();
+          },
+        };
       })();
       caches.set(key, p);
     }
@@ -372,7 +388,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   } finally {
     for (const p of caches.values()) {
       try {
-        await (await p).api.dispose();
+        const entry = await p;
+        await (entry.dispose ? entry.dispose() : entry.api.dispose());
       } catch {
         // creation failed earlier
       }

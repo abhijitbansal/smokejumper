@@ -27,7 +27,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   headers:
-    description: "HTTP headers for a protected preview, one `Name: value` per line, built from a repository secret (for Vercel: `x-vercel-protection-bypass:` followed by the bypass secret; see docs/action.md). They are sent with the wait for base-url and, through SMOKEJUMPER_HEADERS, with every request smokejumper makes to the app's own origin, and never to another origin. A Playwright trace records them, so leave upload-traces at 'false'."
+    description: "HTTP headers for a protected preview, one `Name: value` per line, built from a repository secret (for Vercel: `x-vercel-protection-bypass:` followed by the bypass secret; see docs/action.md). They are sent with the wait for base-url and, through SMOKEJUMPER_HEADERS, with every request smokejumper makes to the app's own origin, and to no other origin, except that an app redirect to another origin carries them to that one request. A Playwright trace records them, so leave upload-traces at 'false'."
     required: false
   working-directory:
     description: Directory that holds smokejumper.config.ts (or .mts), relative to the workspace.

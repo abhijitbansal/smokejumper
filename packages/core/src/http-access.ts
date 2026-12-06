@@ -30,6 +30,11 @@ export function apiContextOptions(http: HttpOptions | undefined, origin: string)
  * sends to `origin`: the first one, each hop of a redirect, images, scripts and fetches. A request to any other
  * origin goes out as it was, so a third party never sees a bypass token or a password, and a cross-origin fetch
  * triggers no CORS preflight over a header the page did not set. An `Authorization` header the page set itself wins.
+ *
+ * KNOWN LIMIT: Playwright routes only the first request of a redirect chain, and Chromium carries the overridden
+ * headers (Authorization included) onto every hop. So when the app itself answers a request with a redirect to another
+ * origin (an OAuth hop to an identity provider, say), that origin receives the headers on that one redirected request.
+ * Pinned by a test in http-access.browser.test.ts, documented in docs/config.md and D154.
  * (Credentials are not given to the context as `httpCredentials`: a trace writes those out in clear.)
  */
 export async function sendAccessTo(context: BrowserContext, http: HttpOptions | undefined, origin: string): Promise<void> {
