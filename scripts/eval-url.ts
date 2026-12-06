@@ -19,7 +19,8 @@ export interface UrlFinding {
 /** The part of a crawl's report.json that `eval --url` reads. */
 export interface UrlRunReport {
   findings: UrlFinding[];
-  pages: Array<{ route: string; url: string; viewport: number }>;
+  /** `skipped` is set on a pass the time budget cut off before it started (PageResult.skipped). */
+  pages: Array<{ route: string; url: string; viewport: number; skipped?: 'time' }>;
 }
 
 export interface UrlPageRow {
@@ -32,8 +33,10 @@ export interface UrlPageRow {
 /** The content of `eval-url.json`. */
 export interface UrlEval {
   url: string;
-  /** Distinct pages crawled: a page that ran at three viewports is one. */
+  /** Distinct pages checked: a page that ran at three viewports is one; a page whose every pass the time budget skipped is not counted. */
   pages: number;
+  /** Distinct pages whose every pass was skipped for the time budget: listed nowhere else, and left out of `pages` and the rate. */
+  skippedPages: number;
   wallMs: number;
   pagesPerMinute: number;
   /** Distinct `groupKey`s among non-suppressed findings: one defect repeated by a template is one. */
@@ -47,7 +50,12 @@ const isLive = (f: UrlFinding): boolean => f.status !== 'suppressed';
 
 export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: number): UrlEval {
   const pageUrls = new Map<string, string>();
-  for (const p of report.pages) if (!pageUrls.has(p.route)) pageUrls.set(p.route, p.url);
+  const skippedRoutes = new Set<string>();
+  for (const p of report.pages) {
+    if (p.skipped !== undefined) skippedRoutes.add(p.route);
+    else if (!pageUrls.has(p.route)) pageUrls.set(p.route, p.url);
+  }
+  const skippedPages = [...skippedRoutes].filter((route) => !pageUrls.has(route)).length;
   const live = report.findings.filter(isLive);
   const counts = new Map<string, number>();
   for (const f of live) counts.set(f.route, (counts.get(f.route) ?? 0) + 1);
@@ -55,6 +63,7 @@ export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: numbe
   return {
     url,
     pages: pageUrls.size,
+    skippedPages,
     wallMs,
     pagesPerMinute: wallMs > 0 ? pageUrls.size / (wallMs / 60_000) : 0,
     templateGroups: new Set(live.map((f) => f.groupKey ?? f.fingerprint)).size,

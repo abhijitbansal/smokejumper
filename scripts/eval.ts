@@ -300,6 +300,8 @@ async function urlEval(url: string, labelsPath: string | undefined): Promise<num
     await writeFile(file, `${JSON.stringify(summary, null, 2)}\n`);
     console.log(`\neval --url ${url}`);
     console.log(`  pages ${summary.pages}, findings ${summary.findings.length}, template groups ${summary.templateGroups}`);
+    if (summary.skippedPages > 0) console.log(`  WARNING: ${summary.skippedPages} page(s) skipped for the time budget; they are not counted in pages or the rate`);
+    if (run.exitCode === 3) console.log('  WARNING: the crawl exited 3 (the run did not complete: time budget, model budget or a check that threw); the figures cover the pages it checked');
     console.log(`  wall ${(summary.wallMs / 1000).toFixed(1)} s, ${summary.pagesPerMinute.toFixed(1)} pages per minute`);
     console.log(`  wrote ${file}`);
     if (labels === undefined) return 0;

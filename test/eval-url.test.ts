@@ -13,9 +13,33 @@ const finding = (over: Partial<UrlFinding> = {}): UrlFinding => ({
   ...over,
 });
 const page = (route: string, viewport = 1440) => ({ route, url: `https://example.test${route}`, viewport });
+const skippedPage = (route: string, viewport = 1440) => ({ ...page(route, viewport), skipped: 'time' as const });
 const MINUTE = 60_000;
 
 describe('summarizeUrlRun', () => {
+  it('does not count a route whose every pass was skipped for the time budget, and reports it as skipped', () => {
+    const report: UrlRunReport = { findings: [], pages: [page('/a', 375), page('/a', 1440), skippedPage('/b', 375), skippedPage('/b', 1440)] };
+    const s = summarizeUrlRun('https://example.test/', report, MINUTE);
+    expect(s.pages).toBe(1);
+    expect(s.skippedPages).toBe(1);
+    expect(s.pagesPerMinute).toBe(1);
+    expect(s.perPage.map((p) => p.route)).toEqual(['/a']);
+  });
+
+  it('counts a route checked at one viewport and skipped at another as checked', () => {
+    const report: UrlRunReport = { findings: [], pages: [page('/a', 375), skippedPage('/a', 1440)] };
+    const s = summarizeUrlRun('https://example.test/', report, MINUTE);
+    expect(s.pages).toBe(1);
+    expect(s.skippedPages).toBe(0);
+  });
+
+  it('counts a checked route once when a skipped pass is listed before the pass that ran', () => {
+    const report: UrlRunReport = { findings: [], pages: [skippedPage('/a', 375), page('/a', 1440)] };
+    const s = summarizeUrlRun('https://example.test/', report, MINUTE);
+    expect(s.perPage).toEqual([{ route: '/a', url: 'https://example.test/a', findings: 0 }]);
+    expect(s.pages).toBe(1);
+  });
+
   it('counts a page once however many viewports it ran at, and reports pages per minute from the wall time', () => {
     const report: UrlRunReport = { findings: [], pages: [page('/a', 375), page('/a', 1440), page('/b', 375), page('/b', 1440)] };
     const s = summarizeUrlRun('https://example.test/', report, 30_000);
@@ -164,6 +188,19 @@ describe('scoreLabels', () => {
   it('does not count a false-positive label on a suppressed finding, and lists it as matching no live finding', () => {
     const score = scoreLabels(run(['a'], 20, { status: 'suppressed' }), [{ fingerprint: 'a', label: 'false-positive' }]);
     expect(score).toMatchObject({ falsePositives: 0, real: 0, unlabelled: 0, unknownLabels: ['a'], falsePositivesPer20Pages: 0 });
+  });
+
+  it('scores over checked pages only: 3 false positives over 20 checked and 60 skipped pages is 3, not 0.75', () => {
+    const checked = Array.from({ length: 20 }, (_, i) => page(`/p${i}`));
+    const skipped = Array.from({ length: 60 }, (_, i) => skippedPage(`/s${i}`));
+    const s = summarizeUrlRun(
+      'https://example.test/',
+      { findings: ['a', 'b', 'c'].map((fp, i) => finding({ fingerprint: fp, route: `/p${i}` })), pages: [...checked, ...skipped] },
+      MINUTE,
+    );
+    const score = scoreLabels(s, ['a', 'b', 'c'].map((fingerprint) => ({ fingerprint, label: 'false-positive' as const })));
+    expect(score).toMatchObject({ pages: 20, falsePositivesPer20Pages: 3, targetMet: false });
+    expect(s.skippedPages).toBe(60);
   });
 
   it('gives no rate and an unmet target when the crawl reached no page', () => {
