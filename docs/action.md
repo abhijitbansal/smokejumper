@@ -91,9 +91,27 @@ A `deployment_status` event carries no pull request base ref and no pull request
 
 The example above uses Netlify's deploy-preview URL pattern; use the pattern your host gives a pull request's preview.
 
-- The runner must be able to reach the URL. A preview behind deployment protection (Vercel Authentication, a Netlify password) answers 401, which the wait never accepts, or redirects to a login page, which then is what gets tested. Allow the runner through, or test a server started in the job.
+- The runner must be able to reach the URL. A preview behind deployment protection (Vercel Authentication, a Netlify password) answers 401, which the wait never accepts, or redirects to a login page, which then is what gets tested. Send the bypass header (see [Protected previews](#protected-previews)), allow the runner through, or test a server started in the job.
 - `base-url` overrides the config's `baseURL` for the run, so the config needs no preview URL for the action. `npx smokejumper baseline` has no `--base-url`: to record a baseline against a preview, set `PREVIEW_URL` (which the `init` config template reads) to its URL.
 - A URL that never answers 2xx or 3xx within `wait-timeout` fails the job with exit 2 and names the last status.
+
+## Protected previews
+
+A preview behind Vercel's Deployment Protection answers 401 until a request carries the project's Protection Bypass for Automation secret in the `x-vercel-protection-bypass` header. Create the secret in the Vercel project's settings, store it as the repository secret `VERCEL_AUTOMATION_BYPASS_SECRET`, and pass it in the `headers` input:
+
+```yaml
+      - uses: abhijitbansal/smokejumper/action@<release tag or commit SHA>
+        with:
+          base-url: ${{ github.event.deployment_status.target_url }}
+          mode: all
+          headers: |
+            x-vercel-protection-bypass: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+```
+
+`headers` takes one `Name: value` per line (blank lines are ignored, and so are Windows line endings). The wait step sends them to `base-url`; the run step hands them to the CLI in the `SMOKEJUMPER_HEADERS` variable, which adds them to the config's `http.headers` (the variable wins on the same name). The CLI sends them on every request it makes to the app's own origin (every page, redirect hop, script, image and fetch, the link probes and the reachability check) and to no other origin, so a third-party script never sees the secret. HTTP basic auth (Cloudflare Access service tokens, a Netlify password) works the same way with `Authorization: Basic <base64 of user:password>`, or with the config's `http.credentials`; see [config.md](config.md#http).
+
+- The values are secrets. They are written to no report, request log, junit file, summary or log line, and a bad line fails the step naming its line number only. A Playwright trace records the requests as sent, so a trace holds them: leave `upload-traces` at `'false'` (the default).
+- An API on another host (`https://api.example.com` for a front end on a preview) is not given the headers. If it needs access of its own, that is a matter for the API (CORS, a token the page already sends); Smokejumper only watches it: list the origin in the config's [`apiOrigins`](config.md#apiorigins) so a failing fetch or XHR there gates like a same-origin one.
 
 ## Results
 

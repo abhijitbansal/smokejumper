@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -130,6 +130,7 @@ const ACCEPTED_INPUTS = [
   'base-ref',
   'base-url',
   'github-token',
+  'headers',
   'judge',
   'mode',
   'retention-days',
@@ -175,6 +176,7 @@ describe('action.yml shape', () => {
       'api-key': undefined,
       judge: 'false',
       'github-token': '${{ github.token }}',
+      headers: undefined,
       'working-directory': '.',
       'specs-dir': 'smokejumper/specs',
       'runs-dir': '.smokejumper/runs',
@@ -359,6 +361,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
         'printf "%s\\n" "$@" > "$FAKE_ARGS"',
         'printf "%s" "${SMOKEJUMPER_API_KEY-<unset>}" > "$FAKE_KEY"',
         'printf "%s" "${GITHUB_TOKEN-<unset>}" > "$FAKE_TOKEN"',
+        'printf "%s" "${SMOKEJUMPER_HEADERS-<unset>}" > "$FAKE_HEADERS"',
         'if [ -n "${FAKE_RUN_ID:-}" ]; then',
         '  runs="${FAKE_RUNS_DIR:-.smokejumper/runs}"',
         '  mkdir -p "$runs/$FAKE_RUN_ID"',
@@ -387,6 +390,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       FAKE_ARGS: join(dir, 'args'),
       FAKE_KEY: join(dir, 'key'),
       FAKE_TOKEN: join(dir, 'token'),
+      FAKE_HEADERS: join(dir, 'headers'),
       ...extra,
     };
   }
@@ -398,6 +402,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
     'api-key': '',
     judge: 'false',
     'github-token': 'ghs_fake',
+    headers: '',
     'working-directory': '.',
     'specs-dir': 'smokejumper/specs',
     'runs-dir': '.smokejumper/runs',
@@ -459,6 +464,32 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
         const ran = await runStepScript('validate', { inputs });
         expect(ran.code, JSON.stringify(inputs)).toBe(0);
       }
+    });
+
+    it('accepts no headers, and a block of Name: value lines with blank lines, CRLF endings and a colon inside a value', async () => {
+      for (const headers of ['', 'x-vercel-protection-bypass: abc123', 'X-A: 1\r\n\r\nx_b:   two words \n\nX-C: https://h:80/p\n']) {
+        const ran = await runStepScript('validate', { inputs: { headers } });
+        expect(ran.code, JSON.stringify(headers)).toBe(0);
+      }
+    });
+
+    it.each([
+      ['a line without a colon', 'x-a: 1\nnot a header', 2],
+      ['an empty value', 'x-a:   ', 1],
+      ['a header name with a space', 'x a: 1', 1],
+      ['an empty header name', ': value', 1],
+    ])('rejects %s with exit 2, naming the line number and never the text', async (_name, headers, line) => {
+      const ran = await runStepScript('validate', { inputs: { headers: `${headers}\nsecret-in-text: ` } });
+      expect(ran.code).toBe(2);
+      expect(ran.stdout).toContain(`::error::smokejumper: headers line ${line} must be "Name: value"`);
+      expect(ran.stdout).not.toContain('not a header');
+      expect(ran.stdout).not.toContain('secret-in-text');
+    });
+
+    it('never prints a header value, valid or not', async () => {
+      const ran = await runStepScript('validate', { inputs: { headers: 'x-bypass: tok-5f1c9e\nbroken line tok-5f1c9e' } });
+      expect(ran.code).toBe(2);
+      expect(ran.stdout + ran.stderr).not.toContain('tok-5f1c9e');
     });
 
     it('prints a rejected value on one line, so it cannot start a workflow command', async () => {
@@ -526,6 +557,22 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(ran.code).toBe(0);
       expect(args()).toEqual(['--no-install', 'smokejumper', 'run', '--base-url', 'http://127.0.0.1:3100', '--json', '--no-judge']);
       expect(ran.stdout).toContain('::warning::');
+    });
+
+    it('hands the headers input to smokejumper in SMOKEJUMPER_HEADERS, never as an argument', async () => {
+      const headers = 'x-vercel-protection-bypass: tok-5f1c9e\r\nx-other: 2';
+      const ran = await runStepScript('run', { inputs: { headers }, extraEnv: { FAKE_RUN_ID: 'r1' } });
+      expect(ran.code).toBe(0);
+      expect(readFileSync(join(dir, 'headers'), 'utf8')).toBe(headers);
+      expect(args().join('\n')).not.toContain('tok-5f1c9e');
+      expect(ran.stdout + ran.stderr).not.toContain('tok-5f1c9e');
+    });
+
+    it('sets no SMOKEJUMPER_HEADERS when headers is empty, and keeps one from the job env', async () => {
+      await runStepScript('run', { extraEnv: { FAKE_RUN_ID: 'r1' } });
+      expect(readFileSync(join(dir, 'headers'), 'utf8')).toBe('<unset>');
+      await runStepScript('run', { extraEnv: { SMOKEJUMPER_HEADERS: 'x-from-job: 1', FAKE_RUN_ID: 'r1' } });
+      expect(readFileSync(join(dir, 'headers'), 'utf8')).toBe('x-from-job: 1');
     });
 
     it('passes a hostile base-ref as one argument, never as shell code', async () => {
@@ -599,6 +646,52 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(ran.code).toBe(2);
       expect(ran.stdout).toContain('::error::');
       expect(ran.stdout).toContain('did not answer 2xx or 3xx within 0 s (last status: 503)');
+    });
+
+    describe('a protected preview (the headers input)', () => {
+      let guarded: Server;
+      let guardedPort: number;
+      const seen: Array<Record<string, string | string[] | undefined>> = [];
+
+      beforeAll(async () => {
+        guarded = createServer((req, res) => {
+          seen.push(req.headers);
+          res.statusCode = req.headers['x-bypass'] === 'tok-5f1c9e' && req.headers['x-second'] === 'two words' ? 200 : 401;
+          res.end('ok');
+        });
+        await new Promise<void>((resolve) => guarded.listen(0, '127.0.0.1', resolve));
+        guardedPort = (guarded.address() as AddressInfo).port;
+      });
+      afterAll(async () => {
+        await new Promise<void>((resolve) => guarded.close(() => resolve()));
+      });
+
+      const wait = (headers: string, extraEnv: Record<string, string> = {}) =>
+        runStepScript('wait', { inputs: { 'base-url': `http://127.0.0.1:${guardedPort}/`, 'wait-timeout': '0', headers }, extraEnv });
+
+      it('sends every header line to the preview, so a 401 without them becomes a 200 with them', async () => {
+        const without = await wait('');
+        expect(without.code).toBe(2);
+        expect(without.stdout).toContain('(last status: 401)');
+        seen.length = 0;
+        const ran = await wait('X-Bypass: tok-5f1c9e\r\n\r\nX-Second:   two words  \n');
+        expect(ran.code).toBe(0);
+        expect(ran.stdout).toContain('answered 200');
+        expect(seen.at(-1)?.['x-bypass']).toBe('tok-5f1c9e');
+        expect(seen.at(-1)?.['x-second']).toBe('two words');
+      });
+
+      it('keeps the header values out of the log and the process arguments, and removes its temporary file', async () => {
+        const tmp = join(dir, 'tmp');
+        mkdirSync(tmp);
+        const ran = await wait('X-Bypass: tok-5f1c9e\nX-Second: two words', { TMPDIR: tmp });
+        expect(ran.code).toBe(0);
+        expect(ran.stdout + ran.stderr).not.toContain('tok-5f1c9e');
+        expect(readdirSync(tmp)).toEqual([]);
+        const script = loadAction().action.runs.steps.find((s) => s.id === 'wait')?.run ?? '';
+        expect(script).not.toMatch(/--header\s+"\$/); // never a header value on the curl command line
+        expect(script).toContain('--header "@$header_file"');
+      });
     });
 
     it('fails with exit 2 when nothing listens at base-url', async () => {

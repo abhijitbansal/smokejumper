@@ -66,6 +66,7 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 | `mode` | no | `changed` | `changed` runs only the specs the diff touches; `all` runs every spec. Any other value fails with exit 2. When `base-ref` is empty (an event other than `pull_request`), `changed` runs every spec and prints a warning. |
 | `api-key` | no | | Model API key, passed to smokejumper as `SMOKEJUMPER_API_KEY`. Without one, flows replay from the cache and the plain-step rules, and the judge is skipped. |
 | `judge` | no | `'false'` | `'true'` runs the advisory judge. It needs `api-key` and never fails the job. |
+| `headers` | no | | HTTP headers for a protected preview, one `Name: value` per line, built from a repository secret. The wait for `base-url` sends them, and so does smokejumper (through the `SMOKEJUMPER_HEADERS` variable, never an argument) on every request to the app's own origin and to no other origin. A name is letters, digits, `-` and `_`; a bad line exits 2 and names its line number, not its text. See [docs/action.md](../docs/action.md#protected-previews). |
 | `github-token` | no | `${{ github.token }}` | Token for the comment. It needs `pull-requests: write`. |
 | `specs-dir` | no | `smokejumper/specs` | The config's `specsDir`, relative to `working-directory`; part of the cache key. |
 | `runs-dir` | no | `.smokejumper/runs` | The config's `runsDir`, relative to `working-directory`; the run step reads `latest.txt` there and only the run this job wrote (`<runs-dir>/<run id>`) is uploaded as the artifact, never the whole folder. |
@@ -79,7 +80,7 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 1. Checks the inputs. A bad value exits 2 and names the accepted values.
 2. Restores `.smokejumper/cache` with `actions/cache/restore`. The key is the runner OS plus a hash of `smokejumper/specs/**` and any committed `.smokejumper/cache/**`.
 3. Installs Chromium: `npx playwright install --with-deps chromium`.
-4. Waits for `base-url` to answer 2xx or 3xx.
+4. Waits for `base-url` to answer 2xx or 3xx, sending the `headers` input when it is set.
 5. Runs `npx --no-install smokejumper run --base-url <base-url> --json`, plus `--changed --base origin/<base-ref>` when `mode` is `changed`, and `--no-judge` unless `judge` is `'true'`. The step records the exit code instead of failing.
 6. Saves the cache with `actions/cache/save` when the key is new, even after a failing run.
 7. Uploads `.smokejumper/runs/<run id>/` (report.json, report.html, screenshots, request logs, and the traces when `upload-traces` is `'true'`) as the artifact `smokejumper-<run id>`, kept for `retention-days`. A job whose run wrote no run directory uploads nothing.
@@ -99,7 +100,7 @@ The job fails on any code other than 0.
 
 ## Notes
 
-- The runner must be able to reach `base-url`. A preview behind deployment protection (Vercel Authentication, a Netlify password) answers 401 or redirects to a login page, so allow the runner through or test a server started in the job.
+- The runner must be able to reach `base-url`. A preview behind deployment protection (Vercel Authentication, a Netlify password) answers 401 or redirects to a login page, so pass the bypass header in `headers` (see [docs/action.md](../docs/action.md#protected-previews)), allow the runner through, or test a server started in the job.
 - Install your dependencies before this step. The action runs `npx --no-install smokejumper` and `npx playwright` from `working-directory`, so both resolve to your project's install. `--no-install` makes a missing smokejumper a failure instead of a download of whatever package carries that name; `npx playwright` is unchanged. With pnpm or Yarn, which link only direct dependencies' binaries, add `playwright` to your devDependencies at the version smokejumper depends on, so the installed Chromium matches.
 - `fetch-depth: 0` gives `--changed` the base branch. With a shallow clone the impact map cannot diff, so every spec runs.
 - Committing `.smokejumper/cache` keeps replays deterministic and reviewable. The cache key covers the committed files, so a restored CI copy never replaces newer committed entries. A key that already exists is not saved again, so commit the cache files a run heals.

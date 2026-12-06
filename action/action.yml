@@ -26,6 +26,9 @@ inputs:
     description: Token used to upsert the pull request comment. It needs the pull-requests write permission.
     required: false
     default: ${{ github.token }}
+  headers:
+    description: "HTTP headers for a protected preview, one `Name: value` per line, built from a repository secret (for Vercel: `x-vercel-protection-bypass:` followed by the bypass secret; see docs/action.md). They are sent with the wait for base-url and, through SMOKEJUMPER_HEADERS, with every request smokejumper makes to the app's own origin, and never to another origin. A Playwright trace records them, so leave upload-traces at 'false'."
+    required: false
   working-directory:
     description: Directory that holds smokejumper.config.ts (or .mts), relative to the workspace.
     required: false
@@ -64,11 +67,32 @@ runs:
         SJ_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
         SJ_UPLOAD_TRACES: ${{ inputs.upload-traces }}
         SJ_RETENTION_DAYS: ${{ inputs.retention-days }}
+        SJ_HEADERS: ${{ inputs.headers }}
       run: |
         fail() {
           printf '::error::smokejumper: %s\n' "$1"
           exit 2
         }
+        # The headers are secrets: a bad line is named by its number, never printed.
+        header_line=0
+        while IFS= read -r line || [ -n "$line" ]; do
+          header_line=$((header_line + 1))
+          line="${line%$'\r'}"
+          if [ -z "${line//[[:space:]]/}" ]; then
+            continue
+          fi
+          header_name="${line%%:*}"
+          header_value="${line#*:}"
+          if [ "$header_name" = "$line" ] || [ -z "$header_name" ]; then
+            fail "headers line $header_line must be \"Name: value\" (a header name of letters, digits, - and _, then a value)"
+          fi
+          case "$header_name" in
+            *[!A-Za-z0-9_-]*) fail "headers line $header_line must be \"Name: value\" (a header name of letters, digits, - and _, then a value)" ;;
+          esac
+          if [ -z "${header_value//[[:space:]]/}" ]; then
+            fail "headers line $header_line must be \"Name: value\" (a header name of letters, digits, - and _, then a value)"
+          fi
+        done <<< "$SJ_HEADERS"
         case "$SJ_MODE" in
           changed | all) ;;
           *) fail "mode must be one of: changed, all (got $(printf '%q' "$SJ_MODE"))" ;;
@@ -122,10 +146,25 @@ runs:
       env:
         SJ_BASE_URL: ${{ inputs.base-url }}
         SJ_WAIT_TIMEOUT: ${{ inputs.wait-timeout }}
+        SJ_HEADERS: ${{ inputs.headers }}
       run: |
+        # A protected preview answers 401 without its headers. They go to curl through a file (`--header @file`),
+        # never on the command line, where `ps` would show them.
+        header_args=()
+        if [ -n "${SJ_HEADERS//[[:space:]]/}" ]; then
+          header_file="$(mktemp)"
+          trap 'rm -f "$header_file"' EXIT
+          while IFS= read -r line || [ -n "$line" ]; do
+            line="${line%$'\r'}"
+            if [ -n "${line//[[:space:]]/}" ]; then
+              printf '%s\n' "$line" >> "$header_file"
+            fi
+          done <<< "$SJ_HEADERS"
+          header_args=(--header "@$header_file")
+        fi
         deadline=$(( $(date +%s) + 10#$SJ_WAIT_TIMEOUT ))
         while :; do
-          status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "$SJ_BASE_URL" || true)"
+          status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "${header_args[@]}" "$SJ_BASE_URL" || true)"
           case "$status" in
             2?? | 3??)
               echo "smokejumper: $SJ_BASE_URL answered $status"
@@ -150,6 +189,7 @@ runs:
         SJ_MODE: ${{ inputs.mode }}
         SJ_JUDGE: ${{ inputs.judge }}
         SJ_API_KEY: ${{ inputs.api-key }}
+        SJ_HEADERS: ${{ inputs.headers }}
         SJ_RUNS_DIR: ${{ inputs.runs-dir }}
       run: |
         args=(run --base-url "$SJ_BASE_URL" --json)
@@ -168,6 +208,12 @@ runs:
           export SMOKEJUMPER_API_KEY="$SJ_API_KEY"
         fi
         unset SJ_API_KEY
+        # The headers input reaches smokejumper through the environment, never as an argument. Empty leaves a
+        # SMOKEJUMPER_HEADERS from the job env in place.
+        if [ -n "${SJ_HEADERS//[[:space:]]/}" ]; then
+          export SMOKEJUMPER_HEADERS="$SJ_HEADERS"
+        fi
+        unset SJ_HEADERS
 
         runs="$SJ_RUNS_DIR"
         before="$(cat "$runs/latest.txt" 2>/dev/null || true)"
