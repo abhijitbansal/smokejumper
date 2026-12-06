@@ -50,32 +50,17 @@
       "mode": "run",
       "title": "the test shop",
       "command": "npx smokejumper run",
-      "output": "smokejumper FAIL (exit 1): 44 pages, 8 findings (7 gating)\n  [critical] a11y /checkout: form field #email has no label\n  [high] overflow /products@375: product name is clipped\n  [high] overflow /compare@375,768: page scrolls sideways\n  [high] console /deals: uncaught exception\n  [medium] duplicate-requests /cart: GET /api/cart sent twice\n  [medium] broken-links /blog: /blog/missing-post returns 404\nreport: .smokejumper/runs/20261204-160914/report.html",
+      "output": "FAIL (exit 1): 44 pages, 7 gating\n[critical] a11y /checkout: #email no label\n[high] overflow /products@375: clipped\n[high] overflow /compare: sideways scroll\n[high] console /deals: uncaught error\n[medium] /cart: GET /api/cart sent twice\n[medium] /blog: link returns 404\nreport: .smokejumper/runs/.../report.html",
       "say": "One command, and no API key. In our test shop it finds a product name clipped on a phone, a cart fetched twice, and an email field with no label."
     },
     {
       "id": "report",
       "show": "screen",
-      "src": "report-findings.png",
+      "src": "report-gating.png",
       "frame": "browser",
       "title": "smokejumper report",
       "url": "report.html",
-      "regions": {
-        "gating": [
-          0.07,
-          0.1,
-          0.86,
-          0.75
-        ],
-        "suppressed": [
-          0.07,
-          0.86,
-          0.86,
-          0.13
-        ]
-      },
-      "zoom": "gating",
-      "say": "Every finding comes with evidence: a screenshot, a trace and the requests. And a known, expected error stays *suppressed*, with its reason."
+      "say": "Every finding comes with evidence: a screenshot, a trace, and the requests behind it."
     },
     {
       "id": "score",
@@ -137,7 +122,6 @@
           "to": "comment"
         }
       ],
-      "highlight": "checks",
       "say": "On a pull request it reads the git diff. The impact map picks the pages it touched. Code checks run, and one PR comment shows the evidence."
     },
     {
@@ -201,7 +185,7 @@
     {
       "id": "close",
       "show": "end",
-      "say": "Find what is burning, *before* your users do.",
+      "say": "Find what is burning, before your users do.",
       "ask": "On npm soon · Apache-2.0",
       "mark": "smokejumper"
     }
