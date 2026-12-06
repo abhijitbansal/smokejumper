@@ -39,6 +39,12 @@ export interface FrameworkAdapter {
    * an adapter that only knows global files (generic, vite) sets false and leans on `sources`.
    */
   readonly mapsRoutes?: boolean;
+  /**
+   * Globs of content files that become pages through the framework without being imported (Astro
+   * content collections). Added to the content-page globs, so an ignore glob such as `**\/*.md`
+   * does not hide them; a `sources` glob is what narrows them, else they escalate as unmapped.
+   */
+  readonly contentGlobs?: readonly string[];
   /** Classifies a project-relative posix path; null when the path is no framework entry. */
   classify(relPath: string): EntryClassification | null;
   routeOfPage(relPath: string): string | null;

@@ -69,7 +69,8 @@ Not ignored, though a glob matches, when:
 
 - a spec's `sources` glob matches the file (a Markdown file under `content/**` that a spec names selects that spec);
 - the import graph walks from the file up to a page, a layout or a global file, as for a helper under `components/__tests__/` that a page imports, or a Markdown file a page imports (the walk is for adapters that map routes: `nextjs-app` and `astro`);
-- it is a content page by its path, whatever the framework: `app/**/page.md` and `page.mdx` (also under `src/app/`), and `src/pages/**/*.md`, `*.mdx` and `*.astro`. `nextjs-app` and `astro` map it to a route; the other frameworks cannot, so the file escalates as `unmapped`.
+- it is a content page by its path, whatever the framework: `app/**/page.md` and `page.mdx` (also under `src/app/`), and `src/pages/**/*.md`, `*.mdx` and `*.astro`. `nextjs-app` and `astro` map it to a route; the other frameworks cannot, so the file escalates as `unmapped`;
+- under `astro` only, it is a Markdown or MDX file under `src/content/` (a content collection; see [`astro`](#astro)): it escalates as `unmapped` unless a `sources` glob names it.
 
 A Markdown file with none of these (a README, a changelog) is still ignored, and so is a test file that nothing imports. With an unreadable tsconfig an ignored code file escalates as `tsconfig-unreadable`, because it may be imported through an alias; other ignored files stay ignored.
 
@@ -153,6 +154,7 @@ The Next.js App Router, in `app/` or, when there is none, `src/app/`.
 Astro file-based routing in `src/pages/`.
 
 - **Pages**: `.astro`, `.md` and `.mdx` files. `index` stands for its directory (`src/pages/index.astro` is `/`, `src/pages/blog/index.md` is `/blog`), `[slug]` and `[...slug]` segments stay as written (in a file name or a folder), and a file or folder whose name starts with `_` is not routed.
+- **Content collections**: a `.md` or `.mdx` file under `src/content/` is rendered by a page through `getCollection`, which the import graph cannot see. It is never ignored as docs. It escalates as `unmapped` unless a spec's `sources` glob names it, so add `sources: [src/content/blog/**]` to the spec of the page that renders that collection to select only that spec. Other frameworks do not have this rule.
 - Nothing else is classified. The import graph reads code files only (not `.astro`), so a change to a component or layout in `.astro` reaches no page and escalates as `unmapped` unless a `sources` glob matches it; edit a page file, or add `sources` to the specs that use the component, to narrow it. A `.ts` file that only `.astro` pages import behaves the same.
 
 ### `vite`

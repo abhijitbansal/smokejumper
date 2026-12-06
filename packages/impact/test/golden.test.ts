@@ -885,6 +885,9 @@ const SITE_FILES_ASTRO: Record<string, string> = {
   'src/pages/blog/[slug].astro': '---\n---\n<h1>Post</h1>\n',
   'src/pages/docs/intro.mdx': '# Intro\n',
   'src/components/Card.astro': '<div>card</div>\n',
+  'src/content/blog/post.md': '# Post\n',
+  'src/content/docs/guide.md': '# Guide\n',
+  'src/content/docs/api.mdx': '# API\n',
 };
 
 const SITE_FILES_VITE: Record<string, string> = {
@@ -895,6 +898,7 @@ const SITE_FILES_VITE: Record<string, string> = {
   'src/main.tsx': "import App from './App';\n\nexport const app = App;\n",
   'src/App.tsx': 'export default function App() {\n  return null;\n}\n',
   'src/lib/format.ts': 'export const format = (n: number) => String(n);\n',
+  'src/content/note.md': '# Note\n',
 };
 
 /** Runs each case on a fresh branch of a small temp repo built from `files`, with one spec per `routes` entry. */
@@ -946,7 +950,7 @@ describeSite(
     home: { route: '/' },
     about: { route: '/about' },
     'blog-post': { route: '/blog/[slug]', url: '/blog/hello' },
-    intro: { route: '/docs/intro' },
+    intro: { route: '/docs/intro', sources: ['src/content/docs/**'] },
   },
   [
     {
@@ -989,6 +993,21 @@ describeSite(
       edit: (r) => append(r, 'src/components/Card.astro', '\n<p>new</p>\n'),
       expected: { affected: ASTRO_IDS, escalated: true, rule: 'unmapped', warning: /src\/components\/Card\.astro/ },
     },
+    {
+      name: 'a content collection entry no sources glob names escalates as unmapped, not ignored',
+      edit: (r) => append(r, 'src/content/blog/post.md', '\nMore words.\n'),
+      expected: { affected: ASTRO_IDS, escalated: true, ignored: [], rule: 'unmapped', warning: /src\/content\/blog\/post\.md/ },
+    },
+    {
+      name: 'a content collection entry a sources glob names selects that spec only',
+      edit: (r) => append(r, 'src/content/docs/guide.md', '\nMore words.\n'),
+      expected: { affected: ['intro'], escalated: false, ignored: [], reason: { intro: ['src/content/docs/guide.md'] } },
+    },
+    {
+      name: 'an MDX content collection entry a sources glob names selects that spec only',
+      edit: (r) => append(r, 'src/content/docs/api.mdx', '\nMore words.\n'),
+      expected: { affected: ['intro'], escalated: false, ignored: [] },
+    },
   ],
 );
 
@@ -1021,6 +1040,11 @@ describeSite(
       name: 'a README edit selects nothing (control)',
       edit: (r) => append(r, 'README.md', '\nMore words.\n'),
       expected: { affected: [], escalated: false, ignored: ['README.md'] },
+    },
+    {
+      name: 'a Markdown file under src/content is still ignored (the content-collection rule is astro only)',
+      edit: (r) => append(r, 'src/content/note.md', '\nMore words.\n'),
+      expected: { affected: [], escalated: false, ignored: ['src/content/note.md'] },
     },
   ],
 );

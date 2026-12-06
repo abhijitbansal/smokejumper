@@ -195,7 +195,7 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     .filter((s) => s.frontmatter.sources.length > 0)
     .map((s) => ({ id: s.id, match: globMatcher(s.frontmatter.sources) }));
   const mapsRoutes = adapter.mapsRoutes ?? true;
-  const contentPageBy = globMatcher(CONTENT_PAGE_GLOBS);
+  const contentPageBy = globMatcher([...CONTENT_PAGE_GLOBS, ...(adapter.contentGlobs ?? [])]);
   const statusOf = new Map(changes.files.map((f) => [f.path, f.status]));
 
   // Built on first use: most diffs never need the file list or the import graph.
