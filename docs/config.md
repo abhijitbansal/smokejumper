@@ -133,7 +133,7 @@ Path globs that mean "the app sent me to sign in", default `['/login', '/signin'
 
 A page of any spec (or crawled page) that lands on another origin gates too, with a `page` finding whose message starts `Page was redirected to another origin`, whatever `loginPaths` says. Neither case runs a check on the page it landed on.
 
-In `crawl`, the link check follows redirects before a page is visited. A page that a spec covers, and a start URL, keep the URL as written when that check sees them sent to a login path or to another origin, so the browser meets the same redirect and the page gates. Any other link is crawled where it lands, or skipped with a warning when that is another origin.
+In `crawl`, the link check follows redirects before a page is visited. A page that a spec covers keeps the URL as written when that check sees it sent to a login path or to another origin, so the browser meets the same redirect and the page gates. Any other link is crawled where it lands, or skipped with a warning when that is another origin. The start URL is handled apart (D145): a redirect to the same site under another scheme or with `www.` added or dropped makes the landing origin the crawl origin, with the warning `crawl origin moved to <origin>`; a redirect anywhere else, or a start URL on an excluded path, exits 2 with `cannot crawl <url>: ...` instead of crawling nothing.
 
 ### `model`
 
@@ -151,7 +151,7 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 ### `crawl`
 
 - `maxPages` (default 50, an integer from 1 to 1000): how many distinct URLs a crawl visits. `crawl --max-pages` overrides it for one crawl.
-- `sameOrigin`: only `true` is accepted. A crawl never leaves the start URL's origin.
+- `sameOrigin`: only `true` is accepted. A crawl never leaves the origin it starts on; that is the start URL's origin, or the origin a scheme or `www.` redirect of the start URL moves it to.
 - `exclude`: path globs added to the built-in `**/logout*`, `**/log-out*`, `**/signout*` and `**/sign-out*`. A path is matched with and without its leading slash, and `*` does not cross a `/`, so `**/logout*` matches `/logout` and `/account/logout` but not `/logout/now`. Excluded paths are never visited by a crawl and never requested by the broken-links check, in `crawl` and in `run`.
 
 ### `baseline`

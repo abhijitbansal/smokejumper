@@ -745,18 +745,72 @@ describe('executeRun', () => {
       }
     });
 
-    it('a start URL that is sent to another origin gates instead of crawling nothing', async () => {
+    it('a start URL that is sent to another site is an InfraError that names where it went, never 0 pages (D145)', async () => {
       await fresh();
       const site = await startServer({ routes: { '/': (req, res) => respond.redirect(`${other.url}/x`)(req, res) } });
       try {
-        const outcome = await executeRun(
-          basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
-          { checks: [], log: silentLogger, browser },
-        );
-        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/', 'page', 'redirected-offsite', true]]);
+        await expect(
+          executeRun(basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }), {
+            checks: [],
+            log: silentLogger,
+            browser,
+          }),
+        ).rejects.toThrow(new RegExp(`${site.url}/.*redirects to ${other.url}/x.*another site`));
       } finally {
         await site.close();
       }
+    });
+  });
+
+  describe('crawl: where the start URL goes (D145)', () => {
+    it('a start URL redirected to the www. host of the same site crawls the www. origin, links and all, and says so', async () => {
+      await fresh();
+      // `www.localhost` is the same site as `localhost` and loopback, so no request leaves the machine
+      const site = await startServer({
+        routes: {
+          '/': (req, res) => {
+            const port = (req.headers.host ?? '').split(':')[1];
+            return (req.headers.host ?? '').startsWith('www.') ? page('Home', '<a href="/inner">inner</a>')(req, res) : respond.redirect(`http://www.localhost:${port}/`)(req, res);
+          },
+          '/inner': page('Inner'),
+        },
+      });
+      try {
+        const start = `http://localhost:${site.port}/`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        const wwwOrigin = `http://www.localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${wwwOrigin}/`, `${wwwOrigin}/inner`]);
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.warnings).toContain(`crawl origin moved to ${wwwOrigin}`);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a start URL that stays on its origin adds no origin warning', async () => {
+      await fresh();
+      const outcome = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/b`, maxPages: 3, excludes: [], viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.warnings.some((w) => w.includes('crawl origin moved'))).toBe(false);
+    });
+
+    it.each([
+      ['a built-in exclude', '/logout', []],
+      ['a configured exclude', '/a', ['/a']],
+    ])('an excluded start URL (%s) is an InfraError that names the exclusion, never 0 pages', async (_name, path, excludes) => {
+      await fresh();
+      // an InfraError is what the CLI turns into exit 2
+      const err = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}${path}`, maxPages: 5, excludes, viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(InfraError);
+      expect((err as Error).message).toMatch(new RegExp(`${path}.*excluded`));
     });
   });
 });

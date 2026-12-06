@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOGIN_PATHS } from '@smokejumper/spec';
-import { classifyLanding } from '../src/landing';
+import { classifyLanding, isSameSiteMove } from '../src/landing';
 
 const base = 'http://127.0.0.1:3000';
 const defaults = { loginPaths: DEFAULT_LOGIN_PATHS };
@@ -46,5 +46,32 @@ describe('classifyLanding', () => {
   it('reports no problem when the page stayed where it was sent', () => {
     expect(classifyLanding(`${base}/a?x=1#top`, `${base}/a?x=1`, defaults)).toBeNull();
     expect(classifyLanding(`${base}/old`, `${base}/new`, defaults)).toBeNull();
+  });
+});
+
+describe('isSameSiteMove', () => {
+  it.each([
+    ['http to https', 'http://example.com/', 'https://example.com/'],
+    ['https to http', 'https://example.com/', 'http://example.com/'],
+    ['adding www.', 'https://example.com/', 'https://www.example.com/'],
+    ['dropping www.', 'https://www.example.com/', 'https://example.com/'],
+    ['http to https together with www.', 'http://example.com/', 'https://www.example.com/'],
+    ['http to https with an explicit dev port', 'http://localhost:3000/', 'https://localhost:3443/'],
+    ['www. under a different case', 'https://Example.com/', 'https://WWW.example.com/'],
+  ])('accepts %s', (_name, from, to) => {
+    expect(isSameSiteMove(from, to)).toBe(true);
+  });
+
+  it.each([
+    ['another host', 'https://example.com/', 'https://example.org/'],
+    ['a subdomain other than www', 'https://example.com/', 'https://app.example.com/'],
+    ['a host that only ends in www', 'https://example.com/', 'https://awww.example.com/'],
+    ['a host that contains the name with a prefix', 'https://example.com/', 'https://www.example.com.evil.test/'],
+    ['another port on the same scheme', 'http://localhost:3000/', 'http://localhost:3001/'],
+    ['a different host and a different scheme', 'http://example.com/', 'https://example.org/'],
+    ['a non-web scheme', 'http://example.com/', 'ftp://example.com/'],
+    ['the very same origin', 'https://example.com/a', 'https://example.com/b'],
+  ])('refuses %s', (_name, from, to) => {
+    expect(isSameSiteMove(from, to)).toBe(false);
   });
 });

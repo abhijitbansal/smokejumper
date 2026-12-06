@@ -26,6 +26,24 @@ export function classifyLanding(requested: string, landed: string, options: Land
   return matchesPathGlobs(options.loginPaths, landedPath) ? 'redirected-to-login' : null;
 }
 
+function withoutWww(hostname: string): string {
+  return hostname.startsWith('www.') ? hostname.slice('www.'.length) : hostname;
+}
+
+/**
+ * True when `to` is the same site as `from` under another scheme (`http` to `https`) or with `www.` added or
+ * dropped (D145). A different port counts only together with a different scheme: the dev port of a plain
+ * `http` server is not the port of its `https` twin, but two ports on one scheme are two apps.
+ */
+export function isSameSiteMove(from: string, to: string): boolean {
+  const a = new URL(from);
+  const b = new URL(to);
+  const web = (u: URL) => u.protocol === 'http:' || u.protocol === 'https:';
+  if (!web(a) || !web(b) || a.origin === b.origin) return false;
+  if (withoutWww(a.hostname) !== withoutWww(b.hostname)) return false;
+  return a.protocol !== b.protocol || a.port === b.port;
+}
+
 /** The raw `page` finding for a landing problem; the message names where the page landed. */
 export function landingFinding(problem: LandingProblem, requested: string, landed: string): RawFinding {
   const where = new URL(landed);

@@ -12,7 +12,7 @@ import {
 import { InfraError, RunInterruptedError } from './errors';
 import { createLinkStatusCache } from './link-status';
 import { runFlowPass } from './flow-pass';
-import { classifyLanding } from './landing';
+import { classifyLanding, isSameSiteMove } from './landing';
 import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
 import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
@@ -253,7 +253,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       const crawl = plan.crawl;
       if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
       const startURL = normalizeUrl(crawl.startURL);
-      const origin = new URL(startURL).origin;
+      let origin = new URL(startURL).origin;
       const widest = Math.max(...crawl.viewports);
       const visited = new Set<string>();
       let capped = 0;
@@ -267,7 +267,13 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         const pathname = new URL(url).pathname;
         const spec = specForPath(plan.specs, pathname);
         const { links } = await authFor(spec?.frontmatter.auth);
-        if (matchesPathGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname)) return null;
+        if (matchesPathGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname)) {
+          if (isStart) {
+            // a crawl that starts on an excluded path would visit nothing and read as a pass
+            throw new InfraError(`cannot crawl ${url}: the start path ${pathname} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+          }
+          return null;
+        }
         const res = await links.check(url);
         const html = (res.contentType ?? '').toLowerCase().includes('html');
         if (res.status === null || res.status >= 400 || !html) {
@@ -279,12 +285,23 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           return null;
         }
         const final = normalizeUrl(res.finalUrl ?? url);
-        // The probe followed a redirect. For a page the spec asked for (or the start URL) that is a problem to
-        // report, so the page is kept as requested and the page pass finds the same redirect and gates (D141).
-        // Any other link is crawled where it landed, or skipped when that is another origin.
-        const problem = classifyLanding(url, final, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS });
+        // A start URL that the probe saw leave its origin: another scheme or a `www.` change of the same site
+        // moves the crawl origin there; anywhere else is an error, not an empty crawl (D145).
+        let movedOrigin = false;
+        if (isStart && new URL(final).origin !== origin) {
+          if (!isSameSiteMove(url, final)) {
+            throw new InfraError(`cannot crawl ${url}: it redirects to ${final}, another site; start the crawl at ${final} to crawl that site`);
+          }
+          origin = new URL(final).origin;
+          movedOrigin = true;
+          warnings.push(`crawl origin moved to ${origin}`);
+        }
+        // The probe followed a redirect. For a page the spec asked for that is a problem to report, so the page is
+        // kept as requested and the page pass finds the same redirect and gates (D141). Any other link is crawled
+        // where it landed, or skipped when that is another origin.
+        const problem = movedOrigin ? null : classifyLanding(url, final, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS });
         const keepRequested =
-          (problem === 'redirected-offsite' && (spec !== undefined || isStart)) ||
+          (problem === 'redirected-offsite' && spec !== undefined) ||
           (problem === 'redirected-to-login' && spec !== undefined);
         if (problem === 'redirected-offsite' && !keepRequested) {
           warnings.push(`cross-origin redirect from ${url} to ${final}; not visited`);
