@@ -1,0 +1,209 @@
+{
+  "version": 2,
+  "mode": "pro",
+  "look": "keynote",
+  "format": "16:9",
+  "voice": {
+    "name": "af_heart"
+  },
+  "captions": true,
+  "sound": "on",
+  "music": {
+    "bed": "drift",
+    "bpm": 92
+  },
+  "seed": 7,
+  "generatedBy": {
+    "model": "claude-opus-5-5",
+    "agent": "Claude Code"
+  },
+  "shots": [
+    {
+      "id": "hook",
+      "show": "statement",
+      "kicker": "smokejumper",
+      "say": "Your pull request passed. Your *mobile* checkout did not."
+    },
+    {
+      "id": "what",
+      "show": "statement",
+      "kicker": "Open source QA agent · pre-launch",
+      "say": "smokejumper drops into your preview, and finds what is *burning*."
+    },
+    {
+      "id": "checks",
+      "show": "list",
+      "title": "Every page, at three widths",
+      "say": "It loads each page on a phone, a tablet and a desktop. It catches layout that spills off the screen. Console errors and crashes. Failed and duplicate requests. Accessibility violations. And links that go nowhere.",
+      "items": [
+        "Phone, tablet and desktop widths",
+        "Layout overflow",
+        "Console errors and crashes",
+        "Failed and duplicate requests",
+        "Accessibility violations",
+        "Broken links"
+      ]
+    },
+    {
+      "id": "run",
+      "show": "code",
+      "mode": "run",
+      "title": "the test shop",
+      "command": "npx smokejumper run",
+      "output": "smokejumper FAIL (exit 1): 44 pages, 8 findings (7 gating)\n  [critical] a11y /checkout: form field #email has no label\n  [high] overflow /products@375: product name is clipped\n  [high] overflow /compare@375,768: page scrolls sideways\n  [high] console /deals: uncaught exception\n  [medium] duplicate-requests /cart: GET /api/cart sent twice\n  [medium] broken-links /blog: /blog/missing-post returns 404\nreport: .smokejumper/runs/20261204-160914/report.html",
+      "say": "One command, and no API key. In our test shop it finds a product name clipped on a phone, a cart fetched twice, and an email field with no label."
+    },
+    {
+      "id": "report",
+      "show": "screen",
+      "src": "report-findings.png",
+      "frame": "browser",
+      "title": "smokejumper report",
+      "url": "report.html",
+      "regions": {
+        "gating": [
+          0.07,
+          0.1,
+          0.86,
+          0.75
+        ],
+        "suppressed": [
+          0.07,
+          0.86,
+          0.86,
+          0.13
+        ]
+      },
+      "zoom": "gating",
+      "say": "Every finding comes with evidence: a screenshot, a trace and the requests. And a known, expected error stays *suppressed*, with its reason."
+    },
+    {
+      "id": "score",
+      "show": "compare",
+      "mode": "versus",
+      "kicker": "The test shop score, no model",
+      "left": {
+        "title": "Code-check bugs",
+        "points": [
+          "7 of 7 found",
+          "Gate fails the run"
+        ],
+        "value": "100%"
+      },
+      "right": {
+        "title": "Planted traps",
+        "points": [
+          "Carousel, polling, expected 401",
+          "None flagged"
+        ],
+        "value": "0"
+      },
+      "say": "With no model, it found all seven code-check bugs. (0.3) And it stayed quiet on every trap: the carousel, the polling, the expected four oh one."
+    },
+    {
+      "id": "pr",
+      "show": "diagram",
+      "title": "On a pull request",
+      "layout": "row",
+      "nodes": [
+        {
+          "id": "diff",
+          "label": "Git diff"
+        },
+        {
+          "id": "impact",
+          "label": "Impact map"
+        },
+        {
+          "id": "checks",
+          "label": "Code checks"
+        },
+        {
+          "id": "comment",
+          "label": "PR comment"
+        }
+      ],
+      "edges": [
+        {
+          "from": "diff",
+          "to": "impact"
+        },
+        {
+          "from": "impact",
+          "to": "checks"
+        },
+        {
+          "from": "checks",
+          "to": "comment"
+        }
+      ],
+      "highlight": "checks",
+      "say": "On a pull request it reads the git diff. The impact map picks the pages it touched. Code checks run, and one PR comment shows the evidence."
+    },
+    {
+      "id": "decides",
+      "show": "compare",
+      "mode": "versus",
+      "left": {
+        "title": "Code decides",
+        "points": [
+          "Pass or fail",
+          "No key needed",
+          "Same result every run"
+        ]
+      },
+      "right": {
+        "title": "A model advises",
+        "points": [
+          "Drafts specs",
+          "Resolves flow steps once",
+          "Its judgment never fails a build"
+        ]
+      },
+      "say": "Code decides pass or fail. A model is optional: it drafts specs, resolves plain English steps once into a cache, and its judgment only advises."
+    },
+    {
+      "id": "where",
+      "show": "list",
+      "title": "Run it where you work",
+      "style": "steps",
+      "say": "Run it from your terminal. Gate pull requests with the GitHub Action. Or let Claude Code test its own UI changes.",
+      "items": [
+        "The CLI",
+        "The GitHub Action",
+        "The Claude Code skill"
+      ]
+    },
+    {
+      "id": "next",
+      "show": "timeline",
+      "title": "What comes next",
+      "events": [
+        {
+          "when": "Now",
+          "what": "Launch hardening: no false passes"
+        },
+        {
+          "when": "Next",
+          "what": "Protected Vercel previews"
+        },
+        {
+          "when": "Then",
+          "what": "Astro and Vite routing"
+        },
+        {
+          "when": "Later",
+          "what": "Export to Playwright, agent mode"
+        }
+      ],
+      "say": "Now, launch hardening, so a pass always means tested. Next, protected Vercel previews. Then, Astro and Vite routing. Later, export to Playwright, and a mode built for coding agents."
+    },
+    {
+      "id": "close",
+      "show": "end",
+      "say": "Find what is burning, *before* your users do.",
+      "ask": "On npm soon · Apache-2.0",
+      "mark": "smokejumper"
+    }
+  ]
+}
