@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserServer } from 'playwright';
 import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { startBackends, type Backends } from './held-out-backends.ts';
+import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score } from './eval-score.ts';
 import { parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
@@ -180,10 +181,10 @@ function readPreviewOrigin(preview: ChildProcess, ms: number): Promise<string> {
     const timer = setTimeout(() => reject(new Error(`vite preview printed no address within ${ms / 1000} s: ${out.slice(-300)}`)), ms);
     const onData = (d: Buffer): void => {
       out += d;
-      const m = /http:\/\/127\.0\.0\.1:(\d+)/.exec(out);
-      if (m) {
+      const origin = parsePreviewOrigin(out);
+      if (origin !== null) {
         clearTimeout(timer);
-        resolve(`http://127.0.0.1:${m[1]}`);
+        resolve(origin);
       }
     };
     preview.stdout?.on('data', onData);
@@ -202,7 +203,7 @@ async function startHeldOut(): Promise<Target> {
   const runtimeEnv = { HELD_OUT_API_ORIGIN: backends.apiOrigin, HELD_OUT_THIRD_PARTY_ORIGIN: backends.thirdPartyOrigin };
   const preview = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', '0', '--strictPort'], {
     cwd: heldOutDir,
-    env: { ...env, ...runtimeEnv },
+    env: previewEnv(env, runtimeEnv),
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   });
