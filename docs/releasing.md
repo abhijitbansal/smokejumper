@@ -19,12 +19,13 @@ Publishing needs the owner, and nothing is registered yet (`docs/decisions-pendi
 | `dist/index.d.ts` | the config types, inlined: the file imports no `@smokejumper/*` package (D55) |
 | `skills/smokejumper/SKILL.md` | the Claude Code skill, copied from `skills/` by the build |
 | `LICENSE` | Apache-2.0, copied from the repo root by the build |
+| `README.md` | the repository README, copied from the repo root by the build |
 | `package.json` | the manifest as pnpm packs it |
 
 Three things to know before you publish:
 
 - **Publish with pnpm, never npm.** In the repo, `exports["."].types` points at `src/index.ts`; `publishConfig.exports` replaces it with `dist/index.d.ts`. pnpm applies `publishConfig` when it packs or publishes. npm does not, so an `npm publish` would point the types at a file the package does not contain.
-- **Every pack builds.** The `prepack` script runs `tsup`, so `pack` and `publish` ship a fresh `dist/`, `skills/` and `LICENSE` even from a clean checkout. pnpm drops the script from the published manifest.
+- **Every pack builds.** The `prepack` script runs `tsup`, so `pack` and `publish` ship a fresh `dist/`, `skills/`, `LICENSE` and `README.md` even from a clean checkout. pnpm drops the script from the published manifest.
 - **The version is bundled.** `dist/cli.js` reads `package.json` at build time for `--version`, so build after `changeset version`, never before.
 
 pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approval. After `pnpm approve smokejumper`, pnpm links the skill into the project's agent skill directories, such as `.claude/skills`. In this workspace the fixture depends on `smokejumper`, so after a build `pnpm install` lists it too. The notice never fails an install.
@@ -45,7 +46,7 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
 
 2. **Check the release plan.** `npx -y pnpm@12.23.0 changeset status --verbose` must print `smokejumper -> 0.1.0` from `.changeset/v0-1-0.md`. Read the changeset again: it lists flows, the judge and `plan`, so edit it if any of them did not land.
 
-3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match. Review the changelog, then commit the three paths with the repo's commit trailer:
+3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match. Review the changelog, then commit the three paths (no attribution trailer):
 
    ```sh
    git add packages/cli/package.json packages/cli/CHANGELOG.md .changeset/v0-1-0.md
@@ -68,7 +69,7 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
      cat "$out/package/package.json"
      ```
 
-     The tarball holds exactly `dist/chunk-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `package.json` and `skills/smokejumper/SKILL.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
+     The tarball holds exactly `dist/chunk-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `README.md`, `package.json` and `skills/smokejumper/SKILL.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
    - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.mts`.
 
      ```sh

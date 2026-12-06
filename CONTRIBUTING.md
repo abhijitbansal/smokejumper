@@ -53,8 +53,8 @@ npm i -D /tmp/smokejumper-0.0.0.tgz
 Then follow the [README quickstart](README.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know three things about this build:
 
 - The version is `0.0.0` until a release.
-- The tarball holds only `dist/`. Copy the Claude Code skill from `skills/smokejumper/` in this repository.
-- Its type declarations still import the private `@smokejumper/spec` package (D55). With `skipLibCheck` (the Next.js default), `defineConfig` is untyped; without it, `tsc` reports `Cannot find module '@smokejumper/spec'`. Loading the config at run time is not affected.
+- The tarball holds `dist/`, the Claude Code skill (`skills/smokejumper/SKILL.md`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
+- Its type declarations (`dist/index.d.ts`) import no module, so `defineConfig` is typed with no `@smokejumper/*` package installed (D55; `packages/cli/test/packaging.test.ts` runs `tsc` on a config to prove it).
 
 ## Layout and the package graph
 
@@ -65,7 +65,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | `packages/spec` | `@smokejumper/spec`: the spec parser and schema, the pattern grammars, the config loader. |
 | `packages/core` | `@smokejumper/core`: the runner (page passes, crawl), findings and fingerprints, the report builder and schema, the baseline, auth states. |
 | `packages/checks` | `@smokejumper/checks`: the seven checks. |
-| `packages/ai` | `@smokejumper/ai`: the model provider, budget, action cache, step rules and prompts (the AI layer, in progress). |
+| `packages/ai` | `@smokejumper/ai`: the model provider, budget, action cache, step rules, the flow executor, the judge and prompts (the AI layer). |
 | `packages/impact` | `@smokejumper/impact`: git diff, import graph, framework adapters. |
 | `packages/report` | `@smokejumper/report`: the JSON, HTML, JUnit and Markdown renderers and the GitHub comment upsert. |
 | `packages/cli` | `smokejumper`: the commands; the only built and published package. |
@@ -80,7 +80,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 
 - `spec` <- `core` <- `checks`; `ai` and `report` depend on `core` (and `ai` on `spec`); `impact` depends only on `spec`.
 - `smokejumper` (`packages/cli`) depends on all six. `fixtures/buggy-shop` and `fixtures/held-out-vite` depend on `smokejumper` only.
-- `checks` never imports `ai`. `core` imports none of `checks`, `ai`, `impact` and `report`: the CLI injects the checks (and later the flow executor and the judge) into the runner.
+- `checks` never imports `ai`. `core` imports none of `checks`, `ai`, `impact` and `report`: the CLI injects the checks, the flow executor and the judge into the runner.
 
 `test/boundaries.test.ts` fails on any edge outside this graph and on a workspace import that is not declared as a dependency.
 
@@ -113,9 +113,10 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 
 1. Builds the CLI, and the buggy-shop fixture unless its sources and the lockfile are unchanged since the last build; the held-out app is built on every run.
 2. Refuses a busy port (exit 2), then starts buggy-shop on port 3100 (`FIXTURE_PORT`) with `PREVIEW_URL` pointing at it, and, once the browser is about to start, the held-out backends and preview on free ports.
-3. Starts one browser server and runs the built CLI twice at once against it for buggy-shop, in its directory: `smokejumper run --json` and `smokejumper crawl http://localhost:3100/ --json`; then the same two runs for the held-out app, with its own preview URL.
+3. Starts one browser server and runs the built CLI twice at once against it for buggy-shop, in its directory: `smokejumper run --json --no-model` and `smokejumper crawl http://localhost:3100/ --json`; then the same two runs for the held-out app, with its own preview URL.
 4. Scores each run against its fixture's manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model, and pending items, are left out). A bug counts as found only when a new gating finding matches its check, route and `match` keys with exactly the item's `viewports`; a bug seen only as a non-gating, baseline or other-viewport finding is a miss. A false positive is any finding that matches no planted bug by check, route and `match` keys (pending bugs included), suppressed findings aside.
-5. Prints one table per fixture (the held-out one also lists its pending items and why), then exits 0 only when, for both fixtures and in both modes, recall is 100%, false positives are 0, no clean control route has a finding, and the CLI itself exited 1 (it must gate on the planted bugs); 1 otherwise; 2 when the eval itself fails or a manifest is malformed.
+5. For buggy-shop, also runs `smokejumper plan --all --no-model` into an empty specs folder and checks that the drafts it writes all parse.
+6. Prints one table per fixture (the held-out one also lists its pending items and why), then exits 0 only when, for both fixtures and in both modes, recall is 100%, false positives are 0, no clean control route has a finding, the CLI itself exited 1 (it must gate on the planted bugs), and no model call and no skipped flow happened (the committed action cache replays every fixture flow); for buggy-shop the drafts must also parse. It exits 1 otherwise, and 2 when the eval itself fails or a manifest is malformed.
 
 The loop for a check change: add or adjust a trigger page and a clean page, run the check's browser test, then run the eval. When the eval reports a false positive, fix the check, never the expectation.
 
@@ -129,12 +130,4 @@ The weekly workflow `.github/workflows/real-targets.yml` runs this command on tw
 
 ## Commits
 
-Conventional commit messages, one logical change each, named files staged (never `git add -A`). Every commit message ends with:
-
-```text
-Generated with [Devin](https://devin.ai)
-
-Co-Authored-By: Devin <158243242+devin-ai-integration[bot]@users.noreply.github.com>
-```
-
-Never push to `main`.
+Conventional commit messages, one logical change each, named files staged (never `git add -A`). Commit messages and pull request descriptions carry no attribution trailer: no `Generated with ...` line and no `Co-Authored-By:` line. Never push to `main`.
