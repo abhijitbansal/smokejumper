@@ -112,7 +112,7 @@ When a run fails, each finding line names the check, the route with its viewport
 npx smokejumper baseline
 ```
 
-It runs the specs, writes every finding that is not suppressed to `smokejumper/baseline.json` and exits 0. Commit the file: later runs and crawls mark those findings `baseline`, and only new ones gate. `npx smokejumper baseline --crawl http://localhost:3000` records what a crawl finds instead. It takes `--base-url` and `--dev-server` like `run`. Re-baselining replaces the entries of the routes it visited and keeps the rest, so `--spec checkout` touches only that spec's routes; `--prune` also drops the entries of routes it did not visit. A run that did not complete (a skipped page pass) writes nothing and exits 3.
+It runs the specs, writes every finding that is not suppressed to `smokejumper/baseline.json` and exits 0. Commit the file: later runs and crawls mark those findings `baseline`, and only new ones gate. `npx smokejumper baseline --crawl http://localhost:3000` records what a crawl finds instead. It takes `--base-url` and `--dev-server` like `run`. Re-baselining replaces the entries of the routes it visited and keeps the rest, so `--spec checkout` touches only that spec's routes; `--prune` also drops the entries of routes it did not visit. A run that did not complete (a skipped page pass, or a page that did not load or was sent to the login page or another origin) writes nothing and exits 3: a page that was never tested is never recorded, and a `page` finding in the file never hides one.
 
 ### 8. See what a change touches
 

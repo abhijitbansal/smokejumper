@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -15,6 +15,8 @@ describe('baseline command and baseline-aware runs', () => {
       routes: {
         '/page': (req, res) => respond.html(page(UNLABELLED + (extraBug ? WIDE_TABLE : '')))(req, res),
         '/other': respond.html(page(WIDE_TABLE)),
+        '/members': respond.redirect('/login'),
+        '/login': respond.html(page('<h1>Sign in</h1>')),
       },
     });
   });
@@ -155,6 +157,34 @@ describe('baseline command and baseline-aware runs', () => {
       const r = await runCli(['baseline'], { cwd });
       expect(r.code).toBe(3);
       await expect(readFile(baselineFile(cwd), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    // Final review A1, A6, A9: a page that never loaded must not become a permanent PASS through the baseline.
+    it('a run with a gating page finding (a spec page sent to the login page) exits 3, writes no baseline and names the route', async () => {
+      const cwd = await project({
+        'smokejumper/specs/members.md': spec('/members'),
+        'smokejumper/baseline.json': JSON.stringify(GONE),
+      });
+      const before = await readFile(baselineFile(cwd), 'utf8');
+      const r = await runCli(['baseline'], { cwd });
+      expect(r.code).toBe(3);
+      expect(r.stderr).toContain('error: baseline not written: the run did not complete (a page did not load or was sent elsewhere: /members');
+      expect(r.stderr).toContain('The baseline file was not changed.');
+      expect(await readFile(baselineFile(cwd), 'utf8')).toBe(before);
+    });
+
+    it('a stale baseline entry for a page that never loaded does not hide it: the run exits 1', async () => {
+      const cwd = await project({ 'smokejumper/specs/members.md': spec('/members') });
+      expect((await runCli(['run'], { cwd })).code).toBe(1);
+      const first = (await latestRun(cwd)).report.findings.find((f: { source: string }) => f.source === 'page');
+      const fingerprint: string = first.fingerprint;
+      expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+      const stale = { version: 1, createdAt: '2026-12-01T00:00:00.000Z', entries: [{ fingerprint, source: 'page', route: '/members', message: 'old' }] };
+      await writeFile(baselineFile(cwd), JSON.stringify(stale));
+      const r = await runCli(['run'], { cwd });
+      expect(r.code).toBe(1);
+      const { report } = await latestRun(cwd);
+      expect(report.findings.filter((f: { source: string }) => f.source === 'page').map((f: { status: string; gating: boolean }) => [f.status, f.gating])).toEqual([['new', true]]);
     });
 
     it('a baseline file that is not a baseline stops the run with exit 2 instead of being overwritten', async () => {

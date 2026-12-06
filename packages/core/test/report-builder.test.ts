@@ -149,6 +149,41 @@ describe('buildReport', () => {
     expect(r.summary).toMatchObject({ baseline: 1, new: 1, gating: 1 });
   });
 
+  // A baseline that holds a `page` finding (a page that never loaded, or landed on the login page) would turn "never
+  // tested" into a permanent PASS (final review A1, A6, A9): such a finding is never baseline, whatever the file says.
+  it.each([
+    ['unreachable', 'Page did not load'],
+    ['redirected-to-login', 'Page was redirected to the login page'],
+    ['redirected-offsite', 'Page was redirected to another origin'],
+  ])('a page finding (%s) that is in the baseline file still gates as new and exits 1', (target, message) => {
+    const fp = fingerprint('page', '/a', target);
+    const baseline: Baseline = { version: 1, createdAt: 'x', entries: [{ fingerprint: fp, source: 'page', route: '/a', message }] };
+    const r = build([raw({ checkId: 'page', target, message })], [spec('a', 'approved')], baseline);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ fingerprint: fp, source: 'page', status: 'new', gating: true });
+    expect(r.summary).toMatchObject({ baseline: 0, new: 1, gating: 1, exitCode: 1 });
+  });
+
+  it('a baseline still marks a check finding next to a page finding on another route (positive control)', () => {
+    const baseline: Baseline = {
+      version: 1,
+      createdAt: 'x',
+      entries: [
+        { fingerprint: fingerprint('page', '/a', 'unreachable'), source: 'page', route: '/a', message: 'm' },
+        { fingerprint: fingerprint('overflow', '/b', 'clip:.card'), source: 'overflow', route: '/b', message: 'm' },
+      ],
+    };
+    const r = build(
+      [raw({ checkId: 'page', target: 'unreachable' }), raw({ route: '/b', specId: undefined })],
+      [spec('a', 'approved')],
+      baseline,
+    );
+    expect(r.findings.map((f) => [f.source, f.status])).toEqual([
+      ['page', 'new'],
+      ['overflow', 'baseline'],
+    ]);
+  });
+
   it('sorts gating first, then severity, route and source', () => {
     const r = build([
       raw({ target: 't1', severity: 'low', gating: false }),

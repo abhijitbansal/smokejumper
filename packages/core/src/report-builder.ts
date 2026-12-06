@@ -93,7 +93,10 @@ export function buildReport(
   const findings: Finding[] = [];
   for (const [fp, group] of groups) {
     const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
-    const status: Finding['status'] = allSuppressed ? 'suppressed' : known.has(fp) ? 'baseline' : 'new';
+    // A `page` finding says the page was never tested (it did not load, or landed elsewhere), so a baseline entry
+    // for it, written by an older version or by hand, must not turn that into a pass (D172).
+    const isBaselined = known.has(fp) && (group[0] as Raw).checkId !== 'page';
+    const status: Finding['status'] = allSuppressed ? 'suppressed' : isBaselined ? 'baseline' : 'new';
     const isEligible = (r: Raw): boolean => r.gating && r.suppressedBy === undefined && !isDraftRaw(r, specById);
     const gating = status === 'new' && group.some(isEligible);
     // the raw whose message, selector and evidence stand for the group: the first that could gate,

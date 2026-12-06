@@ -306,13 +306,17 @@ function incompleteReasons(report: Report): string[] {
   if (unfinished > 0) reasons.push(`a check did not finish on ${passes(unfinished)}`);
   // a skipped pass sets this flag too: name it only when no pass shows why
   if (report.summary.budgetExhausted && skipped === 0) reasons.push('the budget ran out');
+  // a page that did not load or landed elsewhere was never tested: recording it would hide the page from every later run (D172)
+  const unreached = [...new Set(report.findings.filter((f) => f.source === 'page' && f.gating).map((f) => f.route))].sort();
+  if (unreached.length > 0) reasons.push(`a page did not load or was sent elsewhere: ${unreached.join(', ')}`);
   return reasons;
 }
 
 /**
  * Runs without the baseline and writes what it found: the entries of every route the run visited are
  * replaced, those of other routes stay, and `prune` drops them (D160). A run that did not complete writes
- * nothing and exits 3: a partial view would delete the entries of the pages it never reached.
+ * nothing and exits 3: a partial view would delete the entries of the pages it never reached. A run with a
+ * gating `page` finding (a page that did not load or landed elsewhere) counts as not complete (D172).
  */
 export async function recordBaseline(args: ExecuteArgs, options: { prune?: boolean } = {}): Promise<number> {
   // recording a baseline never spends model budget: flows replay from the cache and rules only
@@ -328,7 +332,8 @@ export async function recordBaseline(args: ExecuteArgs, options: { prune?: boole
   }
   const visited = new Set(report.pages.map((p) => p.route));
   const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true);
-  const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed'), kept);
+  // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
+  const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
   const n = baseline.entries.length;
   args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
   if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
