@@ -37,13 +37,21 @@ function isDraftRaw(raw: Raw, specById: Map<string, Spec>): boolean {
   return raw.specId !== undefined && specById.get(raw.specId)?.frontmatter.status === 'draft';
 }
 
-/** A fixed order, so the representative raw never depends on which pass finished first. */
+/**
+ * A fixed total order over every field the representative can show, so the representative raw never
+ * depends on which pass finished first (the page and flows passes of one spec can tie on the
+ * first four keys and differ only in evidence).
+ */
 function compareRaws(a: Raw, b: Raw): number {
   return (
     a.viewport - b.viewport ||
     cmp(a.specId ?? '', b.specId ?? '') ||
     cmp(a.url, b.url) ||
-    cmp(a.message, b.message)
+    cmp(a.message, b.message) ||
+    cmp(a.selector ?? '', b.selector ?? '') ||
+    cmp(JSON.stringify(a.evidence), JSON.stringify(b.evidence)) ||
+    cmp(JSON.stringify(a.details ?? null), JSON.stringify(b.details ?? null)) ||
+    cmp(JSON.stringify(a.request ?? null), JSON.stringify(b.request ?? null))
   );
 }
 

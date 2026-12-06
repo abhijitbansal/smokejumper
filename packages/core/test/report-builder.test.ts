@@ -111,6 +111,23 @@ describe('buildReport', () => {
     expect(interleaved).toEqual(expected);
   });
 
+  it('raws tied on viewport, spec, url and message still pick one representative in any order', () => {
+    // the page pass and the flows pass of one spec see the same console error at the widest viewport
+    const page = raw({ viewport: 1440, evidence: { screenshot: 'a@1440.png' } });
+    const flows = raw({ viewport: 1440, evidence: { screenshot: 'a@1440-flows.png' } });
+    const forward = build([page, flows]);
+    const backward = build([flows, page]);
+    expect(backward).toEqual(forward);
+    expect(forward.findings[0]!.evidence).toEqual({ screenshot: 'a@1440-flows.png' });
+  });
+
+  it('raws tied on everything but selector pick the same representative in any order', () => {
+    const one = raw({ selector: '.one' });
+    const two = raw({ selector: '.two' });
+    expect(build([two, one])).toEqual(build([one, two]));
+    expect(build([two, one]).findings[0]).toMatchObject({ selector: '.one' });
+  });
+
   it('marks a suppressed finding suppressed and non-gating', () => {
     const r = build([raw({ gating: false, suppressedBy: { pattern: '.card', reason: 'x' } })]);
     expect(r.findings[0]).toMatchObject({ status: 'suppressed', gating: false, suppression: { pattern: '.card' } });
