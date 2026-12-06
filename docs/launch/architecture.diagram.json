@@ -1,0 +1,39 @@
+{
+  "title": "How one smokejumper run works",
+  "subtitle": "Code checks gate; the model is optional and never decides",
+  "type": "architecture",
+  "direction": "down",
+  "nodes": [
+    { "id": "diff", "label": "Git diff + specs", "kind": "client", "icon": "lucide:git-branch", "detail": "base...head of the PR plus uncommitted files, and the Markdown page specs in smokejumper/specs/." },
+    { "id": "impact", "label": "Impact map", "kind": "service", "icon": "lucide:route", "note": "fails open to all specs", "detail": "Changed files, reverse import graph, Next.js App Router routes, spec sources globs. Unsure means run every spec." },
+    { "id": "url", "label": "Preview URL", "kind": "external", "icon": "lucide:globe", "detail": "A preview deploy or localhost. Crawl mode needs only this." },
+    { "id": "runner", "label": "Runner (Chromium)", "kind": "service", "icon": "lucide:play", "note": "375, 768, 1440 px", "detail": "Fresh browser context per page and width, named auth states, bounded network idle and settle, one browser with a job pool." },
+    { "id": "checks", "label": "Code checks (the gate)", "kind": "function", "icon": "lucide:shield-check", "tone": "accent", "note": "decide pass or fail", "detail": "overflow, console, failed-requests, duplicate-requests, a11y (axe), broken-links, vitals (report only)." },
+    { "id": "flows", "label": "Flow replay + cache", "kind": "database", "note": ".smokejumper/cache", "detail": "Plain-English steps replayed from the committed action cache; rules first, model only on a cache miss." },
+    { "id": "model", "label": "Optional model", "kind": "external", "icon": "lucide:sparkles", "note": "resolver, judge, planner", "detail": "Resolver on a cache miss (closed, schema-checked actions), advisory judge for invariants, planner for draft specs. Never fails a build in v0.1." },
+    { "id": "report", "label": "Reports + PR comment", "kind": "storage", "icon": "lucide:file-text", "note": "exit 0, 1, 2 or 3", "detail": "report.json (schema v1), self-contained report.html, junit.xml, summary.md, one upserted PR comment and the exit code." }
+  ],
+  "edges": [
+    { "id": "e-diff", "from": "diff", "to": "impact", "label": "changed files" },
+    { "id": "e-sel", "from": "impact", "to": "runner", "label": "affected specs" },
+    { "id": "e-url", "from": "url", "to": "runner", "label": "pages" },
+    { "id": "e-chk", "from": "runner", "to": "checks", "label": "each page, each width" },
+    { "id": "e-flow", "from": "runner", "to": "flows", "label": "spec flows" },
+    { "id": "e-miss", "from": "flows", "to": "model", "label": "cache miss", "style": "dashed" },
+    { "id": "e-gate", "from": "checks", "to": "report", "label": "findings" },
+    { "id": "e-adv", "from": "model", "to": "report", "label": "advice only", "style": "dashed" }
+  ],
+  "stories": [
+    {
+      "id": "pr-run",
+      "title": "A pull request run",
+      "beats": [
+        { "edge": "e-diff", "title": "The diff comes in", "caption": "run --changed reads the files the branch changed since it left the base." },
+        { "edge": "e-sel", "title": "Only touched pages run", "caption": "The impact map picks affected specs and fails open when it cannot tell." },
+        { "edge": "e-chk", "title": "Every page, three widths", "caption": "Code checks run at 375, 768 and 1440 px with no model." },
+        { "edge": "e-miss", "title": "Flows replay free", "caption": "Cached steps replay with zero model calls; a miss calls the resolver once." },
+        { "edge": "e-gate", "title": "Code decides", "caption": "Only code-check findings on approved specs fail the build; the model only advises." }
+      ]
+    }
+  ]
+}
