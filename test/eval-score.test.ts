@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gate, scoreRun, type EvalFinding, type ManifestItem } from '../scripts/eval-score.ts';
+import { gate, lintManifest, scoreRun, type EvalFinding, type ManifestItem } from '../scripts/eval-score.ts';
 
 const bug = (over: Partial<ManifestItem> = {}): ManifestItem => ({
   id: 'bug-overflow',
@@ -19,21 +19,32 @@ const trap = (over: Partial<ManifestItem> = {}): ManifestItem => ({
   match: { selectorIncludes: 'carousel' },
   ...over,
 });
+const clean = (over: Partial<ManifestItem> = {}): ManifestItem => ({
+  id: 'clean-login',
+  route: '/login',
+  check: '*',
+  expected: 'clean',
+  modes: ['crawl', 'run'],
+  match: {},
+  ...over,
+});
 const finding = (over: Partial<EvalFinding> = {}): EvalFinding => ({
   source: 'overflow',
   route: '/products',
   viewports: [375],
   status: 'new',
+  gating: true,
   message: 'Text is clipped',
   selector: 'li.card > h2',
   ...over,
 });
+const report = (findings: EvalFinding[], exitCode = 1) => ({ findings, summary: { exitCode } });
 const opts = { mode: 'crawl' as const, flows: false, model: false };
 
 describe('scoreRun', () => {
   it('counts a finding that matches a bug toward recall', () => {
-    const s = scoreRun({ findings: [finding()] }, [bug()], opts);
-    expect(s).toMatchObject({ applicable: 1, found: ['bug-overflow'], missed: [], recall: 1, falsePositives: [], trapHits: [] });
+    const s = scoreRun(report([finding()]), [bug()], opts);
+    expect(s).toMatchObject({ applicable: 1, found: ['bug-overflow'], missed: [], recall: 1, falsePositives: [], trapHits: [], exitCode: 1, cleanRouteFindings: 0 });
     expect(gate(s).pass).toBe(true);
   });
 
@@ -43,7 +54,7 @@ describe('scoreRun', () => {
       bug({ id: 'wrong-check', check: 'vitals' }),
       bug({ id: 'wrong-selector', match: { selectorIncludes: 'nope' } }),
       bug({ id: 'wrong-viewport', viewports: [1440] }),
-      bug({ id: 'right-viewport', viewports: [375, 768] }),
+      bug({ id: 'right-viewport', viewports: [375] }),
       bug({ id: 'rule', check: 'a11y', match: { rule: 'label' } }),
       bug({ id: 'request', check: 'failed-requests', match: { request: 'GET /api/x' } }),
       bug({ id: 'url', check: 'broken-links', match: { url: '/blog/missing' } }),
@@ -56,20 +67,20 @@ describe('scoreRun', () => {
       finding({ source: 'broken-links', details: { url: 'http://h/blog/missing-post' } }),
       finding({ source: 'console', message: 'Uncaught boom' }),
     ];
-    const s = scoreRun({ findings }, items, opts);
+    const s = scoreRun(report(findings), items, opts);
     expect(s.found.sort()).toEqual(['message', 'request', 'right-viewport', 'rule', 'url']);
     expect(s.missed.sort()).toEqual(['wrong-check', 'wrong-route', 'wrong-selector', 'wrong-viewport']);
   });
 
   it('counts a missing bug against recall and fails the gate', () => {
-    const s = scoreRun({ findings: [] }, [bug()], opts);
+    const s = scoreRun(report([]), [bug()], opts);
     expect(s).toMatchObject({ recall: 0, missed: ['bug-overflow'] });
     expect(gate(s)).toMatchObject({ pass: false });
     expect(gate(s).reasons.join()).toMatch(/recall/);
   });
 
   it('counts an unmatched finding as a false positive and fails the gate', () => {
-    const s = scoreRun({ findings: [finding(), finding({ route: '/cart', selector: 'x' })] }, [bug()], opts);
+    const s = scoreRun(report([finding(), finding({ route: '/cart', selector: 'x' })]), [bug()], opts);
     expect(s.recall).toBe(1);
     expect(s.falsePositives).toHaveLength(1);
     expect(gate(s)).toMatchObject({ pass: false });
@@ -77,37 +88,164 @@ describe('scoreRun', () => {
   });
 
   it('lists the trap id when a trap is hit', () => {
-    const s = scoreRun({ findings: [finding(), finding({ route: '/', selector: 'div.carousel' })] }, [bug(), trap()], opts);
+    const s = scoreRun(report([finding(), finding({ route: '/', selector: 'div.carousel' })]), [bug(), trap()], opts);
     expect(s.falsePositives).toHaveLength(1);
     expect(s.trapHits).toEqual(['trap-carousel']);
     expect(gate(s).pass).toBe(false);
   });
 
+  it('lists a trap hit by a non-gating finding, because trap matching ignores gating', () => {
+    const s = scoreRun(report([finding(), finding({ route: '/', selector: 'div.carousel', gating: false })]), [bug(), trap()], opts);
+    expect(s.trapHits).toEqual(['trap-carousel']);
+    expect(gate(s).pass).toBe(false);
+  });
+
   it('never counts a suppressed finding, so an allowed trap passes', () => {
-    const s = scoreRun({ findings: [finding(), finding({ source: 'failed-requests', route: '/orders', status: 'suppressed' })] }, [bug()], opts);
+    const s = scoreRun(report([finding(), finding({ source: 'failed-requests', route: '/orders', status: 'suppressed', gating: false })]), [bug()], opts);
     expect(s.falsePositives).toEqual([]);
     expect(gate(s).pass).toBe(true);
   });
 
   it('does not count an item outside the mode, and a finding for it is a false positive', () => {
-    const runOnly = bug({ id: 'run-only', modes: ['run'], check: 'console', match: {} });
-    const none = scoreRun({ findings: [] }, [bug(), runOnly], opts);
+    const runOnly = bug({ id: 'run-only', modes: ['run'], check: 'console', match: { messageIncludes: 'x' } });
+    const none = scoreRun(report([]), [bug(), runOnly], opts);
     expect(none.applicable).toBe(1);
     expect(none.missed).toEqual(['bug-overflow']);
-    const run = scoreRun({ findings: [] }, [runOnly], { ...opts, mode: 'run' });
+    const run = scoreRun(report([]), [runOnly], { ...opts, mode: 'run' });
     expect(run.missed).toEqual(['run-only']);
-    const stray = scoreRun({ findings: [finding({ source: 'console', route: '/products' })] }, [runOnly], opts);
+    const stray = scoreRun(report([finding({ source: 'console', route: '/products', message: 'x' })]), [runOnly], opts);
     expect(stray.falsePositives).toHaveLength(1);
   });
 
   it('skips items that need flows or a model unless they are enabled', () => {
-    const items = [bug({ id: 'flow-bug', modes: ['run'], needs: 'flows', check: 'console', match: {} }), bug({ id: 'judge-bug', modes: ['run'], needs: 'model', check: 'judge', match: {} })];
-    expect(scoreRun({ findings: [] }, items, { mode: 'run', flows: false, model: false }).applicable).toBe(0);
-    expect(scoreRun({ findings: [] }, items, { mode: 'run', flows: true, model: false }).applicable).toBe(1);
-    expect(scoreRun({ findings: [] }, items, { mode: 'run', flows: true, model: true }).applicable).toBe(2);
+    const items = [
+      bug({ id: 'flow-bug', modes: ['run'], needs: 'flows', check: 'console', match: { messageIncludes: 'a' } }),
+      bug({ id: 'judge-bug', modes: ['run'], needs: 'model', check: 'judge', match: { messageIncludes: 'b' } }),
+    ];
+    expect(scoreRun(report([]), items, { mode: 'run', flows: false, model: false }).applicable).toBe(0);
+    expect(scoreRun(report([]), items, { mode: 'run', flows: true, model: false }).applicable).toBe(1);
+    expect(scoreRun(report([]), items, { mode: 'run', flows: true, model: true }).applicable).toBe(2);
   });
 
   it('treats no applicable bugs as full recall', () => {
-    expect(scoreRun({ findings: [] }, [trap()], opts).recall).toBe(1);
+    expect(scoreRun(report([], 0), [trap()], opts).recall).toBe(1);
+  });
+
+  it('rejects a planted bug found only as a non-gating finding', () => {
+    const items = [bug({ id: 'bug-sideways-table', route: '/compare', match: { selectorIncludes: 'table' } })];
+    const s = scoreRun(report([finding({ route: '/compare', selector: 'table', gating: false })]), items, opts);
+    expect(s.recall).toBe(0);
+    expect(s.missed).toEqual(['bug-sideways-table']);
+    expect(gate(s).pass).toBe(false);
+  });
+
+  it('rejects a planted bug found only as a baseline finding', () => {
+    const s = scoreRun(report([finding({ status: 'baseline' })]), [bug()], opts);
+    expect(s.missed).toEqual(['bug-overflow']);
+    expect(gate(s).pass).toBe(false);
+  });
+
+  it('rejects a wrong viewport set', () => {
+    const items = [bug({ id: 'bug-sideways-table', route: '/compare', viewports: [375, 768], match: { selectorIncludes: 'table' } })];
+    const wrong = scoreRun(report([finding({ route: '/compare', selector: 'table', viewports: [375, 1440] })]), items, opts);
+    expect(wrong.missed).toEqual(['bug-sideways-table']);
+    const superset = scoreRun(report([finding({ route: '/compare', selector: 'table', viewports: [375, 768, 1440] })]), items, opts);
+    expect(superset.missed).toEqual(['bug-sideways-table']);
+    const subset = scoreRun(report([finding({ route: '/compare', selector: 'table', viewports: [375] })]), items, opts);
+    expect(subset.missed).toEqual(['bug-sideways-table']);
+  });
+
+  it('accepts the exact viewport set in any order', () => {
+    const items = [bug({ id: 'bug-sideways-table', route: '/compare', viewports: [375, 768], match: { selectorIncludes: 'table' } })];
+    const s = scoreRun(report([finding({ route: '/compare', selector: 'table', viewports: [768, 375] })]), items, opts);
+    expect(s.found).toEqual(['bug-sideways-table']);
+  });
+
+  it('rejects exit code 0 with planted bugs', () => {
+    const s = scoreRun(report([finding()], 0), [bug()], opts);
+    expect(s.recall).toBe(1);
+    expect(s.exitCode).toBe(0);
+    expect(gate(s)).toEqual({ pass: false, reasons: ['planted bugs present but the run exited 0'] });
+  });
+
+  it('rejects exit code 2 with planted bugs', () => {
+    const s = scoreRun(report([finding()], 2), [bug()], opts);
+    expect(gate(s).reasons).toEqual(['planted bugs present but the run exited 2']);
+  });
+
+  it('rejects a finding on a clean control route', () => {
+    const f = finding({ route: '/login', source: 'console', selector: undefined, message: 'Uncaught boom' });
+    const s = scoreRun(report([finding(), f]), [bug(), clean()], opts);
+    expect(s.cleanRouteFindings).toBe(1);
+    expect(gate(s).pass).toBe(false);
+    expect(gate(s).reasons.join()).toMatch(/1 finding\(s\) on clean control route\(s\): \/login/);
+  });
+
+  it('passes a clean control route with no findings and ignores clean items outside the mode', () => {
+    const f = finding({ route: '/login', source: 'console', selector: undefined, message: 'Uncaught boom' });
+    const ok = scoreRun(report([finding()]), [bug(), clean()], opts);
+    expect(ok.cleanRouteFindings).toBe(0);
+    expect(gate(ok).pass).toBe(true);
+    const runOnlyClean = clean({ modes: ['run'] });
+    expect(scoreRun(report([finding(), f]), [bug(), runOnlyClean], opts).cleanRouteFindings).toBe(0);
+    expect(scoreRun(report([finding(), f]), [bug(), runOnlyClean], { ...opts, mode: 'run' }).cleanRouteFindings).toBe(1);
+  });
+
+  it('does not count a suppressed finding on a clean control route', () => {
+    const f = finding({ route: '/login', status: 'suppressed', gating: false });
+    expect(scoreRun(report([finding(), f]), [bug(), clean()], opts).cleanRouteFindings).toBe(0);
+  });
+
+  it('does not require exit code 1 when no bug is planted', () => {
+    const s = scoreRun(report([], 0), [trap(), clean()], opts);
+    expect(gate(s)).toEqual({ pass: true, reasons: [] });
+  });
+
+  describe('pending items', () => {
+    const pending = bug({ id: 'bug-later', route: '/slow', check: 'vitals', match: { messageIncludes: 'lcp' }, pending: true });
+
+    it('a pending planted bug that is not found does not fail the gate', () => {
+      const s = scoreRun(report([finding()]), [bug(), pending], opts);
+      expect(s).toMatchObject({ applicable: 1, recall: 1, found: ['bug-overflow'], missed: [], pending: { found: 0, total: 1 } });
+      expect(gate(s)).toEqual({ pass: true, reasons: [] });
+    });
+
+    it('a pending planted bug that is found is reported and is not a false positive', () => {
+      const f = finding({ source: 'vitals', route: '/slow', message: 'lcp 4s', selector: undefined });
+      const s = scoreRun(report([finding(), f]), [bug(), pending], opts);
+      expect(s.pending).toEqual({ found: 1, total: 1 });
+      expect(s.falsePositives).toEqual([]);
+      expect(gate(s).pass).toBe(true);
+    });
+
+    it('a pending item outside the mode is not in the pending total', () => {
+      const s = scoreRun(report([finding()]), [bug(), { ...pending, modes: ['run'] }], opts);
+      expect(s.pending).toEqual({ found: 0, total: 0 });
+    });
+
+    it('pending items alone do not demand exit code 1', () => {
+      const s = scoreRun(report([], 0), [pending], opts);
+      expect(gate(s).pass).toBe(true);
+    });
+  });
+});
+
+describe('lintManifest', () => {
+  it('rejects a planted bug item with an empty match object', () => {
+    const errors = lintManifest([bug({ id: 'bug-loose', match: {} }), bug({ id: 'bug-ok' })]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('bug-loose');
+    expect(errors[0]).toMatch(/empty match/);
+  });
+
+  it('allows an empty match on a no-finding trap and a clean control item', () => {
+    expect(lintManifest([trap({ id: 'trap-wide', match: {} }), clean()])).toEqual([]);
+  });
+
+  it('reports every offending bug item', () => {
+    const errors = lintManifest([bug({ id: 'bug-one', match: {} }), bug({ id: 'bug-two', match: {} })]);
+    expect(errors).toHaveLength(2);
+    expect(errors[0]).toContain('bug-one');
+    expect(errors[1]).toContain('bug-two');
   });
 });

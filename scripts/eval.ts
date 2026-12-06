@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserServer } from 'playwright';
 import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
-import { gate, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score } from './eval-score.ts';
+import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score } from './eval-score.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(root, 'fixtures', 'buggy-shop');
@@ -71,15 +71,23 @@ interface CliRun {
   wallMs: number;
   pages: number;
   findings: EvalFinding[];
-  exitCode: number | null;
+  /** The process exit code; -1 when the process died on a signal. */
+  exitCode: number;
   modelCalls: number;
   skippedFlows: number;
 }
 
+/** Each mode writes to its own runs dir (read by the fixture config), so parallel runs never share `latest.txt`. */
 async function runCli(mode: EvalMode, ws: string): Promise<CliRun> {
   const args = mode === 'run' ? ['run', '--json', '--no-model'] : ['crawl', `${baseURL}/`, '--json'];
+  const runsDir = await mkdtemp(join(tmpdir(), `sj-evalruns-${mode}-`));
   const started = Date.now();
-  const r = await exec(process.execPath, [cliBin, ...args], fixtureDir, { SMOKEJUMPER_BROWSER_WS: ws }, true);
+  let r: Awaited<ReturnType<typeof exec>>;
+  try {
+    r = await exec(process.execPath, [cliBin, ...args], fixtureDir, { SMOKEJUMPER_BROWSER_WS: ws, SMOKEJUMPER_RUNS_DIR: runsDir }, true);
+  } finally {
+    await rm(runsDir, { recursive: true, force: true });
+  }
   const wallMs = Date.now() - started;
   process.stderr.write(`--- ${mode} ---\n${r.stderr}`);
   let report: { findings: EvalFinding[]; pages: unknown[]; summary: { modelCalls: number; flows: { skipped: number } } };
@@ -88,7 +96,7 @@ async function runCli(mode: EvalMode, ws: string): Promise<CliRun> {
   } catch {
     throw new Error(`smokejumper ${mode} printed no report (exit ${r.code})`);
   }
-  return { mode, wallMs, pages: report.pages.length, findings: report.findings, exitCode: r.code, modelCalls: report.summary.modelCalls, skippedFlows: report.summary.flows.skipped };
+  return { mode, wallMs, pages: report.pages.length, findings: report.findings, exitCode: r.code ?? -1, modelCalls: report.summary.modelCalls, skippedFlows: report.summary.flows.skipped };
 }
 
 function perRoute(findings: EvalFinding[]): string {
@@ -160,13 +168,21 @@ async function main(): Promise<number> {
     browserServer = await chromium.launchServer({ headless: true });
     const ws = browserServer.wsEndpoint();
     const manifest = JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[];
+    const lint = lintManifest(manifest);
+    if (lint.length > 0) {
+      for (const error of lint) console.error(`eval: ${error}`);
+      return 2;
+    }
     const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(mode, ws)));
-    const results = runs.map((cli) => ({ run: cli, score: scoreRun({ findings: cli.findings }, manifest, { mode: cli.mode, flows: cli.mode === 'run', model: false }) }));
-    console.log('\nmode   recall        false positives  trap hits  pages  model calls  wall');
+    const results = runs.map((cli) => ({
+      run: cli,
+      score: scoreRun({ findings: cli.findings, summary: { exitCode: cli.exitCode } }, manifest, { mode: cli.mode, flows: cli.mode === 'run', model: false }),
+    }));
+    console.log('\nmode   recall        pending  clean hits  false positives  trap hits  exit  pages  model calls  wall');
     let pass = true;
     for (const { run: r, score } of results) {
       console.log(
-        `${r.mode.padEnd(6)} ${`${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable})`.padEnd(13)} ${String(score.falsePositives.length).padEnd(16)} ${(score.trapHits.join(',') || '-').padEnd(10)} ${String(r.pages).padEnd(6)} ${String(r.modelCalls).padEnd(12)} ${(r.wallMs / 1000).toFixed(1)} s`,
+        `${r.mode.padEnd(6)} ${`${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable})`.padEnd(13)} ${`${score.pending.found}/${score.pending.total}`.padEnd(8)} ${String(score.cleanRouteFindings).padEnd(11)} ${String(score.falsePositives.length).padEnd(16)} ${(score.trapHits.join(',') || '-').padEnd(10)} ${String(score.exitCode).padEnd(5)} ${String(r.pages).padEnd(6)} ${String(r.modelCalls).padEnd(12)} ${(r.wallMs / 1000).toFixed(1)} s`,
       );
       const g = gate(score);
       if (r.modelCalls > 0 || r.skippedFlows > 0) {

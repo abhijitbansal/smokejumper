@@ -23,6 +23,7 @@
     "check": "duplicate-requests",
     "expected": "finding",
     "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
     "match": { "request": "GET /api/cart" }
   },
   {
@@ -31,6 +32,7 @@
     "check": "failed-requests",
     "expected": "finding",
     "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
     "match": { "request": "GET /images/missing-product.png" }
   },
   {
@@ -40,6 +42,7 @@
     "expected": "finding",
     "modes": ["run"],
     "needs": "flows",
+    "viewports": [1440],
     "match": { "messageIncludes": "coupon service unavailable" }
   },
   {
@@ -48,6 +51,7 @@
     "check": "a11y",
     "expected": "finding",
     "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
     "match": { "rule": "label" }
   },
   {
@@ -56,6 +60,7 @@
     "check": "broken-links",
     "expected": "finding",
     "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
     "match": { "url": "/blog/missing-post" }
   },
   {
@@ -112,6 +117,30 @@
     "route": "/about",
     "check": "console",
     "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "clean-account",
+    "route": "/account",
+    "check": "*",
+    "expected": "clean",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "clean-blog-post",
+    "route": "/blog/hello",
+    "check": "*",
+    "expected": "clean",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "clean-login",
+    "route": "/login",
+    "check": "*",
+    "expected": "clean",
     "modes": ["crawl", "run"],
     "match": {}
   }

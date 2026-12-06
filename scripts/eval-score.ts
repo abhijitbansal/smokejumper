@@ -3,10 +3,18 @@ export type EvalMode = 'crawl' | 'run';
 export interface ManifestItem {
   id: string;
   route: string;
+  /** The check id (`finding.source`). A `clean` item uses `*`: any check. */
   check: string;
-  expected: 'finding' | 'no-finding';
+  /**
+   * `finding`: a planted bug the run must report as a new gating finding.
+   * `no-finding`: a trap; a finding that hits it is a false positive.
+   * `clean`: a control route (check `*`, `match: {}`); any non-suppressed finding on it fails the gate.
+   */
+  expected: 'finding' | 'no-finding' | 'clean';
   modes: EvalMode[];
+  /** The exact viewport set of the finding (order ignored). Omitted: any set. */
   viewports?: number[];
+  /** A `finding` item must set at least one key; an empty object is a lint error. */
   match: {
     selectorIncludes?: string;
     request?: string;
@@ -15,6 +23,8 @@ export interface ManifestItem {
     messageIncludes?: string;
   };
   needs?: 'flows' | 'model';
+  /** Scored but excluded from recall and the gate until a later task makes it detectable. Reported in `Score.pending`. */
+  pending?: boolean;
 }
 
 export interface EvalFinding {
@@ -22,6 +32,7 @@ export interface EvalFinding {
   route: string;
   viewports: number[];
   status: 'new' | 'baseline' | 'suppressed';
+  gating: boolean;
   message: string;
   selector?: string;
   request?: { method: string; url: string; status?: number };
@@ -36,12 +47,19 @@ export interface ScoreOptions {
 }
 
 export interface Score {
+  /** Planted bugs that count toward recall: applicable to the mode and not pending. */
   applicable: number;
   found: string[];
   missed: string[];
   recall: number;
   falsePositives: EvalFinding[];
   trapHits: string[];
+  /** The CLI exit code of the scored run. */
+  exitCode: number;
+  /** Non-suppressed findings on clean control routes. */
+  cleanRouteFindings: number;
+  cleanRouteHits: string[];
+  pending: { found: number; total: number };
 }
 
 function pathOf(url: string): string {
@@ -52,9 +70,21 @@ function pathOf(url: string): string {
   }
 }
 
+function sameSet(a: number[], b: number[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((v) => right.has(v));
+}
+
+/**
+ * Whether a finding hits a manifest item. A planted bug (`expected: 'finding'`) is only hit by a new
+ * gating finding, so a non-gating or baseline report of it does not count as detection. Traps ignore
+ * gating and status: any finding that lands on a trap is a hit.
+ */
 export function matches(finding: EvalFinding, item: ManifestItem): boolean {
   if (finding.source !== item.check || finding.route !== item.route) return false;
-  if (item.viewports && !finding.viewports.some((v) => item.viewports?.includes(v))) return false;
+  if (item.expected === 'finding' && !(finding.gating && finding.status === 'new')) return false;
+  if (item.viewports && !sameSet(finding.viewports, item.viewports)) return false;
   const m = item.match;
   if (m.selectorIncludes !== undefined && !(finding.selector ?? '').includes(m.selectorIncludes)) return false;
   if (m.rule !== undefined && finding.details?.ruleId !== m.rule) return false;
@@ -77,29 +107,49 @@ function applicable(item: ManifestItem, opts: ScoreOptions): boolean {
   return true;
 }
 
-export function scoreRun(report: { findings: EvalFinding[] }, manifest: ManifestItem[], opts: ScoreOptions): Score {
-  const bugs = manifest.filter((i) => i.expected === 'finding' && applicable(i, opts));
+export function scoreRun(
+  report: { findings: EvalFinding[]; summary: { exitCode: number } },
+  manifest: ManifestItem[],
+  opts: ScoreOptions,
+): Score {
+  const planted = manifest.filter((i) => i.expected === 'finding' && applicable(i, opts));
+  const counted = planted.filter((i) => !i.pending);
+  const pendingBugs = planted.filter((i) => i.pending);
   const traps = manifest.filter((i) => i.expected === 'no-finding' && i.modes.includes(opts.mode));
+  const cleanRoutes = new Set(manifest.filter((i) => i.expected === 'clean' && i.modes.includes(opts.mode)).map((i) => i.route));
   const live = report.findings.filter((f) => f.status !== 'suppressed');
-  const found = bugs.filter((b) => live.some((f) => matches(f, b))).map((b) => b.id);
-  const missed = bugs.filter((b) => !found.includes(b.id)).map((b) => b.id);
-  const falsePositives = live.filter((f) => !bugs.some((b) => matches(f, b)));
+  const found = counted.filter((b) => live.some((f) => matches(f, b))).map((b) => b.id);
+  const missed = counted.filter((b) => !found.includes(b.id)).map((b) => b.id);
+  const falsePositives = live.filter((f) => !planted.some((b) => matches(f, b)));
   const trapHits = [
     ...new Set(falsePositives.flatMap((f) => traps.filter((t) => matches(f, t)).map((t) => t.id))),
   ];
+  const onClean = live.filter((f) => cleanRoutes.has(f.route));
   return {
-    applicable: bugs.length,
+    applicable: counted.length,
     found,
     missed,
-    recall: bugs.length === 0 ? 1 : found.length / bugs.length,
+    recall: counted.length === 0 ? 1 : found.length / counted.length,
     falsePositives,
     trapHits,
+    exitCode: report.summary.exitCode,
+    cleanRouteFindings: onClean.length,
+    cleanRouteHits: [...new Set(onClean.map((f) => f.route))].sort(),
+    pending: { found: pendingBugs.filter((b) => live.some((f) => matches(f, b))).length, total: pendingBugs.length },
   };
+}
+
+/** Manifest errors that make a score meaningless. An empty `match` on a planted bug would let any finding on the route count as detection. */
+export function lintManifest(manifest: ManifestItem[]): string[] {
+  return manifest
+    .filter((i) => i.expected === 'finding' && Object.values(i.match).every((v) => v === undefined))
+    .map((i) => `manifest item ${i.id}: a planted bug needs a non-empty match object (empty match accepts any finding on ${i.route})`);
 }
 
 export function gate(score: Score): { pass: boolean; reasons: string[] } {
   const reasons: string[] = [];
   if (score.recall < 1) reasons.push(`recall ${(score.recall * 100).toFixed(0)}%, missed: ${score.missed.join(', ')}`);
+  if (score.applicable > 0 && score.exitCode !== 1) reasons.push(`planted bugs present but the run exited ${score.exitCode}`);
   if (score.falsePositives.length > 0) {
     reasons.push(
       `${score.falsePositives.length} false positive(s)${score.trapHits.length ? `, trap hits: ${score.trapHits.join(', ')}` : ''}: ${score.falsePositives
@@ -107,5 +157,6 @@ export function gate(score: Score): { pass: boolean; reasons: string[] } {
         .join('; ')}`,
     );
   }
+  if (score.cleanRouteFindings > 0) reasons.push(`${score.cleanRouteFindings} finding(s) on clean control route(s): ${score.cleanRouteHits.join(', ')}`);
   return { pass: reasons.length === 0, reasons };
 }
