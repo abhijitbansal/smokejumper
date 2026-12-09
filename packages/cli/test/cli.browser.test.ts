@@ -249,6 +249,60 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       expect((await latestRun(draft)).report.findings.length).toBeGreaterThan(0);
     });
 
+    describe('specs that are status: draft', () => {
+      const draftWarning = (warnings: string[]) => warnings.filter((w) => w.includes('status: draft'));
+
+      it('a run says in report.warnings that a draft does not gate, with the counts', async () => {
+        const cwd = await tempProject(
+          {
+            'smokejumper.config.ts': configTs(server.url),
+            'smokejumper/specs/clean.md': spec('/clean'),
+            'smokejumper/specs/a.md': spec('/a').replace('approved', 'draft'),
+          },
+          { linkCli: true },
+        );
+        const r = await runCli(['run'], { cwd });
+        expect(r.code).toBe(0);
+        expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([
+          '1 of 2 specs is status: draft, so its findings do not gate; set status: approved if it should',
+        ]);
+      });
+
+      it('says so for several drafts, and counts a spec with no status as a draft', async () => {
+        const cwd = await tempProject(
+          {
+            'smokejumper.config.ts': configTs(server.url),
+            'smokejumper/specs/clean.md': '---\nroute: /clean\npurpose: test\n---\n',
+            'smokejumper/specs/a.md': spec('/a').replace('approved', 'draft'),
+            'smokejumper/specs/buggy.md': spec('/buggy'),
+          },
+          { linkCli: true },
+        );
+        await runCli(['run'], { cwd });
+        expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([
+          '2 of 3 specs are status: draft, so their findings do not gate; set status: approved on the ones that should',
+        ]);
+      });
+
+      it('says nothing when every spec is approved (control)', async () => {
+        const cwd = await tempProject(
+          { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/clean.md': spec('/clean'), 'smokejumper/specs/a.md': spec('/a') },
+          { linkCli: true },
+        );
+        expect((await runCli(['run'], { cwd })).code).toBe(0);
+        expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([]);
+      });
+
+      it('a crawl does not carry it (its pages are not run from a spec list)', async () => {
+        const cwd = await tempProject(
+          { 'smokejumper.config.ts': configTs(server.url), 'smokejumper/specs/clean.md': spec('/clean').replace('approved', 'draft') },
+          { linkCli: true },
+        );
+        await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
+        expect(draftWarning((await latestRun(cwd)).report.warnings)).toEqual([]);
+      });
+    });
+
     it('a browser disconnect mid-run leaves a partial report and exits 2', async () => {
       const cutter = await startWsCutter(inject('wsEndpoint'));
       const site = await startServer({

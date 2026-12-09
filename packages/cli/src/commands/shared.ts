@@ -190,6 +190,19 @@ export function summary(report: Report, reportPath: string, opts: GlobalOptions)
   return lines.join('\n') + '\n';
 }
 
+/**
+ * The findings of a spec with `status: draft` (also the default when `status` is absent, D19) never gate, so a project that
+ * commits the specs `plan` wrote as they are gets a green run that tests nothing: the warning says so, with the counts.
+ */
+function draftSpecsWarning(targets: SpecTarget[]): string | null {
+  const drafts = targets.filter((t) => t.spec.frontmatter.status === 'draft').length;
+  if (drafts === 0) return null;
+  const total = `${drafts} of ${targets.length} ${targets.length === 1 ? 'spec' : 'specs'}`;
+  return drafts === 1
+    ? `${total} is status: draft, so its findings do not gate; set status: approved if it should`
+    : `${total} are status: draft, so their findings do not gate; set status: approved on the ones that should`;
+}
+
 export async function buildRunReport(
   args: ExecuteArgs,
   opts: { useBaseline: boolean },
@@ -260,6 +273,10 @@ export async function buildRunReport(
     }
   }
 
+  if (args.mode === 'run') {
+    const draftWarning = draftSpecsWarning(args.targets);
+    if (draftWarning !== null) outcome.warnings.push(draftWarning);
+  }
   if (ai) outcome.warnings.push(...ai.warnings);
   outcome.warnings.push(...(args.notices ?? []));
   if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;

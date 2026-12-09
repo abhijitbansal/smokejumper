@@ -89,7 +89,7 @@ warning: smokejumper/specs/checkout.md:21: suppression ".order-summary-table" in
 
 ## Draft and approved
 
-A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
+A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Because that is quiet, a `run` that includes drafts adds one warning to `report.warnings` (shown by `--verbose`, in `report.json` and in the PR comment's Warnings table): `N of M specs are status: draft, so their findings do not gate; set status: approved on the ones that should`. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
 
 ## Suppressions
 
