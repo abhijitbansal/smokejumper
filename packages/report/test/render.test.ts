@@ -36,13 +36,40 @@ describe('renderHtml', () => {
     expect(html).toContain('&quot;');
   });
 
-  it('references nothing over http or https', () => {
-    const html = renderHtml(report([finding(), finding({ id: 'x2', fingerprint: 'x2'.padEnd(64, '1'), request: { method: 'GET', url: 'http://localhost:3100/api/x', status: 404 } })]));
-    expect(html).not.toMatch(/(?:href|src|action|poster|srcset)\s*=\s*["']?\s*(?:https?:)?\/\//i);
+  /** The page loads nothing from the network; a plain `<a href>` to an https page (the axe rule help) is a link, not a load. */
+  function expectNoRemoteResource(html: string): void {
+    expect(html).not.toMatch(/(?:src|action|poster|srcset)\s*=\s*["']?\s*(?:https?:)?\/\//i);
     expect(html).not.toMatch(/url\(\s*["']?(?:https?:)?\/\//i);
     expect(html).not.toMatch(/@import/i);
     expect(html).not.toMatch(/<link\b/i);
     expect(html).not.toMatch(/<script\b/i);
+  }
+
+  it('loads no remote resource: no src, stylesheet, script, import or form target', () => {
+    const html = renderHtml(report([finding(), finding({ id: 'x2', fingerprint: 'x2'.padEnd(64, '1'), request: { method: 'GET', url: 'http://localhost:3100/api/x', status: 404 } })]));
+    expectNoRemoteResource(html);
+  });
+
+  // Real a11y findings carry details.helpUrl, so a real report has an https <a href>. That link is allowed; the
+  // invariant above is about resources the page loads.
+  it('still loads no remote resource when an a11y finding brings an https rule-help link', () => {
+    const url = 'https://dequeuniversity.com/rules/axe/4.10/image-alt';
+    const html = renderHtml(report([finding({ source: 'a11y', details: { helpUrl: url } })]));
+    expect(html).toContain(`<a href="${url}" rel="noopener noreferrer">rule help</a>`);
+    expectNoRemoteResource(html);
+  });
+
+  // The narrowed check must still catch what it names (a check that nothing can fail proves nothing).
+  it.each([
+    ['an image', '<img src="https://cdn.example/a.png">'],
+    ['a protocol-relative script source', '<script src="//cdn.example/a.js"></script>'],
+    ['a form target', '<form action="http://collector.example/x">'],
+    ['a video poster', '<video poster="https://cdn.example/p.png">'],
+    ['a stylesheet link', '<link rel="stylesheet" href="https://cdn.example/a.css">'],
+    ['a css url()', '<style>a{background:url(https://cdn.example/a.png)}</style>'],
+    ['a css @import', '<style>@import "a.css";</style>'],
+  ])('the invariant fails for %s', (_label, fragment) => {
+    expect(() => expectNoRemoteResource(`<body>${fragment}</body>`)).toThrow();
   });
 
   it('lists every finding', () => {
