@@ -314,7 +314,11 @@ describe('protected previews: http headers and credentials (D154)', () => {
     expect(sent(app).filter((r) => r.url === '/protected').map((r) => r.bypass)).toEqual([BYPASS, BYPASS]);
   });
 
-  it('ignoreHTTPSErrors reaches every browser context and the link-probe context', async () => {
+  it.each([
+    // with no header or credential one probe context serves every origin (D205); with one, the plain context and the app's
+    ['ignoreHTTPSErrors alone', { ignoreHTTPSErrors: true }, 1],
+    ['ignoreHTTPSErrors and a header', { ignoreHTTPSErrors: true, headers: { 'X-Bypass': BYPASS } }, 2],
+  ] as const)('ignoreHTTPSErrors reaches every browser context and every link-probe context (%s)', async (_name, http, probeContexts) => {
     await fresh();
     const contexts: Array<{ ignoreHTTPSErrors?: boolean }> = [];
     const realNew = browser.newContext.bind(browser);
@@ -334,13 +338,13 @@ describe('protected previews: http headers and credentials (D154)', () => {
           return { specId: input.spec.id, route: '/open', flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
         },
       };
-      await executeRun(plan(mkSpec('/open', 'flows:\n  - id: f\n    steps: [Click x]\n'), { http: { ignoreHTTPSErrors: true } }), { checks: [], log: silentLogger, browser, flows });
+      await executeRun(plan(mkSpec('/open', 'flows:\n  - id: f\n    steps: [Click x]\n'), { http }), { checks: [], log: silentLogger, browser, flows });
     } finally {
       spyBrowser.mockRestore();
       spyApi.mockRestore();
     }
     expect(contexts).toEqual([{ ignoreHTTPSErrors: true }, { ignoreHTTPSErrors: true }]); // the page pass and the flows pass
-    expect(apis).toEqual([{ ignoreHTTPSErrors: true }, { ignoreHTTPSErrors: true }]); // probes of the app, and of other origins
+    expect(apis).toEqual(Array.from({ length: probeContexts }, () => ({ ignoreHTTPSErrors: true })));
   });
 
   it('a trace records no header value or password in its context options (the requests it sent are in its network log, which docs/config.md says)', async () => {

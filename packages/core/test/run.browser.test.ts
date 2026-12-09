@@ -286,6 +286,79 @@ describe('executeRun', () => {
     expect(server.requests).toEqual([]);
   });
 
+  // 5.1 M-2: the CLI always passes `http` (an empty object by default), so a run with no header or credential still made
+  // two probe contexts per auth state and built the origin dispatcher.
+  describe('link-probe contexts (D205)', () => {
+    /** The options of every `pwRequest.newContext` call of one run of /a with `http`. */
+    const contextsOf = async (http: RunPlan['http']): Promise<Array<{ extraHTTPHeaders?: unknown; httpCredentials?: unknown }>> => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const realNew = pwRequest.newContext.bind(pwRequest);
+      const spy = vi.spyOn(pwRequest, 'newContext').mockImplementation((options) => realNew(options));
+      try {
+        await executeRun(basePlan({ ...(http ? { http } : {}), targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), {
+          checks: [],
+          log: silentLogger,
+          browser,
+        });
+        return spy.mock.calls.map(([options]) => (options ?? {}) as { extraHTTPHeaders?: unknown; httpCredentials?: unknown });
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    it.each([
+      ['an empty http', {}],
+      ['only ignoreHTTPSErrors', { ignoreHTTPSErrors: true }],
+      ['an empty headers object', { headers: {} }],
+    ] as const)('makes one probe context per auth state when %s holds no header and no credential', async (_name, http) => {
+      const created = await contextsOf(http);
+      expect(created).toHaveLength(1);
+      expect(created[0]?.extraHTTPHeaders).toBeUndefined();
+    });
+
+    it('makes two when there is a header (the app origin gets it, any other origin goes through the plain one)', async () => {
+      const created = await contextsOf({ headers: { 'x-a': '1' } });
+      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, { 'x-a': '1' }]);
+    });
+
+    it('makes two when there is a credential', async () => {
+      const created = await contextsOf({ credentials: { username: 'u', password: 'p' } });
+      expect(created).toHaveLength(2);
+      expect(created.map((o) => o.httpCredentials !== undefined)).toEqual([false, true]);
+    });
+
+    // F19: `new URL(url)` threw inside the dispatcher, so a check that asked about a URL that does not parse (an anchor
+    // `href="http://[bad"` gives that raw string) got an exception where the probe answers `{ status: null, error }`.
+    it('a URL that does not parse is answered as a failed probe, never an exception that makes the check incomplete', async () => {
+      await fresh();
+      const answers: unknown[] = [];
+      const asker: CheckPlugin = {
+        id: 'broken-links',
+        listener: false,
+        create: (ctx) => ({
+          async setup() {},
+          async collect() {
+            answers.push(await ctx.links.check('http://[bad'));
+          },
+          async evaluate() {
+            return [];
+          },
+        }),
+      };
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const outcome = await executeRun(
+        basePlan({ http: { headers: { 'x-a': '1' } }, targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }),
+        { checks: [asker], log: silentLogger, browser },
+      );
+      expect(answers).toHaveLength(1);
+      expect(answers[0]).toMatchObject({ status: null, method: 'GET', error: expect.any(String) });
+      expect(outcome.pages.map((p) => p.incomplete)).toEqual([undefined]);
+      const meta: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: server.url, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
+      expect(buildReport(outcome, meta, { baseline: null, specs: [a] }).summary.exitCode).toBe(0);
+    });
+  });
+
   describe('a run that crashes keeps what it measured', () => {
     const meta: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: 'http://localhost', devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
     const target = (spec: Spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null });
@@ -364,6 +437,43 @@ describe('executeRun', () => {
       } finally {
         site.releaseAll();
         await site.close();
+      }
+    });
+
+    // F18: when the second probe context cannot be created, the first one was left open: the cleanup awaits the rejected
+    // promise and has nothing to dispose.
+    it('a probe context that cannot be created closes the one made before it, and the run ends interrupted', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const realNew = pwRequest.newContext.bind(pwRequest);
+      const disposed = vi.fn();
+      let calls = 0;
+      const spy = vi.spyOn(pwRequest, 'newContext').mockImplementation(async (options) => {
+        calls++;
+        if (calls === 2) throw new Error('no more contexts');
+        const real = await realNew(options);
+        return new Proxy(real, {
+          get: (target, key) => {
+            if (key === 'dispose') {
+              return async () => {
+                disposed();
+                await target.dispose();
+              };
+            }
+            const value: unknown = Reflect.get(target, key);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+      });
+      try {
+        const error = await interrupted(
+          executeRun(basePlan({ http: { headers: { 'x-a': '1' } }, targets: [target(a)] }), { checks: [], log: silentLogger, browser }),
+        );
+        expect((error.reason as Error).message).toBe('no more contexts');
+        expect(calls).toBe(2); // the plain context was made, the secured one failed (positive control for the spy)
+        expect(disposed).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
       }
     });
 
@@ -883,6 +993,19 @@ describe('executeRun', () => {
       ]);
       expect(outcome.warnings).toContain('auth state "user" could not be refreshed: idp is down');
       expect(outcome.warnings.some((w) => w.includes('setup ran again'))).toBe(false);
+    });
+
+    // 2.3 #4: a setup script that cannot run is a config error (exit 2), the same whether the state file exists or not;
+    // the refresh used to turn it into a warning and let every page gate.
+    it('a setup script that is not a function is a config error that ends the run with its partial report, not a warning', async () => {
+      const error = await expiredLogin('/unused', { setupSource: 'export const notTheDefault = 1;\n' }).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(RunInterruptedError);
+      const reason = (error as RunInterruptedError).reason;
+      expect(reason).toBeInstanceOf(ConfigError);
+      expect((reason as Error).message).toMatch(/must export a default async function/);
     });
 
     it('the flows pass signs in again once and runs its flows after a fresh sign-in', async () => {
@@ -1549,6 +1672,51 @@ describe('executeRun', () => {
       });
     });
 
+    // F9: the Basic credentials of the link probe were tied to the origin of `baseURL`, so after the start URL moved to
+    // `www.` (a trusted origin, D198) its probes carried none: protected links answered 401, and so did the start page.
+    it('after the start URL moves to www., the probes of that origin carry the Basic credentials, and the crawl reads its pages', async () => {
+      await fresh();
+      const authorization = `Basic ${Buffer.from('ci:s3cret').toString('base64')}`;
+      const protectedBy =
+        (handler: RouteHandler): RouteHandler =>
+        (req, res) =>
+          req.headers.authorization === authorization ? handler(req, res) : void res.writeHead(401, { 'www-authenticate': 'Basic realm="preview"' }).end();
+      const site = await startServer({
+        routes: {
+          '/': protectedBy((req, res) =>
+            (req.headers.host ?? '').startsWith('www.')
+              ? page('Home', '<a href="/inner">inner</a>')(req, res)
+              : respond.redirect(`http://www.localhost:${site.port}/`)(req, res),
+          ),
+          '/inner': protectedBy(page('Inner')),
+        },
+      });
+      try {
+        const start = `http://localhost:${site.port}/`;
+        const outcome = await executeRun(
+          basePlan({
+            mode: 'crawl',
+            baseURL: start,
+            http: { credentials: { username: 'ci', password: 's3cret' } },
+            crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] },
+          }),
+          { checks: [], log: silentLogger, browser },
+        );
+        const www = `http://www.localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${www}/`, `${www}/inner`]);
+        expect(outcome.findings).toEqual([]);
+        // a link probe is not a browser request: it sends no sec-fetch-dest
+        const probesOnWww = site.requests.filter((r) => (r.headers.host ?? '').startsWith('www.') && r.headers['sec-fetch-dest'] === undefined);
+        const inner = probesOnWww.filter((r) => r.url === '/inner').map((r) => r.headers.authorization);
+        expect(inner.length).toBeGreaterThan(0); // the crawl did probe the link (positive control)
+        expect(inner.every((h) => h === authorization)).toBe(true);
+        // the start page's own probe on the moved-to origin ends with the credentials too (the first is bare, D198)
+        expect(probesOnWww.filter((r) => r.url === '/').some((r) => r.headers.authorization === authorization)).toBe(true);
+      } finally {
+        await site.close();
+      }
+    });
+
     // D145: a redirect of the start URL to another path of the same origin is not an origin move
     it('a start URL that is redirected to another path of its own origin is crawled where it landed, with no origin warning and no finding', async () => {
       await fresh();
@@ -1718,34 +1886,54 @@ describe('createAuthStates', () => {
     expect(server.requests).toEqual([]);
   });
 
+  const SETUP_VISITS_LOGIN = `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '/login'); };\n`;
+  /** A state file written ahead of the run (by hand, or by an earlier run), with the cookie shape Playwright reads. */
+  const saveState = async (root: string, mode: number): Promise<string> => {
+    await mkdir(join(root, '.auth'), { recursive: true });
+    const path = join(root, '.auth', 'user.json');
+    await writeFile(path, JSON.stringify({ cookies: [{ name: 'session', value: 'old', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }));
+    await chmod(path, mode);
+    return path;
+  };
+
   it('storage state files are written 0600, also when setup runs again', async () => {
     const root = await makeTempDir('sj-auth-');
     await mkdir(join(root, 'smokejumper'), { recursive: true });
-    await writeFile(
-      join(root, 'smokejumper', 'auth.setup.ts'),
-      `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '/login'); };\n`,
-    );
+    await writeFile(join(root, 'smokejumper', 'auth.setup.ts'), SETUP_VISITS_LOGIN);
     const config = resolveConfig(
       { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
       root,
       null,
     );
-    const states = createAuthStates(config, { browser, baseURL: server.url });
-    const path = await states.storageStatePath('user');
+    // the state is created by the setup script: written 0600 from the start
+    const created = createAuthStates(config, { browser, baseURL: server.url });
+    const path = await created.storageStatePath('user');
     expect((await stat(path)).mode & 0o777).toBe(0o600);
+    // the refresh rewrites a state that was on disk when the run began
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    await states.storageStatePath('user');
     await chmod(path, 0o644);
-    expect(await states.refresh?.('user')).toBe(path);
+    expect(await states.refresh('user')).toBe(path);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     expect(await readdir(join(root, '.auth'))).toEqual(['user.json']);
+  });
+
+  // F12: a state file written before D141, or by hand, kept whatever mode it had; it holds session cookies.
+  it('a state file that already exists with a wider mode is tightened to 0600 when it is used', async () => {
+    const root = await makeTempDir('sj-auth-');
+    const path = await saveState(root, 0o644);
+    expect((await stat(path)).mode & 0o777).toBe(0o644); // the setup of this test: really wider
+    const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    expect(await states.storageStatePath('user')).toBe(path);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(await readFile(path, 'utf8')).cookies[0]).toMatchObject({ name: 'session', value: 'old' }); // content untouched
   });
 
   it('refresh runs the setup again only once per name, and gives no path when there is no setup script', async () => {
     const root = await makeTempDir('sj-auth-');
     await mkdir(join(root, 'smokejumper'), { recursive: true });
-    await writeFile(
-      join(root, 'smokejumper', 'auth.setup.ts'),
-      `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '/login'); };\n`,
-    );
+    await writeFile(join(root, 'smokejumper', 'auth.setup.ts'), SETUP_VISITS_LOGIN);
     const config = resolveConfig(
       {
         baseURL: server.url,
@@ -1757,15 +1945,60 @@ describe('createAuthStates', () => {
       root,
       null,
     );
+    await saveState(root, 0o600); // on disk when the run begins, so a refresh is worth running
     const states = createAuthStates(config, { browser, baseURL: server.url });
     await states.storageStatePath('user');
     server.requests.length = 0;
-    const [a, b] = await Promise.all([states.refresh?.('user'), states.refresh?.('user')]);
+    const [a, b] = await Promise.all([states.refresh('user'), states.refresh('user')]);
     expect(a).toBe(join(root, '.auth', 'user.json'));
     expect(b).toBe(a);
-    expect(await states.refresh?.('user')).toBe(a);
+    expect(await states.refresh('user')).toBe(a);
     expect(server.requests.filter((q) => q.url === '/login')).toHaveLength(1);
-    expect(await states.refresh?.('manual')).toBeNull();
+    expect(await states.refresh('manual')).toBeNull();
+  });
+
+  // F26: a state created by the setup script at the start of the run is as fresh as a sign-in gets; a page that still
+  // lands on the login page would run the same script a second time, and a real identity provider sees two sign-ins.
+  it('does not run the setup a second time in one run when it just created the state; a state found on disk is refreshed once', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await mkdir(join(root, 'smokejumper'), { recursive: true });
+    await writeFile(join(root, 'smokejumper', 'auth.setup.ts'), SETUP_VISITS_LOGIN);
+    const config = resolveConfig(
+      { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
+      root,
+      null,
+    );
+    const logins = () => server.requests.filter((q) => q.url === '/login').length;
+    server.requests.length = 0;
+    const created = createAuthStates(config, { browser, baseURL: server.url });
+    const path = await created.storageStatePath('user'); // the file is missing: setup runs
+    expect(logins()).toBe(1);
+    expect(await created.refresh('user')).toBeNull();
+    expect(logins()).toBe(1); // no second sign-in
+    // positive control: a state that was already on disk gets its one refresh
+    const onDisk = createAuthStates(config, { browser, baseURL: server.url });
+    expect(await onDisk.storageStatePath('user')).toBe(path);
+    expect(logins()).toBe(1);
+    expect(await onDisk.refresh('user')).toBe(path);
+    expect(logins()).toBe(2);
+  });
+
+  // 2.3 #4: with the state file present the setup script was not looked at until a page reached the login page.
+  it('a setup script that does not exist is a ConfigError when the state file exists, before any page runs', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await saveState(root, 0o600);
+    const config = resolveConfig(
+      { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/missing.setup.ts' } } },
+      root,
+      null,
+    );
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    const error = await states.storageStatePath('user').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toBe('auth state "user": setup script smokejumper/missing.setup.ts not found');
   });
 
   it('throws ConfigError for an unknown name (listing the keys) and for a missing file without setup', async () => {

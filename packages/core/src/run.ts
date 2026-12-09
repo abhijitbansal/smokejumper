@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chromium, request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import {
+  ConfigError,
   resolveSpecUrl,
   matchesPathGlobs,
   routeMatches,
@@ -93,22 +94,54 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // Probes of the app under test carry the http options; a probe of any other origin (a spec page on another
         // site, D154) goes through a context that has none, so a secret never reaches it.
         const plain = await pwRequest.newContext({ ...(storageState ? { storageState } : {}), ...httpContextOptions(plan.http) });
-        if (plan.http === undefined) return { api: plain, links: createLinkStatusCache(plain) };
-        const secured = await pwRequest.newContext({
-          ...(storageState ? { storageState } : {}),
-          ...apiContextOptions(plan.http, new URL(plan.baseURL).origin),
-        });
-        const withAccess = createLinkStatusCache(secured);
+        // With no header and no credential there is nothing to keep from another origin: one context serves them all.
+        if (!hasAccess) return { api: plain, links: createLinkStatusCache(plain) };
+        // One context per trusted origin: its Basic credentials are tied to that origin, so a crawl that moves to
+        // `www.` or `https` needs its own (F9). The origin of `baseURL` is made now, so a failure ends the run here;
+        // another trusted origin is made when its first probe asks.
+        const secured = new Map<string, Promise<{ context: APIRequestContext; cache: LinkStatusCache }>>();
+        const securedFor = (origin: string) => {
+          let entry = secured.get(origin);
+          if (!entry) {
+            entry = pwRequest
+              .newContext({ ...(storageState ? { storageState } : {}), ...apiContextOptions(plan.http, origin) })
+              .then((context) => ({ context, cache: createLinkStatusCache(context) }));
+            secured.set(origin, entry);
+          }
+          return entry;
+        };
+        try {
+          await securedFor(new URL(plan.baseURL).origin);
+        } catch (e) {
+          await plain.dispose();
+          throw e;
+        }
         const without = createLinkStatusCache(plain);
         const links: LinkStatusCache = {
-          check: (url) => (trustedOrigins.has(new URL(url).origin) ? withAccess : without).check(url),
+          check: async (url) => {
+            // a URL that does not parse goes to the plain probe, which answers it as a failed request (F19)
+            let origin: string | undefined;
+            try {
+              origin = new URL(url).origin;
+            } catch {
+              origin = undefined;
+            }
+            if (origin === undefined || !trustedOrigins.has(origin)) return without.check(url);
+            return (await securedFor(origin)).cache.check(url);
+          },
         };
         return {
           api: plain,
           links,
           dispose: async () => {
             await plain.dispose();
-            await secured.dispose();
+            for (const entry of secured.values()) {
+              try {
+                await (await entry).context.dispose();
+              } catch {
+                // creation failed earlier
+              }
+            }
           },
         };
       })();
@@ -139,6 +172,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (path !== null) refreshNotes.add(`auth state "${authName}" looked expired (${route} was sent to the login page); setup ran again`);
       return path;
     } catch (e) {
+      // a setup script that is missing or has no default function is the config error it is when the state file is
+      // absent (exit 2 with the partial report), not a note that lets every page gate
+      if (e instanceof ConfigError) throw e;
       refreshNotes.add(`auth state "${authName}" could not be refreshed: ${(e as Error).message.split('\n')[0]}`);
       return null;
     }
