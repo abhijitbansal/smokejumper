@@ -4,7 +4,7 @@ Read [AGENTS.md](AGENTS.md) and [docs/DECISIONS.md](docs/DECISIONS.md) first. Th
 
 ## Requirements
 
-- Node.js 22.18 or later.
+- Node.js 22.18 or later (23.6 or later on the 23 line).
 - git.
 - pnpm 12.23.0, run as `npx -y pnpm@12.23.0 <command>`. Corepack 0.34 cannot start pnpm 12, so `corepack pnpm` fails for now (D43). Root scripts never call `pnpm` by name (D42).
 - Chromium for the browser tests and the eval: `npx playwright install chromium` (Playwright 1.64.1).

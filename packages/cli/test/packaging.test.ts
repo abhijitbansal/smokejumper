@@ -283,7 +283,7 @@ describe('the package manifest (packages/cli/package.json)', () => {
       version: '0.0.0',
       private: undefined,
       license: 'Apache-2.0',
-      engines: { node: '>=22.18.0' },
+      engines: { node: '>=22.18.0 <23.0.0 || >=23.6.0' },
     });
   });
 

@@ -8,7 +8,7 @@ The config is one file at the root of your app, `smokejumper.config.ts`, which `
 - `--config <file>` names the file instead, relative to the working directory. A file that does not exist is an error.
 - The directory that holds the config is the project root. `specsDir`, `runsDir`, `cache.dir`, `baseline.file`, the `auth` paths and the impact map's paths are all relative to it.
 - The file must default-export the config. `defineConfig` returns its argument unchanged and only adds types.
-- Node loads the file with a dynamic import and strips TypeScript types itself (Node 22.18 or later), so write only TypeScript that can be erased: types and interfaces are fine, `enum`, `namespace` and constructor parameter properties are not.
+- Node loads the file with a dynamic import and strips TypeScript types itself (Node 22.18 or later, or 23.6 or later on the 23 line), so write only TypeScript that can be erased: types and interfaces are fine, `enum`, `namespace` and constructor parameter properties are not.
 - The `init` template imports `defineConfig` from `smokejumper`, so the package has to be installed in the project.
 - If your `package.json` has no `"type": "module"`, Node prints a `MODULE_TYPELESS_PACKAGE_JSON` warning each time it loads a `.ts` config or setup script. `init` avoids this: in such a package it writes `smokejumper.config.mts` and `smokejumper/auth.setup.mts` (an `.mts` file is always an ES module); with `"type": "module"` it writes `.ts` files. An existing `.ts` config or setup script can be renamed to `.mts` (update `auth.<name>.setup` too).
 
