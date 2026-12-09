@@ -170,11 +170,24 @@ function isOrigin(value: string): boolean {
 }
 
 /**
+ * Why `name` cannot be set through `http.headers`, or undefined when it can. The browser owns these four: Playwright
+ * drops `Cookie` silently and the others are ignored or break the request, so the setting would look applied and not
+ * be (F28). The text names the header, never a value.
+ */
+function reservedHeaderReason(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (lower === 'cookie') return `${name} cannot be set here, the browser manages it (use auth.storageState)`;
+  if (lower === 'host' || lower === 'content-length' || lower === 'connection') return `${name} cannot be set here, the browser sets it`;
+  return undefined;
+}
+
+/**
  * Parses `Name: value` lines (blank lines and CRLF endings allowed). A bad line is named by its number only: the
  * text is a secret, so it never reaches an error message.
  */
 export function parseHeaderLines(text: string, source: string = HEADERS_ENV): Record<string, string> {
   const headers: Record<string, string> = {};
+  const lineOf = new Map<string, number>(); // lower-case name to the first line that used it
   text.split(/\r?\n/).forEach((line, index) => {
     if (line.trim() === '') return;
     const colon = line.indexOf(':');
@@ -183,6 +196,13 @@ export function parseHeaderLines(text: string, source: string = HEADERS_ENV): Re
     if (!HEADER_NAME.test(name) || value === '' || HEADER_VALUE_FORBIDDEN.test(value)) {
       throw new ConfigError(`${source} line ${index + 1} must be "Name: value" with a valid header name and a value`);
     }
+    const reserved = reservedHeaderReason(name);
+    if (reserved !== undefined) throw new ConfigError(`${source} line ${index + 1}: ${reserved}`);
+    const first = lineOf.get(name.toLowerCase());
+    if (first !== undefined) {
+      throw new ConfigError(`${source} line ${index + 1} repeats the header name of line ${first} (names are compared ignoring letter case)`);
+    }
+    lineOf.set(name.toLowerCase(), index + 1);
     headers[name] = value;
   });
   return headers;
@@ -205,6 +225,28 @@ const httpSchema = z.object({
       z.string().regex(HEADER_NAME, 'must be a valid HTTP header name'),
       z.string().refine((v) => !HEADER_VALUE_FORBIDDEN.test(v), 'must not contain a line break'),
     )
+    .superRefine((headers, ctx) => {
+      // The issue names the header, never its value (a secret). The same rules as the env text, `parseHeaderLines`.
+      const seen = new Map<string, string>(); // lower-case name to the first spelling
+      for (const [name, value] of Object.entries(headers)) {
+        if (value.trim() === '') {
+          // the documented `process.env.X ?? ''` pattern would otherwise send an empty bypass header and gate every page on 401
+          ctx.addIssue({ code: 'custom', path: [name], message: 'must not be empty (an empty header value is not sent; set the variable or remove the header)' });
+          return;
+        }
+        const reserved = reservedHeaderReason(name);
+        if (reserved !== undefined) {
+          ctx.addIssue({ code: 'custom', path: [name], message: reserved });
+          return;
+        }
+        const first = seen.get(name.toLowerCase());
+        if (first !== undefined) {
+          ctx.addIssue({ code: 'custom', message: `"${first}" and "${name}" are the same header name (names are compared ignoring letter case)` });
+          return;
+        }
+        seen.set(name.toLowerCase(), name);
+      }
+    })
     .optional(),
   credentials: z
     .object({

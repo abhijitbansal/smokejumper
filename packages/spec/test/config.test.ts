@@ -241,12 +241,34 @@ describe('http and apiOrigins (protected previews, D154)', () => {
   });
 
   it.each([
-    ['a header name with a space', { 'x bypass': 'v' }, 'http.headers'],
-    ['an empty header name', { '': 'v' }, 'http.headers'],
+    ['a header name with a space', { 'x bypass': 'v' }, 'http.headers.x bypass'],
+    ['an empty header name', { '': 'v' }, 'http.headers.'],
     ['a header value with a line break', { 'x-bypass': 'v\r\nx-injected: 1' }, 'http.headers.x-bypass'],
     ['a header value that is not a string', { 'x-bypass': 5 }, 'http.headers.x-bypass'],
+    // the documented `process.env.X ?? ''` pattern must not send an empty bypass header silently (5.1 M-5)
+    ['an empty header value', { 'x-bypass': '' }, 'http.headers.x-bypass'],
+    ['a whitespace-only header value', { 'x-bypass': '  \t' }, 'http.headers.x-bypass'],
+    // headers the browser owns: Playwright drops or ignores them, so the setting would look applied and not be (F28, 5.1 M-6)
+    ['the Host header', { Host: 'example.com' }, 'http.headers.Host'],
+    ['the Cookie header in lower case', { cookie: 'a=b' }, 'http.headers.cookie'],
+    ['the Content-Length header', { 'Content-Length': '5' }, 'http.headers.Content-Length'],
+    ['the Connection header in upper case', { CONNECTION: 'close' }, 'http.headers.CONNECTION'],
+    // the second of two names that differ only in letter case would silently win (F28, 5.1 M-7)
+    ['two names that differ only in letter case', { 'X-A': '1', 'x-a': '2' }, 'http.headers'],
   ])('rejects %s, naming the key', (_name, headers, key) => {
-    expect(() => resolve({ http: { headers } })).toThrow(new RegExp(`invalid config key "${key.replace(/\./g, '\\.')}`));
+    expect(() => resolve({ http: { headers } })).toThrow(new RegExp(`invalid config key "${key.replace(/\./g, '\\.')}"`));
+  });
+
+  it('says why a reserved header is refused: Cookie points at auth.storageState, the others say the browser sets them', () => {
+    expect(() => resolve({ http: { headers: { Cookie: 'a=b' } } })).toThrow(
+      'invalid config key "http.headers.Cookie": Cookie cannot be set here, the browser manages it (use auth.storageState)',
+    );
+    expect(() => resolve({ http: { headers: { host: 'x' } } })).toThrow('invalid config key "http.headers.host": host cannot be set here, the browser sets it');
+  });
+
+  it('still accepts an ordinary bypass header, a value with inner spaces and names that differ by more than case (positive control)', () => {
+    const headers = { 'X-Vercel-Protection-Bypass': 's3cret', 'X-Note': 'two words', 'X-A': '1', 'X-B': '1' };
+    expect(resolve({ http: { headers } }).http.headers).toEqual(headers);
   });
 
   it('never echoes a rejected header value or password in the error', () => {
@@ -307,6 +329,22 @@ describe('SMOKEJUMPER_HEADERS (the Action headers input)', () => {
       message = (e as Error).message;
     }
     expect(message).toBe(`SMOKEJUMPER_HEADERS line ${line} must be "Name: value" with a valid header name and a value`);
+  });
+
+  it.each([
+    ['Cookie', 'x-a: 1\nCookie: session=hunter2', 'SMOKEJUMPER_HEADERS line 2: Cookie cannot be set here, the browser manages it (use auth.storageState)'],
+    ['a reserved name in lower case', 'content-length: 9', 'SMOKEJUMPER_HEADERS line 1: content-length cannot be set here, the browser sets it'],
+    ['two names that differ only in letter case', 'X-A: first-secret\nx-b: 2\nx-a: second-secret', 'SMOKEJUMPER_HEADERS line 3 repeats the header name of line 1 (names are compared ignoring letter case)'],
+  ])('rejects %s, naming the line and never the value', (_name, text, expected) => {
+    let error: unknown;
+    try {
+      parseHeaderLines(text, 'SMOKEJUMPER_HEADERS');
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toBe(expected);
+    expect((error as Error).message).not.toMatch(/hunter2|first-secret|second-secret/);
   });
 
   it('merges the env headers over the config headers, replacing a header of the same name in any letter case', () => {
