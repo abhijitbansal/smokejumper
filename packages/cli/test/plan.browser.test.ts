@@ -168,6 +168,15 @@ describe('plan command', () => {
     expect(r.stderr).not.toContain('abc123xyz');
   });
 
+  it('a protocol-relative route with credentials is named without them (D178)', async () => {
+    const cwd = await project();
+    const other = site.url.replace('http://127.0.0.1', 'localhost'); // host:port of another origin; nothing is requested from it
+    const r = await runCli(['plan', `//ci:s3cret@${other}/x`, '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: //REDACTED@${other}/x is on another origin than ${site.url}\n`);
+    expect(r.stderr).not.toContain('s3cret');
+  });
+
   it('--no-model never contacts the model, even when one is configured', async () => {
     fake.requests.length = 0;
     const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);

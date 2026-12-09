@@ -33,6 +33,38 @@ describe('a URL argument that is rejected is echoed without its credentials', ()
     expect(f.stderr()).not.toContain('s3cret');
   });
 
+  // The scheme forgotten: `new URL` reads `ci:` as the scheme, so the password is in what looks like a path
+  describe('a URL typed without its scheme', () => {
+    const NO_SCHEME = 'ci:s3cret@preview.example.com';
+
+    it('run --base-url', async () => {
+      const f = fakeIo(await project());
+      expect(await prepareRun({ baseUrl: NO_SCHEME }, f.io)).toBe(2);
+      expect(f.stderr()).toBe('error: --base-url "REDACTED@preview.example.com" is not an http(s) URL\n');
+      expect(f.stderr()).not.toContain('s3cret');
+    });
+
+    it('plan --base-url', async () => {
+      const f = fakeIo(await project());
+      expect(await runPlan('/x', { baseUrl: NO_SCHEME }, f.io)).toBe(2);
+      expect(f.stderr()).toBe('error: --base-url "REDACTED@preview.example.com" is not an http(s) URL\n');
+      expect(f.stderr()).not.toContain('s3cret');
+    });
+
+    it('crawl <url>', async () => {
+      const f = fakeIo(await project());
+      expect(await prepareCrawl(NO_SCHEME, {}, f.io)).toBe(2);
+      expect(f.stderr()).toBe('error: "REDACTED@preview.example.com" is not an http(s) URL\n');
+      expect(f.stderr()).not.toContain('s3cret');
+    });
+
+    it('a rejected URL with no credentials is echoed unchanged (control)', async () => {
+      const f = fakeIo(await project());
+      expect(await prepareRun({ baseUrl: 'ftp://host.test/x' }, f.io)).toBe(2);
+      expect(f.stderr()).toBe('error: --base-url "ftp://host.test/x" is not an http(s) URL\n');
+    });
+  });
+
   it('a token in the query of a rejected URL is redacted too', async () => {
     const f = fakeIo(await project());
     expect(await prepareRun({ baseUrl: 'ftp://host.test/?token=abc123xyz' }, f.io)).toBe(2);

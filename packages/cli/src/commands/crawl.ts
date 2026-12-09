@@ -1,8 +1,8 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
-import { redactText } from '@smokejumper/core';
 import { applyEnvHeaders, loadConfig, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { redactTyped } from '../text';
 import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface CrawlOptions extends GlobalOptions {
@@ -32,7 +32,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
     start = new URL(url);
     if (start.protocol !== 'http:' && start.protocol !== 'https:') throw new Error('protocol');
   } catch {
-    return usageError(io, `"${redactText(url)}" is not an http(s) URL`);
+    return usageError(io, `"${redactTyped(url)}" is not an http(s) URL`);
   }
   let viewportsFlag: number[] | undefined;
   if (options.viewports !== undefined) {

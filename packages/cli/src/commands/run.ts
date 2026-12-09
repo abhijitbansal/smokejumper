@@ -9,9 +9,9 @@ import {
   matchesPathGlobs,
   type ResolvedConfig,
 } from '@smokejumper/spec';
-import { redactText, type ImpactSummary, type SpecTarget } from '@smokejumper/core';
+import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
 import type { Io } from '../io';
-import { plainLine } from '../text';
+import { plainLine, redactTyped } from '../text';
 import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface RunOptions extends GlobalOptions {
@@ -65,7 +65,7 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
         if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol');
         baseURL = options.baseUrl.replace(/\/+$/, '');
       } catch {
-        io.err(`error: --base-url "${redactText(options.baseUrl)}" is not an http(s) URL\n`);
+        io.err(`error: --base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL\n`);
         return 2;
       }
     }

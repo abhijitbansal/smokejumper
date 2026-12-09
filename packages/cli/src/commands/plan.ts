@@ -16,6 +16,7 @@ import {
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import type { Io } from '../io';
+import { redactTyped } from '../text';
 import { OFF_ORIGIN_ERROR, visit, type Crawled } from './page-data';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, type GlobalOptions } from './shared';
 
@@ -104,7 +105,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
         if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol');
         baseURL = options.baseUrl.replace(/\/+$/, '');
       } catch {
-        return fail(`--base-url "${redactText(options.baseUrl)}" is not an http(s) URL`);
+        return fail(`--base-url "${redactTyped(options.baseUrl)}" is not an http(s) URL`);
       }
     }
     for (const w of config.warnings) io.err(`warning: ${w}\n`);
@@ -127,7 +128,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
         crawled = await crawlAll(browser, normalize('/', baseURL), config, client !== null);
       } else {
         const url = normalize(routeArg as string, baseURL);
-        if (url.origin !== new URL(baseURL).origin) return fail(`${redactText(routeArg as string)} is on another origin than ${redactText(baseURL)}`);
+        if (url.origin !== new URL(baseURL).origin) return fail(`${redactTyped(routeArg as string)} is on another origin than ${redactText(baseURL)}`);
         const page = await visit(browser, url.href, client !== null, config.http);
         if (!('title' in page)) return fail(`cannot plan ${url.pathname}: ${planFailure(page)}`);
         crawled = [page];
