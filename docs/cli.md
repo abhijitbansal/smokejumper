@@ -321,7 +321,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     screenshots/<id>@<width>.png  the element of a finding, plus 16 px
     requests/<key>.json           every request of a page pass
     traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed
-    junit.xml                     one testsuite per route, a failure per gating finding, an error for a page that did not load, a check that did not finish, a flow that never ran (its page did not load or landed elsewhere), or a run that crashed
+    junit.xml                     one testsuite per route, a failure per gating finding, an error for a page that did not load, a check that did not finish, a flow that never ran (its page did not load or landed elsewhere), a run that crashed, or a run that did not complete (exit 3: one `run` error that names the causes; skipped flows and page passes stay `skipped`)
     summary.md                    the pull request comment body (starts with the comment marker)
     llm.jsonl                     every model call, when a model was used (images as hashes)
 ```

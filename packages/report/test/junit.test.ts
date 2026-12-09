@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findingId, fingerprint, type Finding, type FlowResult, type PageResult } from '@smokejumper/core';
+import { findingId, fingerprint, type Finding, type FlowResult, type PageResult, type Report } from '@smokejumper/core';
 import { renderJunit } from '../src/junit';
 import { finding, report } from './helpers';
 import { findAll, parseXml, type XmlElement } from './xml';
@@ -383,6 +383,62 @@ describe('renderJunit', () => {
     const root = parse(renderJunit(report([], { pages: [page('/a', 375)], warnings: ['run stopped early: stale text'] })));
     expect(root.children.map((s) => s.attrs.name)).toEqual(['/a']);
     expect(root.attrs).toMatchObject({ errors: '0' });
+  });
+
+  describe('an incomplete run (exit code 3)', () => {
+    const incomplete = (over: Partial<Report>, summary: Partial<Report['summary']> = {}): Report => {
+      const base = report([], over);
+      return { ...base, summary: { ...base.summary, exitCode: 3 as const, ...summary } };
+    };
+    const runCase = (root: XmlElement) => testcase(root, 'smokejumper', 'run').children.map((c) => [c.name, c.attrs.type, c.attrs.message]);
+
+    it('writes a run <error type="incomplete"> when a flow needs a model, so a CI reporter never reads the suite as green; the flow stays skipped', () => {
+      const r = incomplete({ pages: [], flows: [flow({ status: 'skipped-no-model' })] }, { flows: { passed: 0, healed: 0, failed: 0, skipped: 1, needModel: 1 } });
+      const root = parse(renderJunit(r));
+      expect(runCase(root)).toEqual([['error', 'incomplete', 'run did not complete: 1 flow needs a model or a cached action']]);
+      expect(suite(root, 'smokejumper').attrs).toMatchObject({ tests: '1', failures: '0', errors: '1', skipped: '0' });
+      expect(testcase(root, '/checkout', 'flow:place-order').children.map((c) => c.name)).toEqual(['skipped']);
+      expect(root.attrs).toMatchObject({ tests: '2', failures: '0', errors: '1', skipped: '1' });
+    });
+
+    it('writes a run error that says the budget ran out when a page pass was skipped for time', () => {
+      const root = parse(renderJunit(incomplete({ pages: [page('/a', 375), page('/a', 1440, { skipped: 'time', status: null })] })));
+      expect(runCase(root)).toEqual([['error', 'incomplete', 'run did not complete: the budget ran out before the run completed']]);
+      expect(root.attrs).toMatchObject({ errors: '1' });
+    });
+
+    it('joins every cause with a semicolon', () => {
+      const r = incomplete(
+        { pages: [page('/a', 375, { incomplete: ['console'] })] },
+        { budgetExhausted: true, flows: { passed: 0, healed: 0, failed: 0, skipped: 2, needModel: 2 } },
+      );
+      expect(runCase(parse(renderJunit(r)))).toEqual([
+        [
+          'error',
+          'incomplete',
+          'run did not complete: the budget ran out before the run completed; 1 page pass had a check that did not complete; 2 flows need a model or a cached action',
+        ],
+      ]);
+    });
+
+    it('still writes the run error when no cause is recorded, naming the budget', () => {
+      expect(runCase(parse(renderJunit(incomplete({ pages: [] }))))).toEqual([['error', 'incomplete', 'run did not complete: the budget ran out before the run completed']]);
+    });
+
+    it.each([
+      ['exit 0', report([], { pages: [page('/a', 375)] })],
+      ['exit 1', report([make(1, { route: '/a', viewports: [375] })], { pages: [page('/a', 375)] })],
+    ])('writes no smokejumper suite for %s (control)', (_label, r) => {
+      const root = parse(renderJunit(r));
+      expect(root.children.map((s) => s.attrs.name)).toEqual(['/a']);
+    });
+
+    it('writes the crash suite for exit 2 and never a second run suite (exclusive with exit 3)', () => {
+      const base = report([], { pages: [page('/a', 375)], warnings: ['run stopped early: boom'] });
+      const root = parse(renderJunit({ ...base, summary: { ...base.summary, exitCode: 2 as const, budgetExhausted: true } }));
+      expect(root.children.filter((s) => s.attrs.name === 'smokejumper')).toHaveLength(1);
+      expect(runCase(root)).toEqual([['error', 'crashed', 'run stopped early: boom']]);
+    });
   });
 
   it('does not mark a width skipped when another pass of the same route ran at it', () => {

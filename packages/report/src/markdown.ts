@@ -2,6 +2,7 @@ import { redactText, type Finding, type FlowResult, type Judgment, type Report }
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
+import { incompleteCauses, joinCauses } from './incomplete';
 
 export interface MarkdownOptions {
   /** the text of each draft spec by its `drafts[].file`; page-controlled, so escaped */
@@ -201,22 +202,6 @@ function changedFiles(files: readonly string[]): string {
   return `${files.slice(0, FILES_PER_SPEC).join(', ')} and ${files.length - FILES_PER_SPEC} more`;
 }
 
-/** Why an exit code 3 report is incomplete: the budget (or skipped work), a check that threw, or both. */
-function incompleteLead(report: Report, incompleteCount: number): string {
-  const skipped =
-    report.summary.budgetExhausted ||
-    report.pages.some((p) => p.skipped !== undefined) ||
-    report.flows.some((f) => f.status === 'skipped-budget') ||
-    report.judgments.some((j) => j.verdict === 'skipped-budget');
-  const needModel = report.summary.flows.needModel ?? 0;
-  const causes: string[] = [];
-  if (skipped) causes.push('the budget ran out before the run completed');
-  if (incompleteCount > 0) causes.push(`${plural(incompleteCount, 'page pass', 'page passes')} had a check that did not complete`);
-  if (needModel > 0) causes.push(`${plural(needModel, 'flow')} ${needModel === 1 ? 'needs' : 'need'} a model or a cached action`);
-  if (causes.length === 0) return 'the budget ran out before the run completed';
-  return causes.length === 1 ? (causes[0] as string) : `${causes.slice(0, -1).join(', ')} and ${causes.at(-1)}`;
-}
-
 /**
  * The blocks as the comment body, under MAX_BODY_CHARS. Blocks are kept whole, in order, while they
  * fit with the truncation note; the first block that does not fit ends the comment. A block that
@@ -289,7 +274,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   } else if (verdict === 'FAIL') {
     lead = `**${plural(s.gating, 'gating finding')}.**`;
   } else if (verdict === 'INCOMPLETE') {
-    lead = `**No gating findings, but ${incompleteLead(report, incompletePages.length)}.**`;
+    lead = `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
   }
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
   let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${plural(s.pages, 'page pass', 'page passes')}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;

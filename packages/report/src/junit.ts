@@ -1,5 +1,6 @@
 import { fingerprint, type Finding, type FlowResult, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
+import { incompleteCauses } from './incomplete';
 
 /** The checks every page pass runs that can report findings (vitals only measures, so it has no testcase). */
 const PAGE_CHECKS: readonly string[] = ['overflow', 'duplicate-requests', 'console', 'failed-requests', 'a11y', 'broken-links'];
@@ -76,6 +77,20 @@ function failureText(f: Finding): string {
   return lines.join('\n');
 }
 
+/** The error of the `run` testcase: the crash of an exit 2 run, the causes of an exit 3 run, else none. */
+function runLevelError(report: Report): { type: 'crashed' | 'incomplete'; message: string } | null {
+  switch (report.summary.exitCode) {
+    case 2: {
+      const why = crashMessage(report);
+      return { type: 'crashed', message: why === null ? 'run stopped early (see the report warnings)' : `run stopped early: ${why}` };
+    }
+    case 3:
+      return { type: 'incomplete', message: `run did not complete: ${incompleteCauses(report).join('; ')}` };
+    default:
+      return null;
+  }
+}
+
 /**
  * JUnit XML for CI test reporters: one `<testsuite>` per route; in it a `<testcase>` per check
  * and viewport width the route was loaded at (`overflow@375`) and one per flow (`flow:<id>`).
@@ -87,7 +102,9 @@ function failureText(f: Finding): string {
  * threw on a page (`incomplete` in the report): its testcase at that width is an `<error>`. A flow
  * with status `error` (it never ran) is an `<error type="incomplete">` in its testcase.
  * A crashed run (`exitCode` 2) adds a `run` testcase, an `<error type="crashed">` naming the crash,
- * since the pages after it never ran and have no testcase of their own.
+ * since the pages after it never ran and have no testcase of their own. An incomplete run
+ * (`exitCode` 3: skipped work, a check that threw, a flow that needs a model) adds one too, an
+ * `<error type="incomplete">` naming the causes, so a CI reporter that gates on JUnit is not green.
  * Non-gating findings (baseline, suppressed, report-only) are left to report.json.
  */
 export function renderJunit(report: Report): string {
@@ -182,13 +199,14 @@ export function renderJunit(report: Report): string {
   const body: string[] = [];
   // A crashed run (exit code 2) never ran the pages after the crash, so they have no testcase to
   // fail: one `run` testcase carries the crash, and CI test reporters never read the suite as green.
-  if (report.summary.exitCode === 2) {
-    const why = crashMessage(report);
-    const message = why === null ? 'run stopped early (see the report warnings)' : `run stopped early: ${why}`;
+  // An incomplete run (exit code 3) has skipped work, which is `<skipped/>`, so one `run` testcase
+  // says why the CLI calls the run incomplete. The two exit codes are exclusive: at most one suite.
+  const runError = runLevelError(report);
+  if (runError !== null) {
     body.push(
       `  <testsuite name="${CRASH_SUITE}" tests="1" failures="0" errors="1" skipped="0" time="0.000">`,
       `    <testcase name="run" classname="${CRASH_SUITE}">`,
-      `      <error message="${xmlAttr(message)}" type="crashed">${xmlText(message)}</error>`,
+      `      <error message="${xmlAttr(runError.message)}" type="${runError.type}">${xmlText(runError.message)}</error>`,
       '    </testcase>',
       '  </testsuite>',
     );
