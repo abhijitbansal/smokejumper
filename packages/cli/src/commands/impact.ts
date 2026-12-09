@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { computeImpact, type ImpactResult } from '@smokejumper/impact';
-import { ConfigError, loadConfig, loadSpecs } from '@smokejumper/spec';
+import { ConfigError, loadConfig, loadSpecs, type Framework } from '@smokejumper/spec';
 import type { Io } from '../io';
 import type { GlobalOptions } from './shared';
 
@@ -22,9 +22,10 @@ function rows(cells: string[][]): string[] {
   return cells.map((row) => `  ${row.map((cell, i) => (i === row.length - 1 ? cell : cell.padEnd(widths[i] ?? 0))).join('  ')}`.trimEnd());
 }
 
-function table(result: ImpactResult, base: string, head: string | undefined, workingTree: boolean): string {
+function table(result: ImpactResult, framework: Framework, base: string, head: string | undefined, workingTree: boolean): string {
   const lines = [
     `impact of ${base}...${head ?? 'HEAD'} (${workingTree ? 'working tree included' : 'committed changes only'})`,
+    `framework: ${framework}`,
     `changed: ${plural(result.changedFiles.length, 'file')}, ${result.ignoredFiles.length} ignored`,
   ];
   if (result.escalated) {
@@ -97,7 +98,7 @@ export async function runImpact(options: ImpactOptions, io: Io): Promise<number>
       io.out(`${JSON.stringify({ affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings }, null, 2)}\n`);
     } else {
       const workingTree = options.workingTree ?? (options.head === undefined || options.head === 'HEAD');
-      io.out(table(result, base, options.head, workingTree));
+      io.out(table(result, config.framework, base, options.head, workingTree));
     }
     return 0;
   } catch (e) {

@@ -7,6 +7,7 @@ import {
   loadConfig,
   loadSpecs,
   matchesPathGlobs,
+  type Framework,
   type ResolvedConfig,
 } from '@smokejumper/spec';
 import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
@@ -41,9 +42,9 @@ async function isDirectory(path: string): Promise<boolean> {
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** What the impact map decided, on stderr before the run: the specs, each escalation with its file, each warning. */
-export function printImpact(io: Io, impact: ImpactSummary, specCount: number): void {
+export function printImpact(io: Io, impact: ImpactSummary, specCount: number, framework: Framework): void {
   const ids = impact.affected.length > 0 ? ` (${plainLine(impact.affected.join(', '))})` : '';
-  io.err(`impact: ${impact.affected.length} of ${specCount} specs affected${ids}\n`);
+  io.err(`impact: ${impact.affected.length} of ${specCount} specs affected${ids}; framework ${framework}\n`);
   for (const e of impact.escalations) io.err(`impact: escalation ${e.rule}${e.file === '' ? '' : ` ${plainLine(e.file)}`}: ${plainLine(e.detail)}\n`);
   for (const w of impact.warnings) io.err(`warning: ${plainLine(w)}\n`);
 }
@@ -151,7 +152,7 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
         io.err('error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that --spec leaves out, or change --spec\n');
         return 2;
       }
-      if (!options.quiet) printImpact(io, impact, loaded.specs.length);
+      if (!options.quiet) printImpact(io, impact, loaded.specs.length, config.framework);
       specs = selected;
       changed = { base: options.base, ...(options.head ? { head: options.head } : {}), impact };
     } else if (options.base !== undefined || options.head !== undefined) {

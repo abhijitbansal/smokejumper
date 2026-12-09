@@ -116,7 +116,7 @@ describe('run --changed', () => {
       // node itself may print a module-type notice for the .ts config first; only smokejumper's lines count
       const lines = r.stderr.split('\n').filter((l) => /^(impact|warning):/.test(l));
       expect(lines).toEqual([
-        'impact: 2 of 2 specs affected (a, b)',
+        'impact: 2 of 2 specs affected (a, b); framework generic',
         "impact: escalation unmapped site/extra.txt: no spec's sources glob matches it",
         `warning: ${warning}`,
       ]);

@@ -139,6 +139,7 @@ describe('smokejumper impact', () => {
     expect(r.stdout).toBe(
       [
         'impact of main...HEAD (working tree included)',
+        'framework: nextjs-app',
         'changed: 3 files, 1 ignored',
         'affected: 2 specs',
         '  cart   components/Cart.tsx',
@@ -148,29 +149,40 @@ describe('smokejumper impact', () => {
     );
   });
 
+  // Final review Minor: the table never said which adapter decided, so a generic project (which escalates or ignores
+  // differently) had no hint. The framework is the second line; JSON output is unchanged.
+  it.each(['generic', 'vite'])('names the %s framework on the second line of the table, and not in the JSON', async (framework) => {
+    const dir = repo({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: '${framework}' };\n` });
+    writeFiles(dir, { 'README.md': '# shop v2\n' });
+    const table = (await impact(dir, { base: 'main' })).stdout.split('\n');
+    expect(table.slice(0, 2)).toEqual(['impact of main...HEAD (working tree included)', `framework: ${framework}`]);
+    const json = JSON.parse((await impact(dir, { base: 'main', json: true })).stdout) as Record<string, unknown>;
+    expect(Object.keys(json)).toEqual(['affected', 'reason', 'escalated', 'escalations', 'changedFiles', 'ignoredFiles', 'newRoutes', 'warnings']);
+  });
+
   it('shows escalations, new routes and warnings in the table', async () => {
     const dir = repo();
     writeFiles(dir, { 'lib/orphan.ts': 'export const unused = 2;\n', 'app/promo/page.tsx': 'export default function Promo() {\n  return null;\n}\n' });
     const lines = (await impact(dir, { base: 'main', head: 'HEAD' })).stdout.split('\n');
-    expect(lines.slice(0, 3)).toEqual(['impact of main...HEAD (working tree included)', 'changed: 2 files, 0 ignored', 'escalated: every spec runs']);
-    expect(lines[3]).toMatch(/^ {2}unmapped {2}lib\/orphan\.ts {2}\S/);
-    expect(lines.slice(4, 7)).toEqual(['affected: 2 specs (all)', '  cart   lib/orphan.ts', '  index  lib/orphan.ts']);
-    expect(lines.slice(7, 9)).toEqual(['new routes without a spec: 1', '  /promo']);
-    expect(lines[9]).toBe('warnings: 1');
-    expect(lines[10]).toMatch(/^ {2}.*lib\/orphan\.ts/);
-    expect(lines.slice(11)).toEqual(['']);
+    expect(lines.slice(0, 4)).toEqual(['impact of main...HEAD (working tree included)', 'framework: nextjs-app', 'changed: 2 files, 0 ignored', 'escalated: every spec runs']);
+    expect(lines[4]).toMatch(/^ {2}unmapped {2}lib\/orphan\.ts {2}\S/);
+    expect(lines.slice(5, 8)).toEqual(['affected: 2 specs (all)', '  cart   lib/orphan.ts', '  index  lib/orphan.ts']);
+    expect(lines.slice(8, 10)).toEqual(['new routes without a spec: 1', '  /promo']);
+    expect(lines[10]).toBe('warnings: 1');
+    expect(lines[11]).toMatch(/^ {2}.*lib\/orphan\.ts/);
+    expect(lines.slice(12)).toEqual(['']);
   });
 
   it('says when no spec is affected, and names the git error in the table', async () => {
     const dir = repo();
     writeFiles(dir, { 'README.md': '# shop v2\n' });
     expect((await impact(dir, { base: 'main', workingTree: false })).stdout).toBe(
-      ['impact of main...HEAD (committed changes only)', 'changed: 0 files, 0 ignored', 'affected: none', ''].join('\n'),
+      ['impact of main...HEAD (committed changes only)', 'framework: nextjs-app', 'changed: 0 files, 0 ignored', 'affected: none', ''].join('\n'),
     );
     const broken = (await impact(dir, { base: 'nope' })).stdout.split('\n');
-    expect(broken[2]).toBe('escalated: every spec runs');
-    expect(broken[3]).toMatch(/^ {2}git-error {2}\(git\) {2}git .*nope/);
-    expect(broken.slice(4)).toEqual(['affected: 2 specs (all)', '  cart', '  index', '']);
+    expect(broken[3]).toBe('escalated: every spec runs');
+    expect(broken[4]).toMatch(/^ {2}git-error {2}\(git\) {2}git .*nope/);
+    expect(broken.slice(5)).toEqual(['affected: 2 specs (all)', '  cart', '  index', '']);
   });
 
   it('resolves --cwd against the working directory', async () => {
@@ -270,13 +282,13 @@ describe('run --changed says what the impact map decided', () => {
     const dir = repo(ABOUT);
     writeFiles(dir, EDIT_CART);
     const narrow = await prepare(dir, {});
-    expect(narrow.stderr).toBe('impact: 1 of 3 specs affected (cart)\n');
+    expect(narrow.stderr).toBe('impact: 1 of 3 specs affected (cart); framework nextjs-app\n');
     expect(targetIds(narrow.result)).toEqual(['cart']);
 
     writeFiles(dir, { 'lib/orphan.ts': 'export const unused = 2;\n' });
     const wide = await prepare(dir, {});
     expect(wide.stderr.split('\n')).toEqual([
-      'impact: 3 of 3 specs affected (about, cart, index)',
+      'impact: 3 of 3 specs affected (about, cart, index); framework nextjs-app',
       "impact: escalation unmapped lib/orphan.ts: reaches no route and no spec's sources glob matches it",
       "warning: unmapped change: lib/orphan.ts (reaches no route and no spec's sources glob matches it); running all specs",
       '',
@@ -287,7 +299,7 @@ describe('run --changed says what the impact map decided', () => {
   it('names a git failure as an escalation without a file', async () => {
     const r = await prepare(repo(), { base: 'no-such-branch' });
     const lines = r.stderr.split('\n');
-    expect(lines[0]).toBe('impact: 2 of 2 specs affected (cart, index)');
+    expect(lines[0]).toBe('impact: 2 of 2 specs affected (cart, index); framework nextjs-app');
     expect(lines[1]).toMatch(/^impact: escalation git-error: git .*no-such-branch/);
     expect(lines).toHaveLength(3);
   });
@@ -296,8 +308,16 @@ describe('run --changed says what the impact map decided', () => {
     const dir = repo();
     writeFiles(dir, { 'README.md': '# shop v2\n' });
     const r = await prepare(dir, {});
-    expect(r.stderr).toBe('impact: 0 of 2 specs affected\n');
+    expect(r.stderr).toBe('impact: 0 of 2 specs affected; framework nextjs-app\n');
     expect(targetIds(r.result)).toEqual([]);
+  });
+
+  // Final review Minor: the line never said which adapter decided; a generic project escalates and ignores differently.
+  it.each(['generic', 'vite'])('names the %s framework that decided on the first impact line', async (framework) => {
+    const dir = repo({ 'smokejumper.config.mjs': `export default { baseURL: 'http://localhost:3000', framework: '${framework}' };\n` });
+    writeFiles(dir, { 'README.md': '# shop v2\n' });
+    const r = await prepare(dir, {});
+    expect(r.stderr.split('\n')[0]).toBe(`impact: 0 of 2 specs affected; framework ${framework}`);
   });
 
   it('prints nothing about the impact with --quiet', async () => {
@@ -344,7 +364,7 @@ describe('run --changed says what the impact map decided', () => {
     const dir = repo(ABOUT);
     writeFiles(dir, { ...EDIT_CART, ...EDIT_HEADER });
     const r = await prepare(dir, { spec: 'cart' });
-    expect(r.stderr).toBe('impact: 2 of 3 specs affected (cart, index)\n');
+    expect(r.stderr).toBe('impact: 2 of 3 specs affected (cart, index); framework nextjs-app\n');
     expect(targetIds(r.result)).toEqual(['cart']);
   });
 
@@ -352,7 +372,7 @@ describe('run --changed says what the impact map decided', () => {
     const dir = repo(ABOUT);
     writeFiles(dir, { 'README.md': '# shop v2\n' });
     const r = await prepare(dir, { spec: 'about' });
-    expect(r.stderr).toBe('impact: 0 of 3 specs affected\n');
+    expect(r.stderr).toBe('impact: 0 of 3 specs affected; framework nextjs-app\n');
     expect(targetIds(r.result)).toEqual([]);
   });
 
@@ -429,7 +449,7 @@ describe('run --changed says what the impact map decided', () => {
       const dir = noSpecRepo();
       writeFiles(dir, { 'app/pricing/page.tsx': "export default function Pricing() {\n  return 'pricing';\n}\n" });
       const r = await prepare(dir, {});
-      expect(r.stderr).toBe('impact: 0 of 0 specs affected\n');
+      expect(r.stderr).toBe('impact: 0 of 0 specs affected; framework nextjs-app\n');
       if (typeof r.result === 'number') throw new Error(`expected something to execute, got exit ${r.result}`);
       expect(r.result.targets).toEqual([]);
       expect(r.result.changed?.impact.newRoutes).toEqual(['/pricing']);
@@ -461,7 +481,7 @@ describe('a custom runsDir does not escalate', () => {
     const dir = repo(config(", runsDir: 'qa-runs'"));
     writeFiles(dir, { ...untrackedRuns, ...EDIT_CART });
     const r = await prepare(dir, {});
-    expect(r.stderr).toBe('impact: 1 of 2 specs affected (cart)\n');
+    expect(r.stderr).toBe('impact: 1 of 2 specs affected (cart); framework nextjs-app\n');
     expect(targetIds(r.result)).toEqual(['cart']);
   });
 
@@ -469,7 +489,7 @@ describe('a custom runsDir does not escalate', () => {
     const dir = repo();
     writeFiles(dir, { ...untrackedRuns, ...EDIT_CART });
     const r = await prepare(dir, {});
-    expect(r.stderr.split('\n')[0]).toBe('impact: 2 of 2 specs affected (cart, index)');
+    expect(r.stderr.split('\n')[0]).toBe('impact: 2 of 2 specs affected (cart, index); framework nextjs-app');
     expect(r.stderr).toContain('impact: escalation unmapped qa-runs/20261205-100000-ab12/report.json:');
   });
 

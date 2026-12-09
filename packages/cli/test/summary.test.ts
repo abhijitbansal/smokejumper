@@ -96,8 +96,10 @@ describe('printImpact: names from the diff are one plain line', () => {
         warnings: ['odd\n::warning::x'],
       },
       3,
+      'generic',
     );
     // positive control: the lines are printed, with the text kept
+    expect(f.stderr()).toContain('impact: 0 of 3 specs affected; framework generic\n');
     expect(f.stderr()).toContain('impact: escalation global a ::error::pwned.ts: matched ::stop-commands::tok\n');
     expect(f.stderr()).toContain('warning: odd ::warning::x\n');
     for (const line of lines(f.stderr())) expect(line.startsWith('::')).toBe(false);
