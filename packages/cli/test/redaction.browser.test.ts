@@ -56,8 +56,11 @@ describe('credentials in URLs never reach a run output', () => {
     const r = await runCli(['run', '--base-url', withUserInfo], { cwd });
     expect(r.stderr).not.toContain(PASSWORD);
     expect(r.stdout).not.toContain(PASSWORD);
-    // a run that got as far as a report must show the host it ran against without the password (positive control)
-    expect([0, 1, 2, 3]).toContain(r.code);
+    // Exit 1, measured: the run completes against the loopback server, whose /page fetches /api/export and gets a 500, a
+    // gating failed-request finding (the same finding the first test pins). Not 0 (that finding), not 2 (the user-info URL
+    // is reachable), not 3 (a complete run). It is also the positive control: a report exists, so the baseURL check below
+    // reads a real run.
+    expect(r.code).toBe(1);
     const { dir, report } = await latestRun(cwd);
     expect(report.run.baseURL).toBe(server.url.replace('http://', 'http://REDACTED@'));
     for (const [name, text] of Object.entries(await allOutputs(dir))) {
