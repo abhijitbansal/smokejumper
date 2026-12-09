@@ -1309,6 +1309,74 @@ describe('executeRun', () => {
       expect(outcome.warnings.some((w) => w.includes('crawl origin moved'))).toBe(false);
     });
 
+    // Final review F27: the exclude test ran on the requested path only, so a redirect to `/logout` was visited.
+    describe('a start URL or link that lands on an excluded path', () => {
+      it('a start URL that redirects to an excluded path is an InfraError that names where it lands, never a crawl of it', async () => {
+        await fresh();
+        const site = await startServer({ routes: { '/': respond.redirect('/logout'), '/logout': page('Logged out') } });
+        try {
+          const err = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 5, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          ).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/: it lands on /logout, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          expect(site.requests.filter((r) => r.headers['sec-fetch-dest'] === 'document')).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a link that the server redirects to an excluded path is never opened in the browser and warns; a link redirected to an allowed path is crawled where it lands', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/bye?from=nav">bye</a> <a href="/ok">ok</a>'),
+            '/bye': respond.redirect('/logout'),
+            '/ok': respond.redirect('/fine'),
+            '/logout': page('Logged out'),
+            '/fine': page('Fine'),
+          },
+        });
+        try {
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/fine']);
+          // the link probe asks for /logout, the browser never does
+          expect(site.requests.filter((r) => r.url === '/logout' && r.headers['sec-fetch-dest'] === 'document')).toEqual([]);
+          expect(outcome.warnings).toEqual([`link ${site.url}/bye redirects to the excluded path /logout; not visited`]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('an excluded landing does not use up a maxPages slot', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/bye">bye</a> <a href="/fine">fine</a>'),
+            '/bye': respond.redirect('/logout'),
+            '/logout': page('Logged out'),
+            '/fine': page('Fine'),
+          },
+        });
+        try {
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 2, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/fine']);
+          expect(outcome.warnings.some((w) => w.includes('maxPages'))).toBe(false);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
     it.each([
       ['a built-in exclude', '/logout', []],
       ['a configured exclude', '/a', ['/a']],

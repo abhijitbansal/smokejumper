@@ -324,6 +324,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       const visited = new Set<string>();
       let capped = 0;
 
+      const isExcluded = (pathname: string): boolean => matchesPathGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
+
       const admit = async (link: string, isStart: boolean): Promise<string | null> => {
         // A link that names an origin the crawl moved away from is the same page on the current origin; any other
         // origin is dropped below and never probed (R6).
@@ -337,7 +339,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         const pathname = new URL(url).pathname;
         const spec = specForPath(plan.specs, pathname);
         const { links } = await authFor(spec?.frontmatter.auth);
-        if (matchesPathGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname)) {
+        if (isExcluded(pathname)) {
           if (isStart) {
             // a crawl that starts on an excluded path would visit nothing and read as a pass
             throw new InfraError(`cannot crawl ${url}: the start path ${pathname} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
@@ -419,6 +421,17 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           return null;
         }
         const admitted = keepRequested ? normalizeUrl(requested) : final;
+        // A redirect can land on a path the requested one did not name: `/bye` to `/logout` must not be visited (F27).
+        const landedPath = new URL(admitted).pathname;
+        if (isExcluded(landedPath)) {
+          if (isStart) {
+            throw new InfraError(`cannot crawl ${url}: it lands on ${landedPath}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+          }
+          // the path only: a query can carry a credential
+          const where = new URL(url);
+          warnings.push(`link ${where.origin}${where.pathname} redirects to the excluded path ${landedPath}; not visited`);
+          return null;
+        }
         if (visited.has(admitted)) return null;
         if (visited.size >= crawl.maxPages) {
           capped++;
