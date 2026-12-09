@@ -2,7 +2,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
-import { createRunDir, DEFAULT_EXCLUDES, InfraError } from '@smokejumper/core';
+import { createRunDir, DEFAULT_EXCLUDES, InfraError, redactText } from '@smokejumper/core';
 import {
   applyEnvHeaders,
   loadConfig,
@@ -94,7 +94,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
         if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('protocol');
         baseURL = options.baseUrl.replace(/\/+$/, '');
       } catch {
-        return fail(`--base-url "${options.baseUrl}" is not an http(s) URL`);
+        return fail(`--base-url "${redactText(options.baseUrl)}" is not an http(s) URL`);
       }
     }
     for (const w of config.warnings) io.err(`warning: ${w}\n`);
@@ -117,7 +117,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
         crawled = await crawlAll(browser, normalize('/', baseURL), config, client !== null);
       } else {
         const url = normalize(routeArg as string, baseURL);
-        if (url.origin !== new URL(baseURL).origin) return fail(`${routeArg} is on another origin than ${baseURL}`);
+        if (url.origin !== new URL(baseURL).origin) return fail(`${redactText(routeArg as string)} is on another origin than ${redactText(baseURL)}`);
         const page = await visit(browser, url.href, client !== null, config.http);
         if (!('title' in page)) return fail(`cannot plan ${url.pathname}: ${page.error ?? `status ${page.status}`}`);
         crawled = [page];

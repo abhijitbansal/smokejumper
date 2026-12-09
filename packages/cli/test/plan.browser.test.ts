@@ -132,6 +132,17 @@ describe('plan command', () => {
     });
   });
 
+  it('a route URL on another origin is named without its credentials (D178)', async () => {
+    const cwd = await project();
+    const other = site.url.replace('://127.0.0.1', '://localhost'); // another host, so another origin; nothing is requested from it
+    const r = await runCli(['plan', `${other.replace('://', '://ci:s3cret@')}/x?token=abc123xyz`, '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    // positive control: the message under test, with the host kept
+    expect(r.stderr).toContain(`error: ${other.replace('://', '://REDACTED@')}/x?token=REDACTED is on another origin than ${site.url}\n`);
+    expect(r.stderr).not.toContain('s3cret');
+    expect(r.stderr).not.toContain('abc123xyz');
+  });
+
   it('--no-model never contacts the model, even when one is configured', async () => {
     fake.requests.length = 0;
     const cwd = await project({}, `, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
