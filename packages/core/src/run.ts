@@ -18,6 +18,7 @@ import { runFlowPass } from './flow-pass';
 import { classifyLanding, isSameSiteMove } from './landing';
 import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
+import { redactText } from './redact';
 import { mergePassWarnings, type PassWarning } from './pass-warnings';
 import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
@@ -199,8 +200,18 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     deps.log.info(`${counter} ${outcome.findings} ${outcome.findings === 1 ? 'finding' : 'findings'} ${seconds}s`);
   };
 
+  /**
+   * The page of a pass in a progress line. A crawl visits `/p/1` and `/p/2` of one route `/p/:id`, so there it names the
+   * path and query when they differ from the route; a run keeps the route. Redacted like every URL in the report (D178).
+   */
+  const passLabel = (job: Job): string => {
+    if (plan.mode !== 'crawl') return `${job.route}@${job.width}`;
+    const url = new URL(job.url);
+    return `${redactText(url.pathname + url.search)}@${job.width}`;
+  };
+
   async function runJob(job: Job): Promise<string[]> {
-    const label = `${job.route}@${job.width}`;
+    const label = passLabel(job);
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });

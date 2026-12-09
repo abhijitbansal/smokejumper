@@ -18,6 +18,7 @@ import {
   type CheckPlugin,
   type FlowExecutor,
   type FlowResult,
+  type Logger,
   type RawFinding,
   type ReportMeta,
   type RunPlan,
@@ -284,6 +285,148 @@ describe('executeRun', () => {
     expect(outcome.pages.map((p) => p.skipped)).toEqual(['time', 'time']);
     expect(outcome.budgetExhausted).toBe(true);
     expect(server.requests).toEqual([]);
+  });
+
+  // D163: one progress line per finished pass; `debug` carries a pass's warnings before that pass's line
+  describe('progress lines', () => {
+    /** Every line of the run in the order it arrived, tagged with its level. */
+    const capture = () => {
+      const lines: string[] = [];
+      const log: Logger = {
+        debug: (m) => void lines.push(`debug ${m}`),
+        info: (m) => void lines.push(`info ${m}`),
+        warn: () => undefined,
+        error: () => undefined,
+      };
+      return { lines, log, info: () => lines.filter((l) => l.startsWith('info ')).map((l) => l.slice(5)) };
+    };
+    /** The `<label>` of every `[n/m] <label> <n> findings <s>s` line (the crawl's `round N` lines are not passes). */
+    const passLabels = (info: string[]): string[] =>
+      info.filter((l) => l.startsWith('[')).map((l) => l.replace(/^\[\d+\/\d+\] /, '').replace(/ \d+ findings? \d+\.\ds$/, ''));
+    const FLOW_SPEC = 'route: /checkout\npurpose: p\nflows:\n  - id: buy\n    steps: [Click buy]\nstatus: approved';
+    const stubFlows: FlowExecutor = {
+      async run(_page, input): Promise<FlowResult> {
+        return { specId: input.spec.id, route: input.spec.frontmatter.route, flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+      },
+    };
+    const manyFindings = (count: number, warnings: string[] = []): CheckPlugin => ({
+      id: 'overflow',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect() {},
+        async evaluate(): Promise<RawFinding[]> {
+          return Array.from({ length: count }, (_, i) => ({ checkId: 'overflow', severity: 'high', gating: true, message: 'stub', target: `clip:.n${i}`, selector: 'h1' }));
+        },
+        warnings: () => warnings,
+      }),
+    });
+
+    it('a pass skipped for the time budget reads "skipped (time budget)", numbered out of all scheduled, and navigates nowhere', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
+      server.requests.length = 0;
+      const { log, info } = capture();
+      await executeRun(
+        basePlan({
+          concurrency: 1,
+          deadline: Date.now() - 1,
+          targets: [
+            { spec: a, url: '/a', viewports: [1440], flowViewport: null },
+            { spec: b, url: '/b', viewports: [1440], flowViewport: null },
+          ],
+        }),
+        { checks: [], log, browser },
+      );
+      expect(info()).toEqual(['[1/2] /a@1440 skipped (time budget)', '[2/2] /b@1440 skipped (time budget)']);
+      expect(server.requests).toEqual([]);
+    });
+
+    it('a flows pass skipped for the time budget carries the :flows label', async () => {
+      await fresh();
+      const s = mkSpec('checkout', FLOW_SPEC);
+      server.requests.length = 0;
+      const { log, info } = capture();
+      await executeRun(
+        basePlan({ concurrency: 1, deadline: Date.now() - 1, targets: [{ spec: s, url: '/checkout', viewports: [1440], flowViewport: 1440 }] }),
+        { checks: [], log, browser, flows: stubFlows },
+      );
+      expect(info().map((l) => l.replace(/^\[\d\/2\] /, '')).sort()).toEqual(['/checkout@1440 skipped (time budget)', '/checkout@1440:flows skipped (time budget)']);
+      expect(info().map((l) => l.slice(0, 5)).sort()).toEqual(['[1/2]', '[2/2]']);
+      expect(server.requests).toEqual([]);
+    });
+
+    it('a finished flows pass reads "<route>@<width>:flows <n> findings <seconds>s", beside its page pass', async () => {
+      await fresh();
+      const own = await startServer({ routes: { '/checkout': page('Checkout') } });
+      try {
+        const s = mkSpec('checkout', FLOW_SPEC);
+        const { log, info } = capture();
+        await executeRun(
+          basePlan({ baseURL: own.url, targets: [{ spec: s, url: '/checkout', viewports: [1440], flowViewport: 1440 }] }),
+          { checks: [], log, browser, flows: stubFlows },
+        );
+        expect(info().filter((l) => l.includes(':flows'))).toHaveLength(1);
+        expect(info().find((l) => l.includes(':flows'))).toMatch(/^\[\d+\/2\] \/checkout@1440:flows 0 findings \d+\.\ds$/);
+        expect(info().find((l) => !l.includes(':flows'))).toMatch(/^\[\d+\/2\] \/checkout@1440 0 findings \d+\.\ds$/);
+      } finally {
+        await own.close();
+      }
+    });
+
+    it.each([
+      [1, '1 finding'],
+      [2, '2 findings'],
+      [0, '0 findings'],
+    ])('a pass with %i finding(s) reads "%s"', async (count, words) => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const { log, info } = capture();
+      await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [manyFindings(count)], log, browser });
+      expect(info()).toHaveLength(1);
+      expect(info()[0]).toMatch(new RegExp(`^\\[1/1\\] /a@1440 ${words} \\d+\\.\\ds$`));
+    });
+
+    it('a pass warning arrives on debug as "<label>: <warning>" before that pass\'s info line', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const { lines, log } = capture();
+      await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [manyFindings(1, ['a note'])], log, browser });
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toBe('debug /a@1440: a note');
+      expect(lines[1]).toMatch(/^info \[1\/1\] \/a@1440 1 finding \d+\.\ds$/);
+    });
+
+    // D212: two pages of one dynamic route printed the same label
+    it('crawl: two URLs of one dynamic route print their own paths, and run mode keeps the route (control)', async () => {
+      await fresh();
+      const dyn = mkSpec('p-id', 'route: /p/[id]\npurpose: p\nurl: /p/1\nstatus: approved');
+      const crawl = capture();
+      await executeRun(
+        basePlan({ mode: 'crawl', specs: [dyn], crawl: { startURL: `${server.url}/dyn`, maxPages: 10, excludes: [], viewports: [1440] } }),
+        { checks: [], log: crawl.log, browser },
+      );
+      const labels = passLabels(crawl.info()).sort();
+      expect(labels).toEqual(['/dyn@1440', '/p/1@1440', '/p/2@1440']);
+
+      const run = capture();
+      await executeRun(basePlan({ targets: [{ spec: dyn, url: '/p/1', viewports: [1440], flowViewport: null }] }), { checks: [], log: run.log, browser });
+      expect(run.info()).toHaveLength(1);
+      expect(run.info()[0]).toMatch(/^\[1\/1\] \/p\/\[id\]@1440 0 findings \d+\.\ds$/);
+    });
+
+    it('crawl: a page that differs from its route only by its query prints the query too', async () => {
+      await fresh();
+      const crawl = capture();
+      await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/`, maxPages: 50, excludes: [], viewports: [1440] } }),
+        { checks: [], log: crawl.log, browser },
+      );
+      const labels = passLabels(crawl.info());
+      expect(labels).toContain('/a?x=1@1440');
+      expect(labels).toContain('/a@1440');
+    });
   });
 
   // 5.1 M-2: the CLI always passes `http` (an empty object by default), so a run with no header or credential still made
