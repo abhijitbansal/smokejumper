@@ -1,6 +1,8 @@
 import type { Evidence, Finding, Report } from '@smokejumper/core';
+import { crashMessage } from './crash';
 import { escapeHtml as e, relativeHref } from './escape';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
+import { incompleteCauses, joinCauses } from './incomplete';
 
 const CSS = `
 :root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--muted:#4a4a4a;--link:#0b3d91;--line:#767676;--th:#f0f0f0;--card:#fafafa;--fail:#fde8e8;--pass:#e6f4ea;--warn:#fff4d6}
@@ -65,7 +67,8 @@ function evidenceLinks(ev: Evidence, showTraceHint = true): string {
   if (ev.trace) links.push(`<a href="${relativeHref(ev.trace)}">trace</a>`);
   if (ev.requestLog) links.push(`<a href="${relativeHref(ev.requestLog)}">requests</a>`);
   if (ev.specFile) links.push(`<code>${e(ev.specFile)}${ev.specLine ? `:${e(ev.specLine)}` : ''}</code>`);
-  const hint = ev.trace && showTraceHint ? `<br><code>npx playwright show-trace ${e(ev.trace)}</code>` : '';
+  // the trace path is relative to the run folder, so the command only works from there
+  const hint = ev.trace && showTraceHint ? `<br><span class="muted">From the run folder (the one that holds report.html):</span><br><code>npx playwright show-trace ${e(ev.trace)}</code>` : '';
   return (links.join(' · ') || '<span class="muted">none</span>') + hint;
 }
 
@@ -92,7 +95,8 @@ function findingRow(g: FindingGroup): string {
     : f.request
       ? `<code>${e(f.request.method)} ${e(f.request.url)}${f.request.status ? ` ${e(f.request.status)}` : ''}</code>`
       : '';
-  const note = f.suppression ? `<br><span class="muted">suppressed: ${e(f.suppression.reason ?? f.suppression.pattern)}</span>` : '';
+  // the note belongs to the first member; on a row whose status is not `suppressed` it would contradict the status
+  const note = f.suppression && g.status === 'suppressed' ? `<br><span class="muted">suppressed: ${e(f.suppression.reason ?? f.suppression.pattern)}</span>` : '';
   return `<tr id="finding-${e(f.id)}"><td>${e(g.severity)}</td><td>${g.gating ? 'gates' : e(g.status)}</td><td>${e(f.source)}</td><td>${routeCell(g)}</td><td>${e(g.viewports.join(', '))}</td><td>${e(f.message)}${helpLink(f)}${note}</td><td>${target}</td><td>${evidenceLinks(f.evidence)}</td><td><code>${e(f.id)}</code></td></tr>`;
 }
 
@@ -112,6 +116,23 @@ function scrollTable(label: string, table: string): string {
   return `<div class="scroll" role="region" aria-label="${e(label)}" tabindex="0">${table}</div>`;
 }
 
+/**
+ * The first screen: why the run is INCOMPLETE (a crashed run names its error before any gating
+ * card; an exit 3 run names its causes in place of "No gating findings."), then the gating cards.
+ */
+function attention(report: Report, gatingGroups: readonly FindingGroup[]): string {
+  const cards = gatingGroups.length === 0 ? '' : `<ul class="cards">${gatingGroups.map(findingCard).join('')}</ul>`;
+  const none = '<p>No gating findings.</p>';
+  switch (report.summary.exitCode) {
+    case 2:
+      return `<p>The run stopped early after an error: ${e(crashMessage(report) ?? 'see the warnings')}.</p>${cards === '' ? none : cards}`;
+    case 3:
+      return `<p>No gating findings, but ${e(joinCauses(incompleteCauses(report)))}.</p>${cards}`;
+    default:
+      return cards === '' ? none : cards;
+  }
+}
+
 export function renderHtml(report: Report): string {
   const v = verdict(report);
   const s = report.summary;
@@ -119,12 +140,7 @@ export function renderHtml(report: Report): string {
   const groups = groupFindings(report.findings);
   const gatingGroups = groups.filter((g) => g.gating);
 
-  parts.push(
-    section(
-      'Needs attention',
-      gatingGroups.length === 0 ? '<p>No gating findings.</p>' : `<ul class="cards">${gatingGroups.map(findingCard).join('')}</ul>`,
-    ),
-  );
+  parts.push(section('Needs attention', attention(report, gatingGroups)));
 
   parts.push(
     section(
@@ -166,7 +182,7 @@ export function renderHtml(report: Report): string {
         const expectation = f.expect
           ? `<p>Expect: ${e(f.expect.text)}: ${e(f.expect.status)}</p>${f.expect.error ? `<p>${e(f.expect.error)}</p>` : ''}${f.expect.proposed === undefined ? '' : `<details><summary>Proposed expectation</summary><pre>${e(JSON.stringify(f.expect.proposed, null, 2))}</pre></details>`}`
           : '';
-        return `<tr><td><code>${e(f.route)}</code></td><td>${e(f.flowId)}</td><td>${e(f.viewport)}</td><td>${e(f.status)}</td><td><ol>${f.steps.map((st) => `<li>${e(st.text)}: ${e(st.status)}${st.resolvedBy ? ` (${e(st.resolvedBy)})` : ''}${st.error ? ` ${e(st.error)}` : ''}</li>`).join('')}</ol>${expectation}${f.error ? `<p>${e(f.error)}</p>` : ''}</td></tr>`;
+        return `<tr><td><code>${e(f.route)}</code></td><td>${e(f.flowId)}</td><td>${e(f.viewport)}</td><td>${e(f.status)}${f.flaky === true ? ' <span class="muted">(flaky: passed on a retry)</span>' : ''}</td><td><ol>${f.steps.map((st) => `<li>${e(st.text)}: ${e(st.status)}${st.resolvedBy ? ` (${e(st.resolvedBy)})` : ''}${st.error ? ` ${e(st.error)}` : ''}</li>`).join('')}</ol>${expectation}${f.error ? `<p>${e(f.error)}</p>` : ''}</td></tr>`;
       })
       .join('');
     parts.push(
@@ -226,7 +242,7 @@ export function renderHtml(report: Report): string {
 <header>
 <h1>smokejumper report</h1>
 <p>Run <code>${e(report.run.id)}</code> <span class="verdict verdict-${v.cls}">${v.label}</span></p>
-<ul class="counts" aria-label="Counts"><li><strong>${e(s.gating)}</strong> gating</li><li><strong>${e(s.new)}</strong> new</li><li><strong>${e(s.baseline)}</strong> baseline</li><li><strong>${e(s.suppressed)}</strong> suppressed</li><li><strong>${e(s.pages)}</strong> pages</li></ul>
+<ul class="counts" aria-label="Counts"><li><strong>${e(s.gating)}</strong> gating</li><li><strong>${e(s.new)}</strong> new</li><li><strong>${e(s.baseline)}</strong> baseline</li><li><strong>${e(s.suppressed)}</strong> suppressed</li><li><strong>${e(s.pages)}</strong> pages</li><li><strong>${e(s.flows.failed)}</strong> flows failed</li><li><strong>${e(s.judgments.fail)}</strong> judgments failed (advisory)</li></ul>
 </header>
 <main>
 ${parts.join('\n')}

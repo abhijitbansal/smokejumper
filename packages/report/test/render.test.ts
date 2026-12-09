@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReportSchema } from '@smokejumper/core';
+import { ReportSchema, type Finding } from '@smokejumper/core';
 import { renderHtml, renderJson } from '../src/index';
 import { finding, report } from './helpers';
 
@@ -193,9 +193,16 @@ describe('renderHtml', () => {
     expect(renderHtml(report([finding({ details: { helpUrl: 42 } })]))).not.toContain('rule help');
   });
 
-  it('gives every trace a show-trace command to copy', () => {
+  it('gives every trace a show-trace command to copy, with a note that it runs from the run folder', () => {
     const html = renderHtml(report());
-    expect(html).toContain('npx playwright show-trace traces/products@375.zip');
+    expect(html).toContain('<span class="muted">From the run folder (the one that holds report.html):</span><br><code>npx playwright show-trace traces/products@375.zip</code>');
+  });
+
+  it('gives evidence without a trace no show-trace hint and no run-folder note (control)', () => {
+    const html = renderHtml(report([finding({ evidence: { screenshot: 'screenshots/a.png' } })], { pages: [] }));
+    expect(html).toContain('href="screenshots/a.png"');
+    expect(html).not.toContain('show-trace');
+    expect(html).not.toContain('From the run folder');
   });
 
   it('shows the gating findings as cards before the full table, and only those', () => {
@@ -216,6 +223,112 @@ describe('renderHtml', () => {
   it('says there is nothing gating when no finding gates', () => {
     const html = renderHtml(report([finding({ gating: false, status: 'baseline' })]));
     expect(html).toContain('No gating findings.');
+  });
+
+  /** The "Needs attention" section: what the first screen says before the summary. */
+  const attention = (html: string): string => /<section aria-labelledby="h-needs-attention">([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
+
+  it('names the cause on the first screen of an incomplete run (exit 3): a flow that needs a model', () => {
+    const base = report([]);
+    const html = renderHtml({ ...base, summary: { ...base.summary, exitCode: 3, flows: { ...base.summary.flows, skipped: 1, needModel: 1 } } });
+    expect(attention(html)).toContain('<p>No gating findings, but 1 flow needs a model or a cached action.</p>');
+  });
+
+  it('joins several causes of an incomplete run like the PR comment does', () => {
+    const base = report([]);
+    const html = renderHtml({
+      ...base,
+      summary: { ...base.summary, exitCode: 3, budgetExhausted: true, flows: { ...base.summary.flows, needModel: 2 } },
+      pages: [{ ...base.pages[0]!, incomplete: ['console'] }],
+    });
+    expect(attention(html)).toContain(
+      '<p>No gating findings, but the budget ran out before the run completed, 1 page pass had a check that did not complete and 2 flows need a model or a cached action.</p>',
+    );
+  });
+
+  it('names the crash on the first screen of a crashed run (exit 2), escaped, before any gating card', () => {
+    const base = report([finding({ message: 'gating card text' })]);
+    const html = renderHtml({
+      ...base,
+      summary: { ...base.summary, exitCode: 2 },
+      warnings: ['run stopped early: browser <b>closed</b>'],
+    });
+    const text = attention(html);
+    expect(text).toContain('<p>The run stopped early after an error: browser &lt;b&gt;closed&lt;/b&gt;.</p>');
+    expect(text.indexOf('The run stopped early')).toBeLessThan(text.indexOf('gating card text'));
+    expect(text).not.toContain('<b>');
+  });
+
+  it('points a crashed run without a crash warning at the warnings', () => {
+    const base = report([]);
+    expect(attention(renderHtml({ ...base, summary: { ...base.summary, exitCode: 2 } }))).toContain('<p>The run stopped early after an error: see the warnings.</p>');
+  });
+
+  it.each([
+    ['exit 0 with nothing found', report([])],
+    ['exit 0 with a baseline finding', report([finding({ gating: false, status: 'baseline' })])],
+  ])('keeps exactly "No gating findings." for %s', (_label, r) => {
+    expect(attention(renderHtml(r))).toBe('<h2 id="h-needs-attention">Needs attention</h2><p>No gating findings.</p>');
+  });
+
+  it('counts failed flows and failed judgments in the header', () => {
+    const base = report([]);
+    const html = renderHtml({
+      ...base,
+      summary: { ...base.summary, flows: { passed: 1, healed: 0, failed: 2, skipped: 0 }, judgments: { pass: 0, fail: 3, unsure: 0, skipped: 0 } },
+    });
+    const counts = /<ul class="counts"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '';
+    expect(counts).toContain('<li><strong>2</strong> flows failed</li>');
+    expect(counts).toContain('<li><strong>3</strong> judgments failed (advisory)</li>');
+    // the old counts are still there
+    expect(counts).toContain('<li><strong>0</strong> gating</li>');
+    expect(counts).toContain('<li><strong>1</strong> pages</li>');
+  });
+
+  describe('a flow that passed only on a retry', () => {
+    const passedFlow = (flaky?: boolean) => ({
+      specId: 'checkout', route: '/checkout', flowId: 'place-order', viewport: 1440, status: 'passed' as const, attempts: flaky ? 2 : 1,
+      ...(flaky === undefined ? {} : { flaky }), steps: [], modelCalls: 0, durationMs: 10,
+    });
+    const flowRow = (html: string): string => /<tr><td><code>\/checkout<\/code><\/td>[\s\S]*?<\/tr>/.exec(html)?.[0] ?? '';
+
+    it('shows the flaky marker next to the status', () => {
+      expect(flowRow(renderHtml(report([], { flows: [passedFlow(true)] })))).toContain('<td>passed <span class="muted">(flaky: passed on a retry)</span></td>');
+    });
+
+    it.each([['no flaky field', undefined], ['flaky false', false]])('shows a plain status with %s (control)', (_label, flaky) => {
+      const row = flowRow(renderHtml(report([], { flows: [passedFlow(flaky)] })));
+      expect(row).toContain('<td>passed</td>');
+      expect(row).not.toContain('flaky');
+    });
+  });
+
+  describe('a finding group whose members differ in status', () => {
+    const group = (over: Partial<Finding>) => finding({ groupKey: 'g'.repeat(64), gating: false, ...over });
+    const reason = { pattern: '.legal', reason: 'accepted by the design team' };
+
+    it('does not show the first member suppression note on a row whose status is new', () => {
+      const html = renderHtml(
+        report([
+          group({ id: 'sup000000001', route: '/a', status: 'suppressed', suppression: reason }),
+          group({ id: 'new000000002', route: '/b', status: 'new' }),
+        ]),
+      );
+      expect(html).toContain('<tr id="finding-sup000000001"><td>high</td><td>new</td>');
+      expect(html).not.toContain('suppressed:');
+      expect(html).not.toContain('accepted by the design team');
+    });
+
+    it('still shows the note when every member of the group is suppressed (control)', () => {
+      const html = renderHtml(
+        report([
+          group({ id: 'sup000000001', route: '/a', status: 'suppressed', suppression: reason }),
+          group({ id: 'sup000000002', route: '/b', status: 'suppressed', suppression: reason }),
+        ]),
+      );
+      expect(html).toContain('<td>suppressed</td>');
+      expect(html).toContain('<span class="muted">suppressed: accepted by the design team</span>');
+    });
   });
 
   it('shows warnings, flows, judgments and impact when present', () => {
