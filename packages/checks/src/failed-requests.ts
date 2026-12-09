@@ -83,7 +83,7 @@ class FailedRequestsSession implements CheckSession {
     });
   }
 
-  /** A fetch or XHR to an origin named in apiOrigins (D154): reported like a same-origin one, with the full URL in the target. */
+  /** A fetch or XHR to an origin named in apiOrigins (D154): reported like a same-origin one, with the host and path in the target (D211). */
   private addApiOrigin(
     req: { method(): string; url(): string; resourceType(): string },
     outcome: string,

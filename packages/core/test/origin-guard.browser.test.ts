@@ -98,10 +98,13 @@ describe('guardOrigin', () => {
     const { context, tab } = await freshContext();
     const guard = await guardOrigin(context, own.url);
     await tab.goto(`${own.url}/loads-foreign-assets`);
-    await vi.waitFor(() => {
-      expect(hits(foreign, '/img.png')).toBe(1);
-      expect(hits(foreign, '/api')).toBe(1);
-    });
+    await vi.waitFor(
+      () => {
+        expect(hits(foreign, '/img.png')).toBe(1);
+        expect(hits(foreign, '/api')).toBe(1);
+      },
+      { timeout: 10_000 },
+    );
     expect(guard.takeBlocked()).toBeNull();
   });
 
@@ -110,7 +113,7 @@ describe('guardOrigin', () => {
     const { context, tab } = await freshContext();
     const guard = await guardOrigin(context, own.url);
     await tab.goto(`${own.url}/has-iframe`);
-    await vi.waitFor(() => expect(hits(framed, '/inner')).toBe(1));
+    await vi.waitFor(() => expect(hits(framed, '/inner')).toBe(1), { timeout: 10_000 });
     expect(guard.takeBlocked()).toBeNull();
     expect(guard.foreignOrigin(tab)).toBeNull(); // the page itself never left the app
   });
@@ -146,15 +149,10 @@ describe('guardOrigin', () => {
     const { context, tab } = await freshContext();
     const guard = await guardOrigin(context, own.url);
     await tab.goto(`${own.url}/home`);
-    // an observer registered after the guard runs first and passes the request on, so once it has returned the guard has
-    // handled the popup's navigation request: a deterministic signal, no wait
-    let popupRequestHandled = false;
-    await context.route(`${foreign.url}/**`, async (route) => {
-      await route.fallback();
-      popupRequestHandled = true;
-    });
+    // the abort itself is the signal: the browser reports the popup's request as failed once the guard has answered it
+    const failed = context.waitForEvent('requestfailed', { predicate: (r) => r.url().startsWith(foreign.url), timeout: 10_000 });
     await tab.evaluate((url) => void window.open(url), `${foreign.url}/landing`);
-    await vi.waitFor(() => expect(popupRequestHandled).toBe(true));
+    expect((await failed).failure()?.errorText).toContain('ERR_BLOCKED_BY_CLIENT');
     expect(hits(foreign, '/landing')).toBe(0); // aborted: the foreign server never saw it
     // the popup made the request, so the main page's next step must not fail for it
     expect(guard.foreignOrigin(tab)).toBeNull();

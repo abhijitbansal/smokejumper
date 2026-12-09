@@ -119,7 +119,7 @@ describe('duplicate-requests check across origins (Task 5.2)', () => {
     expect(summarize(r)).toEqual([]);
   });
 
-  it('crossOrigin: true counts the third-party beacon again, naming its origin in the target', async () => {
+  it('crossOrigin: true counts the third-party beacon again, naming its host in the target', async () => {
     const r = await run('trap-third-party-beacon', { checksConfig: { 'duplicate-requests': { allow: [], crossOrigin: true } } });
     expect(r.warnings).toEqual([]);
     expect(summarize(r)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${new URL(thirdParty.url).host}/beacon`, selector: undefined, suppressed: false }]);

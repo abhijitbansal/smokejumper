@@ -416,6 +416,23 @@ describe('executeRun', () => {
       expect(run.info()[0]).toMatch(/^\[1\/1\] \/p\/\[id\]@1440 0 findings \d+\.\ds$/);
     });
 
+    it('crawl: a secret in a page\'s query is redacted in the label (D178)', async () => {
+      await fresh();
+      const own = await startServer({ routes: { '/': page('Home', '<a href="/tok?token=s3cret-value&view=full">t</a>'), '/tok': page('Tok') } });
+      try {
+        const crawl = capture();
+        await executeRun(
+          basePlan({ baseURL: own.url, mode: 'crawl', crawl: { startURL: `${own.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [manyFindings(0, ['a note'])], log: crawl.log, browser },
+        );
+        expect(passLabels(crawl.info()).sort()).toEqual(['/@1440', '/tok?token=REDACTED&view=full@1440']);
+        expect(crawl.lines.join('\n')).not.toContain('s3cret-value');
+        expect(crawl.lines).toContain('debug /tok?token=REDACTED&view=full@1440: a note');
+      } finally {
+        await own.close();
+      }
+    });
+
     it('crawl: a page that differs from its route only by its query prints the query too', async () => {
       await fresh();
       const crawl = capture();

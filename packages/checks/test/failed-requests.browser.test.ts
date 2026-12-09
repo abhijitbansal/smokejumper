@@ -77,7 +77,7 @@ describe('failed-requests check', () => {
     expect(summarize(r), name).toEqual([]);
   });
 
-  it('flags a cross-origin script and stylesheet that fail, with the full URL in the target (R2)', async () => {
+  it('flags a cross-origin script and stylesheet that fail, with the host and path in the target (R2, D211)', async () => {
     const r = await run('trigger-cross-origin-script.html');
     expect(r.warnings).toEqual([]);
     // the host without the scheme: the fingerprint drops a `scheme://host`, so a bare host keeps it apart from the page's own path (D211)
