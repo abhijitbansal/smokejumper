@@ -108,12 +108,58 @@ function tlsFront(browser: Browser, port: number, hosts: string[] = ['localhost'
   return { browser: wrapped, restore: () => spy.mockRestore() };
 }
 
+/**
+ * A loopback server whose `held` pages answer only when the test releases them (a latch, not a timer), and that
+ * counts how many of them are waiting at once. A `plain` page answers at once.
+ */
+async function startLatchedServer(held: string[], plain: string[] = []) {
+  const gates = new Map<string, { opened: Promise<void>; open: () => void; left: Promise<void>; leave: () => void }>();
+  for (const path of held) {
+    let open: () => void = () => {};
+    let leave: () => void = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    const left = new Promise<void>((resolve) => (leave = resolve));
+    gates.set(path, { opened, open, left, leave });
+  }
+  const waiting: string[] = []; // held pages that were asked for and not released yet, in arrival order
+  let peak = 0;
+  const routes: Record<string, RouteHandler> = {};
+  for (const path of held) {
+    routes[path] = async (req, res) => {
+      waiting.push(path);
+      peak = Math.max(peak, waiting.length);
+      await gates.get(path)?.opened;
+      waiting.splice(waiting.indexOf(path), 1);
+      gates.get(path)?.leave();
+      return page(path)(req, res);
+    };
+  }
+  for (const path of plain) routes[path] = page(path);
+  const server = await startServer({ routes });
+  return {
+    ...server,
+    /** How many held pages are being waited on right now. */
+    inFlight: (): number => waiting.length,
+    /** The most held pages that were ever waited on at once. */
+    peak: (): number => peak,
+    /** The held page that has waited longest. */
+    oldest: (): string | undefined => waiting[0],
+    /** Lets the page go without waiting for the server to answer it. */
+    open: (path: string): void => gates.get(path)?.open(),
+    /** Lets the page go and resolves once it is no longer counted in `inFlight`. */
+    release: async (path: string): Promise<void> => {
+      gates.get(path)?.open();
+      await gates.get(path)?.left;
+    },
+    releaseAll: (): void => gates.forEach((gate) => gate.open()),
+  };
+}
+
 describe('executeRun', () => {
   let browser: Browser;
   let server: TestServer;
   let other: TestServer;
   let root: string;
-  const slowHits: number[] = [];
 
   const mkSpec = (name: string, frontmatter: string): Spec =>
     parseSpec(`---\n${frontmatter}\n---\n`, join(root, 'specs', `${name}.md`), root).spec;
@@ -147,10 +193,6 @@ describe('executeRun', () => {
         '/redir-same': respond.redirect('/b'),
         '/redir-cross': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
         '/file.pdf': respond.text(200, '%PDF', 'application/pdf'),
-        '/slow1': respond.delay(700, page('s1')),
-        '/slow2': respond.delay(700, page('s2')),
-        '/slow3': respond.delay(700, page('s3')),
-        '/slow4': respond.delay(700, page('s4')),
         '/whoami': page('who'),
         '/login': respond.cookie('session', 'from-setup', page('Login')),
         // /members wants the cookie only a working sign-in sets; the two setup routes decide whether it does
@@ -160,7 +202,6 @@ describe('executeRun', () => {
         '/setup-stale': page('Still signed out'),
       },
     });
-    void slowHits;
   });
   afterAll(async () => {
     await browser.close();
@@ -291,30 +332,39 @@ describe('executeRun', () => {
 
     it('stops scheduling pages after the first error, and lets a page already running finish into the partial result', async () => {
       await fresh();
-      const slow = mkSpec('slow', 'route: /slow1\npurpose: p\nstatus: approved');
-      const bad = mkSpec('bad', 'route: /whoami\npurpose: p\nauth: broken\nstatus: approved');
-      const queuedA = mkSpec('queued-a', 'route: /a\npurpose: p\nstatus: approved');
-      const queuedB = mkSpec('queued-b', 'route: /b\npurpose: p\nstatus: approved');
-      server.requests.length = 0;
-      // concurrency 2: the two workers take `slow` and `bad` first; `bad` fails at once, `slow` is still loading
-      const error = await interrupted(
-        executeRun(basePlan({ concurrency: 2, targets: [slow, bad, queuedA, queuedB].map(target) }), {
-          checks: [],
-          log: silentLogger,
-          browser,
-          auth: {
-            async storageStatePath(name) {
-              throw new InfraError(`auth "${name}" is not available`);
+      // /slow1 is held by the server until the auth stub throws, so the order is forced by a latch, not by a timer
+      const site = await startLatchedServer(['/slow1'], ['/whoami', '/a', '/b']);
+      try {
+        const slow = mkSpec('slow', 'route: /slow1\npurpose: p\nstatus: approved');
+        const bad = mkSpec('bad', 'route: /whoami\npurpose: p\nauth: broken\nstatus: approved');
+        const queuedA = mkSpec('queued-a', 'route: /a\npurpose: p\nstatus: approved');
+        const queuedB = mkSpec('queued-b', 'route: /b\npurpose: p\nstatus: approved');
+        // concurrency 2: the two workers take `slow` and `bad` first
+        const error = await interrupted(
+          executeRun(basePlan({ baseURL: site.url, concurrency: 2, targets: [slow, bad, queuedA, queuedB].map(target) }), {
+            checks: [],
+            log: silentLogger,
+            browser,
+            auth: {
+              async storageStatePath(name) {
+                // `slow` is loading (the server holds it) when `bad` fails; letting it go now makes it finish after the failure
+                await vi.waitFor(() => expect(site.inFlight()).toBe(1), { timeout: 15_000 });
+                site.open('/slow1');
+                throw new InfraError(`auth "${name}" is not available`);
+              },
             },
-          },
-        }),
-      );
-      expect((error.reason as Error).message).toBe('auth "broken" is not available');
-      // /slow1 was in flight when `bad` failed and finished; /a and /b were still queued and never started
-      expect(error.partial.pages.map((p) => p.route)).toEqual(['/slow1']);
-      expect(server.requests.map((q) => q.url)).not.toContain('/a');
-      expect(server.requests.map((q) => q.url)).not.toContain('/b');
-      expect(server.requests.map((q) => q.url)).toContain('/slow1');
+          }),
+        );
+        expect((error.reason as Error).message).toBe('auth "broken" is not available');
+        // /slow1 was in flight when `bad` failed and finished; /a and /b were still queued and never started
+        expect(error.partial.pages.map((p) => p.route)).toEqual(['/slow1']);
+        expect(site.requests.map((q) => q.url)).toContain('/slow1');
+        expect(site.requests.map((q) => q.url)).not.toContain('/a');
+        expect(site.requests.map((q) => q.url)).not.toContain('/b');
+      } finally {
+        site.releaseAll();
+        await site.close();
+      }
     });
 
     // Final review A5: `admit` runs between rounds, outside the pool, and resolves the auth state of the spec that a
@@ -398,20 +448,23 @@ describe('executeRun', () => {
           for (const [path, resolve] of finished) if (message.includes(` ${path}@1440 `)) resolve();
         },
       };
+      let running: Promise<unknown> = Promise.resolve();
       try {
-        const running = executeRun(
+        const run = executeRun(
           basePlan({ baseURL: site.url, concurrency: 3, targets: specs.map((spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null })) }),
           { checks: [warningCheck], log, browser },
         );
+        running = run;
         // all three pages are asked for before the first one is let go
         await vi.waitFor(() => expect(site.requests.filter((q) => order.includes(q.url))).toHaveLength(3), { timeout: 15_000 });
         for (const path of order) {
           release.get(path)?.();
           await done.get(path);
         }
-        return (await running).warnings;
+        return (await run).warnings;
       } finally {
         for (const resolve of release.values()) resolve();
+        await running.catch(() => undefined);
         await site.close();
       }
     };
@@ -697,23 +750,38 @@ describe('executeRun', () => {
     ).rejects.toThrow(/status 404/);
   });
 
-  it('concurrency 2 is faster than 1 on four slow pages', async () => {
+  // The pool size is the behaviour, so it is measured as how many pages the server is waiting on at once, with each
+  // page held by a latch and released one at a time. No clock is read.
+  it.each([
+    // concurrency, held pages waiting at the start, and after each of the four releases
+    [1, 1, [1, 1, 1, 0]],
+    [2, 2, [2, 2, 1, 0]],
+  ])('concurrency %i keeps %i of four held pages in flight, and takes the next one only when a page is released', async (concurrency, atStart, afterEachRelease) => {
     await fresh();
-    const specs = [1, 2, 3, 4].map((n) => mkSpec(`s${n}`, `route: /slow${n}\npurpose: p\nstatus: approved`));
-    const run = async (concurrency: number) => {
-      const t = Date.now();
-      await executeRun(
-        basePlan({
-          concurrency,
-          targets: specs.map((spec, i) => ({ spec, url: `/slow${i + 1}`, viewports: [1440], flowViewport: null })),
-        }),
+    const paths = ['/slow1', '/slow2', '/slow3', '/slow4'];
+    const site = await startLatchedServer(paths);
+    let running: Promise<unknown> = Promise.resolve();
+    try {
+      const specs = paths.map((path, i) => mkSpec(`s${i + 1}`, `route: ${path}\npurpose: p\nstatus: approved`));
+      const run = executeRun(
+        basePlan({ baseURL: site.url, concurrency, targets: specs.map((spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null })) }),
         { checks: [], log: silentLogger, browser },
       );
-      return Date.now() - t;
-    };
-    const serial = await run(1);
-    const parallel = await run(2);
-    expect(parallel).toBeLessThan(serial * 0.8);
+      running = run;
+      await vi.waitFor(() => expect(site.inFlight()).toBe(atStart), { timeout: 15_000 });
+      for (const expected of afterEachRelease) {
+        await site.release(site.oldest() as string);
+        await vi.waitFor(() => expect(site.inFlight()).toBe(expected), { timeout: 15_000 });
+      }
+      const outcome = await run;
+      expect(outcome.pages.map((p) => p.route).sort()).toEqual(paths);
+      expect(site.peak()).toBe(concurrency);
+    } finally {
+      // a failed assertion must not leave the run waiting on a held page or rejecting after the test is over
+      site.releaseAll();
+      await running.catch(() => undefined);
+      await site.close();
+    }
   });
 
   it('auth: the storage-state cookie reaches the page', async () => {
