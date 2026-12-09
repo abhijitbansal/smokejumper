@@ -2,6 +2,8 @@
 
 One package is published: `smokejumper`, from `packages/cli`. The six `@smokejumper/*` libraries are private and bundled into it (D13), so they are never published.
 
+0.1.0 ships without CI support (D196): the GitHub Action and the workflow `init` used to write are not part of the release, so nothing here runs or checks them.
+
 ## The owner goes first
 
 Publishing needs the owner, and nothing is registered yet (`docs/decisions-pending.md`):
@@ -70,7 +72,7 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
      echo "$out"
      ```
 
-     Note the directory `echo` prints: step 6 installs `smokejumper-0.1.0.tgz` from it.
+     Note the directory `echo` prints: the optional install below uses `smokejumper-0.1.0.tgz` from it.
 
      The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `README.md`, `package.json` and `skills/smokejumper/SKILL.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
    - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.mts`.
@@ -83,39 +85,20 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
      npx smokejumper init
      ```
 
-6. **Run the Action once on a runner (the owner, a release blocker: `docs/decisions-pending.md` P15).** The Action and the workflow `init` writes have never run on GitHub Actions: the plan's Task 6.4 was skipped, because it needs a repository on GitHub and an agent creates none. Do it once on a throwaway repository, with one pull request, and write down what you saw.
-
-   The package is not on npm yet, and the Action runs `npx --no-install smokejumper`, so install the tarball from step 5 instead of the registry. In the throwaway repository (copy `action/` and a small app, or `fixtures/held-out-vite`, into it, and call the Action as `uses: ./action`):
-
-   ```sh
-   cp "<the directory step 5 printed>/smokejumper-0.1.0.tgz" .
-   npm i -D ./smokejumper-0.1.0.tgz
-   git add smokejumper-0.1.0.tgz package.json package-lock.json
-   ```
-
-   Commit those three paths with the rest. The workflow must check out the repository, set up Node, run `npm ci` and then the Action, so that `node_modules/.bin/smokejumper` exists when the run step starts. These are the things no test can show:
-
-   - `set -m` with a background job (the start step) leaves the app running after its step ends, and the stop step's `kill -- -pid` ends it with its children.
-   - Chromium installs without `--with-deps` on `ubuntu-latest` (the install step passes none).
-   - The artifact listing has no `traces/` folder: the `!.../traces/**` exclusion in the upload step is the only thing that keeps traces, which hold the bypass header, out of the artifact. Open the artifact and list it.
-   - A run with gating findings posts the one pull request comment. Then drop `smokejumper` from `package.json`, rerun, and the job ends in exit 2 with the named "not installed" error.
-
-   The repository must also be public for other repositories to call the Action. Record the result in `docs/DECISIONS.md` (a new D entry) and commit it. A failure here is a fix, not a note: commit the fix, then rerun steps 1, 4 and 5 (the gate, the build and the package check) so they see the tree you will tag, and repack the tarball.
-
-7. **Tag the Action reference, then push the release commit and the tag.** `init` writes `uses: abhijitbansal/smokejumper/action@v0.1.0` (`packages/cli/src/init/templates.ts`), and that reference resolves only when the repository has a git tag `v0.1.0`. Tag HEAD, after every commit step 3 and step 6 made, so the tag names the tree the gate, the build and the Action run saw. The tag the publish step creates (`smokejumper@0.1.0`) has another name, so the tag goes first, before anything is on npm: otherwise every workflow `init` generates fails at job setup with "unable to resolve action".
+6. **Tag the release, then push the release commit and the tag.** Tag HEAD, after the commit step 3 made, so the tag names the tree the gate, the build and the package check saw. It is a plain release tag (`v0.1.0`). The tag the publish step creates (`smokejumper@0.1.0`) has another name, so this tag goes first, before anything is on npm.
 
    ```sh
    git tag v0.1.0
    git push origin main v0.1.0
    ```
 
-8. **Publish (the owner, logged in to npm).** `npx -y pnpm@12.23.0 changeset publish`. In this workspace changesets publishes through pnpm: it runs `pnpm publish --access public --tag latest --no-git-checks` in `packages/cli` (where `prepack` builds first), skips a version the registry already has, and creates the git tag `smokejumper@0.1.0`. Add `--otp <code>` when npm asks for a one-time password.
+7. **Publish (the owner, logged in to npm).** `npx -y pnpm@12.23.0 changeset publish`. In this workspace changesets publishes through pnpm: it runs `pnpm publish --access public --tag latest --no-git-checks` in `packages/cli` (where `prepack` builds first), skips a version the registry already has, and creates the git tag `smokejumper@0.1.0`. Add `--otp <code>` when npm asks for a one-time password.
 
-9. **Push the publish tag:** `git push origin smokejumper@0.1.0`.
+8. **Push the publish tag.** `git push origin smokejumper@0.1.0`.
 
-10. **Verify.** `npm view smokejumper@0.1.0 version` prints `0.1.0`, and in an empty directory `npx -y smokejumper@0.1.0 --version` prints it too. Then check the Action reference resolves: a workflow with `uses: abhijitbansal/smokejumper/action@v0.1.0` gets past job setup.
+9. **Verify.** `npm view smokejumper@0.1.0 version` prints `0.1.0`, and in an empty directory `npx -y smokejumper@0.1.0 --version` prints it too.
 
 ## After the release
 
-- A later release changes the Action reference in `packages/cli/src/init/templates.ts` and the docs to its own tag, and tags it before it publishes (step 7).
+- CI support (the Action and the workflow `init` writes) comes in a later release. D196 lists what that branch must verify on a real runner first.
 - Every later user-visible change to `smokejumper` gets a changeset: `npx -y pnpm@12.23.0 changeset`.

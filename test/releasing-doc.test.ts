@@ -8,31 +8,35 @@ const doc = readFileSync(join(root, 'docs', 'releasing.md'), 'utf8');
 const steps = doc.slice(doc.indexOf('## Steps'), doc.indexOf('## After the release'));
 const after = doc.slice(doc.indexOf('## After the release'));
 
-// `init` writes `uses: abhijitbansal/smokejumper/action@v0.1.0`: until that tag is on GitHub, every generated workflow
-// fails at job setup. The npm publish is what makes the package public, so the tag must exist before it.
+// 0.1.0 ships without CI support (D196): no Action run, no Action reference to resolve. The v0.1.0 tag is a plain release
+// tag. The npm publish is what makes the package public, so the tag must exist, pushed, before it.
 describe('docs/releasing.md step order', () => {
   const at = (needle: string): number => steps.indexOf(needle);
+  const headings = [...steps.matchAll(/^(\d+)\. \*\*([^*]+?)\.?\*\*/gm)].map((m) => [Number(m[1]), m[2]] as const);
+
+  it('lists nine numbered steps in order, with no step left from the Action run', () => {
+    expect(headings).toEqual([
+      [1, 'Gate'],
+      [2, 'Check the release plan'],
+      [3, 'Set the version'],
+      [4, 'Build'],
+      [5, 'Check the package'],
+      [6, 'Tag the release, then push the release commit and the tag'],
+      [7, 'Publish (the owner, logged in to npm)'],
+      [8, 'Push the publish tag'],
+      [9, 'Verify'],
+    ]);
+  });
 
   it('creates the v0.1.0 tag after the release commit is made', () => {
     expect(at('chore(release): smokejumper 0.1.0')).toBeGreaterThan(-1);
     expect(at('git tag v0.1.0')).toBeGreaterThan(at('chore(release): smokejumper 0.1.0'));
   });
 
-  // The Action run can end in a fix or a DECISIONS commit. A tag made before it would miss that commit, and
-  // the build and package checks of steps 4 and 5 would have looked at another tree than the one tagged.
-  it('runs the Action on a runner before the tag, and tags HEAD after whatever that run commits', () => {
-    const run = at('Run the Action once on a runner');
-    expect(run).toBeGreaterThan(at('Check the package'));
-    expect(at('git tag v0.1.0')).toBeGreaterThan(run);
-    expect(steps).toMatch(/Tag HEAD, after every commit step 3 and step 6 made/);
-    expect(steps).toMatch(/rerun steps 1, 4 and 5/);
-  });
-
-  // smokejumper is not on npm until step 8, and the Action runs `npx --no-install smokejumper`.
-  it('installs the tarball packed in step 5 into the throwaway repository, before the tag', () => {
-    const install = at('npm i -D ./smokejumper-0.1.0.tgz');
-    expect(install).toBeGreaterThan(at('pnpm@12.23.0 pack'));
-    expect(install).toBeLessThan(at('git tag v0.1.0'));
+  // A tag made before the build and package checks would name a tree they never looked at.
+  it('tags HEAD after the build and the package check, after the release commit', () => {
+    expect(at('git tag v0.1.0')).toBeGreaterThan(at('Check the package'));
+    expect(steps).toMatch(/Tag HEAD, after the commit step 3 made/);
   });
 
   it('pushes the release commit and the v0.1.0 tag before changeset publish', () => {
@@ -45,7 +49,17 @@ describe('docs/releasing.md step order', () => {
     expect(after).not.toContain('git tag v0.1.0');
   });
 
-  it('names the checks of the Action that nobody has seen run on a runner', () => {
-    for (const unverified of ['set -m', 'kill -- -pid', '--with-deps', 'traces/**']) expect(steps).toContain(unverified);
+  // CI is deferred: the Action has not run on a runner, so the release neither runs it nor checks its reference.
+  it('does not run or verify the GitHub Action, and does not install the tarball into a throwaway repository', () => {
+    for (const gone of ['Action', 'action@', 'throwaway', 'set -m', '--with-deps', 'traces/**', 'unable to resolve']) {
+      expect(steps, gone).not.toContain(gone);
+    }
+    for (const gone of ['action@', 'throwaway', 'set -m', 'P15']) expect(doc, gone).not.toContain(gone);
+  });
+
+  it('refers only to steps that exist', () => {
+    const referred = [...doc.matchAll(/\bsteps? (\d+)/g)].map((m) => Number(m[1]));
+    expect(referred.length).toBeGreaterThan(0);
+    for (const n of referred) expect(n).toBeLessThanOrEqual(headings.length);
   });
 });
