@@ -169,6 +169,11 @@ export function summary(report: Report, reportPath: string, opts: GlobalOptions)
   if (s.exitCode === 3 && needModel > 0) {
     lines.push(`INCOMPLETE: ${needModel} ${needModel === 1 ? 'flow needs' : 'flows need'} a model or a cached action`);
   }
+  // exit 3 means nothing gates (exit 1 wins), so the reasons are exactly why the run is incomplete
+  if (s.exitCode === 3) {
+    const reasons = incompleteReasons(report);
+    if (reasons.length > 0) lines.push(`INCOMPLETE: ${reasons.join('; ')}`);
+  }
   if (flaky > 0) lines.push(`${flaky} ${flaky === 1 ? 'flow' : 'flows'} passed only on a retry (flaky)`);
   if (!opts.quiet) {
     const gating = report.findings.filter((f) => f.gating);

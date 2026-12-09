@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import type { Report } from '@smokejumper/core';
 import { printImpact } from '../src/commands/run';
 import { summary } from '../src/commands/shared';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 
+type Page = Report['pages'][number];
 const lines = (text: string): string[] => text.split('\n');
 
 describe('summary: text from the report is one plain line', () => {
@@ -17,6 +19,64 @@ describe('summary: text from the report is one plain line', () => {
     expect(out).toContain('careful ::warning::injected [31m');
     for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
     expect(out).not.toContain('\u001b');
+  });
+});
+
+describe('summary: why a run is INCOMPLETE (exit 3)', () => {
+  /** A report that exits 3: nothing gates, and `over` says what was left unfinished. */
+  function incomplete(over: { skipped?: boolean; incomplete?: string[]; budgetExhausted?: boolean; needModel?: number }): Report {
+    const base = richReport();
+    const [first, second] = base.pages;
+    return {
+      ...base,
+      findings: [],
+      pages: [
+        { ...(first as Page), ...(over.incomplete ? { incomplete: over.incomplete } : {}) },
+        second as Page,
+        { ...(first as Page), route: '/late', ...(over.skipped ? { skipped: 'time' as const } : {}) },
+      ],
+      summary: { ...base.summary, exitCode: 3, gating: 0, budgetExhausted: over.budgetExhausted ?? false, flows: { ...base.summary.flows, needModel: over.needModel ?? 0 } },
+    };
+  }
+  const reasonLine = (out: string): string | undefined => lines(out).find((l) => l.startsWith('INCOMPLETE:'));
+
+  it('names pass skipped for the time budget', () => {
+    expect(reasonLine(summary(incomplete({ skipped: true }), '/r/report.html', {}))).toBe('INCOMPLETE: 1 page pass skipped for the time budget');
+  });
+
+  it('names a check that did not finish', () => {
+    expect(reasonLine(summary(incomplete({ incomplete: ['console'] }), '/r/report.html', {}))).toBe('INCOMPLETE: a check did not finish on 1 page pass');
+  });
+
+  it('names an exhausted budget when no page pass shows why', () => {
+    expect(reasonLine(summary(incomplete({ budgetExhausted: true }), '/r/report.html', {}))).toBe('INCOMPLETE: the budget ran out');
+  });
+
+  it('joins several reasons with a semicolon', () => {
+    const out = summary(incomplete({ skipped: true, incomplete: ['console'] }), '/r/report.html', {});
+    expect(reasonLine(out)).toBe('INCOMPLETE: 1 page pass skipped for the time budget; a check did not finish on 1 page pass');
+  });
+
+  it('keeps the flow line and adds the reason line when both apply', () => {
+    const out = summary(incomplete({ skipped: true, needModel: 2 }), '/r/report.html', {});
+    expect(lines(out)).toContain('INCOMPLETE: 2 flows need a model or a cached action');
+    expect(lines(out)).toContain('INCOMPLETE: 1 page pass skipped for the time budget');
+  });
+
+  it('prints only the flow line when that is the whole cause', () => {
+    const out = summary(incomplete({ needModel: 1 }), '/r/report.html', {});
+    expect(lines(out).filter((l) => l.startsWith('INCOMPLETE:'))).toEqual(['INCOMPLETE: 1 flow needs a model or a cached action']);
+  });
+
+  it('prints the reason with --quiet too, like the flow line', () => {
+    expect(reasonLine(summary(incomplete({ skipped: true }), '/r/report.html', { quiet: true }))).toBe('INCOMPLETE: 1 page pass skipped for the time budget');
+  });
+
+  it.each([0, 1])('prints no INCOMPLETE line for exit %i, even when a page pass was skipped (control)', (exitCode) => {
+    const report = incomplete({ skipped: true });
+    const out = summary({ ...report, summary: { ...report.summary, exitCode: exitCode as 0 | 1 } }, '/r/report.html', {});
+    expect(reasonLine(out)).toBeUndefined();
+    expect(out).toContain(`(exit ${exitCode})`);
   });
 });
 
