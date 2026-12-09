@@ -17,6 +17,7 @@ import { runFlowPass } from './flow-pass';
 import { classifyLanding, isSameSiteMove } from './landing';
 import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
+import { mergePassWarnings, type PassWarning } from './pass-warnings';
 import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -61,7 +62,10 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const caches = new Map<string, Promise<{ api: APIRequestContext; links: LinkStatusCache; dispose?: () => Promise<void> }>>();
   const pages: PageResult[] = [];
   const findings: RunOutcome['findings'] = [];
+  // Run-level warnings (origin moves, skipped links, round notes) in the order they are produced; the warnings of the
+  // passes are collected apart and merged into a fixed order at the end (D203).
   const warnings: string[] = [];
+  const passWarnings: PassWarning[] = [];
   const flowResults: FlowResult[] = [];
   const judgments: Judgment[] = [];
   let budgetExhausted = false;
@@ -198,7 +202,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     }
     const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
     pages.push(page);
-    for (const w of result.warnings) warnings.push(`${job.route}@${job.width}: ${w}`);
+    for (const message of result.warnings) passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
     for (const f of result.findings) {
       const evidence: Evidence = { ...f.evidence };
       const out = { ...f, evidence } as RunOutcome['findings'][number];
@@ -256,7 +260,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     pages.push(result.page);
     flowResults.push(...result.flows);
     judgments.push(...result.judgments);
-    for (const w of result.warnings) warnings.push(`${route}@${width} (flows): ${w}`);
+    for (const message of result.warnings) passWarnings.push({ route, kind: 'flows', width, message });
     for (const f of result.findings) {
       const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
       const line = specLineFor(spec, f.checkId, f.suppressedBy?.pattern);
@@ -500,6 +504,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     if (!deps.browser) await browser.close();
   }
 
+  warnings.push(...mergePassWarnings(passWarnings));
   for (const w of [...refreshNotes, ...(deps.flows?.warnings?.() ?? []), ...(deps.judge?.warnings?.() ?? [])]) {
     if (!warnings.includes(w)) warnings.push(w);
   }

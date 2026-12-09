@@ -97,7 +97,10 @@ describe('flow pass', () => {
     expect(outcome.pages.filter((p) => p.kind === 'page').map((p) => p.viewport).sort((a, b) => a - b)).toEqual([375, 1440]);
     expect(outcome.warnings).toContain('/shop@1440 (flows): listener saw 2 pings');
     expect(outcome.warnings.filter((w) => w.includes('(flows)') && w.includes('page-pass-only'))).toEqual([]);
-    expect(outcome.warnings.filter((w) => w.includes('page-pass-only')).length).toBe(2); // positive control: it did run in both page passes
+    // positive control: it did run in both page passes (D203: one line that names both viewports)
+    expect(outcome.warnings.filter((w) => w.includes('page-pass-only'))).toEqual([
+      '/shop@375,1440: check overflow failed during collect: a page-pass-only check must not run in the flow pass',
+    ]);
   });
 
   it('a flows page that was redirected to another origin runs no flow and no check there', async () => {

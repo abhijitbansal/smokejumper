@@ -5,7 +5,7 @@ import { chromium, request as pwRequest, type Browser, type BrowserContext } fro
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
 import { parseSpec, resolveConfig, ConfigError, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { startWsCutter } from '../../../test/helpers/ws-cutter';
 import {
   buildReport,
@@ -346,6 +346,114 @@ describe('executeRun', () => {
         const report = buildReport(error.partial, { ...meta, mode: 'crawl', baseURL: site.url, crash: (error.reason as Error).message }, { baseline: null, specs: [members] });
         expect(report.summary.exitCode).toBe(2);
         expect(report.pages).toHaveLength(1);
+      } finally {
+        await site.close();
+      }
+    });
+  });
+
+  // Final review F21, FA #8: pages and findings were sorted but `warnings` kept the order the jobs finished in, and a
+  // warning that does not depend on the width was written once per viewport.
+  describe('pass warnings (D203)', () => {
+    /** A check whose pass always warns, so each page gives one pass warning that names its own path. */
+    const warningCheck: CheckPlugin = {
+      id: 'overflow',
+      listener: false,
+      create: (ctx) => ({
+        async setup() {},
+        async collect() {},
+        async evaluate(): Promise<RawFinding[]> {
+          return [];
+        },
+        warnings: () => [`saw ${new URL(ctx.url).pathname}`],
+      }),
+    };
+
+    /**
+     * Runs `/o1`, `/o2` and `/o3` at concurrency 3. Each page's response is held by the server until the test releases it,
+     * in `order`, and the next release waits for the progress line of the pass that the last one let finish: the passes
+     * finish in exactly that order, with no timer deciding it.
+     */
+    const runFinishingIn = async (order: string[]): Promise<string[]> => {
+      await fresh();
+      const specs = ['/o1', '/o2', '/o3'].map((route, i) => mkSpec(`o${i + 1}`, `route: ${route}\npurpose: p\nstatus: approved`));
+      const release = new Map<string, () => void>();
+      const held = new Map<string, Promise<void>>(order.map((path) => [path, new Promise<void>((resolve) => release.set(path, resolve))]));
+      const finished = new Map<string, () => void>();
+      const done = new Map<string, Promise<void>>(order.map((path) => [path, new Promise<void>((resolve) => finished.set(path, resolve))]));
+      const site = await startServer({
+        routes: Object.fromEntries(
+          order.map((path): [string, RouteHandler] => [
+            path,
+            async (req, res) => {
+              await held.get(path);
+              return page(path)(req, res);
+            },
+          ]),
+        ),
+      });
+      const log = {
+        ...silentLogger,
+        info: (message: string) => {
+          for (const [path, resolve] of finished) if (message.includes(` ${path}@1440 `)) resolve();
+        },
+      };
+      try {
+        const running = executeRun(
+          basePlan({ baseURL: site.url, concurrency: 3, targets: specs.map((spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null })) }),
+          { checks: [warningCheck], log, browser },
+        );
+        // all three pages are asked for before the first one is let go
+        await vi.waitFor(() => expect(site.requests.filter((q) => order.includes(q.url))).toHaveLength(3), { timeout: 15_000 });
+        for (const path of order) {
+          release.get(path)?.();
+          await done.get(path);
+        }
+        return (await running).warnings;
+      } finally {
+        for (const resolve of release.values()) resolve();
+        await site.close();
+      }
+    };
+
+    it('gives the same warnings whichever pass finishes first', async () => {
+      const forward = await runFinishingIn(['/o1', '/o2', '/o3']);
+      const reverse = await runFinishingIn(['/o3', '/o2', '/o1']);
+      expect(forward).toEqual(['/o1@1440: saw /o1', '/o2@1440: saw /o2', '/o3@1440: saw /o3']);
+      expect(reverse).toEqual(forward);
+    });
+
+    it('writes a warning that does not depend on the width once, naming every viewport that gave it', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/go': respond.redirect('/home'), '/home': page('Home') } });
+      try {
+        const spec = mkSpec('go', 'route: /go\npurpose: p\nstatus: approved');
+        const outcome = await executeRun(
+          basePlan({ baseURL: site.url, targets: [{ spec, url: '/go', viewports: [375, 768, 1440], flowViewport: null }] }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.warnings).toEqual(['/go@375,768,1440: landed on /home instead of /go; checked where it landed']);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('keeps the run-level warnings, in the order they came, before the pass warnings', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: { '/': page('Home', '<a href="/bye">bye</a> <a href="/a">a</a> <a href="/b">b</a>'), '/bye': respond.redirect('/logout'), '/logout': page('Out'), '/a': page('A'), '/b': page('B') },
+      });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, concurrency: 3, crawl: { startURL: `${site.url}/`, maxPages: 2, excludes: [], viewports: [1440] } }),
+          { checks: [warningCheck], log: silentLogger, browser },
+        );
+        expect(outcome.warnings).toEqual([
+          `link ${site.url}/bye redirects to the excluded path /logout; not visited`,
+          `crawl stopped at maxPages (2); 1 more link(s) not visited`,
+          '/@1440: saw /',
+          '/a@1440: saw /a',
+        ]);
       } finally {
         await site.close();
       }
