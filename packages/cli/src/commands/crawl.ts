@@ -52,7 +52,8 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
   const found = await loadConfig(cwd, options.config);
   // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)
   const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
-  if (foreign) io.err(`crawl: ${start.origin} is not this project's baseURL; running anonymously\n`);
+  const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously`;
+  if (foreign) io.err(`${notice}\n`);
   // The project's http options (D154) are for its own origin: an anonymous crawl takes none of them. Headers given
   // for this run in SMOKEJUMPER_HEADERS are the owner's word for the URL being crawled and always apply.
   const config: ResolvedConfig = applyEnvHeaders(
@@ -78,7 +79,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
     reachableURL: url,
     specs,
     targets: [],
-    ...(foreign && found ? { anonymous: true, projectOrigin: new URL(found.baseURL).origin } : {}),
+    ...(foreign && found ? { anonymous: true, projectOrigin: new URL(found.baseURL).origin, notices: [notice] } : {}),
     crawl: {
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,

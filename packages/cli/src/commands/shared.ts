@@ -103,6 +103,8 @@ export interface ExecuteArgs {
   anonymous?: boolean;
   /** with `anonymous`: the origin of the project's baseURL, which the crawl is not of (`baseline` names it in its refusal) */
   projectOrigin?: string;
+  /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
+  notices?: string[];
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
@@ -254,6 +256,7 @@ export async function buildRunReport(
   }
 
   if (ai) outcome.warnings.push(...ai.warnings);
+  outcome.warnings.push(...(args.notices ?? []));
   if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;
 
   const baseline = opts.useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;

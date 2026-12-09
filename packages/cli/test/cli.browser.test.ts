@@ -141,6 +141,8 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
         expect(await exists(marker), 'the setup module was imported').toBe(false);
         expect(await exists(gone), 'a state file was written').toBe(false);
         expect(r.code).toBe(0);
+        // the report says so too, so a PASS in report.json or the PR comment is not read as the project's own
+        expect((await latestRun(cwd)).report.warnings).toContain(NOTICE(foreign.url));
         // both pages were crawled, so the spec for /clean and the one for /a had every chance to apply
         expect((await latestRun(cwd)).report.pages.map((p: { route: string }) => p.route).sort()).toEqual(['/a', '/clean']);
       });
@@ -165,12 +167,14 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
         const own = await authProject(server.url);
         const ownRun = await runCli(['crawl', `${server.url}/clean`], { cwd: own.cwd });
         expect(ownRun.stderr).not.toContain('running anonymously');
+        expect((await latestRun(own.cwd)).report.warnings.filter((w: string) => w.includes('running anonymously'))).toEqual([]);
         expect(await exists(own.marker), 'auth setup ran for the project origin').toBe(true);
         expect(await exists(own.gone)).toBe(true);
 
         const optIn = await authProject(server.url);
         const r = await runCli(['crawl', `${foreign.url}/clean`, '--project'], { cwd: optIn.cwd });
         expect(r.stderr).not.toContain('running anonymously');
+        expect((await latestRun(optIn.cwd)).report.warnings.filter((w: string) => w.includes('running anonymously'))).toEqual([]);
         expect(await exists(optIn.marker), 'auth setup ran with --project').toBe(true);
         expect(await exists(optIn.gone)).toBe(true);
       });
