@@ -126,20 +126,36 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
             ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
           }),
         }));
-      for (const { session } of attemptSessions) await session.setup(attemptPage);
-      return { page: attemptPage, requestLog: attemptLog, sessions: attemptSessions };
+      // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)
+      const ready: Array<{ plugin: CheckPlugin; session: CheckSession }> = [];
+      for (const entry of attemptSessions) {
+        try {
+          await entry.session.setup(attemptPage);
+          ready.push(entry);
+        } catch (e) {
+          noteThrown(entry.plugin.id, 'setup', e);
+        }
+      }
+      return { page: attemptPage, requestLog: attemptLog, sessions: ready };
+    };
+
+    /** Listener checks that threw: the flows page may not be called clean for them (D140). */
+    const incomplete = new Set<string>();
+    const noteThrown = (checkId: string, phase: string, e: unknown): void => {
+      warnings.push(`check ${checkId} failed during ${phase}: ${(e as Error).message.split('\n')[0]}`);
+      incomplete.add(checkId);
     };
 
     let { page, requestLog, sessions } = await startAttempt();
     let status: number | null = null;
     let navigated = false;
     let navigationError = '';
-    /** Listener checks that threw: the flows page may not be called clean for them (D140). */
-    const incomplete = new Set<string>();
     for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
       try {
         status = (await page.goto(url, { waitUntil: 'load', timeout: navigationMs }))?.status() ?? null;
         navigated = true;
+        // a page that needed its retry is not clean: say so, the first error is otherwise lost (D207)
+        if (navigationError !== '') warnings.push(`navigation to ${url} failed once and succeeded on the retry: ${navigationError}`);
       } catch (e) {
         navigationError = (e as Error).message.split('\n')[0] as string;
         if (attempt < NAVIGATION_ATTEMPTS) {
@@ -179,8 +195,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         try {
           await session.collect(page);
         } catch (e) {
-          warnings.push(`check ${plugin.id} failed during collect: ${(e as Error).message.split('\n')[0]}`);
-          incomplete.add(plugin.id);
+          noteThrown(plugin.id, 'collect', e);
         }
       }
       for (const flow of spec.frontmatter.flows) {
@@ -198,21 +213,33 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       }
       if (input.judge && spec.frontmatter.invariants.length > 0) {
         phase = 'judge';
+        let judgeSkipped = false;
         if (flows.length > 0) {
           // invariants describe the spec's page; the flows may have left the browser on another one
           try {
             await page.goto(url, { waitUntil: 'load', timeout: navigationMs });
             await page.waitForLoadState('networkidle', { timeout: networkIdleMs }).catch(() => undefined);
             await page.waitForTimeout(settleMs);
+            // a flow that signs out sends the reload to the login page: judging that page would send its snapshot to the
+            // model and give a wrong verdict. The flows already ran on the right page, so this is a warning, no finding (D135)
+            const after = classify();
+            if (after !== null) {
+              const landed = new URL(page.url());
+              const where = landed.origin === new URL(url).origin ? landed.pathname : `${landed.origin}${landed.pathname}`;
+              warnings.push(`judge skipped for ${spec.id}: after the flows the page was sent to ${where} (${after})`);
+              judgeSkipped = true;
+            }
           } catch (e) {
             warnings.push(`could not reload ${url} for the judge: ${(e as Error).message.split('\n')[0]}`);
           }
         }
-        try {
-          judgments.push(...(await input.judge.judge(page, { spec, runDir: input.runDir, baseURL: input.baseURL })));
-        } catch (e) {
-          if ((e as Error).name === 'CacheError') throw e;
-          warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+        if (!judgeSkipped) {
+          try {
+            judgments.push(...(await input.judge.judge(page, { spec, runDir: input.runDir, baseURL: input.baseURL })));
+          } catch (e) {
+            if ((e as Error).name === 'CacheError') throw e;
+            warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+          }
         }
       }
     }
@@ -237,10 +264,13 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
           raw.push({ ...f, route, url, viewport: input.width, specId: spec.id, evidence: {} });
         }
       } catch (e) {
-        warnings.push(`check ${plugin.id} failed during evaluate: ${(e as Error).message.split('\n')[0]}`);
-        incomplete.add(plugin.id);
+        noteThrown(plugin.id, 'evaluate', e);
       }
-      warnings.push(...(session.warnings?.() ?? []));
+      try {
+        warnings.push(...(session.warnings?.() ?? []));
+      } catch (e) {
+        noteThrown(plugin.id, 'warnings', e);
+      }
     }
     for (const flow of flows) {
       if (flow.status !== 'failed' && flow.status !== 'error') continue;

@@ -187,21 +187,39 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         }),
       }));
       const attemptLog = recordRequests(attemptPage);
-      for (const { session } of attemptSessions) await session.setup(attemptPage);
-      return { page: attemptPage, requestLog: attemptLog, sessions: attemptSessions };
+      // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)
+      const ready: Array<{ plugin: CheckPlugin; session: CheckSession }> = [];
+      for (const entry of attemptSessions) {
+        try {
+          await entry.session.setup(attemptPage);
+          ready.push(entry);
+        } catch (e) {
+          noteThrown(entry.plugin.id, 'setup', e);
+        }
+      }
+      return { page: attemptPage, requestLog: attemptLog, sessions: ready };
+    };
+
+    /** Checks that threw: the page may not be called clean for them (D140). */
+    const incomplete = new Set<string>();
+    const noteThrown = (checkId: string, phase: string, e: unknown): void => {
+      warnings.push(`check ${checkId} failed during ${phase}: ${(e as Error).message.split('\n')[0]}`);
+      incomplete.add(checkId);
     };
 
     let { page, requestLog, sessions } = await startAttempt();
     let status: number | null = null;
     let navigated = false;
     let navigationError: string | null = null;
-    /** Checks that threw: the page may not be called clean for them (D140). */
-    const incomplete = new Set<string>();
     for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
       try {
         const response = await page.goto(input.url, { waitUntil: 'load', timeout: navigationMs });
         status = response?.status() ?? null;
         navigated = true;
+        // a page that needed its retry is not clean: say so, the first error is otherwise lost (D207)
+        if (navigationError !== null) {
+          warnings.push(`navigation to ${input.url} failed once and succeeded on the retry: ${navigationError}`);
+        }
       } catch (e) {
         navigationError = (e as Error).message.split('\n')[0] as string;
         if (attempt < NAVIGATION_ATTEMPTS) {
@@ -247,8 +265,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         try {
           await session.collect(page);
         } catch (e) {
-          warnings.push(`check ${plugin.id} failed during collect: ${(e as Error).message.split('\n')[0]}`);
-          incomplete.add(plugin.id);
+          noteThrown(plugin.id, 'collect', e);
         }
       }
     }
@@ -271,11 +288,18 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       try {
         for (const finding of await session.evaluate()) raw.push({ finding });
       } catch (e) {
-        warnings.push(`check ${plugin.id} failed during evaluate: ${(e as Error).message.split('\n')[0]}`);
-        incomplete.add(plugin.id);
+        noteThrown(plugin.id, 'evaluate', e);
       }
-      Object.assign(metrics, session.metrics?.() ?? {});
-      warnings.push(...(session.warnings?.() ?? []));
+      try {
+        Object.assign(metrics, session.metrics?.() ?? {});
+      } catch (e) {
+        noteThrown(plugin.id, 'metrics', e);
+      }
+      try {
+        warnings.push(...(session.warnings?.() ?? []));
+      } catch (e) {
+        noteThrown(plugin.id, 'warnings', e);
+      }
     }
 
     let links: string[] = [];

@@ -62,10 +62,10 @@ describe('flow pass', () => {
     }),
   };
 
-  async function run(s: Spec, flows: FlowExecutor, extra: { judge?: Judge; viewports?: number[]; checks?: CheckPlugin[] } = {}) {
+  async function run(s: Spec, flows: FlowExecutor, extra: { judge?: Judge; viewports?: number[]; flowViewport?: number; checks?: CheckPlugin[] } = {}) {
     const runDir = await makeTempDir('sj-fp-');
     const plan: RunPlan = {
-      mode: 'run', baseURL: server.url, targets: [{ spec: s, url: '/shop', viewports: extra.viewports ?? [375, 1440], flowViewport: null }],
+      mode: 'run', baseURL: server.url, targets: [{ spec: s, url: '/shop', viewports: extra.viewports ?? [375, 1440], flowViewport: extra.flowViewport ?? null }],
       specs: [s], excludes: [], concurrency: 2, devServer: false, runDir, deadline: Date.now() + 60_000,
     };
     const outcome = await executeRun(plan, { checks: extra.checks ?? [], log: silentLogger, browser, flows, ...(extra.judge ? { judge: extra.judge } : {}) });
@@ -238,6 +238,9 @@ describe('flow pass', () => {
       expect(outcome.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'passed'], ['pay', 'passed']]);
       expect(outcome.findings).toEqual([]);
       expect(outcome.warnings.filter((w) => w.includes('navigation failed'))).toEqual([]);
+      // the retry is visible: the report shows the page was flaky (D139)
+      expect(outcome.warnings).toHaveLength(1);
+      expect(outcome.warnings[0]!.startsWith(`/shop@1440 (flows): navigation to ${flaky.url}/shop failed once and succeeded on the retry: `)).toBe(true);
     } finally {
       await flaky.close();
     }
@@ -341,6 +344,88 @@ describe('flow pass', () => {
     expect(outcome.pages.filter((p) => p.kind === 'flows').map((p) => p.incomplete)).toEqual([undefined]);
   });
 
+  it('a listener check that throws in setup or warnings marks the flows page incomplete and the run goes on (D140)', async () => {
+    const throwing = (id: CheckPlugin['id'], where: 'setup' | 'warnings'): CheckPlugin => ({
+      id,
+      listener: true,
+      create: () => ({
+        async setup() {
+          if (where === 'setup') throw new Error('setup boom\nsecond line');
+        },
+        async collect() {},
+        async evaluate() {
+          return [{ checkId: id, target: 'x', severity: 'high', gating: true, message: `${id} ran` }];
+        },
+        warnings: () => {
+          if (where === 'warnings') throw new Error('warnings boom\nsecond line');
+          return [];
+        },
+      }),
+    });
+    const ran: string[] = [];
+    const flows: FlowExecutor = { async run(_p, input) { ran.push(input.flow.id); return flowResult(input.flow.id, 'passed'); } };
+    const { outcome } = await run(spec(FLOWS), flows, { checks: [throwing('console', 'setup'), throwing('failed-requests', 'warnings')], viewports: [], flowViewport: 1440 });
+    const flowsPage = outcome.pages.find((p) => p.kind === 'flows')!;
+    expect([...(flowsPage.incomplete ?? [])].sort()).toEqual(['console', 'failed-requests']);
+    expect(ran).toEqual(['buy', 'pay']);
+    expect(outcome.warnings.filter((w) => w.includes('failed during')).sort()).toEqual([
+      '/shop@1440 (flows): check console failed during setup: setup boom',
+      '/shop@1440 (flows): check failed-requests failed during warnings: warnings boom',
+    ]);
+    // the listener whose setup was fine still reports its finding; the one whose setup threw is not evaluated
+    expect(outcome.findings.filter((f) => f.checkId !== 'page').map((f) => f.checkId)).toEqual(['failed-requests']);
+  });
+
+  it('a failed-setup retry attempt marks the flows page incomplete too (the first goto dropped)', async () => {
+    let hits = 0;
+    const html = respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main></body></html>');
+    const flaky = await startServer({
+      routes: {
+        '/shop': (req, res) => {
+          hits++;
+          if (hits === 1) {
+            req.socket.destroy();
+            return;
+          }
+          html(req, res);
+        },
+      },
+    });
+    try {
+      let created = 0;
+      const check: CheckPlugin = {
+        id: 'console',
+        listener: true,
+        create: () => {
+          const attempt = ++created;
+          return {
+            async setup() {
+              if (attempt === 2) throw new Error('retry setup boom');
+            },
+            async collect() {},
+            async evaluate() {
+              return [];
+            },
+          };
+        },
+      };
+      const flows: FlowExecutor = { async run(_p, input) { return flowResult(input.flow.id, 'passed'); } };
+      const s = spec(FLOWS);
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: flaky.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir: await makeTempDir('sj-fp-'), deadline: Date.now() + 60_000,
+        },
+        { checks: [check], log: silentLogger, browser, flows },
+      );
+      expect(outcome.pages.find((p) => p.kind === 'flows')!.incomplete).toEqual(['console']);
+      expect(outcome.warnings).toContain('/shop@1440 (flows): check console failed during setup: retry setup boom');
+      expect(outcome.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'passed'], ['pay', 'passed']]);
+    } finally {
+      await flaky.close();
+    }
+  });
+
   it('a failed expectation names the step index after the last step; skipped and healed flows raise nothing', async () => {
     const flows: FlowExecutor = {
       async run(_page, input) {
@@ -383,6 +468,69 @@ describe('flow pass', () => {
     const judge: Judge = { async judge(page) { seen.push(new URL(page.url()).pathname); return []; } };
     await run(spec(FLOWS, 'invariants:\n  - Totals add up\n'), flows, { judge });
     expect(seen).toEqual(['/shop']);
+  });
+
+  describe('the judge reload after the flows is classified like the first load (D135)', () => {
+    // /shop answers until a flow sets the `signedout` cookie; then it sends the browser to /login (same origin)
+    const shopServer = () =>
+      startServer({
+        routes: {
+          '/shop': (req, res) => {
+            if (/(^|;\s*)signedout=1/.test(req.headers.cookie ?? '')) return respond.redirect('/login')(req, res);
+            respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main></body></html>')(req, res);
+          },
+          '/login': respond.html('<!doctype html><html lang="en"><title>l</title><body><main><h1>Login</h1></main></body></html>'),
+        },
+      });
+    const runOn = async (site: TestServer, flows: FlowExecutor, judge: Judge) => {
+      const s = spec(FLOWS, 'invariants:\n  - Totals add up\n');
+      return executeRun(
+        {
+          mode: 'run', baseURL: site.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir: await makeTempDir('sj-fp-'), deadline: Date.now() + 60_000,
+        },
+        { checks: [], log: silentLogger, browser, flows, judge },
+      );
+    };
+
+    it('does not judge the login page a flow that signs out leaves behind, and says so', async () => {
+      const site = await shopServer();
+      try {
+        const judged: string[] = [];
+        const judge: Judge = { async judge(page) { judged.push(new URL(page.url()).pathname); return []; } };
+        const flows: FlowExecutor = {
+          async run(page, input) {
+            if (input.flow.id === 'pay') await page.evaluate(() => { document.cookie = 'signedout=1; path=/'; });
+            return flowResult(input.flow.id, 'passed');
+          },
+        };
+        const outcome = await runOn(site, flows, judge);
+        expect(judged).toEqual([]);
+        expect(outcome.judgments).toEqual([]);
+        expect(outcome.warnings).toEqual([
+          '/shop@1440 (flows): judge skipped for shop: after the flows the page was sent to /login (redirected-to-login)',
+        ]);
+        // the flows ran on the right page, so the skip adds no finding
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'passed'], ['pay', 'passed']]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('judges the reloaded spec page once when the flows do not sign out (positive control)', async () => {
+      const site = await shopServer();
+      try {
+        const judged: string[] = [];
+        const judge: Judge = { async judge(page) { judged.push(new URL(page.url()).pathname); return []; } };
+        const flows: FlowExecutor = { async run(_p, input) { return flowResult(input.flow.id, 'passed'); } };
+        const outcome = await runOn(site, flows, judge);
+        expect(judged).toEqual(['/shop']);
+        expect(outcome.warnings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
   });
 
   it('skips the judge for a spec with no invariants and the whole flow pass after the deadline', async () => {

@@ -284,25 +284,31 @@ describe('runPagePass', () => {
     const dead = await startServer();
     const url = `${dead.url}/x`;
     await dead.close();
-    const r = await runPagePass(await input({ url, checks: [stubCheck({})] }));
+    const calls: string[] = [];
+    const r = await runPagePass(await input({ url, checks: [stubCheck({ calls })] }));
     expect(r.page.status).toBeNull();
     expect(r.warnings.join(' ')).toMatch(/navigation failed/);
+    // D139: a page that never loaded gets no collect, and evaluate still runs (setup ran for both attempts)
+    expect(calls).toEqual(['setup', 'setup', 'evaluate']);
   });
 
   it('a navigation timeout yields one gating page finding after one retry', async () => {
     // A handler that never answers: the document request stays open until the navigation times out.
     const hung = await startServer({ routes: { '/hang': () => {} } });
     try {
+      const calls: string[] = [];
       const r = await runPagePass(
         await input({
           route: '/hang',
           url: `${hung.url}/hang`,
           key: 'hang@1440',
-          checks: [stubCheck({})],
+          checks: [stubCheck({ calls })],
           timeouts: { navigationMs: 1000, networkIdleMs: 1500, settleMs: 50 },
         }),
       );
       expect(hung.requests.filter((q) => q.url === '/hang')).toHaveLength(2);
+      // D139: collect is skipped on a page that never loaded and evaluate still runs, once
+      expect(calls).toEqual(['setup', 'setup', 'evaluate']);
       expect(r.findings).toHaveLength(1);
       expect(r.findings[0]).toMatchObject({
         checkId: 'page',
@@ -319,7 +325,7 @@ describe('runPagePass', () => {
     }
   });
 
-  it('a page that loads on the retry yields no page finding', async () => {
+  it('a page that loads on the retry yields no page finding, and a warning that the first try failed (D139)', async () => {
     let attempts = 0;
     const flaky = await startServer({
       routes: {
@@ -335,16 +341,126 @@ describe('runPagePass', () => {
       },
     });
     try {
+      const calls: string[] = [];
       const r = await runPagePass(
-        await input({ route: '/flaky', url: `${flaky.url}/flaky`, key: 'flaky@1440', checks: [stubCheck({})] }),
+        await input({ route: '/flaky', url: `${flaky.url}/flaky`, key: 'flaky@1440', checks: [stubCheck({ calls })] }),
       );
       expect(attempts).toBe(2);
       expect(r.page.status).toBe(200);
       expect(r.findings).toEqual([]);
-      expect(r.warnings).toEqual([]);
+      expect(r.warnings).toHaveLength(1);
+      expect(r.warnings[0]!.startsWith(`navigation to ${flaky.url}/flaky failed once and succeeded on the retry: `)).toBe(true);
+      expect(r.warnings[0]!.length).toBeGreaterThan(`navigation to ${flaky.url}/flaky failed once and succeeded on the retry: `.length);
+      // collect ran once, on the retry's page
+      expect(calls).toEqual(['setup', 'setup', 'collect', 'evaluate']);
     } finally {
       await flaky.close();
     }
+  });
+
+  // D140 says a check that threw is incomplete; setup, metrics and warnings were not wrapped like collect and evaluate
+  describe('a check that throws in setup, metrics or warnings', () => {
+    const throwing = (id: CheckPlugin['id'], where: 'setup' | 'metrics' | 'warnings' | 'never', calls: string[] = []): CheckPlugin => ({
+      id,
+      listener: false,
+      create: () => ({
+        async setup() {
+          calls.push(`${id}:setup`);
+          if (where === 'setup') throw new Error(`${where} boom\nsecond line`);
+        },
+        async collect() {
+          calls.push(`${id}:collect`);
+        },
+        async evaluate() {
+          calls.push(`${id}:evaluate`);
+          return [];
+        },
+        metrics: () => {
+          if (where === 'metrics') throw new Error('metrics boom\nsecond line');
+          return {};
+        },
+        warnings: () => {
+          if (where === 'warnings') throw new Error('warnings boom\nsecond line');
+          return [];
+        },
+      }),
+    });
+    const healthyFinding: RawFinding = { checkId: 'console', severity: 'high', gating: true, message: 'healthy check ran', target: 'x' };
+
+    it('marks each incomplete with a warning, keeps the healthy check and does not stop the pass', async () => {
+      const calls: string[] = [];
+      const r = await runPagePass(
+        await input({
+          checks: [
+            throwing('overflow', 'setup', calls),
+            throwing('vitals', 'metrics'),
+            throwing('duplicate-requests', 'warnings'),
+            stubCheck({ id: 'console', findings: [healthyFinding] }),
+          ],
+        }),
+      );
+      expect([...(r.page.incomplete ?? [])].sort()).toEqual(['duplicate-requests', 'overflow', 'vitals']);
+      expect(r.findings.map((f) => [f.checkId, f.message])).toEqual([['console', 'healthy check ran']]);
+      expect(r.page.metrics).toEqual({ stub: 1 });
+      expect([...r.warnings].sort()).toEqual([
+        'check duplicate-requests failed during warnings: warnings boom',
+        'check overflow failed during setup: setup boom',
+        'check vitals failed during metrics: metrics boom',
+      ]);
+      // a check whose setup threw is not collected or evaluated
+      expect(calls).toEqual(['overflow:setup']);
+    });
+
+    it('marks a check incomplete when its setup throws on the retry attempt (the first goto failed)', async () => {
+      let attempts = 0;
+      const flaky = await startServer({
+        routes: {
+          '/flaky': (req, res) => {
+            attempts++;
+            if (attempts === 1) {
+              req.socket.destroy();
+              return;
+            }
+            respond.html('<!doctype html><title>ok</title><h1>ok</h1>')(req, res);
+          },
+        },
+      });
+      try {
+        let created = 0;
+        const setupThrowsOnRetry: CheckPlugin = {
+          id: 'overflow',
+          listener: false,
+          create: () => {
+            const attempt = ++created;
+            return {
+              async setup() {
+                if (attempt === 2) throw new Error('retry setup boom');
+              },
+              async collect() {},
+              async evaluate() {
+                return [];
+              },
+            };
+          },
+        };
+        const r = await runPagePass(
+          await input({ route: '/flaky', url: `${flaky.url}/flaky`, key: 'flaky@1440', checks: [setupThrowsOnRetry, stubCheck({ id: 'console', findings: [healthyFinding] })] }),
+        );
+        expect(created).toBe(2); // one session per attempt
+        expect(r.page.status).toBe(200);
+        expect(r.page.incomplete).toEqual(['overflow']);
+        expect(r.findings.map((f) => f.message)).toEqual(['healthy check ran']);
+        expect(r.warnings).toContain('check overflow failed during setup: retry setup boom');
+      } finally {
+        await flaky.close();
+      }
+    });
+
+    it('a pass whose checks all set up cleanly has no incomplete list (positive control)', async () => {
+      const r = await runPagePass(await input({ checks: [throwing('overflow', 'never'), stubCheck({ id: 'console' })] }));
+      expect(r.page.incomplete).toBeUndefined();
+      expect(r.warnings).toEqual([]);
+    });
   });
 
   describe('where the page landed', () => {
