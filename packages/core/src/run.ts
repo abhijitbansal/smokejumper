@@ -375,11 +375,16 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // After a move the page is judged as the requested path on the new origin, so a start that lands on the login
         // page still gates there instead of becoming the crawl's first page.
         const requested = movedOrigin ? normalizeUrl(new URL(new URL(url).pathname + new URL(url).search, origin).href) : url;
-        const problem = classifyLanding(requested, final, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS });
+        // A spec with `auth` signs in, so a landing on another path of its origin is a problem too, as in the page pass
+        // (D181): the probe carries the same saved login, and a sign-in `loginPaths` does not know must not be crawled.
+        const problem = classifyLanding(requested, final, {
+          loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS,
+          signedIn: spec?.frontmatter.auth !== undefined,
+        });
         // A start URL sent to the login page is kept whether or not a spec covers it: crawling the login page as the
         // first page would read PASS for an app the crawl never got into (D173).
         const keepRequested =
-          (problem === 'redirected-offsite' && spec !== undefined) ||
+          ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && spec !== undefined) ||
           (problem === 'redirected-to-login' && (spec !== undefined || isStart));
         if (problem === 'redirected-offsite' && !keepRequested) {
           // the landing URL as origin and path only: an identity provider's carries state, nonce and client_id (D178)

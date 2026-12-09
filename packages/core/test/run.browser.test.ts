@@ -807,6 +807,64 @@ describe('executeRun', () => {
       }
     });
 
+    // P16 (1): `classifyLanding` in `admit` had no `signedIn`, so a sign-in page that `loginPaths` does not know read as a
+    // canonical redirect: the page was admitted as the sign-in page and its checks ran there (D181).
+    describe('a spec with auth whose probe is sent to a sign-in path that loginPaths does not know (P16 1)', () => {
+      const staleState = async () => {
+        await fresh();
+        await mkdir(join(root, '.auth'), { recursive: true });
+        await writeFile(
+          join(root, '.auth', 'user.json'),
+          JSON.stringify({ cookies: [{ name: 'account-session', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+        );
+        return resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+      };
+
+      it('keeps the spec page as requested so it gates redirected-elsewhere, and never crawls the sign-in page; a link with no spec is crawled where it lands', async () => {
+        const config = await staleState();
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/account">account</a> <a href="/other">other</a>'),
+            '/account': respond.redirect('/sso/start'),
+            '/sso/start': page('Sign in'),
+            '/other': respond.redirect('/elsewhere'),
+            '/elsewhere': page('Elsewhere'),
+          },
+        });
+        try {
+          const spec = mkSpec('account', 'route: /account\npurpose: p\nauth: user\nstatus: approved');
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, specs: [spec], crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser, auth: createAuthStates(config, { browser, baseURL: site.url }) },
+          );
+          expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/account', 'page', 'redirected-elsewhere', true]]);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/account', '/elsewhere']);
+          expect(outcome.warnings).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('gives no finding for the same spec page when it does not redirect (positive control)', async () => {
+        const config = await staleState();
+        const site = await startServer({
+          routes: { '/': page('Home', '<a href="/account">account</a>'), '/account': page('Account') },
+        });
+        try {
+          const spec = mkSpec('account', 'route: /account\npurpose: p\nauth: user\nstatus: approved');
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, specs: [spec], crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser, auth: createAuthStates(config, { browser, baseURL: site.url }) },
+          );
+          expect(outcome.findings).toEqual([]);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/account']);
+          expect(outcome.warnings).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
     it('keeps a spec page that the probe saw sent to another origin, so it gates; a link with no spec only warns', async () => {
       await fresh();
       const site = await startServer({
