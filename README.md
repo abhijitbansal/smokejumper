@@ -72,7 +72,7 @@ Start your app. If it is not at `http://localhost:3000`, set `baseURL` in `smoke
 npx smokejumper crawl http://localhost:3000
 ```
 
-A crawl applies the project's specs, auth, `http` options, `apiOrigins` and baseline only when the URL has the origin of the config's `baseURL`. Another origin (`localhost` and `127.0.0.1` differ) prints `crawl: <origin> is not this project's baseURL; running anonymously` and ignores them; `--project` applies them anyway.
+A crawl applies the project's specs, auth, `http` options, `apiOrigins` and baseline only when the URL has the origin of the config's `baseURL`. Another origin (`localhost` and `127.0.0.1` differ) prints `crawl: <origin> is not this project's baseURL; running anonymously` and ignores them; `--project` applies them anyway. Headers given in `SMOKEJUMPER_HEADERS` still apply to the crawled site (see [docs/config.md](docs/config.md#http)).
 
 If the front end calls an API on another origin (another host or port), list that origin in `apiOrigins` in the config. A failed fetch or XHR to an origin that is not listed is ignored, so without the key the crawl and `run` miss a broken API call: see [docs/config.md](docs/config.md#apiorigins).
 
