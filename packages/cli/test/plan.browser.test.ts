@@ -128,7 +128,32 @@ describe('plan command', () => {
       const r = await runCli(['plan', '/hop', '--no-model'], { cwd });
       expect(r.code).toBe(2);
       expect(r.stderr).toContain(`cannot plan /hop: redirected to another origin (${elsewhere.url})`);
+      expect(r.stderr).toContain(`cannot plan /hop: redirected to another origin (${elsewhere.url}); set baseURL in the config (or pass --base-url) to that origin and plan again\n`);
       expect(await readdir(join(cwd, 'smokejumper', 'specs')).catch(() => [])).toEqual([]);
+    });
+
+    it('plan --all from a start page that redirects to another origin exits 2 with the same hint', async () => {
+      const moved = await startServer({ routes: { '/': (req, res) => respond.redirect(`${elsewhere.url}/landing`)(req, res) } });
+      try {
+        const cwd = await tempProject(
+          { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${moved.url}', viewports: [1440] });\n` },
+          { linkCli: true },
+        );
+        const r = await runCli(['plan', '--all', '--no-model'], { cwd });
+        expect(r.code).toBe(2);
+        expect(r.stderr).toContain(`error: cannot plan ${moved.url}/: redirected to another origin (${elsewhere.url}); set baseURL in the config (or pass --base-url) to that origin and plan again\n`);
+        expect(await readdir(join(cwd, 'smokejumper', 'specs')).catch(() => [])).toEqual([]);
+      } finally {
+        await moved.close();
+      }
+    });
+
+    it('a failure that is not a redirect gets no such hint (control)', async () => {
+      const cwd = await shopProject();
+      const r = await runCli(['plan', '/missing', '--no-model'], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('cannot plan /missing: status 404');
+      expect(r.stderr).not.toContain('set baseURL');
     });
   });
 

@@ -16,7 +16,7 @@ import {
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import type { Io } from '../io';
-import { visit, type Crawled } from './page-data';
+import { OFF_ORIGIN_ERROR, visit, type Crawled } from './page-data';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, type GlobalOptions } from './shared';
 
 export interface PlanOptions extends GlobalOptions {
@@ -27,6 +27,16 @@ export interface PlanOptions extends GlobalOptions {
 }
 
 const CONCURRENCY = 4;
+
+const OFF_ORIGIN_HINT = '; set baseURL in the config (or pass --base-url) to that origin and plan again';
+
+/**
+ * Why a page could not be planned. A page that moved to another origin (`http` to `https`, or `www.`) is named with a
+ * way out: `plan` never reads or drafts from the other origin, so the base URL has to move there (D145 lets `crawl` follow).
+ */
+function planFailure(r: { status: number | null; error?: string | undefined }): string {
+  return `${r.error ?? `status ${r.status}`}${r.error?.startsWith(OFF_ORIGIN_ERROR) ? OFF_ORIGIN_HINT : ''}`;
+}
 
 function normalize(raw: string, base?: string): URL {
   const u = new URL(raw, base);
@@ -47,7 +57,7 @@ async function crawlAll(browser: Browser, start: URL, config: ResolvedConfig, wi
       for (let i = next++; i < frontier.length; i = next++) {
         const r = await visit(browser, frontier[i] as string, withScreenshot, config.http);
         if ('title' in r) results[i] = r;
-        else if (i === 0 && pages.length === 0 && frontier[i] === start.href) throw new InfraError(`cannot plan ${start.href}: ${r.error ?? `status ${r.status}`}`);
+        else if (i === 0 && pages.length === 0 && frontier[i] === start.href) throw new InfraError(`cannot plan ${start.href}: ${planFailure(r)}`);
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, frontier.length) }, worker));
@@ -119,7 +129,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
         const url = normalize(routeArg as string, baseURL);
         if (url.origin !== new URL(baseURL).origin) return fail(`${redactText(routeArg as string)} is on another origin than ${redactText(baseURL)}`);
         const page = await visit(browser, url.href, client !== null, config.http);
-        if (!('title' in page)) return fail(`cannot plan ${url.pathname}: ${page.error ?? `status ${page.status}`}`);
+        if (!('title' in page)) return fail(`cannot plan ${url.pathname}: ${planFailure(page)}`);
         crawled = [page];
       }
     } finally {
