@@ -117,6 +117,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const trustedOrigins = new Set([new URL(plan.baseURL).origin]);
   const httpFor = (url: string): HttpOptions | undefined =>
     plan.http !== undefined && trustedOrigins.has(new URL(url).origin) ? plan.http : undefined;
+  // Whether `http` holds a header or a credential that a crawl must not hand to an origin it only passed through (D198).
+  const hasAccess = Object.keys(plan.http?.headers ?? {}).length > 0 || plan.http?.credentials !== undefined;
 
   const refreshNotes = new Set<string>();
   /**
@@ -339,11 +341,22 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // crawl origin there and probes again from it, until the landing origin is stable (at most MAX_ORIGIN_MOVES
         // moves, each a same-site move): `http://a.com` to `https://a.com` to `https://www.a.com` is one chain (D145,
         // D179). Anywhere else is an error, not an empty crawl.
+        // `http.headers` and `http.credentials` go to the origin the user typed and to the one the start URL finally
+        // lands on, never to a hop it passes through and never to an origin reached by a downgrade from https to http
+        // (D198). So a moved-to origin is probed without them first: a further move shows it was a hop, and no further
+        // move shows it is the last origin, which is then trusted and probed again with them.
         let movedOrigin = false;
         let probedFrom = url;
         let moves = 0;
-        while (isStart && new URL(normalizeUrl(res.finalUrl ?? probedFrom)).origin !== origin) {
+        let downgraded = false;
+        while (isStart) {
           const to = normalizeUrl(res.finalUrl ?? probedFrom);
+          if (new URL(to).origin === origin) {
+            if (!hasAccess || downgraded || trustedOrigins.has(origin)) break;
+            trustedOrigins.add(origin);
+            res = await links.check(probedFrom);
+            continue;
+          }
           if (!isSameSiteMove(probedFrom, to)) {
             throw new InfraError(`cannot crawl ${url}: it redirects to ${to}, another site; start the crawl at ${to} to crawl that site`);
           }
@@ -351,12 +364,17 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             throw new InfraError(`cannot crawl ${url}: it changes origin more than ${MAX_ORIGIN_MOVES} times (the last redirect goes to ${to}); start the crawl at that URL`);
           }
           moves++;
+          downgraded = new URL(probedFrom).protocol === 'https:' && new URL(to).protocol === 'http:';
           origin = new URL(to).origin;
-          trustedOrigins.add(origin);
           movedOrigin = true;
           warnings.push(`crawl origin moved to ${origin}`);
           probedFrom = to;
           res = await links.check(to);
+        }
+        if (downgraded) {
+          warnings.push(
+            `crawl origin ${origin} was reached by a downgrade from https to http${hasAccess ? '; http.headers and http.credentials are not sent to it' : ''}`,
+          );
         }
         const html = (res.contentType ?? '').toLowerCase().includes('html');
         // a probe that stopped at an off-origin redirect has no body to judge; the landing checks below decide

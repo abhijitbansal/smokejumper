@@ -1129,6 +1129,142 @@ describe('executeRun', () => {
       }
     });
 
+    // P16 (3): `http.headers` are a secret for the app under test. A chain of moves used to trust every origin it passed
+    // through, so an intermediate hop (here `www.`, or an `http` origin) was sent the header. One server answers for
+    // every host (the Host header tells them apart), and `localhost` and `www.localhost` both loop back.
+    describe('http.headers go only to the origin the start URL finally lands on, plus the origin typed (P16 3)', () => {
+      const bypass = { headers: { 'x-bypass': 's3cret' } };
+      const hostOf = (r: { headers: { host?: string | undefined } }): string => r.headers.host ?? '';
+      const onWww = (r: { headers: { host?: string | undefined } }): boolean => hostOf(r).startsWith('www.');
+
+      it('does not send the header to a hop the chain only passes through, and still sends it to the typed origin and the final one', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': (req, res) => respond.redirect(`http://www.localhost:${site.port}/hop`)(req, res),
+            '/hop': (req, res) => respond.redirect(`http://localhost:${site.port}/home`)(req, res),
+            '/home': page('Home', '<a href="/inner">inner</a>'),
+            '/inner': page('Inner'),
+          },
+        });
+        try {
+          const start = `http://localhost:${site.port}/`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`http://localhost:${site.port}/home`, `http://localhost:${site.port}/inner`]);
+          const www = site.requests.filter(onWww);
+          expect(www.map((r) => r.url)).toContain('/hop'); // the chain did pass through www. (positive control)
+          expect(www.filter((r) => r.headers['x-bypass'] !== undefined)).toEqual([]);
+          // the typed origin and the origin the chain ends on are one origin: its probes and its page loads carry the header
+          const home = site.requests.filter((r) => !onWww(r) && (r.url === '/home' || r.url === '/inner'));
+          expect(home.length).toBeGreaterThanOrEqual(4);
+          expect(home.map((r) => r.headers['x-bypass'])).toEqual(home.map(() => 's3cret'));
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a protected final origin still crawls: the first probe without the header may be refused, then every request carries it', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': (req, res) => {
+              if (!onWww(req)) return respond.redirect(`http://www.localhost:${site.port}/`)(req, res);
+              if (req.headers['x-bypass'] !== 's3cret') return respond.status(401)(req, res);
+              return page('Home', '<a href="/inner">inner</a>')(req, res);
+            },
+            '/inner': (req, res) => (req.headers['x-bypass'] === 's3cret' ? page('Inner')(req, res) : respond.status(401)(req, res)),
+          },
+        });
+        try {
+          const start = `http://localhost:${site.port}/`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          const wwwOrigin = `http://www.localhost:${site.port}`;
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${wwwOrigin}/`, `${wwwOrigin}/inner`]);
+          expect(outcome.findings).toEqual([]);
+          // the probe of www. before it is known to be the last origin carries nothing; every request after the first
+          // one that carries the header carries it too (a HEAD and a GET may both go out bare)
+          const www = site.requests.filter(onWww).map((r) => r.headers['x-bypass'] !== undefined);
+          expect(www[0]).toBe(false);
+          expect(www.indexOf(true)).toBeGreaterThan(0);
+          expect(www.slice(www.indexOf(true)).every(Boolean)).toBe(true);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a hop that downgrades from https to http is followed but never sent the header, and the crawl says so (D145 stands)', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/start': (req, res) => respond.redirect(`http://www.localhost:${site.port}/home`)(req, res),
+            '/home': page('Home', '<a href="/inner">inner</a>'),
+            '/inner': page('Inner'),
+          },
+        });
+        const front = tlsFront(browser, site.port);
+        try {
+          const start = `https://localhost:${site.port}/start`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser: front.browser },
+          );
+          const down = `http://www.localhost:${site.port}`;
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${down}/home`, `${down}/inner`]);
+          const www = site.requests.filter(onWww);
+          expect(www.map((r) => r.url)).toContain('/inner'); // the crawl read the downgraded origin (positive control)
+          expect(www.filter((r) => r.headers['x-bypass'] !== undefined)).toEqual([]);
+          // the origin the user typed still gets the header
+          expect(site.requests.find((r) => r.url === '/start')?.headers['x-bypass']).toBe('s3cret');
+          expect(outcome.warnings).toContain(`crawl origin moved to ${down}`);
+          expect(outcome.warnings.filter((w) => w.includes('downgrade'))).toEqual([
+            `crawl origin ${down} was reached by a downgrade from https to http; http.headers and http.credentials are not sent to it`,
+          ]);
+        } finally {
+          front.restore();
+          await site.close();
+        }
+      });
+
+      it('an https origin the chain reaches after a downgrade is trusted again: only the http hop is bare (the https to http to https chain)', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/start': (req, res) => respond.redirect(`http://www.localhost:${site.port}/hop`)(req, res),
+            '/hop': (req, res) => respond.redirect(`https://www.localhost:${site.port}/home`)(req, res),
+            '/home': page('Home'),
+          },
+        });
+        const front = tlsFront(browser, site.port, ['localhost', 'www.localhost']);
+        try {
+          const start = `https://localhost:${site.port}/start`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser: front.browser },
+          );
+          expect(outcome.pages.map((p) => p.url)).toEqual([`https://www.localhost:${site.port}/home`]);
+          // the link probes name their host; a page load of the https stand-in is served from 127.0.0.1 and says nothing
+          const byPath = (path: string) => site.requests.filter((r) => onWww(r) && r.url === path).map((r) => r.headers['x-bypass']);
+          expect(byPath('/hop').length).toBeGreaterThan(0);
+          expect(byPath('/hop').every((h) => h === undefined)).toBe(true);
+          // the last origin is probed bare once, to learn that no further hop follows, then with the header
+          const home = byPath('/home');
+          expect(home[0]).toBeUndefined();
+          expect(home.indexOf('s3cret')).toBeGreaterThan(0);
+          expect(home.slice(home.indexOf('s3cret')).every((h) => h === 's3cret')).toBe(true);
+          expect(outcome.warnings.some((w) => w.includes('downgrade'))).toBe(false);
+        } finally {
+          front.restore();
+          await site.close();
+        }
+      });
+    });
+
     it('a start URL that stays on its origin adds no origin warning', async () => {
       await fresh();
       const outcome = await executeRun(
