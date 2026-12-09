@@ -53,6 +53,61 @@ describe('loadSpecs', () => {
       await expect(loadSpecs(dir, root)).rejects.toThrow(ConfigError);
     });
 
+    // D210: one page written two ways is one target (they would share a fingerprint and test the page twice)
+    it.each([
+      ['a trailing slash', '/checkout', 'url: /checkout/\n'],
+      ['reordered query parameters', '/search', 'url: /search?b=2&a=1\n', 'url: /search?a=1&b=2\n'],
+      ['a fragment', '/p', 'url: /p#x\n'],
+      ['a trailing slash before the query', '/list', 'url: /list/?page=2\n', 'url: /list?page=2\n'],
+      ['an empty query', '/q', 'url: /q?\n'],
+    ])('refuses two specs that differ only by %s, naming both files', async (_what, route, urlB, urlA = '') => {
+      const { root, dir } = await write({
+        'a.md': `---\nroute: ${route}\n${urlA}purpose: A\n---\n`,
+        'b.md': `---\nroute: ${route}\n${urlB}purpose: B\n---\n`,
+      });
+      const err = await loadSpecs(dir, root).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(ConfigError);
+      expect((err as ConfigError).message).toContain('specs/a.md');
+      expect((err as ConfigError).message).toContain('specs/b.md');
+      expect((err as ConfigError).message).toContain(`route ${route}`);
+    });
+
+    it.each([
+      ['different query values', '/search', 'url: /search?a=1\n', 'url: /search?a=2\n'],
+      ['a different path that starts the same', '/checkout', '', 'url: /checkout-2\n'],
+      ['paths that differ only in letter case', '/Cart', 'url: /Cart\n', 'url: /cart\n'],
+      ['the root and a path under it', '/', '', 'url: /home\n'],
+      ['a different query key', '/search', 'url: /search?a=1\n', 'url: /search?b=1\n'],
+    ])('allows two specs with %s', async (_what, route, urlA, urlB) => {
+      const { root, dir } = await write({
+        'a.md': `---\nroute: ${route}\n${urlA}purpose: A\n---\n`,
+        'b.md': `---\nroute: ${route}\n${urlB}purpose: B\n---\n`,
+      });
+      const r = await loadSpecs(dir, root);
+      expect(r.specs.map((s) => s.relFile)).toEqual(['specs/a.md', 'specs/b.md']);
+      expect(r.errors).toEqual([]);
+    });
+
+    it('allows two routes at one explicit url: their fingerprints differ, so the findings do not merge', async () => {
+      const { root, dir } = await write({
+        'a.md': '---\nroute: /products/[id]\nurl: /products/1\npurpose: A\n---\n',
+        'b.md': '---\nroute: /items/[id]\nurl: /products/1\npurpose: B\n---\n',
+      });
+      const r = await loadSpecs(dir, root);
+      expect(r.specs.map((s) => s.relFile)).toEqual(['specs/a.md', 'specs/b.md']);
+    });
+
+    it('refuses the root with and without an empty query (the root keeps its slash)', async () => {
+      const { root, dir } = await write({
+        'a.md': '---\nroute: /\npurpose: A\n---\n',
+        'b.md': '---\nroute: /\nurl: /?\npurpose: B\n---\n',
+      });
+      await expect(loadSpecs(dir, root)).rejects.toThrow(ConfigError);
+    });
+
     it('the same route with different urls is allowed', async () => {
       const { root, dir } = await write({
         'a.md': '---\nroute: /products/[id]\nurl: /products/1\npurpose: A\n---\n',

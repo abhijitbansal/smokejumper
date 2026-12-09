@@ -34,15 +34,30 @@ export async function loadSpecs(
 }
 
 /**
- * Two specs with the same route and the same resolved url (`url`, else `route`) would test one page
- * twice and merge their findings under one fingerprint, so it is a config error naming both files.
+ * The page a path or url names, in one written form: no fragment, no trailing slash (except for `/`), no empty
+ * query, and the query pairs sorted. Paths stay case-sensitive and different query values stay different (D210).
+ */
+function pageOf(target: string): string {
+  const hash = target.indexOf('#');
+  const noFragment = hash === -1 ? target : target.slice(0, hash);
+  const mark = noFragment.indexOf('?');
+  const path = mark === -1 ? noFragment : noFragment.slice(0, mark);
+  const pairs = (mark === -1 ? '' : noFragment.slice(mark + 1)).split('&').filter((pair) => pair !== '').sort();
+  const bare = path.length > 1 ? path.replace(/\/+$/, '') || '/' : path;
+  return pairs.length === 0 ? bare : `${bare}?${pairs.join('&')}`;
+}
+
+/**
+ * Two specs with the same route and the same page (`url`, else `route`, in one written form: `pageOf`) would
+ * test one page twice and merge their findings under one fingerprint, so it is a config error naming both files.
+ * The route stays in the key as written: two routes at one url have different fingerprints and do not merge.
  */
 function assertNoDuplicateTargets(specs: Spec[]): void {
   const seen = new Map<string, Spec>();
   for (const spec of specs) {
     const { route, url } = spec.frontmatter;
     const target = url ?? route;
-    const key = JSON.stringify([route, target]);
+    const key = JSON.stringify([route, pageOf(target)]);
     const first = seen.get(key);
     if (first) {
       throw new ConfigError(
