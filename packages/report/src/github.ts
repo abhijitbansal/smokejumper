@@ -129,8 +129,10 @@ async function ownLogin(request: Requester): Promise<string> {
     const login = ((await request('GET', '/user')).value as { login?: unknown } | null)?.login;
     if (typeof login === 'string' && login !== '') return login;
   } catch (e) {
-    // an installation token is refused (403): its comments are the Actions bot's
-    if (!(e instanceof GitHubError)) throw e;
+    // Only a 403 is an installation token (refused by GET /user): its comments are the Actions bot's. Any other failure
+    // (401, 404, 429, a 5xx left after the retries) says nothing about whose token this is: falling back would miss the
+    // user's own comment and post a duplicate.
+    if (!(e instanceof GitHubError && e.status === 403)) throw e;
   }
   return ACTIONS_BOT_LOGIN;
 }

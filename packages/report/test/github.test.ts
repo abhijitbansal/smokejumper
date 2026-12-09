@@ -38,6 +38,8 @@ function fakeGitHub(
     comments?: Comment[];
     base?: string;
     login?: string;
+    /** `GET /user` answers this status instead of 403 (or 200 with `login`). */
+    userStatus?: number;
     fail?: { method: string; status: number; body: string };
     transient?: { method: string; statuses: number[]; headers?: Record<string, string> };
   } = {},
@@ -59,6 +61,7 @@ function fakeGitHub(
     if (!url.pathname.startsWith(`${base}/`)) return json(404, { message: 'Not Found' });
     const path = url.pathname.slice(base.length);
     if (path === '/user' && method === 'GET') {
+      if (opts.userStatus !== undefined) return json(opts.userStatus, { message: 'user lookup failed' });
       return opts.login === undefined ? json(403, { message: 'Resource not accessible by integration' }) : json(200, { login: opts.login });
     }
     const list = /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.exec(path);
@@ -201,6 +204,34 @@ describe('upsertPrComment', () => {
       });
       await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
       expect(requests(gh.calls).filter((r) => r === 'GET /user')).toHaveLength(1);
+    });
+
+    // Only a 403 means "installation token": any other failure of GET /user must not turn into the bot's login, or a
+    // personal token that hit one transient error would miss its own comment and post a second one.
+    it.each([
+      ['401, a rejected token', 401, 'GET /user'],
+      ['404', 404, 'GET /user'],
+      ['502 on every attempt, after the retries', 502, 'GET /user'],
+    ])('rejects with a GitHubError and posts nothing when GET /user answers %s', async (_label, status) => {
+      const gh = fakeGitHub({
+        userStatus: status,
+        comments: [{ id: 1, body: report('mine, by the user'), user: { login: 'octocat' } }, { id: 2, body: report('the bot'), user: BOT }],
+      });
+      const err = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch, sleep: async () => {} }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(GitHubError);
+      expect(err).toMatchObject({ status, method: 'GET', path: '/user' });
+      expect(requests(gh.calls).filter((r) => r.startsWith('POST') || r.startsWith('PATCH'))).toEqual([]);
+      expect(gh.comments.map((c) => c.body)).toEqual([report('mine, by the user'), report('the bot')]);
+    });
+
+    it('still falls back to the Actions bot when GET /user answers 403, and updates its comment (control)', async () => {
+      const gh = fakeGitHub({
+        userStatus: 403,
+        comments: [{ id: 1, body: report('mine, by the user'), user: { login: 'octocat' } }, { id: 2, body: report('the bot'), user: BOT }],
+      });
+      const result = await upsertPrComment({ token: TOKEN, repo: REPO, issueNumber: 7, body: report('new'), fetch: gh.fetch });
+      expect(result).toEqual({ action: 'updated', id: 2 });
+      expect(gh.comments.map((c) => c.body)).toEqual([report('mine, by the user'), report('new')]);
     });
   });
 
