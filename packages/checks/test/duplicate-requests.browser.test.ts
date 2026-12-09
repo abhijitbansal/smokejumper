@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fingerprint } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { duplicateRequests } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
@@ -78,10 +79,12 @@ describe('duplicate-requests check across origins (Task 5.2)', () => {
   let api: TestServer;
   beforeAll(async () => {
     thirdParty = await startServer({ routes: { '/beacon': respond.json(200, { ok: true }, cors), '/api/cart': respond.json(200, { items: [] }, cors) } });
-    api = await startServer({ routes: { '/orders': respond.json(200, { ok: true }, cors) } });
+    api = await startServer({ routes: { '/orders': respond.json(200, { ok: true }, cors), '/api/cart': respond.json(200, { items: [] }, cors) } });
     env = await createEnv({
       routes: {
         '/api/cart': respond.json(200, { items: [] }),
+        '/x/trigger-own-and-cross-origin.html': doc(`${twice('/api/cart')} ${twice(`${thirdParty.url}/api/cart`)}`),
+        '/x/trigger-two-cross-origins.html': doc(`${twice(`${thirdParty.url}/api/cart`)} ${twice(`${api.url}/api/cart`)}`),
         '/x/trap-third-party-beacon.html': doc(twice(`${thirdParty.url}/beacon`, "")),
         '/x/trap-third-party-same-path.html': doc(twice(`${thirdParty.url}/api/cart`)),
         '/x/trigger-same-origin.html': doc(twice('/api/cart')),
@@ -119,13 +122,31 @@ describe('duplicate-requests check across origins (Task 5.2)', () => {
   it('crossOrigin: true counts the third-party beacon again, naming its origin in the target', async () => {
     const r = await run('trap-third-party-beacon', { checksConfig: { 'duplicate-requests': { allow: [], crossOrigin: true } } });
     expect(r.warnings).toEqual([]);
-    expect(summarize(r)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${thirdParty.url}/beacon`, selector: undefined, suppressed: false }]);
+    expect(summarize(r)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${new URL(thirdParty.url).host}/beacon`, selector: undefined, suppressed: false }]);
+  });
+
+  // D211: the fingerprint drops a leading `scheme://host`, so a cross-origin target that carried the full URL collided
+  // with the same path on the page's own origin
+  it('a doubled own path and the same path doubled on another origin are two findings with two fingerprints', async () => {
+    const r = await run('trigger-own-and-cross-origin', { checksConfig: { 'duplicate-requests': { allow: [], crossOrigin: true } } });
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => f.target).sort()).toEqual(['GET /api/cart', `GET ${new URL(thirdParty.url).host}/api/cart`]);
+    expect(new Set(r.findings.map((f) => fingerprint('duplicate-requests', f.route, f.target))).size).toBe(2);
+  });
+
+  it('the same path doubled on two other origins is two findings with two fingerprints (positive control)', async () => {
+    const r = await run('trigger-two-cross-origins', { checksConfig: { 'duplicate-requests': { allow: [], crossOrigin: true } } });
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => f.target).sort()).toEqual(
+      [`GET ${new URL(thirdParty.url).host}/api/cart`, `GET ${new URL(api.url).host}/api/cart`].sort(),
+    );
+    expect(new Set(r.findings.map((f) => fingerprint('duplicate-requests', f.route, f.target))).size).toBe(2);
   });
 
   it('a double fetch to an apiOrigins host gates by default; an unlisted host does not', async () => {
     const listed = await run('trigger-api-origin', { apiOrigins: [api.url] });
     expect(listed.warnings).toEqual([]);
-    expect(summarize(listed)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${api.url}/orders`, selector: undefined, suppressed: false }]);
+    expect(summarize(listed)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${new URL(api.url).host}/orders`, selector: undefined, suppressed: false }]);
     const unlisted = await run('trigger-api-origin');
     expect(summarize(unlisted)).toEqual([]);
   });

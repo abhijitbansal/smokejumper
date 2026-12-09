@@ -142,14 +142,17 @@ class DuplicateRequestsSession implements CheckSession {
     const t0 = this.log[0]?.t ?? 0;
     return findDuplicateRequests(this.log, { windowMs: 1000, allow: [...this.ctx.suppressions] }).map((g): RawFinding => {
       const u = new URL(g.url);
-      // a request to another origin names it, so it cannot collide with the same path on the page's own
-      const path = (u.origin === this.ctx.origin ? '' : u.origin) + u.pathname + u.search;
+      const own = u.origin === this.ctx.origin;
+      const path = (own ? '' : u.origin) + u.pathname + u.search;
+      // a request to another origin names its host, without the scheme: `normalizeTarget` strips a leading
+      // `scheme://host`, which would give it the fingerprint of the same path on the page's own origin (D211)
+      const targetPath = (own ? '' : u.host) + u.pathname + u.search;
       const finding: RawFinding = {
         checkId: 'duplicate-requests',
         severity: 'medium',
         gating: !this.ctx.devServer && g.suppressedBy === undefined,
         message: `${g.method} ${path} was requested ${g.count} times within ${Math.round((g.times[g.times.length - 1] as number) - (g.times[0] as number))} ms`,
-        target: `${g.method} ${path}`,
+        target: `${g.method} ${targetPath}`,
         request: { method: g.method, url: g.url, ...(g.status !== undefined ? { status: g.status } : {}) },
         details: { count: g.count, phase: g.phase, devServer: this.ctx.devServer, atMs: g.times.map((t) => t - t0) },
       };

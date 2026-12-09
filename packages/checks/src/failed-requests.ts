@@ -29,6 +29,19 @@ function pathOf(url: string): string {
   }
 }
 
+/**
+ * A request to another origin in a target: the host (and port) without the scheme, then the path. A leading
+ * `scheme://host` is stripped by `normalizeTarget`, so the full URL would give the same fingerprint as the same path on
+ * the page's own origin (D211).
+ */
+function hostAndPath(url: string): string {
+  try {
+    return new URL(url).host + pathOf(url);
+  } catch {
+    return url;
+  }
+}
+
 function isPrefetch(req: { headers(): Record<string, string> }): boolean {
   const h = req.headers();
   return (
@@ -61,7 +74,7 @@ class FailedRequestsSession implements CheckSession {
     const type = req.resourceType();
     if (type !== 'script' && type !== 'stylesheet') return;
     this.add({
-      target: `${req.method()} ${req.url()} ${outcome}`,
+      target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
       message: `Cross-origin ${type} ${req.url()} failed: ${outcome}`,
       severity: 'medium',
       gating: true,
@@ -80,7 +93,7 @@ class FailedRequestsSession implements CheckSession {
     const type = req.resourceType();
     if ((type !== 'fetch' && type !== 'xhr') || !(this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin)) return false;
     this.add({
-      target: `${req.method()} ${req.url()} ${outcome}`,
+      target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
       message: `${req.method()} ${req.url()} ${detail} (${type}) on an API origin`,
       severity: 'high',
       gating: true,

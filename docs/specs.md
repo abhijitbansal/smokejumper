@@ -161,7 +161,7 @@ checks:
         reason: Guests are not signed in, so the orders API answers 401 on purpose.
 ```
 
-`duplicate-requests` also takes one option, `crossOrigin` (boolean, default `false`). By default only requests to the page's own origin and to `apiOrigins` count as duplicates, because a third party's analytics or beacon call is not something the app can fix. `crossOrigin: true` counts requests to every origin; a request to another origin then names its origin in the finding's target (`GET https://cdn.example.com/x`).
+`duplicate-requests` also takes one option, `crossOrigin` (boolean, default `false`). By default only requests to the page's own origin and to `apiOrigins` count as duplicates, because a third party's analytics or beacon call is not something the app can fix. `crossOrigin: true` counts requests to every origin; a request to another origin then names its host, without the scheme, in the finding's target (`GET cdn.example.com/x`), so it is a different finding from the same path on the page's own origin.
 
 ```yaml
 checks:

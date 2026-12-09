@@ -69,7 +69,7 @@ Limits: at most 5000 elements are examined per page; on a larger page the rest a
 
 ## duplicate-requests
 
-Detects the same fetch or XHR request, with the same method, full URL and request body, sent two or more times with at least two of them no more than 1000 ms apart. One finding per request, for example `GET /api/cart was requested 2 times within 4 ms`, with `details.count` and the times in `details.atMs`. A request to another origin than the page's names that origin in its target and message.
+Detects the same fetch or XHR request, with the same method, full URL and request body, sent two or more times with at least two of them no more than 1000 ms apart. One finding per request, for example `GET /api/cart was requested 2 times within 4 ms`, with `details.count` and the times in `details.atMs`. A request to another origin than the page's names its host (no scheme) in its target (`GET cdn.example.com/x`) and its origin in the message, so it never shares a finding with the same path on the page's own origin.
 
 Built-in false-positive rules:
 
@@ -112,7 +112,7 @@ The target includes the status or the network error, so a 404 that becomes a 500
 
 Built-in false-positive rules:
 
-- Requests to other origins (analytics, beacons, third-party widgets) are not checked, except for CORS blocks and cross-origin `script` and `stylesheet` requests that fail (a 4xx or 5xx answer, or a network error other than an abort): those break the page, so each is a medium, gating finding whose target is `<METHOD> <full URL> <status or error>`. Cross-origin fetch, XHR, images, fonts and media stay ignored.
+- Requests to other origins (analytics, beacons, third-party widgets) are not checked, except for CORS blocks and cross-origin `script` and `stylesheet` requests that fail (a 4xx or 5xx answer, or a network error other than an abort): those break the page, so each is a medium, gating finding whose target is `<METHOD> <host><path> <status or error>` (the host without the scheme, so it never shares a finding with the same path on the page's own origin; the message and `request.url` hold the full URL). Cross-origin fetch, XHR, images, fonts and media stay ignored.
 - Prefetch requests are ignored (`Next-Router-Prefetch: 1`, `Purpose: prefetch`, `Sec-Purpose: prefetch`). A dead `next/link` is reported once, by broken-links, not again by its prefetch.
 - A missing `/favicon.ico` is low and never gates.
 

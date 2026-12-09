@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fingerprint } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { failedRequests } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
@@ -79,10 +80,12 @@ describe('failed-requests check', () => {
   it('flags a cross-origin script and stylesheet that fail, with the full URL in the target (R2)', async () => {
     const r = await run('trigger-cross-origin-script.html');
     expect(r.warnings).toEqual([]);
+    // the host without the scheme: the fingerprint drops a `scheme://host`, so a bare host keeps it apart from the page's own path (D211)
     expect(r.findings.map((f) => [f.target, f.severity, f.gating]).sort()).toEqual([
-      [`GET ${other.url}/missing.css 404`, 'medium', true],
-      [`GET ${other.url}/missing.js 404`, 'medium', true],
+      [`GET ${new URL(other.url).host}/missing.css 404`, 'medium', true],
+      [`GET ${new URL(other.url).host}/missing.js 404`, 'medium', true],
     ]);
+    expect(r.findings.map((f) => f.request?.url).sort()).toEqual([`${other.url}/missing.css`, `${other.url}/missing.js`]);
   });
 
   it('ignores a cross-origin fetch and image that fail (analytics and beacons), while a same-origin 404 still shows (positive control)', async () => {
@@ -168,8 +171,10 @@ describe('failed-requests check on an API origin named in apiOrigins (D154)', ()
     );
   let env: Env;
   let api: TestServer;
+  let otherApi: TestServer;
   let unlisted: TestServer;
   beforeAll(async () => {
+    otherApi = await startServer({ routes: { '/orders': respond.json(500, { error: 'boom' }, cors) } });
     api = await startServer({
       routes: {
         '/orders': respond.json(500, { error: 'boom' }, cors),
@@ -184,6 +189,9 @@ describe('failed-requests check on an API origin named in apiOrigins (D154)', ()
     unlisted = await startServer({ routes: { '/orders': respond.json(500, { error: 'boom' }, cors) } });
     env = await createEnv({
       routes: {
+        '/orders': respond.json(500, { error: 'boom' }),
+        '/api-origin/trigger-own-and-api-500.html': doc(`fetch('/orders').catch(function () {}); fetch('${api.url}/orders').catch(function () {});`),
+        '/api-origin/trigger-two-api-hosts-500.html': doc(`fetch('${api.url}/orders').catch(function () {}); fetch('${otherApi.url}/orders').catch(function () {});`),
         '/api-origin/trigger-fetch-500.html': doc(`fetch('${api.url}/orders').catch(function () {});`),
         '/api-origin/trigger-xhr-503.html': doc(`var x = new XMLHttpRequest(); x.open('POST', '${api.url}/xhr-fail'); x.send();`),
         '/api-origin/trigger-fetch-dropped.html': doc(`fetch('${api.url}/drop').catch(function () {});`),
@@ -196,6 +204,7 @@ describe('failed-requests check on an API origin named in apiOrigins (D154)', ()
   afterAll(async () => {
     await env.close();
     await api.close();
+    await otherApi.close();
     await unlisted.close();
   });
 
@@ -210,7 +219,7 @@ describe('failed-requests check on an API origin named in apiOrigins (D154)', ()
       checkId: 'failed-requests',
       severity: 'high',
       gating: true,
-      target: `GET ${api.url}/orders 500`,
+      target: `GET ${new URL(api.url).host}/orders 500`,
       request: { method: 'GET', url: `${api.url}/orders`, status: 500, resourceType: 'fetch' },
     });
     expect(r.findings[0]!.message).toBe(`GET ${api.url}/orders returned 500 (fetch) on an API origin`);
@@ -224,11 +233,30 @@ describe('failed-requests check on an API origin named in apiOrigins (D154)', ()
 
   it('a failed XHR and a dropped connection on an apiOrigins host gate too', async () => {
     const xhr = await run('trigger-xhr-503', [api.url]);
-    expect(xhr.findings.map((f) => [f.target, f.severity, f.gating, f.request?.resourceType])).toEqual([[`POST ${api.url}/xhr-fail 503`, 'high', true, 'xhr']]);
+    expect(xhr.findings.map((f) => [f.target, f.severity, f.gating, f.request?.resourceType])).toEqual([[`POST ${new URL(api.url).host}/xhr-fail 503`, 'high', true, 'xhr']]);
     const dropped = await run('trigger-fetch-dropped', [api.url]);
     expect(dropped.findings).toHaveLength(1);
     expect(dropped.findings[0]).toMatchObject({ severity: 'high', gating: true, request: { method: 'GET', url: `${api.url}/drop`, resourceType: 'fetch' } });
-    expect(dropped.findings[0]!.target).toMatch(new RegExp(`^GET ${api.url.replace(/[.]/g, '\\.')}/drop net::ERR_`));
+    expect(dropped.findings[0]!.target).toMatch(new RegExp(`^GET ${new URL(api.url).host.replace(/[.]/g, '\\.')}/drop net::ERR_`));
+  });
+
+  // D211: the fingerprint drops a leading `scheme://host`, so a target that carried the full URL of an API origin
+  // collided with the page's own path and one baseline entry silenced both
+  it('an API origin and the page itself failing on the same path are two findings with two fingerprints', async () => {
+    const r = await run('trigger-own-and-api-500', [api.url]);
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => f.target).sort()).toEqual(['GET /orders 500', `GET ${new URL(api.url).host}/orders 500`]);
+    const prints = r.findings.map((f) => fingerprint('failed-requests', f.route, f.target));
+    expect(new Set(prints).size).toBe(2);
+    // the messages and request.url keep the full URL
+    expect(r.findings.map((f) => f.request?.url).sort()).toEqual([`${api.url}/orders`, `${env.server.url}/orders`].sort());
+  });
+
+  it('two API hosts failing on the same path are two findings with two fingerprints (positive control)', async () => {
+    const r = await run('trigger-two-api-hosts-500', [api.url, otherApi.url]);
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => f.target).sort()).toEqual([`GET ${new URL(api.url).host}/orders 500`, `GET ${new URL(otherApi.url).host}/orders 500`].sort());
+    expect(new Set(r.findings.map((f) => fingerprint('failed-requests', f.route, f.target))).size).toBe(2);
   });
 
   it.each([
