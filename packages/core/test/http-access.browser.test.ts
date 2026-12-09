@@ -222,8 +222,32 @@ describe('protected previews: http headers and credentials (D154)', () => {
   it('a Basic password also stays off the redirect target when headers are configured too', async () => {
     await fresh();
     await run(mkSpec('/basic-to-other'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
-    expect(sent(app).filter((r) => r.url === '/basic-to-other').map((r) => r.authorization)).toContain(BASIC);
+    // exactly one unauthenticated request, then the challenge-answered one: a password sent up front would not give [undefined, BASIC]
+    expect(sent(app).filter((r) => r.url === '/basic-to-other').map((r) => r.authorization)).toEqual([undefined, BASIC]);
     expect(sent(other).map((r) => r.authorization)).toEqual([undefined]);
+  });
+
+  // 5.1 M-16: the header route replaces the headers of a request with `{ ...request.headers(), ...configured }`; a version
+  // that passed only the configured ones would drop the cookies of the saved sign-in without any other test noticing.
+  it('the header route keeps the cookies of the saved sign-in on the same request that carries the header', async () => {
+    await fresh();
+    const stateFile = join(root, '.auth', 'user.json');
+    await mkdir(join(root, '.auth'), { recursive: true });
+    await writeFile(
+      stateFile,
+      JSON.stringify({ cookies: [{ name: 'session', value: 'test-user', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+    );
+    const config = resolveConfig({ baseURL: app.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+    const outcome = await executeRun(plan(mkSpec('/protected', 'auth: user\n'), { http: { headers: { 'X-Bypass': BYPASS } } }), {
+      checks: [],
+      log: silentLogger,
+      browser,
+      auth: createAuthStates(config, { browser, baseURL: app.url }),
+    });
+    expect(statusOf(outcome)).toBe(200); // the header got the page through
+    const first = app.requests.find((r) => r.url === '/protected');
+    expect(first?.headers['x-bypass']).toBe(BYPASS);
+    expect(first?.headers.cookie).toContain('session=test-user');
   });
 
   it('basic auth credentials reach the page pass and the flows pass, and not an unrelated origin that challenges', async () => {

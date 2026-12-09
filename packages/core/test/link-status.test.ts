@@ -108,6 +108,8 @@ describe('createLinkStatusCache', () => {
         const r = await createLinkStatusCache(api).check(`${origin.url}/loop`);
         expect(r.status).toBeNull();
         expect(r.error).toContain('redirect');
+        // the first request plus 5 followed hops, for HEAD and then for the GET retry: a changed hop limit changes these counts
+        expect(origin.requests.map((q) => q.method)).toEqual([...Array<string>(6).fill('HEAD'), ...Array<string>(6).fill('GET')]);
       } finally {
         await origin.close();
       }
