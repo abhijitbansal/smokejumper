@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { plainLine } from '../src/text';
+import { firstLine, plainLine } from '../src/text';
+
+describe('firstLine', () => {
+  it.each([
+    ['', 'unknown error'],
+    ['\nat somewhere', 'unknown error'],
+    ['a\nb', 'a'],
+    ['only one line', 'only one line'],
+  ])('%j gives %j', (message, expected) => {
+    expect(firstLine(message)).toBe(expected);
+  });
+});
 
 describe('plainLine', () => {
   it('leaves ordinary text, punctuation and non-ASCII letters unchanged', () => {
