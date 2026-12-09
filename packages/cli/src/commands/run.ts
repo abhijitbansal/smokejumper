@@ -111,6 +111,11 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
         io.err('error: --changed needs --base <ref> (the git ref the change is compared with, such as origin/main)\n');
         return 2;
       }
+      // --allow-empty excuses a --spec that leaves out every affected spec; without --spec it would do nothing, quietly
+      if (options.allowEmpty && options.spec === undefined) {
+        io.err('error: --allow-empty only applies together with --spec\n');
+        return 2;
+      }
       const impact = await computeImpact({
         projectRoot: config.root,
         base: options.base,
