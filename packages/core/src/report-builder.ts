@@ -66,7 +66,9 @@ function compareRaws(a: Raw, b: Raw): number {
     cmp(a.selector ?? '', b.selector ?? '') ||
     cmp(JSON.stringify(a.evidence), JSON.stringify(b.evidence)) ||
     cmp(JSON.stringify(a.details ?? null), JSON.stringify(b.details ?? null)) ||
-    cmp(JSON.stringify(a.request ?? null), JSON.stringify(b.request ?? null))
+    cmp(JSON.stringify(a.request ?? null), JSON.stringify(b.request ?? null)) ||
+    // last, so the `suppression` note of a group of raws that tie on everything above never depends on input order
+    cmp(JSON.stringify(a.suppressedBy ?? null), JSON.stringify(b.suppressedBy ?? null))
   );
 }
 
@@ -143,7 +145,10 @@ export function buildReport(
     // the raw whose message, selector and evidence stand for the group: the first that could gate,
     // else the first unsuppressed one, else the first (the group is already in a fixed order)
     const first = (group.find(isEligible) ?? group.find((r) => r.suppressedBy === undefined) ?? group[0]) as Raw;
-    const severity = group.reduce<Severity>(
+    // the best severity over the raws that count: those that could gate (so a draft spec's critical raw does not raise
+    // an approved high one), else the unsuppressed ones, else the whole group (an all-suppressed group keeps its best)
+    const counted = [group.filter(isEligible), group.filter((r) => r.suppressedBy === undefined), group].find((raws) => raws.length > 0) as Raw[];
+    const severity = counted.reduce<Severity>(
       (best, r) => (SEVERITY_RANK[r.severity] < SEVERITY_RANK[best] ? r.severity : best),
       first.severity,
     );

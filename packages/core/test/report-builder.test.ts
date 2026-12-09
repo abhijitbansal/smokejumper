@@ -74,6 +74,45 @@ describe('buildReport', () => {
     expect(r.summary).toMatchObject({ gating: 1, exitCode: 1 });
   });
 
+  describe('severity of a merged finding (D209)', () => {
+    const specs = [spec('a', 'approved'), spec('d', 'draft')];
+
+    it('is taken over the raws that could gate: a draft spec\'s critical raw does not raise an approved high one', () => {
+      const r = build([raw({ specId: 'd', severity: 'critical' }), raw({ specId: 'a', severity: 'high', viewport: 1440 })], specs);
+      expect(r.findings).toHaveLength(1);
+      expect(r.findings[0]).toMatchObject({ severity: 'high', gating: true });
+    });
+
+    it('still takes the best severity among the raws that could gate (positive control)', () => {
+      const r = build([raw({ specId: 'a', severity: 'medium' }), raw({ specId: 'a', severity: 'critical', viewport: 1440 })], specs);
+      expect(r.findings[0]).toMatchObject({ severity: 'critical' });
+    });
+
+    it('is taken over the unsuppressed raws when none could gate', () => {
+      const r = build(
+        [
+          raw({ specId: 'a', severity: 'critical', gating: false, suppressedBy: { pattern: '.card' } }),
+          raw({ specId: 'd', severity: 'medium', viewport: 1440 }),
+        ],
+        specs,
+      );
+      expect(r.findings[0]).toMatchObject({ status: 'new', gating: false, severity: 'medium' });
+    });
+
+    it('a group of only suppressed raws still reports the best severity among them', () => {
+      const r = build([
+        raw({ severity: 'medium', gating: false, suppressedBy: { pattern: '.card' } }),
+        raw({ severity: 'critical', gating: false, viewport: 1440, suppressedBy: { pattern: '.card' } }),
+      ]);
+      expect(r.findings[0]).toMatchObject({ status: 'suppressed', severity: 'critical' });
+    });
+
+    it('a group of only a draft raw keeps its own severity', () => {
+      const r = build([raw({ specId: 'd', severity: 'critical' })], specs);
+      expect(r.findings[0]).toMatchObject({ status: 'new', gating: false, severity: 'critical' });
+    });
+  });
+
   it('the representative evidence comes from an unsuppressed raw', () => {
     const r = build([
       raw({ viewport: 375, gating: false, message: 'suppressed view', selector: '.hidden', evidence: { screenshot: 'suppressed.png' }, suppressedBy: { pattern: '.card', reason: 'x' } }),
@@ -126,6 +165,37 @@ describe('buildReport', () => {
     const two = raw({ selector: '.two' });
     expect(build([two, one])).toEqual(build([one, two]));
     expect(build([two, one]).findings[0]).toMatchObject({ selector: '.one' });
+  });
+
+  it('raws tied on everything but the suppression reason give the same suppression note in any order (D209)', () => {
+    const suppressed = (reason: string): Raw => raw({ gating: false, suppressedBy: { pattern: '.card', reason } });
+    const one = suppressed('first reason');
+    const two = suppressed('second reason');
+    const forward = build([one, two]);
+    expect(build([two, one])).toEqual(forward);
+    expect(forward.findings[0]).toMatchObject({ status: 'suppressed', suppression: { pattern: '.card', reason: 'first reason' } });
+  });
+
+  it('raws tied on everything but the suppression pattern give the same suppression note in any order (D209)', () => {
+    const suppressed = (pattern: string): Raw => raw({ gating: false, suppressedBy: { pattern } });
+    const one = suppressed('.a');
+    const two = suppressed('.b');
+    expect(build([two, one])).toEqual(build([one, two]));
+    expect(build([two, one]).findings[0]).toMatchObject({ suppression: { pattern: '.a' } });
+  });
+
+  it('raws tied on everything but details pick the same representative in any order', () => {
+    const one = raw({ details: { n: 1 } });
+    const two = raw({ details: { n: 2 } });
+    expect(build([two, one])).toEqual(build([one, two]));
+    expect(build([two, one]).findings[0]).toMatchObject({ details: { n: 1 } });
+  });
+
+  it('raws tied on everything but the request pick the same representative in any order', () => {
+    const one = raw({ request: { method: 'GET', url: 'http://localhost:3100/api', status: 404 } });
+    const two = raw({ request: { method: 'GET', url: 'http://localhost:3100/api', status: 500 } });
+    expect(build([two, one])).toEqual(build([one, two]));
+    expect(build([two, one]).findings[0]).toMatchObject({ request: { status: 404 } });
   });
 
   it('marks a suppressed finding suppressed and non-gating', () => {
