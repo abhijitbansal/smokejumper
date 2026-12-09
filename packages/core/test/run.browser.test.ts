@@ -1304,6 +1304,25 @@ describe('executeRun', () => {
       });
     });
 
+    // D145: a redirect of the start URL to another path of the same origin is not an origin move
+    it('a start URL that is redirected to another path of its own origin is crawled where it landed, with no origin warning and no finding', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: { '/old': respond.redirect('/home'), '/home': page('Home', '<a href="/inner">inner</a>'), '/inner': page('Inner') },
+      });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/old`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.pages.map((p) => new URL(p.url).pathname)).toEqual(['/home', '/inner']);
+        expect(outcome.warnings).toEqual([]);
+        expect(outcome.findings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
     it('a start URL that stays on its origin adds no origin warning', async () => {
       await fresh();
       const outcome = await executeRun(
