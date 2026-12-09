@@ -38,6 +38,7 @@ import { draftNewRoutes } from './drafts';
 import { ConfigError, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
+import { plainLine } from '../text';
 
 export interface GlobalOptions {
   config?: string;
@@ -153,7 +154,7 @@ function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
   return { client, flows, judge, warnings };
 }
 
-function summary(report: Report, reportPath: string, opts: GlobalOptions): string {
+export function summary(report: Report, reportPath: string, opts: GlobalOptions): string {
   const s = report.summary;
   const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
   const lines = [
@@ -168,12 +169,12 @@ function summary(report: Report, reportPath: string, opts: GlobalOptions): strin
   if (!opts.quiet) {
     const gating = report.findings.filter((f) => f.gating);
     for (const f of gating.slice(0, 10)) {
-      lines.push(`  [${f.severity}] ${f.source} ${f.route}@${f.viewports.join(',')}: ${f.message}`);
+      lines.push(`  [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`);
     }
     if (gating.length > 10) lines.push(`  ... and ${gating.length - 10} more gating findings`);
     if (report.warnings.length > 0) {
       lines.push(`  ${report.warnings.length} warning(s)${opts.verbose ? ':' : ' (see the report, or use --verbose)'}`);
-      if (opts.verbose) for (const w of report.warnings) lines.push(`    ${w}`);
+      if (opts.verbose) for (const w of report.warnings) lines.push(`    ${plainLine(w)}`);
     }
   }
   lines.push(`report: ${reportPath}`);

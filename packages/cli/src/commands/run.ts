@@ -11,6 +11,7 @@ import {
 } from '@smokejumper/spec';
 import { redactText, type ImpactSummary, type SpecTarget } from '@smokejumper/core';
 import type { Io } from '../io';
+import { plainLine } from '../text';
 import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface RunOptions extends GlobalOptions {
@@ -40,11 +41,11 @@ async function isDirectory(path: string): Promise<boolean> {
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** What the impact map decided, on stderr before the run: the specs, each escalation with its file, each warning. */
-function printImpact(io: Io, impact: ImpactSummary, specCount: number): void {
-  const ids = impact.affected.length > 0 ? ` (${impact.affected.join(', ')})` : '';
+export function printImpact(io: Io, impact: ImpactSummary, specCount: number): void {
+  const ids = impact.affected.length > 0 ? ` (${plainLine(impact.affected.join(', '))})` : '';
   io.err(`impact: ${impact.affected.length} of ${specCount} specs affected${ids}\n`);
-  for (const e of impact.escalations) io.err(`impact: escalation ${e.rule}${e.file === '' ? '' : ` ${e.file}`}: ${e.detail}\n`);
-  for (const w of impact.warnings) io.err(`warning: ${w}\n`);
+  for (const e of impact.escalations) io.err(`impact: escalation ${e.rule}${e.file === '' ? '' : ` ${plainLine(e.file)}`}: ${plainLine(e.detail)}\n`);
+  for (const w of impact.warnings) io.err(`warning: ${plainLine(w)}\n`);
 }
 
 /** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */

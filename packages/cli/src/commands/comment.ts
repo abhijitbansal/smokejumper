@@ -5,6 +5,7 @@ import { ReportSchema, type Report } from '@smokejumper/core';
 import { GitHubError, readPullRequestContext, renderMarkdown, upsertPrComment } from '@smokejumper/report';
 import { ConfigError, loadConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
 export interface CommentOptions extends GlobalOptions {
@@ -54,7 +55,7 @@ const isInside = (root: string, file: string): boolean => {
  */
 async function readDraftTexts(report: Report, reportDir: string, io: Io): Promise<Record<string, string>> {
   const texts: Record<string, string> = {};
-  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${route} (${file}): ${why}\n`);
+  const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${plainLine(route)} (${plainLine(file)}): ${plainLine(why)}\n`);
   for (const draft of report.drafts ?? []) {
     const target = resolve(reportDir, draft.file);
     if (!isInside(reportDir, target)) {

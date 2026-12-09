@@ -464,6 +464,21 @@ describe('smokejumper comment: drafts of new routes', () => {
     expect(posted).toContain(`\n${ADOPT}\n`);
   });
 
+  it('prints a draft route and file from the report as plain text, so a newline cannot start a workflow command', async () => {
+    const { dir, env } = await workspace();
+    const file = '../out\n::stop-commands::tok\u001b[31m.md';
+    await writeFile(
+      join(dir, 'report.json'),
+      JSON.stringify({ ...sampleReport(false), newRoutes: ['/x'], drafts: [{ route: '/x\n::error::pwned', file, drafted: 'skeleton' }] }),
+    );
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r.code).toBe(0);
+    // positive control: the skip warning is the line under test
+    expect(r.stderr).toBe('warning: skipped the draft for /x ::error::pwned (../out ::stop-commands::tok [31m.md): the path is outside the report directory\n');
+    for (const line of r.stderr.split('\n')) expect(line.startsWith('::')).toBe(false);
+  });
+
   it('posts the comment without the draft text when the draft file is missing, and says so', async () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
     const gh = fakeGitHub();
