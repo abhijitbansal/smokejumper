@@ -28,8 +28,7 @@ Options:
 
 Commands:
   init [options]             write a starter config, the specs folder, an auth
-                             setup stub, a GitHub workflow and .gitignore lines
-                             (never overwrites)
+                             setup stub and .gitignore lines (never overwrites)
   crawl [options] <url>      crawl a site (same origin) and run the code checks;
                              no specs needed
   impact [options]           print the specs a git diff affects and why (no
@@ -61,8 +60,8 @@ Commands:
 ```text
 Usage: smokejumper init [options]
 
-write a starter config, the specs folder, an auth setup stub, a GitHub workflow
-and .gitignore lines (never overwrites)
+write a starter config, the specs folder, an auth setup stub and .gitignore
+lines (never overwrites)
 
 Options:
   --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
@@ -77,12 +76,11 @@ Writes these files into the working directory, and never overwrites one:
 | `smokejumper.config.ts` | The config: `baseURL` from `PREVIEW_URL` or `http://localhost:3000`, the framework, and an `auth.user` entry. Skipped when any `smokejumper.config.{ts,mts,mjs,js}` exists. |
 | `smokejumper/specs/.gitkeep` | Keeps the empty specs folder in git. |
 | `smokejumper/auth.setup.ts` | A sign-in script stub for specs with `auth: user`. |
-| `.github/workflows/smokejumper.yml` | A pull request workflow that uses the GitHub Action `abhijitbansal/smokejumper/action@v0.1.0`, with `start-command: npm start` so the action starts and stops your app. Skipped when `smokejumper.yaml` exists there. |
 | `.gitignore` | Gets `**/.smokejumper/runs/` and `.auth/` under a `# smokejumper` header, unless they are already listed (or negated). |
 
 - The framework is `nextjs-app` when `package.json` lists `next` (in `dependencies` or `devDependencies`) and `app/` or `src/app/` is a directory. Without `next`, it is `astro` when `package.json` lists `astro`, else `vite` when it lists `vite`; otherwise `generic` (a Next.js project with no `app/` stays `generic`, even if it lists `vite`). `--framework nextjs-app`, `astro`, `vite` or `generic` overrides the detection. The first stdout line names the framework written and why, for example `created smokejumper.config.mts (framework astro: astro is a dependency)`.
 - stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then two `next:` lines when the config was created (not with `--quiet`): `next: start your app, then run npx smokejumper crawl http://localhost:3000` and `next: or draft a spec for a page with npx smokejumper plan http://localhost:3000`.
-- When the working directory is not the root of its git repository, a warning says to move the workflow to the repository root and set the action's `working-directory`: GitHub runs workflows only from the root.
+- `init` writes no CI workflow: CI support (a GitHub Action) is not part of 0.1.0 (D196). A workflow the project already has is left alone and not mentioned.
 - Exit 0, or 2 for a bad `--framework`, a `--config` flag, a missing directory or a file that cannot be written.
 
 ## crawl
@@ -283,7 +281,7 @@ Options:
   -h, --help           display help for command
 ```
 
-Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The GitHub Action runs it after `run`.
+Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The planned GitHub Action (unreleased, not part of 0.1.0; see [action.md](action.md)) runs it after `run`. It has been tested against a fake GitHub API only, never against a real pull request (P10 in [decisions-pending.md](decisions-pending.md)), so treat it as experimental until the CI branch does.
 
 - `--report <file>` (required): a `report.json`, relative to the working directory. It must match the report schema (`schemaVersion: 1`).
 - The body starts with the marker `<!-- smokejumper:report -->`, then a PASS, FAIL or INCOMPLETE headline, the counts, and a table of the new findings (one row per defect, so a defect that repeats on several routes is one row marked `seen on N routes` with a folded route list; gating first, at most 20 rows). Flows, judgments, impact, new routes and warnings get their own sections when the report has them. Every value is escaped and cut at 140 characters, and the body is capped below GitHub's limit. When `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID` are set, it links the workflow run.

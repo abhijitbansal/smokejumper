@@ -41,39 +41,6 @@ export default async function setup({ page, baseURL }: { page: SetupPage; baseUR
 }
 `;
 
-/** The Action in the workflow template: a release tag of this repository (the owner's decision, P3). */
-export const ACTION_REFERENCE = 'abhijitbansal/smokejumper/action@v0.1.0';
-
-export const WORKFLOW_TEMPLATE =`name: smokejumper
-
-on:
-  pull_request: {}
-
-permissions:
-  contents: read
-  pull-requests: write # the PR comment
-
-jobs:
-  smokejumper:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # \`run --changed\` diffs against the base branch
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: npm ci # or your package manager's install; smokejumper comes from your devDependencies
-      - run: npm run build # delete this step if your app needs no build
-      - uses: ${ACTION_REFERENCE}
-        with:
-          base-url: ${DEFAULT_BASE_URL}
-          # The action starts the app, waits for it and stops it. To test a preview deploy instead,
-          # delete start-command and set base-url to the preview URL.
-          start-command: npm start
-          api-key: \${{ secrets.SMOKEJUMPER_API_KEY }} # optional: without it, flows replay from the cache
-`;
-
 /** Appended to .gitignore once each: run directories at any depth (D94) and saved sign-in sessions. */
 export const GITIGNORE_LINES: readonly string[] = ['**/.smokejumper/runs/', '.auth/'];
 export const GITIGNORE_HEADER = '# smokejumper';

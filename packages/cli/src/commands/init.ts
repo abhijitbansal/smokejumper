@@ -1,6 +1,5 @@
-import { existsSync } from 'node:fs';
 import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import type { Io } from '../io';
 import {
@@ -10,7 +9,6 @@ import {
   GITIGNORE_HEADER,
   GITIGNORE_LINES,
   INIT_FRAMEWORKS,
-  WORKFLOW_TEMPLATE,
   type InitFramework,
 } from '../init/templates';
 import type { GlobalOptions } from './shared';
@@ -22,8 +20,6 @@ export interface InitOptions extends GlobalOptions {
 /** loadConfig's names, in its order: a config written next to any of them would shadow it or be shadowed. */
 const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
 const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
-const WORKFLOW_FILE = '.github/workflows/smokejumper.yml';
-const WORKFLOW_ALT = '.github/workflows/smokejumper.yaml';
 
 /** A file init could not read or write; the message names it. */
 class InitFileError extends Error {}
@@ -160,20 +156,13 @@ async function updateGitignore(cwd: string): Promise<string> {
   }
 }
 
-/** The nearest directory at or above `dir` that holds .git (a directory, or a file in a worktree). */
-function gitRoot(dir: string): string | null {
-  for (let d = dir; ; d = dirname(d)) {
-    if (existsSync(join(d, '.git'))) return d;
-    if (dirname(d) === d) return null;
-  }
-}
-
 /**
  * `smokejumper init`: writes smokejumper.config.mts, or smokejumper.config.ts in a "type": "module"
- * package (framework detected, or --framework), smokejumper/specs/.gitkeep, smokejumper/auth.setup.ts
- * and .github/workflows/smokejumper.yml, and appends the run-directory and auth-state lines to
- * .gitignore. It never overwrites a file, and writes no config when one of any name exists; each
- * file it leaves alone is listed as skipped. Exit 0, or 2 on bad input or a file error.
+ * package (framework detected, or --framework), smokejumper/specs/.gitkeep and
+ * smokejumper/auth.setup.mts (or .ts), and appends the run-directory and auth-state lines to
+ * .gitignore. It writes no CI workflow: CI support is not part of 0.1.0 (D196). It never overwrites
+ * a file, and writes no config when one of any name exists; each file it leaves alone is listed as
+ * skipped. Exit 0, or 2 on bad input or a file error.
  */
 export async function runInit(options: InitOptions, io: Io): Promise<number> {
   const fail = (message: string): number => {
@@ -229,22 +218,8 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);
     }
 
-    let workflowCreated = false;
-    if (await exists(join(cwd, WORKFLOW_ALT))) {
-      say(`skipped ${WORKFLOW_FILE} (${WORKFLOW_ALT} exists)`);
-    } else {
-      workflowCreated = await create(cwd, WORKFLOW_FILE, WORKFLOW_TEMPLATE);
-      say(workflowCreated ? `created ${WORKFLOW_FILE}` : `skipped ${WORKFLOW_FILE} (already exists)`);
-    }
-
     say(await updateGitignore(cwd));
 
-    const root = workflowCreated ? gitRoot(cwd) : null;
-    if (root !== null && root !== cwd) {
-      io.err(
-        `warning: GitHub runs workflows only from the repository root: move ${WORKFLOW_FILE} to ${join(root, '.github', 'workflows')} and set the action's working-directory to ${relative(root, cwd)}\n`,
-      );
-    }
     if (configCreated && options.quiet !== true) {
       say(`next: start your app, then run npx smokejumper crawl ${DEFAULT_BASE_URL}`);
       say(`next: or draft a spec for a page with npx smokejumper plan ${DEFAULT_BASE_URL}`);
@@ -258,7 +233,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
 export function register(program: Command, io: Io, setCode: (code: number) => void): void {
   program
     .command('init')
-    .description('write a starter config, the specs folder, an auth setup stub, a GitHub workflow and .gitignore lines (never overwrites)')
+    .description('write a starter config, the specs folder, an auth setup stub and .gitignore lines (never overwrites)')
     .option('--framework <name>', 'impact-map adapter: nextjs-app, astro, vite or generic (default: detected from package.json and app/)')
     .action(async (_opts: InitOptions, cmd: Command) => {
       setCode(await runInit(cmd.optsWithGlobals<InitOptions>(), io));

@@ -3,16 +3,13 @@ import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parse as parseYaml } from 'yaml';
 import { loadConfig, resolveConfig } from '@smokejumper/spec';
 import { register, runInit, type InitOptions } from '../src/commands/init';
 import { configTemplate } from '../src/init/templates';
 import { fakeIo, programWith } from './fake-io';
 
-const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const execFileAsync = promisify(execFile);
 
 const dirs: string[] = [];
@@ -82,7 +79,26 @@ async function loadInNode(cwd: string, file: string): Promise<{ code: number; st
 }
 
 describe('smokejumper init', () => {
-  it('writes the config, specs folder, auth setup, workflow and .gitignore into an empty directory and lists them', async () => {
+  it('writes no GitHub workflow: CI support is not part of 0.1.0 (D196)', async () => {
+    const dir = await project();
+    const r = await init(dir);
+    expect(r.code).toBe(0);
+    expect(existsSync(join(dir, '.github'))).toBe(false);
+    expect(r.stdout).not.toContain('.github/workflows');
+    expect(r.stderr).toBe('');
+  });
+
+  it('leaves a workflow the project already has untouched and does not mention it', async () => {
+    const mine = 'name: mine\n';
+    const dir = await project({ '.github/workflows/smokejumper.yaml': mine });
+    const r = await init(dir);
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toContain('.github');
+    expect(await readdir(join(dir, '.github', 'workflows'))).toEqual(['smokejumper.yaml']);
+    expect(await read(dir, '.github/workflows/smokejumper.yaml')).toBe(mine);
+  });
+
+  it('writes the config, specs folder, auth setup and .gitignore into an empty directory and lists them', async () => {
     const dir = await project();
     const r = await init(dir);
     expect(r.code).toBe(0);
@@ -92,7 +108,6 @@ describe('smokejumper init', () => {
         'created smokejumper.config.mts (framework generic: no package.json)',
         'created smokejumper/specs/.gitkeep',
         'created smokejumper/auth.setup.mts',
-        'created .github/workflows/smokejumper.yml',
         'created .gitignore (added **/.smokejumper/runs/, .auth/)',
         'next: start your app, then run npx smokejumper crawl http://localhost:3000',
         'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
@@ -166,10 +181,7 @@ describe('smokejumper init', () => {
     expect((await init(dir)).code).toBe(0);
     await writeFile(join(dir, 'smokejumper.config.mts'), '// edited by hand\n');
     await writeFile(join(dir, 'smokejumper/auth.setup.mts'), '// my sign-in\n');
-    const before = {
-      gitignore: await read(dir, '.gitignore'),
-      workflow: await read(dir, '.github/workflows/smokejumper.yml'),
-    };
+    const before = await read(dir, '.gitignore');
     const second = await init(dir);
     expect(second.code).toBe(0);
     expect(second.stderr).toBe('');
@@ -178,15 +190,13 @@ describe('smokejumper init', () => {
         'skipped smokejumper.config.mts (already exists)',
         'skipped smokejumper/specs/.gitkeep (already exists)',
         'skipped smokejumper/auth.setup.mts (already exists)',
-        'skipped .github/workflows/smokejumper.yml (already exists)',
         'skipped .gitignore (already lists **/.smokejumper/runs/ and .auth/)',
         '',
       ].join('\n'),
     );
     expect(await read(dir, 'smokejumper.config.mts')).toBe('// edited by hand\n');
     expect(await read(dir, 'smokejumper/auth.setup.mts')).toBe('// my sign-in\n');
-    expect(await read(dir, '.gitignore')).toBe(before.gitignore);
-    expect(await read(dir, '.github/workflows/smokejumper.yml')).toBe(before.workflow);
+    expect(await read(dir, '.gitignore')).toBe(before);
   });
 
   it.each([
@@ -226,13 +236,6 @@ describe('smokejumper init', () => {
     expect(await configFiles(dir)).toEqual([existing]);
     expect(await read(dir, existing)).toBe(mine);
     expect(r.stdout).not.toContain('next:');
-  });
-
-  it('skips the workflow when smokejumper.yaml exists', async () => {
-    const dir = await project({ '.github/workflows/smokejumper.yaml': 'name: mine\n' });
-    const r = await init(dir);
-    expect(r.stdout.split('\n')).toContain('skipped .github/workflows/smokejumper.yml (.github/workflows/smokejumper.yaml exists)');
-    expect(existsSync(join(dir, '.github/workflows/smokejumper.yml'))).toBe(false);
   });
 
   it.each([
@@ -329,35 +332,6 @@ describe('smokejumper init', () => {
     expect(r.stderr).toContain('[MODULE_TYPELESS_PACKAGE_JSON] Warning');
   });
 
-  it('writes a pull request workflow that fetches full history, starts the app through the action and passes only inputs the action declares', async () => {
-    const dir = await project();
-    await init(dir);
-    const text = await read(dir, '.github/workflows/smokejumper.yml');
-    const workflow = parseYaml(text);
-    expect(Object.keys(workflow.on)).toEqual(['pull_request']);
-    expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'write' });
-    const jobs = Object.values(workflow.jobs) as Array<{ steps: Array<{ uses?: string; run?: string; with?: Record<string, unknown> }> }>;
-    expect(jobs).toHaveLength(1);
-    const steps = jobs[0]?.steps ?? [];
-    expect(steps[0]).toEqual({ uses: 'actions/checkout@v4', with: { 'fetch-depth': 0 } });
-    const smokejumper = steps.filter((s) => s.uses === 'abhijitbansal/smokejumper/action@v0.1.0');
-    expect(smokejumper).toHaveLength(1);
-    const inputs = smokejumper[0]?.with ?? {};
-    const action = parseYaml(await readFile(join(repoRoot, 'action', 'action.yml'), 'utf8')) as { inputs: Record<string, { required?: boolean }> };
-    const required = Object.entries(action.inputs).filter(([, v]) => v.required === true).map(([k]) => k);
-    expect(required).toEqual(['base-url']);
-    expect(Object.keys(inputs).filter((k) => !Object.hasOwn(action.inputs, k))).toEqual([]);
-    expect(inputs).toEqual({
-      'base-url': 'http://localhost:3000',
-      'start-command': 'npm start',
-      'api-key': '${{ secrets.SMOKEJUMPER_API_KEY }}',
-    });
-    // the action runs the app now: no step backgrounds a server itself, and the unresolvable reference is gone
-    expect(steps.map((s) => s.run ?? '').filter((r) => /npm start|&\s*\)/.test(r))).toEqual([]);
-    expect(text).not.toContain('smokejumper/action@v1');
-    expect(text).not.toContain('<ref>');
-  });
-
   it('writes an auth setup stub that reads credentials from the environment', async () => {
     const dir = await project();
     await init(dir);
@@ -417,16 +391,13 @@ describe('smokejumper init', () => {
     expect(r.stderr).toMatch(/^error: cannot write smokejumper\/specs\/\.gitkeep: E[A-Z]+/);
   });
 
-  it('warns that GitHub reads workflows only at the repository root when run in a subdirectory', async () => {
+  it('writes no workflow and prints no repository-root warning when run in a subdirectory of a git repository', async () => {
     const repo = await project({}, ['.git', 'apps/web']);
     const nested = await init(join(repo, 'apps', 'web'));
     expect(nested.code).toBe(0);
-    expect(nested.stderr).toBe(
-      `warning: GitHub runs workflows only from the repository root: move .github/workflows/smokejumper.yml to ${join(repo, '.github', 'workflows')} and set the action's working-directory to apps/web\n`,
-    );
-    const atRoot = await init(repo);
-    expect(atRoot.code).toBe(0);
-    expect(atRoot.stderr).toBe('');
+    expect(nested.stderr).toBe('');
+    expect(existsSync(join(repo, '.github'))).toBe(false);
+    expect(existsSync(join(repo, 'apps', 'web', '.github'))).toBe(false);
   });
 
   it('registers init with --framework and rejects an unknown flag', async () => {

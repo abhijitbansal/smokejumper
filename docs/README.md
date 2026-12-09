@@ -13,7 +13,7 @@
 | [checks.md](checks.md) | What each check detects, severity and gating, false-positive rules, limits. |
 | [impact.md](impact.md) | How a git diff maps to specs, escalation, new routes. |
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |
-| [action.md](action.md) | The GitHub Action, example workflows (build in the job, Netlify, Vercel), preview URLs. |
+| [action.md](action.md) | The planned GitHub Action (unreleased, not part of 0.1.0): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
 | [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package. |
 | [DECISIONS.md](DECISIONS.md) | Every judgment call made while building v0.1, numbered D1 onward (binding). |

@@ -1,6 +1,6 @@
 # smokejumper: rules for every agent session
 
-smokejumper is a QA agent for web apps (CLI, GitHub Action, Claude Code skill). It crawls or spec-runs an app, gates on code checks, uses a model only for cache misses and advisory judgments, and selects specs from the diff. Product spec: `docs/PLAN.md`. Design and interfaces: `docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md`. Plan: `docs/superpowers/plans/2026-12-03-smokejumper-v0.1.md`. Every judgment call is in `docs/DECISIONS.md` (binding; read it first).
+smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Action is planned and not yet released). It crawls or spec-runs an app, gates on code checks, uses a model only for cache misses and advisory judgments, and selects specs from the diff. Product spec: `docs/PLAN.md`. Design and interfaces: `docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md`. Plan: `docs/superpowers/plans/2026-12-03-smokejumper-v0.1.md`. Every judgment call is in `docs/DECISIONS.md` (binding; read it first).
 
 ## Package graph (D14)
 - `@smokejumper/spec` (spec parser, config) <- `core` (runner, findings, report schema) <- `checks`.

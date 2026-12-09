@@ -1,5 +1,8 @@
 # GitHub Action
 
+> [!NOTE]
+> **Status: unreleased, and not part of 0.1.0.** The Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). This page is the design reference for that work.
+
 The composite action in [action/](../action/README.md) runs the CLI on a pull request: it checks its inputs, restores the action cache, installs Chromium, waits for your app, runs the specs, saves the cache, uploads the run directory as an artifact, upserts one pull request comment, and exits with the CLI's exit code. [action/README.md](../action/README.md) is the reference for its inputs, its steps and its exit codes; this page adds a complete workflow and notes on preview URLs.
 
 The run step calls `npx --no-install smokejumper run --base-url ... --json`, adds `--no-judge` unless the `judge` input is `'true'`, and in `changed` mode (the default) adds `--changed --base origin/<base-ref>`. All of these flags exist: a pull request runs only the specs the diff touches, and the comment step posts `npx --no-install smokejumper comment --report <report.json>`.
@@ -9,7 +12,7 @@ The run step calls `npx --no-install smokejumper run --base-url ... --json`, add
 
 ## A complete workflow
 
-`npx smokejumper init` writes a workflow like this one to `.github/workflows/smokejumper.yml`. This version starts a production build in the job and tests it:
+A workflow like this one is the design for CI (`init` does not write it in 0.1.0). This version starts a production build in the job and tests it:
 
 ```yaml
 name: smokejumper
@@ -43,7 +46,7 @@ jobs:
 
 - `fetch-depth: 0` gives the impact map the base branch. With a shallow clone git cannot diff, so every spec runs.
 - `start-command` is run in `working-directory`, in the background, before the action waits for `base-url`, and stopped (with its child processes) after the run, even a failing one. Its output goes to a file and is printed, last 50 lines, only when `base-url` never answers. Leave it out when you start the app in an earlier step or test a preview deploy.
-- The workflow `init` writes uses `abhijitbansal/smokejumper/action@v0.1.0`, the same reference as above: a release tag of this repository. A commit SHA works too.
+- The design references `abhijitbansal/smokejumper/action@v0.1.0`, the same reference as above: a release tag of this repository. A commit SHA works too. No such tag carries a tested Action yet.
 - Install your dependencies before the action. It runs `npx --no-install smokejumper` from `working-directory`, so it resolves to your project's install; a CLI that is not installed is never downloaded: the run step checks `npx --no-install smokejumper --version` first, prints an error that names the missing install (`npm i -D smokejumper`) and ends the job with exit code 2. Chromium is installed with `npx playwright@1.64.1 install chromium`, the version the CLI uses, so a pnpm or Yarn project needs no `playwright` of its own. The browser folder `~/.cache/ms-playwright` is cached under a key made of the runner OS, the runner CPU architecture and that version. The install passes no `--with-deps`, so Chromium's system libraries must already be on the runner (see [action/README.md](../action/README.md#notes)).
 - The action's outputs are `exit-code`, `run-id` and `report`; give the step an `id` to read them in a later step.
 - `base-ref` is a branch name (`main`) in the usual case and the action diffs against `origin/<base-ref>`. A value that already starts with `origin/`, or a full commit SHA, is used as given.

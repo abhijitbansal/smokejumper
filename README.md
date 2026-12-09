@@ -14,7 +14,7 @@ Status: v0.1 is built and not yet published (see [docs/decisions-pending.md](doc
 - **Flows** written in plain English, resolved once by a model into a committed action cache and replayed with no model; an **advisory judge** for spec invariants.
 - **`plan`** drafts specs for routes that have none.
 - **Reports**: `report.json`, a self-contained `report.html`, `junit.xml` and a pull request comment `summary.md`.
-- **GitHub Action**, a **Claude Code skill**, and an `init` command.
+- A **Claude Code skill** and an `init` command.
 
 How it fits together: [docs/architecture.md](docs/architecture.md) (with an [interactive diagram](docs/diagrams/architecture.html)). Every doc: [docs/README.md](docs/README.md).
 
@@ -58,7 +58,7 @@ npm links the `playwright` package the CLI depends on (1.64.1), so this installs
 npx smokejumper init
 ```
 
-It writes `smokejumper.config.ts` (`.mts` when `package.json` has no `"type": "module"`), `smokejumper/specs/.gitkeep`, `smokejumper/auth.setup.ts` (`.mts` likewise) and `.github/workflows/smokejumper.yml`, and adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore`. It never overwrites a file: each one that exists is listed as skipped. The framework is `nextjs-app` when `package.json` lists `next` and an `app/` or `src/app/` directory exists, else `astro` when it lists `astro`, else `vite` when it lists `vite`, else `generic`; `--framework` picks one (`nextjs-app`, `astro`, `vite` or `generic`), and the first line `init` prints names the one it wrote.
+It writes `smokejumper.config.ts` (`.mts` when `package.json` has no `"type": "module"`), `smokejumper/specs/.gitkeep`, and `smokejumper/auth.setup.ts` (`.mts` likewise), and adds `**/.smokejumper/runs/` and `.auth/` to `.gitignore`. It never overwrites a file: each one that exists is listed as skipped. The framework is `nextjs-app` when `package.json` lists `next` and an `app/` or `src/app/` directory exists, else `astro` when it lists `astro`, else `vite` when it lists `vite`, else `generic`; `--framework` picks one (`nextjs-app`, `astro`, `vite` or `generic`), and the first line `init` prints names the one it wrote.
 
 In a package without `"type": "module"`, `init` writes `.mts` files so Node prints no `MODULE_TYPELESS_PACKAGE_JSON` warning.
 
@@ -124,7 +124,7 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 
 ### 9. Run it in CI
 
-`init` wrote `.github/workflows/smokejumper.yml`, which uses the composite GitHub Action in [action/](action/README.md), `abhijitbansal/smokejumper/action@v0.1.0` (a release tag of this repository; a commit SHA works too): it restores the action cache, installs Chromium, starts your app (`start-command`) or waits for your preview deploy, runs the specs, uploads the run directory and upserts one pull request comment. Pull requests run only the specs the diff touches (`run --changed`); see [docs/action.md](docs/action.md).
+CI support (a GitHub Action) is not part of 0.1.0 and will come in a later release; `init` writes no workflow. Until then, a CI job can run `npx smokejumper run --changed --base origin/main` itself (check out with full history so the base ref exists, and start your app or point `--base-url` at a preview deploy); the exit code is 1 on a gating finding. The unreleased Action's design is in [docs/action.md](docs/action.md).
 
 ### 10. Use the Claude Code skill
 
@@ -148,7 +148,7 @@ A gating finding outranks a budget stop: a run with both exits 1.
 - [docs/config.md](docs/config.md): every config key and default, auth setup scripts.
 - [docs/checks.md](docs/checks.md): what each check detects, severity and gating, built-in false-positive rules, limitations.
 - [docs/impact.md](docs/impact.md): how a diff maps to specs.
-- [docs/action.md](docs/action.md): the GitHub Action and an example workflow.
+- [docs/action.md](docs/action.md): the planned GitHub Action (unreleased, not part of 0.1.0) and its design.
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema.
 - [docs/ai.md](docs/ai.md): flows, the action cache, the judge, `plan`, providers and budget.
 - [docs/architecture.md](docs/architecture.md): architecture diagrams; [docs/README.md](docs/README.md): index of every doc.

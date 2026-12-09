@@ -1,5 +1,8 @@
 # smokejumper GitHub Action
 
+> [!NOTE]
+> **Status: unreleased, and not part of 0.1.0.** This Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). The rest of this file is the design reference for that work.
+
 A composite action that runs `smokejumper run` against your app on a pull request, uploads the run directory, upserts one pull request comment (findings table plus links), and fails the job when smokejumper fails.
 
 > [!WARNING]
