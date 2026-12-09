@@ -1,4 +1,4 @@
-import type { Finding, FlowResult, Judgment, Report } from '@smokejumper/core';
+import { redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
@@ -310,7 +310,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
       if (!draft) continue;
       const text = texts[draft.file];
       if (text !== undefined) {
-        blocks.push(['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', preText(text.trimEnd()), '</pre>', '', '</details>']);
+        blocks.push(['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', preText(redactText(text.trimEnd())), '</pre>', '', '</details>']);
       }
       blocks.push([`Adopt it: copy it into ${folderLabel(opts.specsDir ?? DEFAULT_SPECS_DIR)} or run ${codeSpan(`smokejumper plan ${clip(route)}`)}.`]);
     }

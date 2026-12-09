@@ -525,6 +525,14 @@ describe('renderMarkdown drafts of new routes', () => {
     expect(md).not.toContain('<img');
   });
 
+  it('redacts a credential in the draft text: user info and a sensitive query value never reach the comment (D178)', () => {
+    const md = withDraft('route: /pricing\nurl: https://ci:s3cret@host.test/p?token=abc123xyz\n');
+    // positive control: the block is there and the harmless text and the host survive
+    expect(md).toContain('<pre>\nroute: /pricing\nurl: https://REDACTED@host.test/p?token=REDACTED\n</pre>');
+    expect(md).not.toContain('s3cret');
+    expect(md).not.toContain('abc123xyz');
+  });
+
   it('still defuses mentions, links and issue references outside the pre block (positive control)', () => {
     const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' }], warnings: ['see https://evil.example fixes #12 cc @octocat'] }), {
       draftTexts: { 'drafts/promo.md': 'purpose: Promo' },

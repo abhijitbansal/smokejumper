@@ -380,6 +380,19 @@ describe('smokejumper comment: drafts of new routes', () => {
     expect(posted).not.toContain('Draft a spec for each');
   });
 
+  it('redacts a credential in the draft file before it is posted (D178)', async () => {
+    const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
+    await mkdir(join(dir, 'drafts'));
+    await writeFile(join(dir, 'drafts', 'promo.md'), 'route: /promo\nurl: https://ci:s3cret@host.test/p?token=abc123xyz\n');
+    const gh = fakeGitHub();
+    expect((await comment(dir, { report: 'report.json', fetch: gh.fetch }, env)).code).toBe(0);
+    const posted = gh.comments[0]?.body ?? '';
+    // positive control: the draft block is posted, with the credential gone
+    expect(posted).toContain('<pre>\nroute: /promo\nurl: https://REDACTED@host.test/p?token=REDACTED\n</pre>');
+    expect(posted).not.toContain('s3cret');
+    expect(posted).not.toContain('abc123xyz');
+  });
+
   it('shows text that copies back as a spec which parses to the same route and purpose', async () => {
     const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
     await mkdir(join(dir, 'drafts'));
