@@ -76,6 +76,8 @@ function fakeGitHub(opts: { comments?: Comment[]; failWith?: { status: number; b
     auth.push(new Headers(init?.headers).get('authorization'));
     if (opts.failWith) return new Response(opts.failWith.body, { status: opts.failWith.status });
     const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as { body: string }).body : '';
+    // an Actions installation token is refused by GET /user with 403 (only that status falls back to the bot's login)
+    if (url.pathname === '/user' && method === 'GET') return json(403, { message: 'Resource not accessible by integration' });
     const list = /\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(url.pathname);
     const one = /\/repos\/[^/]+\/[^/]+\/issues\/comments\/(\d+)$/.exec(url.pathname);
     if (list && method === 'GET') {
@@ -489,5 +491,49 @@ describe('smokejumper comment: drafts of new routes', () => {
     const posted = gh.comments[0]?.body ?? '';
     expect(posted).not.toContain('<pre>');
     expect(posted).toContain(`\n${ADOPT}\n`);
+  });
+
+  // The report is untrusted input (D164): a draft entry may name a directory, a file too large to be a spec, or the
+  // report directory itself. Each is skipped with its own reason, the comment is posted, and a normal draft beside
+  // them is still read (the control that proves the skips are not a general failure).
+  it('skips a draft that is a directory, is over the size limit, or is the report directory itself, and still reads a normal one', async () => {
+    const { dir, env } = await workspace();
+    await mkdir(join(dir, 'out', 'drafts', 'adir'), { recursive: true });
+    await writeFile(join(dir, 'out', 'drafts', 'big.md'), 'x'.repeat(300_000));
+    await writeFile(join(dir, 'out', 'drafts', 'promo.md'), PROMO_SPEC);
+    const drafts = [
+      { route: '/dir', file: 'drafts/adir', drafted: 'skeleton' },
+      { route: '/big', file: 'drafts/big.md', drafted: 'skeleton' },
+      { route: '/self', file: '.', drafted: 'skeleton' },
+      { route: '/promo', file: 'drafts/promo.md', drafted: 'model' },
+    ];
+    await writeFile(join(dir, 'out', 'report.json'), JSON.stringify({ ...sampleReport(false), newRoutes: ['/dir', '/big', '/self', '/promo'], drafts }));
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'out/report.json', fetch: gh.fetch }, env);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('created comment 500\n');
+    expect(r.stderr).toBe(
+      [
+        'warning: skipped the draft for /dir (drafts/adir): the path is not a regular file',
+        'warning: skipped the draft for /big (drafts/big.md): the file is larger than 262144 bytes',
+        'warning: skipped the draft for /self (.): the path is not a regular file',
+        '',
+      ].join('\n'),
+    );
+    const posted = gh.comments[0]?.body ?? '';
+    expect(posted).toContain('<summary>/promo: draft spec (model)</summary>');
+    expect(copiedFromPre(posted)).toBe(PROMO_SPEC.trimEnd());
+    expect(posted).not.toContain('xxxxxxxxxx');
+  });
+
+  it('reads a draft of exactly the size limit (boundary control)', async () => {
+    const { dir, env } = await workspace({ report: reportWithDraft('drafts/promo.md') });
+    await mkdir(join(dir, 'drafts'));
+    await writeFile(join(dir, 'drafts', 'promo.md'), 'x'.repeat(262_144));
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('');
+    expect(gh.comments[0]?.body ?? '').toContain('<summary>/promo: draft spec (model)</summary>');
   });
 });

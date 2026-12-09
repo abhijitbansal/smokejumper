@@ -1,4 +1,4 @@
-import { readFile, realpath } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import { ReportSchema, type Report } from '@smokejumper/core';
@@ -26,6 +26,9 @@ const HINTS: Partial<Record<number, string>> = {
   404: 'check --repo and --pr; GitHub also answers 404 when the token cannot see the repository',
 };
 
+const OUTSIDE = 'the path is outside the report directory';
+const NOT_A_FILE = 'the path is not a regular file';
+
 const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
 
 /** `<GITHUB_SERVER_URL>/<GITHUB_REPOSITORY>/actions/runs/<GITHUB_RUN_ID>`, when all three are set and well formed. */
@@ -42,10 +45,15 @@ function runUrlFrom(env: Io['env']): string | undefined {
   }
 }
 
-const isInside = (root: string, file: string): boolean => {
+/** A draft spec is a few KB; anything larger is not one, and is not read whole into memory. */
+const MAX_DRAFT_BYTES = 262_144;
+
+/** Where `file` lies against `root`: the directory itself, below it, or elsewhere. */
+function placeOf(root: string, file: string): 'root' | 'inside' | 'outside' {
   const rel = relative(root, file);
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-};
+  if (rel === '') return 'root';
+  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) ? 'outside' : 'inside';
+}
 
 /**
  * The text of each draft spec the report lists, by its `drafts[].file`, read from the report's
@@ -58,14 +66,25 @@ async function readDraftTexts(report: Report, reportDir: string, io: Io): Promis
   const skip = (route: string, file: string, why: string): void => io.err(`warning: skipped the draft for ${plainLine(route)} (${plainLine(file)}): ${plainLine(why)}\n`);
   for (const draft of report.drafts ?? []) {
     const target = resolve(reportDir, draft.file);
-    if (!isInside(reportDir, target)) {
-      skip(draft.route, draft.file, 'the path is outside the report directory');
+    const lexical = placeOf(reportDir, target);
+    if (lexical !== 'inside') {
+      skip(draft.route, draft.file, lexical === 'root' ? NOT_A_FILE : OUTSIDE);
       continue;
     }
     try {
       const real = await realpath(target);
-      if (!isInside(await realpath(reportDir), real)) {
-        skip(draft.route, draft.file, 'the path is outside the report directory');
+      const place = placeOf(await realpath(reportDir), real);
+      if (place !== 'inside') {
+        skip(draft.route, draft.file, place === 'root' ? NOT_A_FILE : OUTSIDE);
+        continue;
+      }
+      const info = await stat(real);
+      if (!info.isFile()) {
+        skip(draft.route, draft.file, NOT_A_FILE);
+        continue;
+      }
+      if (info.size > MAX_DRAFT_BYTES) {
+        skip(draft.route, draft.file, `the file is larger than ${MAX_DRAFT_BYTES} bytes`);
         continue;
       }
       texts[draft.file] = await readFile(real, 'utf8');
