@@ -1477,6 +1477,44 @@ describe('executeRun', () => {
         }
       });
 
+      // The downgrade is sticky while the chain stays on http: https to http://www. to http://apex is one downgrade, so the
+      // origin it ends on is never trusted by the same-scheme move that follows the downgrading one. The typed origin is
+      // fronted (https stand-in on `site`); the two http hops are a second plain server, so the stand-in does not turn the
+      // final http origin back into https.
+      it('a downgrade stays a downgrade across a further http hop: the origin it ends on never gets the header (https to http://www. to http://apex)', async () => {
+        await fresh();
+        const plain = await startServer({
+          routes: {
+            '/hop': (req, res) => respond.redirect(`http://localhost:${plain.port}/home`)(req, res),
+            '/home': page('Home', '<a href="/inner">inner</a>'),
+            '/inner': page('Inner'),
+          },
+        });
+        const site = await startServer({
+          routes: { '/start': (req, res) => respond.redirect(`http://www.localhost:${plain.port}/hop`)(req, res) },
+        });
+        const front = tlsFront(browser, site.port);
+        try {
+          const start = `https://localhost:${site.port}/start`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser: front.browser },
+          );
+          const down = `http://localhost:${plain.port}`;
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${down}/home`, `${down}/inner`]); // followed, and read (positive control)
+          expect(site.requests.find((r) => r.url === '/start')?.headers['x-bypass']).toBe('s3cret'); // the header is wired for the typed origin
+          expect(plain.requests.map((r) => r.url)).toContain('/inner'); // the crawl really reached the http origin (positive control)
+          expect(plain.requests.filter((r) => r.headers['x-bypass'] !== undefined)).toEqual([]);
+          expect(outcome.warnings.filter((w) => w.includes('downgrade'))).toEqual([
+            `crawl origin ${down} was reached by a downgrade from https to http; http.headers and http.credentials are not sent to it`,
+          ]);
+        } finally {
+          front.restore();
+          await site.close();
+          await plain.close();
+        }
+      });
+
       it('an https origin the chain reaches after a downgrade is trusted again: only the http hop is bare (the https to http to https chain)', async () => {
         await fresh();
         const site = await startServer({

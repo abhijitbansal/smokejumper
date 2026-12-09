@@ -380,7 +380,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             throw new InfraError(`cannot crawl ${url}: it changes origin more than ${MAX_ORIGIN_MOVES} times (the last redirect goes to ${to}); start the crawl at that URL`);
           }
           moves++;
-          downgraded = new URL(probedFrom).protocol === 'https:' && new URL(to).protocol === 'http:';
+          // sticky while the chain stays on http: https to http://www. to http://apex is one downgrade, not two moves
+          downgraded = new URL(to).protocol === 'http:' && (downgraded || new URL(probedFrom).protocol === 'https:');
           movedFrom.add(origin);
           origin = new URL(to).origin;
           movedOrigin = true;
