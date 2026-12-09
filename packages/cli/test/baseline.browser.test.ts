@@ -250,6 +250,42 @@ describe('baseline command and baseline-aware runs', () => {
     expect(fresh.code).toBe(1);
   });
 
+  describe('--crawl of a URL that is not the config baseURL (narrows D152)', () => {
+    // the same server under another host name: another origin, so a crawl of it is foreign to this project
+    const foreignProject = () => tempProject({ 'smokejumper.config.ts': config(server.url.replace('127.0.0.1', 'localhost')), 'smokejumper/specs/page.md': spec('/page') }, { linkCli: true });
+
+    it('exits 2 without a browser run and leaves the baseline file alone, naming both origins and --project', async () => {
+      const existing = '{\n  "version": 1,\n  "entries": []\n}\n';
+      const cwd = await foreignProject();
+      await writeFile(join(cwd, 'smokejumper', 'baseline.json'), existing);
+      const r = await runCli(['baseline', '--crawl', `${server.url}/page`], { cwd });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(
+        `error: baseline --crawl ${server.url} would record another site's findings in smokejumper/baseline.json: the config's baseURL is ${server.url.replace('127.0.0.1', 'localhost')}. Pass --project to record them anyway\n`,
+      );
+      expect(await readFile(join(cwd, 'smokejumper', 'baseline.json'), 'utf8')).toBe(existing);
+      // no run directory: nothing was measured
+      await expect(latestRun(cwd)).rejects.toThrow();
+    });
+
+    it('with --project it applies the project and records the findings (positive control)', async () => {
+      const cwd = await foreignProject();
+      const r = await runCli(['baseline', '--crawl', `${server.url}/page`, '--project'], { cwd });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('baseline: wrote 1 finding');
+      expect(r.stderr).not.toContain('running anonymously');
+      const file = JSON.parse(await readFile(join(cwd, 'smokejumper', 'baseline.json'), 'utf8'));
+      expect(file.entries.map((e: { source: string; route: string }) => `${e.source} ${e.route}`)).toEqual(['a11y /page']);
+    });
+
+    it('a crawl of the config baseURL itself still records without --project', async () => {
+      const cwd = await project();
+      const r = await runCli(['baseline', '--crawl', `${server.url}/page`], { cwd });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('baseline: wrote 1 finding');
+    });
+  });
+
   it('never records a suppressed finding', async () => {
     const cwd = await project({
       'smokejumper/specs/page.md': spec('/page', 'checks:\n  a11y:\n    ignore:\n      - pattern: label\n        reason: known\n'),

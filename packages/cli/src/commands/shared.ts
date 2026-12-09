@@ -101,6 +101,8 @@ export interface ExecuteArgs {
   targets: SpecTarget[];
   /** a crawl of a URL that is not the project's baseURL: it reads no baseline (specs and auth are already left out) */
   anonymous?: boolean;
+  /** with `anonymous`: the origin of the project's baseURL, which the crawl is not of (`baseline` names it in its refusal) */
+  projectOrigin?: string;
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
