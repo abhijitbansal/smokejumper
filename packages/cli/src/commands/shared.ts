@@ -38,7 +38,7 @@ import { draftNewRoutes } from './drafts';
 import { ConfigError, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
-import { plainLine } from '../text';
+import { firstLine, plainLine } from '../text';
 
 export interface GlobalOptions {
   config?: string;
@@ -59,8 +59,8 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
   try {
     await api.get(url, { timeout: 10_000, maxRedirects: 0, failOnStatusCode: false });
   } catch (e) {
-    const firstLine = (e as Error).message.split('\n')[0] ?? 'unknown error';
-    throw new InfraError(`cannot reach ${url}: ${NETWORK_ERROR_CODE.exec(firstLine)?.[1] ?? firstLine}`);
+    const line = firstLine((e as Error).message);
+    throw new InfraError(`cannot reach ${url}: ${NETWORK_ERROR_CODE.exec(line)?.[1] ?? line}`);
   } finally {
     await api.dispose();
   }
@@ -72,7 +72,7 @@ export async function launchBrowser(io: Io): Promise<Browser> {
     return ws ? await chromium.connect(ws) : await chromium.launch({ headless: true });
   } catch (e) {
     throw new InfraError(
-      `could not start the browser: ${(e as Error).message.split('\n')[0]}. Install it with: npx playwright install chromium`,
+      `could not start the browser: ${firstLine((e as Error).message)}. Install it with: npx playwright install chromium`,
     );
   }
 }
@@ -238,7 +238,7 @@ export async function buildRunReport(
     // a job threw (the browser disconnected): keep what the run measured and write it as a report below
     if (!(e instanceof RunInterruptedError)) throw e;
     outcome = e.partial;
-    crash = { reason: e.reason, message: e.message.split('\n')[0] ?? 'unknown error' };
+    crash = { reason: e.reason, message: firstLine(e.message) };
   } finally {
     await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
   }
@@ -282,16 +282,39 @@ export async function buildRunReport(
     },
     { baseline, specs: args.specs },
   );
-  const json = renderJson(report);
-  await writeFile(join(runDir, 'report.json'), json);
+  // the caller reports the original error and exits 2
+  if (crash) return failWithPartialReport(io, runDir, report, draftTexts, config.specsDir, crash.reason);
+  await writeReportFiles(runDir, report, draftTexts, config.specsDir);
+  return { report, runDir };
+}
+
+/** The four files of a run directory: `report.json`, `report.html`, `junit.xml` and `summary.md`. */
+export async function writeReportFiles(runDir: string, report: Report, draftTexts: Record<string, string>, specsDir: string): Promise<void> {
+  await writeFile(join(runDir, 'report.json'), renderJson(report));
   await writeFile(join(runDir, 'report.html'), renderHtml(report));
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
-  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir: config.specsDir }));
-  if (crash) {
+  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));
+}
+
+/**
+ * Writes the report of a run that stopped early and throws the error that stopped it. A write that fails (a full
+ * disk) is a warning: its error never replaces `reason`, which is what the user has to fix.
+ */
+export async function failWithPartialReport(
+  io: Io,
+  runDir: string,
+  report: Report,
+  draftTexts: Record<string, string>,
+  specsDir: string,
+  reason: unknown,
+): Promise<never> {
+  try {
+    await writeReportFiles(runDir, report, draftTexts, specsDir);
     io.err(`partial report (${report.summary.pages} page passes before the run stopped): ${join(runDir, 'report.html')}\n`);
-    throw crash.reason; // the caller reports the original error and exits 2
+  } catch (e) {
+    io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);
   }
-  return { report, runDir };
+  throw reason;
 }
 
 export async function executeAndReport(args: ExecuteArgs): Promise<number> {
