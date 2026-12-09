@@ -1129,6 +1129,41 @@ describe('executeRun', () => {
       }
     });
 
+    // Cross-cutting 19: after `example.com` moves to `www.example.com`, navigation links written with the old host were
+    // dropped by the page pass as another origin, so a crawl could end after one page with exit 0.
+    it('after an origin move, a link written with the origin the crawl moved from is crawled on the current origin; a link to any other origin is still never requested', async () => {
+      await fresh();
+      const stranger = await startServer({ routes: { '/x': page('Stranger') } });
+      const site = await startServer({
+        routes: {
+          '/': (req, res) => {
+            const host = req.headers.host ?? '';
+            if (!host.startsWith('www.')) return respond.redirect(`http://www.localhost:${site.port}/`)(req, res);
+            return page('Home', `<a href="http://localhost:${site.port}/inner">old host</a> <a href="/own">own</a> <a href="${stranger.url}/x">stranger</a>`)(req, res);
+          },
+          '/inner': page('Inner'),
+          '/own': page('Own'),
+        },
+      });
+      try {
+        const start = `http://localhost:${site.port}/`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        const www = `http://www.localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${www}/`, `${www}/inner`, `${www}/own`]);
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.warnings).toEqual([`crawl origin moved to ${www}`]);
+        // the old-host link was probed and loaded on the current origin, never on the old one
+        expect(site.requests.filter((r) => r.url === '/inner').every((r) => (r.headers.host ?? '').startsWith('www.'))).toBe(true);
+        expect(stranger.requests).toEqual([]);
+      } finally {
+        await site.close();
+        await stranger.close();
+      }
+    });
+
     // P16 (3): `http.headers` are a secret for the app under test. A chain of moves used to trust every origin it passed
     // through, so an intermediate hop (here `www.`, or an `http` origin) was sent the header. One server answers for
     // every host (the Host header tells them apart), and `localhost` and `www.localhost` both loop back.

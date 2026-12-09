@@ -39,6 +39,11 @@ export interface PagePassInput {
   http?: HttpOptions;
   /** Config `apiOrigins`, handed to every check. */
   apiOrigins?: string[];
+  /**
+   * Origins besides the page's own whose links are kept in `PagePassResult.links`: the ones a crawl moved away from
+   * (`example.com` to `www.example.com`), so the caller can map them onto the crawl origin. Any other origin is dropped.
+   */
+  linkOrigins?: string[];
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -289,7 +294,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
             continue;
           }
           if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
-          if (u.origin !== pageOrigin) continue;
+          if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
           u.hash = '';
           if (matchesPathGlobs(excludes, u.pathname)) continue;
           seen.add(u.href);

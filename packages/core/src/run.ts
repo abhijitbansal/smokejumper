@@ -117,6 +117,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const trustedOrigins = new Set([new URL(plan.baseURL).origin]);
   const httpFor = (url: string): HttpOptions | undefined =>
     plan.http !== undefined && trustedOrigins.has(new URL(url).origin) ? plan.http : undefined;
+  // The origins a crawl moved away from (D145, D179): a link to one of them is the same app, so it is mapped onto the
+  // crawl origin instead of being dropped as another origin.
+  const movedFrom = new Set<string>();
   // Whether `http` holds a header or a credential that a crawl must not hand to an origin it only passed through (D198).
   const hasAccess = Object.keys(plan.http?.headers ?? {}).length > 0 || plan.http?.credentials !== undefined;
 
@@ -181,6 +184,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
         ...(httpFor(job.url) ? { http: httpFor(job.url) } : {}),
         ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
+        ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,
@@ -320,7 +324,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       const visited = new Set<string>();
       let capped = 0;
 
-      const admit = async (url: string, isStart: boolean): Promise<string | null> => {
+      const admit = async (link: string, isStart: boolean): Promise<string | null> => {
+        // A link that names an origin the crawl moved away from is the same page on the current origin; any other
+        // origin is dropped below and never probed (R6).
+        const linkURL = new URL(link);
+        const url = linkURL.origin !== origin && movedFrom.has(linkURL.origin) ? normalizeUrl(linkURL.pathname + linkURL.search, origin) : link;
         if (new URL(url).origin !== origin) {
           const note = `link to another origin ${url} not probed or visited`;
           if (!warnings.includes(note)) warnings.push(note);
@@ -365,6 +373,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           }
           moves++;
           downgraded = new URL(probedFrom).protocol === 'https:' && new URL(to).protocol === 'http:';
+          movedFrom.add(origin);
           origin = new URL(to).origin;
           movedOrigin = true;
           warnings.push(`crawl origin moved to ${origin}`);
