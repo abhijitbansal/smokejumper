@@ -58,7 +58,10 @@ export function landingFinding(problem: LandingProblem, requested: string, lande
   const plain = (u: URL): string => `${u.origin}${u.pathname}`;
   const message =
     problem === 'redirected-offsite'
-      ? `Page was redirected to another origin (${where.origin}) and not checked there: ${plain(new URL(requested))} landed on ${plain(where)}`
+      ? `Page was redirected to another origin (${where.origin}) and not checked there: ${plain(new URL(requested))} landed on ${plain(where)}${
+          // a canonical http to https or www. redirect of the whole site gates every page: name the cure (2.3 #3)
+          isSameSiteMove(requested, landed) ? ` (the same site under another scheme or www.: set baseURL to ${where.origin})` : ''
+        }`
       : problem === 'redirected-elsewhere'
         ? `Page was redirected to another path (${where.pathname}) instead of ${new URL(requested).pathname} and not checked there: the spec signs in, so this may be a sign-in page because the saved login expired (refresh it, add the path to loginPaths, or point the spec's route or url at where the page really lives)`
         : `Page was redirected to the login page (${where.pathname}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)`;

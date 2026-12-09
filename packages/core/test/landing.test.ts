@@ -109,6 +109,21 @@ describe('landingFinding', () => {
     );
   });
 
+  // 2.3 #3: a canonical http to https redirect gates every page; the message must say the cure is the baseURL
+  it.each([
+    ['http to https with another port', 'http://127.0.0.1:3000/members', 'https://127.0.0.1:3443/members', 'https://127.0.0.1:3443'],
+    ['adding www.', 'https://example.com/pricing', 'https://www.example.com/pricing', 'https://www.example.com'],
+  ])('tells the reader to set baseURL when the same site answers under another origin (%s)', (_name, requested, landed, origin) => {
+    const f = landingFinding('redirected-offsite', requested, landed);
+    expect(f.message).toContain(`(the same site under another scheme or www.: set baseURL to ${origin})`);
+    expect(f.message).toContain(`landed on ${landed}`);
+  });
+
+  it('gives no baseURL hint when the page landed on an unrelated origin', () => {
+    const f = landingFinding('redirected-offsite', `${base}/members`, 'https://idp.example.com/authorize');
+    expect(f.message).not.toContain('set baseURL');
+  });
+
   it('names the landing path only for a login redirect (the message already did)', () => {
     const f = landingFinding('redirected-to-login', `${base}/members`, `${base}/login?next=%2Fmembers&token=abc`);
     expect(f.message).toContain('redirected to the login page (/login)');
