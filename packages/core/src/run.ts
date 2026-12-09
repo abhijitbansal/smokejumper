@@ -366,8 +366,10 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         while (isStart) {
           const to = normalizeUrl(res.finalUrl ?? probedFrom);
           if (new URL(to).origin === origin) {
-            if (!hasAccess || downgraded || trustedOrigins.has(origin)) break;
+            if (downgraded || trustedOrigins.has(origin)) break;
+            // trusted even when `http` holds no header: the page pass takes the TLS opt-out from the same options
             trustedOrigins.add(origin);
+            if (!hasAccess) break;
             res = await links.check(probedFrom);
             continue;
           }
@@ -388,7 +390,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         if (downgraded) {
           warnings.push(
-            `crawl origin ${origin} was reached by a downgrade from https to http${hasAccess ? '; http.headers and http.credentials are not sent to it' : ''}`,
+            // an origin the user typed stays trusted even when a chain comes back to it over http
+            `crawl origin ${origin} was reached by a downgrade from https to http${hasAccess && !trustedOrigins.has(origin) ? '; http.headers and http.credentials are not sent to it' : ''}`,
           );
         }
         const html = (res.contentType ?? '').toLowerCase().includes('html');
@@ -433,7 +436,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           }
           // the path only: a query can carry a credential
           const where = new URL(url);
-          warnings.push(`link ${where.origin}${where.pathname} redirects to the excluded path ${landedPath}; not visited`);
+          // one line per link, however many pages of the round carry it
+          const note = `link ${where.origin}${where.pathname} redirects to the excluded path ${landedPath}; not visited`;
+          if (!warnings.includes(note)) warnings.push(note);
           return null;
         }
         if (problem === 'redirected-to-login' && !keepRequested) {

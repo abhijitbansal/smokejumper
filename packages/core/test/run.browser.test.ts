@@ -1413,6 +1413,37 @@ describe('executeRun', () => {
         }
       });
 
+      // `http` also carries the TLS opt-out: the page pass builds its browser context from it, so the origin the crawl
+      // ends on must still get it when `http` holds no header or credential (a self-signed https preview).
+      it('a moved-to origin keeps the TLS opt-out for its pages when http holds no header and no credential', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': (req, res) =>
+              (req.headers.host ?? '').startsWith('www.') ? page('Home', '<a href="/inner">inner</a>')(req, res) : respond.redirect(`http://www.localhost:${site.port}/`)(req, res),
+            '/inner': page('Inner'),
+          },
+        });
+        const contexts: Array<boolean | undefined> = [];
+        const realNew = browser.newContext.bind(browser);
+        const spy = vi.spyOn(browser, 'newContext').mockImplementation(async (options) => {
+          contexts.push(options?.ignoreHTTPSErrors);
+          return realNew(options);
+        });
+        try {
+          const start = `http://localhost:${site.port}/`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: { ignoreHTTPSErrors: true }, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`http://www.localhost:${site.port}/`, `http://www.localhost:${site.port}/inner`]);
+          expect(contexts).toEqual([true, true]); // one browser context per page, each with the opt-out
+        } finally {
+          spy.mockRestore();
+          await site.close();
+        }
+      });
+
       it('a hop that downgrades from https to http is followed but never sent the header, and the crawl says so (D145 stands)', async () => {
         await fresh();
         const site = await startServer({
@@ -1547,6 +1578,29 @@ describe('executeRun', () => {
           expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/fine']);
           // the link probe asks for /logout, the browser never does
           expect(site.requests.filter((r) => r.url === '/logout' && r.headers['sec-fetch-dest'] === 'document')).toEqual([]);
+          expect(outcome.warnings).toEqual([`link ${site.url}/bye redirects to the excluded path /logout; not visited`]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('warns once for a link that two pages both carry, in the same round', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/p1">p1</a> <a href="/p2">p2</a>'),
+            '/p1': page('P1', '<a href="/bye">bye</a>'),
+            '/p2': page('P2', '<a href="/bye">bye</a>'),
+            '/bye': respond.redirect('/logout'),
+            '/logout': page('Logged out'),
+          },
+        });
+        try {
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/p1', '/p2']);
           expect(outcome.warnings).toEqual([`link ${site.url}/bye redirects to the excluded path /logout; not visited`]);
         } finally {
           await site.close();
