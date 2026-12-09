@@ -29,9 +29,11 @@ function finding(i: number, over: Partial<Finding>): Finding {
  * file paths) that make a table overflow a phone screen. Deterministic: no clock, no run.
  */
 export function richReport(): Report {
+  // In the order of a real report: gating first, then by severity (critical, high, medium), then the rest.
+  // An a11y message is `<help> (<rule>) at <selector>` (packages/checks/src/a11y.ts).
   const findings: Finding[] = [
+    finding(2, { source: 'a11y', severity: 'critical', message: `Images must have alternative text (image-alt) at ${LONG_SELECTOR}`, selector: LONG_SELECTOR, details: { helpUrl: 'https://dequeuniversity.com/rules/axe/4.10/image-alt' } }),
     finding(1, { message: 'Text is clipped horizontally', selector: '.card' }),
-    finding(2, { source: 'a11y', severity: 'critical', message: 'Images must have alternative text (image-alt)', selector: LONG_SELECTOR, details: { helpUrl: 'https://dequeuniversity.com/rules/axe/4.10/image-alt' } }),
     finding(3, { source: 'failed-requests', severity: 'high', message: 'Request failed with 500', selector: undefined, request: { method: 'GET', url: LONG_URL, status: 500 } }),
     finding(4, { source: 'console', severity: 'medium', message: `Uncaught TypeError: Cannot read properties of undefined (reading '${'x'.repeat(90)}')` }),
     finding(5, { source: 'broken-links', severity: 'medium', message: 'Broken link', selector: 'a.footer-link', evidence: { screenshot: 'screenshots/f5@375.png', specFile: 'smokejumper/specs/a-rather-long-spec-file-name-for-the-checkout-flow.md', specLine: 12 } }),
