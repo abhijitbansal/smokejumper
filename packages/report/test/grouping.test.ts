@@ -101,8 +101,32 @@ describe('one footer defect on 20 routes renders as one row', () => {
     expect(htmlRows(renderHtml(r))).toHaveLength(25);
     const md = renderMarkdown(r);
     expect(findingRows(md)).toHaveLength(20);
-    expect(md).toContain('…and 5 more new findings in the full report.');
+    // 5 hidden rows, each a defect on 2 routes: the line counts the 10 findings behind them
+    expect(md).toContain('…and 10 more new findings in the full report.');
+    expect(md).not.toContain('5 more new findings');
     expect(findingRows(md)[0]).toContain('seen on 2 routes');
+  });
+
+  it('counts hidden findings, so one finding per hidden row gives the row count (control)', () => {
+    const many: Raw[] = [];
+    for (let d = 0; d < 23; d++) many.push(raw('/a', { target: `clip:.defect-${String.fromCharCode(97 + d)}`, message: `defect ${String.fromCharCode(97 + d)}` }));
+    const md = renderMarkdown(build(many));
+    expect(findingRows(md)).toHaveLength(20);
+    expect(md).toContain('…and 3 more new findings in the full report.');
+  });
+
+  it('counts one hidden row of a defect on 3 routes as 3 findings, with singular wording only for one finding', () => {
+    // 20 rows of one finding each, then one hidden row holding 3 findings (and, for the second case, one holding 1)
+    const many: Raw[] = [];
+    for (let d = 0; d < 20; d++) many.push(raw('/a', { target: `clip:.defect-${String.fromCharCode(97 + d)}`, message: `defect ${String.fromCharCode(97 + d)}` }));
+    // low severity sorts after the high ones, so these are the hidden rows whatever the order of the others
+    for (const route of ['/a', '/b', '/c']) many.push(raw(route, { severity: 'low', target: 'clip:.hidden-wide', message: 'hidden wide' }));
+    const md = renderMarkdown(build(many));
+    expect(findingRows(md)).toHaveLength(20);
+    expect(md).not.toContain('hidden wide');
+    expect(md).toContain('…and 3 more new findings in the full report.');
+    const one = renderMarkdown(build([...many.slice(0, 20), raw('/a', { severity: 'low', target: 'clip:.hidden-one', message: 'hidden one' })]));
+    expect(one).toContain('…and 1 more new finding in the full report.');
   });
 
   it('a row gates when any of its findings gates, and lists the union of their viewports', () => {

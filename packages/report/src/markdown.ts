@@ -17,6 +17,8 @@ export interface MarkdownOptions {
 const DEFAULT_MAX_ROWS = 20;
 const CELL_CHARS = 140;
 const MAX_BODY_CHARS = 60_000;
+/** Characters of one draft shown in the comment (escaped, so as written in the <pre> block). */
+const MAX_DRAFT_CHARS = 8000;
 const TRUNCATED_NOTE = '\n\n_(truncated: the full report lists everything)_\n';
 const FILES_PER_SPEC = 5;
 const DEFAULT_SPECS_DIR = 'smokejumper/specs';
@@ -40,9 +42,14 @@ const FLOW_RANK: Record<FlowResult['status'], number> = {
 };
 const VERDICT_RANK: Record<Judgment['verdict'], number> = { fail: 0, unsure: 1, 'skipped-budget': 2, pass: 3 };
 
-/** One line of text: newlines and tabs become spaces, control characters go, and it is cut at 140 characters (code points). */
+/** One line of text: newlines and tabs become spaces, control characters and lone surrogates go. */
+function oneLine(value: unknown): string {
+  return String(value).replace(/\r\n?|\n|\t/g, ' ').replace(CONTROL, '').replace(LONE_SURROGATE, '');
+}
+
+/** One line of text, cut at 140 characters (code points). */
 function clip(value: unknown): string {
-  const text = String(value).replace(/\r\n?|\n|\t/g, ' ').replace(CONTROL, '').replace(LONE_SURROGATE, '');
+  const text = oneLine(value);
   const chars = Array.from(text);
   return chars.length > CELL_CHARS ? `${chars.slice(0, CELL_CHARS - 1).join('')}…` : text;
 }
@@ -79,7 +86,29 @@ function preText(value: string): string {
 }
 
 /**
- * A one-line value inside an inline code span (already `clip`ped by the caller): markup is
+ * The draft as the text of a <pre> block: redacted, escaped, and at most MAX_DRAFT_CHARS characters,
+ * cut at a line end (at a character only when the first line alone is longer, and then never
+ * inside an entity). `cut` says whether anything was left out.
+ */
+function draftPre(text: string): { pre: string; cut: boolean } {
+  const lines = redactText(text.trimEnd()).split('\n').map(preText);
+  const kept: string[] = [];
+  let size = 0;
+  for (const line of lines) {
+    const next = size + line.length + (kept.length > 0 ? 1 : 0);
+    if (next > MAX_DRAFT_CHARS) break;
+    kept.push(line);
+    size = next;
+  }
+  if (kept.length === lines.length) return { pre: kept.join('\n'), cut: false };
+  if (kept.length > 0) return { pre: kept.join('\n'), cut: true };
+  // one first line longer than the limit: cut it by code points, then drop a half entity (`&`, `&am`, `&amp`)
+  const head = Array.from(lines[0] as string).slice(0, MAX_DRAFT_CHARS).join('');
+  return { pre: head.replace(/&[a-z]{0,3}$/, ''), cut: true };
+}
+
+/**
+ * A one-line value inside an inline code span (already `oneLine`d or `clip`ped by the caller): markup is
  * literal there, so no escaping; the fence is one backtick longer than the longest run of
  * backticks in the text, which keeps the text from ending the span.
  */
@@ -188,11 +217,41 @@ function incompleteLead(report: Report, incompleteCount: number): string {
   return causes.length === 1 ? (causes[0] as string) : `${causes.slice(0, -1).join(', ')} and ${causes.at(-1)}`;
 }
 
-function cap(text: string): string {
-  if (text.length <= MAX_BODY_CHARS) return text;
-  // Cut at a line end, so every kept line (a table row, a sentence) is whole.
-  const cut = text.lastIndexOf('\n', MAX_BODY_CHARS - TRUNCATED_NOTE.length);
-  return `${text.slice(0, cut)}${TRUNCATED_NOTE}`;
+/**
+ * The blocks as the comment body, under MAX_BODY_CHARS. Blocks are kept whole, in order, while they
+ * fit with the truncation note; the first block that does not fit ends the comment. A block that
+ * is not `whole` (a table) may keep its leading lines when that makes it fit, so a long table
+ * still shows its first rows; a `whole` block (a draft's open <details> and <pre>) is dropped
+ * instead of cut, because a cut inside it would leave the tags open.
+ */
+function cap(blocks: readonly string[][], whole: ReadonlySet<string[]>): string {
+  const text = (list: readonly string[][]): string => list.map((b) => b.join('\n')).join('\n\n');
+  const all = `${text(blocks)}\n`;
+  if (all.length <= MAX_BODY_CHARS) return all;
+  const room = MAX_BODY_CHARS - TRUNCATED_NOTE.length;
+  const kept: string[][] = [];
+  let used = 0; // length of text(kept)
+  for (const block of blocks) {
+    const gap = kept.length > 0 ? 2 : 0; // the blank line between two blocks
+    const size = block.reduce((sum, line) => sum + line.length, 0) + block.length - 1;
+    if (used + gap + size <= room) {
+      kept.push(block);
+      used += gap + size;
+      continue;
+    }
+    if (whole.has(block)) break;
+    const lines: string[] = [];
+    let linesUsed = used + gap;
+    for (const line of block) {
+      const next = linesUsed + (lines.length > 0 ? 1 : 0) + line.length;
+      if (next > room) break;
+      lines.push(line);
+      linesUsed = next;
+    }
+    if (lines.length > 0) kept.push(lines);
+    break;
+  }
+  return `${text(kept)}${TRUNCATED_NOTE}`;
 }
 
 /**
@@ -200,7 +259,8 @@ function cap(text: string): string {
  * INCOMPLETE headline, the new findings (gating first; baseline and suppressed ones are only
  * counted), then flows, advisory judgments, impact, new routes and warnings when present.
  * Every table holds at most `maxRows` rows plus an "and N more" line, every dynamic value is
- * escaped and cut at 140 characters, and the body is capped at 60,000 characters.
+ * escaped and cut at 140 characters, each draft is cut at 8000 characters, and the body is capped
+ * at 60,000 characters (whole blocks, so a cut never leaves a <details> or <pre> open).
  */
 export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): string {
   const maxRows = opts.maxRows ?? DEFAULT_MAX_ROWS;
@@ -210,8 +270,10 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   const runHref = opts.runUrl === undefined ? null : httpHref(opts.runUrl);
   const s = report.summary;
   const blocks: string[][] = [];
-  const more = (total: number, noun: string, tail = '') => {
-    if (total > maxRows) blocks.push([`…and ${plural(total - maxRows, noun)}${tail}.`]);
+  // blocks a size cut must drop whole: a draft's <details> and <pre> stay open if they are cut in the middle
+  const whole = new Set<string[]>();
+  const more = (total: number, noun: string, tail = '', pluralForm?: string) => {
+    if (total > maxRows) blocks.push([`…and ${plural(total - maxRows, noun, pluralForm)}${tail}.`]);
   };
 
   const crashed = s.exitCode === 2; // the run stopped early: no complete verdict, whatever gated before it
@@ -248,7 +310,9 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
         maxRows,
       ),
     );
-    more(listed.length, 'more new finding', ' in the full report');
+    // rows are capped, findings are what the reader counts: a hidden row may hold the same defect on several routes
+    const hidden = listed.slice(maxRows).reduce((sum, g) => sum + g.members.length, 0);
+    if (hidden > 0) blocks.push([`…and ${plural(hidden, 'more new finding')} in the full report.`]);
   }
   const baseline = report.findings.filter((f) => f.status === 'baseline').length;
   const suppressed = report.findings.filter((f) => f.status === 'suppressed').length;
@@ -258,7 +322,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   if (incompletePages.length > 0) {
     blocks.push(['### Checks that did not complete'], ['A check that threw never counts as passed. The warnings below say why.']);
     blocks.push(table(['Route', 'Viewport', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
-    more(incompletePages.length, 'more page pass', ' in the full report');
+    more(incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
   }
 
   if (report.flows.length > 0) {
@@ -309,10 +373,19 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
       const draft = drafts.get(route);
       if (!draft) continue;
       const text = texts[draft.file];
-      if (text !== undefined) {
-        blocks.push(['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', preText(redactText(text.trimEnd())), '</pre>', '', '</details>']);
+      const folder = folderLabel(opts.specsDir ?? DEFAULT_SPECS_DIR);
+      // the whole route: a cut command would name a path that does not exist
+      const plan = codeSpan(`smokejumper plan ${oneLine(route)}`);
+      if (text === undefined) {
+        blocks.push([`The draft text is not shown here. Draft it again with ${plan} (the spec goes in ${folder}).`]);
+        continue;
       }
-      blocks.push([`Adopt it: copy it into ${folderLabel(opts.specsDir ?? DEFAULT_SPECS_DIR)} or run ${codeSpan(`smokejumper plan ${clip(route)}`)}.`]);
+      const { pre, cut } = draftPre(text);
+      const note = cut ? [`The draft is cut here (the first ${MAX_DRAFT_CHARS} characters are shown); the full file is ${codeSpan(clip(draft.file))} in the run artifact.`, ''] : [];
+      const block = ['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', pre, '</pre>', '', ...note, '</details>'];
+      blocks.push(block);
+      whole.add(block);
+      blocks.push([`Adopt it: copy it into ${folder} or run ${plan}.`]);
     }
     if (drafts.size === 0 && dynamic.length < report.newRoutes.length) {
       blocks.push(['Draft a spec for each with `npx smokejumper plan <route>`.']);
@@ -326,5 +399,5 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   }
 
   blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)}</sub>`]);
-  return cap(`${blocks.map((b) => b.join('\n')).join('\n\n')}\n`);
+  return cap(blocks, whole);
 }

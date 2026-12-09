@@ -356,6 +356,8 @@ const PROMO_IN_PRE = [
 ].join('\n');
 
 const ADOPT = 'Adopt it: copy it into smokejumper/specs/ or run `smokejumper plan /promo`.';
+// what the comment says instead when the draft text was skipped (unreadable, outside the report directory)
+const NOT_SHOWN = 'The draft text is not shown here. Draft it again with `smokejumper plan /promo` (the spec goes in smokejumper/specs/).';
 
 function reportWithDraft(file: string): string {
   return JSON.stringify({ ...sampleReport(false), newRoutes: ['/promo'], drafts: [{ route: '/promo', file, drafted: 'model' }] });
@@ -376,10 +378,39 @@ describe('smokejumper comment: drafts of new routes', () => {
     const gh = fakeGitHub();
     const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
     expect(r).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
-    const posted = gh.comments[0]?.body ?? '';
-    expect(posted).toContain(`\n### New routes without a spec\n\n| Route |\n| --- |\n| /promo |\n\n<details>\n<summary>/promo: draft spec (model)</summary>\n\n<pre>\n${PROMO_IN_PRE}\n</pre>\n\n</details>\n\n${ADOPT}\n`);
-    expect(posted).not.toContain('​@team');
-    expect(posted).not.toContain('Draft a spec for each');
+    // the whole body, so a change anywhere in it (marker, headline, table, draft block, adopt line, footer) fails here
+    expect(gh.comments[0]?.body).toBe(
+      [
+        MARKER,
+        '## smokejumper: PASS',
+        '',
+        '**No gating findings.** Run against http://​localhost:3100: 1 page pass, 1 finding (1 new, 0 baseline, 0 suppressed).',
+        '',
+        '| Gates | Severity | Check | Route | Viewports | Finding | Element or request |',
+        '| --- | --- | --- | --- | --- | --- | --- |',
+        '| no | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |',
+        '',
+        '### New routes without a spec',
+        '',
+        '| Route |',
+        '| --- |',
+        '| /promo |',
+        '',
+        '<details>',
+        '<summary>/promo: draft spec (model)</summary>',
+        '',
+        '<pre>',
+        PROMO_IN_PRE,
+        '</pre>',
+        '',
+        '</details>',
+        '',
+        ADOPT,
+        '',
+        '<sub>smokejumper 0.0.0 · run 20261203-120000-abcd</sub>',
+        '',
+      ].join('\n'),
+    );
   });
 
   it('redacts a credential in the draft file before it is posted (D178)', async () => {
@@ -463,7 +494,8 @@ describe('smokejumper comment: drafts of new routes', () => {
     const posted = gh.comments[0]?.body ?? '';
     expect(posted).not.toContain('TOP-SECRET');
     expect(posted).not.toContain('<pre>');
-    expect(posted).toContain(`\n${ADOPT}\n`);
+    expect(posted).toContain(`\n${NOT_SHOWN}\n`);
+    expect(posted).not.toContain('copy it into');
   });
 
   it('prints a draft route and file from the report as plain text, so a newline cannot start a workflow command', async () => {
@@ -490,7 +522,8 @@ describe('smokejumper comment: drafts of new routes', () => {
     expect(r.stderr).toBe('warning: skipped the draft for /promo (drafts/promo.md): cannot read it: ENOENT\n');
     const posted = gh.comments[0]?.body ?? '';
     expect(posted).not.toContain('<pre>');
-    expect(posted).toContain(`\n${ADOPT}\n`);
+    expect(posted).toContain(`\n${NOT_SHOWN}\n`);
+    expect(posted).not.toContain('copy it into');
   });
 
   // The report is untrusted input (D164): a draft entry may name a directory, a file too large to be a spec, or the

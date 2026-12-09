@@ -258,6 +258,18 @@ describe('renderMarkdown', () => {
     );
   });
 
+  it.each([
+    [4, '…and 2 more page passes in the full report.'],
+    [3, '…and 1 more page pass in the full report.'],
+  ])('writes "pass" and "passes" right in the line that cuts the incomplete table: %i incomplete pages, maxRows 2', (count, line) => {
+    const base = report([]);
+    const pages = Array.from({ length: count }, (_, i) => ({ ...base.pages[0]!, route: `/p${i + 1}`, incomplete: ['console'] }));
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 3 }, pages }, { maxRows: 2 });
+    expect(md).toContain(`\n| /p2 | 375 | console |\n\n${line}\n`);
+    expect(md).not.toContain('| /p3 |');
+    expect(md).not.toContain('passs');
+  });
+
   it('counts flaky flows in the flows line only when there are some', () => {
     const base = report([]);
     const one = { specId: 'cart', route: '/cart', flowId: 'buy', viewport: 1440, status: 'passed' as const, attempts: 2, flaky: true, steps: [], modelCalls: 0, durationMs: 1 };
@@ -545,14 +557,24 @@ describe('renderMarkdown drafts of new routes', () => {
     ['markdown punctuation and an ampersand', '/a&b~c*d|e', '`smokejumper plan /a&b~c*d|e`'],
     ['a backtick, which needs a longer fence', '/a`b', '`` smokejumper plan /a`b ``'],
   ])('writes the route in the adopt command exactly as it is, with %s', (_label, route, span) => {
-    const md = renderMarkdown(report([], { newRoutes: [route], drafts: [{ route, file: 'drafts/x.md', drafted: 'skeleton' }] }));
+    const md = renderMarkdown(report([], { newRoutes: [route], drafts: [{ route, file: 'drafts/x.md', drafted: 'skeleton' }] }), { draftTexts: { 'drafts/x.md': 'route: x' } });
     expect(md).toContain(`Adopt it: copy it into smokejumper/specs/ or run ${span}.`);
   });
 
-  it('cuts a very long route in the adopt command at 140 characters', () => {
-    const route = `/${'a'.repeat(300)}`;
-    const md = renderMarkdown(report([], { newRoutes: [route], drafts: [{ route, file: 'drafts/x.md', drafted: 'skeleton' }] }));
-    expect(md).toContain(` or run \`smokejumper plan /${'a'.repeat(138)}\u2026\`.`);
+  it('writes a 200-character route whole in the adopt command, so the copied command can run (cells still cut at 140)', () => {
+    const route = `/${'a'.repeat(199)}`;
+    const md = renderMarkdown(report([], { newRoutes: [route], drafts: [{ route, file: 'drafts/x.md', drafted: 'skeleton' }] }), { draftTexts: { 'drafts/x.md': 'route: x' } });
+    expect(md).toContain(` or run \`smokejumper plan ${route}\`.`);
+    const adopt = md.split('\n').find((l) => l.startsWith('Adopt it:')) as string;
+    expect(adopt).not.toContain('\u2026');
+    // positive control: the route table cell is still cut
+    expect(md).toContain(`| /${'a'.repeat(138)}\u2026 |`);
+  });
+
+  it('puts a route with a newline, a tab, a control character and a lone surrogate in the adopt command as one line', () => {
+    const route = '/a\nb\tc\u0001d\ud800e';
+    const md = renderMarkdown(report([], { newRoutes: [route], drafts: [{ route, file: 'drafts/x.md', drafted: 'skeleton' }] }), { draftTexts: { 'drafts/x.md': 'route: x' } });
+    expect(md).toContain(' or run `smokejumper plan /a b cde`.\n');
   });
 
   it.each([
@@ -560,12 +582,95 @@ describe('renderMarkdown drafts of new routes', () => {
     ['a trailing slash', 'qa/specs/', 'Adopt it: copy it into qa/specs/ or run'],
     ['an underscore, which is escaped outside a code span', 'qa_specs', 'Adopt it: copy it into qa\\_specs/ or run'],
   ])('names the configured specs folder in the adopt line: %s', (_label, specsDir, expected) => {
-    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' }] }), { specsDir });
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' }] }), {
+      specsDir,
+      draftTexts: { 'drafts/promo.md': 'route: /promo' },
+    });
     expect(md).toContain(expected);
     expect(md).not.toContain('smokejumper/specs/');
   });
 
+  it('says the draft text is not shown, and how to draft it again, when its text was skipped', () => {
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' }] }));
+    expect(md).toContain('\nThe draft text is not shown here. Draft it again with `smokejumper plan /promo` (the spec goes in smokejumper/specs/).\n');
+    expect(md).not.toContain('copy it into');
+    expect(md).not.toContain('<pre>');
+  });
+
+  it('names the configured specs folder and a long route whole in the not-shown sentence', () => {
+    const route = `/${'b'.repeat(199)}`;
+    const md = renderMarkdown(report([], { newRoutes: [route], drafts: [{ route, file: 'drafts/x.md', drafted: 'skeleton' }] }), { specsDir: 'qa_specs/' });
+    expect(md).toContain(`\nThe draft text is not shown here. Draft it again with \`smokejumper plan ${route}\` (the spec goes in qa\\_specs/).\n`);
+  });
+
+  it('still says to adopt a draft whose text is shown (control)', () => {
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: 'drafts/promo.md', drafted: 'model' }] }), { draftTexts: { 'drafts/promo.md': 'route: /promo' } });
+    expect(md).toContain('\nAdopt it: copy it into smokejumper/specs/ or run `smokejumper plan /promo`.\n');
+    expect(md).not.toContain('The draft text is not shown here');
+  });
+
   it('without drafts the old hint stays (positive control)', () => {
     expect(renderMarkdown(report([], { newRoutes: ['/promo'] }))).toContain('Draft a spec for each with `npx smokejumper plan <route>`.');
+  });
+});
+
+describe('renderMarkdown draft size limit', () => {
+  const DRAFT = 'drafts/promo.md';
+  const preBlocks = (md: string): string[] => [...md.matchAll(/<pre>\n([\s\S]*?)\n<\/pre>/g)].map((m) => m[1] as string);
+  const count = (md: string, needle: string): number => md.split(needle).length - 1;
+  /** `lines` lines of 99 characters plus the line feed, so each line is 100 characters. */
+  const lined = (lines: number): string => Array.from({ length: lines }, () => 'x'.repeat(99)).join('\n');
+
+  it('cuts one very long draft at a line end, at most 8000 characters in the pre block, and says where the full file is', () => {
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: DRAFT, drafted: 'model' }] }), { draftTexts: { [DRAFT]: lined(1000) } });
+    const [pre] = preBlocks(md);
+    // 80 whole lines of 99 characters and 79 line feeds are 7,999 characters; an 81st line would make 8,099
+    expect(pre).toBe(lined(80));
+    expect((pre as string).length).toBe(7999);
+    expect(md).toContain(`</pre>\n\nThe draft is cut here (the first 8000 characters are shown); the full file is \`${DRAFT}\` in the run artifact.\n\n</details>`);
+  });
+
+  it('cuts a draft that is one line of 100000 characters at 8000 characters', () => {
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: DRAFT, drafted: 'model' }] }), { draftTexts: { [DRAFT]: 'q'.repeat(100_000) } });
+    expect(preBlocks(md)).toEqual(['q'.repeat(8000)]);
+    expect(md).toContain('</pre>\n\nThe draft is cut here');
+  });
+
+  it('never leaves half an entity at a hard cut: 8000 characters of escaped text end after a whole &amp;', () => {
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: DRAFT, drafted: 'model' }] }), { draftTexts: { [DRAFT]: `a${'&'.repeat(100_000)}` } });
+    // 1 + 5 * 1599 = 7996 characters; a 1600th entity would reach 8001
+    expect(preBlocks(md)).toEqual([`a${'&amp;'.repeat(1599)}`]);
+  });
+
+  it('keeps a draft under the limit whole and adds no cut note (control)', () => {
+    const text = lined(79);
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: DRAFT, drafted: 'model' }] }), { draftTexts: { [DRAFT]: text } });
+    expect(preBlocks(md)).toEqual([text]);
+    expect(md).not.toContain('The draft is cut here');
+  });
+
+  it('keeps a draft of exactly 8000 characters whole', () => {
+    const text = 'y'.repeat(8000);
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: DRAFT, drafted: 'model' }] }), { draftTexts: { [DRAFT]: text } });
+    expect(preBlocks(md)).toEqual([text]);
+    expect(md).not.toContain('The draft is cut here');
+  });
+
+  it('keeps the body at 60000 characters with whole blocks: 20 drafts of 7900 characters leave no open pre or details', () => {
+    const routes = Array.from({ length: 20 }, (_, i) => `/promo${i + 1}`);
+    const drafts = routes.map((route, i) => ({ route, file: `drafts/promo${i + 1}.md`, drafted: 'model' as const }));
+    const draftTexts = Object.fromEntries(drafts.map((d) => [d.file, lined(79).slice(0, 7900)]));
+    const md = renderMarkdown(report([], { newRoutes: routes, drafts, warnings: ['a warning that the cut drops'] }), { draftTexts });
+    expect(md.length).toBeLessThanOrEqual(60_000);
+    expect(md.startsWith(`${COMMENT_MARKER}\n## smokejumper: PASS\n`)).toBe(true);
+    expect(md.endsWith(TRUNCATED)).toBe(true);
+    expect(count(md, '<pre>')).toBe(count(md, '</pre>'));
+    expect(count(md, '<details>')).toBe(count(md, '</details>'));
+    // positive control: some drafts are shown, and not all of them are
+    expect(count(md, '<pre>')).toBeGreaterThanOrEqual(5);
+    expect(count(md, '<pre>')).toBeLessThan(20);
+    // the text kept before the note is whole blocks only, so the warning and footer blocks after the cut are gone
+    expect(md).not.toContain('a warning that the cut drops');
+    expect(md).not.toContain('<sub>smokejumper');
   });
 });
