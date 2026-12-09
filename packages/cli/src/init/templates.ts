@@ -5,13 +5,20 @@ export type InitFramework = (typeof INIT_FRAMEWORKS)[number];
 /** The app's URL in the templates: the default port of Next.js and most dev servers. */
 export const DEFAULT_BASE_URL = 'http://localhost:3000';
 
+/** The dev server's default URL per framework: Astro serves on 4321 and Vite on 5173; Next.js and generic keep 3000. */
+export function defaultBaseUrl(framework: InitFramework): string {
+  if (framework === 'astro') return 'http://localhost:4321';
+  if (framework === 'vite') return 'http://localhost:5173';
+  return DEFAULT_BASE_URL;
+}
+
 /** `defineConfig` is the identity function, so this file loads as the plain object it spells out. */
 export function configTemplate(framework: InitFramework, authSetupFile = 'smokejumper/auth.setup.ts'): string {
   return `import { defineConfig } from 'smokejumper';
 
 export default defineConfig({
   // The app under test. Point PREVIEW_URL at a preview deploy, or start the app at this URL.
-  baseURL: process.env.PREVIEW_URL ?? '${DEFAULT_BASE_URL}',
+  baseURL: process.env.PREVIEW_URL ?? '${defaultBaseUrl(framework)}',
   // Impact-map adapter for \`smokejumper run --changed\`: nextjs-app, astro, vite or generic.
   framework: '${framework}',
   // Specs that set \`auth: user\` sign in once with this script; the session is kept in .auth/ (git-ignored).

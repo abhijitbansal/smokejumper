@@ -1,16 +1,19 @@
 import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import type { Command } from 'commander';
+import { redactText } from '@smokejumper/core';
+import { loadConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
 import {
   AUTH_SETUP_TEMPLATE,
   configTemplate,
-  DEFAULT_BASE_URL,
+  defaultBaseUrl,
   GITIGNORE_HEADER,
   GITIGNORE_LINES,
   INIT_FRAMEWORKS,
   type InitFramework,
 } from '../init/templates';
+import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
 export interface InitOptions extends GlobalOptions {
@@ -194,7 +197,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     const configFile = configFileFor(pkg);
     // an .mts config gets an .mts setup script, so neither prints MODULE_TYPELESS_PACKAGE_JSON
     const authSetupFile = configFile.endsWith('.mts') ? 'smokejumper/auth.setup.mts' : 'smokejumper/auth.setup.ts';
-    let configCreated = false;
+    let createdFramework: InitFramework | null = null;
     let existing: string | null = null;
     for (const name of CONFIG_NAMES) {
       if (await exists(join(cwd, name))) {
@@ -204,10 +207,18 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
     }
     if (existing !== null) {
       say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
+      // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
+      try {
+        const config = await loadConfig(cwd, existing);
+        if (config !== null) say(`framework ${config.framework} (from ${existing})`);
+      } catch (e) {
+        io.err(`warning: could not read the existing config to name its framework: ${plainLine(redactText((e as Error).message))}\n`);
+      }
     } else {
       const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
       if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
-      configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
+      const configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
+      if (configCreated) createdFramework = detection.framework;
       say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
     }
 
@@ -220,9 +231,10 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
 
     say(await updateGitignore(cwd));
 
-    if (configCreated && options.quiet !== true) {
-      say(`next: start your app, then run npx smokejumper crawl ${DEFAULT_BASE_URL}`);
-      say(`next: or draft a spec for a page with npx smokejumper plan ${DEFAULT_BASE_URL}`);
+    if (createdFramework !== null && options.quiet !== true) {
+      const url = defaultBaseUrl(createdFramework);
+      say(`next: start your app, then run npx smokejumper crawl ${url}`);
+      say(`next: or draft a spec for a page with npx smokejumper plan ${url}`);
     }
     return 0;
   } catch (e) {

@@ -179,7 +179,8 @@ describe('smokejumper init', () => {
   it('overwrites nothing on a second run and lists what it skipped', async () => {
     const dir = await project({ 'package.json': NEXT }, ['app']);
     expect((await init(dir)).code).toBe(0);
-    await writeFile(join(dir, 'smokejumper.config.mts'), '// edited by hand\n');
+    const edited = "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n// edited by hand\n";
+    await writeFile(join(dir, 'smokejumper.config.mts'), edited);
     await writeFile(join(dir, 'smokejumper/auth.setup.mts'), '// my sign-in\n');
     const before = await read(dir, '.gitignore');
     const second = await init(dir);
@@ -188,13 +189,14 @@ describe('smokejumper init', () => {
     expect(second.stdout).toBe(
       [
         'skipped smokejumper.config.mts (already exists)',
+        'framework generic (from smokejumper.config.mts)',
         'skipped smokejumper/specs/.gitkeep (already exists)',
         'skipped smokejumper/auth.setup.mts (already exists)',
         'skipped .gitignore (already lists **/.smokejumper/runs/ and .auth/)',
         '',
       ].join('\n'),
     );
-    expect(await read(dir, 'smokejumper.config.mts')).toBe('// edited by hand\n');
+    expect(await read(dir, 'smokejumper.config.mts')).toBe(edited);
     expect(await read(dir, 'smokejumper/auth.setup.mts')).toBe('// my sign-in\n');
     expect(await read(dir, '.gitignore')).toBe(before);
   });
@@ -216,6 +218,40 @@ describe('smokejumper init', () => {
     const name = line.split(' ')[1] ?? '';
     expect(await configFiles(dir)).toEqual([name]);
     expect(await read(dir, name)).toContain("\n  framework: 'generic',\n");
+  });
+
+  // The effective impact adapter is what `run --changed` will use; a config that already exists is not rewritten, so
+  // init names its framework (a project whose config says generic on an Astro repo gets a hint).
+  it('names the framework of an existing config and the file it came from', async () => {
+    const dir = await project({ 'package.json': ASTRO, 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:4321', framework: 'vite' };\n" });
+    const r = await init(dir);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('');
+    expect(r.stdout.split('\n').slice(0, 2)).toEqual(['skipped smokejumper.config.mts (smokejumper.config.mjs exists)', 'framework vite (from smokejumper.config.mjs)']);
+    expect(r.stdout).not.toContain('next:');
+  });
+
+  it('names the framework a config that sets none resolves to (generic)', async () => {
+    const dir = await project({ 'smokejumper.config.mjs': "export default { baseURL: 'http://localhost:3000' };\n" });
+    const r = await init(dir);
+    expect(r.stdout.split('\n')[1]).toBe('framework generic (from smokejumper.config.mjs)');
+  });
+
+  it('warns on stderr, prints no framework line and still exits 0 when the existing config throws on load', async () => {
+    const dir = await project({ 'smokejumper.config.mjs': "throw new Error('boom');\n" });
+    const r = await init(dir);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`warning: could not read the existing config to name its framework: could not load ${join(dir, 'smokejumper.config.mjs')}: boom\n`);
+    expect(r.stdout).not.toContain('framework ');
+    // init still did the rest
+    expect(r.stdout).toContain('created smokejumper/specs/.gitkeep');
+    expect(r.stdout).toContain('created .gitignore');
+  });
+
+  it('prints no framework line of its own when it creates the config (control)', async () => {
+    const dir = await project();
+    const r = await init(dir);
+    expect(r.stdout.split('\n').filter((l) => l.startsWith('framework '))).toEqual([]);
   });
 
   it.each([
@@ -257,12 +293,12 @@ describe('smokejumper init', () => {
   });
 
   it.each([
-    ['nextjs-app', 'smokejumper.config.mts', { 'package.json': NEXT }, ['app']],
-    ['generic', 'smokejumper.config.mts', {}, []],
-    ['generic', 'smokejumper.config.ts', { 'package.json': MODULE }, []],
-    ['astro', 'smokejumper.config.mts', { 'package.json': ASTRO }, []],
-    ['vite', 'smokejumper.config.mts', { 'package.json': VITE }, []],
-  ])('writes a %s config (%s) that loadConfig resolves, whose auth paths are the files init wrote and ignores', async (framework, name, files, emptyDirs) => {
+    ['nextjs-app', 'smokejumper.config.mts', { 'package.json': NEXT }, ['app'], 3000],
+    ['generic', 'smokejumper.config.mts', {}, [], 3000],
+    ['generic', 'smokejumper.config.ts', { 'package.json': MODULE }, [], 3000],
+    ['astro', 'smokejumper.config.mts', { 'package.json': ASTRO }, [], 4321],
+    ['vite', 'smokejumper.config.mts', { 'package.json': VITE }, [], 5173],
+  ])('writes a %s config (%s) that loadConfig resolves, whose auth paths are the files init wrote and ignores', async (framework, name, files, emptyDirs, port) => {
     const dir = await project(files, emptyDirs);
     await init(dir);
     await installSmokejumperStub(dir);
@@ -278,7 +314,7 @@ describe('smokejumper init', () => {
     expect(existsSync(join(dir, config?.specsDir ?? 'missing', '.gitkeep'))).toBe(true);
     expect(existsSync(join(dir, config?.auth.user?.setup ?? 'missing'))).toBe(true);
     expect((await read(dir, '.gitignore')).split('\n')).toContain('.auth/');
-    expect(await read(dir, name)).toContain("\n  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',\n");
+    expect(await read(dir, name)).toContain(`\n  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:${port}',\n`);
   });
 
   // vitest transforms TypeScript itself, which would hide a template Node cannot strip (D9).
@@ -356,6 +392,27 @@ describe('smokejumper init', () => {
     expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
       'next: start your app, then run npx smokejumper crawl http://localhost:3000',
       'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
+    ]);
+  });
+
+  // Final review Minor: the baseURL and the next steps named port 3000 for every framework, so the first crawl of a
+  // stock Astro (4321) or Vite (5173) app failed with "cannot reach".
+  it.each([
+    ['--framework astro', { framework: 'astro' }, { 'package.json': TYPELESS }, 4321],
+    ['--framework vite', { framework: 'vite' }, { 'package.json': TYPELESS }, 5173],
+    ['--framework nextjs-app (control)', { framework: 'nextjs-app' }, { 'package.json': TYPELESS }, 3000],
+    ['--framework generic (control)', { framework: 'generic' }, { 'package.json': TYPELESS }, 3000],
+    ['an astro dependency, detected', {}, { 'package.json': ASTRO }, 4321],
+    ['a vite dependency, detected', {}, { 'package.json': VITE }, 5173],
+  ])('writes the framework dev-server port into the config and the next steps: %s', async (_label, options, files, port) => {
+    const dir = await project(files);
+    const r = await init(dir, options);
+    const url = `http://localhost:${port}`;
+    expect(r.code).toBe(0);
+    expect(await read(dir, 'smokejumper.config.mts')).toContain(`\n  baseURL: process.env.PREVIEW_URL ?? '${url}',\n`);
+    expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
+      `next: start your app, then run npx smokejumper crawl ${url}`,
+      `next: or draft a spec for a page with npx smokejumper plan ${url}`,
     ]);
   });
 
