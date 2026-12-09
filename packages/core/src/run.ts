@@ -432,6 +432,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           warnings.push(`link ${where.origin}${where.pathname} redirects to the excluded path ${landedPath}; not visited`);
           return null;
         }
+        if (problem === 'redirected-to-login' && !keepRequested) {
+          // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
+          const note = `${new URL(url).pathname} was redirected to the login page (${landedPath}); the crawl checked the login page, not the page behind it`;
+          if (!warnings.includes(note)) warnings.push(note);
+        }
         if (visited.has(admitted)) return null;
         if (visited.size >= crawl.maxPages) {
           capped++;

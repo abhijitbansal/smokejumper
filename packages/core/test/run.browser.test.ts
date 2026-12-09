@@ -802,6 +802,8 @@ describe('executeRun', () => {
         );
         expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/login', '/members']);
         expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/members', 'page', 'redirected-to-login', true]]);
+        // cross-cutting 10 (b): the link with no spec is crawled as the login page, and the report says so, once, by path only
+        expect(outcome.warnings).toEqual(['/other was redirected to the login page (/login); the crawl checked the login page, not the page behind it']);
       } finally {
         await site.close();
       }
@@ -987,6 +989,8 @@ describe('executeRun', () => {
         );
         expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/', 'page', 'redirected-to-login', true]]);
         expect(outcome.pages.map((p) => new URL(p.url).pathname)).toEqual(['/']);
+        // the start URL gates instead of being crawled as the login page, so there is no "crawled the login page" note
+        expect(outcome.warnings).toEqual([]);
         const report = buildReport(outcome, { toolVersion: '0.0.0', runId: 'r', mode: 'crawl', baseURL: site.url, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 }, { baseline: null, specs: [] });
         expect(report.summary.exitCode).toBe(1);
       } finally {
