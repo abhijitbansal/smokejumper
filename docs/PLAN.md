@@ -113,7 +113,7 @@ Repo config, `smokejumper.config.ts`:
 ```ts
 export default defineConfig({
   baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',
-  framework: 'nextjs-app',          // impact-map adapter: nextjs-app | nextjs-pages | remix | react-router | generic
+  framework: 'nextjs-app',          // impact-map adapter: nextjs-app | astro | vite | generic (own adapters); nextjs-pages | remix | react-router (run generic, with a warning)
   auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
   model: { baseURL: 'https://api.anthropic.com/v1', name: 'claude-haiku', judge: 'advisory' },
   cache: { dir: '.smokejumper/cache' },  // committed to git or restored from CI cache
