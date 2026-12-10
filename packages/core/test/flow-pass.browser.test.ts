@@ -547,9 +547,14 @@ describe('flow pass', () => {
         const outcome = await runOn(site, flows, judge);
         expect(judged).toEqual([]);
         expect(outcome.judgments).toEqual([]);
-        expect(outcome.warnings).toEqual([
+        // exactly one judge warning: the skip. The browser stands on a Chromium error document after the failed reload,
+        // and the end-of-pass screenshot of it fails in about a quarter of the runs (measured: 11 of 40,
+        // "Protocol error (Page.captureScreenshot)"), so that one warning may or may not follow. No other warning may.
+        const isScreenshotWarning = (w: string) => w.startsWith('/shop@1440 (flows): screenshot failed: ');
+        expect(outcome.warnings.filter((w) => !isScreenshotWarning(w)), JSON.stringify(outcome.warnings)).toEqual([
           expect.stringContaining(`/shop@1440 (flows): judge skipped for shop: could not reload ${site.url}/shop after the flows: page.goto: net::ERR_`),
         ]);
+        expect(outcome.warnings.filter(isScreenshotWarning).length).toBeLessThanOrEqual(1);
         expect(outcome.findings).toEqual([]);
       } finally {
         await site.close();
