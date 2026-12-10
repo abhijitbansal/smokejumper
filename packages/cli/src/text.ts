@@ -5,9 +5,12 @@ const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[
 // C0 controls (newline, tab and ESC included) and DEL
 const CONTROLS = /[\u0000-\u001f\u007f]+/g;
 
-// `user:password@` at the start of a word or after a `/`, with no `scheme://` before it: a URL typed without its scheme
-// (`new URL` reads `ci:` as the scheme) or a protocol-relative `//user:password@host`
-const BARE_USER_INFO = /(?<=^|[\s"'/])[^\s/?#@:"'<>]+:[^\s/?#@"'<>]+@/g;
+// `user:password@` with no `scheme://` before it, up to the last `@` of the word (a password may hold `@`):
+// - at the start of a word, a URL typed without its scheme (`new URL` reads `ci:` as the scheme). The password may hold a
+//   `/` too (`ci:pa/ss@host`); `:` followed by `//` is a scheme and is left to `redactText`. Cost: `localhost:3000/a@b`
+//   typed without a scheme reads as user info and loses its first part in the error line.
+// - after a `/`, a protocol-relative `//user:password@host`, whose password holds no `/`.
+const BARE_USER_INFO = /(?<=^|[\s"'])[^\s/?#@:"'<>]+:(?!\/\/)[^\s?#"'<>]+@|(?<=\/)[^\s/?#@:"'<>]+:[^\s/?#"'<>]+@/g;
 
 /**
  * A URL that a user typed, for an error line: `redactText` (user info after `scheme://`, sensitive query values), then

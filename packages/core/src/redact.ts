@@ -28,10 +28,11 @@ const QUERY_PAIR = new RegExp(`(${SEPARATOR})(${NAME})=(${VALUE})`, 'g');
 const PAIR_NAME = new RegExp(`(${SEPARATOR})(${NAME})=`, 'g');
 // Text with none of these cannot hold a pair or user info
 const MAY_HOLD_SECRET = /[?@#;]/;
-// `scheme://user:password@host`: the user info has no `/`, `?`, `#` or `@` in it. The scheme is a whole run of scheme
+// `scheme://user:password@host`: the user info runs to the last `@` of the authority (a password may hold `@`:
+// `ci:p@ss@host`), and holds no `/`, `?`, `#` or whitespace, which end the authority. The scheme is a whole run of scheme
 // characters (`a.a.a.https://`), and a match starts only at the start of a run, so a run such as `a.a.a.` that never
 // reaches `://` is read once, not again from every letter in it.
-const USER_INFO = /(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/)([^\s/?#@"'<>]+)@/gi;
+const USER_INFO = /(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/)([^\s/?#"'<>]+)@/gi;
 const HAS_USER_INFO = new RegExp(USER_INFO.source, 'i');
 // A value is decoded at most this many times before it is searched (`%252F` is a `%2F` that is a `/`)
 const MAX_DECODES = 3;

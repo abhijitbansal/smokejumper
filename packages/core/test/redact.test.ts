@@ -57,7 +57,11 @@ describe('redactText', () => {
     ['a user only', 'http://token123@host.test:3000/', 'http://REDACTED@host.test:3000/'],
     ['after a dotted prefix', 'see 1.https://ci:s3cret@h/a', 'see 1.https://REDACTED@h/a'],
     ['inside a sentence', 'Run against https://ci:s3cret@preview.example.com. Done', 'Run against https://REDACTED@preview.example.com. Done'],
-  ])('redacts user info: %s', (_name, input, expected) => {
+    ['a password holding an at sign (the user info runs to the last @ of the authority)', 'https://ci:p@ss@host/x', 'https://REDACTED@host/x'],
+    ['a password holding two at signs', 'https://ci:p@s@s@host.test:3000/x?a=1', 'https://REDACTED@host.test:3000/x?a=1'],
+    ['a password with an at sign, then an e-mail address after a space', 'at https://ci:p@ss@host and me@example.com', 'at https://REDACTED@host and me@example.com'],
+    ['a password with an at sign before a query', 'https://ci:p@ss@host?x=a@b', 'https://REDACTED@host?x=a@b'],
+  ])('redacts user info: %s',(_name, input, expected) => {
     expect(redactText(input)).toBe(expected);
   });
 
@@ -65,6 +69,9 @@ describe('redactText', () => {
     ['an ordinary URL', 'http://localhost:3100/a?tab=2&page=3#top'],
     ['an e-mail address', 'write to me@example.com'],
     ['a path with an at sign', 'http://h/@scope/pkg'],
+    ['an at sign in the path, no user info', 'https://host/a@b'],
+    ['an at sign in the query, no user info', 'https://host?x=a@b'],
+    ['an at sign in the fragment, no user info', 'https://host#a@b'],
     ['a query-looking sentence', 'did you mean a?b=c'],
     ['text with nothing in it', 'Page did not load'],
     ['an empty string', ''],
