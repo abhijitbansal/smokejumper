@@ -318,6 +318,8 @@ describe('parseEvalArgs', () => {
     ['--url given twice', ['--url', 'https://a.test/', '--url', 'https://b.test/'], /--url given more than once/],
     ['--labels given twice', ['--url', 'https://a.test/', '--labels', 'x.json', '--labels=y.json'], /--labels given more than once/],
     ['a --url with user info', ['--url', 'https://user:secret@example.test/'], /must not contain a user name or password/],
+    ['an ftp --url with user info (the scheme error must not echo it)', ['--url', 'ftp://user:secret@example.test/'], /must not contain a user name or password/],
+    ['a --url that is not a URL but holds an @', ['--url', 'user:secret@example'], /--url must be an http\(s\) URL$/],
     ['a --url with only a user name', ['--url=https://user@example.test/'], /must not contain a user name or password/],
   ])('rejects %s', (_name, argv, message) => {
     const result = parseEvalArgs(argv);

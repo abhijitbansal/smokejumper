@@ -212,19 +212,21 @@ export function parseEvalArgs(argv: string[]): EvalArgs | { error: string } {
     else out.labels = value;
   }
   if (out.url !== undefined) {
-    const url = parseHttpUrl(out.url);
-    if (url === null) return { error: `--url must be an http(s) URL (got "${out.url}")` };
-    // never echo the URL: it holds the secret, and eval-url.json and stdout would carry it
-    if (url.username !== '' || url.password !== '') return { error: '--url must not contain a user name or password; the crawl is anonymous' };
+    const url = parseUrl(out.url);
+    // user info is checked before the scheme, and no message echoes the value: it can hold the secret, and the console and eval-url.json would carry it
+    if (url !== null && (url.username !== '' || url.password !== '')) return { error: '--url must not contain a user name or password; the crawl is anonymous' };
+    if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+      // a value with an @ may hold a user name and password that did not parse as user info: leave it out of the message
+      return { error: `--url must be an http(s) URL${out.url.includes('@') ? '' : ` (got "${out.url}")`}` };
+    }
   }
   if (out.labels !== undefined && out.url === undefined) return { error: '--labels needs --url' };
   return out;
 }
 
-function parseHttpUrl(value: string): URL | null {
+function parseUrl(value: string): URL | null {
   try {
-    const url = new URL(value);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
+    return new URL(value);
   } catch {
     return null;
   }
