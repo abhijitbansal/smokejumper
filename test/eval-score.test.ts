@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gate, lintManifest, scoreRun, type EvalFinding, type ManifestItem, type ScorePage } from '../scripts/eval-score.ts';
+import { gate, lintManifest, scoreCliRun, scoreRun, type EvalFinding, type ManifestItem, type ScorePage } from '../scripts/eval-score.ts';
 
 const bug = (over: Partial<ManifestItem> = {}): ManifestItem => ({
   id: 'bug-overflow',
@@ -346,6 +346,56 @@ describe('scoreRun', () => {
       const s = scoreRun(report([], 0), [pending], opts);
       expect(gate(s).pass).toBe(true);
     });
+  });
+});
+
+// What `runCli` fills for one CLI run: the scoring wiring of `eval` reads exactly these fields.
+const cliRun = (over: Partial<Parameters<typeof scoreCliRun>[0]> = {}): Parameters<typeof scoreCliRun>[0] => ({
+  mode: 'crawl',
+  findings: [finding()],
+  passes: ROUTES.map((r) => pass(r)),
+  exitCode: 1,
+  budgetExhausted: false,
+  ...over,
+});
+
+describe('scoreCliRun', () => {
+  it('passes a run that is complete, exited 1 and found every planted bug', () => {
+    const s = scoreCliRun(cliRun(), [bug(), clean()]);
+    expect(s).toMatchObject({ applicable: 1, found: ['bug-overflow'], exitCode: 1, budgetExhausted: false, incompletePasses: [], unvisited: [] });
+    expect(gate(s)).toEqual({ pass: true, reasons: [] });
+  });
+
+  it('fails the gate when the run exhausted its budget, though every bug was found and every page completed', () => {
+    const s = scoreCliRun(cliRun({ budgetExhausted: true }), [bug()]);
+    expect(s).toMatchObject({ recall: 1, exitCode: 1, incompletePasses: [] });
+    const g = gate(s);
+    expect(g.pass).toBe(false);
+    expect(g.reasons.join(' ')).toContain('exhausted its budget');
+  });
+
+  it('fails the gate when a clean-route pass was skipped for time, though every bug was found', () => {
+    const passes = [pass('/products'), pass('/login', { status: null, skipped: 'time' })];
+    const g = gate(scoreCliRun(cliRun({ passes }), [bug(), clean()]));
+    expect(g.pass).toBe(false);
+    expect(g.reasons.join(' ')).toContain('did not complete');
+  });
+
+  it('counts a bug that needs flows as applicable in mode run and not in mode crawl', () => {
+    const flowBug = bug({ id: 'flow-bug', modes: ['crawl', 'run'], needs: 'flows', check: 'console', match: { messageIncludes: 'a' } });
+    expect(scoreCliRun(cliRun({ mode: 'run' }), [flowBug]).applicable).toBe(1);
+    expect(scoreCliRun(cliRun({ mode: 'crawl' }), [flowBug]).applicable).toBe(0);
+  });
+
+  it('does not count a bug that needs the model in either mode, because an eval run has no model', () => {
+    const judgeBug = bug({ id: 'judge-bug', modes: ['crawl', 'run'], needs: 'model', check: 'judge', match: { messageIncludes: 'b' } });
+    expect(scoreCliRun(cliRun({ mode: 'run' }), [judgeBug]).applicable).toBe(0);
+    expect(scoreCliRun(cliRun({ mode: 'crawl' }), [judgeBug]).applicable).toBe(0);
+  });
+
+  it('reads the exit code of the run, so a run that exited 0 with planted bugs fails the gate', () => {
+    const g = gate(scoreCliRun(cliRun({ exitCode: 0 }), [bug()]));
+    expect(g.reasons).toEqual(['planted bugs present but the run exited 0']);
   });
 });
 

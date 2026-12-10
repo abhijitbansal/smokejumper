@@ -187,6 +187,21 @@ export function scoreRun(
 }
 
 /**
+ * Scores one CLI run of `eval`: maps what `runCli` collected onto `scoreRun`. Flows replay in `run` mode only,
+ * and an eval run never has a model, so a `needs: 'model'` item is never applicable.
+ */
+export function scoreCliRun(
+  run: { mode: EvalMode; findings: EvalFinding[]; passes: ScorePage[]; exitCode: number; budgetExhausted: boolean },
+  manifest: ManifestItem[],
+): Score {
+  return scoreRun(
+    { findings: run.findings, pages: run.passes, summary: { exitCode: run.exitCode, budgetExhausted: run.budgetExhausted } },
+    manifest,
+    { mode: run.mode, flows: run.mode === 'run', model: false },
+  );
+}
+
+/**
  * Manifest errors that make a score meaningless. An empty `match` on a planted bug would let any finding on the
  * route count as detection; a `pending` item with no reason hides why a bug is not scored, and a reason left
  * behind after the flag is removed is stale.

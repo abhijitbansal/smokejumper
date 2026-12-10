@@ -10,7 +10,7 @@ import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { watchServer } from './eval-servers.ts';
-import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
+import { gate, lintManifest, scoreCliRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
 import { anonymousCrawlTarget, isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -246,10 +246,7 @@ interface ScoredRun {
 
 async function scoreTarget(target: Target, manifest: ManifestItem[], ws: string): Promise<ScoredRun[]> {
   const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(target, mode, ws)));
-  return runs.map((run) => ({
-    run,
-    score: scoreRun({ findings: run.findings, pages: run.passes, summary: { exitCode: run.exitCode, budgetExhausted: run.budgetExhausted } }, manifest, { mode: run.mode, flows: run.mode === 'run', model: false }),
-  }));
+  return runs.map((run) => ({ run, score: scoreCliRun(run, manifest) }));
 }
 
 /** Prints one score table and the gate failures of its rows; true when every row passes the gate. */
