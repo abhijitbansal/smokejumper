@@ -321,7 +321,8 @@ async function urlEval(url: string, labelsPath: string | undefined): Promise<num
     const summary = summarizeUrlRun(url, run.urlReport, run.wallMs);
     const file = resolve(urlReportFile);
     await writeFile(file, `${JSON.stringify(summary, null, 2)}\n`);
-    console.log(`\neval --url ${url}`);
+    // the summary holds the redacted url: a token in the query must not reach the console or a CI log
+    console.log(`\neval --url ${summary.url}`);
     console.log(`  pages ${summary.pages}, findings ${summary.findings.length}, template groups ${summary.templateGroups}`);
     if (summary.skippedPages > 0) console.log(`  WARNING: ${summary.skippedPages} page(s) skipped for the time budget; they are not counted in pages or the rate`);
     const measured = isMeasured(summary);

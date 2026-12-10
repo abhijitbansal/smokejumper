@@ -1,3 +1,7 @@
+// The root package does not depend on the workspace packages, so the one function of core that the report schema relies on
+// is read by path (redact.ts imports nothing, and the CLI redacts every URL it writes with the same function, D178)
+import { redactText } from '../packages/core/src/redact.ts';
+
 /** The PLAN.md M7 target: under this many false positives per 20 pages on a real app. */
 export const FALSE_POSITIVE_TARGET_PER_20_PAGES = 1;
 const PAGES_PER_RATE_UNIT = 20;
@@ -98,7 +102,8 @@ export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: numbe
   for (const f of live) counts.set(f.route, (counts.get(f.route) ?? 0) + 1);
   const routes = [...new Set([...pageUrls.keys(), ...counts.keys()])].sort();
   return {
-    url,
+    // written to eval-url.json and the job summary: a token in the query or fragment is a secret (D178, D229)
+    url: redactText(url),
     pages: pageUrls.size,
     skippedPages,
     exitCode: report.exitCode,
@@ -254,7 +259,7 @@ export function parseEvalArgs(argv: string[]): EvalArgs | { error: string } {
     if (url !== null && (url.username !== '' || url.password !== '')) return { error: '--url must not contain a user name or password; the crawl is anonymous' };
     if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
       // a value with an @ may hold a user name and password that did not parse as user info: leave it out of the message
-      return { error: `--url must be an http(s) URL${out.url.includes('@') ? '' : ` (got "${out.url}")`}` };
+      return { error: `--url must be an http(s) URL${out.url.includes('@') ? '' : ` (got "${redactText(out.url)}")`}` };
     }
   }
   if (out.labels !== undefined && out.url === undefined) return { error: '--labels needs --url' };
@@ -271,5 +276,5 @@ function parseUrl(value: string): URL | null {
 
 /** The target of `eval --url`: an empty folder, and the developer's headers and model key blanked so an exported `SMOKEJUMPER_HEADERS` never reaches the URL (D152, D167; both readers treat an empty value as unset). */
 export function anonymousCrawlTarget(url: string, dir: string): { name: string; dir: string; baseURL: string; startURL: string; env: Record<string, string> } {
-  return { name: url, dir, baseURL: new URL(url).origin, startURL: url, env: { SMOKEJUMPER_HEADERS: '', SMOKEJUMPER_API_KEY: '' } };
+  return { name: redactText(url), dir, baseURL: new URL(url).origin, startURL: url, env: { SMOKEJUMPER_HEADERS: '', SMOKEJUMPER_API_KEY: '' } };
 }

@@ -18,6 +18,21 @@ const incompletePage = (route: string, viewport: number, incomplete: string[]) =
 const MINUTE = 60_000;
 
 describe('summarizeUrlRun', () => {
+  // Meval1 review #10 (D178): the record is written to eval-url.json and the job summary; a token in the URL is a secret
+  it.each([
+    ['a token in the query', 'https://example.test/?token=s3cret&page=2', 'https://example.test/?token=REDACTED&page=2'],
+    ['an access token in the fragment', 'https://example.test/cb#access_token=s3cret', 'https://example.test/cb#access_token=REDACTED'],
+    ['a signature in an S3-style URL', 'https://b.example.test/o?X-Amz-Signature=s3cret&X-Amz-Expires=60', 'https://b.example.test/o?X-Amz-Signature=REDACTED&X-Amz-Expires=60'],
+  ])('writes the url with %s redacted', (_name, url, expected) => {
+    const s = summarizeUrlRun(url, { exitCode: 0, findings: [], pages: [page('/a')] }, MINUTE);
+    expect(s.url).toBe(expected);
+    expect(JSON.stringify(s)).not.toContain('s3cret');
+  });
+
+  it('writes an ordinary url as it is (control)', () => {
+    expect(summarizeUrlRun('https://example.test/shop?tab=2&page=3', { exitCode: 0, findings: [], pages: [page('/a')] }, MINUTE).url).toBe('https://example.test/shop?tab=2&page=3');
+  });
+
   it('does not count a route whose every pass was skipped for the time budget, and reports it as skipped', () => {
     const report: UrlRunReport = { exitCode: 0, findings: [], pages: [page('/a', 375), page('/a', 1440), skippedPage('/b', 375), skippedPage('/b', 1440)] };
     const s = summarizeUrlRun('https://example.test/', report, MINUTE);
@@ -391,6 +406,7 @@ describe('parseEvalArgs', () => {
     ['an ftp --url with user info (the scheme error must not echo it)', ['--url', 'ftp://user:secret@example.test/'], /must not contain a user name or password/],
     ['a --url that is not a URL but holds an @', ['--url', 'user:secret@example'], /--url must be an http\(s\) URL$/],
     ['a --url with only a user name', ['--url=https://user@example.test/'], /must not contain a user name or password/],
+    ['a --url that is not http(s) and carries a token in its query (the message redacts it)', ['--url', 'ftp://example.test/?token=secret1'], /--url must be an http\(s\) URL \(got "ftp:\/\/example.test\/\?token=REDACTED"\)/],
   ])('rejects %s', (_name, argv, message) => {
     const result = parseEvalArgs(argv);
     expect(result).toHaveProperty('error');
@@ -413,5 +429,12 @@ describe('anonymousCrawlTarget', () => {
     expect(target.baseURL).toBe('https://other.test');
     expect(target.dir).toBe('/tmp/x');
     expect(target.name).toBe('https://other.test/a');
+  });
+
+  // the name heads the stderr block and an error line of eval; the crawl itself needs the real URL
+  it('names the target with the token redacted and still crawls the real url', () => {
+    const target = anonymousCrawlTarget('https://other.test/a?token=s3cret', '/tmp/x');
+    expect(target.name).toBe('https://other.test/a?token=REDACTED');
+    expect(target.startURL).toBe('https://other.test/a?token=s3cret');
   });
 });
