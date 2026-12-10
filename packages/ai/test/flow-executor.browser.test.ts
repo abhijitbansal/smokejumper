@@ -38,6 +38,8 @@ describe('flow executor', () => {
         // a click that starts a redirect off the app only after the executor has looked, and no card field to fill afterwards
         '/pay-ok': respond.html('<!doctype html><html lang="en"><title>pay</title><body><main><button>Start</button><label>Card <input></label></main></body></html>'),
         '/pay-late': respond.html(`<!doctype html><html lang="en"><title>pay</title><body><main><button onclick="setTimeout(() => { location.href = '/out'; }, 150)">Start</button></main></body></html>`),
+        // the same button, but its own click navigates off the app at once (a direct navigation, aborted by the guard)
+        '/pay-leave': respond.html(`<!doctype html><html lang="en"><title>pay</title><body><main><button onclick="location.href = '${other.url}/x'">Start</button><label>Card <input></label></main></body></html>`),
         // a page that is sent off the app by a timer while the executor is still polling its expectation
         '/late-ok': respond.html('<!doctype html><html lang="en"><title>late</title><body><main><h1>Welcome</h1><button>Go</button></main></body></html>'),
         '/late-redirect': respond.html(`<!doctype html><html lang="en"><title>late</title><body><main><h1>Waiting</h1><button>Go</button></main></body></html>
@@ -312,6 +314,84 @@ describe('flow executor', () => {
     expect(fake.requests).toHaveLength(0);
     expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
     expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'cache', error: `navigated off-origin to ${other.url}` })]);
+    expect(other.requests.length - hitsBefore).toBe(1);
+    await close();
+  });
+
+  // 2000 ms of settling keeps a margin over 1 s: the 150 ms redirect of /pay-late always lands inside it
+  const SLOW_SETTLE = { ...QUICK, settleMs: 2000 };
+  const slowSettleExecutor = (cacheDir: string, c: ModelClient | null) =>
+    createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: SLOW_SETTLE });
+
+  it('a flow without an expectation whose last step is followed by a redirect off the app fails', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([]);
+    const hitsBefore = other.requests.length;
+    const { result, close } = await run(slowSettleExecutor(dir, client(fake)), spec('pay-late', '  - id: last\n    steps:\n      - Click Start\n'));
+    expect(result.status).toBe('failed');
+    expect(result.attempts).toBe(1);
+    expect(result.error).toContain(`navigated off-origin to ${other.url}`);
+    expect(result.modelCalls).toBe(0);
+    expect(fake.requests).toHaveLength(0);
+    expect(result.expect).toBeUndefined();
+    // the redirect hop is the only request the other origin saw: the flow was not rerun
+    expect(other.requests.length - hitsBefore).toBe(1);
+    await close();
+  });
+
+  it('a flow without an expectation whose last step stays on the app still passes', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const { result, page, close } = await run(slowSettleExecutor(dir, client(fakeModel([]))), spec('flow.html', '  - id: stay\n    steps:\n      - Click Place order\n'));
+    expect(result).toMatchObject({ status: 'passed', attempts: 1, modelCalls: 0 });
+    expect(result.error).toBeUndefined();
+    expect(page.url()).toBe(`${server.url}/flow.html`);
+    await close();
+  });
+
+  // without a model client only the check before the step can refuse it: with one, the check before the snapshot would too
+  it.each([['a model client', true], ['no model client', false]])('a page that drifted off the app between two steps fails the second step and sends nothing to the model (%s)', async (_how, withClient) => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([]);
+    const hitsBefore = other.requests.length;
+    const { result, close } = await run(slowSettleExecutor(dir, withClient ? client(fake) : null), spec('pay-late', '  - id: between\n    steps:\n      - Click Start\n      - Click Start\n'));
+    expect(fake.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+    expect(result.steps).toHaveLength(2);
+    expect(result.steps[0]).toMatchObject({ index: 0, status: 'passed', resolvedBy: 'rules' });
+    // no resolvedBy: the step was refused before anything tried to resolve it
+    expect(result.steps[1]).toEqual({ index: 1, text: 'Click Start', status: 'failed', error: `navigated off-origin to ${other.url}` });
+    expect(result.error).toContain(`navigated off-origin to ${other.url}`);
+    expect(other.requests.length - hitsBefore).toBe(1);
+    await close();
+  });
+
+  it('a cached step whose own action navigates off the app fails and the other origin is never requested', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const pay = (page: string) => spec(page, '  - id: pay\n    steps:\n      - Pay with the card\n');
+    const reply = { actions: [{ kind: 'click', target: { role: 'button', name: 'Start' } }] };
+    const first = await run(executor(dir, client(fakeModel([{ when: 'Pay with the card', reply }]))), pay('pay-ok'));
+    expect(first.result.steps[0]).toMatchObject({ status: 'passed', resolvedBy: 'model' });
+    await first.close();
+    const fake = fakeModel([]);
+    const hitsBefore = other.requests.length;
+    const { result, close } = await run(executor(dir, client(fake)), pay('pay-leave'));
+    expect(fake.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+    expect(result.steps).toEqual([{ index: 0, text: 'Pay with the card', status: 'failed', resolvedBy: 'cache', error: `navigated off-origin to ${other.url}` }]);
+    // a direct navigation is aborted before any request
+    expect(other.requests.length).toBe(hitsBefore);
+    await close();
+  });
+
+  it('a page that drifted off the app before the expectation fails the expectation without a model call', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const fake = fakeModel([]);
+    const hitsBefore = other.requests.length;
+    const { result, close } = await run(slowSettleExecutor(dir, client(fake)), spec('pay-late', '  - id: before-expect\n    steps:\n      - Click Start\n    expect: \'shows "Start"\'\n'));
+    expect(fake.requests).toHaveLength(0);
+    expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+    expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'passed' })]);
+    expect(result.expect).toEqual({ text: 'shows "Start"', status: 'failed', error: `navigated off-origin to ${other.url}` });
     expect(other.requests.length - hitsBefore).toBe(1);
     await close();
   });

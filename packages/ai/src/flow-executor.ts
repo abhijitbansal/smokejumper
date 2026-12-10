@@ -331,6 +331,12 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       else await settle(page);
     }
 
+    // a redirect or timer that lands during the last settle is seen here when no expectation checks the origin (D151)
+    if (flow.expect === undefined && skipped === null) {
+      const drifted = guard.foreignOrigin(page);
+      if (drifted !== null) return { status: 'failed', retryable: false, steps, error: new OffOriginError(drifted).message };
+    }
+
     const expectText = flow.expect;
     let expectResult: FlowResult['expect'];
     if (expectText !== undefined) {
