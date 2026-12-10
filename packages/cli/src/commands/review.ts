@@ -41,8 +41,9 @@ const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
  */
 function notJson(text: string, error: unknown): string {
   const message = error instanceof Error ? error.message : '';
-  const at = /at position (\d+)/.exec(message);
-  const position = at !== null ? Number(at[1]) : /end of JSON input/.test(message) ? text.length : undefined;
+  // anchored to the end: the snippet form of the message quotes the file, which may itself say "JSON at position 2"
+  const at = /JSON at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(message);
+  const position = at !== null ? Number(at[1]) : /^Unexpected end of JSON input$/.test(message) ? text.length : undefined;
   if (position === undefined || position > text.length) return 'is not valid JSON';
   const before = text.slice(0, position);
   return `is not valid JSON (line ${before.split('\n').length}, column ${position - before.lastIndexOf('\n')})`;

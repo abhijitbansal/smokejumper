@@ -569,6 +569,12 @@ describe('review --ingest', () => {
       expect(await unchanged()).toBe(true);
     });
 
+    // V8 quotes the start of the file in its message: a file that holds the words of a position message must not be read as one
+    it('does not take the position from the quoted snippet: a file that says "JSON at position 2" gets no line and column', async () => {
+      const { r, dir } = await rejected('x JSON at position 2');
+      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON\n`);
+    });
+
     it.each([
       ['a bad token on the second line', '{ "a": 1,\n  nope }', 'line 2, column 3'],
       ['text after the JSON', '{"a":1} x', 'line 1, column 9'],

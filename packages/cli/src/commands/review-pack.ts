@@ -74,9 +74,11 @@ function capMessage(message: string): string {
 }
 
 /**
- * The page passes that landed on the login page or another origin, as `<route>\0<width>`. The page pass records that as a
- * `page` finding whose fingerprint is that of one of the landing targets (D141), so the report holds the signal: a
- * missing snapshot alone could also be a snapshot that timed out.
+ * The routes and widths at which a page landed on the login page or another origin, as `<route>\0<width>`. The page pass
+ * records that as a `page` finding whose fingerprint is that of one of the landing targets (D141), so the report holds
+ * the signal: a missing snapshot alone could also be a snapshot that timed out. The finding is one per route and
+ * fingerprint, merged over every page of the route and over a flow pass, so it says where a landing happened, not
+ * which page: a page counts as landed only with the page text missing too (a landed page saves none, D232 (4)).
  */
 function landedPasses(report: Report): Set<string> {
   const landed = new Set<string>();
@@ -141,7 +143,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
       const text = checkRunPath(snapshot);
       return {
         ...rest,
-        ...(landed.has(`${p.route}\u0000${p.viewport}`) ? { landed: true as const } : {}),
+        ...(snapshot === undefined && landed.has(`${p.route}\u0000${p.viewport}`) ? { landed: true as const } : {}),
         ...(shot !== undefined && 'path' in shot ? { screenshot: shot.path } : {}),
         ...(shot !== undefined && 'problem' in shot ? { screenshotProblem: shot.problem } : {}),
         ...(text !== undefined && 'path' in text ? { snapshot: text.path } : {}),
@@ -251,7 +253,7 @@ function routeSection(pack: ReviewPack, route: ReviewRoute): string {
 export function renderPackMarkdown(pack: ReviewPack): string {
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
   const out: string[] = [];
-  out.push(`# Review pack: run ${plainLine(pack.run.id)} of ${plainLine(pack.run.baseURL)}`, '');
+  out.push(`# Review pack: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`, '');
   out.push(
     '## The job',
     '',
