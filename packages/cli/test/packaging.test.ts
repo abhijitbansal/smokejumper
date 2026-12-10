@@ -270,7 +270,8 @@ describe('the package manifest (packages/cli/package.json)', () => {
   it('tells npm what the package is and where its source, home page and issue tracker are', async () => {
     const m = await manifest();
     expect(m.description).toEqual(expect.stringMatching(/^A QA agent for web apps: /));
-    expect(m.keywords).toEqual(expect.arrayContaining(['qa', 'testing', 'playwright', 'accessibility', 'github-action', 'claude-code']));
+    expect(m.keywords).toEqual(expect.arrayContaining(['qa', 'testing', 'playwright', 'accessibility', 'claude-code']));
+    expect(m.keywords, '0.1.0 ships without CI support (D196)').not.toContain('github-action');
     expect(m.repository).toEqual({ type: 'git', url: `git+${REPO}.git`, directory: 'packages/cli' });
     expect(m.homepage).toBe(`${REPO}#readme`);
     expect(m.bugs).toEqual({ url: `${REPO}/issues` });
