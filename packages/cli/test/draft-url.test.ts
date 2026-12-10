@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { draftUrl } from '../src/commands/drafts';
+import { resolveSpecUrl } from '@smokejumper/spec';
+import { draftSpecUrl, draftUrl } from '../src/commands/drafts';
 
 /**
  * `computeImpact` reports a new route as the browser sees it, basePath included (D149), and
@@ -17,5 +18,33 @@ describe('draftUrl: the URL a draft visits for a new route', () => {
     ['the port and scheme of baseURL are kept', 'http://127.0.0.1:3000/docs', '/docs/about', 'http://127.0.0.1:3000/docs/about'],
   ])('%s', (_name, baseURL, route, expected) => {
     expect(draftUrl(baseURL, route)).toBe(expected);
+  });
+});
+
+/**
+ * An approved draft is run with the same `--base-url`, and the run puts the path of baseURL in front of a spec's `url`
+ * or route (D120). A route that already carries that path (D149) would be run at `/docs/docs/about`, so the draft
+ * writes a `url` relative to the path of baseURL (D228). Every other route writes none.
+ */
+describe('draftSpecUrl: the url a draft carries so its run URL is the URL it was drafted at', () => {
+  it.each([
+    ['a route under the base path gets the rest of the path', 'https://host/docs', '/docs/about', '/about', 'https://host/docs/about'],
+    ['a nested route', 'https://host/docs', '/docs/guide/intro', '/guide/intro', 'https://host/docs/guide/intro'],
+    ['a trailing slash on baseURL does not matter', 'https://host/docs/', '/docs/about', '/about', 'https://host/docs/about'],
+    ['a nested base path', 'https://host/a/b', '/a/b/about', '/about', 'https://host/a/b/about'],
+    ['the base path itself is the root of the app (the run adds a slash, which the app redirects)', 'https://host/docs', '/docs', '/', 'https://host/docs/'],
+    ['the query of baseURL plays no part', 'https://host/docs?x=1', '/docs/about', '/about', 'https://host/docs/about'],
+  ])('%s', (_name, baseURL, route, url, runUrl) => {
+    expect(draftSpecUrl(baseURL, route)).toBe(url);
+    expect(resolveSpecUrl(baseURL, url)).toBe(runUrl);
+  });
+
+  it.each([
+    ['baseURL without a path (control: the route is already complete)', 'https://host', '/docs/about'],
+    ['baseURL with a root path only', 'https://host/', '/docs/about'],
+    ['a route that does not start with the base path', 'https://host/docs', '/about'],
+    ['a route that only shares the first letters with the base path', 'https://host/docs', '/docsify/x'],
+  ])('carries no url when %s', (_name, baseURL, route) => {
+    expect(draftSpecUrl(baseURL, route)).toBeUndefined();
   });
 });

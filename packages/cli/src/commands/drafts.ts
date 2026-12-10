@@ -14,9 +14,26 @@ import { OFF_ORIGIN_ERROR, visit } from './page-data';
  * does not count as starting with the path.
  */
 export function draftUrl(baseURL: string, route: string): string {
+  return carriesBasePath(baseURL, route) ? resolveSpecUrl(new URL(baseURL).origin, route) : resolveSpecUrl(baseURL, route);
+}
+
+/** Whether `route` starts with the path of `baseURL` (`/docs/about` under `https://host/docs`), as a whole segment. */
+function carriesBasePath(baseURL: string, route: string): boolean {
   const prefix = new URL(baseURL).pathname.replace(/\/+$/, '');
-  const carriesPrefix = prefix !== '' && (route === prefix || route.startsWith(`${prefix}/`));
-  return carriesPrefix ? resolveSpecUrl(new URL(baseURL).origin, route) : resolveSpecUrl(baseURL, route);
+  return prefix !== '' && (route === prefix || route.startsWith(`${prefix}/`));
+}
+
+/**
+ * The `url` a draft carries so that its run URL is the URL it was drafted at. An approved draft is run with the same
+ * baseURL, and a run puts the path of baseURL in front of a spec's `url` or route (D120): the route `/docs/about`
+ * (the browser route, D149) under `https://host/docs` would be run at `/docs/docs/about`. The route stays as it is, so
+ * impact still selects the spec for a change to its page, and the `url` is the rest of the route after the base path
+ * (the home route `/docs` gives `/`). A route that does not carry the base path needs none.
+ */
+export function draftSpecUrl(baseURL: string, route: string): string | undefined {
+  if (!carriesBasePath(baseURL, route)) return undefined;
+  const prefix = new URL(baseURL).pathname.replace(/\/+$/, '');
+  return route.slice(prefix.length) || '/';
 }
 
 /**
@@ -67,7 +84,8 @@ export async function draftNewRoutes(opts: {
   for (const { route, draft } of made) {
     const name = specFileName(route, taken);
     taken.add(name);
-    const text = serializeSpec(draft.frontmatter, draft.body);
+    const url = draftSpecUrl(opts.baseURL, route);
+    const text = serializeSpec(url === undefined ? draft.frontmatter : { ...draft.frontmatter, url }, draft.body);
     await writeFile(join(opts.runDir, 'drafts', name), text);
     drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
     texts[`drafts/${name}`] = text;

@@ -395,3 +395,66 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(existsSync(join(runDir, 'drafts'))).toBe(false);
   });
 });
+
+// Morph1 review M1 (D228): with `--base-url https://host/docs` and a Next.js `basePath: '/docs'`, the new route is
+// `/docs/about`. The draft visited `https://host/docs/about`, but an approved draft run with the same baseURL put the
+// base path in front of its route again (D120) and visited `/docs/docs/about`.
+describe('an approved draft of a basePath route runs at the URL it was drafted at', () => {
+  let site: TestServer;
+  beforeAll(async () => {
+    const ok = (_q: unknown, r: import('node:http').ServerResponse) => {
+      r.writeHead(200, { 'content-type': 'text/html' });
+      r.end(page('<h1>About</h1><p>About us.</p>'));
+    };
+    site = await startServer({ routes: { '/docs/about': ok, '/about': ok } });
+  });
+  afterAll(() => site.close());
+
+  const page0 = 'export default function Page() { return null; }\n';
+  const NEXT_CONFIG = "export default { basePath: '/docs' };\n";
+
+  /** The repo of a basePath app, the new page added in the working tree, and the draft the changed run wrote for it. */
+  async function draftIn(baseURL: string): Promise<{ dir: string; text: string; report: any }> {
+    const dir = await repo({
+      'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440], framework: 'nextjs-app' });\n`,
+      'next.config.mjs': NEXT_CONFIG,
+      'app/page.tsx': page0,
+    });
+    await write(dir, 'app/about/page.tsx', page0);
+    const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    const { report, dir: runDir } = await latestRun(dir);
+    expect(report.newRoutes).toEqual(['/docs/about']);
+    expect(report.drafts).toEqual([{ route: '/docs/about', file: 'drafts/docs-about.md', drafted: 'skeleton' }]);
+    return { dir, text: await readFile(join(runDir, 'drafts', 'docs-about.md'), 'utf8'), report };
+  }
+
+  /** Approve the draft (copy it into the specs folder with `status: approved`) and run it; the URLs of the pages that ran. */
+  async function runApproved(dir: string, text: string): Promise<string[]> {
+    await write(dir, 'smokejumper/specs/docs-about.md', text.replace('status: draft', 'status: approved'));
+    const r = await runCli(['run', '--no-model'], { cwd: dir });
+    expect(r.code).toBe(0);
+    return (await latestRun(dir)).report.pages.map((p: { url: string }) => p.url);
+  }
+
+  it('with --base-url https://host/docs the draft keeps the browser route and runs at /docs/about, never /docs/docs/about', async () => {
+    const baseURL = `${site.url}/docs`;
+    site.requests.length = 0;
+    const { dir, text } = await draftIn(baseURL);
+    expect(text).toContain('route: /docs/about\n');
+    expect(text).toContain('url: /about\n');
+    // the draft visited the page where it lives
+    expect(site.requests.map((q) => q.url)).toContain('/docs/about');
+    site.requests.length = 0;
+    expect(await runApproved(dir, text)).toEqual([`${site.url}/docs/about`]);
+    expect(site.requests.map((q) => q.url)).not.toContain('/docs/docs/about');
+    expect(site.requests.map((q) => q.url)).toContain('/docs/about');
+  });
+
+  it('with a baseURL that has no path the draft carries no url and runs at /docs/about (control)', async () => {
+    const { dir, text } = await draftIn(site.url);
+    expect(text).toContain('route: /docs/about\n');
+    expect(text).not.toContain('url:');
+    expect(await runApproved(dir, text)).toEqual([`${site.url}/docs/about`]);
+  });
+});

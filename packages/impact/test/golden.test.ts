@@ -965,6 +965,14 @@ const CASES: GoldenCase[] = [
     edit: (r) => append(r, 'app/about/page.tsx'),
     expected: { affected: ['docs-about'], escalated: false, newRoutes: [], reason: { 'docs-about': ['app/about/page.tsx'] } },
   },
+  // D228: an approved draft of a basePath route keeps the browser route and carries `url` relative to the baseURL path
+  {
+    name: 'basePath: a draft spec with route /docs/about and a url relative to the baseURL path is selected by an edit to the about page',
+    setup: (r) => writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n"),
+    specs: (base, r) => [...base.filter((s) => s.id !== 'about'), extraSpec(r, 'docs-about', '/docs/about', [], '/about')],
+    edit: (r) => append(r, 'app/about/page.tsx'),
+    expected: { affected: ['docs-about'], escalated: false, newRoutes: [], reason: { 'docs-about': ['app/about/page.tsx'] } },
+  },
   {
     name: 'basePath: a spec written for the bare basePath is selected by an edit to the home page',
     setup: (r) => writeFile(r, 'next.config.js', "module.exports = { basePath: '/docs/' };\n"),
