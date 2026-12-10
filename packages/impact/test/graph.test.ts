@@ -406,6 +406,21 @@ describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
       expect(graph.configErrors).toEqual([]);
     });
 
+    it('tries two referenced configs of one directory in the order the references list them', () => {
+      const root = makeTempDir('sj-graph-refs-siblings-');
+      writeFiles(root, {
+        'tsconfig.json': JSON.stringify({ files: [], references: [{ path: './tsconfig.app.json' }, { path: './tsconfig.node.json' }] }),
+        'tsconfig.app.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./src/*'] } } }),
+        'tsconfig.node.json': JSON.stringify({ compilerOptions: { paths: { '@/*': ['./tools/*'] } } }),
+        'src/util.ts': 'export const util = 1;\n',
+        'tools/util.ts': 'export const util = 2;\n',
+        'app/page.ts': "import { util } from '@/util';\nexport { util };\n",
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'src/util.ts')).toEqual(['app/page.ts']);
+      expect(importers(graph, root, 'tools/util.ts')).toEqual([]);
+    });
+
     it('lets a referenced config redefine an alias the root also declares, for the files under that config only', () => {
       const root = makeTempDir('sj-graph-refs-redefined-alias-');
       writeFiles(root, {
