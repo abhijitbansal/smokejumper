@@ -56,7 +56,8 @@ export interface UrlEval {
   findings: UrlFinding[];
 }
 
-const isLive = (f: UrlFinding): boolean => f.status !== 'suppressed';
+/** A finding that counts: every one but a suppressed one. */
+export const isLive = (f: UrlFinding): boolean => f.status !== 'suppressed';
 
 type MeasuredFields = Pick<UrlEval, 'exitCode' | 'incompletePages' | 'budgetExhausted'>;
 

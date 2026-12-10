@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { FALSE_POSITIVE_TARGET_PER_20_PAGES, parseLabels, scoreLabels, unmeasuredReasons, type Label, type UrlEval, type UrlFinding } from './eval-url.ts';
+import { FALSE_POSITIVE_TARGET_PER_20_PAGES, isLive, parseLabels, scoreLabels, unmeasuredReasons, type Label, type UrlEval, type UrlFinding } from './eval-url.ts';
 
 const USAGE = 'usage: real-targets-summary.ts <site> <eval-url.json> <labels.json>';
 const MAX_MESSAGE_CHARS = 200;
@@ -27,7 +27,7 @@ function unlabelledFindings(summary: UrlEval, labels: Label[]): UrlFinding[] {
   const labelled = new Set(labels.map((l) => l.fingerprint));
   const byFingerprint = new Map<string, UrlFinding>();
   for (const f of summary.findings) {
-    if (f.status === 'suppressed' || labelled.has(f.fingerprint) || byFingerprint.has(f.fingerprint)) continue;
+    if (!isLive(f) || labelled.has(f.fingerprint) || byFingerprint.has(f.fingerprint)) continue;
     byFingerprint.set(f.fingerprint, f);
   }
   return [...byFingerprint.values()].sort((a, b) => a.route.localeCompare(b.route) || a.fingerprint.localeCompare(b.fingerprint));
@@ -46,15 +46,21 @@ export function renderRealTargetSummary(site: string, summary: UrlEval | null, l
   const score = scoreLabels(summary, labels);
   const rate = score.falsePositivesPer20Pages === null ? 'no rate (no page crawled)' : score.falsePositivesPer20Pages.toFixed(2);
   const unlabelled = unlabelledFindings(summary, labels);
+  const live = summary.findings.filter(isLive);
+  const distinct = new Set(live.map((f) => f.fingerprint)).size;
+  const suppressed = summary.findings.length - live.length;
+  // the label figures below count distinct live fingerprints, so this line names the same unit
   lines.push(
     `- URL: ${summary.url}`,
-    `- pages checked ${summary.pages} (skipped for the time budget ${summary.skippedPages}), findings ${summary.findings.length}, template groups ${summary.templateGroups}`,
+    `- pages checked ${summary.pages} (skipped for the time budget ${summary.skippedPages}), live findings ${live.length} in ${distinct} distinct fingerprint(s) (${suppressed} suppressed), template groups ${summary.templateGroups}`,
     `- wall ${(summary.wallMs / 1000).toFixed(1)} s, ${summary.pagesPerMinute.toFixed(1)} pages per minute`,
   );
   if (score.measured) {
+    // both label files start empty (D169): while a finding has no label the rate counts only the labelled false positives
+    const lowerBound = score.unlabelled > 0 ? ` (lower bound: ${score.unlabelled} unlabelled)` : '';
     lines.push(
       `- labels: ${score.falsePositives} false positive${score.falsePositives === 1 ? '' : 's'}, ${score.real} real, ${score.unlabelled} unlabelled`,
-      `- false positives per 20 pages: ${rate} (target: under ${FALSE_POSITIVE_TARGET_PER_20_PAGES}); ${score.targetMet ? 'target met' : 'target NOT met'}`,
+      `- false positives per 20 pages: ${rate} (target: under ${FALSE_POSITIVE_TARGET_PER_20_PAGES}); ${score.targetMet ? 'target met' : 'target NOT met'}${lowerBound}`,
       '',
     );
   } else {

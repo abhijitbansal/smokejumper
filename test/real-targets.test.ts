@@ -356,6 +356,31 @@ describe('renderRealTargetSummary', () => {
   it('prints the false positives per 20 pages against the target', () => {
     const md = renderRealTargetSummary('foundry', evalOf([finding({ fingerprint: 'fp-a' })]), [{ fingerprint: 'fp-a', label: 'false-positive' }]);
     expect(md).toContain('false positives per 20 pages: 5.00 (target: under 1); target NOT met');
+    expect(md).not.toContain('lower bound');
+  });
+
+  it('counts live findings, their distinct fingerprints and the suppressed ones, as the label count does', () => {
+    const md = renderRealTargetSummary(
+      'foundry',
+      evalOf([finding({ fingerprint: 'fp-a' }), finding({ fingerprint: 'fp-a' }), finding({ fingerprint: 'fp-b', status: 'suppressed' })], { templateGroups: 1 }),
+      [],
+    );
+    expect(md).toContain('live findings 2 in 1 distinct fingerprint(s) (1 suppressed), template groups 1');
+    expect(md).toContain('### 1 finding to label');
+  });
+
+  it('adds a lower-bound note to a target met verdict while a finding is unlabelled', () => {
+    const md = renderRealTargetSummary('foundry', evalOf([finding({ fingerprint: 'fp-a' })]), []);
+    expect(md).toContain('false positives per 20 pages: 0.00 (target: under 1); target met (lower bound: 1 unlabelled)');
+  });
+
+  it('adds a lower-bound note to a target NOT met verdict while a finding is unlabelled', () => {
+    const md = renderRealTargetSummary(
+      'foundry',
+      evalOf([finding({ fingerprint: 'fp-a' }), finding({ fingerprint: 'fp-b' }), finding({ fingerprint: 'fp-c' })]),
+      [{ fingerprint: 'fp-a', label: 'false-positive' }],
+    );
+    expect(md).toContain('target NOT met (lower bound: 2 unlabelled)');
   });
 
   describe('a crawl that did not complete', () => {
@@ -383,14 +408,16 @@ describe('renderRealTargetSummary', () => {
       expect(md).not.toMatch(/target met|target NOT met/);
     });
 
-    it('still lists the findings to label', () => {
+    it('still lists the findings to label, with no lower-bound note since there is no verdict', () => {
       const md = renderRealTargetSummary('foundry', evalOf([finding({ fingerprint: 'fp-new' })], { exitCode: 3 }), []);
       expect(md).toContain('| `fp-new` |');
+      expect(md).not.toContain('lower bound');
     });
 
     it('prints the verdict for a crawl that completed', () => {
       const md = renderRealTargetSummary('foundry', evalOf(clean, { exitCode: 1 }), labels);
       expect(md).toContain('target met');
+      expect(md).not.toContain('lower bound');
       expect(md).not.toContain('not measured');
     });
   });
