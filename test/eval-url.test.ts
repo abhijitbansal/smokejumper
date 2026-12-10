@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, type UrlFinding, type UrlRunReport } from '../scripts/eval-url.ts';
+import { anonymousCrawlTarget, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, type UrlFinding, type UrlRunReport } from '../scripts/eval-url.ts';
 
 const finding = (over: Partial<UrlFinding> = {}): UrlFinding => ({
   fingerprint: 'fp-1',
@@ -329,5 +329,17 @@ describe('parseEvalArgs', () => {
 
   it('still takes a value with = that starts with --', () => {
     expect(parseEvalArgs(['--url=https://example.test/', '--labels=--odd.json'])).toEqual({ url: 'https://example.test/', labels: '--odd.json' });
+  });
+});
+
+describe('anonymousCrawlTarget', () => {
+  it('blanks the developer headers and model key so the crawl sends nothing from the environment', () => {
+    const target = anonymousCrawlTarget('https://other.test/a', '/tmp/x');
+    expect(target.env.SMOKEJUMPER_HEADERS).toBe('');
+    expect(target.env.SMOKEJUMPER_API_KEY).toBe('');
+    expect(target.startURL).toBe('https://other.test/a');
+    expect(target.baseURL).toBe('https://other.test');
+    expect(target.dir).toBe('/tmp/x');
+    expect(target.name).toBe('https://other.test/a');
   });
 });

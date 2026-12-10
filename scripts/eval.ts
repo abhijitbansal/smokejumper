@@ -10,7 +10,7 @@ import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
-import { isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
+import { anonymousCrawlTarget, isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtureDir = join(root, 'fixtures', 'buggy-shop');
@@ -304,7 +304,7 @@ async function urlEval(url: string, labelsPath: string | undefined): Promise<num
   const dir = await mkdtemp(join(tmpdir(), 'sj-evalurl-'));
   try {
     browserServer = await chromium.launchServer({ headless: true });
-    const run = await runCli({ name: url, dir, baseURL: new URL(url).origin, startURL: url, env: {} }, 'crawl', browserServer.wsEndpoint());
+    const run = await runCli(anonymousCrawlTarget(url, dir), 'crawl', browserServer.wsEndpoint());
     if (run.modelCalls > 0) throw new Error(`the crawl made ${run.modelCalls} model call(s); a URL eval runs with no model`);
     const summary = summarizeUrlRun(url, run.urlReport, run.wallMs);
     const file = resolve(urlReportFile);

@@ -229,3 +229,8 @@ function parseHttpUrl(value: string): URL | null {
     return null;
   }
 }
+
+/** The target of `eval --url`: an empty folder, and the developer's headers and model key blanked so an exported `SMOKEJUMPER_HEADERS` never reaches the URL (D152, D167; both readers treat an empty value as unset). */
+export function anonymousCrawlTarget(url: string, dir: string): { name: string; dir: string; baseURL: string; startURL: string; env: Record<string, string> } {
+  return { name: url, dir, baseURL: new URL(url).origin, startURL: url, env: { SMOKEJUMPER_HEADERS: '', SMOKEJUMPER_API_KEY: '' } };
+}
