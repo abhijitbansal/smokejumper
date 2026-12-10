@@ -52,9 +52,20 @@ describe('priceFor', () => {
       'http://[::1]:8080/v1',
       'http://0.0.0.0:1234/v1',
       'http://LOCALHOST:1234/v1',
+      // any 127.x.x.x address is loopback, and the config accepts them as model.baseURL
+      'http://127.0.0.5:8080/v1',
+      'http://127.1.2.3/v1',
     ]) {
       expect(priceFor('llama3.2', baseURL), baseURL).toEqual({ pricing: { inputPerMTok: 0, outputPerMTok: 0 } });
       expect(priceFor('claude-haiku-4-5', baseURL).pricing, baseURL).toEqual({ inputPerMTok: 0, outputPerMTok: 0 });
+    }
+  });
+
+  it('prices a model on a remote address next to the loopback range at the fallback, with a warning', () => {
+    for (const baseURL of ['http://128.0.0.1/v1', 'http://126.255.255.255/v1', 'http://127.0.0.1.example.com/v1']) {
+      const r = priceFor('llama3.2', baseURL);
+      expect(r.pricing, baseURL).toEqual(FALLBACK_PRICING);
+      expect(r.warning, baseURL).toContain('unknown model "llama3.2"');
     }
   });
 

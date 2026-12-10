@@ -23,9 +23,13 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0'
 const TOKENS_PER_IMAGE = 1600;
 const CHARS_PER_TOKEN = 4;
 
+/** The whole 127.0.0.0/8 loopback range, which the config accepts as a model.baseURL. */
+const LOOPBACK_V4 = /^127(\.\d{1,3}){3}$/;
+
 function isLocalEndpoint(baseURL: string): boolean {
   try {
-    return LOCAL_HOSTS.has(new URL(baseURL).hostname);
+    const { hostname } = new URL(baseURL);
+    return LOCAL_HOSTS.has(hostname) || LOOPBACK_V4.test(hostname);
   } catch {
     return false;
   }
