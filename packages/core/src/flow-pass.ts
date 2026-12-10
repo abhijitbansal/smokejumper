@@ -230,7 +230,10 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
               judgeSkipped = true;
             }
           } catch (e) {
-            warnings.push(`could not reload ${url} for the judge: ${(e as Error).message.split('\n')[0]}`);
+            // the browser still stands where the flows left it (a login or a confirmation page): judging that page is
+            // the F16 failure, so the judge is skipped here too (D229)
+            warnings.push(`judge skipped for ${spec.id}: could not reload ${url} after the flows: ${(e as Error).message.split('\n')[0]}`);
+            judgeSkipped = true;
           }
         }
         if (!judgeSkipped) {

@@ -518,6 +518,44 @@ describe('flow pass', () => {
       }
     });
 
+    // Mcore4 review #1: when the reload throws, the browser still stands where the flows left it (a login or a
+    // confirmation page), and judging that page is the F16 failure
+    it('does not judge the page the flows left when the reload fails, and records the skip', async () => {
+      const left = '<!doctype html><html lang="en"><title>c</title><body><main><h1>Confirmation</h1></main></body></html>';
+      const site = await startServer({
+        routes: {
+          // the connection is dropped once a flow has set the cookie, so the judge's `page.goto` throws
+          '/shop': (req, res) => {
+            if (/(^|;\s*)dropreload=1/.test(req.headers.cookie ?? '')) return void req.socket.destroy();
+            respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1></main></body></html>')(req, res);
+          },
+          '/confirmation': respond.html(left),
+        },
+      });
+      try {
+        const judged: string[] = [];
+        const judge: Judge = { async judge(page) { judged.push(new URL(page.url()).pathname); return []; } };
+        const flows: FlowExecutor = {
+          async run(page, input) {
+            if (input.flow.id === 'pay') {
+              await page.goto(`${site.url}/confirmation`);
+              await page.evaluate(() => { document.cookie = 'dropreload=1; path=/'; });
+            }
+            return flowResult(input.flow.id, 'passed');
+          },
+        };
+        const outcome = await runOn(site, flows, judge);
+        expect(judged).toEqual([]);
+        expect(outcome.judgments).toEqual([]);
+        expect(outcome.warnings).toEqual([
+          expect.stringContaining(`/shop@1440 (flows): judge skipped for shop: could not reload ${site.url}/shop after the flows: page.goto: net::ERR_`),
+        ]);
+        expect(outcome.findings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
     it('judges the reloaded spec page once when the flows do not sign out (positive control)', async () => {
       const site = await shopServer();
       try {
