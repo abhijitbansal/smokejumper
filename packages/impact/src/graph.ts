@@ -419,10 +419,11 @@ export function createImportGraph(projectRoot: string, files: readonly string[],
  * untracked. Imports come from `ts.preProcessFile` (static, dynamic `import()`, `require`) plus
  * `export * as ns from`, and are resolved with the project's tsconfig.json (or jsconfig.json)
  * `paths` and those of its `references`; CSS, image and JSON specifiers are resolved as literal
- * paths. CSS modules import what they `@import` or `composes ... from`, and `.mdx` files what their
- * top-level `import` lines name (read with a regex, fenced code skipped). Keys are case-folded on a
- * case-insensitive file system. External packages are left out. Configs that could not be read
- * are listed in `configErrors`.
+ * paths. CSS modules import what they `@import`, `@use`, `@forward` or `composes ... from`, and
+ * `.mdx` files what their top-level `import` and `export ... from` statements name (read with a
+ * regex, fenced code skipped). Keys are case-folded on a case-insensitive file system. A package
+ * whose file lies in `node_modules` is left out; a workspace package linked into `node_modules`
+ * from a folder of the project is followed. Configs that could not be read are listed in `configErrors`.
  */
 export function buildImportGraph(projectRoot: string): ImportGraph {
   return createImportGraph(projectRoot, listProjectFiles(projectRoot));

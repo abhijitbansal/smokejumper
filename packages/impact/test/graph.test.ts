@@ -574,15 +574,20 @@ describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
       expect(importers(graph, root, 'kit/index.scss')).toEqual(['a.module.scss']);
     });
 
-    it('adds no edge for a built-in Sass module or a URL in @use, and does not throw', () => {
+    it('adds no edge for a built-in Sass module, a protocol-relative URL or a missing file in @use, and does not throw', () => {
       const root = makeTempDir('sj-graph-cssmod-use-builtin-');
       writeFiles(root, {
-        'a.module.scss': "@use 'sass:math';\n@use 'https://example.com/x.scss';\n@use './missing';\n",
-        'math.scss': '$m: 1;\n',
+        // `//cdn.example.com/x.scss` would resolve to this file next to the importer if the URL filter did not drop it.
+        'a.module.scss': "@use 'sass:math';\n@use '//cdn.example.com/x.scss';\n@use './missing';\n",
+        'cdn.example.com/x.scss': '$x: 1;\n',
+        // positive control: the same statement with a real target is followed
+        'b.module.scss': "@use './real';\n",
+        '_real.scss': '$r: 1;\n',
       });
       const graph = buildImportGraph(root);
-      expect(importers(graph, root, 'math.scss')).toEqual([]);
+      expect(importers(graph, root, 'cdn.example.com/x.scss')).toEqual([]);
       expect(graph.has(join(root, 'missing.scss'))).toBe(false);
+      expect(importers(graph, root, '_real.scss')).toEqual(['b.module.scss']);
     });
 
     it('does not read @use in a plain stylesheet (a changed plain stylesheet escalates as global)', () => {
