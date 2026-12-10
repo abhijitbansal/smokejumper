@@ -140,6 +140,12 @@ function projectDir(dir: string, root: string): string {
   return norm === '.' ? '' : norm;
 }
 
+/** True when `inner` is `outer` or a path below it (both absolute). */
+function isWithin(outer: string, inner: string): boolean {
+  const rel = relative(outer, inner);
+  return rel === '' || !(rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel));
+}
+
 /** True when the project's package.json lists `name` in dependencies or devDependencies. Unreadable or invalid: false. */
 function listsDependency(projectRoot: string, name: string): boolean {
   try {
@@ -222,8 +228,17 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
 
   const specsDir = projectDir(opts.specsDir, projectRoot);
   const cacheDir = projectDir(opts.cacheDir, projectRoot);
-  // '' (the project root itself) would swallow every file, so it names no runs directory.
-  const runsDir = opts.runsDir === undefined ? '' : projectDir(opts.runsDir, projectRoot);
+  let runsDir = '';
+  if (opts.runsDir !== undefined) {
+    const runsAbs = resolve(projectRoot, opts.runsDir);
+    // A runsDir that holds the project root, the specs folder or the cache folder would ignore app and spec changes.
+    const holdsMore = [projectRoot, resolve(projectRoot, opts.specsDir), resolve(projectRoot, opts.cacheDir)].some((dir) => isWithin(runsAbs, dir));
+    if (holdsMore) {
+      warnings.push(`runsDir "${opts.runsDir}" contains the project root, the specs folder or the cache folder, so it is not used to ignore runs`);
+    } else {
+      runsDir = projectDir(opts.runsDir, projectRoot);
+    }
+  }
   const ignoredBy = globMatcher([...BUILT_IN_IGNORE, ...(opts.ignore ?? [])]);
   // The ignore globs without the blanket Markdown one: a Markdown file under src/ is kept unless a test, docs or config glob also names it.
   const ignoredByOtherThanMarkdown = globMatcher([...BUILT_IN_IGNORE.filter((g) => g !== MARKDOWN_IGNORE), ...(opts.ignore ?? [])]);

@@ -55,7 +55,7 @@ Each changed file goes through these steps in order. Steps 1 to 3 decide on thei
 
 - A spec file, a `.md` file directly in `specsDir`, selects its spec. A deleted spec file, and anything else under `specsDir` (such as `.gitkeep`), is ignored.
 - A cache file, `<cache.dir>/<spec id>.json`, selects that spec. Anything else under `cache.dir` is ignored.
-- Anything under the config's `runsDir` is ignored, wherever it points (inside the project, a `../` path or an absolute path), and listed in `ignoredFiles`. Both `impact` and `run --changed` pass it, so the runs a previous `run` or `crawl` left in a custom directory never escalate (D150). The default `.smokejumper/runs/` is also a built-in ignore glob.
+- Anything under the config's `runsDir` is ignored, wherever it points (inside the project, a `../` path or an absolute path), and listed in `ignoredFiles`. Both `impact` and `run --changed` pass it, so the runs a previous `run` or `crawl` left in a custom directory never escalate (D150). The default `.smokejumper/runs/` is also a built-in ignore glob. A `runsDir` that contains the project root, the specs folder or the cache folder (`..`, or `smokejumper` over `smokejumper/specs`) would ignore app or spec changes, so it is not used: `impact` warns and the files in it are judged like any other (D218).
 
 ### 2. Ignored files
 
