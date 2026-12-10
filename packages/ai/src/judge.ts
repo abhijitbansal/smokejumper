@@ -12,7 +12,7 @@ export interface JudgeOptions {
 
 /** Haiku 5.5 thinks by default and thinking counts toward max_tokens, so the cap leaves room for both (D231). */
 const JUDGE_MAX_TOKENS = 4000;
-const short =(e: string): string => e.split('\n')[0] as string;
+const short = (e: string): string => e.split('\n')[0] as string;
 
 /**
  * One model call per spec state (D36). The page's accessibility snapshot, a screenshot and the spec's
