@@ -118,7 +118,7 @@ describe('nextjsAppAdapter.classify', () => {
   });
 
   it('classifies a Pages Router file as unroutable, because the adapter cannot map it to a route', () => {
-    for (const file of ['pages/index.tsx', 'pages/legacy.js', 'src/pages/about.ts', 'pages/blog/[slug].jsx', 'pages/api/hello.ts', 'pages/_app.tsx', 'pages/docs.mdx']) {
+    for (const file of ['pages/index.tsx', 'pages/legacy.js', 'src/pages/about.ts', 'pages/blog/[slug].jsx', 'pages/api/hello.ts', 'pages/_app.tsx', 'pages/docs.mdx', 'pages/notes.md', 'src/pages/guide.md']) {
       expect(classify(file), file).toEqual({ kind: 'unroutable' });
     }
     expect(nextjsAppAdapter.routeOfPage('pages/index.tsx')).toBeNull();

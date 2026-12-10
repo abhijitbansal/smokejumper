@@ -460,6 +460,16 @@ const CASES: GoldenCase[] = [
     edit: (r) => append(r, 'components/__tests__/Fixture.tsx'),
     expected: { affected: ['about'], escalated: false, ignored: [], reason: { about: ['components/__tests__/Fixture.tsx'] } },
   },
+  // A deleted file takes no walk (D147, D192): the graph has no node for it, so it stays ignored even though a page imports it.
+  {
+    name: 'deleting a component under __tests__ that a page imports is still ignored (the documented limit)',
+    setup: (r) => {
+      writeFile(r, 'components/__tests__/Fixture.tsx', 'export const fixture = 1;\n');
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport { fixture } from '../../components/__tests__/Fixture';\n\nexport const used = fixture;");
+    },
+    edit: (r) => removeFile(r, 'components/__tests__/Fixture.tsx'),
+    expected: { affected: [], escalated: false, ignored: ['components/__tests__/Fixture.tsx'] },
+  },
   {
     name: 'a Markdown file a page imports selects that page',
     setup: (r) => {
@@ -524,6 +534,15 @@ const CASES: GoldenCase[] = [
     setup: (r) => writeFile(r, 'tailwind.config.ts', "import { formatPrice } from './lib/format';\n\nexport default { content: [], safelist: [String(formatPrice)] };\n"),
     edit: (r) => append(r, 'lib/format.ts'),
     expected: { affected: ALL, escalated: true, rule: 'global', detail: 'reaches tailwind.config.ts, which matches the global pattern "tailwind.config.*"' },
+  },
+  {
+    name: 'an ignored helper that only tailwind.config.ts imports escalates as global, not ignored',
+    setup: (r) => {
+      writeFile(r, 'tests/theme.ts', "export const accent = 'red';\n");
+      writeFile(r, 'tailwind.config.ts', "import { accent } from './tests/theme';\n\nexport default { content: [], theme: { extend: { colors: { accent } } } };\n");
+    },
+    edit: (r) => append(r, 'tests/theme.ts'),
+    expected: { affected: ALL, escalated: true, rule: 'global', ignored: [], detail: 'reaches tailwind.config.ts, which matches the global pattern "tailwind.config.*"' },
   },
   {
     name: 'a file imported by next.config.mjs escalates as global',
@@ -767,6 +786,19 @@ const CASES: GoldenCase[] = [
     },
   },
   {
+    name: 'a pages/ file that a sources glob matches still escalates as unmapped: sources do not narrow a Pages Router file (D187)',
+    specs: (base, r) => [...base, extraSpec(r, 'legacy', '/legacy', ['pages/**'])],
+    setup: (r) => writeFile(r, 'pages/legacy.tsx', "export default function Legacy() {\n  return null;\n}\n"),
+    edit: (r) => append(r, 'pages/legacy.tsx'),
+    expected: {
+      affected: [...ALL, 'legacy'].sort(),
+      escalated: true,
+      rule: 'unmapped',
+      detail: 'reaches pages/legacy.tsx, a Pages Router file that nextjs-app does not map to a route',
+      warning: /pages\/legacy\.tsx/,
+    },
+  },
+  {
     name: 'a mock only a pages/ file imports is not ignored: it escalates as unmapped',
     setup: (r) => {
       writeFile(r, 'tests/mocks/legacy.ts', 'export const legacy = 1;\n');
@@ -928,6 +960,38 @@ const CASES: GoldenCase[] = [
     specs: (base) => base.filter((s) => s.id !== 'index'),
     edit: (r) => append(r, 'app/page.tsx'),
     expected: { affected: [], escalated: false, newRoutes: ['/docs'] },
+  },
+  // A page whose own route starts with the basePath string: app/docs/page.tsx under basePath /docs is served at /docs/docs.
+  {
+    name: 'basePath: a page whose own route starts with the basePath is selected by the spec for the doubled browser route',
+    setup: (r) => {
+      writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n");
+      writeFile(r, 'app/docs/page.tsx', PAGE);
+    },
+    specs: (base, r) => [...base, extraSpec(r, 'docs-docs', '/docs/docs')],
+    edit: (r) => append(r, 'app/docs/page.tsx'),
+    expected: { affected: ['docs-docs'], escalated: false, newRoutes: [] },
+  },
+  {
+    name: 'basePath: a page whose own route starts with the basePath and has no spec is a new route at the doubled browser route',
+    setup: (r) => {
+      writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n");
+      writeFile(r, 'app/docs/page.tsx', PAGE);
+    },
+    edit: (r) => append(r, 'app/docs/page.tsx'),
+    expected: { affected: [], escalated: false, newRoutes: ['/docs/docs'] },
+  },
+  {
+    name: 'basePath: a component shared by an MDX page and a TSX page reaches the prefixed specs of both',
+    setup: (r) => {
+      writeFile(r, 'next.config.mjs', "export default { basePath: '/docs' };\n");
+      writeFile(r, 'components/Callout.tsx', CALLOUT);
+      writeFile(r, 'app/guide/page.mdx', "import Callout from '../../components/Callout';\n\n# Guide\n\n<Callout />\n");
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport Callout from '../../components/Callout';\n\nexport const callout = Callout;");
+    },
+    specs: (base, r) => [...base.filter((s) => s.id !== 'about'), extraSpec(r, 'docs-about', '/docs/about'), extraSpec(r, 'docs-guide', '/docs/guide')],
+    edit: (r) => append(r, 'components/Callout.tsx'),
+    expected: { affected: ['docs-about', 'docs-guide'], escalated: false, newRoutes: [] },
   },
   {
     name: 'basePath: a deleted layout reports the surviving pages without a spec as browser routes',
@@ -1096,6 +1160,27 @@ const CASES: GoldenCase[] = [
       ignored: ['README.md'],
       warning: /^package\.json lists astro but the framework is "generic": src\/content Markdown and Astro pages are not mapped; set framework: 'astro' in the smokejumper config$/,
     },
+  },
+  {
+    name: 'vite: a package.json that lists astro adds a warning naming the framework to set',
+    framework: 'vite',
+    setup: (r) => writeFile(r, 'package.json', '{ "name": "site", "devDependencies": { "astro": "5.14.0" } }\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'], warning: /^package\.json lists astro but the framework is "vite": / },
+  },
+  {
+    name: 'remix: a package.json that lists astro adds the astro warning next to the no-adapter warning',
+    framework: 'remix',
+    setup: (r) => writeFile(r, 'package.json', '{ "name": "site", "devDependencies": { "astro": "5.14.0" } }\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'], warning: /^package\.json lists astro but the framework is "remix": / },
+  },
+  {
+    name: 'remix: the no-adapter warning stays when a package.json lists astro',
+    framework: 'remix',
+    setup: (r) => writeFile(r, 'package.json', '{ "name": "site", "devDependencies": { "astro": "5.14.0" } }\n'),
+    edit: (r) => append(r, 'README.md', '\nMore words.\n'),
+    expected: { affected: [], escalated: false, ignored: ['README.md'], warning: /^framework "remix" has no dedicated adapter in v0\.1; using generic$/ },
   },
   {
     name: 'astro: a package.json that lists astro adds no framework warning (control)',
@@ -1378,6 +1463,8 @@ interface SiteCase {
   /** Committed on top of the base before the edit; the setup commit becomes the case's base. */
   setup?: (repo: string) => void;
   edit: (repo: string) => void;
+  /** The `impact.ignore` globs of the config. */
+  ignore?: string[];
   expected: Expected;
 }
 
@@ -1428,7 +1515,8 @@ function describeSite(
       siteSpecs = Object.entries(routes).map(([id, { route, sources, url }]) => extraSpec(site, id, route, sources, url));
     });
 
-    const run = (base = 'base') => computeImpact({ projectRoot: site, base, framework, specs: siteSpecs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    const run = (base = 'base', ignore?: string[]) =>
+      computeImpact({ projectRoot: site, base, framework, specs: siteSpecs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR, ...(ignore ? { ignore } : {}) });
     let n = 0;
 
     for (const c of cases) {
@@ -1443,7 +1531,7 @@ function describeSite(
         }
         c.edit(site);
         commitAll(site, c.name);
-        check(`${framework}: ${c.name}`, await run(base), c.expected);
+        check(`${framework}: ${c.name}`, await run(base, c.ignore), c.expected);
       });
     }
 
@@ -1607,6 +1695,19 @@ describeSite(
       expected: { affected: [], escalated: false, ignored: ['src/__tests__/notes.md'] },
     },
     {
+      name: 'a Markdown file under src that the impact.ignore of the config names stays ignored',
+      ignore: ['src/notes/**'],
+      setup: (r) => writeFile(r, 'src/notes/todo.md', '# Todo\n'),
+      edit: (r) => append(r, 'src/notes/todo.md', '\nMore words.\n'),
+      expected: { affected: [], escalated: false, ignored: ['src/notes/todo.md'] },
+    },
+    {
+      name: 'the same Markdown file under src escalates as unmapped when the config names no ignore for it (control)',
+      setup: (r) => writeFile(r, 'src/notes/todo.md', '# Todo\n'),
+      edit: (r) => append(r, 'src/notes/todo.md', '\nMore words.\n'),
+      expected: { affected: ASTRO_IDS, escalated: true, rule: 'unmapped', ignored: [], warning: /src\/notes\/todo\.md/ },
+    },
+    {
       name: 'a Markdown file outside src stays ignored (control)',
       setup: (r) => writeFile(r, 'notes/todo.md', '# Todo\n'),
       edit: (r) => append(r, 'notes/todo.md', '\nMore words.\n'),
@@ -1634,6 +1735,25 @@ describeSite(
       expected: { affected: ASTRO_IDS, escalated: true, rule: 'global', detail: 'matches the global pattern "astro.config.*"' },
     },
   ],
+);
+
+// A Markdown file under src that a .astro page may render is kept, and a spec's sources glob narrows it to that spec (D192).
+describeSite(
+  'astro',
+  SITE_FILES_ASTRO,
+  {
+    home: { route: '/' },
+    faq: { route: '/faq', sources: ['src/data/**'] },
+  },
+  [
+    {
+      name: 'a Markdown file under src that a sources glob names selects that spec only',
+      setup: (r) => writeFile(r, 'src/data/faq.md', '# FAQ\n'),
+      edit: (r) => append(r, 'src/data/faq.md', '\nMore words.\n'),
+      expected: { affected: ['faq'], escalated: false, ignored: [], reason: { faq: ['src/data/faq.md'] } },
+    },
+  ],
+  'astro with a sources glob on Markdown under src',
 );
 
 // Astro's base option (final review B7): the GitHub Pages setup, where plan writes /repo/about.
