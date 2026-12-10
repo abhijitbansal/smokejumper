@@ -64,9 +64,9 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `cache.dir` | string | `'.smokejumper/cache'` | `run` (flows read and write it), `impact`, `run --changed` |
 | `budget.maxUsdPerRun` | number | `0.5` | model spend cap; calls stop when it would be exceeded |
 | `budget.maxMinutes` | number | `10` | `run`, `crawl`, `baseline` |
-| `crawl.maxPages` | integer | `50` | `crawl`, `baseline --crawl` |
+| `crawl.maxPages` | integer | `50` | `crawl`, `plan`, `baseline --crawl` |
 | `crawl.sameOrigin` | `true` | `true` | validated only |
-| `crawl.exclude` | string[] | `[]` | `crawl`, `run`, `baseline` |
+| `crawl.exclude` | string[] | `[]` | `crawl`, `run`, `baseline`, `plan` |
 | `baseline.file` | string | `'smokejumper/baseline.json'` | `baseline`, `run`, `crawl` |
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
@@ -138,7 +138,7 @@ Path globs that mean "the app sent me to sign in", default `['**/login', '**/log
 
 A crawl whose start URL is sent to a login path gates the same way (the start URL gives the `page` finding and no page behind the login is crawled), with or without a spec for it (D173).
 
-A page of any spec (or crawled page) that lands on another origin gates too, with a `page` finding whose message starts `Page was redirected to another origin`, whatever `loginPaths` says. Neither case runs a check on the page it landed on.
+A page of any spec that lands on another origin gates too, with a `page` finding whose message starts `Page was redirected to another origin`, whatever `loginPaths` says. A crawled page gates the same way when the redirect happens in the browser after it loaded; a crawl link with no spec that the link check already sees leave the origin is skipped with a warning instead (below). Neither case runs a check on the page it landed on.
 
 In `crawl`, the link check follows redirects before a page is visited. A page that a spec covers keeps the URL as written when that check sees it sent to a login path or to another origin (and, when the spec has `auth`, to any other path of its origin, D197), so the browser meets the same redirect and the page gates. Any other link is crawled where it lands, or skipped with a warning when that is another origin. The start URL is handled apart (D145): a redirect to the same site under another scheme or with `www.` added or dropped makes the landing origin the crawl origin, with the warning `crawl origin moved to <origin>` (a chain of such moves is followed, at most 3, D179); a redirect anywhere else, or a start URL on an excluded path, exits 2 with `cannot crawl <url>: ...` instead of crawling nothing.
 
