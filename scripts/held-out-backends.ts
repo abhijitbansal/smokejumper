@@ -14,6 +14,18 @@ export interface Backends {
   close(): Promise<void>;
 }
 
+const BEACONS_PER_LOAD = 2;
+
+/**
+ * Why `trap-third-party-beacon` would test nothing, or null when the trap is alive. The home page sends a pair of
+ * beacons per load. The count is aggregated over the run and crawl modes, so this only proves that the page sent
+ * beacons at all, not the pair per load.
+ */
+export function beaconTrapProblem(count: number): string | null {
+  if (count >= BEACONS_PER_LOAD) return null;
+  return `the held-out home page sent ${count} beacon(s), expected at least ${BEACONS_PER_LOAD} per load: trap-third-party-beacon tested nothing`;
+}
+
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, POST, OPTIONS',

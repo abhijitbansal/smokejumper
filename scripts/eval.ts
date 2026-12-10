@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type BrowserServer } from 'playwright';
 import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
-import { startBackends, type Backends } from './held-out-backends.ts';
+import { beaconTrapProblem, startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { watchServer } from './eval-servers.ts';
 import { gate, lintManifest, scoreCliRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
@@ -221,11 +221,12 @@ function readPreviewOrigin(preview: ChildProcess, ms: number): Promise<string> {
   });
 }
 
-/** Builds the held-out app, starts its two backends and `vite preview` on free ports, and returns the target to run the CLI against and the watcher of the preview server. */
-async function startHeldOut(): Promise<{ target: Target; watcher: Promise<never> }> {
+/** Builds the held-out app, starts its two backends and `vite preview` on free ports, and returns the target to run the CLI against, the backends (the beacon count) and the watcher of the preview server. */
+async function startHeldOut(): Promise<{ target: Target; backends: Backends; watcher: Promise<never> }> {
   await build('held-out build', process.execPath, [viteBin, 'build'], heldOutDir);
-  backends = await startBackends();
-  const runtimeEnv = { HELD_OUT_API_ORIGIN: backends.apiOrigin, HELD_OUT_THIRD_PARTY_ORIGIN: backends.thirdPartyOrigin };
+  const started = await startBackends();
+  backends = started;
+  const runtimeEnv = { HELD_OUT_API_ORIGIN: started.apiOrigin, HELD_OUT_THIRD_PARTY_ORIGIN: started.thirdPartyOrigin };
   const preview = spawn(process.execPath, [viteBin, 'preview', '--host', '127.0.0.1', '--port', '0', '--strictPort'], {
     cwd: heldOutDir,
     env: previewEnv(env, runtimeEnv),
@@ -236,7 +237,7 @@ async function startHeldOut(): Promise<{ target: Target; watcher: Promise<never>
   const watcher = watchSpawned(preview, 'vite preview');
   const origin = await readPreviewOrigin(preview, 60_000);
   await waitFor200(`${origin}/`, 60_000);
-  return { target: { name: 'held-out-vite', dir: heldOutDir, baseURL: origin, env: { ...runtimeEnv, PREVIEW_URL: origin } }, watcher };
+  return { target: { name: 'held-out-vite', dir: heldOutDir, baseURL: origin, env: { ...runtimeEnv, PREVIEW_URL: origin } }, backends: started, watcher };
 }
 
 interface ScoredRun {
@@ -392,7 +393,10 @@ async function main(): Promise<number> {
 
     const heldOutScores = await whileServersLive(scoreTarget(heldOut.target, manifests.heldOut, ws), [heldOut.watcher]);
     console.log('\n== held-out-vite (Vite and React; its bugs differ from buggy-shop on purpose, scored separately) ==');
-    const heldOutPass = printScores(heldOutScores);
+    const heldOutScored = printScores(heldOutScores);
+    const beaconProblem = beaconTrapProblem(heldOut.backends.beaconCount());
+    if (beaconProblem !== null) console.log(`  GATE FAIL (held-out-vite): ${beaconProblem}`);
+    const heldOutPass = heldOutScored && beaconProblem === null;
     printPending(manifests.heldOut);
     console.log('\nfindings per route:');
     for (const { run: r } of heldOutScores) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);

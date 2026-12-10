@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startBackends, type Backends } from '../scripts/held-out-backends.ts';
+import { beaconTrapProblem, startBackends, type Backends } from '../scripts/held-out-backends.ts';
 
 // The two loopback servers the held-out app talks to. They are the app's separate API origin and a third
 // party, so what they answer is what the held-out manifest's bug and trap rows rely on.
@@ -64,5 +64,15 @@ describe('held-out backends', () => {
   it('answers 404 on a path it does not know, on both servers', async () => {
     expect((await fetch(`${backends.apiOrigin}/api/nope`)).status).toBe(404);
     expect((await fetch(`${backends.thirdPartyOrigin}/anything`)).status).toBe(404);
+  });
+});
+
+describe('beaconTrapProblem', () => {
+  it.each([0, 1])('says trap-third-party-beacon tested nothing when the third party got %i beacon(s), fewer than one pair', (count) => {
+    expect(beaconTrapProblem(count)).toBe(`the held-out home page sent ${count} beacon(s), expected at least 2 per load: trap-third-party-beacon tested nothing`);
+  });
+
+  it.each([2, 9])('reports no problem when the third party got %i beacons', (count) => {
+    expect(beaconTrapProblem(count)).toBeNull();
   });
 });
