@@ -16,24 +16,33 @@ function specRoutes(): string[] {
     .map((f) => /^route: (\S+)$/m.exec(readFileSync(join(dir, f), 'utf8'))?.[1] ?? `no route in ${f}`);
 }
 
-interface SpecAllow {
+interface SpecRule {
   pattern: string;
   reason?: string;
 }
 
-/** Whether the spec of the item's route allows the item's check on the item's request or url, with a reason. */
-function hasReasonedAllow(item: ManifestItem): boolean {
+/**
+ * How the spec of the item's route silences the item's check on the item's request or url: `allowed` by an
+ * `allow` entry, `ignored` by an `ignore` entry, `null` by neither. An entry counts only with a reason. A
+ * wildcard pattern is refused, because comparing it to the manifest's literal target would read as "not covered".
+ */
+function suppression(item: ManifestItem): 'allowed' | 'ignored' | null {
   const dir = join(heldOut, 'smokejumper', 'specs');
+  const target = item.match.request ?? item.match.url;
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.md'))) {
     const text = readFileSync(join(dir, f), 'utf8');
     const front = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? '';
-    const spec = parse(front) as { route?: string; checks?: Record<string, { allow?: SpecAllow[] }> };
+    const spec = parse(front) as { route?: string; checks?: Record<string, { allow?: SpecRule[]; ignore?: SpecRule[] }> };
     if (spec.route !== item.route) continue;
-    const allows = spec.checks?.[item.check]?.allow ?? [];
-    const target = item.match.request ?? item.match.url;
-    if (allows.some((a) => a.pattern === target && (a.reason ?? '').trim() !== '')) return true;
+    const check = spec.checks?.[item.check];
+    for (const [kind, rules] of [['allowed', check?.allow ?? []], ['ignored', check?.ignore ?? []]] as const) {
+      for (const rule of rules) {
+        if (rule.pattern.includes('*')) throw new Error(`${f}: the ${item.check} pattern "${rule.pattern}" has a wildcard; this label check compares literal patterns, so extend it before using one`);
+        if (rule.pattern === target && (rule.reason ?? '').trim() !== '') return kind;
+      }
+    }
   }
-  return false;
+  return null;
 }
 
 describe('the held-out manifest', () => {
@@ -53,14 +62,16 @@ describe('the held-out manifest', () => {
     expect(unknown).toEqual([]);
   });
 
-  // A trap that a spec `allow` suppresses tests the suppression, not the check's own rule (D165, P14).
-  // Its id must say so, and an id must not claim it while the allow is gone.
-  it('labels a trap "allowed" exactly when a spec allow with a reason suppresses it', () => {
+  // A trap that a spec `allow` or `ignore` suppresses tests the suppression, not the check's own rule (D165, P14).
+  // Its id must say which, and an id must not claim it while the entry is gone.
+  it('labels a trap "-allowed" or "-ignored" exactly when a spec allow or ignore with a reason suppresses it', () => {
     const wrong: string[] = [];
     for (const trap of manifest.filter((i) => i.expected === 'no-finding')) {
-      const allowed = hasReasonedAllow(trap);
-      if (allowed !== trap.id.endsWith('-allowed')) {
-        wrong.push(`${trap.id}: ${allowed ? 'a spec allow suppresses it but the id lacks "-allowed"' : 'the id says "-allowed" but no spec allow with a reason covers it'}`);
+      const kind = suppression(trap);
+      for (const label of ['allowed', 'ignored'] as const) {
+        const hasLabel = trap.id.endsWith(`-${label}`);
+        if (kind === label && !hasLabel) wrong.push(`${trap.id}: a spec ${label === 'allowed' ? 'allow' : 'ignore'} suppresses it but the id lacks "-${label}"`);
+        if (kind !== label && hasLabel) wrong.push(`${trap.id}: the id says "-${label}" but no spec ${label === 'allowed' ? 'allow' : 'ignore'} with a reason covers it`);
       }
     }
     expect(wrong).toEqual([]);

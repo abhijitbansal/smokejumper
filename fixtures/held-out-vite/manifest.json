@@ -86,7 +86,7 @@
     "match": {}
   },
   {
-    "id": "trap-admin-403",
+    "id": "trap-admin-403-ignored",
     "route": "/projects",
     "check": "broken-links",
     "expected": "no-finding",
