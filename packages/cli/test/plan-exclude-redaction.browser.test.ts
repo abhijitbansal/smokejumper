@@ -53,6 +53,119 @@ describe('plan --all honours crawl.exclude for a link written with a trailing sl
   });
 });
 
+describe('plan does not draft a page that a redirect lands on an excluded path, nor visit an excluded route (D230)', () => {
+  let site: TestServer;
+  beforeEach(async () => {
+    site = await startServer({
+      routes: {
+        '/': respond.html(home('<a href="/account/remove/">Remove</a> <a href="/ok/">Ok</a>')),
+        '/account/remove/': respond.redirect('/account/delete/'),
+        '/account/delete/': respond.html(page('<p>Deletes the account on GET</p>')),
+        '/ok/': respond.html(page('<p>Ok</p>')),
+        '/admin/': respond.html(page('<p>Admin</p>')),
+      },
+    });
+  });
+  afterEach(async () => {
+    await site.close();
+  });
+
+  const project = (baseURL: string) =>
+    tempProject(
+      {
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440], crawl: { exclude: ['/account/delete', '/admin'] } });\n`,
+      },
+      { linkCli: true },
+    );
+  const specsOf = async (cwd: string) => (await readdir(join(cwd, 'smokejumper', 'specs')).catch(() => [])).sort();
+  const pagesRequested = () => [...new Set(site.requests.filter((q) => q.method === 'GET' && !q.url.includes('favicon')).map((q) => q.url))].sort();
+
+  it('plan --all skips a link that redirects onto an excluded path, names it once, and still drafts the others', async () => {
+    const cwd = await project(site.url);
+    const r = await runCli(['plan', '--all', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('warning: skipped /account/remove/: redirected to the excluded path /account/delete/\n');
+    expect(r.stderr.match(/warning: skipped/g)).toHaveLength(1);
+    expect(r.stderr).toContain('plan: drafted 2 specs (skeletons)');
+    expect(await specsOf(cwd)).toEqual(['index.md', 'ok.md']); // positive control: the other pages are drafted, the excluded one is not
+  });
+
+  it('plan <route> that redirects onto an excluded path is an error and writes no spec', async () => {
+    const cwd = await project(site.url);
+    const r = await runCli(['plan', '/account/remove/', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: cannot plan /account/remove/: redirected to the excluded path /account/delete/\n');
+    expect(await specsOf(cwd)).toEqual([]);
+  });
+
+  it('plan <route> that matches crawl.exclude is refused before it is visited, naming the glob', async () => {
+    const cwd = await project(site.url);
+    const r = await runCli(['plan', '/admin/', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: cannot plan /admin/: it matches the exclude glob /admin (a built-in exclude or crawl.exclude), so it is not visited\n');
+    expect(pagesRequested()).toEqual(['/']); // only the reachability probe
+    expect(await specsOf(cwd)).toEqual([]);
+  });
+
+  it('plan <route> that matches a built-in exclude is refused the same way, naming that glob', async () => {
+    const cwd = await project(site.url);
+    const r = await runCli(['plan', '/logout', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: cannot plan /logout: it matches the exclude glob **/logout*');
+    expect(pagesRequested()).toEqual(['/']);
+  });
+
+  it('plan --all whose start path is excluded is refused before it is visited', async () => {
+    const cwd = await project(`${site.url}/admin`);
+    const r = await runCli(['plan', '--all', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: cannot plan /admin/: it matches the exclude glob /admin (a built-in exclude or crawl.exclude), so it is not visited\n');
+    expect(pagesRequested()).toEqual(['/admin']); // only the reachability probe
+  });
+
+  it('a route that is not excluded is planned (positive control for the refusals above)', async () => {
+    const cwd = await project(site.url);
+    const r = await runCli(['plan', '/ok/', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    expect(await specsOf(cwd)).toEqual(['ok.md']);
+  });
+});
+
+describe('plan prints no credential from a path parameter either (D230)', () => {
+  let site: TestServer;
+  beforeEach(async () => {
+    site = await startServer({
+      routes: {
+        '/': respond.html(home('<a href="/ok/">Ok</a>')),
+        '/seen;jsessionid=SECRET123': respond.html(page('<p>Seen</p>')),
+      },
+    });
+  });
+  afterEach(async () => {
+    await site.close();
+  });
+
+  const project = (baseURL: string) =>
+    tempProject({ 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${baseURL}', viewports: [1440] });\n` }, { linkCli: true });
+
+  it('plan <route> that fails names the path with the parameter redacted', async () => {
+    const cwd = await project(site.url);
+    const r = await runCli(['plan', '/missing;jsessionid=SECRET123', '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('error: cannot plan /missing;jsessionid=REDACTED: status 404\n');
+    expect(r.stderr).not.toContain(SECRET);
+  });
+
+  it('plan <route> that is drafted lists the route with the parameter redacted', async () => {
+    const cwd = await project(site.url);
+    const r = await runCli(['plan', '/seen;jsessionid=SECRET123', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    // the file name is a slug of the route, so it is made from the redacted route
+    expect(r.stderr).toContain('\n  smokejumper/specs/seen-jsessionid-redacted.md  /seen;jsessionid=REDACTED\n');
+    expect(r.stderr).not.toMatch(/secret123/i);
+  });
+});
+
 describe('plan prints no credential from a link or a page address (D230)', () => {
   let site: TestServer;
   beforeEach(async () => {

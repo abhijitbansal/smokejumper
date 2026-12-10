@@ -164,6 +164,56 @@ describe('plan and a page outside the base path (D230)', () => {
   });
 });
 
+describe('plan reads a typed route as a path, or a URL, as before (D230)', () => {
+  let site: TestServer;
+  beforeEach(async () => {
+    site = await startServer({ routes: { '/app': respond.html(home('<a href="/app/about/">About</a>')), '/app/about/': respond.html(page('<p>About us</p>')) } });
+  });
+  afterEach(async () => {
+    await site.close();
+  });
+
+  const project = () =>
+    tempProject(
+      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}/app', viewports: [1440] });\n` },
+      { linkCli: true },
+    );
+  const requested = () => site.requests.filter((q) => !q.url.includes('favicon')).map((q) => q.url);
+
+  it('a route that is the base path with a query is that page with the query, not a page under the base path', async () => {
+    const cwd = await project();
+    const r = await runCli(['plan', '/app?tab=1', '--no-model'], { cwd });
+    expect(r.stderr).not.toContain('error:');
+    expect(r.code).toBe(0);
+    expect(requested()).toContain('/app?tab=1');
+    expect(requested()).not.toContain('/app/app?tab=1');
+    expect((await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.map((s) => ({ route: s.frontmatter.route, url: s.frontmatter.url }))).toEqual([
+      { route: '/app', url: '/' },
+    ]);
+  });
+
+  // the second column is the value as the error prints it: `redactTyped` reads `mailto:a@` as user info (D228 (1), a known cost)
+  it.each([
+    ['javascript:alert(1)', 'javascript:alert(1)'],
+    ['mailto:a@b.example', 'REDACTED@b.example'],
+    ['data:text/html,x', 'data:text/html,x'],
+    ['ftp://files.example/x', 'ftp://files.example/x'],
+  ])('a typed %s is refused as another origin and requests nothing', async (typed, printed) => {
+    const cwd = await project();
+    const r = await runCli(['plan', typed, '--no-model'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: ${printed} is on another origin than ${site.url}/app\n`);
+    expect(requested()).toEqual(['/app']); // only the reachability probe
+  });
+
+  it('a route that starts with a slash is a path under the base path (control for the refusals above)', async () => {
+    const cwd = await project();
+    const r = await runCli(['plan', '/about/', '--no-model'], { cwd });
+    expect(r.code).toBe(0);
+    expect(requested()).toContain('/app/about/');
+  });
+});
+
 describe('plan with no path in baseURL (control for D230)', () => {
   let site: TestServer;
   beforeEach(async () => {

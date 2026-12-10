@@ -60,6 +60,24 @@ const isInBase = (prefix: string, pathname: string): boolean => prefix === '' ||
 
 const redirectedOutside = (prefix: string): string => `redirected outside the base path ${prefix}`;
 
+const redirectedToExcluded = (pathname: string): string => `redirected to the excluded path ${redactText(pathname)}`;
+
+/** The built-in and configured exclude globs. They match the full path of a page, base path included (D230). */
+const excludesOf = (config: ResolvedConfig): string[] => [...DEFAULT_EXCLUDES, ...config.crawl.exclude];
+
+/** The first exclude glob that names `pathname`, or undefined. */
+const excludingGlob = (excludes: readonly string[], pathname: string): string | undefined => excludes.find((g) => matchesExcludeGlobs([g], pathname));
+
+/** The refusal of a page that an exclude names: it is never visited, as in a crawl (run.ts, D129). */
+const excludedMessage = (pathname: string, glob: string): string =>
+  `cannot plan ${redactText(pathname)}: it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited`;
+
+/** A page `plan` read is refused when it lies outside the base path or on an excluded path (a redirect can land there). */
+function refusal(prefix: string, excludes: readonly string[], pathname: string): string | null {
+  if (!isInBase(prefix, pathname)) return redirectedOutside(prefix);
+  return matchesExcludeGlobs(excludes, pathname) ? redirectedToExcluded(pathname) : null;
+}
+
 /** A page `plan` found and could not read, named for a warning. A 2xx or 3xx answer that is not HTML is a file, not a page. */
 interface SkippedPage {
   /** the path and query as linked, not the full URL */
@@ -84,9 +102,11 @@ async function crawlAll(
   config: ResolvedConfig,
   withScreenshot: boolean,
 ): Promise<{ pages: Crawled[]; skipped: SkippedPage[] }> {
-  const excludes = [...DEFAULT_EXCLUDES, ...config.crawl.exclude];
+  const excludes = excludesOf(config);
   // a page outside the base path is not the app being planned (D230)
   const prefix = basePathOf(start.href);
+  const startGlob = excludingGlob(excludes, start.pathname);
+  if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob));
   // links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page
   const seen = new Set<string>([start.href]);
   const pages: Crawled[] = [];
@@ -99,9 +119,10 @@ async function crawlAll(
       for (let i = next++; i < frontier.length; i = next++) {
         const url = frontier[i] as string;
         const visited = await visit(browser, url, withScreenshot, config.http);
-        const r = 'title' in visited && !isInBase(prefix, routeOf(visited)) ? { status: null, error: redirectedOutside(prefix) } : visited;
+        const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
+        const r = refused === null ? visited : { status: null, error: refused };
         if ('title' in r) results[i] = r;
-        else if (i === 0 && pages.length === 0 && url === start.href) throw new InfraError(`cannot plan ${start.href}: ${planFailure(r)}`);
+        else if (i === 0 && pages.length === 0 && url === start.href) throw new InfraError(`cannot plan ${redactText(start.href)}: ${planFailure(r)}`);
         else {
           const skip = skippedPage(url, r);
           if (skip) failed.push({ path: trimSlash(new URL(url).pathname), skip });
@@ -189,14 +210,20 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       } else {
         // a route is read as a run reads it: under the path of baseURL, unless it already starts with that path (D228 (4));
         // `//host/x` is a URL on another host, as it was before (D178), not a path
+        // a typed scheme (`javascript:`, `mailto:`, `ftp://`) is a URL too, never a path: it fails the origin check below
         const typed = routeArg as string;
-        const url = normalize(typed.startsWith('//') ? new URL(typed, baseURL).href : draftUrl(baseURL, typed));
-        if (url.origin !== new URL(baseURL).origin) return fail(`${redactTyped(routeArg as string)} is on another origin than ${redactText(baseURL)}`);
+        const isUrl = typed.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(typed);
+        const url = normalize(isUrl ? new URL(typed, baseURL).href : draftUrl(baseURL, typed));
+        if (url.origin !== new URL(baseURL).origin) return fail(`${redactTyped(typed)} is on another origin than ${redactText(baseURL)}`);
         const prefix = basePathOf(baseURL);
-        if (!isInBase(prefix, url.pathname)) return fail(`${redactTyped(routeArg as string)} is outside the base path ${prefix} of ${redactText(baseURL)}`);
+        if (!isInBase(prefix, url.pathname)) return fail(`${redactTyped(typed)} is outside the base path ${prefix} of ${redactText(baseURL)}`);
+        const excludes = excludesOf(config);
+        const glob = excludingGlob(excludes, url.pathname);
+        if (glob !== undefined) return fail(excludedMessage(url.pathname, glob));
         const visited = await visit(browser, url.href, client !== null, config.http);
-        if ('title' in visited && !isInBase(prefix, routeOf(visited))) return fail(`cannot plan ${url.pathname}: ${redirectedOutside(prefix)}`);
-        if (!('title' in visited)) return fail(`cannot plan ${url.pathname}: ${planFailure(visited)}`);
+        const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
+        if (refused !== null) return fail(`cannot plan ${redactText(url.pathname)}: ${refused}`);
+        if (!('title' in visited)) return fail(`cannot plan ${redactText(url.pathname)}: ${planFailure(visited)}`);
         crawled = [visited];
       }
     } finally {
@@ -226,7 +253,8 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
     const written: Array<{ file: string; route: string }> = [];
     for (const { page, draft } of drafts) {
       for (;;) {
-        const name = specFileName(routeOf(page), taken);
+        // named from the redacted route: the file name is printed, and a `;jsessionid=` in a route is a credential
+        const name = specFileName(redactText(routeOf(page)), taken);
         taken.add(name);
         try {
           // a route that carries the base path runs where it was drafted only with the url that is left of it (D228 (4), D230)
@@ -244,7 +272,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
     io.err(
       `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
     );
-    for (const w of written) io.err(`  ${w.file}  ${w.route}\n`);
+    for (const w of written) io.err(`  ${w.file}  ${redactText(w.route)}\n`);
     if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
     return 0;
   });

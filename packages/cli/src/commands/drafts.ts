@@ -17,10 +17,14 @@ export function draftUrl(baseURL: string, route: string): string {
   return carriesBasePath(baseURL, route) ? resolveSpecUrl(new URL(baseURL).origin, route) : resolveSpecUrl(baseURL, route);
 }
 
-/** Whether `route` starts with the path of `baseURL` (`/docs/about` under `https://host/docs`), as a whole segment. */
+/**
+ * Whether `route` starts with the path of `baseURL` (`/docs/about` under `https://host/docs`), as a whole segment.
+ * A query or fragment on the route is not part of its path: `/docs?tab=1` is the base path itself (D230).
+ */
 function carriesBasePath(baseURL: string, route: string): boolean {
   const prefix = new URL(baseURL).pathname.replace(/\/+$/, '');
-  return prefix !== '' && (route === prefix || route.startsWith(`${prefix}/`));
+  const path = route.split(/[?#]/, 1)[0] as string;
+  return prefix !== '' && (path === prefix || path.startsWith(`${prefix}/`));
 }
 
 /**
@@ -33,7 +37,8 @@ function carriesBasePath(baseURL: string, route: string): boolean {
 export function draftSpecUrl(baseURL: string, route: string): string | undefined {
   if (!carriesBasePath(baseURL, route)) return undefined;
   const prefix = new URL(baseURL).pathname.replace(/\/+$/, '');
-  return route.slice(prefix.length) || '/';
+  const rest = route.slice(prefix.length);
+  return rest.startsWith('/') ? rest : `/${rest}`; // the base path alone, or with a query, is the root of the app
 }
 
 /**
