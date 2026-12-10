@@ -1260,11 +1260,14 @@ html[data-flavor] .pa-theme { margin: 0; font-family: var(--mono); text-transfor
 <aside class="callout tone-warn">
 <p class="callout-head"><span class="chip tone-warn"><svg class="gl" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 2.5l6 10.5H2z"/><path d="M8 6.8v3M8 11.4v.1"/></svg><span>Warning</span></span><strong class="callout-title">What was not checked</strong></p>
 <ul>
-<li>The whole-branch review was not run again after the Minor fixes; each fix had its own task review.</li>
-<li><code>eval --url</code> on public sites was only read, not run: crawling a public site is your call.</li>
-<li>Mutation testing (<code>mutate</code>) was not run on this round.</li>
-<li>About 230 low notes from the fix reviews are listed, not fixed, in the local SDD workspace.</li>
-<li>The GitHub Action has never run on a real runner (P15, deferred).</li>
+<li>No second whole-branch review after the Minor fixes; each fix had its own task review.</li>
+<li>Mcore2 needed an extra controller task to finish.</li>
+<li>The <code>plan</code> fixes (D229, D230) had task reviews only; their low findings stay open.</li>
+<li>An excluded start path still gets one reachability request with headers.</li>
+<li>The start guide ran on one static <code>generic</code> app, without <code>--base origin/main</code>.</li>
+<li>The Claude Code skill (P10) and the Action on a real runner (P15) were never run.</li>
+<li><code>eval --url</code> on public sites and <code>mutate</code> were not run.</li>
+<li>About 230 low notes are listed, not fixed, in the local SDD workspace.</li>
 </ul>
 </aside>
 </section>

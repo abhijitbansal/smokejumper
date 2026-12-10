@@ -257,7 +257,7 @@
       "type": "callout",
       "tone": "warn",
       "title": "What was not checked",
-      "text": "- The whole-branch review was not run again after the Minor fixes; each fix had its own task review.\n- `eval --url` on public sites was only read, not run: crawling a public site is your call.\n- Mutation testing (`mutate`) was not run on this round.\n- About 230 low notes from the fix reviews are listed, not fixed, in the local SDD workspace.\n- The GitHub Action has never run on a real runner (P15, deferred)."
+      "text": "- No second whole-branch review after the Minor fixes; each fix had its own task review.\n- Mcore2 needed an extra controller task to finish.\n- The `plan` fixes (D229, D230) had task reviews only; their low findings stay open.\n- An excluded start path still gets one reachability request with headers.\n- The start guide ran on one static `generic` app, without `--base origin/main`.\n- The Claude Code skill (P10) and the Action on a real runner (P15) were never run.\n- `eval --url` on public sites and `mutate` were not run.\n- About 230 low notes are listed, not fixed, in the local SDD workspace."
     },
     {
       "type": "steps",
