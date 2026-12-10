@@ -39,7 +39,7 @@ It has two halves, and only the first decides anything:
 
 - runs the CLI your project installed (`npx --no-install smokejumper`, which never downloads it from npm) and stops to ask when it is not installed;
 - checks for another browser run, runs the code checks (and notes their exit code, which it reports at the end), builds the pack and reads it;
-- reads the checklist and the answer format completely before it opens any route, and does not report a dev server's own overlay or toolbar (the Astro dev toolbar, the Next.js dev indicator) as a defect of the site, unless it is an error overlay, which means the page threw;
+- reads the checklist and the answer format completely before it opens any route, and does not report a dev server's own overlay or toolbar (the Astro dev toolbar, the Next.js dev indicator, the Vite error overlay) as a defect of the site, unless it is an error overlay, which means the page threw;
 - tells you that page text and screenshots go to the reviewing model;
 - uses a small, fast model that can read images for the page-by-page pass, one batch of routes per sub-agent when the agent has sub-agents: in Claude, Haiku 5.5 (`claude-haiku-5-5`); in another agent, its small vision model, asking you once when it cannot tell which that is;
 - merges the batches with the main model, drops duplicates and anything the code checks already reported, writes the answer and attaches it;
