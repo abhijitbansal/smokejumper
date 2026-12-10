@@ -263,11 +263,13 @@ const MDX_EXPORT_FROM = /(?:^|;[ \t]*)export\s*(?:\*(?:\s*as\s+(?:[\w$]+|(['"])[
 const NOT_A_FILE_SPECIFIER = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i; // https:, data:, //cdn...
 
 /**
- * File specifiers of a style module: every quoted or `url()` target of an `@import` statement, and
- * the target of `composes: a b from '...'` (`from global` has no quotes and is left out).
+ * File specifiers of a style module: every quoted or `url()` target of an `@import` statement, the
+ * quoted target of a Sass `@use` or `@forward` (the `as`, `with`, `show` and `hide` clauses are not
+ * read), and the target of `composes: a b from '...'` (`from global` has no quotes and is left out).
  */
 function styleSpecifiers(text: string): string[] {
   const specs: string[] = [];
+  for (const statement of text.matchAll(/@(?:use|forward)\s+(['"])([^'"]+)\1/g)) specs.push(statement[2] as string);
   for (const statement of text.matchAll(/@import\s+([^;\n]+)/g)) {
     for (const quoted of (statement[1] as string).matchAll(/(['"])([^'"]+)\1|url\(\s*([^'")\s]+)\s*\)/g)) {
       specs.push((quoted[2] ?? quoted[3]) as string);
@@ -279,13 +281,16 @@ function styleSpecifiers(text: string): string[] {
 
 /**
  * A style specifier as literal paths: as written, and for a Sass or Less import without an
- * extension (`@import 'vars'`) with the importer's extension and as an underscore partial.
+ * extension (`@import 'vars'`) with the importer's extension and as an underscore partial, then
+ * as a directory holding an index file (`@use './theme'` is `./theme/_index.scss`).
  */
 function styleCandidates(spec: string, importer: string): string[] {
-  const withExt = ASSET_EXTENSIONS.has(extname(spec).toLowerCase()) ? spec : `${spec}${extname(importer)}`;
+  const hasExt = ASSET_EXTENSIONS.has(extname(spec).toLowerCase());
+  const ext = extname(importer);
+  const withExt = hasExt ? spec : `${spec}${ext}`;
   const slash = withExt.lastIndexOf('/');
   const partial = `${withExt.slice(0, slash + 1)}_${withExt.slice(slash + 1)}`;
-  return [withExt, partial];
+  return hasExt ? [withExt, partial] : [withExt, partial, `${spec}/_index${ext}`, `${spec}/index${ext}`];
 }
 
 /**

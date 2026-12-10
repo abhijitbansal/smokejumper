@@ -586,6 +586,21 @@ const CASES: GoldenCase[] = [
     edit: (r) => append(r, 'components/shared.module.css', '\n.pad { margin: 0; }\n'),
     expected: { affected: ['products', 'products-id'], escalated: false },
   },
+  {
+    name: 'edit a Sass module that a page imports and another CSS module pulls in with @use: both pages are selected',
+    setup: (r) => {
+      writeFile(r, 'components/shared.module.scss', '.pad {\n  padding: 1rem;\n}\n');
+      writeFile(r, 'components/ProductCard.module.css', "@use './shared.module.scss';\n.card {\n  border: 1px solid #ddd;\n}\n");
+      replaceIn(
+        r,
+        'app/about/page.tsx',
+        "import dynamic from 'next/dynamic';",
+        "import dynamic from 'next/dynamic';\nimport pad from '../../components/shared.module.scss';\n\nexport const padding = pad;",
+      );
+    },
+    edit: (r) => append(r, 'components/shared.module.scss', '\n.pad { margin: 0; }\n'),
+    expected: { affected: ['about', 'products', 'products-id'], escalated: false },
+  },
 
   {
     name: 'a sources glob beats the built-in Markdown ignore',

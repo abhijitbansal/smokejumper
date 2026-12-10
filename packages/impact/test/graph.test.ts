@@ -469,6 +469,59 @@ describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
       expect(importers(graph, root, 'theme.less')).toEqual(['c.module.less']);
     });
 
+    it('reads Sass @use and @forward, with their as, with, show and hide clauses', () => {
+      const root = makeTempDir('sj-graph-cssmod-use-');
+      writeFiles(root, {
+        'shared.module.scss': '.pad { padding: 0; }\n',
+        'plain.module.scss': "@use './shared.module.scss';\n",
+        'fwd.module.scss': "@forward './shared.module.scss' show pad;\n",
+        'alias.module.scss': "@use './shared.module.scss' as s;\n",
+        'cfg.module.scss': "@use './shared.module.scss' with ($x: 1);\n",
+        'hide.module.scss': '@forward "./shared.module.scss" hide secret;\n',
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'shared.module.scss')).toEqual([
+        'alias.module.scss',
+        'cfg.module.scss',
+        'fwd.module.scss',
+        'hide.module.scss',
+        'plain.module.scss',
+      ]);
+    });
+
+    it('resolves a Sass @use of a directory to its index partial', () => {
+      const root = makeTempDir('sj-graph-cssmod-use-index-');
+      writeFiles(root, {
+        'a.module.scss': "@use './theme';\n@use './kit';\n",
+        'theme/_index.scss': '$c: red;\n',
+        'kit/index.scss': '$d: blue;\n',
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'theme/_index.scss')).toEqual(['a.module.scss']);
+      expect(importers(graph, root, 'kit/index.scss')).toEqual(['a.module.scss']);
+    });
+
+    it('adds no edge for a built-in Sass module or a URL in @use, and does not throw', () => {
+      const root = makeTempDir('sj-graph-cssmod-use-builtin-');
+      writeFiles(root, {
+        'a.module.scss': "@use 'sass:math';\n@use 'https://example.com/x.scss';\n@use './missing';\n",
+        'math.scss': '$m: 1;\n',
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'math.scss')).toEqual([]);
+      expect(graph.has(join(root, 'missing.scss'))).toBe(false);
+    });
+
+    it('does not read @use in a plain stylesheet (a changed plain stylesheet escalates as global)', () => {
+      const root = makeTempDir('sj-graph-cssmod-use-plain-');
+      writeFiles(root, {
+        'plain.scss': "@use './shared.module.scss';\n",
+        'shared.module.scss': '.pad {}\n',
+      });
+      const graph = buildImportGraph(root);
+      expect(importers(graph, root, 'shared.module.scss')).toEqual([]);
+    });
+
     it('leaves a plain (non-module) stylesheet alone, and an import it cannot find', () => {
       const root = makeTempDir('sj-graph-cssmod-must-not-');
       writeFiles(root, {
