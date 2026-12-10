@@ -27,7 +27,7 @@
     {
       "id": "what",
       "show": "statement",
-      "kicker": "Open source QA agent · pre-launch",
+      "kicker": "Open source QA agent · v0.1.0",
       "say": "smokejumper drops into your preview, and finds what is *burning*."
     },
     {
@@ -50,8 +50,8 @@
       "mode": "run",
       "title": "the test shop",
       "command": "npx smokejumper run",
-      "output": "FAIL (exit 1): 44 pages, 7 gating\n[critical] a11y /checkout: #email no label\n[high] overflow /products@375: clipped\n[high] overflow /compare: sideways scroll\n[high] console /deals: uncaught error\n[medium] /cart: GET /api/cart sent twice\n[medium] /blog: link returns 404\nreport: .smokejumper/runs/.../report.html",
-      "say": "One command, and no API key. In our test shop it finds a product name clipped on a phone, a cart fetched twice, and an email field with no label."
+      "output": "FAIL (exit 1): 50 pages, 9 gating\n[critical] a11y /checkout: #email no label\n[high] overflow /products@375: clipped\n[high] console /deals: uncaught error\n[high] page /members: sent to login\n[high] page /slow: did not load\n[medium] /cart: GET /api/cart sent twice\nreport: .smokejumper/runs/.../report.html",
+      "say": "One command, and no API key. In our test shop it finds a product name clipped on a phone, a cart fetched twice, a page that bounced to the login screen, and an email field with no label."
     },
     {
       "id": "report",
@@ -68,22 +68,22 @@
       "mode": "versus",
       "kicker": "The test shop score, no model",
       "left": {
-        "title": "Code-check bugs",
+        "title": "Planted bugs",
         "points": [
-          "7 of 7 found",
-          "Gate fails the run"
+          "9 of 9 found",
+          "The gate fails the run"
         ],
         "value": "100%"
       },
       "right": {
         "title": "Planted traps",
         "points": [
-          "Carousel, polling, expected 401",
+          "Carousel, polling, an expected 401",
           "None flagged"
         ],
         "value": "0"
       },
-      "say": "With no model, it found all seven code-check bugs. (0.3) And it stayed quiet on every trap: the carousel, the polling, the expected four oh one."
+      "say": "With no model, it found all nine planted bugs. (0.3) And it stayed quiet on all six traps: the carousel, the polling, the expected four oh one."
     },
     {
       "id": "pr",
@@ -105,7 +105,7 @@
         },
         {
           "id": "comment",
-          "label": "PR comment"
+          "label": "Report"
         }
       ],
       "edges": [
@@ -122,7 +122,7 @@
           "to": "comment"
         }
       ],
-      "say": "On a pull request it reads the git diff. The impact map picks the pages it touched. Code checks run, and one PR comment shows the evidence."
+      "say": "On a pull request it reads the git diff. The impact map picks the pages it touched. Code checks run on just those, and the report shows the evidence."
     },
     {
       "id": "decides",
@@ -151,10 +151,10 @@
       "show": "list",
       "title": "Run it where you work",
       "style": "steps",
-      "say": "Run it from your terminal. Gate pull requests with the GitHub Action. Or let Claude Code test its own UI changes.",
+      "say": "Run it from your terminal. Add one line to any CI job. Or let Claude Code test its own UI changes.",
       "items": [
         "The CLI",
-        "The GitHub Action",
+        "Any CI job: run --changed",
         "The Claude Code skill"
       ]
     },
@@ -165,22 +165,22 @@
       "events": [
         {
           "when": "Now",
-          "what": "Launch hardening: no false passes"
+          "what": "0.1.0: Next.js, Astro and Vite"
         },
         {
           "when": "Next",
-          "what": "Protected Vercel previews"
+          "what": "A tested GitHub Action"
         },
         {
           "when": "Then",
-          "what": "Astro and Vite routing"
+          "what": "Protected Vercel previews"
         },
         {
           "when": "Later",
           "what": "Export to Playwright, agent mode"
         }
       ],
-      "say": "Now, launch hardening, so a pass always means tested. Next, protected Vercel previews. Then, Astro and Vite routing. Later, export to Playwright, and a mode built for coding agents."
+      "say": "Now, version zero point one: Next, Astro and Vite. Next, a GitHub Action, tested on real runners. Then, protected Vercel previews. Later, export to Playwright, and a mode built for coding agents."
     },
     {
       "id": "close",
