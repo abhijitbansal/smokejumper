@@ -329,6 +329,54 @@ describe('README.md, CONTRIBUTING.md and docs/*.md', () => {
   });
 });
 
+const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+describe('guide prose that states a fact about the product', () => {
+  it('README step 6 describes the summary lines the CLI prints', () => {
+    const readme = readFileSync(join(root, 'README.md'), 'utf8');
+    const step = readme.slice(readme.indexOf('### 6. Run the specs'), readme.indexOf('### 7.'));
+    expect(step.length).toBeGreaterThan(0);
+    expect(step).toContain('warning(s) (see the report, or use --verbose)');
+    expect(step).toContain('[severity] source route@viewports: message');
+    expect(step).not.toContain('and the target');
+    expect(step).not.toContain('prints `1 warning(s)`');
+  });
+
+  it('CONTRIBUTING.md counts the bullets after "Know <n> things about this build:"', () => {
+    const lines = readFileSync(join(root, 'CONTRIBUTING.md'), 'utf8').split('\n');
+    const at = lines.findIndex((line) => /Know \w+ things about this build:$/.test(line));
+    expect(at).toBeGreaterThanOrEqual(0);
+    const word = /Know (\w+) things about this build:$/.exec(lines[at] as string)?.[1] as string;
+    const rest = lines.slice(at + 1);
+    const bullets = rest.slice(rest.findIndex((l) => l.startsWith('- ')));
+    const count = bullets.findIndex((l) => !l.startsWith('- ') && l.trim() !== '');
+    const listed = (count === -1 ? bullets : bullets.slice(0, count)).filter((l) => l.startsWith('- ')).length;
+    expect(listed).toBeGreaterThan(1);
+    expect(NUMBER_WORDS.indexOf(word) + 1, `"Know ${word} things" before ${listed} bullets`).toBe(listed);
+  });
+
+  it('AGENTS.md names both gated fixtures, and says the plan trailer instruction is superseded', () => {
+    const lines = readFileSync(join(root, 'AGENTS.md'), 'utf8').split('\n');
+    const graph = lines.find((line) => line.includes('depend on `smokejumper` only') || line.includes('depends on `smokejumper` only'));
+    const gate = lines.find((line) => line.includes('`eval` is a gate'));
+    const header = lines.find((line) => line.includes('docs/superpowers/plans/'));
+    expect(graph, 'the package graph line for the fixtures').toContain('fixtures/held-out-vite');
+    expect(gate, 'the eval gate line').toContain('fixtures/held-out-vite');
+    expect(header, 'the header line that names the plan').toContain('D170');
+  });
+
+  it('the anonymous-crawl paragraphs in README.md and docs/cli.md say SMOKEJUMPER_HEADERS is the exception', () => {
+    const paragraphs = ['README.md', 'docs/cli.md'].map((file) => {
+      const text = readFileSync(join(root, file), 'utf8');
+      return [file, text.split('\n').find((line) => line.includes('running anonymously') && line.includes('SMOKEJUMPER_HEADERS'))] as const;
+    });
+    for (const [file, paragraph] of paragraphs) {
+      expect(paragraph, `${file}: the paragraph naming the anonymous crawl and SMOKEJUMPER_HEADERS`).toBeDefined();
+      expect(paragraph, file).toContain('`SMOKEJUMPER_HEADERS` is the exception: it applies to any crawl, so do not export it when you crawl a site that must not see the token');
+    }
+  });
+});
+
 describe('docs/cli.md copies of the CLI output', () => {
   const cliDoc = readFileSync(join(root, 'docs/cli.md'), 'utf8');
   const textBlocks = [...cliDoc.matchAll(/```text\n([\s\S]*?)\n```/g)].map((m) => m[1] as string);

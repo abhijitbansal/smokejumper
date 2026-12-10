@@ -50,7 +50,7 @@ cd /path/to/your-app
 npm i -D /tmp/smokejumper-0.0.0.tgz
 ```
 
-Then follow the [README quickstart](README.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know three things about this build:
+Then follow the [README quickstart](README.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
 
 - Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
 - The version is `0.0.0` until a release.
@@ -127,7 +127,7 @@ The loop for a check change: add or adjust a trigger page and a clean page, run 
 
 To measure the PLAN.md M7 target, review `eval-url.json` once and write `labels.json`, a list of `{ "fingerprint": "<finding fingerprint>", "label": "real" }` (or `"false-positive"`), then run the same command with `--labels labels.json`. It prints the false positives per 20 pages (distinct pages checked, not viewport passes; pages the time budget skipped are left out and counted in `skippedPages`, with a warning when any were skipped or the crawl exited 3) against the target of under 1, and lists findings nobody labelled and labels that match no finding in the run (the rate is a lower bound until none are unlabelled). A crawl that did not complete prints `not measured` instead of a target verdict. The exit code is 0, or 3 for such a crawl (D167, D194).
 
-The weekly workflow `.github/workflows/real-targets.yml` runs this command on two real sites and lists every finding with no label in its job summary; it fails only when the eval exits 2, and emits a `::warning::` and a `not measured` line in the job summary when it exits 3. The labels live in `fixtures/real-targets/<site>.labels.json` (see `fixtures/real-targets/README.md`). It needs the optional secret `FOUNDRY_REPO_TOKEN` (read access to the private `abhijitbansal/foundry` repository) for the foundry job, which skips without it.
+The weekly workflow `.github/workflows/real-targets.yml` runs this command on two real sites and lists every finding with no label in its job summary; it fails only when the eval exits 2, and emits a `::warning::` and a `not measured` line in the job summary when it exits 3. The labels live in `fixtures/real-targets/<site>.labels.json` (see `fixtures/real-targets/README.md`). It needs the optional secret `FOUNDRY_REPO_TOKEN` (read access to the private `abhijitbansal/foundry` repository) for the foundry job, which skips without it. A scheduled workflow runs only from the default branch, so it does not run until the workflow file is on `main`, and GitHub disables it after 60 days without repository activity (re-enable it in the Actions tab, or start it with `workflow_dispatch`).
 
 ## Commits
 

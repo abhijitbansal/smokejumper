@@ -72,7 +72,7 @@ Start your app. If it is not at `http://localhost:3000`, set `baseURL` in `smoke
 npx smokejumper crawl http://localhost:3000
 ```
 
-A crawl applies the project's specs, auth, `http` options, `apiOrigins` and baseline only when the URL has the origin of the config's `baseURL`. Another origin (`localhost` and `127.0.0.1` differ) prints `crawl: <origin> is not this project's baseURL; running anonymously` and ignores them; `--project` applies them anyway. Headers given in `SMOKEJUMPER_HEADERS` still apply to the crawled site (see [docs/config.md](docs/config.md#http)).
+A crawl applies the project's specs, auth, `http` options, `apiOrigins` and baseline only when the URL has the origin of the config's `baseURL`. Another origin (`localhost` and `127.0.0.1` differ) prints `crawl: <origin> is not this project's baseURL; running anonymously` and ignores them; `--project` applies them anyway. `SMOKEJUMPER_HEADERS` is the exception: it applies to any crawl, so do not export it when you crawl a site that must not see the token (see [docs/config.md](docs/config.md#http)).
 
 If the front end calls an API on another origin (another host or port), list that origin in `apiOrigins` in the config. A failed fetch or XHR to an origin that is not listed is ignored, so without the key the crawl and `run` miss a broken API call: see [docs/config.md](docs/config.md#apiorigins).
 
@@ -102,9 +102,9 @@ npx smokejumper run
 
 It loads every spec in `smokejumper/specs/` and runs the checks on each spec's URL at each viewport, against the config's `baseURL` (`PREVIEW_URL` when set, else `http://localhost:3000`; edit it if your app runs elsewhere). `--base-url` overrides it and `--spec <glob>` picks specs by id. A finding on an approved spec that gates makes the exit code 1. Add `--dev-server` against a development server, as with the crawl.
 
-Without `SMOKEJUMPER_API_KEY` the run prints `1 warning(s)`: the model is off, so flows replay from the cache and the judge is skipped. Code checks are unaffected; `--no-model` silences the warning.
+Without `SMOKEJUMPER_API_KEY` (the config's `model.apiKeyEnv`) the report carries the warning `no model: ...`: flows replay from the cache and the judge is skipped. The summary counts it in a line `N warning(s) (see the report, or use --verbose)`, where N includes every other warning. Code checks are unaffected; `--no-model` silences the warning.
 
-When a run fails, each finding line names the check, the route with its viewports and the target. Open `report.html` for the evidence, then fix the app, suppress the finding in the spec with a reason (a 403 on an admin link or a poller that asks again on purpose are typical: [docs/specs.md](docs/specs.md#suppressions)), or record it in the baseline (step 7).
+When a run fails, the summary lists up to 10 gating findings, one per line as `[severity] source route@viewports: message`. Open `report.html` for the evidence, then fix the app, suppress the finding in the spec with a reason (a 403 on an admin link or a poller that asks again on purpose are typical: [docs/specs.md](docs/specs.md#suppressions)), or record it in the baseline (step 7).
 
 ### 7. Record a baseline on an existing app
 
