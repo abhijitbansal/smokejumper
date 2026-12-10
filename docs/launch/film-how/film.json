@@ -1,0 +1,112 @@
+{
+  "version": 2,
+  "mode": "pro",
+  "look": "keynote",
+  "format": "16:9",
+  "voice": { "name": "af_heart" },
+  "captions": true,
+  "sound": "on",
+  "music": { "bed": "drift", "bpm": 92 },
+  "seed": 11,
+  "generatedBy": { "model": "claude-opus-5-5", "agent": "Claude Code" },
+  "shots": [
+    {
+      "id": "hook",
+      "show": "statement",
+      "kicker": "smokejumper",
+      "say": "Every check passed. The home page still says *shouldn't be rent*."
+    },
+    {
+      "id": "crawl",
+      "show": "code",
+      "mode": "run",
+      "title": "step one: the code checks",
+      "command": "npx smokejumper crawl https://abhijitbansal.com",
+      "output": "15 page passes at 375, 768 and 1440 px\nFAIL (exit 1): 33 gating findings\n[high] a11y /harness/: color contrast\n[high] a11y /telemetry/: scrollable region\nreport: .smokejumper/runs/.../report.html",
+      "say": "Start with one command. A browser visits every page at three widths, and code checks decide pass or fail. No model, no key, the same answer every run."
+    },
+    {
+      "id": "gap",
+      "show": "list",
+      "title": "What a rule cannot read",
+      "say": "But a rule cannot read. It misses a typo, a heading that contradicts its page, a layout that is in bounds but looks wrong, and two pages that name one thing two ways.",
+      "items": [
+        "Typos and grammar",
+        "A heading that contradicts its page",
+        "Layout that looks wrong",
+        "One thing, two names"
+      ]
+    },
+    {
+      "id": "pack",
+      "show": "code",
+      "mode": "run",
+      "title": "step two: the review pack",
+      "command": "npx smokejumper review",
+      "output": ".smokejumper/runs/.../review/pack.md\n5 routes, widths 375 and 1440\nscreenshots + page text per route\ncode findings listed, so they are not repeated",
+      "say": "So the run also saves each page's text. One more command writes a review pack: the screenshots, the text, and the findings the code already reported."
+    },
+    {
+      "id": "agent",
+      "show": "diagram",
+      "title": "Your agent does the reading",
+      "layout": "row",
+      "nodes": [
+        { "id": "p", "label": "pack.md" },
+        { "id": "h", "label": "Small vision model" },
+        { "id": "a", "label": "answer.json" },
+        { "id": "i", "label": "review --ingest" }
+      ],
+      "edges": [
+        { "from": "p", "to": "h" },
+        { "from": "h", "to": "a" },
+        { "from": "a", "to": "i" }
+      ],
+      "say": "Then ask your coding agent to review the site like a manual tester. The skill sends each batch of pages to a small vision model, Haiku 5.5 in Claude, merges the notes, and attaches them."
+    },
+    {
+      "id": "found",
+      "show": "list",
+      "title": "What the review found",
+      "say": "On a live site it found an ungrammatical sentence, a this-week heading over July data, one sessions with a plural, and a date list that lost its month.",
+      "items": [
+        "\"apps shouldn't be rent\"",
+        "\"shipped this week\" on July data",
+        "\"cubby 1 sessions\"",
+        "\"October 31, 1, 2, 3 and 4\""
+      ]
+    },
+    {
+      "id": "report",
+      "show": "screen",
+      "src": "report-review.png",
+      "frame": "browser",
+      "title": "smokejumper report",
+      "url": "report.html",
+      "say": "Every note quotes its evidence, in the same report as the code checks."
+    },
+    {
+      "id": "split",
+      "show": "compare",
+      "mode": "versus",
+      "left": { "title": "Code checks", "points": ["Decide pass or fail", "No model", "Same result every run"], "value": "33" },
+      "right": { "title": "AI review", "points": ["Advisory only", "Quotes its evidence", "Never changes the exit code"], "value": "18" },
+      "say": "Thirty three gating findings from the code. Eighteen advisory notes from the review. The verdict stays with the code."
+    },
+    {
+      "id": "where",
+      "show": "list",
+      "title": "One skill, any agent",
+      "style": "steps",
+      "say": "The skill is plain Markdown. Claude Code, Codex and GitHub Copilot all read it.",
+      "items": ["Claude Code: .claude/skills", "Codex: .agents/skills", "Copilot: .github/skills"]
+    },
+    {
+      "id": "close",
+      "show": "end",
+      "say": "Rules for the verdict. A tester's eye for the rest.",
+      "ask": "smokejumper review",
+      "mark": "smokejumper"
+    }
+  ]
+}

@@ -1,0 +1,338 @@
+{
+  "title": "Smokejumper checks your site by rule, then by eye",
+  "subtitle": "How smokejumper works from the user's side: one command for the code checks, one skill for a manual tester's review",
+  "preset": "concept",
+  "theme": "dusk",
+  "generatedBy": {
+    "model": "claude-opus-5-5",
+    "agent": "Claude Code"
+  },
+  "sections": [
+    {
+      "type": "tldr",
+      "label": "The short version",
+      "title": "Rules decide the verdict, a model looks again",
+      "text": "You point smokejumper at a URL. Code checks find what a rule can describe and set the exit code. Then your coding agent reads the same pages like a manual tester and adds advisory findings to the same report.",
+      "points": [
+        "No API key inside an agent: the agent's own model does the review.",
+        "Works in Claude Code, Codex, GitHub Copilot and other agents that read skills.",
+        "AI findings never fail a run."
+      ],
+      "tone": "accent",
+      "simple": {
+        "text": "You give smokejumper a URL. Code checks look for problems a rule can find. They decide pass or fail. Then your coding agent looks at the same pages like a person would. Its notes go in the same report.",
+        "points": [
+          "You need no API key when an agent does the review.",
+          "It works in Claude Code, Codex, GitHub Copilot and other agents.",
+          "The agent's notes never fail a run."
+        ]
+      }
+    },
+    {
+      "type": "diagram",
+      "label": "The flow",
+      "title": "One run feeds both halves",
+      "diagram": {
+        "title": "From URL to one report",
+        "type": "flow",
+        "direction": "down",
+        "nodes": [
+          {
+            "id": "url",
+            "label": "Your URL or dev server",
+            "kind": "start"
+          },
+          {
+            "id": "run",
+            "label": "crawl or run: each page at 375, 768, 1440 px"
+          },
+          {
+            "id": "checks",
+            "label": "Code checks: layout, console, axe, links"
+          },
+          {
+            "id": "save",
+            "label": "Saved per page: screenshot and page text"
+          },
+          {
+            "id": "pack",
+            "label": "review: writes pack.md"
+          },
+          {
+            "id": "agent",
+            "label": "Agent's small vision model reviews"
+          },
+          {
+            "id": "ingest",
+            "label": "review --ingest: checks and attaches the answer"
+          },
+          {
+            "id": "report",
+            "label": "report.html: verdict plus AI review (advisory)",
+            "kind": "end"
+          }
+        ],
+        "edges": [
+          {
+            "from": "url",
+            "to": "run"
+          },
+          {
+            "from": "run",
+            "to": "checks"
+          },
+          {
+            "from": "run",
+            "to": "save"
+          },
+          {
+            "from": "checks",
+            "to": "report",
+            "label": "sets exit code"
+          },
+          {
+            "from": "save",
+            "to": "pack"
+          },
+          {
+            "from": "pack",
+            "to": "agent"
+          },
+          {
+            "from": "agent",
+            "to": "ingest"
+          },
+          {
+            "from": "ingest",
+            "to": "report",
+            "label": "advisory only"
+          }
+        ]
+      }
+    },
+    {
+      "type": "steps",
+      "label": "Your first run",
+      "title": "Four commands from URL to reviewed report",
+      "items": [
+        {
+          "title": "Run the code checks",
+          "text": "`npx --no-install smokejumper crawl https://your-site.example` visits every page it can reach; `run` uses your specs instead. Exit 0 passes, 1 means gating findings, 2 is a setup problem."
+        },
+        {
+          "title": "Read the verdict",
+          "text": "`npx --no-install smokejumper report latest` opens `report.html`. Each finding names its page, width, selector and evidence."
+        },
+        {
+          "title": "Build the review pack",
+          "text": "`npx --no-install smokejumper review` writes `review/pack.md` in the run folder. It makes no browser run and no model call."
+        },
+        {
+          "title": "Ask your agent for a review",
+          "text": "Say \"review the site like a manual tester\". The smokejumper-review skill reviews each route with a small vision model, writes `answer.json` and attaches it with `review --ingest`."
+        }
+      ],
+      "simple": {
+        "items": [
+          {
+            "title": "Run the code checks",
+            "text": "Run `npx --no-install smokejumper crawl https://your-site.example`. It visits every page it can reach. Exit 0 means pass. Exit 1 means it found problems."
+          },
+          {
+            "title": "Read the verdict",
+            "text": "Run `npx --no-install smokejumper report latest`. It opens the report. Each problem names its page and width."
+          },
+          {
+            "title": "Build the review pack",
+            "text": "Run `npx --no-install smokejumper review`. It writes `review/pack.md`. It does not start a browser or call a model."
+          },
+          {
+            "title": "Ask your agent for a review",
+            "text": "Ask your agent to review the site like a manual tester. The skill reads the pack and writes its notes. Then it adds them to the report."
+          }
+        ]
+      }
+    },
+    {
+      "type": "compare",
+      "label": "Two halves",
+      "title": "Each half catches what the other cannot",
+      "columns": [
+        {
+          "title": "Code checks (gating)",
+          "points": [
+            "Text that spills off a narrow screen",
+            "Console errors and failed requests",
+            "axe accessibility rules, such as contrast",
+            "Broken links",
+            "Same answer every run, no model"
+          ]
+        },
+        {
+          "title": "AI review (advisory)",
+          "points": [
+            "Typos, grammar and placeholder text",
+            "A heading that contradicts its page",
+            "Layout that is in bounds but looks wrong",
+            "Two pages that name one thing two ways",
+            "Every finding quotes its evidence"
+          ]
+        }
+      ],
+      "simple": {
+        "columns": [
+          {
+            "title": "Code checks (gating)",
+            "points": [
+              "Text that goes off a small screen",
+              "Errors in the browser console",
+              "Accessibility rules, such as contrast",
+              "Links that do not work",
+              "The same result every time"
+            ]
+          },
+          {
+            "title": "AI review (advisory)",
+            "points": [
+              "Spelling and grammar mistakes",
+              "A heading that does not match the page",
+              "A layout that looks wrong",
+              "One thing with two names",
+              "Each note quotes the page"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "type": "kpis",
+      "label": "Field test",
+      "title": "One live site, both halves, measured",
+      "items": [
+        {
+          "label": "Page passes on abhijitbansal.com",
+          "value": "15"
+        },
+        {
+          "label": "Gating code findings",
+          "value": "33"
+        },
+        {
+          "label": "Advisory review findings",
+          "value": "18"
+        },
+        {
+          "label": "Haiku 5.5 review batches",
+          "value": "2"
+        },
+        {
+          "label": "Exit code change from the review",
+          "value": "0"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "label": "What it found",
+      "title": "The review caught copy no rule would",
+      "columns": [
+        "Page",
+        "Finding",
+        "Evidence"
+      ],
+      "rows": [
+        [
+          "/",
+          "Ungrammatical sentence",
+          "\"PDF-scanner apps shouldn't be rent.\""
+        ],
+        [
+          "/harness/",
+          "\"This week\" heading on July data",
+          "\"shipped this week\" beside \"2026-07-13\""
+        ],
+        [
+          "/updates/",
+          "Plural noun after 1",
+          "\"cubby 1 sessions · 0 lines\""
+        ],
+        [
+          "/telemetry/",
+          "Month missing in alt text",
+          "\"October 31, 1, 2, 3 and 4\""
+        ],
+        [
+          "/updates/",
+          "Numbers without separators",
+          "\"added the most lines at 49953\""
+        ]
+      ],
+      "simple": {
+        "caption": "Each row is one note from the review. The quote is the exact text on the page."
+      },
+      "caption": "Each row quotes the page exactly as the review found it."
+    },
+    {
+      "type": "cards",
+      "label": "Any agent",
+      "title": "Plain Markdown, so any agent can follow",
+      "items": [
+        {
+          "title": "Claude Code",
+          "text": "Copy `skills/smokejumper-review` to `.claude/skills/` or `~/.claude/skills/`. The page-by-page pass uses Haiku 5.5, `claude-haiku-5-5`.",
+          "icon": "lucide:terminal"
+        },
+        {
+          "title": "Codex",
+          "text": "Copy it to `.agents/skills/` in the repo or `~/.agents/skills/`. Use Codex's small vision model.",
+          "icon": "lucide:code"
+        },
+        {
+          "title": "GitHub Copilot",
+          "text": "Copilot reads `.github/skills/`, `.agents/skills/` or `.claude/skills/`. Use its small vision model.",
+          "icon": "lucide:git-branch"
+        },
+        {
+          "title": "Not sure which model",
+          "text": "The skill asks you once, then uses your answer for the whole run.",
+          "icon": "lucide:message-circle"
+        }
+      ],
+      "simple": {
+        "items": [
+          {
+            "text": "Put the skill folder in `.claude/skills/`. It uses Haiku 5.5 for each page."
+          },
+          {
+            "text": "Put the skill folder in `.agents/skills/`. It uses the small vision model Codex has."
+          },
+          {
+            "text": "Copilot reads `.github/skills/`, `.agents/skills/` or `.claude/skills/`."
+          },
+          {
+            "text": "The skill asks you once which model to use."
+          }
+        ]
+      }
+    },
+    {
+      "type": "callout",
+      "tone": "warn",
+      "title": "The review sends pages to your model",
+      "text": "The code checks use no model. The review sends each page's text and screenshots to your agent's model, and the skill asks first for a private site. Secrets in links and answers are redacted before anything is written.",
+      "simple": {
+        "text": "The code checks use no model. The review sends page text and screenshots to your agent's model. For a private site, the skill asks you first."
+      }
+    },
+    {
+      "type": "details",
+      "label": "Limits",
+      "title": "Three limits to know",
+      "text": "- Screenshots show the first screen only, so visual notes cover the top. Wording uses the full page text.\n- The new defaults (Haiku 5.5, Sonnet 5.5) were not tried against the live API yet.\n- `summary.md`, the PR comment, shows the code checks only; the review is in `report.html`.",
+      "simple": {
+        "text": "- Screenshots show only the top of each page.\n- Nobody has tried the new model defaults against the live API yet.\n- The PR comment shows only the code checks."
+      },
+      "summary": "Three limits to know"
+    }
+  ]
+}
