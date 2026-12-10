@@ -45,6 +45,13 @@ describe('docs/releasing.md step order', () => {
     expect(push).toBeLessThan(at('changeset publish'));
   });
 
+  // The v0.1.0 tag carries the untested action/ folder; a workflow that pinned the folder to it would run that folder.
+  it('says the v0.1.0 tag holds the untested action/ folder and is not to be used as a reference', () => {
+    const tagStep = steps.slice(at('Tag the release'), at('Publish (the owner'));
+    expect(tagStep).toMatch(/`v0\.1\.0` tag holds the untested `action\/` folder/);
+    expect(tagStep).toMatch(/must not be referenced/);
+  });
+
   it('does not leave the v0.1.0 tag for after the release', () => {
     expect(after).not.toContain('git tag v0.1.0');
   });

@@ -1,7 +1,7 @@
 # smokejumper GitHub Action
 
 > [!NOTE]
-> **Status: unreleased, and not part of 0.1.0.** This Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). The rest of this file is the design reference for that work.
+> **Status: unreleased, and not part of 0.1.0.** This Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). The rest of this file is the design reference for that work. The `v0.1.0` tag holds the untested `action/` folder, so the examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
 
 A composite action that runs `smokejumper run` against your app on a pull request, uploads the run directory, upserts one pull request comment (findings table plus links), and fails the job when smokejumper fails.
 
@@ -31,7 +31,7 @@ jobs:
           node-version: 24
       - run: npm ci # installs smokejumper from your devDependencies
       - run: npm run build # skip this if your app needs no build
-      - uses: abhijitbansal/smokejumper/action@v0.1.0
+      - uses: abhijitbansal/smokejumper/action@<release-tag>
         with:
           base-url: http://localhost:3000
           start-command: npm start # the action starts the app, waits for it and stops it
@@ -53,7 +53,7 @@ jobs:
         with:
           ref: ${{ github.event.deployment.sha }}
       - run: npm ci
-      - uses: abhijitbansal/smokejumper/action@v0.1.0
+      - uses: abhijitbansal/smokejumper/action@<release-tag>
         with:
           base-url: ${{ github.event.deployment_status.target_url }}
           mode: all

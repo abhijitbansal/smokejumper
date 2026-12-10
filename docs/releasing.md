@@ -86,7 +86,7 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
      npx smokejumper init
      ```
 
-6. **Tag the release, then push the release commit and the tag.** Tag HEAD, after the commit step 3 made, so the tag names the tree the gate, the build and the package check saw. It is a plain release tag (`v0.1.0`). The tag the publish step creates (`smokejumper@0.1.0`) has another name, so this tag goes first, before anything is on npm.
+6. **Tag the release, then push the release commit and the tag.** Tag HEAD, after the commit step 3 made, so the tag names the tree the gate, the build and the package check saw. It is a plain release tag (`v0.1.0`). The `v0.1.0` tag holds the untested `action/` folder and must not be referenced as a GitHub action. The tag the publish step creates (`smokejumper@0.1.0`) has another name, so this tag goes first, before anything is on npm.
 
    ```sh
    git tag v0.1.0
