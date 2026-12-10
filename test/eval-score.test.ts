@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { gate, lintManifest, scoreCliRun, scoreRun, type EvalFinding, type ManifestItem, type ScorePage } from '../scripts/eval-score.ts';
 
@@ -437,5 +440,83 @@ describe('lintManifest', () => {
   it('rejects a pendingReason left on an item that is no longer pending', () => {
     const errors = lintManifest([bug({ id: 'bug-now-found', pendingReason: 'no occlusion check yet' })]);
     expect(errors).toEqual(['manifest item bug-now-found: has a pendingReason but is not pending; remove the reason with the flag']);
+  });
+
+  describe('match keys', () => {
+    const accepted = 'selectorIncludes, request, rule, url, messageIncludes';
+
+    it('rejects an unknown match key, which scoring would ignore and so accept any finding of the check', () => {
+      expect(lintManifest([bug({ id: 'bug-typo', match: { selectorInclude: 'x' } as never })])).toEqual([
+        `manifest item bug-typo: unknown match key "selectorInclude"; accepted: ${accepted}`,
+      ]);
+    });
+
+    it('rejects an empty-string match value, which includes() matches against every message', () => {
+      expect(lintManifest([bug({ id: 'bug-blank', match: { messageIncludes: '' } })])).toEqual(['manifest item bug-blank: match.messageIncludes is an empty string']);
+    });
+
+    it.each([
+      ['a no-finding trap', trap({ id: 'trap-typo', match: { selectorInclude: 'x' } as never })],
+      ['a clean control', clean({ id: 'clean-typo', match: { rule: 'a', nope: 'b' } as never })],
+    ])('checks the match keys of %s as well', (_kind, item) => {
+      expect(lintManifest([item]).some((e) => e.includes('unknown match key'))).toBe(true);
+    });
+
+    it('rejects an empty-string value on a no-finding trap', () => {
+      expect(lintManifest([trap({ id: 'trap-blank', match: { request: '' } })])).toEqual(['manifest item trap-blank: match.request is an empty string']);
+    });
+
+    it('accepts every documented match key with a value', () => {
+      const match = { selectorIncludes: 'a', request: 'GET /x', rule: 'label', url: '/u', messageIncludes: 'm' };
+      expect(lintManifest([bug({ id: 'bug-all', match })])).toEqual([]);
+    });
+  });
+
+  describe('expected, modes and needs', () => {
+    it.each([
+      ['expected: "finding " (a trailing space)', bug({ id: 'bug-sp', expected: 'finding ' as never }), 'manifest item bug-sp: expected must be finding, no-finding or clean, got "finding "'],
+      ['expected missing', bug({ id: 'bug-none', expected: undefined as never }), 'manifest item bug-none: expected must be finding, no-finding or clean, got "undefined"'],
+      ['modes with a typo', bug({ id: 'bug-mode', modes: ['crwal'] as never }), 'manifest item bug-mode: modes must be a non-empty list of crawl or run, got ["crwal"]'],
+      ['modes empty', bug({ id: 'bug-nomodes', modes: [] }), 'manifest item bug-nomodes: modes must be a non-empty list of crawl or run, got []'],
+      ['needs with a typo', bug({ id: 'bug-needs', needs: 'flow' as never }), 'manifest item bug-needs: needs must be flows or model when set, got "flow"'],
+    ])('rejects %s', (_name, item, message) => {
+      expect(lintManifest([item])).toEqual([message]);
+    });
+
+    it('accepts needs flows, needs model and no needs, and either mode alone', () => {
+      const items = [
+        bug({ id: 'bug-flows', needs: 'flows', modes: ['run'] }),
+        bug({ id: 'bug-model', needs: 'model', modes: ['run'] }),
+        bug({ id: 'bug-crawl', modes: ['crawl'] }),
+      ];
+      expect(lintManifest(items)).toEqual([]);
+    });
+  });
+
+  describe('check "*" and clean items', () => {
+    it('rejects a clean item that names a check, which scoring ignores', () => {
+      expect(lintManifest([clean({ id: 'clean-x', check: 'overflow' })])).toEqual(['manifest item clean-x: a clean item must use check "*", got "overflow"']);
+    });
+
+    it('rejects a clean item with a non-empty match, which scoring ignores', () => {
+      expect(lintManifest([clean({ id: 'clean-y', match: { rule: 'label' } })])).toEqual(['manifest item clean-y: a clean item must have an empty match, got rule']);
+    });
+
+    it('rejects check "*" on a no-finding trap, which could never match a finding', () => {
+      expect(lintManifest([trap({ id: 'trap-star', check: '*' })])).toEqual(['manifest item trap-star: check "*" is only allowed on a clean item']);
+    });
+
+    it('rejects check "*" on a planted bug', () => {
+      expect(lintManifest([bug({ id: 'bug-star', check: '*' })])).toEqual(['manifest item bug-star: check "*" is only allowed on a clean item']);
+    });
+
+    it('accepts a clean item with check "*" and an empty match', () => {
+      expect(lintManifest([clean()])).toEqual([]);
+    });
+  });
+
+  it('accepts the buggy-shop manifest, as eval lints it at run time', () => {
+    const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'buggy-shop', 'manifest.json');
+    expect(lintManifest(JSON.parse(readFileSync(file, 'utf8')) as ManifestItem[])).toEqual([]);
   });
 });

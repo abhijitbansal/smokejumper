@@ -201,6 +201,32 @@ export function scoreCliRun(
   );
 }
 
+const MATCH_KEYS = ['selectorIncludes', 'request', 'rule', 'url', 'messageIncludes'];
+const EXPECTED_VALUES = ['finding', 'no-finding', 'clean'];
+const MODE_VALUES = ['crawl', 'run'];
+const NEEDS_VALUES = ['flows', 'model'];
+
+/** An item whose `expected`, `modes` or `needs` is a typo scores as nothing: a bug never applicable, a trap that never trips. */
+function lintValues(i: ManifestItem): string[] {
+  const errors: string[] = [];
+  if (!EXPECTED_VALUES.includes(i.expected)) errors.push(`manifest item ${i.id}: expected must be finding, no-finding or clean, got "${String(i.expected)}"`);
+  if (!Array.isArray(i.modes) || i.modes.length === 0 || i.modes.some((m) => !MODE_VALUES.includes(m))) {
+    errors.push(`manifest item ${i.id}: modes must be a non-empty list of crawl or run, got ${JSON.stringify(i.modes)}`);
+  }
+  if (i.needs !== undefined && !NEEDS_VALUES.includes(i.needs)) errors.push(`manifest item ${i.id}: needs must be flows or model when set, got "${String(i.needs)}"`);
+  return errors;
+}
+
+/** `contentMatches` ignores an unknown key (the item would accept any finding of its check) and `includes('')` matches everything. */
+function lintMatch(i: ManifestItem): string[] {
+  const errors: string[] = [];
+  for (const [key, value] of Object.entries(i.match)) {
+    if (!MATCH_KEYS.includes(key)) errors.push(`manifest item ${i.id}: unknown match key "${key}"; accepted: ${MATCH_KEYS.join(', ')}`);
+    else if (value === '') errors.push(`manifest item ${i.id}: match.${key} is an empty string`);
+  }
+  return errors;
+}
+
 /**
  * Manifest errors that make a score meaningless. An empty `match` on a planted bug would let any finding on the
  * route count as detection; a `pending` item with no reason hides why a bug is not scored, and a reason left
@@ -209,6 +235,14 @@ export function scoreCliRun(
 export function lintManifest(manifest: ManifestItem[]): string[] {
   const errors: string[] = [];
   for (const i of manifest) {
+    errors.push(...lintValues(i), ...lintMatch(i));
+    if (i.expected === 'clean') {
+      if (i.check !== '*') errors.push(`manifest item ${i.id}: a clean item must use check "*", got "${i.check}"`);
+      const keys = Object.entries(i.match).filter(([, v]) => v !== undefined).map(([k]) => k);
+      if (keys.length > 0) errors.push(`manifest item ${i.id}: a clean item must have an empty match, got ${keys.join(', ')}`);
+    } else if (i.check === '*') {
+      errors.push(`manifest item ${i.id}: check "*" is only allowed on a clean item`);
+    }
     if (i.expected === 'finding' && Object.values(i.match).every((v) => v === undefined)) {
       errors.push(`manifest item ${i.id}: a planted bug needs a non-empty match object (empty match accepts any finding on ${i.route})`);
     }
