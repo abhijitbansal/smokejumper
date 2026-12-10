@@ -5,9 +5,17 @@ import { FALSE_POSITIVE_TARGET_PER_20_PAGES, parseLabels, scoreLabels, unmeasure
 const USAGE = 'usage: real-targets-summary.ts <site> <eval-url.json> <labels.json>';
 const MAX_MESSAGE_CHARS = 200;
 
-/** One Markdown table cell from text a crawled site controls: no pipe, newline or markup can leave the cell. */
+/** One Markdown table cell from text the tool controls (a source name, a severity, a label's fingerprint): no pipe, newline or HTML can leave the cell. */
 function cell(text: string): string {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('|', '\\|').replace(/\s*[\r\n]+\s*/g, ' ');
+}
+
+/**
+ * One code span in a table cell for text a crawled site controls: inside a span no Markdown (link, image, autolink) and no HTML renders.
+ * A backtick would end the span, so it becomes an apostrophe; a pipe stays escaped so it cannot end the cell; newlines collapse.
+ */
+function codeCell(text: string): string {
+  return `\`${text.replaceAll('`', "'").replaceAll('|', '\\|').replace(/\s*[\r\n]+\s*/g, ' ')}\``;
 }
 
 function truncate(text: string): string {
@@ -63,7 +71,7 @@ export function renderRealTargetSummary(site: string, summary: UrlEval | null, l
       '',
       '| fingerprint | severity | source | route | message |',
       '| --- | --- | --- | --- | --- |',
-      ...unlabelled.map((f) => `| \`${cell(f.fingerprint)}\` | ${cell(f.severity)} | ${cell(f.source)} | ${cell(f.route)} | ${cell(truncate(f.message))} |`),
+      ...unlabelled.map((f) => `| \`${cell(f.fingerprint)}\` | ${cell(f.severity)} | ${cell(f.source)} | ${codeCell(f.route)} | ${codeCell(truncate(f.message))} |`),
       '',
     );
   }

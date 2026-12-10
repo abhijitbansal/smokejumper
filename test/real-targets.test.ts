@@ -294,7 +294,7 @@ describe('renderRealTargetSummary', () => {
       evalOf([finding({ fingerprint: 'fp-known' }), finding({ fingerprint: 'fp-new', route: '/b', message: 'Heading skipped a level' })]),
       [{ fingerprint: 'fp-known', label: 'real' }],
     );
-    expect(md).toContain('| `fp-new` | medium | overflow | /b | Heading skipped a level |');
+    expect(md).toContain('| `fp-new` | medium | overflow | `/b` | `Heading skipped a level` |');
     expect(md).not.toContain('fp-known');
     expect(md).toContain('fixtures/real-targets/foundry.labels.json');
   });
@@ -330,7 +330,14 @@ describe('renderRealTargetSummary', () => {
   it('keeps a message with a pipe, a newline or markup inside one table cell', () => {
     const md = renderRealTargetSummary('foundry', evalOf([finding({ fingerprint: 'fp-x', message: 'a | b\nc <img src=x>' })]), []);
     const row = md.split('\n').find((l) => l.startsWith('| `fp-x`'));
-    expect(row).toBe('| `fp-x` | medium | overflow | /a | a \\| b c &lt;img src=x&gt; |');
+    expect(row).toBe('| `fp-x` | medium | overflow | `/a` | `a \\| b c <img src=x>` |');
+  });
+
+  it('renders a message and a route a site controls as code spans, so no link or image goes live', () => {
+    const message = '[verify](https://evil.example) ![x](https://tracker.example/p.png) `tick` a | b';
+    const md = renderRealTargetSummary('foundry', evalOf([finding({ fingerprint: 'fp-x', route: '/[a](https://evil.example)', message })]), []);
+    const row = md.split('\n').find((l) => l.startsWith('| `fp-x`'));
+    expect(row).toBe("| `fp-x` | medium | overflow | `/[a](https://evil.example)` | `[verify](https://evil.example) ![x](https://tracker.example/p.png) 'tick' a \\| b` |");
   });
 
   it('truncates a very long message', () => {
@@ -414,7 +421,7 @@ describe('scripts/real-targets-summary.ts', () => {
     writeFileSync(labels, '[]');
     const r = await runCli(['foundry', report, labels]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain('| `fp-new` | medium | overflow | /a | Text is clipped |');
+    expect(r.stdout).toContain('| `fp-new` | medium | overflow | `/a` | `Text is clipped` |');
   });
 
   it('prints a no-report note and exits 0 when the report file is missing', async () => {
