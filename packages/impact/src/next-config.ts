@@ -32,6 +32,128 @@ interface Group {
 
 const isWordChar = (c: string | undefined): boolean => c !== undefined && /[\w$]/.test(c);
 
+/** Index just after the quoted string (or backtick-free text) that opens at `start`, an unterminated one running to the end. */
+function skipQuoted(text: string, start: number): number {
+  const quote = text[start];
+  let j = start + 1;
+  while (j < text.length && text[j] !== quote) j += text[j] === '\\' ? 2 : 1;
+  return Math.min(j + 1, text.length);
+}
+
+/** Index just after the template literal that opens at `start`; a `${ ... }` substitution may hold strings and templates of its own. */
+function skipTemplate(text: string, start: number): number {
+  let j = start + 1;
+  while (j < text.length) {
+    const c = text[j];
+    if (c === '\\') {
+      j += 2;
+    } else if (c === '`') {
+      return j + 1;
+    } else if (c === '$' && text[j + 1] === '{') {
+      j = skipSubstitution(text, j + 2);
+    } else {
+      j++;
+    }
+  }
+  return text.length;
+}
+
+/** Index just after the `}` that closes a template substitution whose body starts at `start`. */
+function skipSubstitution(text: string, start: number): number {
+  let braces = 1;
+  let j = start;
+  while (j < text.length && braces > 0) {
+    const c = text[j];
+    if (c === "'" || c === '"') {
+      j = skipQuoted(text, j);
+      continue;
+    }
+    if (c === '`') {
+      j = skipTemplate(text, j);
+      continue;
+    }
+    if (c === '{') braces++;
+    else if (c === '}') braces--;
+    j++;
+  }
+  return j;
+}
+
+/** True when a `/` after the text `before` starts a regular expression, not a division: it follows an operator, an opening bracket, `return` or `typeof`, or starts a line. */
+function startsRegex(before: string): boolean {
+  let k = before.length - 1;
+  while (k >= 0 && (before[k] === ' ' || before[k] === '\t')) k--;
+  if (k < 0) return true;
+  const prev = before[k] as string;
+  if (prev === '\n' || '(,=:[!&|?{};'.includes(prev)) return true;
+  if (prev === '>') return before[k - 1] === '=';
+  return /(?:^|[^\w$.])(?:return|typeof)$/.test(before.slice(0, k + 1));
+}
+
+/** Index just after the regular expression literal (flags included) that opens at `start`, or -1 when it does not close on its line. */
+function skipRegex(text: string, start: number): number {
+  let j = start + 1;
+  let inClass = false;
+  while (j < text.length && text[j] !== '\n') {
+    const c = text[j];
+    if (c === '\\') {
+      j += 2;
+      continue;
+    }
+    if (inClass) {
+      if (c === ']') inClass = false;
+    } else if (c === '[') {
+      inClass = true;
+    } else if (c === '/') {
+      j++;
+      while (isWordChar(text[j])) j++;
+      return j;
+    }
+    j++;
+  }
+  return -1;
+}
+
+interface Token {
+  /** Index just after the token. */
+  end: number;
+  /** What the stripped text keeps: nothing for a line comment, a space for a block comment, the text of a string or template, a plain `0` operand for a regex. */
+  keep: string;
+  /** The content of a quoted string (not a template), which may be a quoted key. */
+  quoted?: string;
+}
+
+/**
+ * The comment, string, template or regex literal that starts at `start`, or null. Each is one token:
+ * a quote, `//` or a bracket inside a regex, or a backtick inside a template substitution, is not code.
+ * `before` is the stripped text so far, which tells a regex from a division.
+ */
+function skipToken(text: string, start: number, before: string): Token | null {
+  const c = text[start];
+  if (c === '/' && text[start + 1] === '/') {
+    const newline = text.indexOf('\n', start);
+    return { end: newline < 0 ? text.length : newline, keep: '' };
+  }
+  if (c === '/' && text[start + 1] === '*') {
+    const close = text.indexOf('*/', start + 2);
+    return { end: close < 0 ? text.length : close + 2, keep: ' ' };
+  }
+  if (c === '`') {
+    const end = skipTemplate(text, start);
+    return { end, keep: text.slice(start, end) };
+  }
+  if (c === "'" || c === '"') {
+    const end = skipQuoted(text, start);
+    const literal = text.slice(start, end);
+    return { end, keep: literal, ...(literal.length > 1 && literal.endsWith(c) ? { quoted: literal.slice(1, -1) } : {}) };
+  }
+  if (c === '/' && startsRegex(before)) {
+    const end = skipRegex(text, start);
+    if (end > 0) return { end, keep: '0' };
+  }
+  return null;
+}
+
 /**
  * The text without comments (strings kept, so `'//x'` survives), every mention of the option
  * outside a string, or as a quoted key, with its brace depth, and every top-level group with
@@ -50,24 +172,11 @@ function scan(text: string, option: string): { stripped: string; mentions: Menti
   let i = 0;
   while (i < text.length) {
     const c = text[i] as string;
-    const next = text[i + 1];
-    if (c === '/' && next === '/') {
-      while (i < text.length && text[i] !== '\n') i++;
-      continue;
-    }
-    if (c === '/' && next === '*') {
-      const close = text.indexOf('*/', i + 2);
-      i = close < 0 ? text.length : close + 2;
-      out += ' ';
-      continue;
-    }
-    if (c === "'" || c === '"' || c === '`') {
-      let j = i + 1;
-      while (j < text.length && text[j] !== c) j += text[j] === '\\' ? 2 : 1;
-      const literal = text.slice(i, j + 1);
-      out += literal;
-      if (c !== '`' && literal.slice(1, -1) === option) mentions.push({ end: out.length, depth, groupOpen });
-      i = j + 1;
+    const token = skipToken(text, i, out);
+    if (token !== null) {
+      out += token.keep;
+      if (token.quoted === option) mentions.push({ end: out.length, depth, groupOpen });
+      i = token.end;
       continue;
     }
     if (text.startsWith(option, i) && !isWordChar(text[i - 1]) && !isWordChar(text[i + option.length])) {

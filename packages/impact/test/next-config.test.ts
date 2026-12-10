@@ -23,6 +23,21 @@ describe('parseBasePath', () => {
     ['the literal in a config bound to a name and exported later', "const nextConfig = {\n  basePath: '/docs',\n};\nexport default nextConfig;\n", '/docs'],
     ['the literal in a typed config bound to a name and exported later', "const nextConfig: NextConfig = { basePath: '/docs' };\nmodule.exports = withMdx(nextConfig);\n", '/docs'],
     ['the literal in a config wrapped in a call', "export default withMdx({ basePath: '/docs' });\n", '/docs'],
+    // Final review 3.3.m14, m16, m18, FB.m4: a regex literal is one token, not a string or a comment.
+    ['a regex literal with quotes before the config', "const re = /['\"]/;\nexport default { basePath: '/docs' };\n", '/docs'],
+    ['a regex literal with // inside it before the literal', "export default { a: /https?:\\/\\//, basePath: '/docs' };\n", '/docs'],
+    ['a regex literal with a quote before the literal', "export default { a: /['\"]/, basePath: '/docs' };\n", '/docs'],
+    ['a regex literal that holds a bracket, in an array', "export default { a: [/[(]/], basePath: '/docs' };\n", '/docs'],
+    ['a regex literal with a closing brace and flags', "export default { a: /}/gi, basePath: '/docs' };\n", '/docs'],
+    ['a slash inside a regex character class', "export default { a: /[/]x/, basePath: '/docs' };\n", '/docs'],
+    ['a regex after a return', "export default { f() { return /[(]/; }, basePath: '/docs' };\n", '/docs'],
+    ['a nested template literal that holds a backtick', 'export default { a: `${`x`}`, basePath: \'/docs\' };\n', '/docs'],
+    ['a nested template literal that holds a bracket', 'export default { a: `${`(`}`, basePath: \'/docs\' };\n', '/docs'],
+    ['a nested template literal that holds a quote', 'export default { a: `${`\'`}`, basePath: \'/docs\' };\n', '/docs'],
+    // Characterization: what must keep working.
+    ['a satisfies clause after the config', "export default { basePath: '/docs' } satisfies NextConfig;\n", '/docs'],
+    ['a division, which is not a regex', "export default { a: 4 / 2, basePath: '/docs' };\n", '/docs'],
+    ['a division after a call and a closing bracket', "export default { a: f(1) / 2 + b[0] / 3, basePath: '/docs' };\n", '/docs'],
   ])('reads %s', (_name, text, expected) => {
     expect(parseBasePath(text)).toBe(expected);
   });
@@ -51,6 +66,11 @@ describe('parseBasePath', () => {
     ['a function config', 'export default async () => ({ reactStrictMode: true });\n'],
     ['a config bound to a name whose value is a call', "const nextConfig = createConfig();\nexport default nextConfig;\n"],
     ['no export at all', "const nextConfig = { reactStrictMode: true };\n"],
+    // A bracket inside a regex literal must not hide the spread (it silently read as no basePath before).
+    ['a regex with an opening bracket in front of a top-level spread', 'export default { a: /[(]/, ...shared };\n'],
+    ['a regex with an opening brace in front of a top-level spread', 'export default { a: /{/, ...shared };\n'],
+    ['a template whose substitution holds a template, in front of a top-level spread', 'export default { a: `${`x`}`, ...shared };\n'],
+    ['a function config', 'export default async () => ({ basePath: \'/docs\' });\n'],
   ])('returns null for %s', (_name, text) => {
     expect(parseBasePath(text)).toBeNull();
   });
