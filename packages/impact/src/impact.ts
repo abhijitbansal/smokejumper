@@ -393,23 +393,28 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   /**
    * What happens to a file an ignore glob (built-in or config) matches: null when an explicit hint
    * keeps it in play (a spec's `sources` glob, a content page, or an import-graph walk from the file
-   * that reaches a page, a global file, an API route or a metadata file), else the result for an ignored file. Only an ignored
-   * code file escalates when the tsconfig is unreadable, since it may be imported through an alias.
+   * that reaches a page, a global file, an API route or a metadata file), else the result for an ignored file. When the
+   * tsconfig is unreadable an ignored code file escalates (it may be imported through an alias), and so does an ignored
+   * non-code file that non-ignored code imports (the check cannot be trusted to see every importer).
    */
   function ignoreVerdict(change: ChangedFile, rel: string): FileResult | null {
     if (sourcesFor(rel).length > 0 || contentPageBy(rel) !== null) return null;
     if (change.status === 'D') return ignored();
     const unreadable = isCodeFile(rel) ? tsconfigEscalation(rel) : null;
     if (unreadable !== null) return unreadable;
+    // An unreadable tsconfig does not hide relative imports, so a non-code file (Markdown, JSON) that
+    // non-ignored code still imports escalates the same way an ignored code file does. An import
+    // written through an alias the tsconfig cannot resolve stays invisible (D218).
+    if (importGraph().configErrors.length > 0 && isImportedByNonIgnored(rel)) return tsconfigEscalation(rel);
     if (!mapsRoutes) {
       // No walk to a route here, but a file that app code imports is source, not a doc.
-      return importGraph().configErrors.length === 0 && isImportedByNonIgnored(rel) ? null : ignored();
+      return isImportedByNonIgnored(rel) ? null : ignored();
     }
     if (adapter.partialImportGraph === true) {
       // The graph misses the importers that are .astro files, so "nothing imports it" proves nothing:
       // keep what non-ignored code imports, and Markdown under src/ (data or copy a page may render),
       // for step 5 to escalate unless a sources glob matches it.
-      if (importGraph().configErrors.length === 0 && isImportedByNonIgnored(rel)) return null;
+      if (isImportedByNonIgnored(rel)) return null;
       if (rel.startsWith('src/') && rel.endsWith('.md') && ignoredByOtherThanMarkdown(rel) === null) return null;
     }
     if (importGraph().configErrors.length === 0 && importGraph().has(join(projectRoot, rel))) {

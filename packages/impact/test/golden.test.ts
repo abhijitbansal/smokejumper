@@ -498,6 +498,27 @@ const CASES: GoldenCase[] = [
     edit: (r) => append(r, 'components/ProductCard.test.tsx'),
     expected: { affected: ALL, escalated: true, rule: 'tsconfig-unreadable', warning: /tsconfig\.json/ },
   },
+  // P16 item 2: a non-code file a page imports is no longer ignored when the tsconfig cannot be read.
+  {
+    name: 'a tsconfig that does not parse escalates an ignored Markdown file that a page imports',
+    setup: (r) => {
+      writeFile(r, 'tsconfig.json', '{ "compilerOptions": { "paths": ');
+      writeFile(r, 'content/terms.md', '# Terms\n');
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport terms from '../../content/terms.md?raw';\n\nexport const text = terms;");
+    },
+    edit: (r) => append(r, 'content/terms.md', '\nMore terms.\n'),
+    expected: { affected: ALL, escalated: true, rule: 'tsconfig-unreadable', ignored: [], warning: /tsconfig\.json/ },
+  },
+  {
+    name: 'a tsconfig that does not parse still ignores a Markdown file that only a test file imports (control)',
+    setup: (r) => {
+      writeFile(r, 'tsconfig.json', '{ "compilerOptions": { "paths": ');
+      writeFile(r, 'content/terms.md', '# Terms\n');
+      writeFile(r, 'components/Foo.test.tsx', "import terms from '../content/terms.md?raw';\n\nexport const text = terms;\n");
+    },
+    edit: (r) => append(r, 'content/terms.md', '\nMore terms.\n'),
+    expected: { affected: [], escalated: false, ignored: ['content/terms.md'] },
+  },
   {
     name: 'a file imported by tailwind.config.ts escalates as global even though pages import it too',
     setup: (r) => writeFile(r, 'tailwind.config.ts', "import { formatPrice } from './lib/format';\n\nexport default { content: [], safelist: [String(formatPrice)] };\n"),
@@ -607,6 +628,17 @@ const CASES: GoldenCase[] = [
     },
     edit: (r) => append(r, 'content/terms.md', '\nMore terms.\n'),
     expected: { affected: ALL, escalated: true, rule: 'unmapped', ignored: [], warning: /content\/terms\.md/ },
+  },
+  {
+    name: 'generic: a tsconfig that does not parse escalates a Markdown file that a page imports with ?raw',
+    framework: 'generic',
+    setup: (r) => {
+      writeFile(r, 'tsconfig.json', '{ "compilerOptions": { "paths": ');
+      writeFile(r, 'content/terms.md', '# Terms\n');
+      replaceIn(r, 'app/about/page.tsx', "import dynamic from 'next/dynamic';", "import dynamic from 'next/dynamic';\nimport terms from '../../content/terms.md?raw';\n\nexport const text = terms;");
+    },
+    edit: (r) => append(r, 'content/terms.md', '\nMore terms.\n'),
+    expected: { affected: ALL, escalated: true, rule: 'tsconfig-unreadable', ignored: [], warning: /tsconfig\.json/ },
   },
   {
     name: 'generic: a Markdown page under src/pages escalates as unmapped, never ignored',
@@ -1519,6 +1551,17 @@ describeSite(
       edit: (r) => append(r, 'tests/mocks/data.ts'),
       expected: { affected: ASTRO_IDS, escalated: true, rule: 'unmapped', ignored: [], warning: /tests\/mocks\/data\.ts/ },
     },
+    // P16 item 2: with a tsconfig that cannot be read the importer check is skipped, so the file must escalate through the existing rule.
+    {
+      name: 'a tsconfig that does not parse escalates a Markdown file outside src that a code file imports',
+      setup: (r) => {
+        writeFile(r, 'tsconfig.json', '{ "compilerOptions": { "paths": ');
+        writeFile(r, 'docs/terms.md', '# Terms\n');
+        writeFile(r, 'src/lib/terms.ts', "import terms from '../../docs/terms.md?raw';\n\nexport default terms;\n");
+      },
+      edit: (r) => append(r, 'docs/terms.md', '\nMore words.\n'),
+      expected: { affected: ASTRO_IDS, escalated: true, rule: 'tsconfig-unreadable', ignored: [], warning: /tsconfig\.json/ },
+    },
     {
       name: 'a test mock that only a test file imports stays ignored (control)',
       setup: (r) => {
@@ -1685,6 +1728,16 @@ describeSite(
       },
       edit: (r) => append(r, 'src/content/changelog.md', '\nMore words.\n'),
       expected: { affected: ['home', 'settings'], escalated: true, rule: 'unmapped', ignored: [], warning: /src\/content\/changelog\.md/ },
+    },
+    {
+      name: 'a tsconfig that does not parse escalates a Markdown file that app code imports with ?raw',
+      setup: (r) => {
+        writeFile(r, 'tsconfig.json', '{ "compilerOptions": { "paths": ');
+        writeFile(r, 'src/content/changelog.md', '# Changelog\n');
+        writeFile(r, 'src/App.tsx', "import changelog from './content/changelog.md?raw';\n\nexport default function App() {\n  return changelog;\n}\n");
+      },
+      edit: (r) => append(r, 'src/content/changelog.md', '\nMore words.\n'),
+      expected: { affected: ['home', 'settings'], escalated: true, rule: 'tsconfig-unreadable', ignored: [], warning: /tsconfig\.json/ },
     },
     {
       name: 'a Markdown file that app code imports through an ignored file still escalates as unmapped',
