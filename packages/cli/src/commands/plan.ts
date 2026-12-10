@@ -39,26 +39,59 @@ function planFailure(r: { status: number | null; error?: string | undefined }): 
   return `${r.error ?? `status ${r.status}`}${r.error?.startsWith(OFF_ORIGIN_ERROR) ? OFF_ORIGIN_HINT : ''}`;
 }
 
+/**
+ * A URL as a link or the user wrote it, without its fragment. The path keeps its trailing slash: a static host
+ * may serve `/about/` and answer 404 for `/about` (D229), so the page is loaded as it was given.
+ */
 function normalize(raw: string, base?: string): URL {
   const u = new URL(raw, base);
   u.hash = '';
-  if (u.pathname.length > 1 && u.pathname.endsWith('/')) u.pathname = u.pathname.slice(0, -1);
   return u;
 }
 
-async function crawlAll(browser: Browser, start: URL, config: ResolvedConfig, withScreenshot: boolean): Promise<Crawled[]> {
+/** A page `plan` found and could not read, named for a warning. A 2xx or 3xx answer that is not HTML is a file, not a page. */
+interface SkippedPage {
+  /** the path and query as linked, not the full URL */
+  target: string;
+  why: string;
+}
+
+function skippedPage(url: string, r: { status: number | null; error?: string | undefined }): SkippedPage | null {
+  if (r.error === undefined && r.status !== null && r.status < 400) return null;
+  const u = new URL(url);
+  return { target: `${u.pathname}${u.search}`, why: planFailure(r) };
+}
+
+/** The route of a drafted page: the path it was served at, with its trailing slash (D229). */
+const routeOf = (page: Crawled): string => new URL(page.url).pathname;
+
+const trimSlash = (pathname: string): string => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname);
+
+async function crawlAll(
+  browser: Browser,
+  start: URL,
+  config: ResolvedConfig,
+  withScreenshot: boolean,
+): Promise<{ pages: Crawled[]; skipped: SkippedPage[] }> {
   const excludes = [...DEFAULT_EXCLUDES, ...config.crawl.exclude];
+  // links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page
   const seen = new Set<string>([start.href]);
   const pages: Crawled[] = [];
+  const failed: Array<{ path: string; skip: SkippedPage }> = [];
   let frontier = [start.href];
   while (frontier.length > 0 && pages.length < config.crawl.maxPages) {
     const results: Array<Crawled | null> = new Array(frontier.length).fill(null);
     let next = 0;
     const worker = async (): Promise<void> => {
       for (let i = next++; i < frontier.length; i = next++) {
-        const r = await visit(browser, frontier[i] as string, withScreenshot, config.http);
+        const url = frontier[i] as string;
+        const r = await visit(browser, url, withScreenshot, config.http);
         if ('title' in r) results[i] = r;
-        else if (i === 0 && pages.length === 0 && frontier[i] === start.href) throw new InfraError(`cannot plan ${start.href}: ${planFailure(r)}`);
+        else if (i === 0 && pages.length === 0 && url === start.href) throw new InfraError(`cannot plan ${start.href}: ${planFailure(r)}`);
+        else {
+          const skip = skippedPage(url, r);
+          if (skip) failed.push({ path: trimSlash(new URL(url).pathname), skip });
+        }
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, frontier.length) }, worker));
@@ -82,7 +115,12 @@ async function crawlAll(browser: Browser, start: URL, config: ResolvedConfig, wi
     }
     frontier = found.sort();
   }
-  return pages.sort((a, b) => a.pathname.localeCompare(b.pathname));
+  // a form of a link that failed while the other form of the same page was read is not a lost page
+  const skipped = failed
+    .filter((f) => !pages.some((p) => p.pathname === f.path))
+    .map((f) => f.skip)
+    .sort((a, b) => a.target.localeCompare(b.target));
+  return { pages: pages.sort((a, b) => a.pathname.localeCompare(b.pathname)), skipped };
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -125,7 +163,9 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
     let crawled: Crawled[];
     try {
       if (options.all) {
-        crawled = await crawlAll(browser, normalize('/', baseURL), config, client !== null);
+        const result = await crawlAll(browser, normalize('/', baseURL), config, client !== null);
+        crawled = result.pages;
+        for (const s of result.skipped) io.err(`warning: skipped ${redactText(s.target)}: ${s.why}\n`);
       } else {
         const url = normalize(routeArg as string, baseURL);
         if (url.origin !== new URL(baseURL).origin) return fail(`${redactTyped(routeArg as string)} is on another origin than ${redactText(baseURL)}`);
@@ -143,7 +183,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       fresh.map(async (page) => ({
         page,
         draft: await draftSpec({
-          route: page.pathname,
+          route: routeOf(page),
           url: page.url,
           title: page.title,
           ariaSnapshot: page.ariaSnapshot,
@@ -160,11 +200,11 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
     const written: Array<{ file: string; route: string }> = [];
     for (const { page, draft } of drafts) {
       for (;;) {
-        const name = specFileName(page.pathname, taken);
+        const name = specFileName(routeOf(page), taken);
         taken.add(name);
         try {
           await writeFile(join(specsDir, name), serializeSpec(draft.frontmatter, draft.body), { flag: 'wx' });
-          written.push({ file: relative(config.root, join(specsDir, name)), route: page.pathname });
+          written.push({ file: relative(config.root, join(specsDir, name)), route: routeOf(page) });
           break;
         } catch (e) {
           if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
