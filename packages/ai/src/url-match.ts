@@ -4,7 +4,7 @@ const BOUNDARY = new Set(['/', '?', '&']);
 /**
  * The path a pattern is compared with. Specs and `goto` actions are relative to the path of the base URL
  * (`resolveSpecUrl`), so the base's path prefix is cut off: with a base of `http://host/app/`, `/app/cart` is
- * `/cart` and `/app` is `/`. A landing outside the prefix keeps its full path and never counts as the app's "/".
+ * `/cart` and `/app` is `/`. A landing outside the prefix never matches any pattern.
  */
 function appPath(url: URL, base: URL): { path: string; insidePrefix: boolean } {
   const prefix = base.pathname.replace(/\/+$/, '');
@@ -33,12 +33,15 @@ export function urlAssertionHolds(landed: string, baseURL: string, pattern: stri
   }
   if (url.origin !== base.origin) return false;
   const { path, insidePrefix } = appPath(url, base);
-  if (pattern === '/') return insidePrefix && path === '/';
+  if (!insidePrefix) return false;
+  if (pattern === '/') return path === '/';
   const target = path + url.search;
   const lastStart = anchored ? 0 : path.length - 1;
   for (let at = target.indexOf(pattern); at !== -1 && at <= lastStart; at = target.indexOf(pattern, at + 1)) {
     const next = target[at + pattern.length];
-    if (next === undefined || pattern.endsWith('/') || BOUNDARY.has(next)) return true;
+    // a pattern that does not start with "/" must start at a segment or query-value boundary, not inside a word
+    const startsAtBoundary = pattern.startsWith('/') || at === 0 || BOUNDARY.has(target[at - 1] as string);
+    if (startsAtBoundary && (next === undefined || pattern.endsWith('/') || BOUNDARY.has(next))) return true;
   }
   return false;
 }

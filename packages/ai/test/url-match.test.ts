@@ -42,6 +42,13 @@ describe('urlAssertionHolds', () => {
     // a pattern that itself ends with a slash
     ['/cart/42', '/cart/', true, true],
     ['/cart', '/cart/', false, false],
+    // a pattern without a leading "/" starts at a segment or query-value boundary, never in the middle of a word
+    ['/cart', 'art', false, false],
+    ['/shop/xcart', 'cart', false, false],
+    ['/cart', 'cart', true, false],
+    ['/shop/cart', 'cart', true, false],
+    ['/search?q=sale', 'search?q=sale', true, false],
+    ['/search?q=sale', 'q=sale', false, false],
   ])('%s against %s: contains %s, goes to %s', (path, pattern, contains, goesTo) => {
     expect(holds(path, pattern)).toBe(contains);
     expect(holds(path, pattern, true)).toBe(goesTo);
@@ -76,8 +83,10 @@ describe('urlAssertionHolds', () => {
       // outside the prefix: the root is not the app's "/"
       ['/', '/', false, false],
       ['/other', '/', false, false],
-      // a sibling that merely starts with the prefix text is outside it
-      ['/apple/cart', '/cart', true, false],
+      // a sibling that merely starts with the prefix text is outside it, and a landing outside matches no pattern
+      ['/apple/cart', '/cart', false, false],
+      ['/cart', '/cart', false, false],
+      ['/other/cart', '/cart', false, false],
     ])('%s against %s: contains %s, goes to %s', (path, pattern, contains, goesTo) => {
       expect(holdsUnder(path, pattern, false)).toBe(contains);
       expect(holdsUnder(path, pattern, true)).toBe(goesTo);
