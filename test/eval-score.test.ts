@@ -462,6 +462,47 @@ describe('lintManifest', () => {
       expect(lintManifest([item]).some((e) => e.includes('unknown match key'))).toBe(true);
     });
 
+    // Meval2 review #3 and #6: ' ' matches nearly every message, and a number is ignored or throws in scoring
+    it.each([
+      ['a space', ' '],
+      ['tabs and a newline', '\t\n '],
+    ])('rejects a blank value of %s, which includes() matches against almost every message', (_name, blank) => {
+      expect(lintManifest([bug({ id: 'bug-space', match: { messageIncludes: blank } })])).toEqual(['manifest item bug-space: match.messageIncludes is blank (only whitespace)']);
+    });
+
+    it.each([
+      ['a number', 5, '5'],
+      ['null', null, 'null'],
+      ['a list', ['a'], '["a"]'],
+      ['an object', { a: 1 }, '{"a":1}'],
+      ['a boolean', false, 'false'],
+    ])('rejects %s as a match value', (_name, value, shown) => {
+      expect(lintManifest([bug({ id: 'bug-type', match: { url: value } as never })])).toEqual([`manifest item bug-type: match.url must be a string, got ${shown}`]);
+    });
+
+    it('accepts a value with spaces around real text (positive control)', () => {
+      expect(lintManifest([bug({ id: 'bug-pad', match: { messageIncludes: ' redirected ' } })])).toEqual([]);
+    });
+
+    it.each([
+      ['missing', undefined, 'undefined'],
+      ['null', null, 'null'],
+      ['a string', 'x', '"x"'],
+      ['a list', [], '[]'],
+    ])('reports an item whose match is %s instead of throwing', (_name, match, shown) => {
+      const message = `manifest item bug-nomatch: match must be an object (use {} for none), got ${shown}`;
+      expect(lintManifest([bug({ id: 'bug-nomatch', match: match as never })])).toEqual([message]);
+      expect(lintManifest([trap({ id: 'bug-nomatch', match: match as never })])).toEqual([message]);
+      expect(lintManifest([clean({ id: 'bug-nomatch', match: match as never })])).toEqual([message]);
+    });
+
+    it('still lints the other items when one has no match', () => {
+      const errors = lintManifest([bug({ id: 'bug-nomatch', match: undefined as never }), bug({ id: 'bug-loose', match: {} })]);
+      expect(errors).toHaveLength(2);
+      expect(errors[0]).toContain('bug-nomatch');
+      expect(errors[1]).toContain('bug-loose');
+    });
+
     it('rejects an empty-string value on a no-finding trap', () => {
       expect(lintManifest([trap({ id: 'trap-blank', match: { request: '' } })])).toEqual(['manifest item trap-blank: match.request is an empty string']);
     });

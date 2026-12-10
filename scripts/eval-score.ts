@@ -217,12 +217,25 @@ function lintValues(i: ManifestItem): string[] {
   return errors;
 }
 
-/** `contentMatches` ignores an unknown key (the item would accept any finding of its check) and `includes('')` matches everything. */
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const shown = (v: unknown): string => (v === undefined ? 'undefined' : JSON.stringify(v));
+
+/** A `match` that is not an object (missing, null, a string, a list) is reported before anything reads its keys. */
+function lintMatchShape(i: ManifestItem): string[] {
+  return isObject(i.match) ? [] : [`manifest item ${i.id}: match must be an object (use {} for none), got ${shown(i.match)}`];
+}
+
+/**
+ * `contentMatches` ignores an unknown key (the item would accept any finding of its check), `includes('')` matches
+ * everything, `includes(' ')` nearly everything, and a value that is not a string is ignored or throws in scoring.
+ */
 function lintMatch(i: ManifestItem): string[] {
   const errors: string[] = [];
   for (const [key, value] of Object.entries(i.match)) {
     if (!MATCH_KEYS.includes(key)) errors.push(`manifest item ${i.id}: unknown match key "${key}"; accepted: ${MATCH_KEYS.join(', ')}`);
+    else if (typeof value !== 'string') errors.push(`manifest item ${i.id}: match.${key} must be a string, got ${shown(value)}`);
     else if (value === '') errors.push(`manifest item ${i.id}: match.${key} is an empty string`);
+    else if (value.trim() === '') errors.push(`manifest item ${i.id}: match.${key} is blank (only whitespace)`);
   }
   return errors;
 }
@@ -235,15 +248,18 @@ function lintMatch(i: ManifestItem): string[] {
 export function lintManifest(manifest: ManifestItem[]): string[] {
   const errors: string[] = [];
   for (const i of manifest) {
-    errors.push(...lintValues(i), ...lintMatch(i));
+    const shape = lintMatchShape(i);
+    // a `match` that is not an object has no keys to lint: say so once and skip every check that reads it
+    const hasMatch = shape.length === 0;
+    errors.push(...lintValues(i), ...shape, ...(hasMatch ? lintMatch(i) : []));
     if (i.expected === 'clean') {
       if (i.check !== '*') errors.push(`manifest item ${i.id}: a clean item must use check "*", got "${i.check}"`);
-      const keys = Object.entries(i.match).filter(([, v]) => v !== undefined).map(([k]) => k);
+      const keys = hasMatch ? Object.entries(i.match).filter(([, v]) => v !== undefined).map(([k]) => k) : [];
       if (keys.length > 0) errors.push(`manifest item ${i.id}: a clean item must have an empty match, got ${keys.join(', ')}`);
     } else if (i.check === '*') {
       errors.push(`manifest item ${i.id}: check "*" is only allowed on a clean item`);
     }
-    if (i.expected === 'finding' && Object.values(i.match).every((v) => v === undefined)) {
+    if (hasMatch && i.expected === 'finding' && Object.values(i.match).every((v) => v === undefined)) {
       errors.push(`manifest item ${i.id}: a planted bug needs a non-empty match object (empty match accepts any finding on ${i.route})`);
     }
     if (i.pending && !(i.pendingReason ?? '').trim()) {
