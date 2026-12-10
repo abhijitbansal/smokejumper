@@ -10,7 +10,9 @@ export interface JudgeOptions {
   model: string;
 }
 
-const short = (e: string): string => e.split('\n')[0] as string;
+/** Haiku 5.5 thinks by default and thinking counts toward max_tokens, so the cap leaves room for both (D231). */
+const JUDGE_MAX_TOKENS = 4000;
+const short =(e: string): string => e.split('\n')[0] as string;
 
 /**
  * One model call per spec state (D36). The page's accessibility snapshot, a screenshot and the spec's
@@ -49,7 +51,7 @@ export function createJudge(opts: JudgeOptions): Judge {
         system: prompt.system,
         user: [...prompt.user, { type: 'image', mediaType: 'image/png', base64: png.toString('base64'), ref: screenshotRel }],
         schema: JudgeOutputSchema,
-        maxTokens: 1500,
+        maxTokens: JUDGE_MAX_TOKENS,
       });
       if (!res.ok) {
         const verdict = res.reason === 'budget' ? ('skipped-budget' as const) : ('unsure' as const);

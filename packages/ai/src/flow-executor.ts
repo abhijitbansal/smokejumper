@@ -31,6 +31,8 @@ export interface ConfiguredFlowExecutor extends FlowExecutor {
 
 type Skip = 'skipped-budget' | 'skipped-no-model';
 const POLL_MS = 100;
+/** Haiku 5.5 thinks by default and thinking counts toward max_tokens, so the cap leaves room for both (D231). */
+const RESOLVER_MAX_TOKENS = 4000;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 /** A step left the app origin (D151); never healed, never retried through the model. */
 class OffOriginError extends Error {
@@ -301,7 +303,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         ariaSnapshot: await captureAriaSnapshot(page),
         ...(lastError ? { previousError: lastError } : {}),
       });
-      const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverStepOutputSchema, maxTokens: 800 });
+      const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverStepOutputSchema, maxTokens: RESOLVER_MAX_TOKENS });
       if (!res.ok) {
         if (res.reason === 'budget') return done('skipped-budget');
         return done('failed', undefined, `the model gave no usable actions (${res.reason}${res.error ? `: ${res.error}` : ''})`);
@@ -394,7 +396,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         ariaSnapshot: await captureAriaSnapshot(page),
         ...(previousError ? { previousError } : {}),
       });
-      const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverExpectOutputSchema, maxTokens: 800 });
+      const res = await client.call('resolver', { model, system: prompt.system, user: prompt.user, schema: ResolverExpectOutputSchema, maxTokens: RESOLVER_MAX_TOKENS });
       if (!res.ok) return res.reason === 'budget' ? { skipped: 'skipped-budget' as const } : { error: `${res.reason}${res.error ? `: ${res.error}` : ''}` };
       counters.calls += 1;
       return { assertions: res.value.assertions };

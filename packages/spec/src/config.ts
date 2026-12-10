@@ -292,8 +292,8 @@ const ConfigSchema = z.object({
         .string()
         .refine(isSecureModelURL, 'must be an absolute https: URL, or http: on localhost, 127.x.x.x or [::1] (the model API key is sent to it)')
         .default('https://api.anthropic.com/v1'),
-      name: z.string().min(1).default('claude-haiku-4-5'),
-      planner: z.string().min(1).default('claude-sonnet-4-5'),
+      name: z.string().min(1).default('claude-haiku-5-5'),
+      planner: z.string().min(1).default('claude-sonnet-5-5'),
       apiKeyEnv: z.string().min(1).default('SMOKEJUMPER_API_KEY'),
       judge: z.enum(['off', 'advisory'], { error: 'must be one of off, advisory' }).default('advisory'),
       pricing: z.record(z.string(), pricing).default({}),

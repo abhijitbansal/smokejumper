@@ -480,6 +480,20 @@ describe('flow executor', () => {
     await second.close();
   });
 
+  it('asks the model for 4000 output tokens on both a step and an expectation (the resolver model thinks by default)', async () => {
+    const dir = await makeTempDir('sj-flow-');
+    const text = 'Order confirmation appears on the page';
+    const flow = `  - id: place-order\n    steps:\n      - ${FILL_STEP}\n      - Select Standard shipping\n      - Click Place order\n    expect: ${text}\n`;
+    const fake = fakeModel([
+      { when: FILL_STEP, reply: FILL_REPLY },
+      { when: text, reply: { assertions: [{ kind: 'text', target: { css: '#result' }, contains: 'Order #' }] } },
+    ]);
+    const { result, close } = await run(executor(dir, client(fake)), spec('flow.html', flow));
+    expect(result).toMatchObject({ status: 'passed', modelCalls: 2 }); // positive control: both resolver calls ran
+    expect(fake.requests.map((r) => r.maxTokens)).toEqual([4000, 4000]);
+    await close();
+  });
+
   it('an unreadable cache file is a CacheError, not a flow result', async () => {
     const dir = await makeTempDir('sj-flow-');
     const { writeFile } = await import('node:fs/promises');

@@ -56,8 +56,8 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `http.ignoreHTTPSErrors` | boolean | not set | every browser context and link probe: accept an invalid TLS certificate |
 | `apiOrigins` | string[] | `[]` | `run`, `crawl`, `baseline`: a failed fetch or XHR to one of these origins gates; its duplicate requests count; an exception thrown by its scripts gates |
 | `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; an absolute `https:` URL, or `http:` on localhost, 127.x.x.x or `[::1]`; a loopback URL needs no key |
-| `model.name` | string | `'claude-haiku-4-5'` | resolves flow steps and expectations, and judges |
-| `model.planner` | string | `'claude-sonnet-4-5'` | drafts specs (`plan`, new-route drafts) |
+| `model.name` | string | `'claude-haiku-5-5'` | resolves flow steps and expectations, and judges |
+| `model.planner` | string | `'claude-sonnet-5-5'` | drafts specs (`plan`, new-route drafts) |
 | `model.apiKeyEnv` | string | `'SMOKEJUMPER_API_KEY'` | the environment variable that holds the key |
 | `model.judge` | `'off' \| 'advisory'` | `'advisory'` | `off` skips the judge |
 | `model.pricing` | `Record<string, { inputPerMTok: number; outputPerMTok: number }>` | `{}` | overrides the built-in prices used for the budget |
@@ -226,8 +226,8 @@ export default defineConfig({
   apiOrigins: ['https://api.example.com'],
   model: {
     baseURL: 'https://api.anthropic.com/v1',
-    name: 'claude-haiku-4-5',
-    planner: 'claude-sonnet-4-5',
+    name: 'claude-haiku-5-5',
+    planner: 'claude-sonnet-5-5',
     apiKeyEnv: 'SMOKEJUMPER_API_KEY',
     judge: 'advisory',
     pricing: {},

@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 describe('createOpenAICompatibleProvider', () => {
-  it('sends model, max_tokens, temperature 0 and an image as a data: URL, and maps usage', async () => {
+  it('sends model, max_tokens and an image as a data: URL, and maps usage', async () => {
     fake = await startFakeOpenAI([{ body: chatCompletion('{"ok":true}', { prompt_tokens: 120, completion_tokens: 7 }) }]);
     const provider = createOpenAICompatibleProvider({ baseURL: fake.baseURL, apiKey: 'sk-test' });
     const result = await provider.complete({
@@ -37,7 +37,6 @@ describe('createOpenAICompatibleProvider', () => {
     expect(req.headers.authorization).toBe('Bearer sk-test');
     expect(req.body.model).toBe('claude-haiku-4-5');
     expect(req.body.max_tokens).toBe(300);
-    expect(req.body.temperature).toBe(0);
     expect(req.body.response_format).toBeUndefined(); // D35
     expect(req.body.messages).toEqual([
       { role: 'system', content: 'you are a test' },
@@ -49,6 +48,22 @@ describe('createOpenAICompatibleProvider', () => {
         ],
       },
     ]);
+  });
+
+  it('sends no temperature key when the request sets none (Haiku 5.5 rejects a non-default value)', async () => {
+    fake = await startFakeOpenAI([{ body: chatCompletion('hi', { prompt_tokens: 3, completion_tokens: 1 }) }]);
+    const provider = createOpenAICompatibleProvider({ baseURL: fake.baseURL, apiKey: 'sk-test' });
+    await provider.complete({ model: 'claude-haiku-5-5', maxTokens: 10, messages: [{ role: 'user', content: 'q' }] });
+    const body = fake.requests[0]!.body;
+    expect(Object.keys(body)).not.toContain('temperature');
+    expect(Object.keys(body).sort()).toEqual(['max_tokens', 'messages', 'model']); // positive control: the body was captured
+  });
+
+  it('sends temperature 0 when the request asks for 0 (a falsy value is still set)', async () => {
+    fake = await startFakeOpenAI([{ body: chatCompletion('hi', { prompt_tokens: 3, completion_tokens: 1 }) }]);
+    const provider = createOpenAICompatibleProvider({ baseURL: fake.baseURL, apiKey: 'sk-test' });
+    await provider.complete({ model: 'm', maxTokens: 10, temperature: 0, messages: [{ role: 'user', content: 'q' }] });
+    expect(fake.requests[0]!.body.temperature).toBe(0);
   });
 
   it('passes an explicit temperature and string contents through', async () => {

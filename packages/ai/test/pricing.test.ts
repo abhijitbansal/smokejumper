@@ -32,6 +32,13 @@ describe('priceFor', () => {
     expect(priceFor('gpt-4.1-mini', 'https://api.openai.com/v1')).toEqual({ pricing: { inputPerMTok: 0.4, outputPerMTok: 1.6 } });
   });
 
+  it('prices the 5.5 defaults and keeps the 4.5 rows (Claude API model table, 2026-11-03)', () => {
+    expect(priceFor('claude-haiku-5-5', REMOTE)).toEqual({ pricing: { inputPerMTok: 0.1, outputPerMTok: 0.5 } });
+    expect(priceFor('claude-sonnet-5-5', REMOTE)).toEqual({ pricing: { inputPerMTok: 2, outputPerMTok: 10 } });
+    expect(priceFor('claude-haiku-4-5', REMOTE)).toEqual({ pricing: { inputPerMTok: 1, outputPerMTok: 5 } });
+    expect(priceFor('claude-sonnet-4-5', REMOTE)).toEqual({ pricing: { inputPerMTok: 3, outputPerMTok: 15 } });
+  });
+
   it('matches dated or tagged ids by prefix', () => {
     expect(priceFor('claude-haiku-4-5-20251001', REMOTE).pricing).toEqual({ inputPerMTok: 1, outputPerMTok: 5 });
     expect(priceFor('claude-haiku-4-5@20251001', REMOTE).pricing).toEqual({ inputPerMTok: 1, outputPerMTok: 5 });

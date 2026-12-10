@@ -21,6 +21,8 @@ export interface DraftSpecResult {
 }
 
 const MAX_PURPOSE = 300;
+/** Sonnet 5.5 thinks by default and thinking counts toward max_tokens, so the cap leaves room for both (D231). */
+const PLANNER_MAX_TOKENS = 8000;
 const MODEL_NOTE = 'Drafted by smokejumper plan from the page as it was crawled. Review it, then set status to approved in a pull request.';
 const SKELETON_NOTE = 'TODO: describe what this page is for, then add flows and invariants. Drafted by smokejumper plan without a model.';
 
@@ -62,7 +64,7 @@ export async function draftSpec(input: DraftSpecInput): Promise<DraftSpecResult>
       ...prompt.user,
       ...(input.screenshot ? [{ type: 'image' as const, mediaType: 'image/png' as const, base64: input.screenshot.toString('base64') }] : []),
     ];
-    const res = await input.client.call('planner', { model: input.model, system: prompt.system, user, schema: PlannerOutputSchema, maxTokens: 2000 });
+    const res = await input.client.call('planner', { model: input.model, system: prompt.system, user, schema: PlannerOutputSchema, maxTokens: PLANNER_MAX_TOKENS });
     if (res.ok) {
       return {
         frontmatter: { ...common, purpose: res.value.purpose, flows: res.value.flows, invariants: res.value.invariants },

@@ -19,8 +19,8 @@ describe('resolveConfig', () => {
     expect(c.baseline.file).toBe('smokejumper/baseline.json');
     expect(c.model).toEqual({
       baseURL: 'https://api.anthropic.com/v1',
-      name: 'claude-haiku-4-5',
-      planner: 'claude-sonnet-4-5',
+      name: 'claude-haiku-5-5',
+      planner: 'claude-sonnet-5-5',
       apiKeyEnv: 'SMOKEJUMPER_API_KEY',
       judge: 'advisory',
       pricing: {},

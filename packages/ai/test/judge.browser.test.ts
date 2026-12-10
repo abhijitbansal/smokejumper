@@ -68,6 +68,12 @@ describe('createJudge', () => {
     expect(existsSync(join(runDir, 'screenshots/checkout-judge.png'))).toBe(true);
   });
 
+  it('asks the model for 4000 output tokens (the judge model thinks by default, which counts toward the cap)', async () => {
+    const fake = fakeModel([{ when: 'Purpose:', reply: { verdicts: [] } }]);
+    await judge(spec(INV), fake);
+    expect(fake.requests.map((r) => r.maxTokens)).toEqual([4000]);
+  });
+
   it('sends the purpose, numbered invariants, notes, the page snapshot and the screenshot as an image part', async () => {
     const fake = fakeModel([{ when: 'Purpose:', reply: { verdicts: [] } }]);
     await judge(spec(INV), fake);

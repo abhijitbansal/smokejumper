@@ -34,6 +34,12 @@ describe('draftSpec with a model', () => {
     expect(fake.requests).toHaveLength(1);
   });
 
+  it('asks the planner for 8000 output tokens (the planner thinks by default, which counts toward the cap)', async () => {
+    const fake = fakeModel([{ when: 'Route:', reply }]);
+    await draftSpec({ ...base, client: client(fake) });
+    expect(fake.requests.map((r) => r.maxTokens)).toEqual([8000]);
+  });
+
   it('puts the accessibility snapshot, the title and every link in the prompt', async () => {
     const fake = fakeModel([{ when: 'Route:', reply }]);
     await draftSpec({ ...base, client: client(fake) });

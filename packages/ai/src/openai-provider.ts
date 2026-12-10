@@ -39,7 +39,8 @@ export function createOpenAICompatibleProvider(opts: {
           model: req.model,
           messages,
           max_tokens: req.maxTokens, // the widest-supported field across compatible servers
-          temperature: req.temperature ?? 0,
+          // Only when the request sets one: Haiku 5.5 answers 400 to any non-default temperature (D231).
+          ...(req.temperature === undefined ? {} : { temperature: req.temperature }),
         });
       } catch (err) {
         throw new Error(redact(errorText(err), opts.apiKey));

@@ -7,6 +7,8 @@ export interface Pricing {
 
 /** USD per million tokens for the default models and a few common cheap ones (D37). */
 const BUILT_IN: ReadonlyMap<string, Pricing> = new Map([
+  ['claude-haiku-5-5', { inputPerMTok: 0.1, outputPerMTok: 0.5 }],
+  ['claude-sonnet-5-5', { inputPerMTok: 2, outputPerMTok: 10 }],
   ['claude-haiku-4-5', { inputPerMTok: 1, outputPerMTok: 5 }],
   ['claude-sonnet-4-5', { inputPerMTok: 3, outputPerMTok: 15 }],
   ['claude-opus-4-5', { inputPerMTok: 5, outputPerMTok: 25 }],
