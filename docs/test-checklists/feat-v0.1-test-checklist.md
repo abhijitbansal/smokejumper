@@ -5,11 +5,11 @@ What automated tests and the headless browser could not cover
 
 ## Confirm smokejumper v0.1 end to end
 
-This branch builds smokejumper v0.1: a CLI (init, crawl, plan, impact, run, baseline, report, comment), seven code checks, page specs with suppressions, baseline mode, JSON, HTML, JUnit and PR Markdown reports, flows with a committed action cache, rules first and model healing, an advisory judge, the planner, draft specs for new routes, the diff-to-spec impact map, a GitHub Action, a Claude Code skill and plugin, docs and architecture diagrams.
+This branch builds smokejumper v0.1: a CLI (init, crawl, plan, impact, run, baseline, report, comment), seven code checks, page specs with suppressions, baseline mode, JSON, HTML, JUnit and PR Markdown reports, flows with a committed action cache, rules first and model healing, an advisory judge, the planner, draft specs for new routes, the diff-to-spec impact map, a GitHub Action (unreleased, not part of 0.1.0, D196), a Claude Code skill and plugin, docs and architecture diagrams.
 
 Already verified by automation: typecheck; 1,081 unit and browser tests; `pnpm eval` on the buggy-shop fixture (recall 100% and 0 false positives in run and crawl modes); mutation score 78.9%; a crawl of three public practice sites. Also verified once by hand: a real model run on local Ollama (gemma4 and qwen3.6), where the judge caught the planted total bug; a non-interactive Claude Code run of the shipped skill; and make-diagram's own page check.
 
-Not verified, and listed below: a hosted model provider, a real GitHub PR comment, interactive Claude Code use, a fresh project from `init`, your own apps, and installing the packed tarball.
+Not verified, and listed below: a hosted model provider, a real GitHub PR comment (deferred to the CI branch, D196), interactive Claude Code use, a fresh project from `init`, your own apps, and installing the packed tarball.
 
 ### Start here
 
@@ -79,9 +79,9 @@ The local Ollama path is verified (D136). These check a hosted OpenAI-compatible
   2. Run the checkout spec, then restore both with git
   - You should see: Steps end skipped-budget, nothing gates on them, and the exit code is 3 when no other finding gates.
 
-### GitHub Action and PR comment
+### Deferred to the CI branch (D196): GitHub Action and PR comment
 
-Needs a repository with pull requests and a reachable preview URL. Until the smokejumper org exists, point uses: at this repo's action folder on the feat/v0.1 branch (decisions-pending P3).
+Not part of 0.1.0: the release ships without the Action and `init` writes no workflow, so skip this group before publishing. The items stay for the CI branch. They need a repository with pull requests and a reachable preview URL, and a tag that carries the tested Action (the v0.1.0 tag holds the untested folder: use action@<release-tag> of the new tag).
 
 - [ ] The Action runs on a PR
   1. Add the workflow from action/README.md to a test repository (actions/checkout with fetch-depth: 0)
@@ -123,7 +123,7 @@ A non-interactive run passed (D138). These check everyday interactive use.
 - [ ] init in a fresh Next.js app
   1. npx create-next-app@latest sj-try (defaults)
   2. node <smokejumper>/packages/cli/dist/cli.js init --cwd sj-try, where <smokejumper> is this repo
-  - You should see: It writes the config (.mts when package.json has no type: module), smokejumper/specs, an auth setup script, .github/workflows/smokejumper.yml and .gitignore lines; framework nextjs-app.
+  - You should see: It writes the config (.mts when package.json has no type: module), smokejumper/specs, an auth setup script and .gitignore lines, and no GitHub workflow (D196); framework nextjs-app.
 - [ ] A second init changes nothing
   1. Run the same init again
   - You should see: Every file is listed as skipped, and the existing ones are unchanged.
