@@ -9,6 +9,7 @@ import { chromium, type BrowserServer } from 'playwright';
 import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
+import { watchServer } from './eval-servers.ts';
 import { gate, lintManifest, scoreRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
 import { anonymousCrawlTarget, isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
@@ -167,7 +168,22 @@ async function planCheck(): Promise<{ ok: boolean; drafted: number; detail: stri
 const servers: ChildProcess[] = [];
 let backends: Backends | undefined;
 let browserServer: BrowserServer | undefined;
+let stopping = false;
+
+/** Watches a server the eval started: the returned promise rejects when it dies mid-run (see `watchServer`). The no-op catch only marks it handled, so a death between two races is not an unhandled rejection; a race still sees the rejection. */
+function watchSpawned(child: ChildProcess, name: string): Promise<never> {
+  const watcher = watchServer(child, name, () => stopping);
+  watcher.catch(() => undefined);
+  return watcher;
+}
+
+/** Runs `work` and fails with the watcher's error when a server it needs dies first, so unreachable pages are an eval error and not false positives. */
+function whileServersLive<T>(work: Promise<T>, watchers: Array<Promise<never>>): Promise<T> {
+  return Promise.race([work, ...watchers]);
+}
+
 function stopServers(): void {
+  stopping = true;
   for (const server of servers) {
     if (!server.pid) continue;
     try {
@@ -205,8 +221,8 @@ function readPreviewOrigin(preview: ChildProcess, ms: number): Promise<string> {
   });
 }
 
-/** Builds the held-out app, starts its two backends and `vite preview` on free ports, and returns the target to run the CLI against. */
-async function startHeldOut(): Promise<Target> {
+/** Builds the held-out app, starts its two backends and `vite preview` on free ports, and returns the target to run the CLI against and the watcher of the preview server. */
+async function startHeldOut(): Promise<{ target: Target; watcher: Promise<never> }> {
   await build('held-out build', process.execPath, [viteBin, 'build'], heldOutDir);
   backends = await startBackends();
   const runtimeEnv = { HELD_OUT_API_ORIGIN: backends.apiOrigin, HELD_OUT_THIRD_PARTY_ORIGIN: backends.thirdPartyOrigin };
@@ -217,9 +233,10 @@ async function startHeldOut(): Promise<Target> {
     detached: true,
   });
   servers.push(preview);
+  const watcher = watchSpawned(preview, 'vite preview');
   const origin = await readPreviewOrigin(preview, 60_000);
   await waitFor200(`${origin}/`, 60_000);
-  return { name: 'held-out-vite', dir: heldOutDir, baseURL: origin, env: { ...runtimeEnv, PREVIEW_URL: origin } };
+  return { target: { name: 'held-out-vite', dir: heldOutDir, baseURL: origin, env: { ...runtimeEnv, PREVIEW_URL: origin } }, watcher };
 }
 
 interface ScoredRun {
@@ -350,7 +367,9 @@ async function main(): Promise<number> {
   ]);
   console.log(`fixture build: ${fixtureState}`);
 
-  servers.push(spawn(process.execPath, [join(root, 'scripts', 'fixture.ts'), 'start'], { cwd: root, env: { ...env, FIXTURE_PORT: String(port) }, stdio: 'ignore', detached: true }));
+  const fixtureServer = spawn(process.execPath, [join(root, 'scripts', 'fixture.ts'), 'start'], { cwd: root, env: { ...env, FIXTURE_PORT: String(port) }, stdio: 'ignore', detached: true });
+  servers.push(fixtureServer);
+  const fixtureWatcher = watchSpawned(fixtureServer, 'the buggy-shop fixture server');
   try {
     await waitFor200(`${baseURL}/`, 60_000);
     const manifests = {
@@ -367,7 +386,7 @@ async function main(): Promise<number> {
     const ws = browserServer.wsEndpoint();
 
     // The two apps run one after the other: a pass of one never competes with a pass of the other for the CPU.
-    const buggyShop = await scoreTarget({ name: 'buggy-shop', dir: fixtureDir, baseURL, env: {} }, manifests.buggyShop, ws);
+    const buggyShop = await whileServersLive(scoreTarget({ name: 'buggy-shop', dir: fixtureDir, baseURL, env: {} }, manifests.buggyShop, ws), [fixtureWatcher]);
     console.log('\n== buggy-shop (Next.js) ==');
     const scoresPass = printScores(buggyShop);
     const planned = await planCheck();
@@ -377,7 +396,7 @@ async function main(): Promise<number> {
     for (const { run: r } of buggyShop) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
     console.log('\nnot scored: the shipping-total judge bug (needs a model).');
 
-    const heldOutScores = await scoreTarget(heldOut, manifests.heldOut, ws);
+    const heldOutScores = await whileServersLive(scoreTarget(heldOut.target, manifests.heldOut, ws), [heldOut.watcher]);
     console.log('\n== held-out-vite (Vite and React; its bugs differ from buggy-shop on purpose, scored separately) ==');
     const heldOutPass = printScores(heldOutScores);
     printPending(manifests.heldOut, heldOutScores);
