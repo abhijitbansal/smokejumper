@@ -12,12 +12,40 @@ const CONTROLS = /[\u0000-\u001f\u007f]+/g;
 // - after a `/`, a protocol-relative `//user:password@host`, whose password holds no `/`.
 const BARE_USER_INFO = /(?<=^|[\s"'])[^\s/?#@:"'<>]+:(?!\/\/)[^\s?#"'<>]+@|(?<=\/)[^\s/?#@:"'<>]+:[^\s/?#"'<>]+@/g;
 
+// A `scheme://` word, up to the first quote, space or angle bracket.
+const SCHEME_WORD = /([a-z][a-z0-9+.-]*:\/\/)([^\s"'<>]*)/gi;
+
+function parses(word: string): boolean {
+  try {
+    new URL(word);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `scheme://user:pa/ss@host/x`: a password with `/`, `#` or `?` ends the authority for the URL standard, so `new URL`
+ * rejects the word. A rejected typed value is echoed in an error line, so everything up to the last `@` of the word
+ * counts as user info. A word that parses is left alone (`https://host/a@b` keeps its `@`).
+ * Cost: a rejected URL with an `@` in its path loses the part before it. A password that starts with a number and then
+ * a `/` (`ci:123/ss@host`) parses as host and port, and is not seen here.
+ */
+function redactRejectedUserInfo(text: string): string {
+  return text.replace(SCHEME_WORD, (word: string, scheme: string, rest: string) => {
+    const lastAt = rest.lastIndexOf('@');
+    if (lastAt < 0 || parses(word)) return word;
+    return `${scheme}REDACTED@${rest.slice(lastAt + 1)}`;
+  });
+}
+
 /**
  * A URL that a user typed, for an error line: `redactText` (user info after `scheme://`, sensitive query values), then
- * the user info that has no `scheme://` in front of it. A typed value that is rejected may be any of these shapes.
+ * a rejected `scheme://` word read to its last `@`, then the user info that has no `scheme://` in front of it. A typed
+ * value that is rejected may be any of these shapes.
  */
 export function redactTyped(text: string): string {
-  return redactText(text).replace(BARE_USER_INFO, 'REDACTED@');
+  return redactRejectedUserInfo(redactText(text)).replace(BARE_USER_INFO, 'REDACTED@');
 }
 
 /** The first line of an error message, or `unknown error` when it has none (`''.split('\n')[0]` is `''`, which `??` keeps). */

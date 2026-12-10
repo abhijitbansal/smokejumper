@@ -9,6 +9,11 @@ describe('redactTyped', () => {
     ['user info without a scheme, password with an at sign (no leak of the part after it)', 'ci:p@ss@host', 'REDACTED@host'],
     ['user info without a scheme, password with a slash', 'ci:pa/ss@host', 'REDACTED@host'],
     ['user info without a scheme, password with a slash and an at sign', 'ci:p/a@ss@host/x', 'REDACTED@host/x'],
+    ['user info after a scheme, password with a slash (the URL parser rejects it)', 'https://ci:pa/ss@host/x', 'https://REDACTED@host/x'],
+    ['user info after a scheme, password with a hash', 'https://ci:p#ss@host/x', 'https://REDACTED@host/x'],
+    ['user info after a scheme, password with a question mark', 'https://ci:p?ss@host/', 'https://REDACTED@host/'],
+    ['user info after a scheme, password with a slash and an at sign', 'https://ci:p/a@ss@host/x', 'https://REDACTED@host/x'],
+    ['a rejected URL inside a quoted message', 'bad "https://ci:pa/ss@host/x" given', 'bad "https://REDACTED@host/x" given'],
     ['protocol-relative user info with an at sign', '//ci:p@ss@host/x', '//REDACTED@host/x'],
     ['a typed value inside a quoted message', 'bad "ci:p@ss@host" given', 'bad "REDACTED@host" given'],
   ])('redacts %s', (_label, input, expected) => {
@@ -18,6 +23,8 @@ describe('redactTyped', () => {
   it.each([
     ['an at sign in the path of a URL with a scheme', 'https://host/a@b'],
     ['an at sign in the path after a port', 'https://host:8080/a@b'],
+    ['an at sign in the path after a port and a path (the URL parses)', 'https://host:8080/a/b@c'],
+    ['an at sign in the query of a URL with a scheme', 'https://host/x?e=a@b'],
     ['a plain host', 'localhost'],
     ['a host and port with no at sign', 'host:3000/path'],
   ])('leaves %s as it is', (_label, input) => {
