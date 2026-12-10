@@ -378,23 +378,41 @@ describe('renderHtml', () => {
       expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>/g)).toHaveLength(2);
       expect(body).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · 375 px</td>');
       expect(body).toContain('<td class="nowrap"><code>/about</code></td><td class="nowrap">layout · low · low conf · 375 px</td>');
-      expect(body).toContain('<thead><tr><th scope="col">Route</th><th scope="col">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead>');
-      expect(body).toContain('Typo in the heading');
+      expect(body).toContain('<thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead>');
+      expect(body).toContain('<td class="review-text">Typo in the heading</td>');
+      expect(body).toContain('<td class="review-text">The h1 reads &quot;Pricng&quot;<p>Suggestion: Write &quot;Pricing&quot;</p></td><td class="review-text">heading &quot;Pricng that scales&quot;</td>');
       expect(body).toContain('The h1 reads &quot;Pricng&quot;');
       expect(body).toContain('heading &quot;Pricng that scales&quot;');
       expect(body).toContain('Write &quot;Pricing&quot;');
     });
 
     // field test: at 1280 px the narrow columns wrapped one or two letters per line ("Ro ute", "me diu m", "/te lem etr y/")
-    // because `code` breaks anywhere and the page lets any word break; the narrow cells must not wrap at all
-    it('keeps the route and kind cells of every row from breaking inside a word', () => {
+    // because `code` breaks anywhere and the page lets any word break, which also shrinks a column to one letter. A real
+    // browser at 1280 px (a scratch render, read by eye) showed the short cells, the Route and Kind headers of a table
+    // whose routes are all short, and the Title column all had to be protected; the markup below is what does that.
+    it('keeps the route and kind cells and their headers from wrapping, and gives the text cells a minimum width that breaks only at spaces', () => {
       const html = reviewed([typo, { ...typo, route: '/telemetry/', viewport: 1440, severity: 'high', confidence: 'medium' }]);
       const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
       const rows = body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>.*?<\/tr>/g) ?? [];
       expect(rows).toHaveLength(2);
-      for (const row of rows) expect(row.startsWith('<tr><td class="nowrap"><code>'), row).toBe(true);
+      for (const row of rows) {
+        expect(row.startsWith('<tr><td class="nowrap"><code>'), row).toBe(true);
+        expect(row.match(/<td class="review-text">/g), row).toHaveLength(3);
+      }
       expect(rows[1]).toContain('<td class="nowrap"><code>/telemetry/</code></td><td class="nowrap">wording · high · medium conf · 1440 px</td>');
       expect(html).toContain('.nowrap{white-space:nowrap}');
+      expect(html).toContain('.review-text{min-width:11rem;overflow-wrap:break-word}');
+    });
+
+    it('leaves the findings and judgments tables as they were: no nowrap or review-text cell outside the review section', () => {
+      const html = renderHtml(
+        report([finding()], { judgments: [{ specId: 'a', route: '/a', invariant: 'Looks right', verdict: 'pass', reason: 'ok', evidence: {} }] }),
+      );
+      const body = html.slice(html.indexOf('</style>'));
+      expect(body).not.toContain('class="nowrap"');
+      expect(body).not.toContain('class="review-text"');
+      expect(body).toContain('>Judgments</h2>'); // positive control: the judgments table is rendered
+      expect(body).toContain('<table><caption>1 findings in 1 row');
     });
 
     it('says so when the review has no findings', () => {

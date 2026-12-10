@@ -29,6 +29,7 @@ a{color:var(--link)}
 dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px}dt{font-weight:600}dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .muted{color:var(--muted)}
 .nowrap{white-space:nowrap}
+.review-text{min-width:11rem;overflow-wrap:break-word}
 `;
 
 const VITALS: Record<string, { label: string; unit: string }> = {
@@ -142,15 +143,17 @@ function reviewSection(review: Review): string {
   const who = by.length === 0 ? 'Reviewer not named' : `Reviewed by ${by.map(e).join(' in ')}`;
   const intro = `<p class="muted">Advisory only; never gating.</p><p class="muted">${who}, attached ${e(review.ingestedAt)}.</p>`;
   if (review.findings.length === 0) return section('AI review (advisory)', `${intro}<p>The reviewer found nothing to report.</p>`);
-  // Route and kind are short, so they do not wrap (`.nowrap`): a narrow column of a table that must fit 1100 px otherwise
-  // breaks a word one or two letters per line. The long columns (title, detail, evidence) keep the page's wrapping.
+  // The page lets any word break anywhere (`overflow-wrap:anywhere`), which also shrinks a column's minimum width to one
+  // letter, so a table that must fit 1100 px broke words one or two letters per line (field test at 1280 px). Route and
+  // kind are short and never wrap (`.nowrap`, header cells too); title, detail and evidence get a minimum width and break
+  // only at a space (`.review-text`), or inside a word only when one word is longer than the cell (a long URL).
   const rows = review.findings
     .map((f) => {
       const kind = `${e(f.category)} · ${e(f.severity)} · ${e(f.confidence)} conf · ${f.viewport === undefined ? 'all widths' : `${e(f.viewport)} px`}`;
-      return `<tr><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td>${e(f.title)}</td><td>${e(f.detail)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}</td><td>${e(f.evidence)}</td></tr>`;
+      return `<tr><td class="nowrap"><code>${e(f.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(f.title)}</td><td class="review-text">${e(f.detail)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}</td><td class="review-text">${e(f.evidence)}</td></tr>`;
     })
     .join('');
-  const table = `<table><caption>${e(review.findings.length)} ${review.findings.length === 1 ? 'finding' : 'findings'} from a review of the pages (the code checks' findings are above)</caption><thead><tr><th scope="col">Route</th><th scope="col">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
+  const table = `<table><caption>${e(review.findings.length)} ${review.findings.length === 1 ? 'finding' : 'findings'} from a review of the pages (the code checks' findings are above)</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
   return section('AI review (advisory)', `${intro}${scrollTable('AI review table', table)}`);
 }
 
