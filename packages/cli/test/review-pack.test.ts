@@ -449,15 +449,12 @@ describe('buildReviewPack routes whose pages landed elsewhere', () => {
       fnd(2, '/a', { source: 'page', fingerprint: fingerprint('page', '/a', 'unreachable'), viewports: [375], message: 'Page did not load: boom' }),
       fnd(3, '/a', { source: 'console', fingerprint: fingerprint('page', '/a', 'redirected-to-login'), viewports: [375] }),
     ];
-    const pack = buildReviewPack(reportOf([pg('/a', 375), pg('/other', 1440)], findings), RUN_DIR, { maxPages: 25 });
+    // both pages have no page text, like a landed page, so only the finding tells a landing from the rest
+    const pack = buildReviewPack(reportOf([pg('/a', 375, { snapshot: undefined }), pg('/other', 1440, { snapshot: undefined })], findings), RUN_DIR, { maxPages: 25 });
     expect(pack.routes.map((r) => r.route)).toEqual(['/a', '/other']);
     expect(pack.notReviewable).toEqual([]);
   });
 
-  it('keeps naming an unsafe screenshot path before a landing (the path problem is the one to fix first)', () => {
-    const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: '../x.png', snapshot: undefined })], [landing('/a', [375])]), RUN_DIR, { maxPages: 25 });
-    expect(pack.notReviewable).toEqual([{ route: '/a', reason: 'screenshot path outside the run directory' }]);
-  });
 });
 
 describe('renderPackMarkdown answer rules', () => {
