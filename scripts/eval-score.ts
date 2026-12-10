@@ -239,5 +239,8 @@ export function gate(score: Score): { pass: boolean; reasons: string[] } {
   }
   if (score.unvisited.length > 0) reasons.push(`clean control(s) and trap(s) whose route no completed page pass reached: ${score.unvisited.join(', ')}`);
   if (score.budgetExhausted) reasons.push('the run exhausted its budget, so it did not test everything');
+  if (score.pending.found > 0) {
+    reasons.push(`${score.pending.found} pending item(s) are now detected; remove the pending flag and its reason from the manifest in the change that added the check`);
+  }
   return { pass: reasons.length === 0, reasons };
 }

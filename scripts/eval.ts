@@ -270,15 +270,12 @@ function printScores(results: ScoredRun[]): boolean {
   return pass;
 }
 
-/** The pending items and why they are not scored; a pending item that a run found says so, because its flag is now stale. */
-function printPending(manifest: ManifestItem[], results: ScoredRun[]): void {
+/** The pending items and why they are not scored. A pending item that a run found fails that run's gate (`gate`), because its flag is stale. */
+function printPending(manifest: ManifestItem[]): void {
   const pending = manifest.filter((i) => i.pending);
   if (pending.length === 0) return;
   console.log('\npending (planted bugs no check detects yet, not in recall):');
   for (const i of pending) console.log(`  ${i.id} [${i.modes.join(', ')}]: ${i.pendingReason ?? ''}`);
-  for (const { run, score } of results) {
-    if (score.pending.found > 0) console.log(`  NOTE (${run.mode}): ${score.pending.found} pending item(s) are now detected; remove the pending flag (and its reason) with the check change that did it`);
-  }
 }
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
@@ -396,7 +393,7 @@ async function main(): Promise<number> {
     const heldOutScores = await whileServersLive(scoreTarget(heldOut.target, manifests.heldOut, ws), [heldOut.watcher]);
     console.log('\n== held-out-vite (Vite and React; its bugs differ from buggy-shop on purpose, scored separately) ==');
     const heldOutPass = printScores(heldOutScores);
-    printPending(manifests.heldOut, heldOutScores);
+    printPending(manifests.heldOut);
     console.log('\nfindings per route:');
     for (const { run: r } of heldOutScores) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
 

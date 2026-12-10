@@ -312,12 +312,13 @@ describe('scoreRun', () => {
       expect(gate(s)).toEqual({ pass: true, reasons: [] });
     });
 
-    it('a pending planted bug that is found is reported and is not a false positive', () => {
+    it('a pending planted bug that is found is not a false positive, and fails the gate until the flag is removed', () => {
       const f = finding({ source: 'vitals', route: '/slow', message: 'lcp 4s', selector: undefined });
       const s = scoreRun(report([finding(), f]), [bug(), pending], opts);
       expect(s.pending).toEqual({ found: 1, total: 1 });
       expect(s.falsePositives).toEqual([]);
-      expect(gate(s).pass).toBe(true);
+      expect(gate(s).pass).toBe(false);
+      expect(gate(s).reasons.join(' ')).toMatch(/1 pending item\(s\) are now detected/);
     });
 
     it('a pending item outside the mode is not in the pending total', () => {
