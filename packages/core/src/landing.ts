@@ -59,12 +59,14 @@ export interface LandingFindingOptions {
 /**
  * The hint after a same-site move (2.3 #3, D228). A move to the same scheme or to https names the cure, `baseURL` in a
  * run and the start URL in a crawl. A move from https to http names none: `http://` as a `baseURL` would send
- * `http.headers` in clear text, and D198 never sends them to an origin reached by a downgrade.
+ * `http.headers` in clear text, and D198 never sends them to an origin a crawl start URL reached by a downgrade. The text
+ * does not say the headers are never sent there: Playwright puts them back on every hop of a redirect the app itself
+ * makes (D156), so that claim would be false for a page pass.
  */
 function sameSiteHint(requested: string, landed: string, options: LandingFindingOptions): string {
   if (!isSameSiteMove(requested, landed)) return '';
   if (new URL(requested).protocol === 'https:' && new URL(landed).protocol === 'http:') {
-    return ' (the same site redirected from https to http; http.headers and http.credentials are not sent to the http origin)';
+    return ' (the same site redirected from https to http; do not point the run at the http origin, which would send http.headers and http.credentials in clear text)';
   }
   const origin = new URL(landed).origin;
   return ` (the same site under another scheme or www.: ${options.crawl === true ? `start the crawl at ${origin}` : `set baseURL to ${origin}`})`;

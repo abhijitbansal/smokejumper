@@ -120,10 +120,10 @@ describe('landingFinding', () => {
   });
 
   // Mcore1 m4: advising `baseURL: http://x` after an https to http redirect would send http.headers in clear text (D198)
-  it('advises no http baseURL after a downgrade, and says the headers are not sent there', () => {
+  it('advises no http baseURL after a downgrade, and warns that it would send the headers in clear text', () => {
     const f = landingFinding('redirected-offsite', 'https://example.com/pricing', 'http://example.com/pricing');
     expect(f.message).toBe(
-      'Page was redirected to another origin (http://example.com) and not checked there: https://example.com/pricing landed on http://example.com/pricing (the same site redirected from https to http; http.headers and http.credentials are not sent to the http origin)',
+      'Page was redirected to another origin (http://example.com) and not checked there: https://example.com/pricing landed on http://example.com/pricing (the same site redirected from https to http; do not point the run at the http origin, which would send http.headers and http.credentials in clear text)',
     );
     expect(f.message).not.toContain('set baseURL');
   });
@@ -156,7 +156,7 @@ describe('landingFinding', () => {
 
   it('gives the downgrade wording, not an http start URL, in a crawl', () => {
     const f = landingFinding('redirected-offsite', 'https://example.com/a', 'http://example.com/a', { crawl: true });
-    expect(f.message).toContain('(the same site redirected from https to http; http.headers and http.credentials are not sent to the http origin)');
+    expect(f.message).toContain('(the same site redirected from https to http; do not point the run at the http origin, which would send http.headers and http.credentials in clear text)');
     expect(f.message).not.toContain('start the crawl at');
     expect(f.message).not.toContain('baseURL');
   });
