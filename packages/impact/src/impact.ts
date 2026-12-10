@@ -606,7 +606,8 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     }
     for (const route of result.newRoutes) newRoutes.add(route);
     if (result.escalation) escalations.push(result.escalation);
-    if (result.warning) warnings.push(result.warning);
+    // The tsconfig warning has the same text for every file; per-file warnings name their file and never repeat.
+    if (result.warning && !warnings.includes(result.warning)) warnings.push(result.warning);
   }
 
   // A spec whose route no page file serves (an Astro base or default locale the config does not
