@@ -388,6 +388,15 @@ describe('review --ingest', () => {
     expect(await readFile(join(dir, 'report.html'), 'utf8')).not.toContain('token=sk9x');
   });
 
+  it('accepts a title that is exactly 120 characters once redacted, and stores it in full', async () => {
+    const { cwd, dir } = await ingestProject();
+    const title = `${'x'.repeat(106)} ?key=1`;
+    expect(title).toHaveLength(113);
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf({ ...GOOD_FINDING, title }))]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings[0].title).toBe(`${'x'.repeat(106)} ?key=REDACTED`);
+  });
+
   it('resolves the answer file against --cwd and the run by its id', async () => {
     const { cwd, dir } = await ingestProject();
     await writeAnswer(dir, answerOf(GOOD_FINDING));
@@ -453,6 +462,18 @@ describe('review --ingest', () => {
       expect(r.code).toBe(2);
       expect(r.stderr.match(/\n {2}findings\[\d+\]\.category: /g)).toHaveLength(50);
       expect(r.stderr).toContain('and 10 more');
+      expect(await unchanged()).toBe(true);
+    });
+
+    // redaction lengthens "?key=1" by 7 characters ("?key=REDACTED"), so the limits apply to the text as stored
+    it('rejects a title that is 120 characters long before redaction and longer after, with a findings[i].title error', async () => {
+      const title = `${'x'.repeat(113)} ?key=1`;
+      expect(title).toHaveLength(120);
+      const { r, unchanged } = await rejected({ reviewer: {}, findings: [{ ...GOOD_FINDING, title }] });
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toMatch(/^error: .*bad\.json is not a valid review answer:\n {2}findings\[0\]\.title: /);
+      expect(r.stderr).not.toContain('unexpected failure');
       expect(await unchanged()).toBe(true);
     });
 

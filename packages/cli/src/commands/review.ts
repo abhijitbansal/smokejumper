@@ -74,13 +74,15 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   } catch (e) {
     return usageError(io, `${plainLine(answerFile)} is not valid JSON: ${firstLine((e as Error).message)}`);
   }
-  const checked = validateReviewAnswer(answer, { routes: runRoutes(report), widths: runWidths(report) });
+  // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
+  // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
+  const checked = validateReviewAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report) });
   if (!checked.ok) {
     const shown = checked.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
     const more = checked.errors.length - MAX_ERRORS_SHOWN;
     return usageError(io, `${plainLine(answerFile)} is not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
-  const review = redactDeep({ reviewer: checked.answer.reviewer, ingestedAt: new Date().toISOString(), findings: checked.answer.findings });
+  const review = { reviewer: checked.answer.reviewer, ingestedAt: new Date().toISOString(), findings: checked.answer.findings };
   const next = { ...raw, review };
   const html = renderHtml(ReportSchema.parse(next) as Report);
   await writeFile(join(dir, 'report.json'), `${JSON.stringify(next, null, 2)}\n`);
