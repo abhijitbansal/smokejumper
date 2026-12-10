@@ -1696,6 +1696,62 @@ describe('executeRun', () => {
         }
       });
 
+      // Mcore1 m2: a hop that answers 200 to the bare probe is trusted and probed again with the header; when only that
+      // authorized probe shows a further move, the hop was never the last origin and must not stay trusted.
+      it('a hop that redirects only when the header is present is not trusted after that move: a later probe of it carries no header', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': (req, res) => {
+              if (!onWww(req)) return respond.redirect(`http://www.localhost:${site.port}/`)(req, res);
+              // www. looks like a plain page to a bare probe, and moves on to the typed host only for an authorized one
+              if (req.headers['x-bypass'] === 's3cret') return respond.redirect(`http://localhost:${site.port}/home`)(req, res);
+              return page('Hop')(req, res);
+            },
+            '/home': page('Home'),
+            '/probe': page('Probe'),
+          },
+        });
+        const probed: Array<{ origin: string; status: number | null }> = [];
+        const asker: CheckPlugin = {
+          id: 'broken-links',
+          listener: false,
+          create: (ctx) => ({
+            async setup() {},
+            async collect() {
+              for (const origin of [`http://www.localhost:${site.port}`, `http://localhost:${site.port}`]) {
+                probed.push({ origin, status: (await ctx.links.check(`${origin}/probe`)).status });
+              }
+            },
+            async evaluate() {
+              return [];
+            },
+          }),
+        };
+        try {
+          const start = `http://localhost:${site.port}/`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [asker], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => p.url)).toEqual([`http://localhost:${site.port}/home`]);
+          // both probes were answered (positive control: the asker ran and reached the server)
+          expect(probed.map((p) => p.status)).toEqual([200, 200]);
+          const wwwProbe = site.requests.filter((r) => onWww(r) && r.url === '/probe');
+          expect(wwwProbe.length).toBeGreaterThan(0);
+          expect(wwwProbe.filter((r) => r.headers['x-bypass'] !== undefined)).toEqual([]);
+          // the typed origin is still trusted, so its probe carries the header
+          const typedProbe = site.requests.filter((r) => !onWww(r) && r.url === '/probe');
+          expect(typedProbe.length).toBeGreaterThan(0);
+          expect(typedProbe.map((r) => r.headers['x-bypass'])).toEqual(typedProbe.map(() => 's3cret'));
+          // the one send D198 accepts: the re-probe of the hop itself
+          const sentToWww = site.requests.filter((r) => onWww(r) && r.headers['x-bypass'] !== undefined);
+          expect(sentToWww.map((r) => r.url)).toEqual(sentToWww.map(() => '/'));
+        } finally {
+          await site.close();
+        }
+      });
+
       // `http` also carries the TLS opt-out: the page pass builds its browser context from it, so the origin the crawl
       // ends on must still get it when `http` holds no header or credential (a self-signed https preview).
       it('a moved-to origin keeps the TLS opt-out for its pages when http holds no header and no credential', async () => {

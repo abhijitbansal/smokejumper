@@ -411,6 +411,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         let probedFrom = url;
         let moves = 0;
         let downgraded = false;
+        // the origin that was trusted in this loop and probed again with access: if that probe moves on, it was a hop
+        let reprobed: string | null = null;
         while (isStart) {
           const to = normalizeUrl(res.finalUrl ?? probedFrom);
           if (new URL(to).origin === origin) {
@@ -418,8 +420,15 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             // trusted even when `http` holds no header: the page pass takes the TLS opt-out from the same options
             trustedOrigins.add(origin);
             if (!hasAccess) break;
+            reprobed = origin;
             res = await links.check(probedFrom);
             continue;
+          }
+          // a hop that moves on only for an authorized request was trusted for that one re-probe (D198); it is not the
+          // last origin, so it stops being trusted and no later probe or page of it carries the header (D228)
+          if (reprobed === origin) {
+            trustedOrigins.delete(origin);
+            reprobed = null;
           }
           if (!isSameSiteMove(probedFrom, to)) {
             throw new InfraError(`cannot crawl ${url}: it redirects to ${to}, another site; start the crawl at ${to} to crawl that site`);
