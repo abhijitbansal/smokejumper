@@ -182,6 +182,19 @@ async function stubbedEvalOutput(dir: string, evalStep: Step, exitCode: number, 
   }
 }
 
+/** The shell line of a step that launches astro, as written in the workflow. */
+function launchLine(script: string): string {
+  const line = script.split('\n').find((l) => l.includes('node_modules/.bin/astro'));
+  if (line === undefined) throw new Error('no line launches node_modules/.bin/astro');
+  return line.trim();
+}
+
+/** Whitespace-separated arguments after the astro binary: what astro receives, token by token. */
+function previewArgs(script: string): string[] {
+  const tokens = launchLine(script).split(/\s+/);
+  return tokens.slice(tokens.indexOf('node_modules/.bin/astro') + 1);
+}
+
 describe('real-targets foundry job without the token secret', () => {
   const job = workflow.jobs.foundry as Job;
   const gate = stepById(job, 'gate');
@@ -237,9 +250,12 @@ describe('real-targets foundry job without the token secret', () => {
     const preview = stepById(job, 'preview-foundry');
     const evalStep = stepById(job, 'eval');
     expect(build.run).toContain('astro build');
-    expect(preview.run).toContain('astro preview');
-    const host = /--host (\S+)/.exec(preview.run as string)?.[1];
-    const port = /--port (\d+)/.exec(preview.run as string)?.[1];
+    const args = previewArgs(preview.run as string);
+    expect(args.slice(0, 1)).toEqual(['preview']);
+    const host = args[args.indexOf('--host') + 1];
+    const port = args[args.indexOf('--port') + 1];
+    expect(args.indexOf('--host')).toBeGreaterThan(0);
+    expect(args.indexOf('--port')).toBeGreaterThan(0);
     expect(evalStep.env?.TARGET_URL).toBe(`http://${host}:${port}/`);
   });
 
@@ -250,7 +266,8 @@ describe('real-targets foundry job without the token secret', () => {
 
   it('starts the preview server binary itself, so the recorded pid is the server and not an npx wrapper', () => {
     const run = stepById(job, 'preview-foundry').run as string;
-    expect(run).toContain('node_modules/.bin/astro preview');
+    const tokens = launchLine(run).split(/\s+/);
+    expect(tokens.slice(0, 3)).toEqual(['nohup', 'node_modules/.bin/astro', 'preview']);
     expect(run).not.toContain('npx');
   });
 });
