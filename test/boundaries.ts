@@ -62,7 +62,7 @@ function walk(dir: string, out: string[] = []): string[] {
     if (entry === 'node_modules' || entry === 'dist' || entry === '.next') continue;
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) walk(full, out);
-    else if (/\.(ts|tsx|mts|js|mjs)$/.test(entry)) out.push(full);
+    else if (/\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(entry)) out.push(full);
   }
   return out;
 }
@@ -84,7 +84,7 @@ export function collectWorkspace(root: string): PackageInfo[] {
         ...(manifest.devDependencies as Record<string, string> | undefined),
         ...(manifest.peerDependencies as Record<string, string> | undefined),
       });
-      const srcDirs = group === 'packages' ? ['src'] : ['app', 'lib', 'src', 'smokejumper.config.ts'];
+      const srcDirs = group === 'packages' ? ['src'] : ['app', 'lib', 'src', 'smokejumper.config.ts', 'vite.config.js', 'vite.config.ts', 'next.config.ts'];
       const imports = new Set<string>();
       for (const sub of srcDirs) {
         const target = join(pkgDir, sub);
