@@ -75,7 +75,7 @@ describe('review writes the pack', () => {
     expect(md).toContain(join(dir, 'snapshots', 'pricing@1440.yml'));
     for (const heading of ['### wording', '### visual', '### layout', '### ux', '### content', '### consistency', '### accessibility']) expect(md).toContain(heading);
     expect(md).toContain(`smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`);
-    expect(md).toContain('[high] overflow: Text is clipped horizontally');
+    expect(md).toContain('[high] overflow: `Text is clipped horizontally`');
     expect(md).toContain(join(dir, 'review', 'findings.schema.json'));
   });
 
@@ -88,6 +88,7 @@ describe('review writes the pack', () => {
       runDir: dir,
       run: { id: RUN_ID, mode: 'run', baseURL: 'http://localhost:3100' },
       widths: [375, 1440],
+      runWidths: [375, 1440],
       notReviewable: [],
       omittedRoutes: 0,
       answerPath: join(dir, 'review', 'answer.json'),
@@ -187,6 +188,46 @@ describe('review finds the run', () => {
   });
 });
 
+describe('review refuses a run directory that would break the commands in pack.md', () => {
+  it.each([['a newline', 'run\n## Rules'], ['a tab', 'run\tx'], ['an escape', 'run\u001b[31mx'], ['a DEL', 'run\u007fx']])(
+    'exits 2, names the control character and writes nothing for a run directory with %s',
+    async (_name, dirName) => {
+      const { cwd, dir } = await project(TWO_ROUTES(), dirName);
+      const r = await review(cwd, [dir]);
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toMatch(/^error: the run directory .* holds a control character \(a newline, a tab or similar\)/);
+      expect(r.stderr.trimEnd().split('\n')).toHaveLength(1); // the path is printed as plain text: no line of its own
+      expect(await readdir(dir)).not.toContain('review');
+    },
+  );
+
+  it('refuses it for --ingest too, and leaves the report as it was', async () => {
+    const { cwd, dir } = await project(TWO_ROUTES(), 'run\nx');
+    const before = await readFile(join(dir, 'report.json'), 'utf8');
+    const answer = join(cwd, 'answer.json');
+    await writeFile(answer, JSON.stringify({ reviewer: {}, findings: [] }));
+    const r = await review(cwd, [dir, '--ingest', answer]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('holds a control character');
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+  });
+
+  it('accepts a run directory with a space, a quote and a non-ASCII character (control for the refusal)', async () => {
+    const { cwd, dir } = await project(TWO_ROUTES(), `run é "q" 'z'`);
+    expect((await review(cwd, [dir])).code).toBe(0);
+  });
+});
+
+describe('review reads a report whose stored review is fully lenient', () => {
+  it('builds the pack for a report.json whose stored review has a 2,000-character title', async () => {
+    const finding = { route: '/pricing', category: 'wording', severity: 'low', confidence: 'low', title: 'T'.repeat(2000), detail: 'd', evidence: 'e' } as const;
+    const { cwd, dir } = await project({ ...TWO_ROUTES(), review: { reviewer: {}, ingestedAt: '2026-12-09T09:00:00.000Z', findings: [finding] } });
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 0, stderr: '' });
+  });
+});
+
 describe('review of a run with pages that never loaded', () => {
   it('says "screenshot path outside the run directory" for a report that points a screenshot elsewhere, not "page did not load"', async () => {
     const { cwd, dir } = await project(report([pg('/a', 375, { screenshot: '../../elsewhere.png' })]));
@@ -213,7 +254,7 @@ describe('review of a run with pages that never loaded', () => {
     expect(pack.routes.map((x: { route: string }) => x.route)).toEqual(['/ok']);
     expect(pack.notReviewable).toEqual([{ route: '/gone', reason: 'no screenshot (page did not load)' }]);
     const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
-    expect(md).toContain('/gone: no screenshot (page did not load)');
+    expect(md).toContain('- `/gone`: no screenshot (page did not load)');
     expect(md).not.toContain('screenshots/gone');
   });
 });
@@ -241,6 +282,7 @@ describe('review flags', () => {
     expect((await review(cwd, [dir, '--widths', '1440'])).code).toBe(0);
     const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
     expect(pack.widths).toEqual([1440]);
+    expect(pack.runWidths).toEqual([375, 1440]);
     expect(pack.routes[0].screenshots).toEqual({ '1440': 'screenshots/about@1440.png' });
   });
 
@@ -514,6 +556,27 @@ describe('review --ingest', () => {
       expect(r.code).toBe(2);
       expect(r.stderr).toMatch(/^error: .*bad\.json is not valid JSON/);
       expect(await unchanged()).toBe(true);
+    });
+
+    // JSON.parse puts a snippet of the input in its message; an answer path that points at a .env must not echo it
+    it('does not echo any of a file that is not JSON: SECRET=abc stays out of stderr', async () => {
+      const { r, dir, unchanged } = await rejected('SECRET=abc\nTOKEN=hunter2');
+      expect(r.code).toBe(2);
+      // the whole line: the file, and that it is not JSON; the run directory's own name holds "abc" (RUN_ID), so no substring check on it
+      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON\n`);
+      expect(r.stderr).not.toContain('SECRET');
+      expect(r.stderr).not.toContain('hunter2');
+      expect(await unchanged()).toBe(true);
+    });
+
+    it.each([
+      ['a bad token on the second line', '{ "a": 1,\n  nope }', 'line 2, column 3'],
+      ['text after the JSON', '{"a":1} x', 'line 1, column 9'],
+      ['a file that ends too soon', '{\n"a":', 'line 2, column 5'],
+    ])('says where a file that is not JSON goes wrong, by line and column only: %s', async (_name, text, place) => {
+      const { r } = await rejected(text);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(new RegExp(`bad\\.json is not valid JSON \\(${place}\\)\\n$`));
     });
 
     it.each([['an array', '[]'], ['null', 'null'], ['a string', '"fine"']])('rejects %s as the answer', async (_name, text) => {

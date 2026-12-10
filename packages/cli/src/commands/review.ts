@@ -32,6 +32,22 @@ function isDirectoryArg(arg: string): boolean {
   return arg === '.' || arg === '..' || arg.includes('/') || arg.includes(sep);
 }
 
+// C0 controls (newline and ESC included) and DEL: a run directory that holds one breaks the commands pack.md prints
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
+/**
+ * `is not valid JSON`, with the line and column of the first problem when the parser says where it is. Never the parser's
+ * own message: it quotes a snippet of the file, and a file given by mistake (a `.env`) must not be echoed to a log (D233).
+ */
+function notJson(text: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  const at = /at position (\d+)/.exec(message);
+  const position = at !== null ? Number(at[1]) : /end of JSON input/.test(message) ? text.length : undefined;
+  if (position === undefined || position > text.length) return 'is not valid JSON';
+  const before = text.slice(0, position);
+  return `is not valid JSON (line ${before.split('\n').length}, column ${position - before.lastIndexOf('\n')})`;
+}
+
 async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {
   const file = join(dir, 'report.json');
   let text: string;
@@ -45,7 +61,7 @@ async function readReport(dir: string): Promise<{ report: Report; raw: Record<st
   try {
     raw = JSON.parse(text);
   } catch (e) {
-    return { error: `${file} is not valid JSON: ${firstLine((e as Error).message)}` };
+    return { error: `${plainLine(file)} ${notJson(text, e)}` };
   }
   const parsed = ReportSchema.safeParse(raw);
   if (parsed.success) return { report: parsed.data, raw: raw as Record<string, unknown> };
@@ -73,7 +89,7 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   try {
     answer = JSON.parse(text);
   } catch (e) {
-    return usageError(io, `${plainLine(answerFile)} is not valid JSON: ${firstLine((e as Error).message)}`);
+    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}`);
   }
   // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
@@ -151,6 +167,11 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       const run = await findRun(io, options, runArg, 'report.json');
       if (!run.ok) return usageError(io, run.message);
       dir = join(run.runsDir, run.id);
+    }
+
+    // the pack and the ingest command name this path in a shell block and in lines of pack.md: a newline would break them
+    if (CONTROL_CHARACTER.test(dir)) {
+      return usageError(io, `the run directory ${plainLine(dir)} holds a control character (a newline, a tab or similar); rename it, or copy the run to a folder whose path has none`);
     }
 
     const read = await readReport(dir);
