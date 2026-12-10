@@ -139,9 +139,10 @@ describe('review finds the run', () => {
 
   it('reads a run directory given relative to --cwd', async () => {
     const { cwd, dir } = await project();
-    const f = fakeIo(cwd);
-    const code = await runCli(['review', `./.smokejumper/runs/${RUN_ID}`], f.io);
-    expect(code).toBe(0);
+    // the process is in another folder: only --cwd leads to the project
+    const f = fakeIo(await makeTempDir('sj-elsewhere-'));
+    const code = await runCli(['review', `./.smokejumper/runs/${RUN_ID}`, '--cwd', cwd], f.io);
+    expect({ code, stderr: f.stderr() }).toEqual({ code: 0, stderr: '' });
     expect(f.stdout()).toBe(`${join(dir, 'review', 'pack.md')}\n`);
   });
 
