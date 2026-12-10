@@ -180,7 +180,7 @@ const EXAMPLE_ANSWER = `{
 
 const CHECKLIST: Array<[string, string]> = [
   ['wording', 'typos, grammar, placeholder text ("Lorem ipsum", "TODO", "Click here"), a date or number in a format that does not fit, a heading that contradicts the page, a label that does not say what the control does. Take the exact words from the page text file, not from the screenshot.'],
-  ['visual', 'what the screenshot shows: overlapping elements, text on a background it cannot be read on, an image that is stretched or missing, a card cut in half, an empty section, a broken-looking icon.'],
+  ['visual', 'what the screenshot shows: overlapping elements, text on a background it cannot be read on, an image that is stretched or missing, a card cut in half, an empty section, a broken-looking icon. A dev server\'s own overlay or toolbar in a screenshot (the Astro dev toolbar, the Next.js dev indicator, the Vite error overlay) is not a finding about the site, unless it is an error overlay: that means the page threw, so report it.'],
   ['layout', 'things that are inside the viewport but look wrong: misaligned columns, uneven spacing, content hugging the screen edge, a button wider than its card, a narrow screen that looks like the wide one squeezed.'],
   ['ux', 'two controls with the same label that go to different places, a dead end with no way on, a form with no visible submit, a destructive action next to a safe one with the same look, a heading level that skips.'],
   ['content', 'text that is wrong for the page (a price of 0, "undefined", "NaN", a product called by a different name than its heading), repeated blocks, a section with a heading and nothing under it.'],
@@ -240,7 +240,6 @@ export function renderPackMarkdown(pack: ReviewPack): string {
     '- Every finding needs evidence: quote the page text exactly as it is in the text file, or name the screenshot file you looked at and what it shows. No evidence, no finding.',
     '- One finding per problem. Merge the same problem seen at two widths into one finding and name the widths in the detail.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
-    '- A dev server\'s own overlay or toolbar in a screenshot (the Astro dev toolbar, the Next.js dev indicator, the Vite error overlay) is not a finding about the site, unless it is an error overlay: that means the page threw, so report it.',
     '- Do not change any code or file of the project because of a finding.',
     '',
     '## Attach the answer',
