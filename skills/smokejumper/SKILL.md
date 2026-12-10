@@ -25,7 +25,7 @@ Code checks decide pass or fail. A model is used only for flow steps missing fro
 
 For a page with no spec, or a quick look at one URL (same checks and cleanup):
 `npx smokejumper crawl http://localhost:<port>/<path> --max-pages 1 --dev-server`
-Use the origin of the config's `baseURL`: another host or port prints `running anonymously` and drops the specs, suppressions, baseline and sign-in. `--project` applies them to another origin.
+Use the origin of the config's `baseURL`: another host or port prints `running anonymously` and drops the specs, suppressions, baseline and sign-in. `SMOKEJUMPER_HEADERS` still applies to that crawl, so do not export it for a site that must not see the token. `--project` applies the dropped items to another origin.
 
 ## Reading a finding
 

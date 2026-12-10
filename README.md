@@ -66,7 +66,7 @@ In a package without `"type": "module"`, `init` writes `.mts` files so Node prin
 
 ### 4. Crawl the running app
 
-Start your app. If it is not at `http://localhost:3000`, set `baseURL` in `smokejumper.config.ts` (or `.mts`) to its address first. Then crawl that same address (shown here for port 3000):
+Start your app. `init` wrote its framework's dev-server address as `baseURL` (port 3000 for Next and `generic`, 4321 for Astro, 5173 for Vite); if your app is elsewhere, set `baseURL` in `smokejumper.config.ts` (or `.mts`) to its address first. Then crawl that same address (shown here for port 3000):
 
 ```sh
 npx smokejumper crawl http://localhost:3000
@@ -100,7 +100,7 @@ A spec without `status: approved` is a draft: it runs and reports, but never fai
 npx smokejumper run
 ```
 
-It loads every spec in `smokejumper/specs/` and runs the checks on each spec's URL at each viewport, against the config's `baseURL` (`PREVIEW_URL` when set, else `http://localhost:3000`; edit it if your app runs elsewhere). `--base-url` overrides it and `--spec <glob>` picks specs by id. A finding on an approved spec that gates makes the exit code 1. Add `--dev-server` against a development server, as with the crawl.
+It loads every spec in `smokejumper/specs/` and runs the checks on each spec's URL at each viewport, against the config's `baseURL` (`PREVIEW_URL` when set, else the dev-server address `init` wrote: `http://localhost:3000` for Next and `generic`, `http://localhost:4321` for Astro, `http://localhost:5173` for Vite; edit it if your app runs elsewhere). `--base-url` overrides it and `--spec <glob>` picks specs by id. A finding on an approved spec that gates makes the exit code 1. Add `--dev-server` against a development server, as with the crawl.
 
 Without `SMOKEJUMPER_API_KEY` (the config's `model.apiKeyEnv`) the report carries the warning `no model: ...`: flows replay from the cache and the judge is skipped. The summary counts it in a line `N warning(s) (see the report, or use --verbose)`, where N includes every other warning. Code checks are unaffected; `--no-model` silences the warning.
 
@@ -124,7 +124,7 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 
 ### 9. Run it in CI
 
-CI support (a GitHub Action) is not part of 0.1.0 and will come in a later release; `init` writes no workflow. Until then, a CI job can run `npx smokejumper run --changed --base origin/main` itself (check out with full history so the base ref exists, and start your app or point `--base-url` at a preview deploy); the exit code is 1 on a gating finding. The unreleased Action's design is in [docs/action.md](docs/action.md).
+CI support (a GitHub Action) is not part of 0.1.0 and will come in a later release; `init` writes no workflow. Until then, a CI job can run `npx smokejumper run --changed --base origin/main` itself (check out with full history so the base ref exists, and start your app or point `--base-url` at a preview deploy); any non-zero exit fails the job: 1 is a gating finding, 2 a config or setup error, 3 a run that did not complete. The unreleased Action's design is in [docs/action.md](docs/action.md).
 
 ### 10. Use the Claude Code skill
 
