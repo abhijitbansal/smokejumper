@@ -1,3 +1,4 @@
+import { fc } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { findingId, type Finding, type FlowResult, type ImpactSummary, type Judgment, type Report } from '@smokejumper/core';
 import { COMMENT_MARKER } from '../src/github';
@@ -649,6 +650,23 @@ describe('renderMarkdown draft size limit', () => {
     expect(md).not.toContain('The draft is cut here');
   });
 
+  it('cuts a draft of 8001 characters: one over the limit, at a line end when there is one', () => {
+    const oneLine = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: DRAFT, drafted: 'model' }] }), { draftTexts: { [DRAFT]: 'y'.repeat(8001) } });
+    expect(preBlocks(oneLine)).toEqual(['y'.repeat(8000)]);
+    expect(oneLine).toContain('The draft is cut here');
+    // two lines of 4000 and a line feed make 8001 characters: the second line does not fit, so only the first is shown
+    const twoLines = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: DRAFT, drafted: 'model' }] }), { draftTexts: { [DRAFT]: `${'y'.repeat(4000)}\n${'z'.repeat(4000)}` } });
+    expect(preBlocks(twoLines)).toEqual(['y'.repeat(4000)]);
+    expect(twoLines).toContain('The draft is cut here');
+  });
+
+  it('names the whole path of a long draft file in the cut note, never clipped', () => {
+    const file = `drafts/${'d'.repeat(200)}.md`;
+    const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file, drafted: 'model' }] }), { draftTexts: { [file]: lined(1000) } });
+    expect(md).toContain(`the full file is \`${file}\` in the run artifact.`);
+    expect(md).not.toContain('…');
+  });
+
   it('keeps a draft of exactly 8000 characters whole', () => {
     const text = 'y'.repeat(8000);
     const md = renderMarkdown(report([], { newRoutes: ['/promo'], drafts: [{ route: '/promo', file: DRAFT, drafted: 'model' }] }), { draftTexts: { [DRAFT]: text } });
@@ -672,5 +690,28 @@ describe('renderMarkdown draft size limit', () => {
     // the text kept before the note is whole blocks only, so the warning and footer blocks after the cut are gone
     expect(md).not.toContain('a warning that the cut drops');
     expect(md).not.toContain('<sub>smokejumper');
+  });
+
+  it('for any number, size and shape of drafts: at most 60000 characters, the marker first, every pre and details closed, each pre at most 8000 characters', () => {
+    const draftArb = fc.record({
+      size: fc.integer({ min: 0, max: 20_000 }),
+      lineLength: fc.integer({ min: 1, max: 300 }),
+      ch: fc.constantFrom('x', '&', '<', '\u{1F600}'),
+    });
+    const textOf = (d: { size: number; lineLength: number; ch: string }): string =>
+      Array.from({ length: d.size }, (_, i) => ((i + 1) % d.lineLength === 0 ? '\n' : d.ch)).join('');
+    fc.assert(
+      fc.property(fc.array(draftArb, { minLength: 0, maxLength: 25 }), fc.integer({ min: 1, max: 30 }), (drafts, maxRows) => {
+        const routes = drafts.map((_, i) => `/p${i + 1}`);
+        const entries = routes.map((route, i) => ({ route, file: `drafts/p${i + 1}.md`, drafted: 'model' as const }));
+        const draftTexts = Object.fromEntries(entries.map((d, i) => [d.file, textOf(drafts[i] as (typeof drafts)[number])]));
+        const md = renderMarkdown(report([], { newRoutes: routes, drafts: entries }), { draftTexts, maxRows });
+        expect(md.length).toBeLessThanOrEqual(60_000);
+        expect(md.startsWith(`${COMMENT_MARKER}\n`)).toBe(true);
+        expect(count(md, '<pre>')).toBe(count(md, '</pre>'));
+        expect(count(md, '<details>')).toBe(count(md, '</details>'));
+        for (const pre of preBlocks(md)) expect(pre.length).toBeLessThanOrEqual(8000);
+      }),
+    );
   });
 });

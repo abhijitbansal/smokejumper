@@ -366,7 +366,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
         continue;
       }
       const { pre, cut } = draftPre(text);
-      const note = cut ? [`The draft is cut here (the first ${MAX_DRAFT_CHARS} characters are shown); the full file is ${codeSpan(clip(draft.file))} in the run artifact.`, ''] : [];
+      const note = cut ? [`The draft is cut here (the first ${MAX_DRAFT_CHARS} characters are shown); the full file is ${codeSpan(oneLine(draft.file))} in the run artifact.`, ''] : [];
       const block = ['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', pre, '</pre>', '', ...note, '</details>'];
       blocks.push(block);
       whole.add(block);
