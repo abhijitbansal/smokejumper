@@ -65,6 +65,7 @@ Every command that reads specs parses all of them first.
 
 - `run`, `baseline` and `impact` stop with exit 2 and list every invalid file.
 - `crawl` and `baseline --crawl` skip an invalid spec with a warning (`warning: ignoring spec: ...`) and carry on without it.
+- `plan` warns for an invalid spec (`warning: this spec is invalid and still occupies its file name: ...`), treats its file name as taken and carries on.
 
 Each error names the file (relative to the config's directory) and the line of the offending key:
 
