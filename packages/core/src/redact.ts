@@ -9,11 +9,30 @@
 const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|credential|jwt|bearer|otp|nonce/i;
 export const REDACTED = 'REDACTED';
 
-// `?`, `&` or `;` (an HTML-escaped `&amp;`), a name, `=`, a value; the value stops at the next parameter, a fragment,
-// whitespace, a quote, an angle bracket or a closing bracket
-const QUERY_PAIR = /([?&;])([^=&#?;\s"'<>)\]]+)=([^&#\s"'<>)\]]*)/g;
+// A separator, a name, `=`, a value.
+// Separator: `&amp;` (tried ahead of a plain `&`), `?`, `&`, `#` (an OAuth implicit-flow redirect carries its token after
+// it), or `;` only when a plausible parameter name follows it up to the `=` (`;jsessionid=...`; never a base64 run, which
+// holds `,`, `+` or `/`).
+// Name: no `[` or `]` outside a `[sub]` suffix (`user[password]`; a suffix holds no `[`, `=` or separator, so the scan of
+// one never passes the next separator), so a CSS selector such as `#login[data-token="x"]` is not a pair. A suffix counts
+// only after `?`, `&` or `&amp;` (see `isSensitivePair`).
+// Value: ends at `&`, `#`, whitespace, `"`, `<` or `>`; a run of `) ] '` (with `, . ;` among them) ends it only when the
+// char after the whole run is whitespace, `"`, `<`, `>`, `&`, `#`, `}`, `(` or the end of the text, so `ab)cd` is one value
+// and the `)` of `(see /a?token=abc)` is kept. The run is read once, as one unit (a lookahead captured and matched again
+// is atomic), so a long run costs linear time, not quadratic.
+const SEPARATOR = String.raw`&amp;|[?&#]|;(?=[A-Za-z0-9_.~%-]+=)`;
+const NAME = String.raw`[^=&#?;\s"'<>)[\]]+(?:\[[^[\]=&#?;\s"'<>]*\])*`;
+const VALUE = String.raw`(?:[^&#\s"'<>)\]]|(?=(?<run>[)\]'][)\]',.;]*))\k<run>(?![\s"<>&#}(]|$))*`;
+const QUERY_PAIR = new RegExp(`(${SEPARATOR})(${NAME})=(${VALUE})`, 'g');
+// The same without a value: finds the names in a decoded value
+const PAIR_NAME = new RegExp(`(${SEPARATOR})(${NAME})=`, 'g');
+// Text with none of these cannot hold a pair or user info
+const MAY_HOLD_SECRET = /[?@#;]/;
 // `scheme://user:password@host`: the user info has no `/`, `?`, `#` or `@` in it
 const USER_INFO = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s/?#@"'<>]+)@/gi;
+const HAS_USER_INFO = new RegExp(USER_INFO.source, 'i');
+// A value is decoded at most this many times before it is searched (`%252F` is a `%2F` that is a `/`)
+const MAX_DECODES = 3;
 
 function decoded(name: string): string {
   try {
@@ -23,16 +42,49 @@ function decoded(name: string): string {
   }
 }
 
+/** A name with a sensitive word in it, decoded, bracket suffix included; a suffix after `#` (a selector) does not count. */
+function isSensitivePair(sep: string, name: string): boolean {
+  if (sep === '#' && name.includes('[')) return false;
+  return SENSITIVE_QUERY_NAME.test(decoded(name));
+}
+
+/** Whether `text` holds user info or a pair with a sensitive name. A scan, not a rewrite: it never recurses. */
+function holdsCredential(text: string): boolean {
+  if (!MAY_HOLD_SECRET.test(text)) return false;
+  if (HAS_USER_INFO.test(text)) return true;
+  for (const m of text.matchAll(PAIR_NAME)) {
+    if (isSensitivePair(m[1] ?? '', m[2] ?? '')) return true;
+  }
+  return false;
+}
+
+/** A harmless name can carry a URL with a credential in it, encoded once or more (`?next=%2Fa%3Ftoken%3Dabc`). */
+function valueHoldsCredential(value: string): boolean {
+  let text = value;
+  for (let round = 0; round <= MAX_DECODES; round += 1) {
+    if (holdsCredential(text)) return true;
+    const next = decoded(text);
+    if (next === text) return false;
+    text = next;
+  }
+  return false;
+}
+
 /**
- * The text with the user info of every URL in it and the value of every sensitive query parameter replaced by
- * `REDACTED`, in a full URL (`https://host/a?token=x`) and in a bare path (`/a?token=x`) alike. Text with neither
- * is returned as it is. Idempotent.
+ * The text with the user info of every URL in it, the value of every sensitive query parameter, and the whole value of a
+ * parameter that carries such a URL or parameter inside it (percent-encoded up to 3 times) replaced by `REDACTED`, in a
+ * full URL (`https://host/a?token=x`) and in a bare path (`/a?token=x`) alike. A pair starts at `?`, `&`, `&amp;`, `#` (a
+ * fragment) or a `;` before a plain name (`;jsessionid=x`); a name may end in `[sub]` after `?` or `&`. Other text is
+ * returned as it is, and the work is linear in the text. Idempotent.
  */
 export function redactText(text: string): string {
-  if (!text.includes('?') && !text.includes('@')) return text;
+  if (!MAY_HOLD_SECRET.test(text)) return text;
   return text
     .replace(USER_INFO, (_m, scheme: string) => `${scheme}${REDACTED}@`)
-    .replace(QUERY_PAIR, (match, sep: string, name: string) => (SENSITIVE_QUERY_NAME.test(decoded(name)) ? `${sep}${name}=${REDACTED}` : match));
+    .replace(QUERY_PAIR, (match, sep: string, name: string, value: string) => {
+      if (isSensitivePair(sep, name) || valueHoldsCredential(value)) return `${sep}${name}=${REDACTED}`;
+      return match;
+    });
 }
 
 /** A copy of `value` with `redactText` applied to every string in it (object keys are kept as they are). */

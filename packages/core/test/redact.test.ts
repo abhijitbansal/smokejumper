@@ -20,6 +20,32 @@ describe('redactText', () => {
     ['the second parameter', 'http://h/a?tab=2&token=abc123#top', 'http://h/a?tab=2&token=REDACTED#top'],
     ['an HTML attribute with &amp;', '<a href="/a?x=1&amp;token=abc123&amp;y=2">', '<a href="/a?x=1&amp;token=REDACTED&amp;y=2">'],
     ['an empty value', 'http://h/a?token=&x=1', 'http://h/a?token=REDACTED&x=1'],
+    ['an OAuth implicit-flow fragment', 'http://h/cb#access_token=eyJabc.def&state=xyz', 'http://h/cb#access_token=REDACTED&state=xyz'],
+    ['an id_token fragment', 'http://h/cb#id_token=abc', 'http://h/cb#id_token=REDACTED'],
+    ['a fragment in bare text', 'redirected to /cb#access_token=abc123 and stopped', 'redirected to /cb#access_token=REDACTED and stopped'],
+    ['a fragment after a query', 'http://h/a?tab=2#access_token=abc', 'http://h/a?tab=2#access_token=REDACTED'],
+    ['a path parameter', 'http://h/a;jsessionid=ABC123', 'http://h/a;jsessionid=REDACTED'],
+    ['a path parameter before a query (the value rule takes the query too)', 'http://h/a;jsessionid=ABC123?x=1', 'http://h/a;jsessionid=REDACTED'],
+    ['a value with a closing bracket inside', 'http://h/a?token=ab)cd&x=1', 'http://h/a?token=REDACTED&x=1'],
+    ['a value with a square bracket inside', 'http://h/a?token=ab]cd&x=1', 'http://h/a?token=REDACTED&x=1'],
+    ['a value with a quote inside', "http://h/a?token=ab'cd&x=1", 'http://h/a?token=REDACTED&x=1'],
+    ['a closing bracket around a URL', '(see /a?token=abc)', '(see /a?token=REDACTED)'],
+    ['a quoted URL in a list', "['/a?token=abc']", "['/a?token=REDACTED']"],
+    ['a double-quoted URL', '"/a?token=abc"', '"/a?token=REDACTED"'],
+    ['a bracketed URL in prose', 'see [http://h/a?key=abc]', 'see [http://h/a?key=REDACTED]'],
+    ['a bracket then a comma and a space', 'was (/a?token=abc), then stopped', 'was (/a?token=REDACTED), then stopped'],
+    ['a secret inside a percent-encoded value', 'http://h/login?next=%2Fa%3Ftoken%3Dabc&x=1', 'http://h/login?next=REDACTED&x=1'],
+    ['a fragment secret inside a percent-encoded value', 'http://h/login?next=%2Fcb%23access_token%3Dabc', 'http://h/login?next=REDACTED'],
+    ['a secret inside a double-encoded value', 'http://h/login?next=%252Fa%253Ftoken%253Dabc', 'http://h/login?next=REDACTED'],
+    ['a secret inside a triple-encoded value', 'http://h/login?next=%25252Fa%25253Ftoken%25253Dabc&x=1', 'http://h/login?next=REDACTED&x=1'],
+    ['a bracket name (Rails, PHP)', 'http://h/a?user[password]=secret&x=1', 'http://h/a?user[password]=REDACTED&x=1'],
+    ['a bracket name holding a token', 'http://h/a?session[token]=abc', 'http://h/a?session[token]=REDACTED'],
+    ['a bracket name after &amp;', '<a href="/a?x=1&amp;user[password]=s&amp;y=2">', '<a href="/a?x=1&amp;user[password]=REDACTED&amp;y=2">'],
+    ['a bracket name with an index', 'http://h/a?items[0]=x&token=abc', 'http://h/a?items[0]=x&token=REDACTED'],
+    ['a quoted URL followed by a brace', "fetch('/a?token=abc')}", "fetch('/a?token=REDACTED')}"],
+    ['a bracketed URL followed by a link target', 'see [http://h/a?key=abc](link)', 'see [http://h/a?key=REDACTED](link)'],
+    ['a closing bracket kept before &, a documented one-character leak (D178)', 'http://h/a?token=abc)&b=2', 'http://h/a?token=REDACTED)&b=2'],
+    ['a trailing closing bracket kept before whitespace, a documented one-character leak (D178)', 'GET /a?token=ab) failed', 'GET /a?token=REDACTED) failed'],
   ])('redacts the value of a sensitive parameter: %s', (_name, input, expected) => {
     expect(redactText(input)).toBe(expected);
   });
@@ -39,8 +65,34 @@ describe('redactText', () => {
     ['a query-looking sentence', 'did you mean a?b=c'],
     ['text with nothing in it', 'Page did not load'],
     ['an empty string', ''],
+    ['a bare fragment', 'see #top'],
+    ['a fragment link in markup', '<a href="#section">x</a>'],
+    ['a hash sign in prose', 'issue #12 key=1'],
+    ['a CSS selector in an a11y message', '#login[data-token="x"]'],
+    ['an image data URI', '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAsigAA=">'],
+    ['an image data URI beside a query (the guard on ? does not hide it)', '<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAsigAA="> from /a?tab=2'],
+    ['a text data URI', 'data:text/plain;base64,a2V5PXRva2Vu'],
+    ['a header with a semicolon', 'Content-Type: text/html; charset=utf-8'],
+    ['an encoded URL without a secret', 'http://h/login?next=%2Fcart%3Ftab%3D2'],
+    ['an encoded path', 'http://h/login?next=%2Fcart'],
+    ['an undecodable value', 'http://h/a?q=100%'],
+    ['a harmless bracket name', 'http://h/a?filter[status]=open&page[0]=1'],
   ])('leaves %s as it is', (_name, input) => {
     expect(redactText(input)).toBe(input);
+  });
+
+  it.each([
+    'http://h/cb#access_token=eyJabc.def&state=xyz',
+    'http://h/a;jsessionid=ABC123?x=1',
+    '(see /a?token=abc)',
+    'http://h/login?next=%2Fa%3Ftoken%3Dabc&x=1',
+    'http://h/a?token=ab)cd&x=1',
+    'http://h/login?next=%252Fa%253Ftoken%253Dabc',
+    'http://h/a?user[password]=secret&x=1',
+  ])('a second pass over %s changes nothing', (input) => {
+    const once = redactText(input);
+    expect(once).not.toBe(input);
+    expect(redactText(once)).toBe(once);
   });
 
   prop.prop([fc.stringMatching(/^[A-Za-z0-9._~-]{1,40}$/), fc.constantFrom('token', 'access_token', 'key', 'secret', 'password', 'sig', 'code', 'auth')])(
@@ -52,6 +104,76 @@ describe('redactText', () => {
       expect(redactText(once)).toBe(once);
     },
   );
+
+  // a closing bracket or quote at the very end of a secret is told apart from one around the URL only by what follows, so the
+  // secret starts and ends with a plain character and keeps the odd ones inside
+  const SECRET_WITH_DELIMITERS = /^[A-Za-z0-9_~-](?:[A-Za-z0-9._~)'\]-]{0,30}[A-Za-z0-9_~-])?$/;
+  const NAMES = ['token', 'access_token', 'key', 'secret', 'password', 'sig', 'code', 'auth'] as const;
+
+  prop.prop([fc.stringMatching(SECRET_WITH_DELIMITERS), fc.constantFrom(...NAMES)])(
+    'a secret holding ) ] \' or . never survives in a query parameter, and a second pass changes nothing',
+    (secret, name) => {
+      const text = `GET /api/x?a=1&${name}=${secret}&b=2 failed`;
+      const once = redactText(text);
+      expect(once).toBe(`GET /api/x?a=1&${name}=REDACTED&b=2 failed`);
+      expect(redactText(once)).toBe(once);
+    },
+  );
+
+  prop.prop([fc.stringMatching(SECRET_WITH_DELIMITERS), fc.constantFrom(...NAMES)])(
+    'a secret after # never survives, and a second pass changes nothing',
+    (secret, name) => {
+      const text = `redirected to /cb#${name}=${secret}&state=2 and stopped`;
+      const once = redactText(text);
+      expect(once).toBe(`redirected to /cb#${name}=REDACTED&state=2 and stopped`);
+      expect(redactText(once)).toBe(once);
+    },
+  );
+});
+
+// The text is page-controlled (console messages, request URLs, a11y HTML), so no input may crash it or make it slow.
+describe('redactText on long hostile input', () => {
+  const LONG = 100_000;
+
+  it('returns a 100 KB chain of ?a= pairs as it is', () => {
+    const chain = '?a='.repeat(Math.ceil(LONG / 3));
+    expect(redactText(chain)).toBe(chain);
+  });
+
+  it('returns a 100 KB chain of encoded ?a= pairs as it is', () => {
+    const chain = 'x?a=' + '%3Fa%3D'.repeat(Math.ceil(LONG / 7));
+    expect(redactText(chain)).toBe(chain);
+  });
+
+  it('still redacts a secret before a 100 KB chain', () => {
+    const chain = '?a='.repeat(Math.ceil(LONG / 3));
+    expect(redactText(`x?token=abc&${chain}`)).toBe(`x?token=REDACTED&${chain}`);
+  });
+
+  it('still redacts a secret at the end of a 100 KB chain, by replacing the value of the first pair', () => {
+    expect(redactText(`${'?a='.repeat(Math.ceil(LONG / 3))}?token=abc`)).toBe('?a=REDACTED');
+  });
+
+  it('finishes a 200k run of ) after a secret in linear time', () => {
+    const start = performance.now();
+    const out = redactText(`?token=a${')'.repeat(200_000)}x`);
+    expect(out).toBe('?token=REDACTED');
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  it("finishes a 200k run of ' after a harmless parameter in linear time", () => {
+    const start = performance.now();
+    const input = `?q=${"'".repeat(200_000)}x`;
+    expect(redactText(input)).toBe(input);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  it('finishes a 200k run of [ after a separator in linear time', () => {
+    const start = performance.now();
+    const input = `?a${'['.repeat(200_000)}`;
+    expect(redactText(input)).toBe(input);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
 });
 
 describe('redactDeep', () => {
