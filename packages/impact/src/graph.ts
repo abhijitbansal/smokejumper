@@ -249,8 +249,9 @@ function resolveSpecifier(raw: string, importer: string, resolvers: readonly Res
   return null;
 }
 
-// `export * as ns from '...'` is the one re-export form `ts.preProcessFile` does not report.
-const NAMESPACE_REEXPORT = /export\s*\*\s*as\s+\w+\s+from\s+['"]([^'"]+)['"]/g;
+// `export * as ns from '...'` is the one re-export form `ts.preProcessFile` does not report. The
+// namespace is an identifier (`$` included) or a string (`export * as "x" from`, ES2022); the specifier is group 2.
+const NAMESPACE_REEXPORT = /export\s*\*\s*as\s+(?:[\w$]+|(['"])[^'"]*\1)\s+from\s+['"]([^'"]+)['"]/g;
 const STYLE_MODULE = /\.module\.(?:css|scss|sass|less)$/i;
 const MDX_FILE = /\.mdx$/i;
 const FENCED_CODE = /^ {0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm;
@@ -349,7 +350,7 @@ export function createImportGraph(projectRoot: string, files: readonly string[])
     if (text === null) continue;
     // readImportFiles + detectJavaScriptImports: static imports, export ... from, import(), require().
     const specs = ts.preProcessFile(text, true, true).importedFiles.map((ref) => ref.fileName);
-    for (const match of text.matchAll(NAMESPACE_REEXPORT)) specs.push(match[1] as string);
+    for (const match of text.matchAll(NAMESPACE_REEXPORT)) specs.push(match[2] as string);
     for (const spec of specs) addEdge(resolveSpecifier(spec, file, resolvers(file), root), file);
   }
   // An MDX file imports components and data like a code file does, so a change to them reaches the MDX page.

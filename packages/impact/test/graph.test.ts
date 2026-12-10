@@ -280,6 +280,25 @@ describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
     expect(importers(graph, root, 'plain.ts')).toEqual(['wild.ts']); // positive control: plain export * already worked
   });
 
+  it('follows export * as ns from when the namespace is a $ name or a string name', () => {
+    const root = makeTempDir('sj-graph-nsexport-names-');
+    writeFiles(root, {
+      'lib/api.ts': 'export const api = 1;\n',
+      'lib/x.ts': 'export const x = 1;\n',
+      'lib/dollar.ts': "export * as $api from './api';\n",
+      'lib/quoted.ts': "export * as \"x\" from './x';\n",
+      'lib/single.ts': "export * as 'y' from './y';\n",
+      'lib/y.ts': 'export const y = 1;\n',
+      'app/page.tsx': "import * as a from '../lib/dollar';\nimport * as b from '../lib/quoted';\nimport * as c from '../lib/single';\nexport { a, b, c };\n",
+    });
+    const graph = buildImportGraph(root);
+    expect(importers(graph, root, 'lib/api.ts')).toEqual(['lib/dollar.ts']);
+    expect(importers(graph, root, 'lib/x.ts')).toEqual(['lib/quoted.ts']);
+    expect(importers(graph, root, 'lib/y.ts')).toEqual(['lib/single.ts']);
+    // The barrels themselves stay reachable from the page.
+    expect(importers(graph, root, 'lib/dollar.ts')).toEqual(['app/page.tsx']);
+  });
+
   describe('tsconfig references', () => {
     it('resolves paths declared in a referenced tsconfig', () => {
       const root = makeTempDir('sj-graph-refs-');
