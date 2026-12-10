@@ -11,7 +11,7 @@ Owner-level questions this build could not settle alone. Each has the default th
 | P5 | Spec location (PLAN.md open decision) | central `smokejumper/specs/`; or next to routes | Central folder only |
 | P6 | Judge gating (PLAN.md open decision) | allow gating in v1; or only from v0.2 once measured | Never gates in v0.1 (`model.judge: off \| advisory`) |
 | P7 | Package scope (PLAN.md open decision) | unscoped `smokejumper`; or `@smokejumper/*` | CLI unscoped `smokejumper`; libraries private `@smokejumper/*`, bundled into the CLI |
-| P8 | Default model ids | any current Haiku-class and Sonnet-class ids | `claude-haiku-4-5` (resolver, judge), `claude-sonnet-4-5` (planner); both overridable in config |
+| P8 | Default model ids | any current Haiku-class and Sonnet-class ids | `claude-haiku-4-5` (resolver, judge), `claude-sonnet-4-5` (planner); both overridable in config. 2026-12-10: now `claude-haiku-5-5` / `claude-sonnet-5-5` (D231) |
 | P9 | M7 tuning on 2 or 3 of your real apps | name the apps and preview URLs | Tuned on public test-practice sites instead (D-log entry records which and the rates) |
 | P10 (skill run) | A Claude Code run of the skill (M6 "done when") | run it in a repo you choose | Stays on the 0.1.0 manual-test checklist (not deferred): follow the skill's steps by hand in Claude Code before publishing. Split from the real pull request comment, which is P10 (comment) |
 | P10 (comment) | The `comment` command run on a real pull request (M6 "done when") | run it on a real PR in a repo you choose | Deferred to the CI branch (owner, 2026-12-09): the real pull request comment waits for the Action (D196). The `comment` command stays in 0.1.0, covered by tests against a fake GitHub API only |
