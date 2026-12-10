@@ -25,11 +25,12 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
 
 | Field | Required | Value |
 | --- | --- | --- |
+| `reviewer` | yes | an object; `{}` is valid, but leave it out and the attach fails |
 | `reviewer.model` | no | the model that did the review, such as `claude-haiku-5-5`; up to 200 characters |
 | `reviewer.harness` | no | the agent that ran it, such as `claude-code`, `codex` or `copilot`; up to 100 characters |
 | `findings` | yes | at most 200 findings; an empty list is a valid answer ("nothing found") |
 | `route` | yes | a route of the run, written as the pack writes it (`/pricing`); up to 500 characters |
-| `viewport` | no | a width in pixels of the run, one of the widths the pack lists |
+| `viewport` | no | a width of the run, in pixels; `pack.md` lists the run's widths, not only the ones its screenshots are at |
 | `category` | yes | `wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` or `other` |
 | `severity` | yes | `high`, `medium` or `low` |
 | `confidence` | yes | `high`, `medium` or `low` |

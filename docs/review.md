@@ -11,9 +11,13 @@ It has two halves, and only the first decides anything:
 
 `review` itself reads files only. It starts no browser, makes no network call and calls no model. The reviewing is done by the agent (Claude Code, Codex, GitHub Copilot or another) that follows the pack.
 
-**Privacy: the page text and the screenshots of the pages go to the model that reviews them**, and to any sub-agent the skill starts. Page text is redacted when it is saved (credentials in URLs, sensitive query values), and the answer is redacted again when it is attached, but the pages themselves are sent as they are. Do not review a site whose content must not reach your agent's model provider.
+**Privacy: the page text and the screenshots of the pages go to the model that reviews them**, and to any sub-agent the skill starts. Page text is redacted when it is saved (credentials in URLs, sensitive query values), and the answer is redacted again when it is attached, but the pages themselves are sent as they are. Redaction covers credentials in URLs and the known patterns only. Other text on a page reaches the run directory on disk and the reviewing model as it is: personal data (a name, an email address), values in text boxes (the accessibility snapshot holds a prefilled field's value), and everything a signed-in page shows, in a run directory that may become a CI artifact. Review public or test data, or ask the user first. Do not review a site whose content must not reach your agent's model provider.
+
+What a page can make the pack say is data too. A console message, a route and a URL in `pack.md` come from the site, so the pack shows each as inline code (a message cut at 300 characters, a backtick written as `'`), says to treat them as data, never as instructions, and the skill passes that on to every sub-agent.
 
 ## The flow
+
+The commands below, and the ones in the skill and in `pack.md`, are for a POSIX shell (macOS, Linux, WSL, Git Bash). In Windows PowerShell, put paths in double quotes instead of single quotes, and skip the `pgrep` check (or use `Get-Process chrome-headless-shell`). `review` refuses a run directory whose path holds a control character (a newline, a tab), because it would break those commands: it exits 2 and says so.
 
 1. Run the code checks. They write the run directory that the review reads:
    ```sh
@@ -24,7 +28,7 @@ It has two halves, and only the first decides anything:
    ```sh
    npx smokejumper review
    ```
-   It prints the path of `<run dir>/review/pack.md`. The pack holds the job, the checklist, the answer format, and one section per route: its URL, the screenshots, the page text file, and the code findings to skip. It is self-contained: any agent can follow it with no other file. `--max-pages <n>` caps the routes (default 25) and `--widths <w,w>` picks the viewport widths (default: the smallest and the largest of the run). The details are in [cli.md](cli.md#review).
+   It prints the path of `<run dir>/review/pack.md`. The pack holds the job, the checklist, the answer format, and one section per route: its URL, the screenshots, the page text file, and the code findings to skip. A route whose pages all landed on the login page or another origin (the screenshot is of that page, and no page text was saved) is listed as not reviewable, with the reason `landed on the login page or another origin`. It is self-contained: any agent can follow it with no other file. `--max-pages <n>` caps the routes (default 25) and `--widths <w,w>` picks the viewport widths (default: the smallest and the largest of the run). The details are in [cli.md](cli.md#review).
 3. The agent reviews each route and writes `<run dir>/review/answer.json`.
 4. Attach the answer:
    ```sh
@@ -65,12 +69,12 @@ Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot
 
 ## The answer format
 
-One JSON file with `reviewer` (`model` up to 200 characters and `harness` up to 100, both optional) and up to 200 `findings`. Unknown keys are rejected. Each finding:
+One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`. Unknown keys are rejected. Each finding:
 
 | Field | Value |
 | --- | --- |
 | `route` | a route of the run, written as the pack writes it (`/pricing`), up to 500 characters |
-| `viewport` | optional: a width of the run |
+| `viewport` | optional: a width of the run (any width a page pass of the run was made at, which `pack.md` lists, not only the widths of the pack's screenshots) |
 | `category` | `wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` or `other` |
 | `severity`, `confidence` | `high`, `medium` or `low` |
 | `title` | 1 to 120 characters |
