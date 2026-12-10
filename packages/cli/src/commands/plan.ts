@@ -7,7 +7,8 @@ import {
   applyEnvHeaders,
   loadConfig,
   loadSpecs,
-  matchesPathGlobs,
+  matchesExcludeGlobs,
+  resolveSpecUrl,
   routeMatches,
   serializeSpec,
   specFileName,
@@ -17,6 +18,7 @@ import {
 import type { Browser } from 'playwright';
 import type { Io } from '../io';
 import { redactTyped } from '../text';
+import { draftSpecUrl, draftUrl } from './drafts';
 import { OFF_ORIGIN_ERROR, visit, type Crawled } from './page-data';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, type GlobalOptions } from './shared';
 
@@ -34,20 +36,29 @@ const OFF_ORIGIN_HINT = '; set baseURL in the config (or pass --base-url) to tha
 /**
  * Why a page could not be planned. A page that moved to another origin (`http` to `https`, or `www.`) is named with a
  * way out: `plan` never reads or drafts from the other origin, so the base URL has to move there (D145 lets `crawl` follow).
+ * A browser error quotes the full address, so a `?token=` in it is redacted (D230).
  */
 function planFailure(r: { status: number | null; error?: string | undefined }): string {
-  return `${r.error ?? `status ${r.status}`}${r.error?.startsWith(OFF_ORIGIN_ERROR) ? OFF_ORIGIN_HINT : ''}`;
+  return `${redactText(r.error ?? `status ${r.status}`)}${r.error?.startsWith(OFF_ORIGIN_ERROR) ? OFF_ORIGIN_HINT : ''}`;
 }
 
 /**
  * A URL as a link or the user wrote it, without its fragment. The path keeps its trailing slash: a static host
  * may serve `/about/` and answer 404 for `/about` (D229), so the page is loaded as it was given.
  */
-function normalize(raw: string, base?: string): URL {
-  const u = new URL(raw, base);
+function normalize(raw: string): URL {
+  const u = new URL(raw);
   u.hash = '';
   return u;
 }
+
+/** The path of `baseURL` without its trailing slash: `/app` for `https://host/app/`, empty for a root. */
+const basePathOf = (baseURL: string): string => new URL(baseURL).pathname.replace(/\/+$/, '');
+
+/** Whether a path is the base path or under it, as a whole segment (`/apple` is not under `/app`). Everything is, for a root baseURL. */
+const isInBase = (prefix: string, pathname: string): boolean => prefix === '' || pathname === prefix || pathname.startsWith(`${prefix}/`);
+
+const redirectedOutside = (prefix: string): string => `redirected outside the base path ${prefix}`;
 
 /** A page `plan` found and could not read, named for a warning. A 2xx or 3xx answer that is not HTML is a file, not a page. */
 interface SkippedPage {
@@ -74,6 +85,8 @@ async function crawlAll(
   withScreenshot: boolean,
 ): Promise<{ pages: Crawled[]; skipped: SkippedPage[] }> {
   const excludes = [...DEFAULT_EXCLUDES, ...config.crawl.exclude];
+  // a page outside the base path is not the app being planned (D230)
+  const prefix = basePathOf(start.href);
   // links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page
   const seen = new Set<string>([start.href]);
   const pages: Crawled[] = [];
@@ -85,7 +98,8 @@ async function crawlAll(
     const worker = async (): Promise<void> => {
       for (let i = next++; i < frontier.length; i = next++) {
         const url = frontier[i] as string;
-        const r = await visit(browser, url, withScreenshot, config.http);
+        const visited = await visit(browser, url, withScreenshot, config.http);
+        const r = 'title' in visited && !isInBase(prefix, routeOf(visited)) ? { status: null, error: redirectedOutside(prefix) } : visited;
         if ('title' in r) results[i] = r;
         else if (i === 0 && pages.length === 0 && url === start.href) throw new InfraError(`cannot plan ${start.href}: ${planFailure(r)}`);
         else {
@@ -108,7 +122,7 @@ async function crawlAll(
           continue;
         }
         if (u.origin !== start.origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
-        if (matchesPathGlobs(excludes, u.pathname) || seen.has(u.href)) continue;
+        if (!isInBase(prefix, u.pathname) || matchesExcludeGlobs(excludes, u.pathname) || seen.has(u.href)) continue;
         seen.add(u.href);
         found.push(u.href);
       }
@@ -153,6 +167,11 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
     for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${err.message}\n`);
     const covers = (specs: Spec[], pathname: string): boolean =>
       specs.some((s) => s.frontmatter.route === pathname || routeMatches(s.frontmatter.route, pathname));
+    // a spec written without the base path (`/about`, which a run puts under it) covers the page as much as one with it (D230)
+    const covered = (specs: Spec[], pathname: string): boolean => {
+      const relative = draftSpecUrl(baseURL, pathname);
+      return covers(specs, pathname) || (relative !== undefined && covers(specs, relative));
+    };
 
     await checkReachable(baseURL, config.http);
     const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
@@ -163,21 +182,28 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
     let crawled: Crawled[];
     try {
       if (options.all) {
-        const result = await crawlAll(browser, normalize('/', baseURL), config, client !== null);
+        const result = await crawlAll(browser, normalize(resolveSpecUrl(baseURL, '/')), config, client !== null);
         crawled = result.pages;
+        // `why` was redacted where it was made (`planFailure`); the whole line is not, because a value runs up to the next `:`
         for (const s of result.skipped) io.err(`warning: skipped ${redactText(s.target)}: ${s.why}\n`);
       } else {
-        const url = normalize(routeArg as string, baseURL);
+        // a route is read as a run reads it: under the path of baseURL, unless it already starts with that path (D228 (4));
+        // `//host/x` is a URL on another host, as it was before (D178), not a path
+        const typed = routeArg as string;
+        const url = normalize(typed.startsWith('//') ? new URL(typed, baseURL).href : draftUrl(baseURL, typed));
         if (url.origin !== new URL(baseURL).origin) return fail(`${redactTyped(routeArg as string)} is on another origin than ${redactText(baseURL)}`);
-        const page = await visit(browser, url.href, client !== null, config.http);
-        if (!('title' in page)) return fail(`cannot plan ${url.pathname}: ${planFailure(page)}`);
-        crawled = [page];
+        const prefix = basePathOf(baseURL);
+        if (!isInBase(prefix, url.pathname)) return fail(`${redactTyped(routeArg as string)} is outside the base path ${prefix} of ${redactText(baseURL)}`);
+        const visited = await visit(browser, url.href, client !== null, config.http);
+        if ('title' in visited && !isInBase(prefix, routeOf(visited))) return fail(`cannot plan ${url.pathname}: ${redirectedOutside(prefix)}`);
+        if (!('title' in visited)) return fail(`cannot plan ${url.pathname}: ${planFailure(visited)}`);
+        crawled = [visited];
       }
     } finally {
       await browser.close();
     }
 
-    const fresh = crawled.filter((p) => !covers(loaded.specs, p.pathname));
+    const fresh = crawled.filter((p) => !covered(loaded.specs, p.pathname));
     const skipped = crawled.length - fresh.length;
     const drafts: Array<{ page: Crawled; draft: DraftSpecResult }> = await Promise.all(
       fresh.map(async (page) => ({
@@ -203,7 +229,9 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
         const name = specFileName(routeOf(page), taken);
         taken.add(name);
         try {
-          await writeFile(join(specsDir, name), serializeSpec(draft.frontmatter, draft.body), { flag: 'wx' });
+          // a route that carries the base path runs where it was drafted only with the url that is left of it (D228 (4), D230)
+          const url = draftSpecUrl(baseURL, routeOf(page));
+          await writeFile(join(specsDir, name), serializeSpec(url === undefined ? draft.frontmatter : { ...draft.frontmatter, url }, draft.body), { flag: 'wx' });
           written.push({ file: relative(config.root, join(specsDir, name)), route: routeOf(page) });
           break;
         } catch (e) {

@@ -114,6 +114,33 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
     expect(r.stderr).not.toContain('data.json');
   });
 
+  // measured (D230): the browser has no PDF viewer, so a PDF or an attachment is a download, not a page. `goto` throws
+  // `Download is starting`, so the link is named as skipped with that text; only a 2xx or 3xx non-HTML answer that is
+  // shown inline (a JSON link, above) is silent.
+  it('plan --all names a link to a PDF and to an attachment as skipped, with the browser text, and still drafts the pages', async () => {
+    const files = await startServer({
+      routes: {
+        '/': respond.html(home('<a href="/brochure.pdf">PDF</a> <a href="/data.zip">Zip</a> <a href="/about/">About</a>')),
+        '/about/': about,
+        '/brochure.pdf': respond.text(200, '%PDF-1.4 fake', 'application/pdf'),
+        '/data.zip': (_req, res) => {
+          res.writeHead(200, { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="data.zip"' });
+          res.end('PK');
+        },
+      },
+    });
+    try {
+      const cwd = await project(files);
+      const r = await runCli(['plan', '--all', '--no-model'], { cwd });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('warning: skipped /brochure.pdf: page.goto: Download is starting\n');
+      expect(r.stderr).toContain('warning: skipped /data.zip: page.goto: Download is starting\n');
+      expect(await specsOf(cwd)).toEqual(['about.md', 'index.md']);
+    } finally {
+      await files.close();
+    }
+  });
+
   it('a server that redirects /about to /about/ gives one draft, not two, and no warning', async () => {
     const cwd = await project(redirecting);
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
