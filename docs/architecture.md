@@ -144,7 +144,9 @@ flowchart TD
 
 The order is the numbered comments in `computeImpact` ([impact.ts](../packages/impact/src/impact.ts)): smokejumper's own files, ignore globs, global files, `sources` globs, the import graph ([graph.ts](../packages/impact/src/graph.ts), framework rules in [adapters.ts](../packages/impact/src/adapters.ts), route matching in [routes.ts](../packages/impact/src/routes.ts)), then "nothing selected it". Unsure always means every spec (fail open); a git failure is a `git-error` escalation ([git.ts](../packages/impact/src/git.ts)). See [impact.md](impact.md).
 
-## 7. CI run
+## 7. CI run (planned, not part of 0.1.0, D196)
+
+The Action has not run on a GitHub runner and 0.1.0 does not ship it, so this section is the design for a later release.
 
 ```mermaid
 sequenceDiagram
