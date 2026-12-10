@@ -1,6 +1,6 @@
 {
   "title": "Smokejumper run pipeline",
-  "subtitle": "From a pull request diff to one comment: what runs, in order",
+  "subtitle": "From a git diff to a report: what runs, in order (CI posting is planned, not in 0.1.0)",
   "type": "architecture",
   "direction": "right",
   "nodes": [
@@ -66,10 +66,10 @@
     },
     {
       "id": "comment",
-      "label": "PR comment",
+      "label": "PR comment (planned CI)",
       "kind": "external",
-      "note": "one, upserted",
-      "detail": "The Action posts summary.md through the GitHub API, finding its earlier comment by a hidden marker."
+      "note": "not in 0.1.0, D196",
+      "detail": "`smokejumper comment` upserts summary.md through the GitHub API, finding its earlier comment by a hidden marker. It is tested against a fake GitHub API only. The GitHub Action that runs it in CI is planned and not part of 0.1.0 (D196)."
     }
   ],
   "edges": [
@@ -132,7 +132,8 @@
       "id": "e-comment",
       "from": "files",
       "to": "comment",
-      "label": "posts summary"
+      "label": "posts summary (planned)",
+      "style": "dashed"
     }
   ],
   "stories": [
@@ -144,7 +145,7 @@
           "title": "The diff arrives",
           "from": "diff",
           "to": "impact",
-          "caption": "The Action runs the CLI with the base ref; the diff is read from git."
+          "caption": "You, or a CI job, run the CLI with the base ref; the diff is read from git."
         },
         {
           "title": "Specs say what a file means",
@@ -183,9 +184,9 @@
           "caption": "report.json, report.html, junit.xml and summary.md land in the run directory."
         },
         {
-          "title": "One comment is upserted",
+          "title": "A comment, once CI lands",
           "edge": "e-comment",
-          "caption": "Repeated runs update the same comment; the job exits with the CLI's code."
+          "caption": "`smokejumper comment` updates one PR comment per run; the tested Action that runs it in CI comes after 0.1.0."
         }
       ]
     }
