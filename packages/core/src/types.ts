@@ -214,6 +214,8 @@ export interface PageResult {
   durationMs: number;
   metrics: Record<string, number | null>;
   screenshot?: string;
+  /** The page's text (accessibility snapshot, redacted), relative to the run directory; `kind: 'page'` only (D232). */
+  snapshot?: string;
   trace?: string;
   requestLog?: string;
   skipped?: 'time';

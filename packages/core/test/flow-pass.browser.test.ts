@@ -95,6 +95,10 @@ describe('flow pass', () => {
     expect(flowPages[0]).toMatchObject({ viewport: 1440, specId: 'shop', screenshot: 'screenshots/shop@1440-flows.png', requestLog: 'requests/shop@1440-flows.json' });
     expect(existsSync(join(runDir, 'screenshots/shop@1440-flows.png'))).toBe(true);
     expect(outcome.pages.filter((p) => p.kind === 'page').map((p) => p.viewport).sort((a, b) => a - b)).toEqual([375, 1440]);
+    // D232: only a page pass saves the page text; the flows entry has none (positive control: both page entries do)
+    expect(flowPages[0]!.snapshot).toBeUndefined();
+    expect(outcome.pages.filter((p) => p.kind === 'page').map((p) => p.snapshot).sort()).toEqual(['snapshots/shop@1440.yml', 'snapshots/shop@375.yml']);
+    expect(existsSync(join(runDir, 'snapshots/shop@1440-flows.yml'))).toBe(false);
     expect(outcome.warnings).toContain('/shop@1440 (flows): listener saw 2 pings');
     expect(outcome.warnings.filter((w) => w.includes('(flows)') && w.includes('page-pass-only'))).toEqual([]);
     // positive control: it did run in both page passes (D203: one line that names both viewports)

@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
 import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesExcludeGlobs,type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
+import { captureAriaSnapshot } from './aria';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
@@ -21,6 +22,10 @@ import type {
 export const NAVIGATION_ATTEMPTS = 2;
 
 export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**/sign-out*'];
+
+/** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
+const SNAPSHOT_MAX_CHARS = 50_000;
+const SNAPSHOT_TIMEOUT_MS = 10_000;
 
 export const MAX_CROPS = 20;
 const CROP_PADDING = 16;
@@ -342,6 +347,21 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       }
     }
 
+    // The page text for the review pack (D232). Not taken on a page that landed elsewhere (another origin, the login
+    // page): that is not the page the spec asked for. The same redaction as every other run artifact (D178).
+    const snapshotRel = `snapshots/${input.key}.yml`;
+    let snapshot: string | undefined;
+    if (navigated && landing === null) {
+      try {
+        const text = await captureAriaSnapshot(page, SNAPSHOT_MAX_CHARS, SNAPSHOT_TIMEOUT_MS);
+        await mkdir(join(input.runDir, 'snapshots'), { recursive: true });
+        await writeFile(join(input.runDir, snapshotRel), redactText(text));
+        snapshot = snapshotRel;
+      } catch (e) {
+        warnings.push(`snapshot failed: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
     const requestLogRel = `requests/${input.key}.json`;
     const traceRel = `traces/${input.key}.zip`;
     const hasReal = raw.some((r) => r.finding.suppressedBy === undefined);
@@ -378,6 +398,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       requestLog: requestLogRel,
     };
     if (screenshot) result.screenshot = screenshot;
+    if (snapshot) result.snapshot = snapshot;
     if (hasReal) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
     return { page: result, findings, links, warnings };

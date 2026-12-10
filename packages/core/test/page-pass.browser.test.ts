@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Browser } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -272,6 +272,89 @@ describe('runPagePass', () => {
     expect(cut.endsWith('\n[truncated]')).toBe(true);
     expect(cut.length).toBe(20 + '\n[truncated]'.length);
     await ctx.close();
+  });
+
+  describe('page text snapshot (D232)', () => {
+    const SNAPSHOT_CAP = 50_000;
+    const html = (body: string): string => `<!doctype html><html lang="en"><title>t</title><body>${body}</body></html>`;
+
+    async function passOver(body: string, over: Partial<PagePassInput> = {}) {
+      const own = await startServer({ routes: { '/page': respond.html(html(body)) } });
+      try {
+        const r = await runPagePass(await input({ url: `${own.url}/page`, route: '/page', key: 'page@1440', checks: [], ...over }));
+        return { r, dir: runDir };
+      } finally {
+        await own.close();
+      }
+    }
+
+    it('saves the heading text to snapshots/<key>.yml and points the page result at it', async () => {
+      const { r, dir } = await passOver('<main><h1>Hello</h1></main>');
+      expect(r.page.snapshot).toBe('snapshots/page@1440.yml');
+      expect(readFileSync(join(dir, 'snapshots/page@1440.yml'), 'utf8')).toContain('heading "Hello"');
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('redacts a credential in a link target the way findings are redacted', async () => {
+      const { r, dir } = await passOver('<main><h1>Hello</h1><a href="/a?token=abc&view=full">go</a></main>');
+      const text = readFileSync(join(dir, r.page.snapshot as string), 'utf8');
+      expect(text).toContain('/a?token=REDACTED&view=full');
+      expect(text).not.toContain('abc');
+    });
+
+    it('cuts a 60,000 character page at 50,000 characters plus a marker and does not mark the page incomplete', async () => {
+      const { r, dir } = await passOver(`<main><p>${'word '.repeat(12_000)}</p></main>`);
+      const text = readFileSync(join(dir, r.page.snapshot as string), 'utf8');
+      expect(text.length).toBe(SNAPSHOT_CAP + '\n[truncated]'.length);
+      expect(text.endsWith('\n[truncated]')).toBe(true);
+      expect(r.page.incomplete).toBeUndefined();
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('saves no snapshot of a page that was redirected to another origin', async () => {
+      const foreign = await startServer({ routes: { '/landing': respond.html(html('<main><h1>Foreign</h1></main>')) } });
+      const sender = await startServer({ routes: { '/page': (req, res) => respond.redirect(`${foreign.url}/landing`)(req, res) } });
+      try {
+        const r = await runPagePass(await input({ url: `${sender.url}/page`, route: '/page', key: 'page@1440', checks: [] }));
+        expect(r.findings.map((f) => f.checkId)).toEqual(['page']); // positive control: the landing was seen
+        expect(r.page.snapshot).toBeUndefined();
+        expect(existsSync(join(runDir, 'snapshots/page@1440.yml'))).toBe(false);
+      } finally {
+        await sender.close();
+        await foreign.close();
+      }
+    });
+
+    it('warns "snapshot failed: <first line>", sets no snapshot field and finishes the pass when the capture times out', async () => {
+      // the locator is Playwright's, so the failure is injected at that boundary: only `body`'s aria snapshot rejects
+      const failBodySnapshot = async (context: BrowserContext): Promise<void> => {
+        await blockNonLoopback(context);
+        const open = context.newPage.bind(context);
+        context.newPage = async () => {
+          const p = await open();
+          const locator = p.locator.bind(p);
+          p.locator = ((selector: string, options?: Parameters<Page['locator']>[1]) => {
+            const real = locator(selector, options);
+            if (selector !== 'body') return real;
+            return new Proxy(real, {
+              get: (target, prop) =>
+                prop === 'ariaSnapshot'
+                  ? async () => {
+                      throw new Error('locator.ariaSnapshot: Timeout 10000ms exceeded.\nCall log:\n  - waiting for locator');
+                    }
+                  : Reflect.get(target, prop, target),
+            });
+          }) as Page['locator'];
+          return p;
+        };
+      };
+      const { r, dir } = await passOver('<main><h1>Hello</h1></main>', { onContext: failBodySnapshot });
+      expect(r.warnings).toEqual(['snapshot failed: locator.ariaSnapshot: Timeout 10000ms exceeded.']);
+      expect(r.page.snapshot).toBeUndefined();
+      expect(existsSync(join(dir, 'snapshots/page@1440.yml'))).toBe(false);
+      expect(r.page).toMatchObject({ status: 200, screenshot: 'screenshots/page@1440.png' });
+      expect(r.page.incomplete).toBeUndefined();
+    });
   });
 
   it('uses a phone viewport below 768 px', async () => {
