@@ -1209,7 +1209,7 @@ html[data-simple="on"] .simple-dot, .simple-toggle[aria-pressed="true"] .simple-
 <div data-text="normal"><ol class="steps">
 <li class="step">
 <div class="step-head"><strong class="step-title">Run the code checks</strong></div>
-<p><code>npx --no-install smokejumper crawl https://your-site.example</code> visits every page it can reach; <code>run</code> uses your specs instead. Exit 0 passes, 1 means gating findings, 2 is a setup problem.</p>
+<p><code>npx --no-install smokejumper crawl https://your-site.example</code> visits the pages it can reach, up to <code>--max-pages</code>; <code>run</code> uses your specs. Exit 0 passes, 1 means gating findings, 2 a setup problem, 3 an incomplete run.</p>
 </li>
 <li class="step">
 <div class="step-head"><strong class="step-title">Read the verdict</strong></div>
@@ -1227,7 +1227,7 @@ html[data-simple="on"] .simple-dot, .simple-toggle[aria-pressed="true"] .simple-
 <div data-text="simple" hidden><ol class="steps">
 <li class="step">
 <div class="step-head"><strong class="step-title">Run the code checks</strong></div>
-<p>Run <code>npx --no-install smokejumper crawl https://your-site.example</code>. It visits every page it can reach. Exit 0 means pass. Exit 1 means it found problems.</p>
+<p>Run <code>npx --no-install smokejumper crawl https://your-site.example</code>. It visits the pages it can reach, up to a limit. Exit 0 means pass. Exit 1 means it found problems.</p>
 </li>
 <li class="step">
 <div class="step-head"><strong class="step-title">Read the verdict</strong></div>
@@ -1387,7 +1387,7 @@ html[data-simple="on"] .simple-dot, .simple-toggle[aria-pressed="true"] .simple-
 <summary>Three limits to know</summary>
 <div class="det-body prose">
 <ul>
-<li>Screenshots show the first screen only, so visual notes cover the top. Wording uses the full page text.</li>
+<li>Screenshots show the first screen only, so visual notes cover the top. Wording uses the page text, up to 50,000 characters a page.</li>
 <li>The new defaults (Haiku 5.5, Sonnet 5.5) were not tried against the live API yet.</li>
 <li><code>summary.md</code>, the PR comment, shows the code checks only; the review is in <code>report.html</code>.</li>
 </ul>

@@ -117,7 +117,7 @@
       "items": [
         {
           "title": "Run the code checks",
-          "text": "`npx --no-install smokejumper crawl https://your-site.example` visits every page it can reach; `run` uses your specs instead. Exit 0 passes, 1 means gating findings, 2 is a setup problem."
+          "text": "`npx --no-install smokejumper crawl https://your-site.example` visits the pages it can reach, up to `--max-pages`; `run` uses your specs. Exit 0 passes, 1 means gating findings, 2 a setup problem, 3 an incomplete run."
         },
         {
           "title": "Read the verdict",
@@ -136,7 +136,7 @@
         "items": [
           {
             "title": "Run the code checks",
-            "text": "Run `npx --no-install smokejumper crawl https://your-site.example`. It visits every page it can reach. Exit 0 means pass. Exit 1 means it found problems."
+            "text": "Run `npx --no-install smokejumper crawl https://your-site.example`. It visits the pages it can reach, up to a limit. Exit 0 means pass. Exit 1 means it found problems."
           },
           {
             "title": "Read the verdict",
@@ -328,7 +328,7 @@
       "type": "details",
       "label": "Limits",
       "title": "Three limits to know",
-      "text": "- Screenshots show the first screen only, so visual notes cover the top. Wording uses the full page text.\n- The new defaults (Haiku 5.5, Sonnet 5.5) were not tried against the live API yet.\n- `summary.md`, the PR comment, shows the code checks only; the review is in `report.html`.",
+      "text": "- Screenshots show the first screen only, so visual notes cover the top. Wording uses the page text, up to 50,000 characters a page.\n- The new defaults (Haiku 5.5, Sonnet 5.5) were not tried against the live API yet.\n- `summary.md`, the PR comment, shows the code checks only; the review is in `report.html`.",
       "simple": {
         "text": "- Screenshots show only the top of each page.\n- Nobody has tried the new model defaults against the live API yet.\n- The PR comment shows only the code checks."
       },
