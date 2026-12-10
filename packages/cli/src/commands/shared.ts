@@ -338,7 +338,7 @@ export async function executeAndReport(args: ExecuteArgs): Promise<number> {
   const { report, runDir } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
   if (args.changed && args.targets.length === 0) {
     const head = args.changed.head ?? 'HEAD';
-    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
+    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
   } else {
     args.io.err(summary(report, join(runDir, 'report.html'), args.opts));
   }

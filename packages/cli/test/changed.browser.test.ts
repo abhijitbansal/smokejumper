@@ -164,6 +164,22 @@ describe('run --changed', () => {
       expect(report.newRoutes).toEqual(['/brand-new']);
       expect(await readFile(join(runDir, 'summary.md'), 'utf8')).toContain('/brand-new');
     });
+
+    // Mcli1 review #4 (D214 (3)): a route comes from a file name in the diff, which a pull request author controls
+    it('a new route with a newline and a workflow command in its name is printed on one line', async () => {
+      const dir = await repo({
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: 'http://127.0.0.1:1', viewports: [1440], framework: 'nextjs-app' });\n`,
+        'smokejumper/specs/index.md': '---\nroute: /\npurpose: home\nstatus: approved\n---\n',
+        'app/page.tsx': 'export default function Page() { return null; }\n',
+      });
+      await write(dir, 'app/x\n::error::pwned/page.tsx', 'export default function Page() { return null; }\n');
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const lines = r.stderr.split('\n');
+      // the route is in the line that names the new routes, and no line of stderr starts a workflow command
+      expect(lines.filter((l) => l.startsWith('smokejumper PASS (exit 0): no specs affected'))).toEqual([expect.stringContaining('1 new route(s) without a spec: /x ::error::pwned')]);
+      expect(lines.filter((l) => l.startsWith('::'))).toEqual([]);
+    });
   });
 
   describe('golden subset on a copy of fixtures/buggy-shop', () => {
