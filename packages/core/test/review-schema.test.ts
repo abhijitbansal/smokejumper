@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { reviewAnswerJsonSchema, reviewAnswerSchema } from '../src/review-schema';
+import { reviewAnswerJsonSchema, reviewAnswerSchema, validateReviewAnswer } from '../src/review-schema';
 
 const finding = {
   route: '/pricing',
@@ -113,5 +113,92 @@ describe('reviewAnswerJsonSchema', () => {
     const text = JSON.stringify(jsonSchema);
     expect(text.match(/"additionalProperties":false/g)).toHaveLength(3);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
+  });
+});
+
+describe('validateReviewAnswer', () => {
+  const ctx = { routes: ['/pricing', '/about'], widths: [375, 1440] };
+
+  it('accepts a valid answer and returns it unchanged', () => {
+    expect(validateReviewAnswer(valid, ctx)).toEqual({ ok: true, answer: valid });
+  });
+
+  it('accepts a finding with no viewport', () => {
+    expect(validateReviewAnswer({ reviewer: {}, findings: [minimalFinding] }, ctx)).toEqual({ ok: true, answer: { reviewer: {}, findings: [minimalFinding] } });
+  });
+
+  it('names the JSON path of an unknown key', () => {
+    expect(validateReviewAnswer(withFinding({ extra: 1 }), ctx)).toEqual({ ok: false, errors: ['findings[0].extra: unknown key'] });
+  });
+
+  it('names the JSON path of an unknown top-level key', () => {
+    expect(validateReviewAnswer({ ...valid, verdict: 'ok' }, ctx)).toEqual({ ok: false, errors: ['verdict: unknown key'] });
+  });
+
+  it('names the JSON path of a bad category and lists the accepted ones', () => {
+    const r = validateReviewAnswer(withFinding({ category: 'typo' }), ctx);
+    expect(r).toMatchObject({ ok: false });
+    const errors = (r as { errors: string[] }).errors;
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/^findings\[0\]\.category: /);
+    expect(errors[0]).toContain('wording');
+    expect(errors[0]).toContain('accessibility');
+  });
+
+  it('gives one error for 201 findings', () => {
+    const r = validateReviewAnswer({ ...valid, findings: Array.from({ length: 201 }, () => finding) }, ctx);
+    expect(r).toMatchObject({ ok: false });
+    const errors = (r as { errors: string[] }).errors;
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatch(/^findings: /);
+    expect(errors[0]).toContain('200');
+  });
+
+  it('accepts 200 findings', () => {
+    expect(validateReviewAnswer({ ...valid, findings: Array.from({ length: 200 }, () => finding) }, ctx)).toMatchObject({ ok: true });
+  });
+
+  it('rejects a route that is not in the run and lists the routes of the run', () => {
+    expect(validateReviewAnswer(withFinding({ route: '/nowhere' }), ctx)).toEqual({
+      ok: false,
+      errors: ['findings[0].route: "/nowhere" is not a route of this run (routes: /pricing, /about)'],
+    });
+  });
+
+  it('rejects a viewport that is not a width of the run and lists the widths', () => {
+    expect(validateReviewAnswer(withFinding({ viewport: 768 }), ctx)).toEqual({
+      ok: false,
+      errors: ['findings[0].viewport: 768 is not a width of this run (widths: 375, 1440)'],
+    });
+  });
+
+  it('reports several problems at once, in finding order', () => {
+    const answer = { ...valid, findings: [{ ...finding, route: '/nowhere' }, finding, { ...finding, viewport: 768, severity: 'critical' }] };
+    const r = validateReviewAnswer(answer, ctx);
+    expect(r).toMatchObject({ ok: false });
+    const errors = (r as { errors: string[] }).errors;
+    expect(errors).toHaveLength(3);
+    expect(errors[0]).toMatch(/^findings\[0\]\.route: /);
+    expect(errors.some((x) => x.startsWith('findings[2].severity: '))).toBe(true);
+    expect(errors.some((x) => x.startsWith('findings[2].viewport: '))).toBe(true);
+  });
+
+  it('does not check routes or widths of a finding that already failed the shape', () => {
+    // a non-string route is a shape error, not also an unknown route
+    const r = validateReviewAnswer(withFinding({ route: 5 }), ctx);
+    expect((r as { errors: string[] }).errors).toHaveLength(1);
+    expect((r as { errors: string[] }).errors[0]).toMatch(/^findings\[0\]\.route: /);
+  });
+
+  it.each([['looks fine'], [null], [[]]])('rejects %j as not an object', (raw) => {
+    const r = validateReviewAnswer(raw, ctx);
+    expect(r).toMatchObject({ ok: false });
+    expect((r as { errors: string[] }).errors.length).toBeGreaterThan(0);
+  });
+
+  it('names a missing required key', () => {
+    const r = validateReviewAnswer({ reviewer: {} }, ctx);
+    expect(r).toMatchObject({ ok: false });
+    expect((r as { errors: string[] }).errors).toEqual([expect.stringMatching(/^findings: /)]);
   });
 });

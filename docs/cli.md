@@ -286,6 +286,9 @@ Options:
   --max-pages <n>  review at most this many routes (default 25)
   --widths <w,w>   viewport widths to review, comma-separated (default: the
                    smallest and the largest of the run)
+  --ingest <file>  attach an agent's answer file to the run's report as an
+                   advisory review (replaces an earlier one), instead of writing
+                   a pack
   -h, --help       display help for command
 ```
 
@@ -300,8 +303,13 @@ Writes a review pack for a run, so an agent (or a person) can review the pages l
 - `--widths <w,w>` (each from 200 to 4000): the viewport widths whose screenshots go into the pack. Default: the smallest and the largest width of the run. A width the run has no page at exits 2 and lists the widths it has.
 - A route with no screenshot (the page did not load, or was skipped for the time budget) is listed as not reviewable, with the reason, and the rest is reviewed. A route whose pages have no snapshot (a page that did not load, or landed on another origin or the login page, saves none) is reviewed from its screenshots only.
 - The pack is written from the redacted `report.json`; the page text was redacted when it was saved. Screenshots are the viewport the run captured, never a full page.
-- Exit 0 when the pack was written. 2 for an unknown flag, a bad `--max-pages` or `--widths`, no run, a run without `report.json` or with one that is not a version 1 report, or a run with no page that has a screenshot.
-- Attaching an answer to the report (`--ingest`) is not implemented in this version of the command.
+- Exit 0 when the pack was written (or the answer was attached). 2 for an unknown flag, a bad `--max-pages` or `--widths`, no run, a run without `report.json` or with one that is not a version 1 report, or a run with no page that has a screenshot.
+- `--ingest <file>` attaches the answer an agent wrote (the file `pack.md` names, `<run dir>/review/answer.json`; a relative path is read from the working directory, or `--cwd`) to the run's report instead of writing a pack. It does no browser run, no network call and no model call:
+  - The answer is checked against the schema in `findings.schema.json` and against the run: every `route` must be a route of a page pass of the run, and a `viewport` must be a width of the run. Every problem is listed, one line each, with its JSON path (`findings[2].category: ...`; at most 50 lines, then `and N more`), and the command exits 2 and writes nothing. Malformed JSON, an unreadable file and an answer that is not an object exit 2 too.
+  - The text of the answer is redacted like the findings of the report (user info in a URL, the value of a sensitive query parameter) before it is stored.
+  - `report.json` gets a top-level `review` key (`reviewer`, `ingestedAt`, `findings`; see [report-schema.md](report-schema.md)). Every other key is written back as it was, so `summary` (counts and `exitCode`) and `findings` do not change. A second `--ingest` replaces the first review.
+  - `report.html` is written again with an "AI review (advisory)" section after the judgments. `summary.md` (the PR comment body) and `junit.xml` are not touched: a review never gates and never changes an exit code.
+  - It prints the absolute path of `report.html` on stdout (also with `--quiet`) and exits 0. With `--max-pages` or `--widths` it exits 2: they shape a pack, and `--ingest` writes none.
 
 ## comment
 
@@ -360,7 +368,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     junit.xml                     one testsuite per route, a failure per gating finding, an error for a page that did not load, a check that did not finish, a flow that never ran (its page did not load or landed elsewhere), a run that crashed, or a run that did not complete (exit 3: one `run` error that names the causes; skipped flows and page passes stay `skipped`)
     summary.md                    the pull request comment body (starts with the comment marker)
     llm.jsonl                     every model call, when a model was used (images as hashes)
-    review/                       pack.md, pack.json and findings.schema.json, written by `smokejumper review`
+    review/                       pack.md, pack.json and findings.schema.json, written by `smokejumper review`; the agent's `answer.json` goes here
 ```
 
 - `<key>` names a page pass: the route's slug and the width, such as `index@375` or `products-id@1440`. A URL with a query adds `-q` and 6 hex characters of its hash; a second URL of the same route (a crawl visiting `/products/1` and `/products/2`) adds `-v` and 6 hex characters, so no two passes share a file.

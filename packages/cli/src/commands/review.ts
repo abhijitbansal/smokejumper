@@ -1,22 +1,25 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { ReportSchema, reviewAnswerJsonSchema, type Report } from '@smokejumper/core';
+import { redactDeep, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report } from '@smokejumper/core';
+import { renderHtml } from '@smokejumper/report';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { parseViewports } from './crawl';
 import { findRun } from './report';
-import { buildReviewPack, renderPackMarkdown, runWidths } from './review-pack';
+import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
 import { guarded, type GlobalOptions } from './shared';
 
 export interface ReviewOptions extends GlobalOptions {
   maxPages?: string;
   widths?: string;
+  ingest?: string;
 }
 
 const DEFAULT_MAX_PAGES = 25;
 const MAX_MAX_PAGES = 1000;
 const SCHEMA_ISSUES_SHOWN = 5;
+const MAX_ERRORS_SHOWN = 50;
 
 const usageError = (io: Io, message: string): number => {
   io.err(`error: ${message}\n`);
@@ -28,7 +31,7 @@ function isDirectoryArg(arg: string): boolean {
   return arg === '.' || arg === '..' || arg.includes('/') || arg.includes(sep);
 }
 
-async function readReport(dir: string): Promise<{ report: Report } | { error: string }> {
+async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {
   const file = join(dir, 'report.json');
   let text: string;
   try {
@@ -44,19 +47,60 @@ async function readReport(dir: string): Promise<{ report: Report } | { error: st
     return { error: `${file} is not valid JSON: ${firstLine((e as Error).message)}` };
   }
   const parsed = ReportSchema.safeParse(raw);
-  if (parsed.success) return { report: parsed.data };
+  if (parsed.success) return { report: parsed.data, raw: raw as Record<string, unknown> };
   const issues = parsed.error.issues.slice(0, SCHEMA_ISSUES_SHOWN).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
   const more = parsed.error.issues.length - issues.length;
   return { error: `${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}` };
 }
 
 /**
+ * `review --ingest <file>`: checks the answer an agent wrote against the answer schema and the run (its routes and
+ * widths), redacts its text like the findings of the report, and adds it to `report.json` as `review`, in place of
+ * any earlier one. Every other key of `report.json` is written back as it was read, `report.html` is rendered again
+ * with the advisory section, and `summary.md`, `junit.xml` and the exit code of the run are not touched: the review
+ * never gates (D233). Nothing is written when the answer is not accepted.
+ */
+async function ingestAnswer(dir: string, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: ReviewOptions): Promise<number> {
+  const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
+  let text: string;
+  try {
+    text = await readFile(answerFile, 'utf8');
+  } catch (e) {
+    return usageError(io, `cannot read ${plainLine(answerFile)}: ${firstLine((e as Error).message)}`);
+  }
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch (e) {
+    return usageError(io, `${plainLine(answerFile)} is not valid JSON: ${firstLine((e as Error).message)}`);
+  }
+  const checked = validateReviewAnswer(answer, { routes: runRoutes(report), widths: runWidths(report) });
+  if (!checked.ok) {
+    const shown = checked.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
+    const more = checked.errors.length - MAX_ERRORS_SHOWN;
+    return usageError(io, `${plainLine(answerFile)} is not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
+  }
+  const review = redactDeep({ reviewer: checked.answer.reviewer, ingestedAt: new Date().toISOString(), findings: checked.answer.findings });
+  const next = { ...raw, review };
+  const html = renderHtml(ReportSchema.parse(next) as Report);
+  await writeFile(join(dir, 'report.json'), `${JSON.stringify(next, null, 2)}\n`);
+  await writeFile(join(dir, 'report.html'), html);
+  io.out(`${join(dir, 'report.html')}\n`);
+  return 0;
+}
+
+/**
  * `smokejumper review [run]`: writes `<run>/review/pack.md`, `pack.json` and `findings.schema.json` from the run's
  * `report.json` and prints the path of `pack.md`. It reads files only: no browser, no network, no model (D233).
  * Exit 0, or 2 for a bad flag, a missing or invalid report, or a run with no page that has a screenshot.
+ * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnswer`); exit 0, or 2 for an answer that is not accepted.
  */
 export async function runReview(runArg: string | undefined, options: ReviewOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
+    if (options.ingest !== undefined) {
+      const clash = options.maxPages !== undefined ? '--max-pages' : options.widths !== undefined ? '--widths' : undefined;
+      if (clash !== undefined) return usageError(io, `--ingest cannot be combined with ${clash}: it attaches an answer, it does not build a pack`);
+    }
     let maxPages = DEFAULT_MAX_PAGES;
     if (options.maxPages !== undefined) {
       if (!/^\d+$/.test(options.maxPages) || Number(options.maxPages) < 1 || Number(options.maxPages) > MAX_MAX_PAGES) {
@@ -82,6 +126,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const read = await readReport(dir);
     if ('error' in read) return usageError(io, read.error);
     const { report } = read;
+    if (options.ingest !== undefined) return ingestAnswer(dir, report, read.raw, options.ingest, io, options);
 
     const inRun = runWidths(report);
     const missing = (widths ?? []).filter((w) => !inRun.includes(w));
@@ -112,6 +157,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .argument('[run]', 'a run directory, a run id, or "latest" (default)')
     .option('--max-pages <n>', `review at most this many routes (default ${DEFAULT_MAX_PAGES})`)
     .option('--widths <w,w>', 'viewport widths to review, comma-separated (default: the smallest and the largest of the run)')
+    .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack")
     .action(async (run: string | undefined, _opts: ReviewOptions, cmd: Command) => {
       setCode(await runReview(run, cmd.optsWithGlobals<ReviewOptions>(), io));
     });

@@ -48,6 +48,11 @@ export function runWidths(report: Report): number[] {
   return [...new Set(report.pages.filter((p) => p.kind === 'page').map((p) => p.viewport))].sort(byNumber);
 }
 
+/** The routes of the run's page passes, in string order: what an answer's `route` may name. */
+export function runRoutes(report: Report): string[] {
+  return [...new Set(report.pages.filter((p) => p.kind === 'page').map((p) => p.route))].sort(byText);
+}
+
 /** Why a route has nothing to review at `widths`. */
 function whyNotReviewable(pages: Page[], widths: number[]): string {
   if (pages.some((p) => p.screenshot !== undefined)) return `no screenshot at the chosen widths (${widths.join(', ')})`;

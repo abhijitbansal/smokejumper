@@ -265,3 +265,241 @@ describe('review flags', () => {
     expect(r).toMatchObject({ code: 0, stdout: `${join(dir, 'review', 'pack.md')}\n` });
   });
 });
+
+describe('review --ingest', () => {
+  const GOOD_FINDING = {
+    route: '/pricing',
+    viewport: 375,
+    category: 'wording',
+    severity: 'medium',
+    confidence: 'high',
+    title: 'Typo in the pricing heading',
+    detail: 'The h1 reads "Pricng that scales"; the nav says "Pricing".',
+    evidence: 'heading "Pricng that scales"',
+    suggestion: 'Change "Pricng" to "Pricing".',
+  };
+  const answerOf = (...findings: Array<Record<string, unknown>>) => ({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings });
+  const SUMMARY_MD = '<!-- the PR comment body -->\n';
+  const JUNIT = '<testsuites/>\n';
+
+  /** A run directory as `run` writes it: report.json in the renderJson format, a report.html, a summary.md and a junit.xml. */
+  async function ingestProject() {
+    const p = await project();
+    const original = `${JSON.stringify(TWO_ROUTES(), null, 2)}\n`;
+    await writeFile(join(p.dir, 'report.json'), original);
+    await writeFile(join(p.dir, 'summary.md'), SUMMARY_MD);
+    await writeFile(join(p.dir, 'junit.xml'), JUNIT);
+    return { ...p, original };
+  }
+  const writeAnswer = async (dir: string, answer: unknown, name = 'answer.json') => {
+    await mkdir(join(dir, 'review'), { recursive: true });
+    const file = join(dir, 'review', name);
+    await writeFile(file, typeof answer === 'string' ? answer : JSON.stringify(answer));
+    return file;
+  };
+  const reportText = (dir: string) => readFile(join(dir, 'report.json'), 'utf8');
+
+  it('writes review into report.json and changes nothing else in it, byte for byte', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const before = Date.now();
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'report.html')}\n` });
+    const text = await reportText(dir);
+    // the old report is the new one up to its closing brace: no other key moved, changed or was reformatted
+    expect(text.startsWith(`${original.slice(0, -'\n}\n'.length)},\n  "review": {`)).toBe(true);
+    expect(text.endsWith('\n  }\n}\n')).toBe(true);
+    const { review: attached, ...rest } = JSON.parse(text);
+    const { review: _none, ...originalRest } = JSON.parse(original);
+    expect(rest).toEqual(originalRest);
+    expect(attached.reviewer).toEqual({ model: 'claude-haiku-5-5', harness: 'claude-code' });
+    expect(attached.findings).toEqual([GOOD_FINDING]);
+    expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'findings']);
+    expect(attached.ingestedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(Date.parse(attached.ingestedAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(attached.ingestedAt)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('keeps the run verdict: summary and exit code stay as the run wrote them', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    const after = JSON.parse(await reportText(dir));
+    expect(after.summary).toEqual(TWO_ROUTES().summary);
+    expect(after.summary.exitCode).toBe(1);
+    expect(after.findings).toEqual(JSON.parse(JSON.stringify(TWO_ROUTES().findings)));
+  });
+
+  it('rewrites report.html with the advisory section and leaves summary.md and junit.xml untouched', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(html).toContain('>AI review (advisory)</h2>');
+    expect(html).toContain('Advisory only; never gating.');
+    expect(html).toContain('claude-haiku-5-5');
+    expect(html).toContain('Typo in the pricing heading');
+    expect(await readFile(join(dir, 'summary.md'), 'utf8')).toBe(SUMMARY_MD);
+    expect(await readFile(join(dir, 'junit.xml'), 'utf8')).toBe(JUNIT);
+  });
+
+  it('replaces the previous review when a second answer is ingested', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    const second = { ...GOOD_FINDING, route: '/about', viewport: 1440, title: 'Placeholder text in the footer' };
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: { model: 'other-model' }, findings: [second] })]);
+    expect(r.code).toBe(0);
+    const after = JSON.parse(await reportText(dir));
+    expect(after.review.reviewer).toEqual({ model: 'other-model' });
+    expect(after.review.findings).toEqual([second]);
+    expect(Object.keys(after).filter((k) => k === 'review')).toHaveLength(1);
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(html).toContain('Placeholder text in the footer');
+    expect(html).not.toContain('Typo in the pricing heading');
+  });
+
+  it('attaches an answer with no findings', async () => {
+    const { cwd, dir } = await ingestProject();
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf())]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings).toEqual([]);
+    expect(await readFile(join(dir, 'report.html'), 'utf8')).toContain('The reviewer found nothing to report.');
+  });
+
+  it('stores a token in the answer redacted, in every text field', async () => {
+    const { cwd, dir } = await ingestProject();
+    const leaky = {
+      ...GOOD_FINDING,
+      title: 'Link keeps ?token=sk9x in the title',
+      detail: 'The link goes to /buy?token=sk9x&plan=pro',
+      evidence: 'link "Buy" -> /checkout?token=sk9x',
+      suggestion: 'Drop https://user:pw@example.com/x?session=sk9x from the link',
+    };
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: { model: 'm?apikey=zzz' }, findings: [leaky] })]);
+    expect(r.code).toBe(0);
+    const text = await reportText(dir);
+    const stored = JSON.parse(text).review;
+    expect(stored.findings[0]).toMatchObject({
+      title: 'Link keeps ?token=REDACTED in the title',
+      detail: 'The link goes to /buy?token=REDACTED&plan=pro',
+      evidence: 'link "Buy" -> /checkout?token=REDACTED',
+      suggestion: 'Drop https://REDACTED@example.com/x?session=REDACTED from the link',
+    });
+    expect(stored.reviewer.model).toBe('m?apikey=REDACTED');
+    expect(text).not.toContain('sk9x');
+    expect(text).not.toContain('zzz');
+    expect(await readFile(join(dir, 'report.html'), 'utf8')).not.toContain('token=sk9x');
+  });
+
+  it('resolves the answer file against --cwd and the run by its id', async () => {
+    const { cwd, dir } = await ingestProject();
+    await writeAnswer(dir, answerOf(GOOD_FINDING));
+    const r = await review(cwd, [RUN_ID, '--ingest', `.smokejumper/runs/${RUN_ID}/review/answer.json`]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings).toHaveLength(1);
+  });
+
+  it('reads latest when no run is given', async () => {
+    const { cwd, dir } = await ingestProject();
+    const r = await review(cwd, ['--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings).toHaveLength(1);
+  });
+
+  describe('an answer that is not accepted', () => {
+    async function rejected(answer: unknown) {
+      const p = await ingestProject();
+      await review(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, answerOf(GOOD_FINDING))]);
+      const reportBefore = await reportText(p.dir);
+      const htmlBefore = await readFile(join(p.dir, 'report.html'), 'utf8');
+      const r = await review(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, answer, 'bad.json')]);
+      return { ...p, r, unchanged: async () => (await reportText(p.dir)) === reportBefore && (await readFile(join(p.dir, 'report.html'), 'utf8')) === htmlBefore };
+    }
+
+    it('lists every error with its JSON path, exits 2 and leaves the report and the earlier review alone', async () => {
+      const bad = [{ ...GOOD_FINDING, category: 'typo' }, GOOD_FINDING, { ...GOOD_FINDING, route: '/nowhere', viewport: 768, extra: 1 }];
+      const { r, unchanged } = await rejected({ reviewer: {}, findings: bad });
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toMatch(/^error: .*bad\.json is not a valid review answer/);
+      expect(r.stderr).toContain('findings[0].category: ');
+      expect(r.stderr).toContain('findings[2].extra: unknown key');
+      expect(r.stderr).toContain('findings[2].route: "/nowhere" is not a route of this run (routes: /about, /pricing)');
+      expect(r.stderr).toContain('findings[2].viewport: 768 is not a width of this run (widths: 375, 1440)');
+      expect(await unchanged()).toBe(true);
+    });
+
+    it('rejects 201 findings with one error', async () => {
+      const { r, unchanged } = await rejected({ reviewer: {}, findings: Array.from({ length: 201 }, () => GOOD_FINDING) });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('findings: ');
+      expect(r.stderr.match(/\n {2}\S/g)).toHaveLength(1);
+      expect(await unchanged()).toBe(true);
+    });
+
+    it('rejects malformed JSON', async () => {
+      const { r, unchanged } = await rejected('{ "reviewer": ');
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(/^error: .*bad\.json is not valid JSON/);
+      expect(await unchanged()).toBe(true);
+    });
+
+    it.each([['an array', '[]'], ['null', 'null'], ['a string', '"fine"']])('rejects %s as the answer', async (_name, text) => {
+      const { r, unchanged } = await rejected(text);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('is not a valid review answer');
+      expect(await unchanged()).toBe(true);
+    });
+
+    it('lists at most 50 errors and says how many more there are', async () => {
+      const { r, unchanged } = await rejected({ reviewer: {}, findings: Array.from({ length: 60 }, () => ({ ...GOOD_FINDING, category: 'typo' })) });
+      expect(r.code).toBe(2);
+      expect(r.stderr.match(/\n {2}findings\[\d+\]\.category: /g)).toHaveLength(50);
+      expect(r.stderr).toContain('and 10 more');
+      expect(await unchanged()).toBe(true);
+    });
+
+    it('prints a control character of the answer as plain text, not as a new line', async () => {
+      const { r } = await rejected({ reviewer: {}, findings: [{ ...GOOD_FINDING, route: '/x\n- injected line' }] });
+      expect(r.code).toBe(2);
+      expect(r.stderr).not.toContain('\n- injected line');
+    });
+  });
+
+  it('exits 2 when the answer file does not exist, and changes nothing', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const r = await review(cwd, [dir, '--ingest', join(dir, 'review', 'nope.json')]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`cannot read ${join(dir, 'review', 'nope.json')}`);
+    expect(await reportText(dir)).toBe(original);
+  });
+
+  it('exits 2 and writes nothing when the run has no report.json', async () => {
+    const cwd = await makeTempDir('sj-review-');
+    await mkdir(join(cwd, 'empty'));
+    const file = join(cwd, 'answer.json');
+    await writeFile(file, JSON.stringify(answerOf(GOOD_FINDING)));
+    const r = await review(cwd, [join(cwd, 'empty'), '--ingest', file]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`no report.json in ${join(cwd, 'empty')}`);
+    expect(await readdir(join(cwd, 'empty'))).toEqual([]);
+  });
+
+  it.each([['--max-pages', '3'], ['--widths', '375']])('--ingest with %s exits 2 and changes nothing', async (flag, value) => {
+    const { cwd, dir, original } = await ingestProject();
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING)), flag, value]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`--ingest cannot be combined with ${flag}`);
+    expect(await reportText(dir)).toBe(original);
+  });
+
+  it('keeps findings.schema.json equal to the schema the answer is checked against', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir]);
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')).toBe(JSON.stringify(reviewAnswerJsonSchema(), null, 2));
+  });
+
+  it('accepts the report it wrote: a second review of the same run still builds the pack', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect((await review(cwd, [dir])).code).toBe(0);
+  });
+});

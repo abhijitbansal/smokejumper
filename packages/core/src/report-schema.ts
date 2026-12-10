@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { reviewFindingSchema } from './review-schema';
 import type { Report } from './types';
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
@@ -162,4 +163,11 @@ export const ReportSchema = z.object({
   newRoutes: z.array(z.string()),
   drafts: z.array(z.object({ route: z.string(), file: z.string(), drafted: z.enum(['model', 'skeleton']) })).optional(),
   warnings: z.array(z.string()),
+  review: z
+    .object({
+      reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
+      ingestedAt: z.string(),
+      findings: z.array(reviewFindingSchema),
+    })
+    .optional(),
 }) satisfies z.ZodType<Report>;

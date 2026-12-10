@@ -8,7 +8,10 @@ export {
   reviewAnswerJsonSchema,
   reviewAnswerSchema,
   reviewFindingSchema,
+  validateReviewAnswer,
   type ReviewAnswer,
+  type ReviewAnswerContext,
+  type ReviewAnswerResult,
   type ReviewFinding,
 } from './review-schema';
 export { viewportFor } from './viewport';

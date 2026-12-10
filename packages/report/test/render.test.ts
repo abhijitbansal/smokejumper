@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReportSchema, type Finding } from '@smokejumper/core';
+import { ReportSchema, type Finding, type ReviewFinding } from '@smokejumper/core';
 import { renderHtml, renderJson } from '../src/index';
 import { finding, report } from './helpers';
 
@@ -328,6 +328,79 @@ describe('renderHtml', () => {
       );
       expect(html).toContain('<td>suppressed</td>');
       expect(html).toContain('<span class="muted">suppressed: accepted by the design team</span>');
+    });
+  });
+
+  describe('the AI review section', () => {
+    const reviewed = (findings: ReviewFinding[]) =>
+      renderHtml(report([], { review: { reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, ingestedAt: '2026-12-10T09:00:00.000Z', findings } }));
+    const typo: ReviewFinding = {
+      route: '/pricing',
+      viewport: 375,
+      category: 'wording',
+      severity: 'medium',
+      confidence: 'high',
+      title: 'Typo in the heading',
+      detail: 'The h1 reads "Pricng"',
+      evidence: 'heading "Pricng that scales"',
+      suggestion: 'Write "Pricing"',
+    };
+
+    it('renders no review section for a report without a review', () => {
+      const html = renderHtml(report([]));
+      expect(html).not.toContain('AI review');
+    });
+
+    it('titles the section, says it is advisory and names the reviewer', () => {
+      const html = reviewed([typo]);
+      expect(html).toContain('>AI review (advisory)</h2>');
+      expect(html).toContain('Advisory only; never gating.');
+      expect(html).toContain('claude-haiku-5-5');
+      expect(html).toContain('claude-code');
+      expect(html).toContain('2026-12-10T09:00:00.000Z');
+    });
+
+    it('puts the section after the judgments', () => {
+      const html = renderHtml(
+        report([], {
+          judgments: [{ specId: 'a', route: '/a', invariant: 'Looks right', verdict: 'pass', reason: 'ok', evidence: {} }],
+          review: { reviewer: {}, ingestedAt: '2026-12-10T09:00:00.000Z', findings: [typo] },
+        }),
+      );
+      expect(html.indexOf('>Judgments</h2>')).toBeGreaterThan(-1);
+      expect(html.indexOf('>AI review (advisory)</h2>')).toBeGreaterThan(html.indexOf('>Judgments</h2>'));
+    });
+
+    it('renders one row per finding with route, category, severity, confidence, title, detail and evidence', () => {
+      const second: ReviewFinding = { ...typo, route: '/about', category: 'layout', severity: 'low', confidence: 'low', title: 'Cards misaligned' };
+      const html = reviewed([typo, second]);
+      const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
+      expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>/g)).toHaveLength(2);
+      expect(body).toContain('<td><code>/pricing</code></td><td>375</td><td>wording</td><td>medium</td><td>high</td>');
+      expect(body).toContain('Typo in the heading');
+      expect(body).toContain('The h1 reads &quot;Pricng&quot;');
+      expect(body).toContain('heading &quot;Pricng that scales&quot;');
+      expect(body).toContain('Write &quot;Pricing&quot;');
+      expect(body).toContain('<td><code>/about</code></td>');
+    });
+
+    it('says so when the review has no findings', () => {
+      expect(reviewed([])).toContain('The reviewer found nothing to report.');
+    });
+
+    it('escapes every text the reviewer wrote', () => {
+      const html = reviewed([{ ...typo, route: '/pricing', title: '<script>alert(1)</script>', detail: '<img src=x onerror=alert(1)>', evidence: '"><b>x</b>', suggestion: '<i>y</i>' }]);
+      expect(html).not.toContain('<script>alert(1)');
+      expect(html).not.toContain('<img src=x');
+      expect(html).not.toContain('<b>x</b>');
+      expect(html).not.toContain('<i>y</i>');
+      expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    });
+
+    it('renders a finding with no viewport and no suggestion', () => {
+      const { viewport: _v, suggestion: _s, ...bare } = typo;
+      const html = reviewed([bare]);
+      expect(html).toContain('<td><code>/pricing</code></td><td>all</td><td>wording</td>');
     });
   });
 

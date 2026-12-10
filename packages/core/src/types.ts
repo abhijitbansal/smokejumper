@@ -1,5 +1,6 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, Spec, Suppression } from '@smokejumper/spec';
+import type { ReviewFinding } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -332,6 +333,13 @@ export interface Report {
   /** drafts of specs for new routes, written under `<run dir>/drafts/` (run --changed) */
   drafts?: ReportDraft[];
   warnings: string[];
+  /** an agent's advisory review of the pages, attached by `smokejumper review --ingest`; never gates (D233) */
+  review?: {
+    reviewer: { model?: string; harness?: string };
+    /** ISO time */
+    ingestedAt: string;
+    findings: ReviewFinding[];
+  };
 }
 
 export const silentLogger: Logger = {

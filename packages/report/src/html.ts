@@ -133,6 +133,24 @@ function attention(report: Report, gatingGroups: readonly FindingGroup[]): strin
   }
 }
 
+type Review = NonNullable<Report['review']>;
+
+/** The advisory review an agent attached with `review --ingest` (D233): one row per finding, never counted in the verdict. */
+function reviewSection(review: Review): string {
+  const by = [review.reviewer.model, review.reviewer.harness].filter((x): x is string => x !== undefined);
+  const who = by.length === 0 ? 'Reviewer not named' : `Reviewed by ${by.map(e).join(' in ')}`;
+  const intro = `<p class="muted">Advisory only; never gating.</p><p class="muted">${who}, attached ${e(review.ingestedAt)}.</p>`;
+  if (review.findings.length === 0) return section('AI review (advisory)', `${intro}<p>The reviewer found nothing to report.</p>`);
+  const rows = review.findings
+    .map(
+      (f) =>
+        `<tr><td><code>${e(f.route)}</code></td><td>${f.viewport === undefined ? 'all' : e(f.viewport)}</td><td>${e(f.category)}</td><td>${e(f.severity)}</td><td>${e(f.confidence)}</td><td>${e(f.title)}</td><td>${e(f.detail)}${f.suggestion === undefined ? '' : `<p>Suggestion: ${e(f.suggestion)}</p>`}</td><td>${e(f.evidence)}</td></tr>`,
+    )
+    .join('');
+  const table = `<table><caption>${e(review.findings.length)} ${review.findings.length === 1 ? 'finding' : 'findings'} from a review of the pages (the code checks' findings are above)</caption><thead><tr><th scope="col">Route</th><th scope="col">Viewport</th><th scope="col">Category</th><th scope="col">Severity</th><th scope="col">Confidence</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return section('AI review (advisory)', `${intro}${scrollTable('AI review table', table)}`);
+}
+
 export function renderHtml(report: Report): string {
   const v = verdict(report);
   const s = report.summary;
@@ -204,6 +222,8 @@ export function renderHtml(report: Report): string {
       ),
     );
   }
+
+  if (report.review) parts.push(reviewSection(report.review));
 
   if (report.impact) {
     const i = report.impact;
