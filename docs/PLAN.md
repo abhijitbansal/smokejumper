@@ -20,7 +20,7 @@ v1 goal: point smokejumper at a URL or a repo plus a preview URL, and get a reli
 2. Persistent page specs in git: purpose, flows, invariants. A model drafts them once, humans edit them after that.
 3. Diff-aware runs: map changed files to routes to specs, and run only those.
 4. Cached actions, so repeat CI runs make zero model calls.
-5. Ships as a CLI, a GitHub Action and a Claude Code skill.
+5. Ships as a CLI, a GitHub Action and a Claude Code skill. (0.1.0 ships the CLI and the skill; the Action is planned and not in 0.1.0, D196.)
 
 **Non-goals for v1**
 
@@ -63,7 +63,7 @@ flowchart TD
     class resolver,judge model
 ```
 
-Runs from the CLI, the GitHub Action, or the Claude Code skill. Dashed boxes use a model and are optional; the bold box decides pass/fail.
+Runs from the CLI, the GitHub Action (planned; not in 0.1.0, D196), or the Claude Code skill. Dashed boxes use a model and are optional; the bold box decides pass/fail.
 
 Package boundaries follow the boxes: `impact`, `core` (runner), `checks`, `ai` (resolver, judge, planner), `report`. The planner sits outside this per-run loop. It drafts specs once, offline.
 
@@ -187,7 +187,7 @@ Three model roles, each optional, each behind one provider interface. The code c
 
 | Command | Does |
 | --- | --- |
-| `init` | Writes config, `smokejumper/` folder, auth setup stub, GitHub workflow |
+| `init` | Writes config, `smokejumper/` folder, auth setup stub, GitHub workflow (the workflow is planned; not in 0.1.0, D196: `init` writes none) |
 | `crawl <url>` | Same-origin crawl, code checks only, no specs needed (the zero-config mode) |
 | `plan <url\|route>` | Planner drafts specs for routes without one |
 | `impact --base <ref>` | Prints affected specs and why (JSON or table) |
@@ -199,7 +199,7 @@ Exit codes: 0 = pass, 1 = gating findings, 2 = config or infra error, 3 = budget
 
 **Outputs**: `report.json` (stable schema, versioned), `report.html`, `junit.xml`, and a Markdown summary for PR comments.
 
-**GitHub Action** (`smokejumper/action@v1`): inputs `base-url`, `base-ref`, `mode` (changed | all), `api-key`. It restores `.smokejumper/cache`, runs `smokejumper run --changed`, uploads the report artifact and upserts one PR comment (findings table plus links). It waits for a Vercel/Netlify preview URL when one is configured.
+**GitHub Action** (planned; not in 0.1.0, D196; the design below is kept for the CI branch) (`smokejumper/action@v1`): inputs `base-url`, `base-ref`, `mode` (changed | all), `api-key`. It restores `.smokejumper/cache`, runs `smokejumper run --changed`, uploads the report artifact and upserts one PR comment (findings table plus links). It waits for a Vercel/Netlify preview URL when one is configured.
 
 **Claude Code skill** (`skills/smokejumper/SKILL.md`, shipped in the npm package and as a plugin):
 
@@ -244,7 +244,7 @@ v0.1 is 52–79 hours across 8 milestones. That's above the earlier 45–70 esti
 | M3 | Planner: draft specs from a URL | 6–10 | `smokejumper plan` writes valid draft specs for all fixture routes; a human edit survives a re-plan |
 | M4 | Flows: resolver + action cache + advisory judge | 8–12 | Second run of fixture flows makes 0 model calls; a renamed button heals in 1 call and is marked healed |
 | M5 | Impact map: Next.js App Router + generic adapter | 8–12 | Golden tests: 15+ diffs on the fixture map to the expected specs; unmapped files escalate to all |
-| M6 | GitHub Action, `init`, Claude Code skill | 3–5 | Fixture repo PR shows one upserted comment; the skill runs end to end from Claude Code locally |
+| M6 | GitHub Action, `init`, Claude Code skill | 3–5 | Fixture repo PR shows one upserted comment; the skill runs end to end from Claude Code locally (the Action and the PR comment are planned, not in 0.1.0, D196) |
 | M7 | Tune on 2–3 real apps, docs, v0.1 npm release | 10–15 | False-positive rate under 1 per 20 pages on the real apps; README quickstart works from zero in under 10 minutes |
 
 Order matters: M1 before any AI work. If the code checks are noisy, nothing built on them will be trusted.
