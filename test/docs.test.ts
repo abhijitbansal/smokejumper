@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { redactText } from '../packages/core/src/redact';
 import type { Io } from '../packages/cli/src/io';
 import { buildProgram, runCli } from '../packages/cli/src/program';
 
@@ -402,6 +403,38 @@ describe('guide prose that states a fact about the product', () => {
       expect(paragraph, `${file}: the paragraph naming the anonymous crawl and SMOKEJUMPER_HEADERS`).toBeDefined();
       expect(paragraph, file).toContain('`SMOKEJUMPER_HEADERS` is the exception: it applies to any crawl, so do not export it when you crawl a site that must not see the token');
     }
+  });
+
+  it('report-schema.md types flaky as a boolean, like the schema', () => {
+    const text = readFileSync(join(root, 'docs/report-schema.md'), 'utf8');
+    expect(text).toContain('flaky?: boolean');
+    expect(text).not.toContain('flaky?: true');
+  });
+
+  it('report-schema.md shows the redacted URL exactly as redactText prints it, host kept', () => {
+    const redacted = redactText('https://user:pw@host/a');
+    expect(redacted).toBe('https://REDACTED@host/a');
+    const text = readFileSync(join(root, 'docs/report-schema.md'), 'utf8');
+    expect(text).toContain(redacted);
+    expect(text).toContain('`https://user:pw@host` becomes `https://REDACTED@host`');
+  });
+
+  it('releasing.md lists dist/main-*.js in the "What the package contains" table', () => {
+    const text = readFileSync(join(root, 'docs/releasing.md'), 'utf8');
+    const section = text.split('## What the package contains')[1]?.split('\n## ')[0] ?? '';
+    const firstCells = section
+      .split('\n')
+      .filter((line) => line.startsWith('|'))
+      .map((line) => line.split('|')[1]?.trim());
+    expect(firstCells).toContain('`dist/main-*.js`');
+  });
+
+  it('the interactive diagram carries the page-pass landing checks', () => {
+    const json = readFileSync(join(root, 'docs/diagrams/architecture.diagram.json'), 'utf8');
+    expect(() => JSON.parse(json)).not.toThrow();
+    expect(json).toContain('landing check');
+    const html = readFileSync(join(root, 'docs/diagrams/architecture.html'), 'utf8');
+    expect(html).toContain('landing check');
   });
 });
 

@@ -17,6 +17,7 @@ Publishing needs the owner, and nothing is registered yet (`docs/decisions-pendi
 | Path | What it is |
 | --- | --- |
 | `dist/cli.js` | the `smokejumper` command |
+| `dist/main-*.js` | the CLI proper: `dist/cli.js` checks the Node version, then imports it |
 | `dist/index.js`, `dist/chunk-*.js` | `defineConfig` and the code the two entry points share |
 | `dist/index.d.ts` | the config types, inlined: the file imports no `@smokejumper/*` package (D55) |
 | `skills/smokejumper/SKILL.md` | the Claude Code skill, copied from `skills/` by the build |

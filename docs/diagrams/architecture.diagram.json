@@ -28,7 +28,7 @@
       "label": "Page pass",
       "kind": "service",
       "note": "runPagePass",
-      "detail": "One fresh browser context per target and viewport: goto, bounded network idle, 500 ms settle, collect, evaluate, evidence."
+      "detail": "One fresh browser context per target and viewport: goto (tried twice; a page that still does not load is a gating `page` finding), a landing check (a login path or another origin gates and no check runs), bounded network idle, 500 ms settle, a second landing check, collect, evaluate, evidence."
     },
     {
       "id": "checks",
