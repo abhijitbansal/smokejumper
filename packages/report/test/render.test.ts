@@ -371,17 +371,30 @@ describe('renderHtml', () => {
       expect(html.indexOf('>AI review (advisory)</h2>')).toBeGreaterThan(html.indexOf('>Judgments</h2>'));
     });
 
-    it('renders one row per finding with route, category, severity, confidence, title, detail and evidence', () => {
+    it('renders one row per finding with route, one kind cell, title, detail and evidence', () => {
       const second: ReviewFinding = { ...typo, route: '/about', category: 'layout', severity: 'low', confidence: 'low', title: 'Cards misaligned' };
       const html = reviewed([typo, second]);
       const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
       expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>/g)).toHaveLength(2);
-      expect(body).toContain('<td><code>/pricing</code></td><td>375</td><td>wording</td><td>medium</td><td>high</td>');
+      expect(body).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · 375 px</td>');
+      expect(body).toContain('<td class="nowrap"><code>/about</code></td><td class="nowrap">layout · low · low conf · 375 px</td>');
+      expect(body).toContain('<thead><tr><th scope="col">Route</th><th scope="col">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead>');
       expect(body).toContain('Typo in the heading');
       expect(body).toContain('The h1 reads &quot;Pricng&quot;');
       expect(body).toContain('heading &quot;Pricng that scales&quot;');
       expect(body).toContain('Write &quot;Pricing&quot;');
-      expect(body).toContain('<td><code>/about</code></td>');
+    });
+
+    // field test: at 1280 px the narrow columns wrapped one or two letters per line ("Ro ute", "me diu m", "/te lem etr y/")
+    // because `code` breaks anywhere and the page lets any word break; the narrow cells must not wrap at all
+    it('keeps the route and kind cells of every row from breaking inside a word', () => {
+      const html = reviewed([typo, { ...typo, route: '/telemetry/', viewport: 1440, severity: 'high', confidence: 'medium' }]);
+      const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
+      const rows = body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>.*?<\/tr>/g) ?? [];
+      expect(rows).toHaveLength(2);
+      for (const row of rows) expect(row.startsWith('<tr><td class="nowrap"><code>'), row).toBe(true);
+      expect(rows[1]).toContain('<td class="nowrap"><code>/telemetry/</code></td><td class="nowrap">wording · high · medium conf · 1440 px</td>');
+      expect(html).toContain('.nowrap{white-space:nowrap}');
     });
 
     it('says so when the review has no findings', () => {
@@ -400,7 +413,8 @@ describe('renderHtml', () => {
     it('renders a finding with no viewport and no suggestion', () => {
       const { viewport: _v, suggestion: _s, ...bare } = typo;
       const html = reviewed([bare]);
-      expect(html).toContain('<td><code>/pricing</code></td><td>all</td><td>wording</td>');
+      expect(html).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · all widths</td>');
+      expect(html).not.toContain('Suggestion:');
     });
   });
 
