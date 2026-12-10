@@ -1,3 +1,5 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseAstroBase, parseBasePath, readAstroBase, readNextBasePath } from '../src/next-config';
 import { makeTempDir, removeTempDirs, writeFile } from './helpers';
@@ -125,6 +127,19 @@ describe('readNextBasePath', () => {
     writeFile(root, 'next.config.js', "module.exports = require('../../next.base.config');\n");
     expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.js', option: 'basePath', why: 'config' });
   });
+
+  // A directory named like the config makes the read fail with EISDIR: a read error that is not "file missing".
+  it('is unknown, not "no basePath", when a next.config exists but cannot be read', () => {
+    const root = makeTempDir('sj-nextcfg-unreadable-');
+    mkdirSync(join(root, 'next.config.js'));
+    expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.js', option: 'basePath', why: 'unreadable' });
+  });
+
+  it('keeps reading the other config files when one candidate is merely missing (control)', () => {
+    const root = makeTempDir('sj-nextcfg-missing-');
+    writeFile(root, 'next.config.ts', "export default { basePath: '/docs' };\n");
+    expect(readNextBasePath(root)).toEqual({ basePath: '/docs' });
+  });
 });
 
 describe('readAstroBase', () => {
@@ -147,5 +162,11 @@ describe('readAstroBase', () => {
     const root = makeTempDir('sj-astrocfg-unknown-');
     writeFile(root, 'astro.config.mjs', 'export default { base: process.env.BASE };\n');
     expect(readAstroBase(root)).toEqual({ unknown: 'astro.config.mjs', option: 'base', why: 'value' });
+  });
+
+  it('is unknown, not "no base", when an astro.config exists but cannot be read', () => {
+    const root = makeTempDir('sj-astrocfg-unreadable-');
+    mkdirSync(join(root, 'astro.config.mjs'));
+    expect(readAstroBase(root)).toEqual({ unknown: 'astro.config.mjs', option: 'base', why: 'unreadable' });
   });
 });

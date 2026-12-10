@@ -411,7 +411,9 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     const detail =
       base.why === 'value'
         ? `${base.unknown} sets ${base.option} to something other than a string literal, so spec routes cannot be matched to pages`
-        : `${base.unknown} exports its config in a way that cannot be read as one object literal (a call, an import, a function or a spread), so ${base.option} is unknown and spec routes cannot be matched to pages`;
+        : base.why === 'unreadable'
+          ? `${base.unknown} cannot be read, so ${base.option} is unknown and spec routes cannot be matched to pages`
+          : `${base.unknown} exports its config in a way that cannot be read as one object literal (a call, an import, a function or a spread), so ${base.option} is unknown and spec routes cannot be matched to pages`;
     return escalate(rel, 'basepath-unknown', detail, `${rel}: ${detail}; running all specs`);
   }
 

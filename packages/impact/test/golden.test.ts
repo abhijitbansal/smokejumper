@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSpecs, parseSpec, type Spec } from '@smokejumper/spec';
@@ -947,6 +947,20 @@ const CASES: GoldenCase[] = [
       rule: 'basepath-unknown',
       detail: 'next.config.mjs sets basePath to something other than a string literal, so spec routes cannot be matched to pages',
       warning: /app\/about\/page\.tsx.*basePath/,
+    },
+  },
+  {
+    name: 'a next.config that cannot be read escalates a change that reaches a page, naming the file',
+    // A directory named like the config fails the read with EISDIR; git tracks no empty directory, so the diff is only the page.
+    edit: (r) => {
+      mkdirSync(join(r, 'next.config.js'));
+      append(r, 'app/about/page.tsx');
+    },
+    expected: {
+      affected: ALL,
+      escalated: true,
+      rule: 'basepath-unknown',
+      detail: 'next.config.js cannot be read, so basePath is unknown and spec routes cannot be matched to pages',
     },
   },
   {

@@ -116,7 +116,7 @@ function isExportedConfig(stripped: string, open: number): boolean {
  * top-level spread (a call, a `require`, a function, a name bound to a call, `{ ...shared }`), so
  * the option may be set anywhere.
  */
-type OptionReading = { value: string } | { unknown: 'value' | 'config' };
+type OptionReading = { value: string } | { unknown: 'value' | 'config' | 'unreadable' };
 
 function readOption(text: string, option: string): OptionReading {
   const { stripped, mentions, groups } = scan(text, option);
@@ -160,10 +160,11 @@ export function parseAstroBase(text: string): string | null {
 
 /**
  * `{ basePath }` (`''` for none), or `{ unknown }` naming the config file whose prefix cannot be
- * read: `option` is the option name, `why` is `value` (the option is not a string literal) or
- * `config` (the file exports something that is not one object literal without a spread).
+ * read: `option` is the option name, `why` is `value` (the option is not a string literal),
+ * `config` (the file exports something that is not one object literal without a spread) or
+ * `unreadable` (the file exists but reading it failed: permissions, a directory of that name).
  */
-export type BasePath = { basePath: string } | { unknown: string; option: string; why: 'value' | 'config' };
+export type BasePath = { basePath: string } | { unknown: string; option: string; why: 'value' | 'config' | 'unreadable' };
 
 function readFromConfigs(projectRoot: string, files: readonly string[], option: string): BasePath {
   let basePath = '';
@@ -171,8 +172,10 @@ function readFromConfigs(projectRoot: string, files: readonly string[], option: 
     let text: string;
     try {
       text = readFileSync(join(projectRoot, file), 'utf8');
-    } catch {
-      continue;
+    } catch (error) {
+      // Only a missing file means "no config"; any other failure leaves the prefix unknown.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      return { unknown: file, option, why: 'unreadable' };
     }
     const reading = readOption(text, option);
     if (!('value' in reading)) return { unknown: file, option, why: reading.unknown };
