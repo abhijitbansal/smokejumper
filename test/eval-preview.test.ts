@@ -14,6 +14,12 @@ describe('parsePreviewOrigin', () => {
     expect(parsePreviewOrigin(colouredLine)).toBe('http://127.0.0.1:51001');
   });
 
+  it('waits for the closing slash: output cut mid-port is not an origin, and the whole port is read once the rest arrives', () => {
+    const partial = '  Local:   http://127.0.0.1:5100';
+    expect(parsePreviewOrigin(partial)).toBeNull();
+    expect(parsePreviewOrigin(`${partial}1/\n`)).toBe('http://127.0.0.1:51001');
+  });
+
   it('returns null while the output has no address', () => {
     expect(parsePreviewOrigin('')).toBeNull();
     expect(parsePreviewOrigin(`${ESC}[1mvite preview${ESC}[22m starting`)).toBeNull();
