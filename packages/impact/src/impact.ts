@@ -207,6 +207,16 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       untrackedFrom: projectRoot,
       ...(opts.workingTree === undefined ? {} : { workingTree: opts.workingTree }),
     });
+    // The graph and the specs come from the checkout, so a head that is another commit diffs one tree and reads another.
+    if (opts.head !== undefined && opts.head !== 'HEAD') {
+      const commitOf = async (ref: string) => (await runGit(projectRoot, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])).trim();
+      const [headSha, checkoutSha] = [await commitOf(opts.head), await commitOf('HEAD')];
+      if (headSha !== checkoutSha) {
+        warnings.push(
+          `--head ${opts.head} is not the checked-out commit: the import graph and the specs are read from the checkout (${checkoutSha.slice(0, 7)}), not from ${opts.head}`,
+        );
+      }
+    }
   } catch (error) {
     if (!(error instanceof GitError)) throw error;
     return {

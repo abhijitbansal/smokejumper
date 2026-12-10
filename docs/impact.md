@@ -41,7 +41,7 @@ Without `--json` the same result prints as a table ([cli.md](cli.md#impact)). Al
 
 ## Changed files
 
-- The committed change is `git diff --name-status -M <base>...<head>`, `head` being `HEAD` unless `--head` names another ref. The three dots diff from the merge base: what the branch changed since it left `base`.
+- The committed change is `git diff --name-status -M <base>...<head>`, `head` being `HEAD` unless `--head` names another ref. The three dots diff from the merge base: what the branch changed since it left `base`. The import graph and the specs are always read from the checkout, so a `--head` that is not the checked-out commit adds the warning `--head <ref> is not the checked-out commit: ...`; check that ref out to read its graph and specs (D218).
 - When `head` is `HEAD` and `--no-working-tree` is not given, staged and unstaged changes to tracked files and untracked files that git does not ignore count too. With `--head` set to another ref they never do (D95). Untracked files are listed from the project root, not the repository root: an untracked file in a sibling package of a monorepo is not a change to this project (D150).
 - A rename is a delete of the old path plus an add of the new one ([step 6](#6-deleted-files) says how the old path is judged); a copy is an add. A file deleted and then added again is a modification.
 - git runs with `GIT_TERMINAL_PROMPT=0`, ignores the user's diff settings (relative paths, colour, external diff tools), and reads a base that starts with `-` as a revision, never as an option.
