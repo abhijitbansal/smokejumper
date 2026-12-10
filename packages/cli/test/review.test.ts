@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
@@ -74,7 +74,7 @@ describe('review writes the pack', () => {
     expect(md).toContain(join(dir, 'screenshots', 'pricing@1440.png'));
     expect(md).toContain(join(dir, 'snapshots', 'pricing@1440.yml'));
     for (const heading of ['### wording', '### visual', '### layout', '### ux', '### content', '### consistency', '### accessibility']) expect(md).toContain(heading);
-    expect(md).toContain(`smokejumper review "${dir}" --ingest "${join(dir, 'review', 'answer.json')}"`);
+    expect(md).toContain(`smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`);
     expect(md).toContain('[high] overflow: Text is clipped horizontally');
     expect(md).toContain(join(dir, 'review', 'findings.schema.json'));
   });
@@ -91,7 +91,7 @@ describe('review writes the pack', () => {
       notReviewable: [],
       omittedRoutes: 0,
       answerPath: join(dir, 'review', 'answer.json'),
-      ingestCommand: `smokejumper review "${dir}" --ingest "${join(dir, 'review', 'answer.json')}"`,
+      ingestCommand: `smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`,
     });
     expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/about', '/pricing']);
     expect(pack.routes[1]).toEqual({
@@ -121,7 +121,7 @@ describe('review writes the pack', () => {
     const { cwd, dir } = await project(TWO_ROUTES(), 'run é 1');
     const r = await review(cwd, [dir]);
     expect(r.code).toBe(0);
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(`review "${dir}" --ingest`);
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(`review '${dir}' --ingest`);
   });
 });
 
@@ -187,6 +187,14 @@ describe('review finds the run', () => {
 });
 
 describe('review of a run with pages that never loaded', () => {
+  it('says "screenshot path outside the run directory" for a report that points a screenshot elsewhere, not "page did not load"', async () => {
+    const { cwd, dir } = await project(report([pg('/a', 375, { screenshot: '../../elsewhere.png' })]));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('/a: screenshot path outside the run directory');
+    expect(r.stderr).not.toContain('page did not load');
+  });
+
   it('exits 2 and writes nothing when no page has a screenshot', async () => {
     const { cwd, dir } = await project(report([pg('/a', 375, { screenshot: undefined, snapshot: undefined, status: null })]));
     const r = await review(cwd, [dir]);
@@ -240,6 +248,16 @@ describe('review flags', () => {
     const r = await review(cwd, [dir, '--widths', value]);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('--widths must be comma-separated integers from 200 to 4000');
+  });
+
+  it('lists every bad flag value in one run, not only the first', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--max-pages', '0', '--widths', 'abc']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe(
+      'error: --max-pages must be a whole number from 1 to 1000 (got "0")\n' + 'error: --widths must be comma-separated integers from 200 to 4000 (got "abc")\n',
+    );
+    expect(await readdir(dir)).not.toContain('review');
   });
 
   it('--widths with a width the run does not have exits 2 and lists the widths it has', async () => {
@@ -400,9 +418,47 @@ describe('review --ingest', () => {
   it('resolves the answer file against --cwd and the run by its id', async () => {
     const { cwd, dir } = await ingestProject();
     await writeAnswer(dir, answerOf(GOOD_FINDING));
-    const r = await review(cwd, [RUN_ID, '--ingest', `.smokejumper/runs/${RUN_ID}/review/answer.json`]);
-    expect(r.code).toBe(0);
+    // the process is in another folder: only --cwd leads to the project
+    const f = fakeIo(await makeTempDir('sj-elsewhere-'));
+    const code = await runCli(['review', RUN_ID, '--ingest', `.smokejumper/runs/${RUN_ID}/review/answer.json`, '--cwd', cwd], f.io);
+    expect({ code, stderr: f.stderr() }).toEqual({ code: 0, stderr: '' });
     expect(JSON.parse(await reportText(dir)).review.findings).toHaveLength(1);
+  });
+
+  it('does not find the run or the answer from another folder without --cwd (control for the --cwd test)', async () => {
+    const { dir } = await ingestProject();
+    await writeAnswer(dir, answerOf(GOOD_FINDING));
+    const f = fakeIo(await makeTempDir('sj-elsewhere-'));
+    const code = await runCli(['review', RUN_ID, '--ingest', `.smokejumper/runs/${RUN_ID}/review/answer.json`], f.io);
+    expect(code).toBe(2);
+  });
+
+  it('reads a report whose stored review holds a key it does not know, and replaces that review', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const withExtra = { ...JSON.parse(original), review: { reviewer: {}, ingestedAt: '2026-12-09T09:00:00.000Z', findings: [{ ...GOOD_FINDING, addedByANewerWriter: true }] } };
+    await writeFile(join(dir, 'report.json'), `${JSON.stringify(withExtra, null, 2)}\n`);
+    expect((await review(cwd, [dir])).code).toBe(0);
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf({ ...GOOD_FINDING, title: 'Replaced' }))]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings.map((x: { title: string }) => x.title)).toEqual(['Replaced']);
+  });
+
+  it('writes through temporary files that it renames: none is left behind, and a failed write changes neither file', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const answer = await writeAnswer(dir, answerOf(GOOD_FINDING));
+    // a directory where report.html should be makes its replacement fail, after the new texts were written
+    await rm(join(dir, 'report.html'));
+    await mkdir(join(dir, 'report.html'));
+    const failed = await review(cwd, [dir, '--ingest', answer]);
+    expect(failed.code).toBe(2);
+    expect(failed.stderr).toMatch(/^error: /);
+    expect(await reportText(dir)).toBe(original);
+    expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'review', 'screenshots', 'snapshots', 'summary.md']);
+    // control: the same ingest succeeds once report.html is a file again, and leaves no temporary file either
+    await rm(join(dir, 'report.html'), { recursive: true });
+    await writeFile(join(dir, 'report.html'), '<html></html>');
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'review', 'screenshots', 'snapshots', 'summary.md']);
   });
 
   it('reads latest when no run is given', async () => {
@@ -430,9 +486,18 @@ describe('review --ingest', () => {
       expect(r.stderr).toMatch(/^error: .*bad\.json is not a valid review answer/);
       expect(r.stderr).toContain('findings[0].category: ');
       expect(r.stderr).toContain('findings[2].extra: unknown key');
-      expect(r.stderr).toContain('findings[2].route: "/nowhere" is not a route of this run (routes: /about, /pricing)');
+      expect(r.stderr).toContain('findings[2].route: "/nowhere" is not a route of this run\n');
       expect(r.stderr).toContain('findings[2].viewport: 768 is not a width of this run (widths: 375, 1440)');
       expect(await unchanged()).toBe(true);
+    });
+
+    it('lists the routes of the run once, however many findings name a wrong route', async () => {
+      const wrong = ['/a', '/b', '/c'].map((route) => ({ ...GOOD_FINDING, route }));
+      const { r } = await rejected({ reviewer: {}, findings: wrong });
+      expect(r.code).toBe(2);
+      expect(r.stderr.match(/routes of this run: /g)).toHaveLength(1);
+      expect(r.stderr).toContain('\n  routes of this run: /about, /pricing\n');
+      expect(r.stderr.match(/is not a route of this run/g)).toHaveLength(3);
     });
 
     it('rejects 201 findings with one error', async () => {
@@ -507,7 +572,16 @@ describe('review --ingest', () => {
     const { cwd, dir, original } = await ingestProject();
     const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING)), flag, value]);
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain(`--ingest cannot be combined with ${flag}`);
+    expect(r.stderr).toBe(`error: --ingest cannot be combined with ${flag}: it attaches an answer, it does not build a pack\n`);
+    expect(await reportText(dir)).toBe(original);
+  });
+
+  it('--ingest with both pack flags names both', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING)), '--max-pages', '3', '--widths', '375']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--ingest cannot be combined with --max-pages');
+    expect(r.stderr).toContain('--ingest cannot be combined with --widths');
     expect(await reportText(dir)).toBe(original);
   });
 

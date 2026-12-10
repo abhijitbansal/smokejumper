@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ReportSchema } from '../src/report-schema';
 import { reviewAnswerJsonSchema, reviewAnswerSchema, validateReviewAnswer } from '../src/review-schema';
 
 const finding = {
@@ -81,6 +82,12 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['a viewport of 1', withFinding({ viewport: 1 }), true],
   ['a viewport given as text', withFinding({ viewport: '375' }), false],
   ['an empty route', withFinding({ route: '' }), false],
+  ['a route of 500 characters', withFinding({ route: `/${'r'.repeat(499)}` }), true],
+  ['a route of 501 characters', withFinding({ route: `/${'r'.repeat(500)}` }), false],
+  ['a reviewer model of 200 characters', { ...valid, reviewer: { model: 'm'.repeat(200) } }, true],
+  ['a reviewer model of 201 characters', { ...valid, reviewer: { model: 'm'.repeat(201) } }, false],
+  ['a reviewer harness of 100 characters', { ...valid, reviewer: { harness: 'h'.repeat(100) } }, true],
+  ['a reviewer harness of 101 characters', { ...valid, reviewer: { harness: 'h'.repeat(101) } }, false],
   ['a finding without evidence', without('evidence'), false],
   ['an answer without reviewer', { findings: [] }, false],
   ['an answer without findings', { reviewer: {} }, false],
@@ -113,6 +120,23 @@ describe('reviewAnswerJsonSchema', () => {
     const text = JSON.stringify(jsonSchema);
     expect(text.match(/"additionalProperties":false/g)).toHaveLength(3);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
+  });
+});
+
+describe('the review stored in a report', () => {
+  const stored = { reviewer: { model: 'm' }, ingestedAt: '2026-12-10T09:00:00.000Z', findings: [{ ...finding, addedByANewerWriter: 1 }] };
+
+  it('drops a key it does not know, like the rest of the report, instead of rejecting the report', () => {
+    const parsed = ReportSchema.shape.review.parse(stored);
+    expect(parsed?.findings).toEqual([finding]);
+  });
+
+  it('still rejects a finding whose known fields are wrong (positive control for the stripped key)', () => {
+    expect(ReportSchema.shape.review.safeParse({ ...stored, findings: [{ ...finding, category: 'typo' }] }).success).toBe(false);
+  });
+
+  it('stays strict for an answer that is being ingested', () => {
+    expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: stored.findings }).success).toBe(false);
   });
 });
 
@@ -161,8 +185,43 @@ describe('validateReviewAnswer', () => {
   it('rejects a route that is not in the run and lists the routes of the run', () => {
     expect(validateReviewAnswer(withFinding({ route: '/nowhere' }), ctx)).toEqual({
       ok: false,
-      errors: ['findings[0].route: "/nowhere" is not a route of this run (routes: /pricing, /about)'],
+      errors: ['routes of this run: /pricing, /about', 'findings[0].route: "/nowhere" is not a route of this run'],
     });
+  });
+
+  it('lists the routes of the run once, however many findings name a bad route', () => {
+    const answer = { ...valid, findings: [{ ...finding, route: '/a' }, finding, { ...finding, route: '/b' }, { ...finding, route: '/c' }] };
+    expect(validateReviewAnswer(answer, ctx)).toEqual({
+      ok: false,
+      errors: [
+        'routes of this run: /pricing, /about',
+        'findings[0].route: "/a" is not a route of this run',
+        'findings[2].route: "/b" is not a route of this run',
+        'findings[3].route: "/c" is not a route of this run',
+      ],
+    });
+  });
+
+  it('lists no routes line when no route is wrong', () => {
+    const r = validateReviewAnswer(withFinding({ viewport: 768 }), ctx);
+    expect((r as { errors: string[] }).errors.some((x) => x.startsWith('routes of this run'))).toBe(false);
+  });
+
+  it('lists 20 routes and counts the rest', () => {
+    const routes = Array.from({ length: 21 }, (_, i) => `/r${String(i).padStart(2, '0')}`);
+    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes, widths: [375] });
+    expect((r as { errors: string[] }).errors[0]).toBe(`routes of this run: ${routes.slice(0, 20).join(', ')}, and 1 more`);
+  });
+
+  it('lists exactly 20 routes with no "more" when the run has 20', () => {
+    const routes = Array.from({ length: 20 }, (_, i) => `/r${String(i).padStart(2, '0')}`);
+    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes, widths: [375] });
+    expect((r as { errors: string[] }).errors[0]).toBe(`routes of this run: ${routes.join(', ')}`);
+  });
+
+  it('says there are no routes when the run has none', () => {
+    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes: [], widths: [375] });
+    expect((r as { errors: string[] }).errors).toEqual(['routes of this run: none', 'findings[0].route: "/nowhere" is not a route of this run']);
   });
 
   it('rejects a viewport that is not a width of the run and lists the widths', () => {
@@ -177,8 +236,9 @@ describe('validateReviewAnswer', () => {
     const r = validateReviewAnswer(answer, ctx);
     expect(r).toMatchObject({ ok: false });
     const errors = (r as { errors: string[] }).errors;
-    expect(errors).toHaveLength(3);
-    expect(errors[0]).toMatch(/^findings\[0\]\.route: /);
+    expect(errors).toHaveLength(4);
+    expect(errors[0]).toBe('routes of this run: /pricing, /about');
+    expect(errors[1]).toMatch(/^findings\[0\]\.route: /);
     expect(errors.some((x) => x.startsWith('findings[2].severity: '))).toBe(true);
     expect(errors.some((x) => x.startsWith('findings[2].viewport: '))).toBe(true);
   });

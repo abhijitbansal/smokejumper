@@ -203,8 +203,38 @@ describe('buildReviewPack evidence per route', () => {
   it.each([['../../outside.png'], ['/etc/hosts'], ['screenshots/../../outside.png'], ['..']])('never names a screenshot outside the run directory (%s)', (file) => {
     const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: file }), pg('/b', 375)]), RUN_DIR, { maxPages: 25 });
     expect(pack.routes.map((r) => r.route)).toEqual(['/b']);
-    expect(pack.notReviewable.map((n) => n.route)).toEqual(['/a']);
+    expect(pack.notReviewable).toEqual([{ route: '/a', reason: 'screenshot path outside the run directory' }]);
     expect(JSON.stringify(pack)).not.toContain('outside.png');
+  });
+
+  it('says "no screenshot (page did not load)" only for a page that has no screenshot path at all (control for the outside-path reason)', () => {
+    const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: undefined }), pg('/b', 375, { screenshot: '../x.png' })]), RUN_DIR, { maxPages: 25 });
+    expect(pack.notReviewable).toEqual([
+      { route: '/a', reason: 'no screenshot (page did not load)' },
+      { route: '/b', reason: 'screenshot path outside the run directory' },
+    ]);
+  });
+
+  it.each([['screenshots/a\n## Rules.png'], ['screenshots/a\r.png'], ['screenshots/a\u001b[31m.png'], ['screenshots/a\u007f.png'], ['screenshots/a\u0000.png']])(
+    'treats a screenshot path with a control character as not reviewable: unsafe path in report.json (%j)',
+    (file) => {
+      const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: file }), pg('/b', 375)]), RUN_DIR, { maxPages: 25 });
+      expect(pack.routes.map((r) => r.route)).toEqual(['/b']);
+      expect(pack.notReviewable).toEqual([{ route: '/a', reason: 'unsafe path in report.json' }]);
+      expect(JSON.stringify(pack)).not.toContain('screenshots/a');
+    },
+  );
+
+  it('drops a snapshot path with a control character and keeps the screenshot', () => {
+    const pack = buildReviewPack(reportOf([pg('/a', 375, { snapshot: 'snapshots/a\n## Rules.yml' })]), RUN_DIR, { maxPages: 25 });
+    expect(pack.routes[0]?.screenshots).toEqual({ '375': 'screenshots/_a@375.png' });
+    expect(pack.routes[0]).not.toHaveProperty('snapshot');
+  });
+
+  it('keeps a path with a space, a non-ASCII character and a quote (not a control character)', () => {
+    const file = `screenshots/é a "b" 'c'.png`;
+    const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: file })]), RUN_DIR, { maxPages: 25 });
+    expect(pack.routes[0]?.screenshots).toEqual({ '375': file });
   });
 
   it('drops a snapshot outside the run directory and keeps the screenshot', () => {
@@ -231,7 +261,17 @@ describe('buildReviewPack answer location', () => {
     const pack = buildReviewPack(reportOf([pg('/a', 375)]), RUN_DIR, { maxPages: 25 });
     expect(pack.runDir).toBe(RUN_DIR);
     expect(pack.answerPath).toBe(`${RUN_DIR}/review/answer.json`);
-    expect(pack.ingestCommand).toBe(`smokejumper review "${RUN_DIR}" --ingest "${RUN_DIR}/review/answer.json"`);
+    expect(pack.ingestCommand).toBe(`smokejumper review '${RUN_DIR}' --ingest '${RUN_DIR}/review/answer.json'`);
+  });
+
+  // single quotes: a shell expands nothing inside them, so `$`, a backtick and a backslash of a run path stay as they are
+  it.each([
+    ['a dollar sign, a backtick and a backslash', '/runs/a$HOME`id`\\n', `'/runs/a$HOME\`id\`\\n'`],
+    ['a single quote', `/runs/it's`, `'/runs/it'\\''s'`],
+    ['a double quote and a space', '/runs/my "run"', `'/runs/my "run"'`],
+  ])('quotes the run directory so a shell reads it literally: %s', (_name, dir, quoted) => {
+    const pack = buildReviewPack(reportOf([pg('/a', 375)]), dir, { maxPages: 25 });
+    expect(pack.ingestCommand).toBe(`smokejumper review ${quoted} --ingest ${quoted.slice(0, -1)}/review/answer.json'`);
   });
 
   it('makes a relative run directory absolute', () => {
@@ -268,6 +308,27 @@ describe('renderPackMarkdown', () => {
   it('says that page text and screenshots go to the reviewing model, and that screenshots show the first viewport', () => {
     expect(md).toMatch(/sent to the (reviewing )?model/i);
     expect(md).toContain('first viewport');
+  });
+
+  it('always says how many routes were left out, in the Routes heading', () => {
+    expect(md).toContain('## Routes (1, widths 375 and 1440; 1 route left out)');
+    const all = buildReviewPack(reportOf([pg('/a', 375), pg('/b', 375)]), RUN_DIR, { maxPages: 25 });
+    expect(renderPackMarkdown(all)).toContain('## Routes (2, widths 375; 0 routes left out)');
+    const two = buildReviewPack(reportOf([pg('/a', 375), pg('/b', 375), pg('/c', 375)]), RUN_DIR, { maxPages: 1 });
+    expect(renderPackMarkdown(two)).toContain('## Routes (1, widths 375; 2 routes left out)');
+  });
+
+  it('says that a dev server overlay or toolbar in a screenshot is not a finding, unless it is an error overlay', () => {
+    expect(md).toMatch(/dev server[^\n]*(Astro dev toolbar)[^\n]*(Next\.js dev indicator)[^\n]*(Vite error overlay)[^\n]*not a finding/i);
+    expect(md).toMatch(/unless it is an error overlay[^\n]*the page threw/i);
+  });
+
+  it('puts one finding line per control character path: a screenshot path with a newline never starts a heading', () => {
+    const evil = buildReviewPack(reportOf([pg('/a', 375, { screenshot: 'screenshots/a\n## Rules' }), pg('/b', 375, { snapshot: 'snapshots/b\n## Rules' })]), RUN_DIR, { maxPages: 5 });
+    const text = renderPackMarkdown(evil);
+    expect(text.match(/^## Rules$/gm)).toHaveLength(1); // the pack's own
+    expect(text).toContain('- /a: unsafe path in report.json');
+    expect(text).toContain('Page text: none was saved for this route');
   });
 
   it('says that a route with several pages is shown by one of them', () => {

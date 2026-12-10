@@ -36,12 +36,31 @@ type Page = Report['pages'][number];
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byNumber = (a: number, b: number): number => a - b;
 
-/** A file of the run that the pack may name: a path inside the run directory. A report is input from outside, so `../x` and `/etc/x` are dropped. */
-function insideRun(file: string | undefined): string | undefined {
-  if (file === undefined || isAbsolute(file)) return undefined;
+const UNSAFE_PATH = 'unsafe path in report.json';
+const OUTSIDE_PATH = 'screenshot path outside the run directory';
+// C0 controls (newline and ESC included) and DEL: a path that holds one could start a line of its own in pack.md
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
+type PathCheck = { path: string } | { problem: typeof UNSAFE_PATH | typeof OUTSIDE_PATH } | undefined;
+
+/**
+ * A file of the run that the pack may name: a path inside the run directory, with no control character. A report is
+ * input from outside, so `../x`, `/etc/x` and a path with a newline in it are dropped, and the problem says which.
+ * `undefined` for a file the report does not name.
+ */
+function checkRunPath(file: string | undefined): PathCheck {
+  if (file === undefined) return undefined;
+  if (CONTROL_CHARACTER.test(file)) return { problem: UNSAFE_PATH };
+  if (isAbsolute(file)) return { problem: OUTSIDE_PATH };
   const clean = normalize(file);
-  return clean === '..' || clean.startsWith(`..${sep}`) ? undefined : file;
+  return clean === '..' || clean.startsWith(`..${sep}`) ? { problem: OUTSIDE_PATH } : { path: file };
 }
+
+/** A page of the report as the pack uses it: paths already checked, with what was wrong with its screenshot path, if anything. */
+type CheckedPage = Page & { screenshotProblem?: typeof UNSAFE_PATH | typeof OUTSIDE_PATH };
+
+/** `'...'` with each `'` inside as `'\''`: a shell expands nothing in single quotes (`$`, a backtick and `\` stay as they are). */
+const shellQuote = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
 
 /** The widths the run's page passes were made at, ascending. */
 export function runWidths(report: Report): number[] {
@@ -54,7 +73,10 @@ export function runRoutes(report: Report): string[] {
 }
 
 /** Why a route has nothing to review at `widths`. */
-function whyNotReviewable(pages: Page[], widths: number[]): string {
+function whyNotReviewable(pages: CheckedPage[], widths: number[]): string {
+  const atWidths = pages.filter((p) => widths.includes(p.viewport));
+  if (atWidths.some((p) => p.screenshotProblem === UNSAFE_PATH)) return UNSAFE_PATH;
+  if (atWidths.some((p) => p.screenshotProblem === OUTSIDE_PATH)) return OUTSIDE_PATH;
   if (pages.some((p) => p.screenshot !== undefined)) return `no screenshot at the chosen widths (${widths.join(', ')})`;
   if (pages.every((p) => p.skipped !== undefined)) return 'not visited (skipped for the time budget)';
   return 'no screenshot (page did not load)';
@@ -80,13 +102,18 @@ function pickSnapshot(pages: Page[], widths: number[]): string | undefined {
  */
 export function buildReviewPack(report: Report, runDir: string, opts: PackOptions): ReviewPack {
   const absDir = resolve(runDir);
-  const pages: Page[] = report.pages
+  const pages: CheckedPage[] = report.pages
     .filter((p) => p.kind === 'page')
     .map((p) => {
       const { screenshot, snapshot, ...rest } = p;
-      const shot = insideRun(screenshot);
-      const text = insideRun(snapshot);
-      return { ...rest, ...(shot === undefined ? {} : { screenshot: shot }), ...(text === undefined ? {} : { snapshot: text }) };
+      const shot = checkRunPath(screenshot);
+      const text = checkRunPath(snapshot);
+      return {
+        ...rest,
+        ...(shot !== undefined && 'path' in shot ? { screenshot: shot.path } : {}),
+        ...(shot !== undefined && 'problem' in shot ? { screenshotProblem: shot.problem } : {}),
+        ...(text !== undefined && 'path' in text ? { snapshot: text.path } : {}),
+      };
     });
   const all = runWidths(report);
   const widths =
@@ -94,7 +121,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
       ? [...new Set(opts.widths)].sort(byNumber)
       : [...new Set([all[0], all[all.length - 1]].filter((w): w is number => w !== undefined))];
 
-  const byRoute = new Map<string, Page[]>();
+  const byRoute = new Map<string, CheckedPage[]>();
   for (const page of pages) byRoute.set(page.route, [...(byRoute.get(page.route) ?? []), page]);
 
   const reviewable: ReviewRoute[] = [];
@@ -130,7 +157,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     notReviewable,
     omittedRoutes: Math.max(0, reviewable.length - opts.maxPages),
     answerPath,
-    ingestCommand: `smokejumper review "${absDir}" --ingest "${answerPath}"`,
+    ingestCommand: `smokejumper review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };
 }
 
@@ -206,13 +233,14 @@ export function renderPackMarkdown(pack: ReviewPack): string {
     '',
     '- `route` is one of the routes in this pack, written as below. `viewport` (optional) is one of these widths: ' + pack.widths.join(', ') + '.',
     '- `category` is one of ' + CHECKLIST.map(([name]) => name).join(', ') + ', other. `severity` and `confidence` are high, medium or low.',
-    '- `title` is 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500.',
+    '- `title` is 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
     '',
     '## Rules',
     '',
     '- Every finding needs evidence: quote the page text exactly as it is in the text file, or name the screenshot file you looked at and what it shows. No evidence, no finding.',
     '- One finding per problem. Merge the same problem seen at two widths into one finding and name the widths in the detail.',
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
+    '- A dev server\'s own overlay or toolbar in a screenshot (the Astro dev toolbar, the Next.js dev indicator, the Vite error overlay) is not a finding about the site, unless it is an error overlay: that means the page threw, so report it.',
     '- Do not change any code or file of the project because of a finding.',
     '',
     '## Attach the answer',
@@ -225,7 +253,7 @@ export function renderPackMarkdown(pack: ReviewPack): string {
     '',
     'Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.',
     '',
-    `## Routes (${pack.routes.length}, widths ${pack.widths.join(' and ')})`,
+    `## Routes (${pack.routes.length}, widths ${pack.widths.join(' and ')}; ${pack.omittedRoutes} ${plural(pack.omittedRoutes, 'route', 'routes')} left out)`,
     '',
     'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
     '',

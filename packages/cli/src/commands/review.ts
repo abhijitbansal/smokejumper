@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report } from '@smokejumper/core';
@@ -54,9 +55,9 @@ async function readReport(dir: string): Promise<{ report: Report; raw: Record<st
 }
 
 /**
- * `review --ingest <file>`: checks the answer an agent wrote against the answer schema and the run (its routes and
- * widths), redacts its text like the findings of the report, and adds it to `report.json` as `review`, in place of
- * any earlier one. Every other key of `report.json` is written back as it was read, `report.html` is rendered again
+ * `review --ingest <file>`: redacts the text of the answer an agent wrote like the findings of the report, then checks
+ * it against the answer schema and the run (its routes and widths), so the limits apply to the text as it is stored,
+ * and adds it to `report.json` as `review`, in place of any earlier one. Every other key of `report.json` is written back as it was read, `report.html` is rendered again
  * with the advisory section, and `summary.md`, `junit.xml` and the exit code of the run are not touched: the review
  * never gates (D233). Nothing is written when the answer is not accepted.
  */
@@ -85,10 +86,28 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   const review = { reviewer: checked.answer.reviewer, ingestedAt: new Date().toISOString(), findings: checked.answer.findings };
   const next = { ...raw, review };
   const html = renderHtml(ReportSchema.parse(next) as Report);
-  await writeFile(join(dir, 'report.json'), `${JSON.stringify(next, null, 2)}\n`);
-  await writeFile(join(dir, 'report.html'), html);
+  // report.json last: it is the report, and the file that is replaced only after the other one was
+  await replaceFiles(dir, [
+    ['report.html', html],
+    ['report.json', `${JSON.stringify(next, null, 2)}\n`],
+  ]);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
+}
+
+/**
+ * Writes every text to a temporary file in `dir`, then renames each over its file, so a failed write (a full disk)
+ * never leaves a half-written `report.json`; a temporary file that is left over is removed. The renames are one after
+ * the other: a failure at the second leaves the first replaced, and the same `--ingest` again repairs it.
+ */
+async function replaceFiles(dir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<void> {
+  const temps = files.map(([name]) => join(dir, `.${name}.${randomUUID()}.tmp`));
+  try {
+    await Promise.all(files.map(([, text], i) => writeFile(temps[i] as string, text)));
+    for (const [i, [name]] of files.entries()) await rename(temps[i] as string, join(dir, name));
+  } finally {
+    await Promise.all(temps.map((temp) => rm(temp, { force: true })));
+  }
 }
 
 /**
@@ -99,21 +118,30 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
  */
 export async function runReview(runArg: string | undefined, options: ReviewOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
-    if (options.ingest !== undefined) {
-      const clash = options.maxPages !== undefined ? '--max-pages' : options.widths !== undefined ? '--widths' : undefined;
-      if (clash !== undefined) return usageError(io, `--ingest cannot be combined with ${clash}: it attaches an answer, it does not build a pack`);
-    }
+    // every bad flag is named in one run, so an agent that passed two wrong values fixes both at once
+    const flagProblems: string[] = [];
     let maxPages = DEFAULT_MAX_PAGES;
-    if (options.maxPages !== undefined) {
-      if (!/^\d+$/.test(options.maxPages) || Number(options.maxPages) < 1 || Number(options.maxPages) > MAX_MAX_PAGES) {
-        return usageError(io, `--max-pages must be a whole number from 1 to ${MAX_MAX_PAGES} (got "${plainLine(options.maxPages)}")`);
-      }
-      maxPages = Number(options.maxPages);
-    }
     let widths: number[] | undefined;
-    if (options.widths !== undefined) {
-      widths = parseViewports(options.widths) ?? undefined;
-      if (widths === undefined) return usageError(io, `--widths must be comma-separated integers from 200 to 4000 (got "${plainLine(options.widths)}")`);
+    if (options.ingest !== undefined) {
+      for (const [flag, value] of [['--max-pages', options.maxPages], ['--widths', options.widths]] as const) {
+        if (value !== undefined) flagProblems.push(`--ingest cannot be combined with ${flag}: it attaches an answer, it does not build a pack`);
+      }
+    } else {
+      if (options.maxPages !== undefined) {
+        if (!/^\d+$/.test(options.maxPages) || Number(options.maxPages) < 1 || Number(options.maxPages) > MAX_MAX_PAGES) {
+          flagProblems.push(`--max-pages must be a whole number from 1 to ${MAX_MAX_PAGES} (got "${plainLine(options.maxPages)}")`);
+        } else {
+          maxPages = Number(options.maxPages);
+        }
+      }
+      if (options.widths !== undefined) {
+        widths = parseViewports(options.widths) ?? undefined;
+        if (widths === undefined) flagProblems.push(`--widths must be comma-separated integers from 200 to 4000 (got "${plainLine(options.widths)}")`);
+      }
+    }
+    if (flagProblems.length > 0) {
+      for (const problem of flagProblems) io.err(`error: ${problem}\n`);
+      return 2;
     }
 
     let dir: string;
