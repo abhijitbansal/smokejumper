@@ -23,7 +23,7 @@ export interface ManifestItem {
     messageIncludes?: string;
   };
   needs?: 'flows' | 'model';
-  /** Scored but excluded from recall and the gate until a later task makes it detectable. Reported in `Score.pending`. */
+  /** Excluded from recall until a later task makes it detectable, but not from the gate: a run that detects it fails `gate`, because the flag is stale. Reported in `Score.pending`. */
   pending?: boolean;
   /** Why no check detects a `pending` item yet. Required with `pending`, and only allowed with it. */
   pendingReason?: string;
