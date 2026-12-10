@@ -68,6 +68,41 @@ describe('buildReviewPack routes and widths', () => {
   });
 });
 
+describe('buildReviewPack with several pages of one route (a crawl of /p/[id])', () => {
+  const page = (n: number, width: number, over: Partial<PageResult> = {}): PageResult =>
+    pg('/p/[id]', width, { url: `http://localhost:3100/p/${n}`, screenshot: `screenshots/p-${n}@${width}.png`, snapshot: `snapshots/p-${n}@${width}.yml`, ...over });
+  const both = [page(2, 375), page(2, 1440), page(1, 375), page(1, 1440)];
+
+  it('takes the url, every screenshot and the page text from one page, the lowest url on a tie', () => {
+    const pack = buildReviewPack(reportOf(both), RUN_DIR, { maxPages: 25 });
+    expect(pack.routes).toHaveLength(1);
+    expect(pack.routes[0]).toMatchObject({
+      route: '/p/[id]',
+      url: 'http://localhost:3100/p/1',
+      screenshots: { '375': 'screenshots/p-1@375.png', '1440': 'screenshots/p-1@1440.png' },
+      snapshot: 'snapshots/p-1@1440.yml',
+    });
+  });
+
+  it('gives the same pack whatever order the pages come in', () => {
+    const forward = buildReviewPack(reportOf(both), RUN_DIR, { maxPages: 25 });
+    expect(buildReviewPack(reportOf([...both].reverse()), RUN_DIR, { maxPages: 25 })).toEqual(forward);
+  });
+
+  it('prefers the page that has a screenshot at more of the chosen widths', () => {
+    const pages = [page(1, 375), page(1, 1440, { screenshot: undefined }), page(2, 375), page(2, 1440)];
+    const pack = buildReviewPack(reportOf(pages), RUN_DIR, { maxPages: 25 });
+    expect(pack.routes[0]).toMatchObject({ url: 'http://localhost:3100/p/2', screenshots: { '375': 'screenshots/p-2@375.png', '1440': 'screenshots/p-2@1440.png' } });
+  });
+
+  it('does not mix the text of another page into the entry', () => {
+    const pages = [page(1, 375, { snapshot: undefined }), page(1, 1440, { snapshot: undefined }), page(2, 375), page(2, 1440)];
+    const pack = buildReviewPack(reportOf(pages), RUN_DIR, { maxPages: 25 });
+    expect(pack.routes[0]).toMatchObject({ url: 'http://localhost:3100/p/1' });
+    expect(pack.routes[0]).not.toHaveProperty('snapshot');
+  });
+});
+
 describe('buildReviewPack page cap', () => {
   const four = ['/d', '/b', '/a', '/c'].map((r) => pg(r, 375));
 
@@ -165,7 +200,7 @@ describe('buildReviewPack evidence per route', () => {
     expect(pack.routes[1]).not.toHaveProperty('snapshot');
   });
 
-  it.each([['../../outside.png'], ['/etc/hosts'], ['screenshots/../../outside.png']])('never names a screenshot outside the run directory (%s)', (file) => {
+  it.each([['../../outside.png'], ['/etc/hosts'], ['screenshots/../../outside.png'], ['..']])('never names a screenshot outside the run directory (%s)', (file) => {
     const pack = buildReviewPack(reportOf([pg('/a', 375, { screenshot: file }), pg('/b', 375)]), RUN_DIR, { maxPages: 25 });
     expect(pack.routes.map((r) => r.route)).toEqual(['/b']);
     expect(pack.notReviewable.map((n) => n.route)).toEqual(['/a']);
@@ -233,6 +268,10 @@ describe('renderPackMarkdown', () => {
   it('says that page text and screenshots go to the reviewing model, and that screenshots show the first viewport', () => {
     expect(md).toMatch(/sent to the (reviewing )?model/i);
     expect(md).toContain('first viewport');
+  });
+
+  it('says that a route with several pages is shown by one of them', () => {
+    expect(md).toContain('its other pages are not in this pack');
   });
 
   it('puts one single line in the list for a message that holds a newline', () => {

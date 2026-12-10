@@ -55,6 +55,13 @@ function whyNotReviewable(pages: Page[], widths: number[]): string {
   return 'no screenshot (page did not load)';
 }
 
+/** The URL with a screenshot at the most chosen widths; the lowest URL (by string order) on a tie. */
+function pickUrl(shots: Page[]): string {
+  const counts = new Map<string, number>();
+  for (const p of shots) counts.set(p.url, (counts.get(p.url) ?? 0) + 1);
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || byText(a[0], b[0]))[0]?.[0] as string;
+}
+
 /** The snapshot of the widest page that has one, among the chosen widths first. */
 function pickSnapshot(pages: Page[], widths: number[]): string | undefined {
   const widest = [...pages].sort((a, b) => b.viewport - a.viewport).filter((p) => p.snapshot !== undefined);
@@ -94,11 +101,15 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
       notReviewable.push({ route, reason: whyNotReviewable(routePages, widths) });
       continue;
     }
-    const snapshot = pickSnapshot(routePages, widths);
+    // A crawl visits several URLs of one route (`/p/1`, `/p/2` of `/p/[id]`): the entry is one of them, so its URL, its
+    // screenshots and its text are of the same page and do not depend on the order of the report.
+    const url = pickUrl(shots);
+    const own = routePages.filter((p) => p.url === url);
+    const snapshot = pickSnapshot(own, widths);
     reviewable.push({
       route,
-      url: (routePages[0] as Page).url,
-      screenshots: Object.fromEntries(shots.map((p) => [String(p.viewport), p.screenshot as string])),
+      url,
+      screenshots: Object.fromEntries(own.filter((p) => shots.includes(p)).map((p) => [String(p.viewport), p.screenshot as string])),
       ...(snapshot === undefined ? {} : { snapshot }),
       codeFindings: report.findings.filter((f) => f.route === route).map((f) => ({ severity: f.severity, source: f.source, message: f.message })),
     });
@@ -210,6 +221,8 @@ export function renderPackMarkdown(pack: ReviewPack): string {
     'Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.',
     '',
     `## Routes (${pack.routes.length}, widths ${pack.widths.join(' and ')})`,
+    '',
+    'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
     '',
   );
   if (pack.omittedRoutes > 0) {
