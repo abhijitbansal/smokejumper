@@ -352,6 +352,38 @@ describe('runPagePass', () => {
       }
     });
 
+    it('bounds the capture of the page text at 10 s: the page pass hands ariaSnapshot { timeout: 10000 }', async () => {
+      // the argument is what Playwright acts on, so it is recorded at that boundary while the real snapshot still runs
+      const calls: unknown[][] = [];
+      const recordBodySnapshot = async (context: BrowserContext): Promise<void> => {
+        await blockNonLoopback(context);
+        const open = context.newPage.bind(context);
+        context.newPage = async () => {
+          const p = await open();
+          const locator = p.locator.bind(p);
+          p.locator = ((selector: string, options?: Parameters<Page['locator']>[1]) => {
+            const real = locator(selector, options);
+            if (selector !== 'body') return real;
+            return new Proxy(real, {
+              get: (target, prop) => {
+                const value = Reflect.get(target, prop, target);
+                if (prop !== 'ariaSnapshot') return value;
+                return (...args: unknown[]) => {
+                  calls.push(args);
+                  return (value as (...a: unknown[]) => Promise<string>).apply(target, args);
+                };
+              },
+            });
+          }) as Page['locator'];
+          return p;
+        };
+      };
+      const { r, dir } = await passOver('<main><h1>Hello</h1></main>', { onContext: recordBodySnapshot });
+      expect(calls).toEqual([[{ timeout: 10_000 }]]);
+      // positive control: the recorded call is the one that saved the text
+      expect(readFileSync(join(dir, r.page.snapshot as string), 'utf8')).toContain('heading "Hello"');
+    });
+
     it('warns "snapshot failed: <first line>", sets no snapshot field and finishes the pass when the capture times out', async () => {
       // the locator is Playwright's, so the failure is injected at that boundary: only `body`'s aria snapshot rejects
       const failBodySnapshot = async (context: BrowserContext): Promise<void> => {
