@@ -1,0 +1,351 @@
+{
+  "title": "smokejumper v0.1 is a release candidate",
+  "subtitle": "Everything done on feat/v0.1 since the first build: reviews, a seven-phase launch plan, every finding triaged, and how to start using it",
+  "theme": "press",
+  "generatedBy": {
+    "model": "claude-opus-5-5",
+    "agent": "Claude Code"
+  },
+  "sections": [
+    {
+      "type": "tldr",
+      "label": "The verdict",
+      "title": "Ready for the owner's release steps",
+      "tone": "good",
+      "text": "The first build could say PASS when it tested nothing. After a seven-phase launch plan, a whole-branch review and a triage of every Minor finding, a pass now means the pages were tested, and the eval proves it on every run.",
+      "points": [
+        "At `c396fd9`: typecheck clean, 2,742 tests pass, eval 100% recall, 0 false positives, 0 model calls.",
+        "0.1.0 ships without CI support: the GitHub Action moves to its own branch (D196).",
+        "Left for you: claim the npm name, tag v0.1.0 and publish."
+      ]
+    },
+    {
+      "type": "kpis",
+      "label": "By the numbers",
+      "title": "A large branch, held to its gates",
+      "items": [
+        {
+          "label": "Commits on feat/v0.1",
+          "value": 382,
+          "note": "main..c396fd9"
+        },
+        {
+          "label": "Tests passing",
+          "value": "2,742",
+          "note": "108 files, 2026-12-10"
+        },
+        {
+          "label": "Logged decisions",
+          "value": 230,
+          "note": "D1 to D230, binding"
+        },
+        {
+          "label": "Eval recall",
+          "value": "100%",
+          "note": "both modes, 0 false positives"
+        },
+        {
+          "label": "Model calls in the eval",
+          "value": 0
+        },
+        {
+          "label": "Impact adapters",
+          "value": 4,
+          "note": "nextjs-app, astro, vite, generic"
+        }
+      ]
+    },
+    {
+      "type": "timeline",
+      "label": "What we did",
+      "title": "Seven steps from first build to release candidate",
+      "items": [
+        {
+          "date": "Dec 3",
+          "title": "The first build",
+          "text": "Seven packages, seven code checks, the impact map, flows and reports, built from the product plan."
+        },
+        {
+          "date": "Dec 4 to 5",
+          "title": "Reviews and the launch plan",
+          "text": "Five reviews and a re-check of their 59 claims became one combined review, a seven-phase plan, an explainer, a promo film and a testing plan."
+        },
+        {
+          "date": "Dec 5 to 6",
+          "title": "Phases 1 to 7",
+          "text": "Each task was built test-first by a fresh agent, checked by a fresh reviewer and fixed until clean."
+        },
+        {
+          "date": "Dec 6",
+          "title": "Whole-branch review and fix waves",
+          "text": "One broad review of the branch; fix waves closed every Critical and Important finding."
+        },
+        {
+          "date": "Dec 9 to 10",
+          "title": "Every Minor triaged and fixed",
+          "text": "About 594 rows sorted against HEAD; about 170 real ones fixed in 20 reviewed tasks, then a final wave for the notes those reviews left."
+        },
+        {
+          "date": "Dec 9",
+          "title": "Your two calls",
+          "text": "CI deferred to its own branch (P15), and all five fix-wave residuals fixed now (P16)."
+        },
+        {
+          "date": "Dec 10",
+          "title": "The start guide, run for real",
+          "text": "Running these steps on a small app found `plan` skipping trailing-slash pages and ignoring a base path; both are fixed and tested (D229, D230)."
+        }
+      ]
+    },
+    {
+      "type": "diagram",
+      "label": "Architecture",
+      "title": "Code checks decide; the model only helps",
+      "diagram": "architecture.diagram.json",
+      "caption": "Press Present to play a run. Dashed edges are optional or planned: the model, and the PR comment that waits for CI."
+    },
+    {
+      "type": "diagram",
+      "label": "How it was done",
+      "title": "Every step passed a review or gate",
+      "diagram": "process.diagram.json",
+      "caption": "Press Present to walk the road from the first build to the release candidate."
+    },
+    {
+      "type": "steps",
+      "label": "The seven phases",
+      "title": "All seven launch phases are done",
+      "items": [
+        {
+          "title": "The eval proves the gate",
+          "text": "It scores the gate, exit codes and exact widths, with planted unreachable, redirected and login-expired pages.",
+          "status": "done"
+        },
+        {
+          "title": "No false PASS",
+          "text": "A page that never loads, a crashed check or a login redirect gates or exits 3; it is never a silent pass.",
+          "status": "done"
+        },
+        {
+          "title": "The impact map never misses silently",
+          "text": "Case variants, re-exports, tsconfig references, CSS modules, MDX and Next basePath; unsure means every spec runs.",
+          "status": "done"
+        },
+        {
+          "title": "Safe by default",
+          "text": "Flows stay on the app's origin, credentials are redacted in every output, and headers never follow a downgrade to http.",
+          "status": "done"
+        },
+        {
+          "title": "The first ten minutes",
+          "text": "`init` detects Next, Astro and Vite; errors name the fix; a crawl needs no setup.",
+          "status": "done"
+        },
+        {
+          "title": "Docs, drafts and release",
+          "text": "Every flag in the docs is tested against the CLI; the release steps are written and pinned by a test.",
+          "status": "done"
+        },
+        {
+          "title": "Real and held-out apps",
+          "text": "A held-out Vite app the checks were never tuned on passes the eval; a weekly job crawls real sites.",
+          "status": "done"
+        }
+      ]
+    },
+    {
+      "type": "table",
+      "label": "Minor triage",
+      "title": "About 170 real Minors fixed",
+      "columns": [
+        "Area",
+        "Still real",
+        "Already fixed",
+        "Repeats",
+        "Style only",
+        "Turned down",
+        "Deferred to CI"
+      ],
+      "rows": [
+        [
+          "core, spec, checks",
+          53,
+          37,
+          19,
+          31,
+          39,
+          0
+        ],
+        [
+          "cli, report",
+          36,
+          13,
+          14,
+          19,
+          12,
+          8
+        ],
+        [
+          "impact",
+          21,
+          21,
+          14,
+          15,
+          19,
+          0
+        ],
+        [
+          "ai",
+          6,
+          7,
+          2,
+          1,
+          4,
+          0
+        ],
+        [
+          "eval, fixtures",
+          20,
+          9,
+          13,
+          20,
+          12,
+          4
+        ],
+        [
+          "docs, workflows",
+          32,
+          24,
+          19,
+          22,
+          3,
+          25
+        ]
+      ],
+      "caption": "Turned down means a recorded reason, usually a clash with a binding decision. Style-only rows are listed, not changed."
+    },
+    {
+      "type": "compare",
+      "label": "Your decisions",
+      "title": "CI waits; the residuals were fixed",
+      "columns": [
+        {
+          "title": "P15: CI support",
+          "tone": "warn",
+          "points": [
+            "`init` no longer writes a GitHub workflow.",
+            "`action/` stays in the repo, marked unreleased.",
+            "A CI job can run `npx smokejumper run --changed --base origin/main` today.",
+            "A separate branch tests the Action on a real runner."
+          ]
+        },
+        {
+          "title": "P16: fix-wave residuals",
+          "tone": "good",
+          "points": [
+            "A crawl catches an expired login instead of passing the login page.",
+            "An imported `.md` under vite or generic is no longer ignored.",
+            "Headers never travel over an http hop of a start redirect.",
+            "URL fragments, draft texts and echoed URLs are redacted.",
+            "`eval --url` counts only a crawl that completed."
+          ]
+        }
+      ],
+      "verdict": "0.1.0 is a CLI and a Claude Code skill. The Action ships later, once a runner has proven it."
+    },
+    {
+      "type": "callout",
+      "tone": "warn",
+      "title": "What was not checked",
+      "text": "- The whole-branch review was not run again after the Minor fixes; each fix had its own task review.\n- `eval --url` on public sites was only read, not run: crawling a public site is your call.\n- Mutation testing (`mutate`) was not run on this round.\n- About 230 low notes from the fix reviews are listed, not fixed, in the local SDD workspace.\n- The GitHub Action has never run on a real runner (P15, deferred)."
+    },
+    {
+      "type": "steps",
+      "label": "Start here",
+      "title": "Try it on your own app",
+      "items": [
+        {
+          "title": "Build and pack",
+          "text": "In the smokejumper repo: install, build, then `pnpm pack` the CLI into a tarball (until 0.1.0 is on npm)."
+        },
+        {
+          "title": "Install into your app",
+          "text": "`npm i -D <tarball>`, then `npx playwright install chromium`."
+        },
+        {
+          "title": "Write the starter files",
+          "text": "`npx smokejumper init`. Check the framework it printed."
+        },
+        {
+          "title": "Crawl the running app",
+          "text": "Start the app, then `npx smokejumper crawl http://localhost:3000`. No specs needed."
+        },
+        {
+          "title": "Draft specs and run them",
+          "text": "`npx smokejumper plan --no-model --all` drafts a spec per route. Set `status: approved`, then `npx smokejumper run`."
+        },
+        {
+          "title": "Read the report",
+          "text": "`npx smokejumper report` opens the evidence: screenshots, traces and requests."
+        },
+        {
+          "title": "Keep old findings quiet",
+          "text": "`npx smokejumper baseline` records what exists today, so only new findings gate."
+        },
+        {
+          "title": "Test only what changed",
+          "text": "`npx smokejumper impact --base origin/main`, then `npx smokejumper run --changed --base origin/main`."
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "label": "Copy and paste",
+      "language": "sh",
+      "code": "# 1. In the smokejumper repo: build and pack the CLI (until 0.1.0 is on npm)\nnpx -y pnpm@12.23.0 install && npx -y pnpm@12.23.0 build\ncd packages/cli && npx -y pnpm@12.23.0 pack --pack-destination /tmp\n\n# 2. In your app: install it and the browser, write the starter files\nnpm i -D /tmp/smokejumper-0.0.0.tgz && npx playwright install chromium\nnpx smokejumper init\n\n# 3. Start your app, then crawl it (no specs needed)\nnpx smokejumper crawl http://localhost:3000\n\n# 4. Draft specs, set status: approved in each, then run them\nnpx smokejumper plan --no-model --all\nnpx smokejumper run\nnpx smokejumper report --print\n\n# 5. Keep today's findings quiet, then test only what changed\nnpx smokejumper baseline\nnpx smokejumper impact --base origin/main\nnpx smokejumper run --changed --base origin/main",
+      "caption": "Checked on 2026-12-10 against a small static app with the packed tarball: crawl found both planted bugs (exit 1), the approved spec ran, the baseline turned the next run to PASS (exit 0), an edit made `run --changed` run every spec, and after the D229 and D230 fixes `plan --all` drafted the trailing-slash page too. Exit 0 is a pass, 1 a gating finding, 2 a setup error, 3 a run that did not complete. If your app is not on port 3000, set `baseURL` in smokejumper.config.ts or pass `--base-url`."
+    },
+    {
+      "type": "steps",
+      "label": "Prove it works",
+      "title": "Three ways to test smokejumper itself",
+      "items": [
+        {
+          "title": "Run the eval",
+          "text": "`npx -y pnpm@12.23.0 eval` in the repo crawls and runs the buggy shop and a held-out Vite app. Expect 100% recall, 0 false positives, 0 model calls."
+        },
+        {
+          "title": "Run the test suite",
+          "text": "`npx -y pnpm@12.23.0 test`, then `typecheck` and `build`."
+        },
+        {
+          "title": "Walk the manual checklist",
+          "text": "Open `.scratch/feat-v0.1-test-checklist.html` in the repo (local, not committed). Ticks are saved in your browser."
+        }
+      ]
+    },
+    {
+      "type": "steps",
+      "label": "Your next steps",
+      "title": "Four owner steps stand between here and npm",
+      "items": [
+        {
+          "title": "Settle the name (P1)",
+          "text": "Claim `smokejumper` and the `@smokejumper` scope on npm, or rename now."
+        },
+        {
+          "title": "Walk the checklist",
+          "text": "Foundry (Astro), a Vite app, the verdicts that must never pass, and the Claude Code skill."
+        },
+        {
+          "title": "Tag and publish (P2)",
+          "text": "Follow `docs/releasing.md`: tag `v0.1.0`, then publish from a clean build."
+        },
+        {
+          "title": "Optional: real-site numbers",
+          "text": "Set `FOUNDRY_REPO_TOKEN` for the weekly job, and run `eval --url` on the public practice sites."
+        }
+      ]
+    }
+  ]
+}
