@@ -3,7 +3,7 @@ import { chromium, request as pwRequest, type APIRequestContext, type Browser } 
 import {
   ConfigError,
   resolveSpecUrl,
-  matchesPathGlobs,
+  matchesExcludeGlobs,
   routeMatches,
   CHECK_KEYS,
   DEFAULT_LOGIN_PATHS,
@@ -376,7 +376,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       const visited = new Set<string>();
       let capped = 0;
 
-      const isExcluded = (pathname: string): boolean => matchesPathGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
+      const isExcluded = (pathname: string): boolean => matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
 
       const admit = async (link: string, isStart: boolean): Promise<string | null> => {
         // A link that names an origin the crawl moved away from is the same page on the current origin; any other

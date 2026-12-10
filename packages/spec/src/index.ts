@@ -9,6 +9,7 @@ export {
   matchesRequestPattern,
   matchesTextPattern,
   matchesPathGlobs,
+  matchesExcludeGlobs,
   BLANKET_REASON,
   type ParsedRequestPattern,
 } from './patterns';

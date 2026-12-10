@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchesPathGlobs, matchesRequestPattern, matchesTextPattern, parseRequestPattern } from '../src/index';
+import { matchesExcludeGlobs, matchesPathGlobs,matchesRequestPattern, matchesTextPattern, parseRequestPattern } from '../src/index';
 
 describe('request patterns', () => {
   it('matches method, path and status', () => {
@@ -49,6 +49,28 @@ describe('matchesPathGlobs', () => {
     expect(matchesPathGlobs(globs, '/sign-out')).toBe(true);
     expect(matchesPathGlobs(globs, '/products')).toBe(false);
     expect(matchesPathGlobs([], '/x')).toBe(false);
+  });
+});
+
+describe('matchesExcludeGlobs (an exclude names a page, with or without its trailing slash)', () => {
+  it.each([
+    ['a glob without a slash excludes the slash form', ['/admin'], '/admin/', true],
+    ['a glob without a slash excludes the form it names', ['/admin'], '/admin', true],
+    ['a wildcard excludes a child written with a trailing slash', ['/admin/*'], '/admin/x/', true],
+    ['a wildcard excludes a child written without it', ['/admin/*'], '/admin/x', true],
+    ['several trailing slashes are one', ['/admin'], '/admin//', true],
+    ['a deeper path is not the page the glob names', ['/admin'], '/admin/users/', false],
+    ['a sibling that only shares the letters is not excluded', ['/admin'], '/administer/', false],
+    ['the home page is only matched by a glob for the home page', ['/admin'], '/', false],
+    ['a glob that names the home page excludes it', ['/'], '/', true],
+    ['a glob written with the slash still matches the slash form', ['/admin/'], '/admin/', true],
+    ['no globs exclude nothing', [], '/admin/', false],
+  ] as const)('%s', (_name, globs, pathname, expected) => {
+    expect(matchesExcludeGlobs(globs, pathname)).toBe(expected);
+  });
+
+  it('leaves matchesPathGlobs as it was: the slash form is not the page without it', () => {
+    expect(matchesPathGlobs(['/admin'], '/admin/')).toBe(false);
   });
 });
 

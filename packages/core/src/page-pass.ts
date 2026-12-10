@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
-import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesPathGlobs, type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
+import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesExcludeGlobs,type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
@@ -322,7 +322,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
           if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
           u.hash = '';
-          if (matchesPathGlobs(excludes, u.pathname)) continue;
+          if (matchesExcludeGlobs(excludes, u.pathname)) continue;
           seen.add(u.href);
         }
         links = [...seen];

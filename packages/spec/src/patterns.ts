@@ -96,6 +96,16 @@ export function textPatternProblem(pattern: string): string | null {
   return null;
 }
 
+/**
+ * Whether a `crawl.exclude` (or built-in exclude) glob names the page at `pathname`, written with or without its
+ * trailing slashes: `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). The home page `/` keeps
+ * its slash. `matchesPathGlobs` itself is unchanged, since login paths and suppressions read it as it is.
+ */
+export function matchesExcludeGlobs(globs: readonly string[], pathname: string): boolean {
+  const trimmed = pathname.length > 1 ? (pathname.replace(/\/+$/, '') || '/') : pathname;
+  return matchesPathGlobs(globs, pathname) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed));
+}
+
 export function matchesPathGlobs(globs: readonly string[], pathname: string, options: { nocase?: boolean } = {}): boolean {
   const bare = pathname.replace(/^\/+/, '');
   const pick = { dot: true, nocase: options.nocase === true };

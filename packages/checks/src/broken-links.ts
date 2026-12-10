@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import type { CheckContext, CheckPlugin, CheckSession, RawFinding } from '@smokejumper/core';
-import { matchesPathGlobs, type Suppression } from '@smokejumper/spec';
+import { matchesExcludeGlobs, matchesPathGlobs, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 
 const CONCURRENCY = 6;
@@ -47,7 +47,7 @@ class BrokenLinksSession implements CheckSession {
     const refs: LinkRef[] = [];
     for (const f of found) {
       const u = new URL(f.url);
-      if (matchesPathGlobs(this.ctx.excludes, u.pathname)) continue;
+      if (matchesExcludeGlobs(this.ctx.excludes, u.pathname)) continue;
       refs.push({ url: f.url, path: u.pathname + u.search, selector: f.selector });
     }
     const checked: Checked[] = new Array(refs.length);
