@@ -122,7 +122,43 @@ export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: numbe
   };
 }
 
-export type LabelValue = 'real' | 'false-positive';
+const REQUIRED_NUMBERS = ['pages', 'skippedPages', 'exitCode', 'incompletePages', 'wallMs', 'pagesPerMinute', 'templateGroups'] as const;
+const REQUIRED_FINDING_STRINGS = ['fingerprint', 'source', 'severity', 'route', 'message'] as const;
+const FINDING_STATUSES = ['new', 'baseline', 'suppressed'];
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function findingError(raw: unknown, index: number): string | null {
+  if (!isRecord(raw)) return `findings[${index}] must be an object`;
+  for (const key of REQUIRED_FINDING_STRINGS) {
+    if (typeof raw[key] !== 'string') return `findings[${index}]: "${key}" must be a string`;
+  }
+  if (!FINDING_STATUSES.includes(raw.status as string)) return `findings[${index}]: "status" must be ${FINDING_STATUSES.join(', ')}`;
+  if (typeof raw.gating !== 'boolean') return `findings[${index}]: "gating" must be a boolean`;
+  return null;
+}
+
+/**
+ * Validates a parsed `eval-url.json` before the job summary reads it: a malformed or older report must be an error that names the field,
+ * not a TypeError. `budgetExhausted` may be absent (it reads as false, D194); `perPage` is not read by any consumer and defaults to empty.
+ */
+export function parseUrlEval(raw: unknown): { summary: UrlEval } | { error: string } {
+  if (!isRecord(raw)) return { error: 'the report must be a JSON object' };
+  if (typeof raw.url !== 'string') return { error: '"url" must be a string' };
+  for (const key of REQUIRED_NUMBERS) {
+    if (typeof raw[key] !== 'number' || !Number.isFinite(raw[key])) return { error: `"${key}" must be a number` };
+  }
+  if (raw.budgetExhausted !== undefined && typeof raw.budgetExhausted !== 'boolean') return { error: '"budgetExhausted" must be a boolean' };
+  if (!Array.isArray(raw.findings)) return { error: '"findings" must be a list' };
+  for (const [i, f] of raw.findings.entries()) {
+    const error = findingError(f, i);
+    if (error !== null) return { error };
+  }
+  const perPage = Array.isArray(raw.perPage) ? raw.perPage : [];
+  return { summary: { ...raw, budgetExhausted: raw.budgetExhausted === true, perPage } as unknown as UrlEval };
+}
+
+export type LabelValue ='real' | 'false-positive';
 export interface Label {
   fingerprint: string;
   label: LabelValue;

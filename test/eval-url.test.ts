@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anonymousCrawlTarget, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, type UrlFinding, type UrlRunReport } from '../scripts/eval-url.ts';
+import { anonymousCrawlTarget, isMeasured, parseEvalArgs, parseLabels, parseUrlEval, scoreLabels, summarizeUrlRun, unmeasuredReasons, type UrlEval, type UrlFinding, type UrlRunReport } from '../scripts/eval-url.ts';
 
 const finding = (over: Partial<UrlFinding> = {}): UrlFinding => ({
   fingerprint: 'fp-1',
@@ -130,6 +130,76 @@ describe('summarizeUrlRun', () => {
     expect(summarizeUrlRun('https://example.test/', report, MINUTE).findings).toEqual([
       { fingerprint: 'abc', groupKey: 'group-a', source: 'overflow', severity: 'high', status: 'new', gating: true, route: '/a', message: 'Text is clipped', selector: 'li.card' },
     ]);
+  });
+});
+
+describe('parseUrlEval', () => {
+  // a complete report as `eval --url` wrote it, read back from JSON
+  const written = (): Record<string, unknown> =>
+    JSON.parse(
+      JSON.stringify(
+        summarizeUrlRun('https://example.test/', { exitCode: 1, findings: [finding({ selector: 'li.card' }), finding({ fingerprint: 'fp-2', status: 'suppressed', gating: false })], pages: [page('/a')] }, MINUTE),
+      ),
+    );
+
+  it('returns the summary of a complete report unchanged', () => {
+    const raw = written();
+    expect(parseUrlEval(raw)).toEqual({ summary: raw });
+  });
+
+  it('accepts a report without budgetExhausted, as one written before D194', () => {
+    const raw = written();
+    delete raw.budgetExhausted;
+    const parsed = parseUrlEval(raw);
+    expect('summary' in parsed ? parsed.summary.budgetExhausted : 'error').toBe(false);
+    expect(isMeasured((parsed as { summary: UrlEval }).summary)).toBe(true);
+  });
+
+  it('names url when the report is an empty object', () => {
+    const parsed = parseUrlEval({});
+    expect('error' in parsed ? parsed.error : '').toContain('"url"');
+  });
+
+  it.each(['url', 'pages', 'skippedPages', 'exitCode', 'incompletePages', 'wallMs', 'pagesPerMinute', 'templateGroups', 'findings'])('names %s when it is missing', (field) => {
+    const raw = written();
+    delete raw[field];
+    const parsed = parseUrlEval(raw);
+    expect('error' in parsed ? parsed.error : '').toContain(`"${field}"`);
+  });
+
+  it('names the field when a number is a string', () => {
+    const parsed = parseUrlEval({ ...written(), pages: '4' });
+    expect('error' in parsed ? parsed.error : '').toContain('"pages" must be a number');
+  });
+
+  it('names budgetExhausted when it is present and not a boolean', () => {
+    const parsed = parseUrlEval({ ...written(), budgetExhausted: 'yes' });
+    expect('error' in parsed ? parsed.error : '').toContain('"budgetExhausted" must be a boolean');
+  });
+
+  it.each([[null], [[]], ['text'], [7]])('rejects a report that is not an object (%j)', (raw) => {
+    expect('error' in parseUrlEval(raw)).toBe(true);
+  });
+
+  it.each([
+    ['fingerprint', 7],
+    ['source', undefined],
+    ['severity', null],
+    ['route', 3],
+    ['message', {}],
+    ['status', 'resolved'],
+    ['gating', 'true'],
+  ])('names the finding and its field %s when its value is %j', (field, value) => {
+    const raw = written();
+    const findings = raw.findings as Array<Record<string, unknown>>;
+    findings[1] = { ...findings[1], [field]: value };
+    const parsed = parseUrlEval(raw);
+    expect('error' in parsed ? parsed.error : '').toContain(`findings[1]: "${field}"`);
+  });
+
+  it('rejects a finding that is not an object', () => {
+    const parsed = parseUrlEval({ ...written(), findings: [null] });
+    expect('error' in parsed ? parsed.error : '').toContain('findings[0] must be an object');
   });
 });
 

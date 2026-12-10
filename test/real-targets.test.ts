@@ -460,6 +460,33 @@ describe('scripts/real-targets-summary.ts', () => {
     expect(r.stdout).toContain('no eval-url.json');
   });
 
+  it('exits 2 and names the missing field, with no stack trace, when the report lacks one', async () => {
+    const dir = await makeTempDir('sj-sum-');
+    const report = join(dir, 'eval-url.json');
+    const labels = join(dir, 'labels.json');
+    writeFileSync(report, '{}');
+    writeFileSync(labels, '[]');
+    const r = await runCli(['foundry', report, labels]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`real-targets-summary: cannot read the report: ${report}: `);
+    expect(r.stderr).toContain('"url"');
+    expect(r.stderr).not.toContain('    at ');
+    expect(r.stdout).toBe('');
+  });
+
+  it('exits 2 and names the field when the report is from before the incompletePages field', async () => {
+    const dir = await makeTempDir('sj-sum-');
+    const report = join(dir, 'eval-url.json');
+    const labels = join(dir, 'labels.json');
+    const { incompletePages: _gone, ...older } = evalOf([finding()]);
+    writeFileSync(report, JSON.stringify(older));
+    writeFileSync(labels, '[]');
+    const r = await runCli(['foundry', report, labels]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('"incompletePages"');
+    expect(r.stdout).toBe('');
+  });
+
   it('exits 2 and names the problem when the labels file is invalid', async () => {
     const dir = await makeTempDir('sj-sum-');
     const labels = join(dir, 'labels.json');

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { FALSE_POSITIVE_TARGET_PER_20_PAGES, isLive, parseLabels, scoreLabels, unmeasuredReasons, type Label, type UrlEval, type UrlFinding } from './eval-url.ts';
+import { FALSE_POSITIVE_TARGET_PER_20_PAGES, isLive, parseLabels, parseUrlEval, scoreLabels, unmeasuredReasons, type Label, type UrlEval, type UrlFinding } from './eval-url.ts';
 
 const USAGE = 'usage: real-targets-summary.ts <site> <eval-url.json> <labels.json>';
 const MAX_MESSAGE_CHARS = 200;
@@ -117,7 +117,16 @@ function main(argv: string[]): number {
     console.error(`real-targets-summary: cannot read the report: ${report.error}`);
     return 2;
   }
-  console.log(renderRealTargetSummary(site, 'value' in report ? (report.value as UrlEval) : null, labels.labels));
+  let summary: UrlEval | null = null;
+  if ('value' in report) {
+    const parsed = parseUrlEval(report.value);
+    if ('error' in parsed) {
+      console.error(`real-targets-summary: cannot read the report: ${reportPath}: ${parsed.error}`);
+      return 2;
+    }
+    summary = parsed.summary;
+  }
+  console.log(renderRealTargetSummary(site, summary, labels.labels));
   return 0;
 }
 
