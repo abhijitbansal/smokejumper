@@ -22,14 +22,14 @@
       "id": "hook",
       "show": "statement",
       "kicker": "smokejumper",
-      "say": "Every check passed. The home page still says *shouldn't be rent*."
+      "say": "The code checks found 33 issues. They missed *shouldn't be rent*."
     },
     {
       "id": "crawl",
       "show": "code",
       "mode": "run",
       "title": "step one: the code checks",
-      "command": "npx smokejumper crawl abhijitbansal.com",
+      "command": "npx --no-install smokejumper crawl <url>",
       "output": "15 page passes at 375, 768 and 1440 px\nFAIL (exit 1): 33 gating findings\n[high] a11y /harness/: color contrast\n[high] a11y /telemetry/: scrollable region\nreport: .smokejumper/runs/.../report.html",
       "say": "Start with one command. A browser visits every page at three widths, and code checks decide pass or fail. No model, no key, the same answer every run."
     },
@@ -50,7 +50,7 @@
       "show": "code",
       "mode": "run",
       "title": "step two: the review pack",
-      "command": "npx smokejumper review",
+      "command": "npx --no-install smokejumper review",
       "output": ".smokejumper/runs/.../review/pack.md\n5 routes, widths 375 and 1440\nscreenshots + page text per route\ncode findings listed, not repeated",
       "say": "So the run also saves each page's text. One more command writes a review pack: the screenshots, the text, and the findings the code already reported."
     },
