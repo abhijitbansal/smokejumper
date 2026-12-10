@@ -486,3 +486,72 @@ describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
     });
   });
 });
+
+describe('buildImportGraph MDX imports', () => {
+  /** A temp repo with the components an MDX page may import, and one MDX file holding `body`. */
+  function mdxRepo(body: string): { root: string; graph: ImportGraph } {
+    const root = makeTempDir('sj-graph-mdx-');
+    writeFiles(root, {
+      'components/Chart.tsx': 'export const Chart = 1;\n',
+      'components/a.ts': 'export const a = 1;\n',
+      'components/b.ts': 'export const b = 1;\n',
+      'app/docs/page.mdx': body,
+    });
+    return { root, graph: buildImportGraph(root) };
+  }
+
+  it('reads an import written without spaces around the braces and from', () => {
+    const { root, graph } = mdxRepo("import{Chart}from'../../components/Chart'\n\n# Docs\n");
+    expect(importers(graph, root, 'components/Chart.tsx')).toEqual(['app/docs/page.mdx']);
+  });
+
+  it('reads every statement of a line separated by a semicolon', () => {
+    const { root, graph } = mdxRepo("import A from '../../components/a'; import B from '../../components/b'\n\n# Docs\n");
+    expect(importers(graph, root, 'components/a.ts')).toEqual(['app/docs/page.mdx']);
+    expect(importers(graph, root, 'components/b.ts')).toEqual(['app/docs/page.mdx']);
+  });
+
+  it('reads export { ... } from, export * from and export * as ns from', () => {
+    const named = mdxRepo("export { default as Chart } from '../../components/Chart'\n\n# Docs\n");
+    expect(importers(named.graph, named.root, 'components/Chart.tsx')).toEqual(['app/docs/page.mdx']);
+    const star = mdxRepo("export * from '../../components/a'\n\n# Docs\n");
+    expect(importers(star.graph, star.root, 'components/a.ts')).toEqual(['app/docs/page.mdx']);
+    const ns = mdxRepo("export * as b from '../../components/b'\n\n# Docs\n");
+    expect(importers(ns.graph, ns.root, 'components/b.ts')).toEqual(['app/docs/page.mdx']);
+    const multiLine = mdxRepo("export {\n  default as Chart,\n} from '../../components/Chart'\n\n# Docs\n");
+    expect(importers(multiLine.graph, multiLine.root, 'components/Chart.tsx')).toEqual(['app/docs/page.mdx']);
+  });
+
+  it('reads none of these forms inside a fenced code block (control)', () => {
+    const { root, graph } = mdxRepo(
+      [
+        '# Docs',
+        '',
+        '```js',
+        "import{Chart}from'../../components/Chart'",
+        "import A from '../../components/a'; import B from '../../components/b'",
+        "export { default as Chart } from '../../components/Chart'",
+        '```',
+        '',
+      ].join('\n'),
+    );
+    for (const target of ['components/Chart.tsx', 'components/a.ts', 'components/b.ts']) {
+      expect(importers(graph, root, target)).toEqual([]);
+    }
+  });
+
+  it('reads an import only where a statement starts, not in the middle of a sentence (control)', () => {
+    const { root, graph } = mdxRepo(
+      [
+        "Write import A from '../../components/a' in your file.",
+        "The importance from '../../components/b' matters.",
+        "export const label = 'from'; const c = 1",
+        "A line that ends with export { x } from '../../components/Chart' in prose.",
+        '',
+      ].join('\n'),
+    );
+    for (const target of ['components/Chart.tsx', 'components/a.ts', 'components/b.ts']) {
+      expect(importers(graph, root, target)).toEqual([]);
+    }
+  });
+});

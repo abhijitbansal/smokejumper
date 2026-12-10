@@ -255,8 +255,11 @@ const NAMESPACE_REEXPORT = /export\s*\*\s*as\s+(?:[\w$]+|(['"])[^'"]*\1)\s+from\
 const STYLE_MODULE = /\.module\.(?:css|scss|sass|less)$/i;
 const MDX_FILE = /\.mdx$/i;
 const FENCED_CODE = /^ {0,3}(```|~~~)[^\n]*\n[\s\S]*?(?:^ {0,3}\1[^\n]*$|(?![\s\S]))/gm;
-// An ESM import at the start of a line: `import X from '...'`, `import { a,\n b } from '...'`, `import '...'`.
-const MDX_IMPORT = /^import\s+(?:[^'";]*?\s+from\s+)?(['"])([^'"\n]+)\1/gm;
+// An ESM import where a statement starts (a line start, or after a `;`): `import X from '...'`,
+// `import { a,\n b } from '...'`, `import '...'`, and the compact `import{a}from'...'`.
+const MDX_IMPORT = /(?:^|;[ \t]*)import(?=[\s{*'"])\s*(?:[^'";]*?[\s}]from\s*)?(['"])([^'"\n]+)\1/gm;
+// A re-export where a statement starts: `export { a as b } from '...'`, `export * from '...'`, `export * as ns from '...'`.
+const MDX_EXPORT_FROM = /(?:^|;[ \t]*)export\s*(?:\*(?:\s*as\s+(?:[\w$]+|(['"])[^'"\n]*\1))?|\{[^}]*\})\s*from\s*(['"])([^'"\n]+)\2/gm;
 const NOT_A_FILE_SPECIFIER = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i; // https:, data:, //cdn...
 
 /**
@@ -285,10 +288,16 @@ function styleCandidates(spec: string, importer: string): string[] {
   return [withExt, partial];
 }
 
-/** The specifiers an MDX file imports. MDX has no JavaScript parser here: lines starting with `import`, outside fenced code. */
+/**
+ * The specifiers an MDX file imports or re-exports. MDX has no JavaScript parser here: statements
+ * starting with `import` or `export ... from` at a line start or after a `;`, outside fenced code.
+ */
 function mdxSpecifiers(text: string): string[] {
   const prose = text.replace(FENCED_CODE, '');
-  return [...prose.matchAll(MDX_IMPORT)].map((match) => match[2] as string);
+  return [
+    ...[...prose.matchAll(MDX_IMPORT)].map((match) => match[2] as string),
+    ...[...prose.matchAll(MDX_EXPORT_FROM)].map((match) => match[3] as string),
+  ];
 }
 
 /** Resolves a style specifier: Sass and Less look next to the importer first, then `paths` and `baseUrl` apply. */
