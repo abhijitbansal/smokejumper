@@ -44,6 +44,8 @@ export interface PagePassInput {
    * (`example.com` to `www.example.com`), so the caller can map them onto the crawl origin. Any other origin is dropped.
    */
   linkOrigins?: string[];
+  /** The pass belongs to a crawl: a landing hint names the start URL, not `baseURL` (D228). */
+  crawl?: boolean;
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -282,7 +284,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         },
       });
     }
-    if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url()) });
+    if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url(), { crawl: input.crawl === true }) });
     const metrics: Record<string, number | null> = {};
     for (const { plugin, session } of landing === null ? sessions : []) {
       try {

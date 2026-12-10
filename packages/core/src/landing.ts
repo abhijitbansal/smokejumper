@@ -51,17 +51,33 @@ export function isSameSiteMove(from: string, to: string): boolean {
   return a.protocol !== b.protocol || a.port === b.port;
 }
 
+export interface LandingFindingOptions {
+  /** A crawl: the origin comes from the start URL, so the hint names the start URL, not `baseURL` (D228). */
+  crawl?: boolean;
+}
+
+/**
+ * The hint after a same-site move (2.3 #3, D228). A move to the same scheme or to https names the cure, `baseURL` in a
+ * run and the start URL in a crawl. A move from https to http names none: `http://` as a `baseURL` would send
+ * `http.headers` in clear text, and D198 never sends them to an origin reached by a downgrade.
+ */
+function sameSiteHint(requested: string, landed: string, options: LandingFindingOptions): string {
+  if (!isSameSiteMove(requested, landed)) return '';
+  if (new URL(requested).protocol === 'https:' && new URL(landed).protocol === 'http:') {
+    return ' (the same site redirected from https to http; http.headers and http.credentials are not sent to the http origin)';
+  }
+  const origin = new URL(landed).origin;
+  return ` (the same site under another scheme or www.: ${options.crawl === true ? `start the crawl at ${origin}` : `set baseURL to ${origin}`})`;
+}
+
 /** The raw `page` finding for a landing problem; the message names where the page landed. */
-export function landingFinding(problem: LandingProblem, requested: string, landed: string): RawFinding {
+export function landingFinding(problem: LandingProblem, requested: string, landed: string, options: LandingFindingOptions = {}): RawFinding {
   const where = new URL(landed);
   // origin and path only: a landing URL at an identity provider carries state, nonce, client_id and user info (D178)
   const plain = (u: URL): string => `${u.origin}${u.pathname}`;
   const message =
     problem === 'redirected-offsite'
-      ? `Page was redirected to another origin (${where.origin}) and not checked there: ${plain(new URL(requested))} landed on ${plain(where)}${
-          // a canonical http to https or www. redirect of the whole site gates every page: name the cure (2.3 #3)
-          isSameSiteMove(requested, landed) ? ` (the same site under another scheme or www.: set baseURL to ${where.origin})` : ''
-        }`
+      ? `Page was redirected to another origin (${where.origin}) and not checked there: ${plain(new URL(requested))} landed on ${plain(where)}${sameSiteHint(requested, landed, options)}`
       : problem === 'redirected-elsewhere'
         ? `Page was redirected to another path (${where.pathname}) instead of ${new URL(requested).pathname} and not checked there: the spec signs in, so this may be a sign-in page because the saved login expired (refresh it, add the path to loginPaths, or point the spec's route or url at where the page really lives)`
         : `Page was redirected to the login page (${where.pathname}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)`;

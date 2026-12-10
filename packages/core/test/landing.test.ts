@@ -119,6 +119,48 @@ describe('landingFinding', () => {
     expect(f.message).toContain(`landed on ${landed}`);
   });
 
+  // Mcore1 m4: advising `baseURL: http://x` after an https to http redirect would send http.headers in clear text (D198)
+  it('advises no http baseURL after a downgrade, and says the headers are not sent there', () => {
+    const f = landingFinding('redirected-offsite', 'https://example.com/pricing', 'http://example.com/pricing');
+    expect(f.message).toBe(
+      'Page was redirected to another origin (http://example.com) and not checked there: https://example.com/pricing landed on http://example.com/pricing (the same site redirected from https to http; http.headers and http.credentials are not sent to the http origin)',
+    );
+    expect(f.message).not.toContain('set baseURL');
+  });
+
+  it('treats an https to http move that also adds www. as a downgrade', () => {
+    const f = landingFinding('redirected-offsite', 'https://example.com/a', 'http://www.example.com/a');
+    expect(f.message).not.toContain('set baseURL');
+    expect(f.message).toContain('redirected from https to http');
+  });
+
+  it('keeps the baseURL advice for an http to https upgrade', () => {
+    const f = landingFinding('redirected-offsite', 'http://example.com/pricing', 'https://example.com/pricing');
+    expect(f.message).toContain('(the same site under another scheme or www.: set baseURL to https://example.com)');
+  });
+
+  it('keeps the baseURL advice when the scheme stays (www. added)', () => {
+    const f = landingFinding('redirected-offsite', 'http://example.com/a', 'http://www.example.com/a');
+    expect(f.message).toContain('(the same site under another scheme or www.: set baseURL to http://www.example.com)');
+  });
+
+  // in a crawl the origin comes from the start URL, so `baseURL` is not the cure
+  it.each([
+    ['an upgrade', 'http://example.com/a', 'https://example.com/a', 'https://example.com'],
+    ['www. added', 'https://example.com/a', 'https://www.example.com/a', 'https://www.example.com'],
+  ])('names the start URL, not baseURL, in a crawl (%s)', (_name, requested, landed, origin) => {
+    const f = landingFinding('redirected-offsite', requested, landed, { crawl: true });
+    expect(f.message).toContain(`(the same site under another scheme or www.: start the crawl at ${origin})`);
+    expect(f.message).not.toContain('baseURL');
+  });
+
+  it('gives the downgrade wording, not an http start URL, in a crawl', () => {
+    const f = landingFinding('redirected-offsite', 'https://example.com/a', 'http://example.com/a', { crawl: true });
+    expect(f.message).toContain('(the same site redirected from https to http; http.headers and http.credentials are not sent to the http origin)');
+    expect(f.message).not.toContain('start the crawl at');
+    expect(f.message).not.toContain('baseURL');
+  });
+
   it('gives no baseURL hint when the page landed on an unrelated origin', () => {
     const f = landingFinding('redirected-offsite', `${base}/members`, 'https://idp.example.com/authorize');
     expect(f.message).not.toContain('set baseURL');

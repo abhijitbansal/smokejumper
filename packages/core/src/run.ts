@@ -236,6 +236,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(httpFor(job.url) ? { http: httpFor(job.url) } : {}),
         ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
+        crawl: plan.mode === 'crawl',
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,
