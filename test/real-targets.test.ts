@@ -29,6 +29,7 @@ interface Job {
   'runs-on': string;
   'timeout-minutes'?: number;
   permissions?: Record<string, string>;
+  env?: Record<string, string>;
   steps: Step[];
 }
 interface Workflow {
@@ -85,6 +86,12 @@ describe.each(SITES)('real-targets job $job', ({ job: jobName, site }) => {
     expect(uses.length).toBeGreaterThan(0);
     for (const u of uses) expect(u).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
     for (const line of text.split('\n').filter((l) => /^\s*-?\s*uses:/.test(l))) expect(line).toMatch(/@[0-9a-f]{40} # v\d+/);
+  });
+
+  it('checks out every repository without leaving the token in its git config', () => {
+    const checkouts = everyStep.filter((s) => s.uses?.startsWith('actions/checkout@'));
+    expect(checkouts.length).toBeGreaterThan(0);
+    for (const s of checkouts) expect(s.with?.['persist-credentials'], `step "${s.name}"`).toBe(false);
   });
 
   it('has a timeout so a hung crawl cannot hold the runner', () => {
@@ -235,6 +242,17 @@ describe('real-targets foundry job without the token secret', () => {
     const port = /--port (\d+)/.exec(preview.run as string)?.[1];
     expect(evalStep.env?.TARGET_URL).toBe(`http://${host}:${port}/`);
   });
+
+  it('turns off Astro telemetry, the framework foundry builds with, and not the Next.js one', () => {
+    expect(job.env?.ASTRO_TELEMETRY_DISABLED).toBe('1');
+    expect(job.env).not.toHaveProperty('NEXT_TELEMETRY_DISABLED');
+  });
+
+  it('starts the preview server binary itself, so the recorded pid is the server and not an npx wrapper', () => {
+    const run = stepById(job, 'preview-foundry').run as string;
+    expect(run).toContain('node_modules/.bin/astro preview');
+    expect(run).not.toContain('npx');
+  });
 });
 
 describe('real-targets books-toscrape job', () => {
@@ -242,6 +260,11 @@ describe('real-targets books-toscrape job', () => {
     const job = workflow.jobs['books-toscrape'] as Job;
     expect(stepById(job, 'eval').env?.TARGET_URL).toBe('https://books.toscrape.com');
     expect(JSON.stringify(job)).not.toContain('secrets.');
+  });
+
+  it('sets no Next.js telemetry variable: eval --url builds nothing here', () => {
+    const job = workflow.jobs['books-toscrape'] as Job;
+    expect(job.env ?? {}).not.toHaveProperty('NEXT_TELEMETRY_DISABLED');
   });
 });
 

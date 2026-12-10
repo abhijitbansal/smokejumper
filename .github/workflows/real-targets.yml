@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      NEXT_TELEMETRY_DISABLED: '1'
+      ASTRO_TELEMETRY_DISABLED: '1'
     steps:
       # The foundry repo is private. Without the FOUNDRY_REPO_TOKEN secret (a token that can read it) this job skips.
       - id: gate
@@ -34,6 +34,8 @@ jobs:
       - name: Check out smokejumper
         if: steps.gate.outputs.present == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Set up Node
         if: steps.gate.outputs.present == 'true'
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -71,7 +73,7 @@ jobs:
         if: steps.gate.outputs.present == 'true'
         working-directory: foundry-app
         run: |
-          nohup npx --no-install astro preview --host 127.0.0.1 --port 4321 > "$RUNNER_TEMP/foundry-preview.log" 2>&1 &
+          nohup node_modules/.bin/astro preview--host 127.0.0.1 --port 4321 > "$RUNNER_TEMP/foundry-preview.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/foundry-preview.pid"
           for _ in $(seq 1 60); do
             if curl --silent --fail --output /dev/null http://127.0.0.1:4321/; then exit 0; fi
@@ -124,11 +126,11 @@ jobs:
   books-toscrape:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      NEXT_TELEMETRY_DISABLED: '1'
     steps:
       - name: Check out smokejumper
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Set up Node
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
