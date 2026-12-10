@@ -102,7 +102,7 @@ export function summarizeUrlRun(url: string, report: UrlRunReport, wallMs: numbe
   for (const f of live) counts.set(f.route, (counts.get(f.route) ?? 0) + 1);
   const routes = [...new Set([...pageUrls.keys(), ...counts.keys()])].sort();
   return {
-    // written to eval-url.json and the job summary: a token in the query or fragment is a secret (D178, D229)
+    // written to eval-url.json and the job summary: a token in the query or fragment is a secret (D178, D228)
     url: redactText(url),
     pages: pageUrls.size,
     skippedPages,

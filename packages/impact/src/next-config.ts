@@ -158,7 +158,7 @@ function skipToken(text: string, start: number, before: string, slash: SlashRead
     const end = skipRegex(text, start);
     if (end > 0) {
       // `{} / 2 / 3` is a division and `function f() {} /x/.test(y)` a regex: only the reading of the whole file shows
-      // which, so note it and read it the way `slash` says (D229)
+      // which, so note it and read it the way `slash` says (D228)
       if (followsClosingBrace(before)) {
         slash.ambiguous = true;
         if (!slash.braceIsRegex) return null;
@@ -253,7 +253,7 @@ function readOption(text: string, option: string): OptionReading {
   const asRegex = readScanned(scan(text, option, slash));
   if (!slash.ambiguous) return asRegex;
   // A `/` after a `}` could be a regex or a division, and a wrong choice can swallow the option into a string or a regex:
-  // read the file both ways, and trust the value only when they agree (D229). Otherwise the prefix is unknown.
+  // read the file both ways, and trust the value only when they agree (D228). Otherwise the prefix is unknown.
   const asDivision = readScanned(scan(text, option, { braceIsRegex: false, ambiguous: false }));
   return JSON.stringify(asRegex) === JSON.stringify(asDivision) ? asRegex : { unknown: 'unreadable' };
 }
@@ -302,7 +302,7 @@ export function parseAstroBase(text: string): string | null {
  * read: `option` is the option name, `why` is `value` (the option is not a string literal),
  * `config` (the file exports something that is not one object literal without a spread) or
  * `unreadable` (the file exists but reading it failed: permissions, a directory of that name; or the text holds a `/`
- * after a `}` that reads as a regex and as a division with different results, D229).
+ * after a `}` that reads as a regex and as a division with different results, D228).
  */
 export type BasePath = { basePath: string } | { unknown: string; option: string; why: 'value' | 'config' | 'unreadable' };
 

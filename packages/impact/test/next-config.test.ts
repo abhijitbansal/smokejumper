@@ -75,7 +75,7 @@ describe('parseBasePath', () => {
     ['a regex with an opening brace in front of a top-level spread', 'export default { a: /{/, ...shared };\n'],
     ['a template whose substitution holds a template, in front of a top-level spread', 'export default { a: `${`x`}`, ...shared };\n'],
     ['a function config', 'export default async () => ({ basePath: \'/docs\' });\n'],
-    // Mimpact1 review #1 (D229): a `/` after a `}` is a division after an object and a regex start after a block. The two
+    // Mimpact1 review #1 (D228): a `/` after a `}` is a division after an object and a regex start after a block. The two
     // readings give different values here (a regex would swallow `basePath: '`), so the scanner does not choose.
     ['a slash after an object literal, which a regex reading would swallow the basePath with', "export default { a: {} / 2, basePath: '/docs' };\n"],
     ['a slash after an empty block that closes a function, in front of the literal', "export default { f() {} /'/.test(x), basePath: '/docs' };\n"],
@@ -163,7 +163,7 @@ describe('readNextBasePath', () => {
     expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.js', option: 'basePath', why: 'unreadable' });
   });
 
-  // D229: the scanner cannot tell whether the `/` after `{}` divides or starts a regex, so the prefix is unknown (escalates)
+  // D228: the scanner cannot tell whether the `/` after `{}` divides or starts a regex, so the prefix is unknown (escalates)
   it('is unknown, never "no basePath", when a slash after a closing brace reads two ways', () => {
     const root = makeTempDir('sj-nextcfg-slash-');
     writeFile(root, 'next.config.mjs', "export default { a: {} / 2, basePath: '/docs' };\n");
