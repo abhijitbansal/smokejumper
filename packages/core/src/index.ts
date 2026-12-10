@@ -1,6 +1,16 @@
 export * from './types';
 export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey } from './findings';
 export { ReportSchema } from './report-schema';
+export {
+  MAX_REVIEW_FINDINGS,
+  REVIEW_CATEGORIES,
+  REVIEW_LEVELS,
+  reviewAnswerJsonSchema,
+  reviewAnswerSchema,
+  reviewFindingSchema,
+  type ReviewAnswer,
+  type ReviewFinding,
+} from './review-schema';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
 export { runPagePass, DEFAULT_EXCLUDES, type PagePassInput, type PagePassResult } from './page-pass';

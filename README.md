@@ -80,6 +80,8 @@ The crawl follows same-origin links from the start URL (up to 50 pages), loads e
 
 Against a development server (`next dev`, `vite`), add `--dev-server`: React StrictMode fires effects twice in development, so duplicate requests are then reported without gating. A production build (`npm run build && npm start`) needs no flag.
 
+The code checks catch what a rule can describe. For what a manual tester would notice (wording, layout that looks wrong, confusing UX), run `npx smokejumper review` on the latest run: it reads the run's files and writes a review pack (`pack.md`, with the screenshots and page text of each route and the code findings to skip) for a coding agent to review. It makes no model call itself, and a review's findings are advisory. See [docs/cli.md](docs/cli.md#review).
+
 ### 5. Write a spec
 
 One Markdown file per route in `smokejumper/specs/`, for example `smokejumper/specs/checkout.md`:

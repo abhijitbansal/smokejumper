@@ -39,6 +39,9 @@ Commands:
                              only on new ones
   report [options] [run-id]  open the HTML report of a run (prints its path with
                              --print, in CI, or when stdout is not a terminal)
+  review [options] [run]     write a review pack for a run: screenshots, page
+                             text and what the code checks found, for an agent
+                             to review like a manual tester
   plan [options] [route]     draft a spec (status: draft) for each route that
                              has none; never overwrites an existing spec
   comment [options]          create or update the smokejumper comment on a pull
@@ -268,6 +271,38 @@ Opens the HTML report of a run, or prints its path: `npx smokejumper report --pr
 - The path of `report.html` is printed on stdout with `--print`, when `CI` is set (to anything but empty, `0` or `false`), when stdout is not a terminal, or on a platform with no opener. Otherwise the report opens with `open` (macOS) or `xdg-open` (Linux); if that fails, a warning and the path are printed.
 - An id that names no run directory with a `report.html` exits 2 and lists the 5 most recent ids. No runs at all exits 2.
 
+## review
+
+```text
+Usage: smokejumper review [options] [run]
+
+write a review pack for a run: screenshots, page text and what the code checks
+found, for an agent to review like a manual tester
+
+Arguments:
+  run              a run directory, a run id, or "latest" (default)
+
+Options:
+  --max-pages <n>  review at most this many routes (default 25)
+  --widths <w,w>   viewport widths to review, comma-separated (default: the
+                   smallest and the largest of the run)
+  -h, --help       display help for command
+```
+
+Writes a review pack for a run, so an agent (or a person) can review the pages like a manual tester: wording, layout, UX, content and consistency, the things a rule cannot describe. It reads files only: no browser, no network, no model call. The review itself is done by whatever model the agent runs on; page text and screenshots go to that model. A finding of a review is advisory and never gates (see [D233](DECISIONS.md)).
+
+- `[run]`: a run directory (any argument with a `/` in it, or `.`: `.smokejumper/runs/20261203-153012-a1b2`, relative to the working directory), a run id such as `20261203-153012-a1b2`, or `latest` (the default), resolved like `report`: the id in `<runsDir>/latest.txt`, else the newest run. It needs the run's `report.json`.
+- It writes three files in `<run dir>/review/` and prints the absolute path of `pack.md` on stdout (also with `--quiet`):
+  - `pack.md`: the brief an agent follows without any other file: the job (review like a manual tester; the code checks already ran, so do not repeat their findings), the checklist (`wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` beyond axe), the answer format with one example finding, the rules (evidence required, quote text exactly, advisory only), the command that attaches the answer, and one section per route: its URL, the absolute path of each screenshot, the absolute path of the page text, and the code findings of that route to skip. It says that the screenshots show the first viewport only (so wording comes from the page text), and that the pack goes to the reviewing model.
+  - `pack.json`: the same evidence as data (`schemaVersion: 1`; paths of screenshots and page text are relative to the run directory, `runDir` and `answerPath` are absolute).
+  - `findings.schema.json`: the JSON Schema of the answer file (`reviewer` and up to 200 `findings`; `title` 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500; unknown keys are rejected).
+- `--max-pages <n>` (default 25, a whole number from 1 to 1000): the pack covers at most this many routes, in route order; the pack says how many were left out (`omittedRoutes` in `pack.json`). A route is one entry however many widths the run has.
+- `--widths <w,w>` (each from 200 to 4000): the viewport widths whose screenshots go into the pack. Default: the smallest and the largest width of the run. A width the run has no page at exits 2 and lists the widths it has.
+- A route with no screenshot (the page did not load, or was skipped for the time budget) is listed as not reviewable, with the reason, and the rest is reviewed. A route whose pages have no snapshot (a page that did not load, or landed on another origin or the login page, saves none) is reviewed from its screenshots only.
+- The pack is written from the redacted `report.json`; the page text was redacted when it was saved. Screenshots are the viewport the run captured, never a full page.
+- Exit 0 when the pack was written. 2 for an unknown flag, a bad `--max-pages` or `--widths`, no run, a run without `report.json` or with one that is not a version 1 report, or a run with no page that has a screenshot.
+- Attaching an answer to the report (`--ingest`) is not implemented in this version of the command.
+
 ## comment
 
 ```text
@@ -319,25 +354,27 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     report.html                   the same report as one self-contained page
     screenshots/<key>.png         the viewport of each page pass
     screenshots/<id>@<width>.png  the element of a finding, plus 16 px
+    snapshots/<key>.yml           the text of a page pass (accessibility snapshot, redacted, at most 50,000 characters)
     requests/<key>.json           every request of a page pass
     traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed
     junit.xml                     one testsuite per route, a failure per gating finding, an error for a page that did not load, a check that did not finish, a flow that never ran (its page did not load or landed elsewhere), a run that crashed, or a run that did not complete (exit 3: one `run` error that names the causes; skipped flows and page passes stay `skipped`)
     summary.md                    the pull request comment body (starts with the comment marker)
     llm.jsonl                     every model call, when a model was used (images as hashes)
+    review/                       pack.md, pack.json and findings.schema.json, written by `smokejumper review`
 ```
 
 - `<key>` names a page pass: the route's slug and the width, such as `index@375` or `products-id@1440`. A URL with a query adds `-q` and 6 hex characters of its hash; a second URL of the same route (a crawl visiting `/products/1` and `/products/2`) adds `-v` and 6 hex characters, so no two passes share a file.
 - `<id>` is the finding's id, the first 12 characters of its fingerprint.
 - Each request log entry has `method`, `url`, `status`, `resourceType`, `failure`, `phase` and `ms`.
 - Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
-- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called.
+- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`.
 - `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
 
 ## Exit codes
 
 | Code | Meaning | Typical causes |
 | --- | --- | --- |
-| 0 | Pass | No gating findings. `impact`, `init`, `report`, `comment` and `baseline` exit 0 when they did their job. |
+| 0 | Pass | No gating findings. `impact`, `init`, `report`, `review`, `comment` and `baseline` exit 0 when they did their job. |
 | 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
 | 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. |

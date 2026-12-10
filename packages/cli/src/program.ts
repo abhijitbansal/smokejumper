@@ -6,6 +6,7 @@ import { register as registerImpact } from './commands/impact';
 import { register as registerInit } from './commands/init';
 import { register as registerPlan } from './commands/plan';
 import { register as registerReport } from './commands/report';
+import { register as registerReview } from './commands/review';
 import { register as registerRun } from './commands/run';
 import type { Io } from './io';
 import { cliVersion } from './version';
@@ -26,6 +27,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerRun(program, io, setCode);
   registerBaseline(program, io, setCode);
   registerReport(program, io, setCode);
+  registerReview(program, io, setCode);
   registerPlan(program, io, setCode);
   registerComment(program, io, setCode);
   return program;
