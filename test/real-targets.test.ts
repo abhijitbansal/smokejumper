@@ -260,6 +260,12 @@ describe('labels files', () => {
     expect(text).toContain('fingerprint');
     expect(text).toContain('<site>.labels.json');
   });
+
+  it('has a README that says the schedule runs only from the default branch and that GitHub turns it off after 60 days', () => {
+    const text = readFileSync(join(LABELS_DIR, 'README.md'), 'utf8');
+    expect(text).toContain('only from the default branch');
+    expect(text).toContain('60 days');
+  });
 });
 
 const finding = (over: Partial<UrlFinding> = {}): UrlFinding => ({

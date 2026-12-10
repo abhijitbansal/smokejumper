@@ -9,6 +9,8 @@ There is one file per target, `<site>.labels.json`:
 
 Both start as an empty list, so the first run labels nothing and reports every finding as unlabelled.
 
+GitHub runs a scheduled workflow only from the default branch, so the weekly job does not run until this branch is merged to main. GitHub also turns scheduled workflows off after 60 days with no repository activity; if the job stops, re-enable it in the Actions tab.
+
 ## What a label is
 
 A label is one entry of a JSON list:
