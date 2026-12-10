@@ -426,7 +426,8 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
    */
   function ignoreVerdict(change: ChangedFile, rel: string): FileResult | null {
     if (sourcesFor(rel).length > 0 || contentPageBy(rel) !== null) return null;
-    if (change.status === 'D') return ignored();
+    // A deleted file has no graph node, but a Pages Router file (even Markdown) may have served any route: step 6 escalates it.
+    if (change.status === 'D') return adapter.classify(rel)?.kind === 'unroutable' ? null : ignored();
     const unreadable = isCodeFile(rel) ? tsconfigEscalation(rel) : null;
     if (unreadable !== null) return unreadable;
     // An unreadable tsconfig does not hide relative imports, so a non-code file (Markdown, JSON) that
@@ -560,6 +561,10 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     // the surviving pages a deleted layout covered do, when they have no spec.
     const entry = adapter.classify(rel);
     const newRoutes: string[] = [];
+    // A deleted Pages Router file may have served any route, so a sources glob cannot narrow it (D187).
+    if (entry?.kind === 'unroutable') {
+      return unmapped(rel, `deleted, and it is a Pages Router file that ${adapter.name} does not map to a route`);
+    }
     if ((entry?.kind === 'page' && entry.route !== undefined) || (entry?.kind === 'layout' && entry.coversDir !== undefined)) {
       const unknownBasePath = basePathEscalation(rel);
       if (unknownBasePath !== null) return unknownBasePath;

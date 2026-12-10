@@ -799,6 +799,48 @@ const CASES: GoldenCase[] = [
     },
   },
   {
+    name: 'deleting a pages/ file that a sources glob matches escalates as unmapped: sources do not narrow a deleted Pages Router file either (D187)',
+    specs: (base, r) => [...base, extraSpec(r, 'legacy', '/legacy', ['pages/**'])],
+    setup: (r) => writeFile(r, 'pages/legacy.tsx', "export default function Legacy() {\n  return null;\n}\n"),
+    edit: (r) => removeFile(r, 'pages/legacy.tsx'),
+    expected: {
+      affected: [...ALL, 'legacy'].sort(),
+      escalated: true,
+      rule: 'unmapped',
+      detail: 'deleted, and it is a Pages Router file that nextjs-app does not map to a route',
+      warning: /pages\/legacy\.tsx/,
+    },
+  },
+  {
+    name: 'deleting pages/_app.tsx without a matching sources glob escalates as unmapped, not deleted',
+    setup: (r) => writeFile(r, 'pages/_app.tsx', "export default function App() {\n  return null;\n}\n"),
+    edit: (r) => removeFile(r, 'pages/_app.tsx'),
+    expected: {
+      escalated: true,
+      affected: ALL,
+      rule: 'unmapped',
+      detail: 'deleted, and it is a Pages Router file that nextjs-app does not map to a route',
+    },
+  },
+  {
+    name: 'deleting a Markdown file under pages/ is not ignored like other Markdown: it escalates as unmapped',
+    setup: (r) => writeFile(r, 'pages/notes.md', '# Notes\n'),
+    edit: (r) => removeFile(r, 'pages/notes.md'),
+    expected: {
+      escalated: true,
+      affected: ALL,
+      rule: 'unmapped',
+      detail: 'deleted, and it is a Pages Router file that nextjs-app does not map to a route',
+      ignored: [],
+    },
+  },
+  {
+    name: 'deleting a Markdown file outside pages/ stays ignored (control)',
+    setup: (r) => writeFile(r, 'notes/notes.md', '# Notes\n'),
+    edit: (r) => removeFile(r, 'notes/notes.md'),
+    expected: { affected: [], escalated: false, ignored: ['notes/notes.md'] },
+  },
+  {
     name: 'a mock only a pages/ file imports is not ignored: it escalates as unmapped',
     setup: (r) => {
       writeFile(r, 'tests/mocks/legacy.ts', 'export const legacy = 1;\n');
