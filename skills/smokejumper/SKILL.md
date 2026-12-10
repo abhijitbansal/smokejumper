@@ -25,6 +25,7 @@ Code checks decide pass or fail. A model is used only for flow steps missing fro
 
 For a page with no spec, or a quick look at one URL (same checks and cleanup):
 `npx smokejumper crawl http://localhost:<port>/<path> --max-pages 1 --dev-server`
+Use the origin of the config's `baseURL`: another host or port prints `running anonymously` and drops the specs, suppressions, baseline and sign-in. `--project` applies them to another origin.
 
 ## Reading a finding
 
@@ -37,17 +38,17 @@ Each entry in `findings[]` has:
 - `evidence`: `screenshot`, `trace` and `requestLog` are paths relative to the run directory; `specFile` and `specLine` point at the spec line involved.
 
 Look at the screenshot and the request log first. To step through the page state, open the trace (it opens a window, so suggest it to the user instead of waiting on it):
-`npx playwright show-trace ".smokejumper/runs/<run id>/<evidence.trace>"`
+`npx playwright show-trace "<run directory>/<evidence.trace>"`
 `npx smokejumper report latest` opens `report.html` for the user (`--print` prints its path).
 
-The report also has `flows[]` (each `passed`, `healed`, `failed`, `skipped-budget` or `skipped-no-model`), `judgments[]` (advisory model verdicts on the spec's invariants), `summary` and `warnings`. A `healed` step means a cached action was resolved again: its file under `.smokejumper/cache/` changed, so commit it with the fix. `skipped-no-model` means a flow step had no cached action and no model API key was set (`SMOKEJUMPER_API_KEY` by default); it never gates, but an approved spec's skipped flow makes the run exit 3 (INCOMPLETE), since the flow did not run. A flow with `flaky: true` passed only on its second attempt.
+The report also has `flows[]` (each `passed`, `healed`, `failed`, `skipped-budget`, `skipped-no-model` or `error`: the flow never ran because its page did not load or landed elsewhere, see the `page` finding), `judgments[]` (advisory model verdicts on the spec's invariants), `summary` and `warnings`. A `healed` step means a cached action was resolved again: its file under `.smokejumper/cache/` changed, so commit it with the fix. `skipped-no-model` means a flow step had no cached action and no model API key was set (`SMOKEJUMPER_API_KEY` by default); it never gates, but an approved spec's skipped flow makes the run exit 3 (INCOMPLETE), since the flow did not run. A flow with `flaky: true` passed only on its second attempt.
 
 ## Exit codes
 
 - `0` pass: no gating findings.
 - `1` gating findings: fix them (step 6).
-- `2` config or infrastructure error: read stderr. Usual causes: the dev server is down, the browser is missing (`npx playwright install chromium`), there is no config (`npx smokejumper init` writes one), or a spec error, which names its file and line.
-- `3` the run did not complete: the budget ran out (some flow steps, judgments or page passes were skipped), or a check threw on a page (`pages[].incomplete` names it, and the warnings say why). Tell the user; it is not a code failure in the app. A check that threw is never a pass.
+- `2` config or infrastructure error: read stderr. Usual causes: the dev server is down, the browser is missing (`npx playwright install chromium`), there is no config (`npx smokejumper init` writes one), or a spec error, which names its file and line. A browser that disconnects mid-run also exits 2 and leaves a partial `report.json`: its last `warnings` entry says `run stopped early`, and the findings it holds were measured before the stop.
+- `3` the run did not complete: the budget ran out (some flow steps, judgments or page passes were skipped), or a check threw on a page (`pages[].incomplete` names it, and the warnings say why), or a flow of an approved spec had no cached action and no model key (`skipped-no-model`). Tell the user; it is not a code failure in the app. A check that threw is never a pass.
 
 ## Rules
 

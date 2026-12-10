@@ -101,6 +101,48 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(body.indexOf('pgrep -fl chrome-headless-shell')).toBeLessThan(body.indexOf('npx smokejumper run --changed'));
   });
 
+  it('warns that crawl is anonymous on another origin and names --project', () => {
+    const { body } = loadSkill();
+    const lines = body.split('\n');
+    const at = lines.findIndex((l) => l.includes('npx smokejumper crawl'));
+    expect(at).toBeGreaterThanOrEqual(0);
+    const after = lines.slice(at + 1, at + 4).join('\n');
+    expect(after).toContain('anonymously');
+    expect(after).toContain('--project');
+    expect(after).toContain('baseURL');
+  });
+
+  it('lists the flow status error beside the other statuses', () => {
+    const { body } = loadSkill();
+    const line = body.split('\n').find((l) => l.includes('`flows[]`'));
+    expect(line).toBeDefined();
+    for (const status of ['`passed`', '`healed`', '`failed`', '`skipped-budget`', '`skipped-no-model`', '`error`']) expect(line, status).toContain(status);
+  });
+
+  it('explains the partial report of a run that stopped early in the exit 2 line', () => {
+    const { body } = loadSkill();
+    const section = body.slice(body.indexOf('## Exit codes'), body.indexOf('## Rules'));
+    const exit2 = section.split('\n').find((l) => l.startsWith('- `2`'));
+    expect(exit2).toContain('partial');
+    expect(exit2).toContain('run stopped early');
+  });
+
+  it('gives all three causes of exit 3 in its bullet', () => {
+    const { body } = loadSkill();
+    const exit3 = body.split('\n').find((l) => l.startsWith('- `3`'));
+    expect(exit3).toContain('budget');
+    expect(exit3).toContain('pages[].incomplete');
+    expect(exit3).toContain('approved spec');
+  });
+
+  it('opens the trace from the run directory of step 5, not a hard-coded runs path', () => {
+    const { body } = loadSkill();
+    const line = body.split('\n').find((l) => l.includes('show-trace'));
+    expect(line).toBeDefined();
+    expect(line).toContain('<run directory>');
+    expect(line).not.toContain('.smokejumper/runs');
+  });
+
   it('stays under 120 lines', () => {
     const { raw } = loadSkill();
     expect(raw.trimEnd().split('\n').length).toBeLessThan(120);
