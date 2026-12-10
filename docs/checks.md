@@ -136,13 +136,13 @@ Limits: an element inside a shadow root can only be suppressed by a bare rule id
 
 Checks every same-origin `a[href]` on the page (http and https, hash removed, each URL once) and reports a link whose target answers 400 or more, except 401, or cannot be reached: `Link to /blog/missing-post returns 404`, or `Link to /x could not be reached (<error>)`. A 401 means the page exists and wants credentials (a basic-auth demo, a members area), so it is not reported. One finding per link path and query, with the first matching anchor as its element.
 
-Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
+Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects by hand and stopping at the first redirect to another origin, which is not requested (the link counts as answered with that 3xx), with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
 
 Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*`) or by `crawl.exclude` are never requested, in `crawl` and in `run`.
 
 Suppress with path globs in `checks.broken-links.ignore`.
 
-Limits: links to other origins are not checked, and only anchors count (not images, scripts or buttons).
+Limits: links to other origins are not checked, a link that redirects to another origin is not followed (a dead target behind it is not reported), and only anchors count (not images, scripts or buttons).
 
 ## vitals
 
