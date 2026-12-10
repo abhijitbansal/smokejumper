@@ -18,7 +18,7 @@ export interface UrlFinding {
 
 /** The part of a crawl's report.json that `eval --url` reads. */
 export interface UrlRunReport {
-  /** The CLI's exit code. 3 means the run did not complete; 1 (a gating finding) hides that, so `pages[].incomplete` is read too. */
+  /** The CLI's exit code. Only 0 and 1 are a complete run; 1 (a gating finding) also hides an incomplete one, so `pages[].incomplete` is read too. */
   exitCode: number;
   /** `summary.budgetExhausted` of the report: the crawl stopped on its time budget, which exit 1 hides just as it hides an incomplete page. Absent counts as false. */
   budgetExhausted?: boolean;
@@ -41,7 +41,7 @@ export interface UrlEval {
   pages: number;
   /** Distinct pages whose every pass was skipped for the time budget: listed nowhere else, and left out of `pages` and the rate. */
   skippedPages: number;
-  /** The crawl's exit code; 3 means it did not complete. */
+  /** The crawl's exit code; anything but 0 or 1 (3, 130, -1 for a signal) means it did not complete. */
   exitCode: number;
   /** Distinct pages on which a check threw (`pages[].incomplete`): the figures do not cover what that check would have found. */
   incompletePages: number;
@@ -60,13 +60,23 @@ const isLive = (f: UrlFinding): boolean => f.status !== 'suppressed';
 
 type MeasuredFields = Pick<UrlEval, 'exitCode' | 'incompletePages' | 'budgetExhausted'>;
 
-/** Whether the figures of a crawl stand: it exited with anything but 3, no check threw on a page and the time budget did not run out. */
-export const isMeasured = (summary: MeasuredFields): boolean => summary.exitCode !== 3 && summary.incompletePages === 0 && summary.budgetExhausted !== true;
+/** Exit codes of a crawl that ran to its end: 0 (nothing gating) and 1 (a gating finding). Every other code (2, 3, 130, -1 for a signal) is not a complete run. */
+const COMPLETE_EXIT_CODES = [0, 1];
+const DIED_ON_SIGNAL = -1;
+
+/** Whether the figures of a crawl stand: it exited 0 or 1, no check threw on a page and the time budget did not run out (D226). */
+export const isMeasured = (summary: MeasuredFields): boolean =>
+  COMPLETE_EXIT_CODES.includes(summary.exitCode) && summary.incompletePages === 0 && summary.budgetExhausted !== true;
+
+function exitReason(exitCode: number): string | null {
+  if (COMPLETE_EXIT_CODES.includes(exitCode)) return null;
+  return exitCode === DIED_ON_SIGNAL ? 'the CLI died on a signal' : `exit ${exitCode}`;
+}
 
 /** Why a crawl is not a measurement, for the console and the job summary; empty when it is one. */
 export function unmeasuredReasons(summary: MeasuredFields): string[] {
   return [
-    summary.exitCode === 3 ? 'exit 3' : null,
+    exitReason(summary.exitCode),
     summary.incompletePages > 0 ? `a check threw on ${summary.incompletePages} page(s)` : null,
     summary.budgetExhausted === true ? 'the time budget ran out' : null,
   ].filter((reason) => reason !== null);

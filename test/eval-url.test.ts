@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, type UrlFinding, type UrlRunReport } from '../scripts/eval-url.ts';
+import { parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, type UrlFinding, type UrlRunReport } from '../scripts/eval-url.ts';
 
 const finding = (over: Partial<UrlFinding> = {}): UrlFinding => ({
   fingerprint: 'fp-1',
@@ -255,6 +255,37 @@ describe('scoreLabels', () => {
     it('measures a crawl that completed, with findings or without', () => {
       expect(scoreLabels(run(['a'], 40, {}, 1), real)).toMatchObject({ measured: true, targetMet: true });
       expect(scoreLabels(run([], 40, {}, 0), [])).toMatchObject({ measured: true, targetMet: true });
+    });
+
+    it.each([
+      ['an interrupted crawl (130)', 130],
+      ['a crawl the CLI died on a signal for (-1)', -1],
+      ['a crawl that stopped on an error (2)', 2],
+    ])('does not meet the target after %s that left a parseable report', (_name, exitCode) => {
+      expect(scoreLabels(run(['a'], 40, {}, exitCode), real)).toMatchObject({ measured: false, targetMet: false });
+    });
+  });
+
+  describe('why a crawl is not a measurement', () => {
+    const ok = { incompletePages: 0, budgetExhausted: false };
+
+    it.each([
+      ['130 (interrupted)', 130, ['exit 130']],
+      ['3', 3, ['exit 3']],
+      ['2', 2, ['exit 2']],
+      ['-1 (died on a signal)', -1, ['the CLI died on a signal']],
+      ['0', 0, []],
+      ['1', 1, []],
+    ])('names exit %s', (_name, exitCode, expected) => {
+      expect(unmeasuredReasons({ exitCode, ...ok })).toEqual(expected);
+    });
+
+    it('lists an exit code and the other causes together, in a fixed order', () => {
+      expect(unmeasuredReasons({ exitCode: 130, incompletePages: 2, budgetExhausted: true })).toEqual([
+        'exit 130',
+        'a check threw on 2 page(s)',
+        'the time budget ran out',
+      ]);
     });
   });
 
