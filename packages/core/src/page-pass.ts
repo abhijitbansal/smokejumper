@@ -353,9 +353,11 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     let snapshot: string | undefined;
     if (navigated && landing === null) {
       try {
-        const text = await captureAriaSnapshot(page, SNAPSHOT_MAX_CHARS, SNAPSHOT_TIMEOUT_MS);
+        // Redact the whole text, then cut: a cut first could split user info before its "@" and leave part of the password (D232).
+        const redacted = redactText(await captureAriaSnapshot(page, Infinity, SNAPSHOT_TIMEOUT_MS));
+        const text = redacted.length > SNAPSHOT_MAX_CHARS ? `${redacted.slice(0, SNAPSHOT_MAX_CHARS)}\n[truncated]` : redacted;
         await mkdir(join(input.runDir, 'snapshots'), { recursive: true });
-        await writeFile(join(input.runDir, snapshotRel), redactText(text));
+        await writeFile(join(input.runDir, snapshotRel), text);
         snapshot = snapshotRel;
       } catch (e) {
         warnings.push(`snapshot failed: ${(e as Error).message.split('\n')[0]}`);

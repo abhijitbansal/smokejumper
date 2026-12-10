@@ -311,6 +311,33 @@ describe('runPagePass', () => {
       expect(r.warnings).toEqual([]);
     });
 
+    it('redacts a user-info password that the 50,000 character cut would otherwise split before its "@"', async () => {
+      const url = 'https://ci:hunter2secret@host.example/x';
+      const prefix = 'https://ci:hunter2se'; // the cut falls after this, before the "@"
+      // Where the URL starts in the snapshot depends on Playwright's format, so measure it: the same markup with a one-word run.
+      const probe = await startServer({ routes: { '/page': respond.html(html(`<main><p>a ${url}</p></main>`)) } });
+      const ctx = await browser.newContext();
+      let urlOffsetWithOneCharRun: number;
+      try {
+        const p = await ctx.newPage();
+        await p.goto(`${probe.url}/page`);
+        urlOffsetWithOneCharRun = (await captureAriaSnapshot(p, Infinity)).indexOf(url);
+      } finally {
+        await ctx.close();
+        await probe.close();
+      }
+      expect(urlOffsetWithOneCharRun).toBeGreaterThan(0);
+      const runLength = SNAPSHOT_CAP - prefix.length - urlOffsetWithOneCharRun + 1;
+      const { r, dir } = await passOver(`<main><p>${'a'.repeat(runLength)} ${url}</p></main>`);
+      const text = readFileSync(join(dir, r.page.snapshot as string), 'utf8');
+      // booleans, not toContain: a failure would otherwise print the 50 KB file
+      expect(text.includes('hunter2'), 'password in the file').toBe(false);
+      expect(text.includes('ci:'), 'user name in the file').toBe(false);
+      expect(text.includes('https://REDACTED@'), 'positive control: the URL is in the file, redacted whole').toBe(true);
+      expect(text.endsWith('\n[truncated]')).toBe(true);
+      expect(text.length).toBeLessThanOrEqual(SNAPSHOT_CAP + '\n[truncated]'.length);
+    });
+
     it('saves no snapshot of a page that was redirected to another origin', async () => {
       const foreign = await startServer({ routes: { '/landing': respond.html(html('<main><h1>Foreign</h1></main>')) } });
       const sender = await startServer({ routes: { '/page': (req, res) => respond.redirect(`${foreign.url}/landing`)(req, res) } });
