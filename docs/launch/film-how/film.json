@@ -3,12 +3,20 @@
   "mode": "pro",
   "look": "keynote",
   "format": "16:9",
-  "voice": { "name": "af_heart" },
+  "voice": {
+    "name": "af_heart"
+  },
   "captions": true,
   "sound": "on",
-  "music": { "bed": "drift", "bpm": 92 },
+  "music": {
+    "bed": "drift",
+    "bpm": 92
+  },
   "seed": 11,
-  "generatedBy": { "model": "claude-opus-5-5", "agent": "Claude Code" },
+  "generatedBy": {
+    "model": "claude-opus-5-5",
+    "agent": "Claude Code"
+  },
   "shots": [
     {
       "id": "hook",
@@ -21,7 +29,7 @@
       "show": "code",
       "mode": "run",
       "title": "step one: the code checks",
-      "command": "npx smokejumper crawl https://abhijitbansal.com",
+      "command": "npx smokejumper crawl abhijitbansal.com",
       "output": "15 page passes at 375, 768 and 1440 px\nFAIL (exit 1): 33 gating findings\n[high] a11y /harness/: color contrast\n[high] a11y /telemetry/: scrollable region\nreport: .smokejumper/runs/.../report.html",
       "say": "Start with one command. A browser visits every page at three widths, and code checks decide pass or fail. No model, no key, the same answer every run."
     },
@@ -43,24 +51,37 @@
       "mode": "run",
       "title": "step two: the review pack",
       "command": "npx smokejumper review",
-      "output": ".smokejumper/runs/.../review/pack.md\n5 routes, widths 375 and 1440\nscreenshots + page text per route\ncode findings listed, so they are not repeated",
+      "output": ".smokejumper/runs/.../review/pack.md\n5 routes, widths 375 and 1440\nscreenshots + page text per route\ncode findings listed, not repeated",
       "say": "So the run also saves each page's text. One more command writes a review pack: the screenshots, the text, and the findings the code already reported."
     },
     {
       "id": "agent",
       "show": "diagram",
-      "title": "Your agent does the reading",
+      "title": "Your agent reads it",
       "layout": "row",
       "nodes": [
-        { "id": "p", "label": "pack.md" },
-        { "id": "h", "label": "Small vision model" },
-        { "id": "a", "label": "answer.json" },
-        { "id": "i", "label": "review --ingest" }
+        {
+          "id": "p",
+          "label": "Pack"
+        },
+        {
+          "id": "h",
+          "label": "Haiku 5.5"
+        },
+        {
+          "id": "r",
+          "label": "Report"
+        }
       ],
       "edges": [
-        { "from": "p", "to": "h" },
-        { "from": "h", "to": "a" },
-        { "from": "a", "to": "i" }
+        {
+          "from": "p",
+          "to": "h"
+        },
+        {
+          "from": "h",
+          "to": "r"
+        }
       ],
       "say": "Then ask your coding agent to review the site like a manual tester. The skill sends each batch of pages to a small vision model, Haiku 5.5 in Claude, merges the notes, and attaches them."
     },
@@ -83,14 +104,39 @@
       "frame": "browser",
       "title": "smokejumper report",
       "url": "report.html",
-      "say": "Every note quotes its evidence, in the same report as the code checks."
+      "say": "Every note quotes its evidence, in the same report as the code checks.",
+      "regions": {
+        "row": [
+          0.02,
+          0.36,
+          0.96,
+          0.42
+        ]
+      },
+      "zoom": "row"
     },
     {
       "id": "split",
       "show": "compare",
       "mode": "versus",
-      "left": { "title": "Code checks", "points": ["Decide pass or fail", "No model", "Same result every run"], "value": "33" },
-      "right": { "title": "AI review", "points": ["Advisory only", "Quotes its evidence", "Never changes the exit code"], "value": "18" },
+      "left": {
+        "title": "Code checks",
+        "points": [
+          "Decide pass or fail",
+          "No model",
+          "Same result every run"
+        ],
+        "value": "33"
+      },
+      "right": {
+        "title": "AI review",
+        "points": [
+          "Advisory only",
+          "Quotes its evidence",
+          "Never changes the exit code"
+        ],
+        "value": "18"
+      },
       "say": "Thirty three gating findings from the code. Eighteen advisory notes from the review. The verdict stays with the code."
     },
     {
@@ -99,7 +145,11 @@
       "title": "One skill, any agent",
       "style": "steps",
       "say": "The skill is plain Markdown. Claude Code, Codex and GitHub Copilot all read it.",
-      "items": ["Claude Code: .claude/skills", "Codex: .agents/skills", "Copilot: .github/skills"]
+      "items": [
+        "Claude Code: .claude/skills",
+        "Codex: .agents/skills",
+        "Copilot: .github/skills"
+      ]
     },
     {
       "id": "close",
