@@ -1,7 +1,7 @@
 {
   "name": "smokejumper",
   "version": "0.1.0",
-  "description": "QA agent for web apps: code checks gate pass or fail, a model is used only for cache misses and advisory judgments, and a change tests only the specs its diff touches. The skill runs smokejumper against the local dev server and fixes the gating findings.",
+  "description": "QA agent for web apps: code checks gate pass or fail, a model is used only for cache misses and advisory judgments, and a change tests only the specs its diff touches. The smokejumper skill runs smokejumper against the local dev server and fixes the gating findings; the smokejumper-review skill reviews the pages like a manual tester and attaches advisory findings to the report.",
   "license": "Apache-2.0",
   "repository": "https://github.com/abhijitbansal/smokejumper",
   "keywords": ["qa", "testing", "playwright", "accessibility", "web", "ci", "pull-request"]

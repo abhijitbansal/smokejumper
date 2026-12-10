@@ -128,9 +128,9 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 
 CI support (a GitHub Action) is not part of 0.1.0 and will come in a later release; `init` writes no workflow. Until then, a CI job can run `npx smokejumper run --changed --base origin/main` itself (check out with full history so the base ref exists, and start your app or point `--base-url` at a preview deploy); any non-zero exit fails the job: 1 is a gating finding, 2 a config or setup error, 3 a run that did not complete. The unreleased Action's design is in [docs/action.md](docs/action.md).
 
-### 10. Use the Claude Code skill
+### 10. Use the skills
 
-[skills/smokejumper/SKILL.md](skills/smokejumper/SKILL.md) teaches Claude Code to check what a change touches, run the affected specs against your dev server, read `report.json` and fix the gating findings. Copy the `skills/smokejumper/` folder into your project's `.claude/skills/` (or `~/.claude/skills/` for every project). This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`).
+Two skills ship in `skills/`. [skills/smokejumper/SKILL.md](skills/smokejumper/SKILL.md) teaches Claude Code to check what a change touches, run the affected specs against your dev server, read `report.json` and fix the gating findings. [skills/smokejumper-review/SKILL.md](skills/smokejumper-review/SKILL.md) has any coding agent review the pages like a manual tester after a run and attach the findings to the report ([docs/review.md](docs/review.md) says where each agent loads it from). Copy the folders you want (`skills/smokejumper/` and `skills/smokejumper-review/`) into your project's `.claude/skills/` (or `~/.claude/skills/` for every project). This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`) that carries both.
 
 ## Exit codes
 

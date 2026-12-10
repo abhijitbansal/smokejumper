@@ -23,4 +23,4 @@
 | [superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](superpowers/specs/2026-12-03-smokejumper-v0.1-design.md) | Historical design record for v0.1. |
 | [superpowers/plans/2026-12-03-smokejumper-v0.1.md](superpowers/plans/2026-12-03-smokejumper-v0.1.md) | Historical task plan for v0.1. |
 
-Outside `docs/`: [../README.md](../README.md) (quickstart), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md) and [../skills/smokejumper-review/SKILL.md](../skills/smokejumper-review/SKILL.md).
+Outside `docs/`: [../README.md](../README.md) (quickstart), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md), [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md) and [../skills/smokejumper-review/SKILL.md](../skills/smokejumper-review/SKILL.md).
