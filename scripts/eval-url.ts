@@ -195,27 +195,37 @@ const FLAGS = ['--url', '--labels'];
 /** The eval's own flags. Unknown flags and stray arguments are errors that list the accepted ones. */
 export function parseEvalArgs(argv: string[]): EvalArgs | { error: string } {
   const out: EvalArgs = {};
+  const seen = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i] as string;
     if (!arg.startsWith('--')) return { error: `unexpected argument "${arg}"; accepted flags: ${FLAGS.join(', ')}` };
     const eq = arg.indexOf('=');
     const flag = eq === -1 ? arg : arg.slice(0, eq);
     if (!FLAGS.includes(flag)) return { error: `unknown flag "${flag}"; accepted: ${FLAGS.join(', ')}` };
-    const value = eq === -1 ? argv[++i] : arg.slice(eq + 1);
+    if (seen.has(flag)) return { error: `${flag} given more than once` };
+    seen.add(flag);
+    // a next token that starts with -- is the next flag, not this flag's value; only the = form takes such a value
+    const next = argv[i + 1];
+    const value = eq !== -1 ? arg.slice(eq + 1) : next === undefined || next.startsWith('--') ? undefined : argv[++i];
     if (value === undefined || value === '') return { error: `${flag} needs a value` };
     if (flag === '--url') out.url = value;
     else out.labels = value;
   }
-  if (out.url !== undefined && !isHttpUrl(out.url)) return { error: `--url must be an http(s) URL (got "${out.url}")` };
+  if (out.url !== undefined) {
+    const url = parseHttpUrl(out.url);
+    if (url === null) return { error: `--url must be an http(s) URL (got "${out.url}")` };
+    // never echo the URL: it holds the secret, and eval-url.json and stdout would carry it
+    if (url.username !== '' || url.password !== '') return { error: '--url must not contain a user name or password; the crawl is anonymous' };
+  }
   if (out.labels !== undefined && out.url === undefined) return { error: '--labels needs --url' };
   return out;
 }
 
-function isHttpUrl(value: string): boolean {
+function parseHttpUrl(value: string): URL | null {
   try {
-    const protocol = new URL(value).protocol;
-    return protocol === 'http:' || protocol === 'https:';
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url : null;
   } catch {
-    return false;
+    return null;
   }
 }

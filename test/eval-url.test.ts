@@ -313,9 +313,21 @@ describe('parseEvalArgs', () => {
     ['a --url that is not http(s)', ['--url', 'ftp://example.test/'], /--url must be an http\(s\) URL \(got "ftp:\/\/example.test\/"\)/],
     ['a --url that is not a URL', ['--url', 'example'], /--url must be an http\(s\) URL \(got "example"\)/],
     ['--labels without --url', ['--labels', 'labels.json'], /--labels needs --url/],
+    ['--url followed by another flag', ['--url', '--labels', 'labels.json'], /--url needs a value/],
+    ['--labels followed by another flag', ['--url', 'https://example.test/', '--labels', '--url', 'https://other.test/'], /--labels needs a value/],
+    ['--url given twice', ['--url', 'https://a.test/', '--url', 'https://b.test/'], /--url given more than once/],
+    ['--labels given twice', ['--url', 'https://a.test/', '--labels', 'x.json', '--labels=y.json'], /--labels given more than once/],
+    ['a --url with user info', ['--url', 'https://user:secret@example.test/'], /must not contain a user name or password/],
+    ['a --url with only a user name', ['--url=https://user@example.test/'], /must not contain a user name or password/],
   ])('rejects %s', (_name, argv, message) => {
     const result = parseEvalArgs(argv);
     expect(result).toHaveProperty('error');
     expect((result as { error: string }).error).toMatch(message);
+    expect((result as { error: string }).error).not.toContain('secret');
+    expect((result as { error: string }).error).not.toContain('user@');
+  });
+
+  it('still takes a value with = that starts with --', () => {
+    expect(parseEvalArgs(['--url=https://example.test/', '--labels=--odd.json'])).toEqual({ url: 'https://example.test/', labels: '--odd.json' });
   });
 });
