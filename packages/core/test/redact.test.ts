@@ -44,6 +44,8 @@ describe('redactText', () => {
     ['a bracket name with an index', 'http://h/a?items[0]=x&token=abc', 'http://h/a?items[0]=x&token=REDACTED'],
     ['a quoted URL followed by a brace', "fetch('/a?token=abc')}", "fetch('/a?token=REDACTED')}"],
     ['a bracketed URL followed by a link target', 'see [http://h/a?key=abc](link)', 'see [http://h/a?key=REDACTED](link)'],
+    ['a bracket name with an unclosed suffix', 'http://h/a?token[=abc', 'http://h/a?token[=REDACTED'],
+    ['a bracket name with an unclosed suffix after a word', 'http://h/a?session[id=abc&x=1', 'http://h/a?session[id=REDACTED&x=1'],
     ['a closing bracket kept before &, a documented one-character leak (D178)', 'http://h/a?token=abc)&b=2', 'http://h/a?token=REDACTED)&b=2'],
     ['a trailing closing bracket kept before whitespace, a documented one-character leak (D178)', 'GET /a?token=ab) failed', 'GET /a?token=REDACTED) failed'],
   ])('redacts the value of a sensitive parameter: %s', (_name, input, expected) => {
@@ -53,6 +55,7 @@ describe('redactText', () => {
   it.each([
     ['user and password', 'https://ci:s3cret@preview.example.com/a', 'https://REDACTED@preview.example.com/a'],
     ['a user only', 'http://token123@host.test:3000/', 'http://REDACTED@host.test:3000/'],
+    ['after a dotted prefix', 'see 1.https://ci:s3cret@h/a', 'see 1.https://REDACTED@h/a'],
     ['inside a sentence', 'Run against https://ci:s3cret@preview.example.com. Done', 'Run against https://REDACTED@preview.example.com. Done'],
   ])('redacts user info: %s', (_name, input, expected) => {
     expect(redactText(input)).toBe(expected);
@@ -166,6 +169,25 @@ describe('redactText on long hostile input', () => {
     const input = `?q=${"'".repeat(200_000)}x`;
     expect(redactText(input)).toBe(input);
     expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  // a scheme-shaped run (letters then `.`, `+` or `-`) that never reaches `://` must not be rescanned from every letter
+  it.each([
+    ['#', 'a.'],
+    [';', 'a.'],
+    ['#', 'a+'],
+    ['?', 'a-'],
+    ['@', 'a.'],
+  ])('finishes a 200k run of %s followed by %s without a scheme in linear time', (lead, unit) => {
+    const input = `${lead}${unit.repeat(100_000)}`;
+    const start = performance.now();
+    expect(redactText(input)).toBe(input);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  it('still redacts user info after a long scheme-shaped run', () => {
+    const run = 'a.'.repeat(50_000);
+    expect(redactText(`#${run}https://u:p@h/`)).toBe(`#${run}https://REDACTED@h/`);
   });
 
   it('finishes a 200k run of [ after a separator in linear time', () => {

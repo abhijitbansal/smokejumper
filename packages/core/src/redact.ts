@@ -14,22 +14,24 @@ export const REDACTED = 'REDACTED';
 // it), or `;` only when a plausible parameter name follows it up to the `=` (`;jsessionid=...`; never a base64 run, which
 // holds `,`, `+` or `/`).
 // Name: no `[` or `]` outside a `[sub]` suffix (`user[password]`; a suffix holds no `[`, `=` or separator, so the scan of
-// one never passes the next separator), so a CSS selector such as `#login[data-token="x"]` is not a pair. A suffix counts
+// one never passes the next separator; the last one may stay unclosed, `?token[=abc`), so a CSS selector such as `#login[data-token="x"]` is not a pair. A suffix counts
 // only after `?`, `&` or `&amp;` (see `isSensitivePair`).
 // Value: ends at `&`, `#`, whitespace, `"`, `<` or `>`; a run of `) ] '` (with `, . ;` among them) ends it only when the
 // char after the whole run is whitespace, `"`, `<`, `>`, `&`, `#`, `}`, `(` or the end of the text, so `ab)cd` is one value
 // and the `)` of `(see /a?token=abc)` is kept. The run is read once, as one unit (a lookahead captured and matched again
 // is atomic), so a long run costs linear time, not quadratic.
 const SEPARATOR = String.raw`&amp;|[?&#]|;(?=[A-Za-z0-9_.~%-]+=)`;
-const NAME = String.raw`[^=&#?;\s"'<>)[\]]+(?:\[[^[\]=&#?;\s"'<>]*\])*`;
+const NAME = String.raw`[^=&#?;\s"'<>)[\]]+(?:\[[^[\]=&#?;\s"'<>]*\]?)*`;
 const VALUE = String.raw`(?:[^&#\s"'<>)\]]|(?=(?<run>[)\]'][)\]',.;]*))\k<run>(?![\s"<>&#}(]|$))*`;
 const QUERY_PAIR = new RegExp(`(${SEPARATOR})(${NAME})=(${VALUE})`, 'g');
 // The same without a value: finds the names in a decoded value
 const PAIR_NAME = new RegExp(`(${SEPARATOR})(${NAME})=`, 'g');
 // Text with none of these cannot hold a pair or user info
 const MAY_HOLD_SECRET = /[?@#;]/;
-// `scheme://user:password@host`: the user info has no `/`, `?`, `#` or `@` in it
-const USER_INFO = /\b([a-z][a-z0-9+.-]*:\/\/)([^\s/?#@"'<>]+)@/gi;
+// `scheme://user:password@host`: the user info has no `/`, `?`, `#` or `@` in it. The scheme is a whole run of scheme
+// characters (`a.a.a.https://`), and a match starts only at the start of a run, so a run such as `a.a.a.` that never
+// reaches `://` is read once, not again from every letter in it.
+const USER_INFO = /(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/)([^\s/?#@"'<>]+)@/gi;
 const HAS_USER_INFO = new RegExp(USER_INFO.source, 'i');
 // A value is decoded at most this many times before it is searched (`%252F` is a `%2F` that is a `/`)
 const MAX_DECODES = 3;
