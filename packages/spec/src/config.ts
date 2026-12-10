@@ -148,6 +148,9 @@ function isSecureModelURL(value: string): boolean {
   }
 }
 
+/** What a header line or entry must be; the text of the env rule and of the empty-value issue in the config (Mcore3 M3). */
+const HEADER_SHAPE = '"Name: value" with a valid header name and a value';
+
 /** An RFC 9110 header field name (a token). */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/;
@@ -197,7 +200,7 @@ export function parseHeaderLines(text: string, source: string = HEADERS_ENV): Re
     const name = colon === -1 ? '' : line.slice(0, colon).trim();
     const value = colon === -1 ? '' : line.slice(colon + 1).trim();
     if (!HEADER_NAME.test(name) || value === '' || HEADER_VALUE_FORBIDDEN.test(value)) {
-      throw new ConfigError(`${source} line ${index + 1} must be "Name: value" with a valid header name and a value`);
+      throw new ConfigError(`${source} line ${index + 1} must be ${HEADER_SHAPE}`);
     }
     const reserved = reservedHeaderReason(name);
     if (reserved !== undefined) throw new ConfigError(`${source} line ${index + 1}: ${reserved}`);
@@ -234,18 +237,18 @@ const httpSchema = z.object({
       for (const [name, value] of Object.entries(headers)) {
         if (value.trim() === '') {
           // the documented `process.env.X ?? ''` pattern would otherwise send an empty bypass header and gate every page on 401
-          ctx.addIssue({ code: 'custom', path: [name], message: 'must not be empty (an empty header value is not sent; set the variable or remove the header)' });
-          return;
+          ctx.addIssue({ code: 'custom', path: [name], message: `must be ${HEADER_SHAPE} (set the variable, or remove the header)` });
+          continue;
         }
         const reserved = reservedHeaderReason(name);
         if (reserved !== undefined) {
           ctx.addIssue({ code: 'custom', path: [name], message: reserved });
-          return;
+          continue;
         }
         const first = seen.get(name.toLowerCase());
         if (first !== undefined) {
           ctx.addIssue({ code: 'custom', message: `"${first}" and "${name}" are the same header name (names are compared ignoring letter case)` });
-          return;
+          continue;
         }
         seen.set(name.toLowerCase(), name);
       }
@@ -372,7 +375,12 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
     // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
     const secret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins';
     const got = typeof cursor === 'string' && !secret ? ` (got "${cursor}")` : '';
-    throw new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}`);
+    // a config with several bad headers is fixed in one pass: the other header issues follow, each naming its key and
+    // never a value (the messages do not hold one)
+    const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
+    const others = inHeaders(issue) ? result.error.issues.slice(1).filter(inHeaders) : [];
+    const also = others.map((i) => `; also invalid config key "${i.path.map(String).join('.')}": ${i.message}`).join('');
+    throw new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}${also}`);
   }
   const warnings: string[] = [];
   const v = result.data;

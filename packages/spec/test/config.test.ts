@@ -266,6 +266,38 @@ describe('http and apiOrigins (protected previews, D154)', () => {
     expect(() => resolve({ http: { headers: { host: 'x' } } })).toThrow('invalid config key "http.headers.host": host cannot be set here, the browser sets it');
   });
 
+  // Mcore3 review M3: the old text said an empty header is not sent; it is sent, and every page then gates on 401
+  it('words an empty header value like the SMOKEJUMPER_HEADERS rule and does not say it is not sent', () => {
+    let message = '';
+    try {
+      resolve({ http: { headers: { 'x-bypass': '' } } });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain('invalid config key "http.headers.x-bypass": must be "Name: value" with a valid header name and a value');
+    expect(message).not.toContain('is not sent');
+  });
+
+  // Mcore3 review M4: the superRefine stopped at the first bad header, so a config with two was fixed one run at a time
+  it.each([
+    ['an empty value and a reserved name', { 'x-a': '', Cookie: 'a=b' }, ['http.headers.x-a', 'http.headers.Cookie']],
+    ['two empty values', { 'x-a': '', 'x-b': ' ' }, ['http.headers.x-a', 'http.headers.x-b']],
+    ['two reserved names', { host: 'x', Connection: 'close' }, ['http.headers.host', 'http.headers.Connection']],
+    ['a reserved name, then a spelling repeat', { Host: 'x', 'X-A': '1', 'x-a': '2' }, ['http.headers.Host', 'http.headers']],
+  ])('reports every bad header, not only the first: %s', (_name, headers, keys) => {
+    let message = '';
+    try {
+      resolve({ http: { headers } });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    for (const key of keys) expect(message, message).toContain(`invalid config key "${key}":`);
+  });
+
+  it('reports one bad header as it always did (no "also" clause)', () => {
+    expect(() => resolve({ http: { headers: { Cookie: 'a=b' } } })).toThrow(/invalid config key "http\.headers\.Cookie": Cookie cannot be set here, the browser manages it \(use auth\.storageState\)$/);
+  });
+
   it('still accepts an ordinary bypass header, a value with inner spaces and names that differ by more than case (positive control)', () => {
     const headers = { 'X-Vercel-Protection-Bypass': 's3cret', 'X-Note': 'two words', 'X-A': '1', 'X-B': '1' };
     expect(resolve({ http: { headers } }).http.headers).toEqual(headers);
