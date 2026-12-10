@@ -29,6 +29,26 @@ describe('startCli', () => {
     expect(r.stderr()).toBe('error: unknown error\n');
   });
 
+  // Mcli1 review #6: only a rejected import was caught, so a main that throws while it starts left Node to print the
+  // stack and exit 1, the code that means "gating findings"
+  it('exits 2 with one error line when main throws synchronously', async () => {
+    const r = recorder();
+    const main = vi.fn(() => {
+      throw new Error('cannot start\n    at somewhere');
+    });
+    const code = await startCli(() => Promise.resolve({ main }), r.io);
+    expect(code).toBe(2);
+    expect(main).toHaveBeenCalledTimes(1);
+    expect(r.stderr()).toBe('error: cannot start\n');
+  });
+
+  it('names a non-Error thrown by main by its text', async () => {
+    const r = recorder();
+    const code = await startCli(() => Promise.resolve({ main: () => { throw 'boom'; } }), r.io);
+    expect(code).toBe(2);
+    expect(r.stderr()).toBe('error: boom\n');
+  });
+
   it('runs main once and returns 0 when the CLI loads (positive control)', async () => {
     const r = recorder();
     const main = vi.fn();
