@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { realpathSync, renameSync } from 'node:fs';
+import { realpathSync, renameSync, symlinkSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -130,6 +130,34 @@ describe('buildImportGraph resolution details', () => {
       expect(graph.importersOf(file)).toEqual([]);
     }
     expect(importers(graph, root, 'lib/format.ts')).toHaveLength(4);
+  });
+
+  /** A workspace package inside the project, linked into node_modules the way a package manager does. */
+  function workspaceRepo(root: string): void {
+    writeFiles(root, {
+      'packages/ui/package.json': '{ "name": "@acme/ui", "version": "1.0.0", "main": "src/index.ts" }\n',
+      'packages/ui/src/index.ts': 'export const ui = 1;\n',
+      'app/page.ts': "import { ui } from '@acme/ui';\nexport { ui };\n",
+      'node_modules/@acme/.keep': '',
+    });
+    symlinkSync(join(root, 'packages/ui'), join(root, 'node_modules/@acme/ui'), 'junction');
+  }
+
+  it('follows a workspace package that node_modules links to a folder inside the project', () => {
+    const root = realpathSync(makeTempDir('sj-graph-workspace-'));
+    workspaceRepo(root);
+    const graph = buildImportGraph(root);
+    expect(graph.importersOf(join(root, 'packages/ui/src/index.ts'))).toEqual([join(root, 'app/page.ts')]);
+    expect(graph.has(join(root, 'packages/ui/src/index.ts'))).toBe(true);
+  });
+
+  it('keys a linked workspace package under the project root as given, also when that root is itself a symlink', () => {
+    const real = realpathSync(makeTempDir('sj-graph-workspace-real-'));
+    workspaceRepo(real);
+    const link = join(realpathSync(makeTempDir('sj-graph-workspace-link-')), 'project');
+    symlinkSync(real, link, 'junction');
+    const graph = buildImportGraph(link);
+    expect(graph.importersOf(join(link, 'packages/ui/src/index.ts'))).toEqual([join(link, 'app/page.ts')]);
   });
 
   it('walks the directory outside git, skipping node_modules, .next, dist and .git', () => {

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { type Dirent, readdirSync, readFileSync, statSync } from 'node:fs';
+import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 import type { ImportGraph } from './types';
@@ -91,6 +91,14 @@ function isDirectory(path: string): boolean {
     return statSync(path).isDirectory();
   } catch {
     return false;
+  }
+}
+
+function realpathOrSelf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
   }
 }
 
@@ -226,12 +234,16 @@ function resolversFor(resolvers: readonly Resolver[], importer: string, canonica
   return [...owners, ...resolvers.filter((resolver) => !owners.includes(resolver))];
 }
 
-/** `undefined` when this option set cannot resolve the specifier; `null` when it is an external package. */
+/**
+ * `undefined` when this option set cannot resolve the specifier; `null` when it is an external package.
+ * A package is external by where its file really is, not by TypeScript's `isExternalLibraryImport`:
+ * a workspace package that `node_modules` links to a folder of the project resolves to a real path
+ * outside `node_modules` and keeps its edges.
+ */
 function resolveWith(spec: string, importer: string, { options, cache }: Resolver, root: string): string | null | undefined {
   if (ASSET_EXTENSIONS.has(extname(spec).toLowerCase())) return resolveLiteral(spec, importer, options, root) ?? undefined;
   const resolved = ts.resolveModuleName(spec, importer, options, ts.sys, cache).resolvedModule;
   if (resolved) {
-    if (resolved.isExternalLibraryImport) return null;
     const target = resolve(resolved.resolvedFileName);
     return inNodeModules(target) ? null : target;
   }
@@ -344,7 +356,14 @@ export function createImportGraph(projectRoot: string, files: readonly string[])
   const styleModules = files.filter((rel) => STYLE_MODULE.test(rel)).map((rel) => join(root, rel));
   const importers = new Map<string, Set<string>>();
 
-  const addEdge = (target: string | null, importer: string): void => {
+  // TypeScript reports a file reached through a symlink by its real path; callers ask by the root as given.
+  const realRoot = realpathOrSelf(root);
+  const underRoot = (path: string): string => {
+    const prefix = realRoot.endsWith(sep) ? realRoot : `${realRoot}${sep}`;
+    return realRoot !== root && canonical(path).startsWith(canonical(prefix)) ? join(root, path.slice(prefix.length)) : path;
+  };
+  const addEdge = (found: string | null, importer: string): void => {
+    const target = found === null ? null : underRoot(found);
     if (target === null || canonical(target) === canonical(importer)) return;
     const key = canonical(target);
     let set = importers.get(key);
