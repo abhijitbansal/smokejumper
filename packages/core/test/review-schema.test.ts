@@ -135,6 +135,20 @@ describe('the review stored in a report', () => {
     expect(ReportSchema.shape.review.safeParse({ ...stored, findings: [{ ...finding, category: 'typo' }] }).success).toBe(false);
   });
 
+  // D233: the answer file has the length limits, the stored review reads leniently, so a hand-edited report or one from a
+  // newer writer with longer limits still parses and `review` keeps working on the run
+  it.each([
+    ['a title of 2,000 characters', { title: 'T'.repeat(2000) }],
+    ['a detail of 5,000 characters', { detail: 'D'.repeat(5000) }],
+    ['an evidence of 5,000 characters', { evidence: 'E'.repeat(5000) }],
+    ['a suggestion of 5,000 characters', { suggestion: 'S'.repeat(5000) }],
+    ['a route of 5,000 characters', { route: `/${'r'.repeat(4999)}` }],
+    ['an empty title', { title: '' }],
+  ])('parses a stored review whose finding has %s', (_name, over) => {
+    const parsed = ReportSchema.shape.review.parse({ ...stored, findings: [{ ...finding, ...over }] });
+    expect(parsed?.findings[0]).toMatchObject(over);
+  });
+
   it('stays strict for an answer that is being ingested', () => {
     expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: stored.findings }).success).toBe(false);
   });

@@ -21,8 +21,23 @@ const reviewFindingShape = {
 /** A finding as the answer file writes it: closed, so a misspelt key is an error the writer can fix. */
 export const reviewFindingSchema = z.object(reviewFindingShape).strict();
 
-/** A finding as `report.json` stores it: read like the rest of the report, so a key a newer writer added is dropped, not an error. */
-export const storedReviewFindingSchema = z.object(reviewFindingShape);
+/**
+ * A finding as `report.json` stores it: read like the rest of the report, so a key a newer writer added is dropped, not
+ * an error, and with no length limit (the limits are for the answer being ingested; a hand-edited report or one from a
+ * newer writer with longer limits must still parse, or `review` refuses the whole run). The enums stay: they are the
+ * type of `Report['review']`.
+ */
+export const storedReviewFindingSchema = z.object({
+  route: z.string(),
+  viewport: z.number().optional(),
+  category: z.enum(REVIEW_CATEGORIES),
+  severity: z.enum(REVIEW_LEVELS),
+  confidence: z.enum(REVIEW_LEVELS),
+  title: z.string(),
+  detail: z.string(),
+  evidence: z.string(),
+  suggestion: z.string().optional(),
+});
 
 export const reviewAnswerSchema = z
   .object({
