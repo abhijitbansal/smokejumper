@@ -4,6 +4,7 @@ import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createImportGraph } from '../src/graph';
 import { buildImportGraph, type ImportGraph } from '../src/index';
 import {
   commitAll,
@@ -280,6 +281,7 @@ describe('buildImportGraph resolution details', () => {
 
 describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
   // A case-sensitive file system resolves './header' to nothing, which is correct; there is nothing to test there.
+  // This is the end-to-end guard on a real case-insensitive file system; the keying itself is pinned on every OS below.
   it.skipIf(ts.sys.useCaseSensitiveFileNames)('treats ./Header and ./header as one file on a case-insensitive file system', () => {
     const root = makeTempDir('sj-graph-case-');
     writeFiles(root, {
@@ -290,6 +292,34 @@ describe('buildImportGraph edges the walker used to lose (Task 3.1)', () => {
     const graph = buildImportGraph(root);
     expect(importers(graph, root, 'components/Header.tsx')).toEqual(['a.tsx', 'b.tsx']);
     expect(graph.has(join(root, 'components/header.tsx'))).toBe(true);
+  });
+
+  // Runs on every file system: the keying is a graph option, so Linux CI pins it too.
+  describe('case keying through the caseSensitive option', () => {
+    function headerRepo(): { root: string; files: string[] } {
+      const root = makeTempDir('sj-graph-casekey-');
+      const files = {
+        'components/Header.tsx': 'export const Header = 1;\n',
+        'app/page.tsx': "import { Header } from '../components/Header';\nexport { Header };\n",
+      };
+      writeFiles(root, files);
+      return { root, files: Object.keys(files) };
+    }
+
+    it('folds the case of every key and lookup when file names are case-insensitive', () => {
+      const { root, files } = headerRepo();
+      const graph = createImportGraph(root, files, { caseSensitive: false });
+      expect(graph.importersOf(join(root, 'components/HEADER.tsx'))).toEqual([join(root, 'app/page.tsx')]);
+      expect(graph.has(join(root, 'components/header.tsx'))).toBe(true);
+    });
+
+    it('keeps the case when file names are case-sensitive (control)', () => {
+      const { root, files } = headerRepo();
+      const graph = createImportGraph(root, files, { caseSensitive: true });
+      expect(graph.importersOf(join(root, 'components/HEADER.tsx'))).toEqual([]);
+      expect(graph.has(join(root, 'components/header.tsx'))).toBe(false);
+      expect(graph.importersOf(join(root, 'components/Header.tsx'))).toEqual([join(root, 'app/page.tsx')]);
+    });
   });
 
   it('follows export * as ns from', () => {

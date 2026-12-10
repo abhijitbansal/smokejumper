@@ -332,11 +332,17 @@ function resolveStyleSpecifier(raw: string, importer: string, resolvers: readonl
   return null;
 }
 
+export interface ImportGraphOptions {
+  /** Whether `./Header` and `./header` are two files. Defaults to the file system's rule (`ts.sys.useCaseSensitiveFileNames`). */
+  caseSensitive?: boolean;
+}
+
 /** Builds the reverse import graph of `files` (project-relative). Paths in and out are absolute. */
-export function createImportGraph(projectRoot: string, files: readonly string[]): ImportGraph {
+export function createImportGraph(projectRoot: string, files: readonly string[], options: ImportGraphOptions = {}): ImportGraph {
   const root = resolve(projectRoot);
   // On a case-insensitive file system `./Header` and `./header` are one file: every key is canonical.
-  const canonical = ts.sys.useCaseSensitiveFileNames ? (f: string) => f : (f: string) => f.toLowerCase();
+  const caseSensitive = options.caseSensitive ?? ts.sys.useCaseSensitiveFileNames;
+  const canonical = caseSensitive ?(f: string) => f : (f: string) => f.toLowerCase();
   const config = loadResolutionConfig(root, canonical);
   const allResolvers = config.optionSets.map(({ options, dir }) => ({
     options,
