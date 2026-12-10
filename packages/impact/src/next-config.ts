@@ -90,6 +90,13 @@ function startsRegex(before: string): boolean {
   return /(?:^|[^\w$.])(?:return|typeof)$/.test(before.slice(0, k + 1));
 }
 
+/** True when the last code character before the `/` (on its line) is a `}`: after an object literal it is a division, after a block a regex. */
+function followsClosingBrace(before: string): boolean {
+  let k = before.length - 1;
+  while (k >= 0 && (before[k] === ' ' || before[k] === '\t')) k--;
+  return k >= 0 && before[k] === '}';
+}
+
 /** Index just after the regular expression literal (flags included) that opens at `start`, or -1 when it does not close on its line. */
 function skipRegex(text: string, start: number): number {
   let j = start + 1;
@@ -128,7 +135,7 @@ interface Token {
  * a quote, `//` or a bracket inside a regex, or a backtick inside a template substitution, is not code.
  * `before` is the stripped text so far, which tells a regex from a division.
  */
-function skipToken(text: string, start: number, before: string): Token | null {
+function skipToken(text: string, start: number, before: string, slash: SlashReading): Token | null {
   const c = text[start];
   if (c === '/' && text[start + 1] === '/') {
     const newline = text.indexOf('\n', start);
@@ -149,9 +156,23 @@ function skipToken(text: string, start: number, before: string): Token | null {
   }
   if (c === '/' && startsRegex(before)) {
     const end = skipRegex(text, start);
-    if (end > 0) return { end, keep: '0' };
+    if (end > 0) {
+      // `{} / 2 / 3` is a division and `function f() {} /x/.test(y)` a regex: only the reading of the whole file shows
+      // which, so note it and read it the way `slash` says (D229)
+      if (followsClosingBrace(before)) {
+        slash.ambiguous = true;
+        if (!slash.braceIsRegex) return null;
+      }
+      return { end, keep: '0' };
+    }
   }
   return null;
+}
+
+/** How `scan` reads a `/` after a `}` that a regex could close on its line, and whether it met one. */
+interface SlashReading {
+  braceIsRegex: boolean;
+  ambiguous: boolean;
 }
 
 /**
@@ -159,7 +180,7 @@ function skipToken(text: string, start: number, before: string): Token | null {
  * outside a string, or as a quoted key, with its brace depth, and every top-level group with
  * whether it spreads another object into itself. A mention in a comment is not a mention.
  */
-function scan(text: string, option: string): { stripped: string; mentions: Mention[]; groups: Group[] } {
+function scan(text: string, option: string, slash: SlashReading): { stripped: string; mentions: Mention[]; groups: Group[] } {
   const mentions: Mention[] = [];
   const groups: Group[] = [];
   let out = '';
@@ -172,7 +193,7 @@ function scan(text: string, option: string): { stripped: string; mentions: Menti
   let i = 0;
   while (i < text.length) {
     const c = text[i] as string;
-    const token = skipToken(text, i, out);
+    const token = skipToken(text, i, out, slash);
     if (token !== null) {
       out += token.keep;
       if (token.quoted === option) mentions.push({ end: out.length, depth, groupOpen });
@@ -228,7 +249,16 @@ function isExportedConfig(stripped: string, open: number): boolean {
 type OptionReading = { value: string } | { unknown: 'value' | 'config' | 'unreadable' };
 
 function readOption(text: string, option: string): OptionReading {
-  const { stripped, mentions, groups } = scan(text, option);
+  const slash: SlashReading = { braceIsRegex: true, ambiguous: false };
+  const asRegex = readScanned(scan(text, option, slash));
+  if (!slash.ambiguous) return asRegex;
+  // A `/` after a `}` could be a regex or a division, and a wrong choice can swallow the option into a string or a regex:
+  // read the file both ways, and trust the value only when they agree (D229). Otherwise the prefix is unknown.
+  const asDivision = readScanned(scan(text, option, { braceIsRegex: false, ambiguous: false }));
+  return JSON.stringify(asRegex) === JSON.stringify(asDivision) ? asRegex : { unknown: 'unreadable' };
+}
+
+function readScanned({ stripped, mentions, groups }: ReturnType<typeof scan>): OptionReading {
   const exported = groups.filter((group) => isExportedConfig(stripped, group.open));
   if (exported.length === 0 || exported.some((group) => group.spreads)) return { unknown: 'config' };
   if (mentions.length === 0) return { value: '' };
@@ -271,7 +301,8 @@ export function parseAstroBase(text: string): string | null {
  * `{ basePath }` (`''` for none), or `{ unknown }` naming the config file whose prefix cannot be
  * read: `option` is the option name, `why` is `value` (the option is not a string literal),
  * `config` (the file exports something that is not one object literal without a spread) or
- * `unreadable` (the file exists but reading it failed: permissions, a directory of that name).
+ * `unreadable` (the file exists but reading it failed: permissions, a directory of that name; or the text holds a `/`
+ * after a `}` that reads as a regex and as a division with different results, D229).
  */
 export type BasePath = { basePath: string } | { unknown: string; option: string; why: 'value' | 'config' | 'unreadable' };
 

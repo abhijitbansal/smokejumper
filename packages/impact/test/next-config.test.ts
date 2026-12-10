@@ -38,6 +38,10 @@ describe('parseBasePath', () => {
     ['a satisfies clause after the config', "export default { basePath: '/docs' } satisfies NextConfig;\n", '/docs'],
     ['a division, which is not a regex', "export default { a: 4 / 2, basePath: '/docs' };\n", '/docs'],
     ['a division after a call and a closing bracket', "export default { a: f(1) / 2 + b[0] / 3, basePath: '/docs' };\n", '/docs'],
+    // Both readings of a `/` after a `}` give the same value, so it is read (no needless escalation)
+    ['a slash after a closing brace whose two readings agree: a regex statement after a block', "function f() {} /x/.test(1);\nexport default { basePath: '/docs' };\n", '/docs'],
+    ['a slash after a closing brace whose two readings agree: no basePath either way', 'export default { a: {} / 2 / 3, reactStrictMode: true };\n', ''],
+    ['a regex on a line of its own after a block (a line start is a regex, not ambiguous)', "function f() {}\n/'/.test(1);\nexport default { basePath: '/docs' };\n", '/docs'],
   ])('reads %s', (_name, text, expected) => {
     expect(parseBasePath(text)).toBe(expected);
   });
@@ -71,6 +75,10 @@ describe('parseBasePath', () => {
     ['a regex with an opening brace in front of a top-level spread', 'export default { a: /{/, ...shared };\n'],
     ['a template whose substitution holds a template, in front of a top-level spread', 'export default { a: `${`x`}`, ...shared };\n'],
     ['a function config', 'export default async () => ({ basePath: \'/docs\' });\n'],
+    // Mimpact1 review #1 (D229): a `/` after a `}` is a division after an object and a regex start after a block. The two
+    // readings give different values here (a regex would swallow `basePath: '`), so the scanner does not choose.
+    ['a slash after an object literal, which a regex reading would swallow the basePath with', "export default { a: {} / 2, basePath: '/docs' };\n"],
+    ['a slash after an empty block that closes a function, in front of the literal', "export default { f() {} /'/.test(x), basePath: '/docs' };\n"],
   ])('returns null for %s', (_name, text) => {
     expect(parseBasePath(text)).toBeNull();
   });
@@ -153,6 +161,13 @@ describe('readNextBasePath', () => {
     const root = makeTempDir('sj-nextcfg-unreadable-');
     mkdirSync(join(root, 'next.config.js'));
     expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.js', option: 'basePath', why: 'unreadable' });
+  });
+
+  // D229: the scanner cannot tell whether the `/` after `{}` divides or starts a regex, so the prefix is unknown (escalates)
+  it('is unknown, never "no basePath", when a slash after a closing brace reads two ways', () => {
+    const root = makeTempDir('sj-nextcfg-slash-');
+    writeFile(root, 'next.config.mjs', "export default { a: {} / 2, basePath: '/docs' };\n");
+    expect(readNextBasePath(root)).toEqual({ unknown: 'next.config.mjs', option: 'basePath', why: 'unreadable' });
   });
 
   it('keeps reading the other config files when one candidate is merely missing (control)', () => {
