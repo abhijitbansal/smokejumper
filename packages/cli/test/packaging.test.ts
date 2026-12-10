@@ -238,6 +238,9 @@ describe('npm pack --dry-run --json', () => {
       'dist/index.d.ts',
       'dist/index.js',
       'package.json',
+      'skills/smokejumper-review/SKILL.md',
+      'skills/smokejumper-review/references/answer.md',
+      'skills/smokejumper-review/references/checklist.md',
       'skills/smokejumper/SKILL.md',
     ]);
     // The shared chunks are hash-named; every one tsup wrote must ship, since index.js and cli.js import them.

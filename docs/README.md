@@ -13,6 +13,7 @@
 | [checks.md](checks.md) | What each check detects, severity and gating, false-positive rules, limits. |
 | [impact.md](impact.md) | How a git diff maps to specs, escalation, new routes. |
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |
+| [review.md](review.md) | AI review: the review pack and the `smokejumper-review` skill that has any coding agent review the pages like a manual tester, the answer format, where each agent loads the skill from, cost notes. |
 | [action.md](action.md) | The planned GitHub Action (unreleased, not part of 0.1.0): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
 | [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package. |
@@ -22,4 +23,4 @@
 | [superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](superpowers/specs/2026-12-03-smokejumper-v0.1-design.md) | Historical design record for v0.1. |
 | [superpowers/plans/2026-12-03-smokejumper-v0.1.md](superpowers/plans/2026-12-03-smokejumper-v0.1.md) | Historical task plan for v0.1. |
 
-Outside `docs/`: [../README.md](../README.md) (quickstart), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) and [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md).
+Outside `docs/`: [../README.md](../README.md) (quickstart), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md) and [../skills/smokejumper-review/SKILL.md](../skills/smokejumper-review/SKILL.md).

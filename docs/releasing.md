@@ -20,7 +20,8 @@ Publishing needs the owner, and nothing is registered yet (`docs/decisions-pendi
 | `dist/main-*.js` | the CLI proper: `dist/cli.js` checks the Node version, then imports it |
 | `dist/index.js`, `dist/chunk-*.js` | `defineConfig` and the code the two entry points share |
 | `dist/index.d.ts` | the config types, inlined: the file imports no `@smokejumper/*` package (D55) |
-| `skills/smokejumper/SKILL.md` | the Claude Code skill, copied from `skills/` by the build |
+| `skills/smokejumper/SKILL.md` | the QA skill, copied from `skills/` by the build |
+| `skills/smokejumper-review/SKILL.md`, `skills/smokejumper-review/references/*.md` | the review skill and its two reference files (D234), copied the same way |
 | `LICENSE` | Apache-2.0, copied from the repo root by the build |
 | `README.md` | the repository README, copied from the repo root by the build |
 | `package.json` | the manifest as pnpm packs it |
@@ -75,7 +76,7 @@ Run these from the repo root, on `main`, with a clean tree, after `feat/v0.1` is
 
      Note the directory `echo` prints: the optional install below uses `smokejumper-0.1.0.tgz` from it.
 
-     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `README.md`, `package.json` and `skills/smokejumper/SKILL.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
+     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper-review/SKILL.md`, `skills/smokejumper-review/references/answer.md` and `skills/smokejumper-review/references/checklist.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
    - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.mts`.
 
      ```sh

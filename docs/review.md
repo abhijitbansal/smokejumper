@@ -1,0 +1,105 @@
+# AI review: a manual tester's eye on top of the code checks
+
+The code checks catch what a rule can describe: overflow, console errors, failed requests, accessibility violations, broken links. A person testing by hand also notices copy that reads wrong (a typo, placeholder text, a price of `NaN`), a layout that is inside the viewport but looks broken, a confusing flow, and pages that disagree with each other. AI review adds that second pair of eyes, in the same report.
+
+It has two halves, and only the first decides anything:
+
+| Half | What it does | Decides pass or fail? | Model |
+| --- | --- | --- | --- |
+| Code checks (`run`, `crawl`) | Gate on rules, exit 0, 1, 2 or 3 | Yes | None, except the optional flow steps and judge ([ai.md](ai.md)) |
+| AI review (`review`) | Writes a pack of screenshots and page text; your coding agent reviews them; `--ingest` attaches the findings | Never: findings are advisory | The model of your coding agent, not a model called by Smokejumper |
+
+`review` itself reads files only. It starts no browser, makes no network call and calls no model. The reviewing is done by the agent (Claude Code, Codex, GitHub Copilot or another) that follows the pack.
+
+**Privacy: the page text and the screenshots of the pages go to the model that reviews them**, and to any sub-agent the skill starts. Page text is redacted when it is saved (credentials in URLs, sensitive query values), and the answer is redacted again when it is attached, but the pages themselves are sent as they are. Do not review a site whose content must not reach your agent's model provider.
+
+## The flow
+
+1. Run the code checks. They write the run directory that the review reads:
+   ```sh
+   npx smokejumper crawl https://example.com
+   ```
+   In a project with a config, `npx smokejumper run` does the same for its specs. Check `pgrep -fl chrome-headless-shell` first: every run starts its own browser.
+2. Write the review pack for the run (the latest by default):
+   ```sh
+   npx smokejumper review
+   ```
+   It prints the path of `<run dir>/review/pack.md`. The pack holds the job, the checklist, the answer format, and one section per route: its URL, the screenshots, the page text file, and the code findings to skip. It is self-contained: any agent can follow it with no other file. `--max-pages <n>` caps the routes (default 25) and `--widths <w,w>` picks the viewport widths (default: the smallest and the largest of the run). The details are in [cli.md](cli.md#review).
+3. The agent reviews each route and writes `<run dir>/review/answer.json`.
+4. Attach the answer:
+   ```sh
+   npx smokejumper review --ingest .smokejumper/runs/<run id>/review/answer.json
+   ```
+   The answer is checked against `findings.schema.json` and against the run (a `route` must be a route of the run, a `viewport` a width of the run). Every problem is listed with its JSON path and the command exits 2 without writing anything. On success `report.json` gets a `review` key ([report-schema.md](report-schema.md)), `report.html` gets an "AI review (advisory)" section after the judgments, and the verdict, the counts and the exit code of the run do not change. Attaching again replaces the earlier review.
+
+## The skill: one folder, any agent
+
+`skills/smokejumper-review/` in this repository is an [Agent Skills](https://agentskills.io/specification) folder (`SKILL.md` and `references/`). It walks the agent through the flow above in plain steps and shell commands, with no tool names of one product in it, so it works in Claude Code, Codex and GitHub Copilot alike. It:
+
+- runs the CLI your project installed (`npx --no-install smokejumper`, which never downloads it from npm) and stops to ask when it is not installed;
+- checks for another browser run, runs the code checks, builds the pack and reads it;
+- tells you that page text and screenshots go to the reviewing model;
+- uses a small, fast model that can read images for the page-by-page pass, one batch of routes per sub-agent when the agent has sub-agents: in Claude, Haiku 5.5 (`claude-haiku-5-5`); in another agent, its small vision model, asking you once when it cannot tell which that is;
+- merges the batches with the main model, drops duplicates and anything the code checks already reported, writes the answer and attaches it;
+- reports the code-check verdict and the advisory list apart, and changes your code for a review finding only when you say yes.
+
+Ask your agent for it in your own words: "review the site like a manual tester", "does the wording look right", "QA the copy", "look for visual or UX issues".
+
+### Where to put the skill folder
+
+Copy the whole folder `skills/smokejumper-review/` (keep `references/` beside `SKILL.md`). Smokejumper's npm package also ships it, under `node_modules/smokejumper/skills/smokejumper-review/` once the package is installed. Put the folder where your agent loads skills from:
+
+| Agent | In a project | For every project | Source |
+| --- | --- | --- | --- |
+| Claude Code | `.claude/skills/smokejumper-review/` | `~/.claude/skills/smokejumper-review/` | [Claude Code skills](https://code.claude.com/docs/en/skills) |
+| OpenAI Codex CLI | `.agents/skills/smokejumper-review/` | `~/.agents/skills/smokejumper-review/` | [Codex skills](https://learn.chatgpt.com/docs/build-skills) |
+| GitHub Copilot (CLI, cloud agent, VS Code) | `.github/skills/`, `.claude/skills/` or `.agents/skills/` | `~/.copilot/skills/` or `~/.agents/skills/` | [About agent skills](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) |
+| Gemini CLI | `.gemini/skills/` or `.agents/skills/` | `~/.gemini/skills/` or `~/.agents/skills/` | [Gemini CLI skills](https://geminicli.com/docs/cli/skills/) |
+| Cursor (unconfirmed) | `.cursor/skills/` or `.agents/skills/` | `~/.cursor/skills/` or `~/.agents/skills/` | [Cursor skills](https://cursor.com/docs/skills) |
+
+The Cursor paths come from a search summary and are not confirmed: its documentation page redirected away when this was written, so check it before relying on them. If your agent is not in the table, any agent that can read files and images can follow `pack.md` by hand, with no skill at all.
+
+Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot, Gemini and Cursor, and `.claude/skills/` by Claude Code (and Copilot and Cursor). This repository is also a Claude Code plugin ([`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)), which carries both skills.
+
+## The answer format
+
+One JSON file with `reviewer` (`model` and `harness`, both optional) and up to 200 `findings`. Unknown keys are rejected. Each finding:
+
+| Field | Value |
+| --- | --- |
+| `route` | a route of the run, written as the pack writes it (`/pricing`) |
+| `viewport` | optional: a width of the run |
+| `category` | `wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` or `other` |
+| `severity`, `confidence` | `high`, `medium` or `low` |
+| `title` | 1 to 120 characters |
+| `detail` | 1 to 1000 characters |
+| `evidence` | 1 to 500 characters: the exact quoted text, or the screenshot and what it shows. No evidence, no finding |
+| `suggestion` | optional, up to 500 characters |
+
+```json
+{
+  "reviewer": { "model": "claude-haiku-5-5", "harness": "claude-code" },
+  "findings": [
+    {
+      "route": "/pricing",
+      "viewport": 375,
+      "category": "wording",
+      "severity": "medium",
+      "confidence": "high",
+      "title": "Typo in the pricing heading",
+      "detail": "The h1 reads \"Pricng that scales\"; the nav and the page title say \"Pricing\".",
+      "evidence": "heading \"Pricng that scales\"",
+      "suggestion": "Change \"Pricng\" to \"Pricing\"."
+    }
+  ]
+}
+```
+
+Screenshots show the first viewport only (the top of the page, not the whole page), so wording findings come from the page text and visual findings only from what a screenshot shows. A below-the-fold visual problem is not found by this review.
+
+## Cost notes
+
+- The code-check half calls no model unless you use flow steps or the judge; its cost and budget are in [ai.md](ai.md).
+- The review half is billed to the agent you use, not to Smokejumper: `review` makes no model call, so `budget.maxUsdPerRun` does not apply to it. The cost is the tokens of the pages and screenshots that the reviewing models read, which grows with the number of routes and widths in the pack.
+- The levers are `--max-pages` (the pack says how many routes it left out), `--widths` (one width instead of two halves the screenshots) and the model: the skill uses a small, fast model for the page-by-page pass and keeps the main model for the merge. For reference, the built-in price of Haiku 5.5 is $0.10 input and $0.50 output per million tokens for prompts up to 100K tokens, and of Sonnet 5.5 $2 and $10 ([ai.md](ai.md)); a coding agent on a subscription bills its own way.
+- A CI job without an agent gets the pack and no review: Smokejumper has no model call for review ([D233](DECISIONS.md), [D234](DECISIONS.md)).
