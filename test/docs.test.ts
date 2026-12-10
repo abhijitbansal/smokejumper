@@ -365,6 +365,34 @@ describe('guide prose that states a fact about the product', () => {
     expect(header, 'the header line that names the plan').toContain('D170');
   });
 
+  it('config.md lists plan as a reader of crawl.maxPages and crawl.exclude', () => {
+    const rows = readFileSync(join(root, 'docs/config.md'), 'utf8').split('\n');
+    for (const key of ['crawl.maxPages', 'crawl.exclude']) {
+      const row = rows.find((line) => line.startsWith(`| \`${key}\` |`));
+      expect(row, `the config.md table row for ${key}`).toBeDefined();
+      const usedBy = (row as string).split('|').slice(1, -1).pop() as string;
+      expect(usedBy, `${key}: "Used today by" cell`).toContain('`plan`');
+    }
+  });
+
+  it('every exit-3 description names all four causes', () => {
+    const descriptions = [
+      ['docs/cli.md', '- Exit 3'],
+      ['docs/cli.md', '| 3 |'],
+      ['README.md', '| 3 |'],
+    ].map(([file, start]) => {
+      const line = readFileSync(join(root, file as string), 'utf8').split('\n').find((l) => l.startsWith(start as string));
+      return [`${file} "${start}"`, line] as const;
+    });
+    for (const [where, line] of descriptions) {
+      expect(line, `${where}: the exit-3 description`).toBeDefined();
+      expect(line, where).toMatch(/time/);
+      expect(line, where).toMatch(/model/);
+      expect(line, where).toMatch(/threw/);
+      expect(line, where).toMatch(/approved spec/);
+    }
+  });
+
   it('the anonymous-crawl paragraphs in README.md and docs/cli.md say SMOKEJUMPER_HEADERS is the exception', () => {
     const paragraphs = ['README.md', 'docs/cli.md'].map((file) => {
       const text = readFileSync(join(root, file), 'utf8');
