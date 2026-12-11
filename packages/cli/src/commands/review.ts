@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { redactDeep, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report } from '@smokejumper/core';
+import { redactDeep, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewJudgment, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml } from '@smokejumper/report';
+import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { parseViewports } from './crawl';
 import { findRun } from './report';
+import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -15,6 +17,7 @@ export interface ReviewOptions extends GlobalOptions {
   maxPages?: string;
   widths?: string;
   ingest?: string;
+  judgeOnly?: boolean;
 }
 
 const DEFAULT_MAX_PAGES = 25;
@@ -71,12 +74,37 @@ async function readReport(dir: string): Promise<{ report: Report; raw: Record<st
   return { error: `${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}` };
 }
 
+const hasJudgments = (answer: unknown): boolean => {
+  const judgments = typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? (answer as { judgments?: unknown }).judgments : undefined;
+  return judgments !== undefined && !(Array.isArray(judgments) && judgments.length === 0);
+};
+
+/** The verdicts of an accepted answer as `report.json` stores them, in (spec, index) order, with the route and the text of each invariant from the pack. */
+function storedJudgments(judgments: ReviewJudgment[], packed: PackedJudge): StoredReviewJudgment[] {
+  const entries = new Map(packed.entries.map((e) => [e.specId, e]));
+  return [...judgments]
+    .sort((a, b) => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : a.index - b.index))
+    .map((j) => {
+      const entry = entries.get(j.specId) as PackedJudge['entries'][number];
+      return redactDeep({
+        specId: j.specId,
+        route: entry.route,
+        invariant: entry.invariants[j.index] as string,
+        verdict: j.verdict,
+        reason: j.reason,
+        ...(j.evidence === undefined ? {} : { evidence: j.evidence }),
+      });
+    });
+}
+
 /**
  * `review --ingest <file>`: redacts the text of the answer an agent wrote like the findings of the report, then checks
- * it against the answer schema and the run (its routes and widths), so the limits apply to the text as it is stored,
- * and adds it to `report.json` as `review`, in place of any earlier one. Every other key of `report.json` is written back as it was read, `report.html` is rendered again
- * with the advisory section, and `summary.md`, `junit.xml` and the exit code of the run are not touched: the review
- * never gates (D233). Nothing is written when the answer is not accepted.
+ * it against the answer schema and the run (its routes and widths) and, for the verdicts, against the invariants that
+ * `review/pack.json` froze (not the spec files, which may have changed since), so the limits apply to the text as it is
+ * stored, and adds it to `report.json` as `review`, in place of any earlier one. A judge-only pack (D236) keeps the
+ * findings of an earlier review and replaces only the judgments. Every other key of `report.json` is written back as it
+ * was read, `report.html` is rendered again with the advisory section, and `summary.md`, `junit.xml` and the exit code of
+ * the run are not touched: the review never gates (D233). Nothing is written when the answer is not accepted.
  */
 async function ingestAnswer(dir: string, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: ReviewOptions): Promise<number> {
   const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
@@ -94,13 +122,30 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   }
   // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
-  const checked = validateReviewAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), invariants: [] });
-  if (!checked.ok) {
-    const shown = checked.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
-    const more = checked.errors.length - MAX_ERRORS_SHOWN;
+  const packed = await readPackedJudge(dir);
+  if (packed === undefined && hasJudgments(answer)) {
+    return usageError(io, `run "smokejumper review" for this run first: ${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge`);
+  }
+  const invariants = (packed?.entries ?? []).map((e) => ({ specId: e.specId, count: e.invariants.length }));
+  const checked = validateReviewAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), invariants });
+  const problems: string[] = checked.ok ? [] : [...checked.errors];
+  if (checked.ok && packed?.judgeOnly === true && checked.answer.findings.length > 0) {
+    problems.push('findings: a judge-only pack has no routes to review; write "findings": []');
+  }
+  if (!checked.ok || problems.length > 0) {
+    const shown = problems.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
+    const more = problems.length - MAX_ERRORS_SHOWN;
     return usageError(io, `${plainLine(answerFile)} is not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
-  const review = { reviewer: checked.answer.reviewer, ingestedAt: new Date().toISOString(), findings: checked.answer.findings };
+  // a judge-only answer holds no findings: it keeps the ones an earlier review stored, as they were read
+  const keptFindings = (raw.review as { findings?: unknown } | undefined)?.findings;
+  const findings = packed?.judgeOnly === true ? (Array.isArray(keptFindings) ? keptFindings : []) : checked.answer.findings;
+  const review = {
+    reviewer: checked.answer.reviewer,
+    ingestedAt: new Date().toISOString(),
+    findings,
+    ...(packed !== undefined && packed.entries.length > 0 ? { judgments: storedJudgments(checked.answer.judgments ?? [], packed) } : {}),
+  };
   const next = { ...raw, review };
   const html = renderHtml(ReportSchema.parse(next) as Report);
   // report.json last: it is the report, and the file that is replaced only after the other one was
@@ -128,6 +173,24 @@ async function replaceFiles(dir: string, files: ReadonlyArray<readonly [name: st
 }
 
 /**
+ * The specs the pack reads the invariant texts from, through the config found from `--cwd` and `--config`. A config or a spec
+ * folder that cannot be read is a warning and `specs: null`: the pack is still built, without the invariants section.
+ */
+async function loadPackSpecs(io: Io, options: ReviewOptions): Promise<{ specs: Spec[] | null; configPath: string | null }> {
+  const cwd = resolve(io.cwd, options.cwd ?? '.');
+  try {
+    const config = await loadConfig(cwd, options.config);
+    if (config === null) throw new Error(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}`);
+    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
+    if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read: their invariants are not judgeable\n`);
+    return { specs: loaded.specs, configPath: config.file };
+  } catch (e) {
+    io.err(`warning: invariants not judged: ${plainLine(firstLine((e as Error).message))}\n`);
+    return { specs: null, configPath: null };
+  }
+}
+
+/**
  * `smokejumper review [run]`: writes `<run>/review/pack.md`, `pack.json` and `findings.schema.json` from the run's
  * `report.json` and prints the path of `pack.md`. It reads files only: no browser, no network, no model (D233).
  * Exit 0, or 2 for a bad flag, a missing or invalid report, or a run with no page that has a screenshot.
@@ -139,7 +202,11 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const flagProblems: string[] = [];
     let maxPages = DEFAULT_MAX_PAGES;
     let widths: number[] | undefined;
-    if (options.ingest !== undefined) {
+    if (options.judgeOnly === true) {
+      for (const [flag, value] of [['--max-pages', options.maxPages], ['--widths', options.widths], ['--ingest', options.ingest]] as const) {
+        if (value !== undefined) flagProblems.push(`--judge-only cannot be combined with ${flag}: ${flag === '--ingest' ? 'it builds a pack, the ingest reads the kind of pack from pack.json' : 'it builds a pack with no routes to review'}`);
+      }
+    } else if (options.ingest !== undefined) {
       for (const [flag, value] of [['--max-pages', options.maxPages], ['--widths', options.widths]] as const) {
         if (value !== undefined) flagProblems.push(`--ingest cannot be combined with ${flag}: it attaches an answer, it does not build a pack`);
       }
@@ -186,15 +253,23 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       return usageError(io, `--widths: the run has no page at ${missing.join(', ')} (widths in this run: ${inRun.join(', ') || 'none'})`);
     }
 
-    const pack = buildReviewPack(report, dir, { maxPages, ...(widths ? { widths } : {}) });
-    if (pack.routes.length === 0) {
+    const judge = (report.judgeInputs ?? []).length > 0 ? await loadPackSpecs(io, options) : { specs: null, configPath: null };
+    const judgeOnly = options.judgeOnly === true;
+    const pack = buildReviewPack(report, dir, { maxPages, ...(widths ? { widths } : {}), specs: judge.specs, configPath: judge.configPath, judgeOnly });
+    // why there is no invariants section, when that is not a spec's reason: it goes to pack.md and the error, not to pack.json
+    const note = buildJudgeSection(report, dir, judge.specs).note;
+    if (judgeOnly && pack.invariants.length === 0) {
+      const why = note !== undefined ? ` ${note}` : pack.notJudgeable.map((n) => `\n  ${plainLine(n.specId)} (${plainLine(n.route)}): ${plainLine(n.reason)}`).join('');
+      return usageError(io, `nothing to judge:${why}`);
+    }
+    if (!judgeOnly && pack.routes.length === 0) {
       const why = pack.notReviewable.map((n) => `\n  ${plainLine(n.route)}: ${plainLine(n.reason)}`).join('');
       return usageError(io, `no page with a screenshot to review in ${dir}${why}`);
     }
 
     const reviewDir = join(pack.runDir, 'review');
     await mkdir(reviewDir, { recursive: true });
-    await writeFile(join(reviewDir, 'pack.md'), renderPackMarkdown(pack));
+    await writeFile(join(reviewDir, 'pack.md'), renderPackMarkdown(pack, note));
     await writeFile(join(reviewDir, 'pack.json'), `${JSON.stringify(pack, null, 2)}\n`);
     await writeFile(join(reviewDir, 'findings.schema.json'), JSON.stringify(reviewAnswerJsonSchema(), null, 2));
     io.out(`${join(reviewDir, 'pack.md')}\n`);
@@ -209,6 +284,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .argument('[run]', 'a run directory, a run id, or "latest" (default)')
     .option('--max-pages <n>', `review at most this many routes (default ${DEFAULT_MAX_PAGES})`)
     .option('--widths <w,w>', 'viewport widths to review, comma-separated (default: the smallest and the largest of the run)')
+    .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack")
     .action(async (run: string | undefined, _opts: ReviewOptions, cmd: Command) => {
       setCode(await runReview(run, cmd.optsWithGlobals<ReviewOptions>(), io));

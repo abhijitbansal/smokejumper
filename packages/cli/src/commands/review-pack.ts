@@ -1,6 +1,9 @@
-import { isAbsolute, join, normalize, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fingerprint, type Report } from '@smokejumper/core';
+import type { Spec } from '@smokejumper/spec';
 import { plainLine } from '../text';
+import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
+import { checkRunPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, type PathProblem } from './review-paths';
 
 export interface ReviewRoute {
   route: string;
@@ -24,6 +27,13 @@ export interface ReviewPack {
   routes: ReviewRoute[];
   notReviewable: Array<{ route: string; reason: string }>;
   omittedRoutes: number;
+  /** the specs whose invariants an agent judges (D236): frozen here, the ingest checks the answer against them, not against the spec files */
+  invariants: JudgeEntry[];
+  notJudgeable: NotJudgeable[];
+  /** a pack of the invariants only (`review --judge-only`): no routes to review */
+  judgeOnly: boolean;
+  /** the config the spec texts were read through; null when there was none, or it could not be loaded */
+  configPath: string | null;
   /** absolute: where the agent writes its answer */
   answerPath: string;
   ingestCommand: string;
@@ -32,6 +42,10 @@ export interface ReviewPack {
 export interface PackOptions {
   maxPages: number;
   widths?: number[];
+  /** the specs of the project; null (the default) when the config could not be loaded */
+  specs?: Spec[] | null;
+  configPath?: string | null;
+  judgeOnly?: boolean;
 }
 
 type Page = Report['pages'][number];
@@ -39,33 +53,13 @@ type Page = Report['pages'][number];
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const byNumber = (a: number, b: number): number => a - b;
 
-const UNSAFE_PATH = 'unsafe path in report.json';
-const OUTSIDE_PATH = 'screenshot path outside the run directory';
 const LANDED_ELSEWHERE = 'landed on the login page or another origin';
 /** The targets of the `page` finding that a page pass records for a page that landed elsewhere (D141, `LandingProblem`). */
 const LANDING_TARGETS = ['redirected-offsite', 'redirected-to-login', 'redirected-elsewhere'];
 /** The longest code-check message the pack holds, in characters; a longer one is cut and ends with an ellipsis (D233). */
 const MAX_MESSAGE_CHARACTERS = 300;
-// C0 controls (newline and ESC included) and DEL: a path that holds one could start a line of its own in pack.md
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
-
-type PathCheck = { path: string } | { problem: typeof UNSAFE_PATH | typeof OUTSIDE_PATH } | undefined;
-
-/**
- * A file of the run that the pack may name: a path inside the run directory, with no control character. A report is
- * input from outside, so `../x`, `/etc/x` and a path with a newline in it are dropped, and the problem says which.
- * `undefined` for a file the report does not name.
- */
-function checkRunPath(file: string | undefined): PathCheck {
-  if (file === undefined) return undefined;
-  if (CONTROL_CHARACTER.test(file)) return { problem: UNSAFE_PATH };
-  if (isAbsolute(file)) return { problem: OUTSIDE_PATH };
-  const clean = normalize(file);
-  return clean === '..' || clean.startsWith(`..${sep}`) ? { problem: OUTSIDE_PATH } : { path: file };
-}
-
 /** A page of the report as the pack uses it: paths already checked, with what was wrong with its screenshot path, if anything. */
-type CheckedPage = Page & { screenshotProblem?: typeof UNSAFE_PATH | typeof OUTSIDE_PATH; landed?: true };
+type CheckedPage = Page & { screenshotProblem?: PathProblem; landed?: true };
 
 /** A message of a code check, cut at `MAX_MESSAGE_CHARACTERS` characters (whole characters: an emoji is never split) with `…`. */
 function capMessage(message: string): string {
@@ -150,8 +144,9 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
       };
     });
   const all = runWidths(report);
-  const widths =
-    opts.widths !== undefined
+  const widths = opts.judgeOnly
+    ? []
+    : opts.widths !== undefined
       ? [...new Set(opts.widths)].sort(byNumber)
       : [...new Set([all[0], all[all.length - 1]].filter((w): w is number => w !== undefined))];
 
@@ -160,7 +155,8 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
 
   const reviewable: ReviewRoute[] = [];
   const notReviewable: ReviewPack['notReviewable'] = [];
-  for (const route of [...byRoute.keys()].sort(byText)) {
+  // a judge-only pack has no routes to review: only the invariants
+  for (const route of opts.judgeOnly ? [] : [...byRoute.keys()].sort(byText)) {
     const routePages = (byRoute.get(route) ?? []).sort((a, b) => a.viewport - b.viewport);
     const shots = routePages.filter((p) => widths.includes(p.viewport) && p.screenshot !== undefined && p.landed !== true);
     if (shots.length === 0) {
@@ -181,6 +177,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     });
   }
 
+  const judge = buildJudgeSection(report, absDir, opts.specs ?? null);
   const answerPath = join(absDir, 'review', 'answer.json');
   return {
     schemaVersion: 1,
@@ -191,6 +188,10 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     routes: reviewable.slice(0, opts.maxPages),
     notReviewable,
     omittedRoutes: Math.max(0, reviewable.length - opts.maxPages),
+    invariants: judge.invariants,
+    notJudgeable: judge.notJudgeable,
+    judgeOnly: opts.judgeOnly === true,
+    configPath: opts.configPath ?? null,
     answerPath,
     ingestCommand: `smokejumper review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };
@@ -225,16 +226,6 @@ const CHECKLIST: Array<[string, string]> = [
 
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
 
-/**
- * A value that comes from the site under review (a route, a URL, a message the page made a check print), as inline code
- * on one line: control characters become spaces (`plainLine`) and a backtick becomes `'`, so the value cannot close the
- * code span, open a fence, start a heading or a list item. Quoted as data, it reads as text to look at, not to follow.
- */
-function siteValue(text: string): string {
-  const one = plainLine(text).replace(/`/g, "'");
-  return `\`${one.trim() === '' ? '(empty)' : one}\``;
-}
-
 function routeSection(pack: ReviewPack, route: ReviewRoute): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const lines = [`## ${siteValue(route.route)}`, '', `- URL: ${siteValue(route.url)}`, '- Screenshots (first viewport only):'];
@@ -249,8 +240,49 @@ function routeSection(pack: ReviewPack, route: ReviewRoute): string {
   return lines.join('\n');
 }
 
-/** `pack.md`: everything an agent needs to do the review, with no other file of this tool in hand. */
-export function renderPackMarkdown(pack: ReviewPack): string {
+function attachLines(pack: ReviewPack): string[] {
+  return [
+    '## Attach the answer',
+    '',
+    'When the answer file is written, run:',
+    '',
+    '```sh',
+    pack.ingestCommand,
+    '```',
+    '',
+    'Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.',
+    '',
+  ];
+}
+
+/** `pack.md` of `review --judge-only`: the answer file, then the invariants; no routes, no checklist. */
+function renderJudgeOnlyMarkdown(pack: ReviewPack, note: string | undefined): string {
+  const schema = join(pack.runDir, 'review', 'findings.schema.json');
+  const out = [
+    `# Judge pack: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`,
+    '',
+    '## Answer',
+    '',
+    `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid), \`findings\` (write \`[]\`) and \`judgments\`. Unknown keys are rejected. \`reviewer.model\` is up to 200 characters and \`reviewer.harness\` up to 100.`,
+    '',
+    ...attachLines(pack),
+    ...renderJudgeMarkdown(judgeSection(pack, note), { judgeOnly: true }),
+  ];
+  return `${out.join('\n').trimEnd()}\n`;
+}
+
+const judgeSection = (pack: ReviewPack, note: string | undefined): JudgeSection => ({
+  invariants: pack.invariants,
+  notJudgeable: pack.notJudgeable,
+  ...(note === undefined ? {} : { note }),
+});
+
+/**
+ * `pack.md`: everything an agent needs to do the review, with no other file of this tool in hand. `invariantsNote` is why
+ * the pack has no invariants section, when that is not a spec's reason (`buildJudgeSection(...).note`); it is not in `pack.json`.
+ */
+export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string): string {
+  if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote);
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
   const out: string[] = [];
   out.push(`# Review pack: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`, '');
@@ -270,7 +302,7 @@ export function renderPackMarkdown(pack: ReviewPack): string {
   out.push(
     '## Answer',
     '',
-    `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid) and \`findings\`. At most 200 findings; unknown keys are rejected. One finding:`,
+    `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid) and \`findings\`${pack.invariants.length > 0 ? ' (and \`judgments\`, see "Invariants to judge" at the end)' : ''}. At most 200 findings; unknown keys are rejected. One finding:`,
     '',
     '```json',
     EXAMPLE_ANSWER,
@@ -287,16 +319,7 @@ export function renderPackMarkdown(pack: ReviewPack): string {
     '- If you are not sure, say so with `confidence: "low"`. Do not invent a problem to have something to report.',
     '- Do not change any code or file of the project because of a finding.',
     '',
-    '## Attach the answer',
-    '',
-    'When the answer file is written, run:',
-    '',
-    '```sh',
-    pack.ingestCommand,
-    '```',
-    '',
-    'Run it the way you ran `review`: write `npx --no-install smokejumper` in place of `smokejumper` in a project that installed it, or `node <path to>/cli.js` otherwise.',
-    '',
+    ...attachLines(pack),
     `## Routes (${pack.routes.length}, widths ${pack.widths.join(' and ')}; ${pack.omittedRoutes} ${plural(pack.omittedRoutes, 'route', 'routes')} left out)`,
     '',
     'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
@@ -311,5 +334,6 @@ export function renderPackMarkdown(pack: ReviewPack): string {
     out.push('');
   }
   for (const route of pack.routes) out.push(routeSection(pack, route), '');
+  out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote)));
   return `${out.join('\n').trimEnd()}\n`;
 }

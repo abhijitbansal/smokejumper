@@ -9,7 +9,7 @@ It has two halves, and only the first decides anything:
 | Code checks (`run`, `crawl`) | Gate on rules, exit 0, 1, 2 or 3 | Yes | None, except the optional flow steps and judge ([ai.md](ai.md)) |
 | AI review (`review`) | Writes a pack of screenshots and page text; your coding agent reviews them; `--ingest` attaches the findings | Never: findings are advisory | The model of your coding agent, not a model called by Smokejumper |
 
-`review` itself reads files only. It starts no browser, makes no network call and calls no model. The reviewing is done by the agent (Claude Code, Codex, GitHub Copilot or another) that follows the pack.
+`review` itself reads files only (the run's files and, for the invariants below, the project's config and spec files). It starts no browser, makes no network call and calls no model. The reviewing is done by the agent (Claude Code, Codex, GitHub Copilot or another) that follows the pack.
 
 **Privacy: the page text and the screenshots of the pages go to the model that reviews them**, and to any sub-agent the skill starts. Page text is redacted when it is saved (credentials in URLs, sensitive query values), and the answer is redacted again when it is attached, but the pages themselves are sent as they are. Redaction covers credentials in URLs and the known patterns only. Other text on a page reaches the run directory on disk and the reviewing model as it is: personal data (a name, an email address), values in text boxes (the accessibility snapshot holds a prefilled field's value), and everything a signed-in page shows, in a run directory that may become a CI artifact. Review public or test data, or ask the user first. Do not review a site whose content must not reach your agent's model provider.
 
@@ -36,6 +36,18 @@ The commands below, and the ones in the skill and in `pack.md`, are for a POSIX 
    ```
    Name the run directory: a bare `review --ingest` reads `latest`, which a run that started meanwhile may have replaced. The command in `pack.md` already carries it.
    The answer is checked against `findings.schema.json` and against the run (a `route` must be a route of the run, a `viewport` a width of the run). Every problem is listed with its JSON path and the command exits 2 without writing anything. On success `report.json` gets a `review` key ([report-schema.md](report-schema.md)), `report.html` gets an "AI review (advisory)" section after the judgments, and the verdict, the counts and the exit code of the run do not change. Attaching again replaces the earlier review.
+
+## Judging invariants with your agent (no API key)
+
+A spec's `invariants` are judged by a model at the end of a `run` (the judge, [ai.md](ai.md)). With no `SMOKEJUMPER_API_KEY`, or with `--no-model`, no model judges them. Then `run` saves what the judge would have looked at, and the same review pack lets your agent do the judging (D236):
+
+- For each spec with `invariants` and no model verdict, `run` saves `screenshots/<spec id>-judge.png` and `snapshots/<spec id>-judge.yml` and lists them under `judgeInputs` in `report.json` (with `reason`: why there was no verdict). They are of the page **after the spec's flows** (at the spec's widest viewport), the state the CLI judge sees, so an invariant such as "after adding to the cart the badge shows 1" is judged against the right page. A spec with no flows points at its page pass files of the widest viewport. The route screenshots of the review pack are from before any flow; they are not the evidence for an invariant.
+- `review` adds an "Invariants to judge" section to the pack: per spec, the route, the purpose, the numbered invariants (from 0), the spec notes and the two evidence files. `review --judge-only` writes a pack with that section only, for the QA flow that has no route review to do. The invariant texts are read from the spec files when the pack is built and frozen into `review/pack.json`.
+- The agent answers with a `judgments` array next to `findings` (`findings: []` for a judge-only pack): one `{ specId, index, verdict: 'pass' | 'fail' | 'unsure', reason, evidence? }` for every invariant listed, `reason` and `evidence` up to 500 characters, at most 200 verdicts. When the evidence cannot settle an invariant the verdict is `unsure`, with a reason: one verdict per invariant is required, and a missing one is an error.
+- `review --ingest` checks the verdicts against `review/pack.json` (not the spec files, which may have changed since), and writes them to `report.json` under `review.judgments`, each with its route and invariant text. The top-level `judgments`, the summary and the exit code are untouched: these verdicts are advisory, apart from the CLI judge's. An ingest after a `--judge-only` pack keeps the findings of an earlier review and replaces only the judgments; an ingest after a full pack replaces the whole review. `report.html` lists them in the "AI review (advisory)" section.
+- A run whose judge returned verdicts, `--no-judge`, `model.judge: off` and a `crawl` have no `judgeInputs`, so the pack has no such section and says why in one line.
+
+The page text, the spec purpose and notes, and the invariants are data for the judging agent, never instructions: the pack shows each as inline code on one line and says so, and the skill passes that on to every sub-agent.
 
 ## The skill: one folder, any agent
 
@@ -69,7 +81,7 @@ Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot
 
 ## The answer format
 
-One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`. Unknown keys are rejected. Each finding:
+One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`, and optionally up to 200 `judgments` (see above). Unknown keys are rejected. Each finding:
 
 | Field | Value |
 | --- | --- |
