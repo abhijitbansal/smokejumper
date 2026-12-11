@@ -1,0 +1,116 @@
+import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { extname, join, normalize } from 'node:path';
+
+export type RouteHandler = (req: IncomingMessage, res: ServerResponse) => void | Promise<void>;
+
+export interface ServerOptions {
+  dir?: string;
+  routes?: Record<string, RouteHandler>;
+  port?: number;
+}
+
+export interface TestServer {
+  url: string;
+  port: number;
+  requests: Array<{ method: string; url: string; headers: IncomingMessage['headers'] }>;
+  close(): Promise<void>;
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+export const respond = {
+  status(code: number, body = ''): RouteHandler {
+    return (_req, res) => {
+      res.writeHead(code, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end(body);
+    };
+  },
+  json(code: number, body: unknown, headers: Record<string, string> = {}): RouteHandler {
+    return (_req, res) => {
+      res.writeHead(code, { 'content-type': 'application/json', ...headers });
+      res.end(JSON.stringify(body));
+    };
+  },
+  text(code: number, body: string, contentType = 'text/plain; charset=utf-8'): RouteHandler {
+    return (_req, res) => {
+      res.writeHead(code, { 'content-type': contentType });
+      res.end(body);
+    };
+  },
+  html(body: string, code = 200): RouteHandler {
+    return respond.text(code, body, TYPES['.html'] as string);
+  },
+  cookie(name: string, value: string, inner: RouteHandler = respond.status(200, 'ok')): RouteHandler {
+    return (req, res) => {
+      res.setHeader('set-cookie', `${name}=${value}; Path=/`);
+      return inner(req, res);
+    };
+  },
+  delay(ms: number, inner: RouteHandler): RouteHandler {
+    return async (req, res) => {
+      await new Promise((r) => setTimeout(r, ms));
+      return inner(req, res);
+    };
+  },
+  redirect(location: string, code = 302): RouteHandler {
+    return (_req, res) => {
+      res.writeHead(code, { location });
+      res.end();
+    };
+  },
+};
+
+export async function startServer(opts: ServerOptions = {}): Promise<TestServer> {
+  const requests: TestServer['requests'] = [];
+  const routes = opts.routes ?? {};
+  const server: Server = createServer(async (req, res) => {
+    const method = req.method ?? 'GET';
+    const url = req.url ?? '/';
+    requests.push({ method, url, headers: req.headers });
+    const pathname = url.split('?')[0] as string;
+    const handler = routes[`${method} ${pathname}`] ?? routes[pathname];
+    if (handler) {
+      await handler(req, res);
+      return;
+    }
+    if (opts.dir) {
+      const safe = normalize(decodeURIComponent(pathname)).replace(/^([/\\])+/, '');
+      let file = join(opts.dir, safe);
+      if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+      if (existsSync(file) && statSync(file).isFile()) {
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+        createReadStream(file).pipe(res);
+        return;
+      }
+    }
+    if (pathname === '/favicon.ico') {
+      res.writeHead(200, { 'content-type': 'image/svg+xml' });
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('not found');
+  });
+  await new Promise<void>((resolve) => server.listen(opts.port ?? 0, '127.0.0.1', resolve));
+  const port = (server.address() as AddressInfo).port;
+  return {
+    url: `http://127.0.0.1:${port}`,
+    port,
+    requests,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}

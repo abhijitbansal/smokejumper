@@ -1,0 +1,4 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Never idle</title></head>
+<body><main><h1>Polling page</h1></main>
+<script>setInterval(() => fetch('/api/tick').catch(() => {}), 200);</script></body></html>

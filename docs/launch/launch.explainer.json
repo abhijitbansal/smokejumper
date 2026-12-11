@@ -1,0 +1,464 @@
+{
+  "title": "smokejumper is built; seven phases stand before launch",
+  "subtitle": "What v0.1 does, how it works, what five reviews found, and the plan to a public npm release",
+  "preset": "concept",
+  "theme": "press",
+  "generatedBy": {
+    "model": "claude-opus-5-5",
+    "agent": "Claude Code"
+  },
+  "sections": [
+    {
+      "type": "tldr",
+      "label": "The verdict",
+      "title": "Dogfood it now, publish after hardening",
+      "tone": "warn",
+      "text": "v0.1 does everything the product plan asked for, and its code checks find real bugs with evidence. Five AI reviews and a re-check of all 59 of their claims agree on one problem: today it can say PASS when it tested nothing.",
+      "points": [
+        "52 claims confirmed, 7 partly, 0 wrong; 21 new defects found by the re-check.",
+        "The npm name is still free; the GitHub name smokejumper belongs to someone else.",
+        "Seven phases fix it; no new subsystem is needed."
+      ],
+      "simple": {
+        "text": "v0.1 does what the plan asked for. Its checks find real bugs and show proof. But today it can report a pass when it tested nothing.",
+        "points": [
+          "Of the review claims, 52 are true, 7 are partly true and none are wrong.",
+          "Nobody owns the npm name yet. Someone else owns the GitHub name.",
+          "Seven phases fix this without new parts."
+        ]
+      }
+    },
+    {
+      "type": "callout",
+      "tone": "info",
+      "title": "A snapshot from December 5, 2026",
+      "text": "This page shows the state before the launch plan ran. All seven phases are now done: see the v0.1 recap (`smokejumper-v0.1-recap.html` in this folder). The GitHub Action is not part of 0.1.0; it moves to its own branch (D196).",
+      "simple": {
+        "text": "This page shows the state on December 5, before the launch plan ran. All seven phases are now done. See the v0.1 recap in this folder. The GitHub Action is not part of 0.1.0."
+      }
+    },
+    {
+      "type": "kpis",
+      "label": "By the numbers",
+      "title": "A large, disciplined first build",
+      "items": [
+        {
+          "label": "Commits on feat/v0.1",
+          "value": 131
+        },
+        {
+          "label": "Source lines (7 packages)",
+          "value": "≈10k"
+        },
+        {
+          "label": "Unit tests passing today",
+          "value": 900,
+          "note": "measured 2026-12-05"
+        },
+        {
+          "label": "All tests (Dec 4 review)",
+          "value": "1,081"
+        },
+        {
+          "label": "Logged decisions",
+          "value": 138
+        },
+        {
+          "label": "Code checks",
+          "value": 7
+        }
+      ]
+    },
+    {
+      "type": "cards",
+      "label": "What it does",
+      "title": "Eight things v0.1 already does",
+      "columns": 2,
+      "items": [
+        {
+          "title": "Crawl any URL",
+          "icon": "lucide:globe",
+          "text": "`crawl <url>` follows same-origin links, loads each page at 375, 768 and 1440 px and runs every check. No config, no API key."
+        },
+        {
+          "title": "Seven code checks",
+          "icon": "lucide:shield-check",
+          "text": "Layout overflow, console errors, failed and duplicate requests, accessibility (axe), broken links, and Web Vitals (report only)."
+        },
+        {
+          "title": "Page specs in git",
+          "icon": "lucide:file-text",
+          "text": "One Markdown file per route: purpose, flows, invariants and suppressions. Drafts report; approved specs gate."
+        },
+        {
+          "title": "Baseline",
+          "icon": "lucide:clock",
+          "text": "`baseline` records an existing app's known findings so only new ones fail CI."
+        },
+        {
+          "title": "Diff-aware runs",
+          "icon": "lucide:git-branch",
+          "text": "`run --changed` maps the git diff to affected specs through the import graph, and runs everything when unsure."
+        },
+        {
+          "title": "Flows and an advisory judge",
+          "icon": "lucide:list-checks",
+          "text": "Plain-English steps resolve once into a committed cache and replay with no model. A judge reads invariants but never fails a build."
+        },
+        {
+          "title": "Four report formats",
+          "icon": "lucide:file-text",
+          "text": "`report.json` (schema v1), a self-contained `report.html`, `junit.xml` and one upserted PR comment."
+        },
+        {
+          "title": "CLI, Action, skill",
+          "icon": "lucide:terminal",
+          "text": "The CLI, a composite GitHub Action, and a Claude Code skill that runs the affected specs and fixes what gates."
+        }
+      ],
+      "simple": {
+        "items": [
+          {
+            "text": "`crawl <url>` opens every linked page at three widths and checks it. It needs no setup and no key."
+          },
+          {
+            "text": "It checks layout, console errors, network requests, accessibility, broken links and speed."
+          },
+          {
+            "text": "Each page gets a Markdown file in git. Draft files only report. Approved files can fail a build."
+          },
+          {
+            "text": "`baseline` saves the problems an app already has. After that, only new problems fail."
+          },
+          {
+            "text": "`run --changed` tests only the pages a change touches. When it is unsure, it tests every page."
+          },
+          {
+            "text": "The tool learns plain-English steps once and replays them for free. The judge gives advice only."
+          },
+          {
+            "text": "It writes JSON, HTML, JUnit and one pull request comment."
+          },
+          {
+            "text": "Use it from the terminal, in GitHub Actions or inside Claude Code."
+          }
+        ]
+      }
+    },
+    {
+      "type": "diagram",
+      "label": "Architecture",
+      "title": "Code checks decide; the model only helps",
+      "diagram": "architecture.diagram.json",
+      "caption": "Press Present to play a pull request run. Dashed edges use the optional model."
+    },
+    {
+      "type": "table",
+      "label": "Package graph",
+      "title": "Seven packages with enforced boundaries",
+      "columns": [
+        "Package",
+        "Owns",
+        "May import"
+      ],
+      "rows": [
+        [
+          "@smokejumper/spec",
+          "Spec parser, zod schema, config loader",
+          "nothing internal"
+        ],
+        [
+          "@smokejumper/core",
+          "Runner, page and flow passes, findings, report schema",
+          "spec"
+        ],
+        [
+          "@smokejumper/checks",
+          "The seven code checks",
+          "core, spec (never ai)"
+        ],
+        [
+          "@smokejumper/ai",
+          "Resolver, judge, planner, action cache, budget",
+          "core"
+        ],
+        [
+          "@smokejumper/impact",
+          "Git diff, import graph, route adapters",
+          "spec"
+        ],
+        [
+          "@smokejumper/report",
+          "HTML, JUnit, Markdown, GitHub comment",
+          "core"
+        ],
+        [
+          "smokejumper (cli)",
+          "Commands; the only built package",
+          "all six"
+        ]
+      ],
+      "caption": "test/boundaries.test.ts fails on any edge outside this graph."
+    },
+    {
+      "type": "table",
+      "label": "False passes",
+      "title": "Seven ways a run can be green untested",
+      "columns": [
+        "What happens",
+        "Today",
+        "Evidence"
+      ],
+      "rows": [
+        [
+          "Page times out",
+          "Checks skipped, exit 0",
+          "Read (A1)"
+        ],
+        [
+          "Login expired, app redirects to /login",
+          "Checks run on the login page and pass",
+          "Read (A16, N2)"
+        ],
+        [
+          "A check crashes",
+          "Warning only; JUnit shows passed",
+          "Read (A2)"
+        ],
+        [
+          "Draft spec on the same route",
+          "Hides the approved spec's failure",
+          "Browser-observed (A4)"
+        ],
+        [
+          "No API key, uncached flow",
+          "Flow skipped, exit 0",
+          "Read (AI N1)"
+        ],
+        [
+          "Change to an MDX page, Astro .md page or CSS module",
+          "--changed selects nothing, no warning",
+          "Reproduced (C3, C5, C9, C11)"
+        ],
+        [
+          "The eval that guards all of this",
+          "Ignores gating and the exit code",
+          "Measured (D6)"
+        ]
+      ]
+    },
+    {
+      "type": "callout",
+      "tone": "bad",
+      "title": "Two names to settle before anything public",
+      "text": "The Action, the skill and the README call `npx smokejumper`, and the npm name is unclaimed: whoever registers it runs code in users' CI. And `init` writes `uses: smokejumper/action@v1`, but the GitHub user smokejumper is an unrelated account, so every generated workflow fails today.",
+      "simple": {
+        "text": "Users' CI runs `npx smokejumper`. Nobody owns that npm name yet, so a stranger could take it and run code there. The workflow from `init` points at a GitHub account someone else owns, so it fails today."
+      }
+    },
+    {
+      "type": "steps",
+      "label": "Launch plan",
+      "title": "Seven phases from here to npm",
+      "items": [
+        {
+          "title": "Owner: claim names, pick the Action home",
+          "text": "Claim npm `smokejumper`; use `abhijitbansal/smokejumper/action@v0.1.0` or a new org; decide P12.",
+          "status": "todo"
+        },
+        {
+          "title": "The eval proves the gate",
+          "text": "Score gating, exit codes and exact widths; plant unreachable, redirected and content-route cases.",
+          "status": "todo"
+        },
+        {
+          "title": "No false PASS",
+          "text": "Unreachable pages and crashed checks gate or exit 3; login redirects are caught; gating per observation; unrun flows are visible.",
+          "status": "todo"
+        },
+        {
+          "title": "No silent impact misses",
+          "text": "Case variants, namespace re-exports, tsconfig references, CSS modules, MDX, Next basePath; content pages beat ignores; astro and vite frameworks.",
+          "status": "todo"
+        },
+        {
+          "title": "Safe by default",
+          "text": "Flows confined to the app origin; foreign crawls anonymous; redirect-safe probes; current-run artifacts with traces opt-in.",
+          "status": "todo"
+        },
+        {
+          "title": "First ten minutes for a stranger",
+          "text": "Headers and basic auth for previews, grouped template defects, a phone-first report, a working init workflow, progress lines.",
+          "status": "todo"
+        },
+        {
+          "title": "Docs, a real PR, publish",
+          "text": "Fix stale docs, time the quickstart on a clean machine, run one real PR end to end, then publish and post.",
+          "status": "todo"
+        }
+      ],
+      "simple": {
+        "items": [
+          {
+            "title": "Owner: claim the names",
+            "text": "Claim the npm name. Choose where the Action lives. Decide P12."
+          },
+          {
+            "title": "Make the test harness strict",
+            "text": "The eval must check gating, exit codes and exact widths."
+          },
+          {
+            "title": "Stop false passes",
+            "text": "Pages that never load and checks that crash must not pass. Login redirects must be caught."
+          },
+          {
+            "title": "Stop missed pages",
+            "text": "The diff map must find every page a change touches, or test them all."
+          },
+          {
+            "title": "Make it safe",
+            "text": "Flows stay on the app. Foreign crawls never log in. Uploads leave out cookies."
+          },
+          {
+            "title": "Make the first run easy",
+            "text": "Support protected previews. Group repeated problems. Make the report work on a phone."
+          },
+          {
+            "title": "Ship it",
+            "text": "Fix the docs. Test a real pull request. Publish and post."
+          }
+        ]
+      }
+    },
+    {
+      "type": "compare",
+      "label": "Testing plan",
+      "title": "Three test targets, each with a job",
+      "columns": [
+        {
+          "title": "buggy-shop (tuning)",
+          "tone": "neutral",
+          "points": [
+            "Next.js shop, 8 planted bugs, 6 traps",
+            "Gates every PR: 100% recall, 0 false positives",
+            "New: unreachable, login-redirect and content-route cases"
+          ]
+        },
+        {
+          "title": "held-out-vite (new)",
+          "tone": "accent",
+          "points": [
+            "Vite SPA with bugs the checks never saw",
+            "Covered banners, API-origin 500s, soft 404s",
+            "Nobody tunes against it"
+          ]
+        },
+        {
+          "title": "eval --url (new)",
+          "tone": "good",
+          "points": [
+            "Any URL: your Astro app, a public site",
+            "Reports noise per 20 pages",
+            "Weekly in CI, never blocks a PR"
+          ]
+        }
+      ],
+      "verdict": "Do all three: tune on one app, prove on a second, measure noise on real sites.",
+      "simple": {
+        "columns": [
+          {
+            "points": [
+              "A shop with 8 planted bugs and 6 traps",
+              "Every PR must find all bugs and flag no trap",
+              "New cases for pages that fail to load or redirect"
+            ]
+          },
+          {
+            "points": [
+              "A new app with bugs the checks never saw",
+              "Hidden buttons, API errors, broken images",
+              "Nobody changes checks to fit it"
+            ]
+          },
+          {
+            "points": [
+              "Any URL, such as your Astro app",
+              "Counts false alarms per 20 pages",
+              "Runs weekly and never blocks a PR"
+            ]
+          }
+        ],
+        "verdict": "Use all three. Tune on one app. Prove on a second. Measure noise on real sites."
+      }
+    },
+    {
+      "type": "cards",
+      "label": "Roadmap",
+      "title": "What comes after launch",
+      "columns": 3,
+      "items": [
+        {
+          "title": "SARIF annotations",
+          "icon": "lucide:git-pull-request",
+          "text": "Findings on the diff in GitHub code scanning."
+        },
+        {
+          "title": "doctor",
+          "icon": "lucide:heart",
+          "text": "Config, specs, auth and Chromium checked in under a second."
+        },
+        {
+          "title": "Occlusion and broken images",
+          "icon": "lucide:eye-off",
+          "text": "Banners covering buttons; 200-status images that never decode."
+        },
+        {
+          "title": "Richer flows",
+          "icon": "lucide:mouse-pointer-click",
+          "text": "Custom selects, hover, dialogs, and numeric assertions with no model."
+        },
+        {
+          "title": "Export to Playwright",
+          "icon": "lucide:file-code",
+          "text": "Cached flows become .spec.ts files: no lock-in."
+        },
+        {
+          "title": "Agent mode",
+          "icon": "lucide:bot",
+          "text": "A warm browser or MCP server for coding agents' re-checks."
+        }
+      ],
+      "simple": {
+        "items": [
+          {
+            "text": "Show findings on the changed lines in GitHub."
+          },
+          {
+            "text": "Check the setup in under a second."
+          },
+          {
+            "text": "Catch banners that cover buttons and images that never show."
+          },
+          {
+            "text": "Handle more kinds of clicks and checks without a model."
+          },
+          {
+            "text": "Turn saved flows into normal Playwright tests."
+          },
+          {
+            "text": "Let coding agents re-check a page fast."
+          }
+        ]
+      }
+    },
+    {
+      "type": "text",
+      "label": "Sources",
+      "title": "Where this comes from",
+      "text": "Five reviews: [GPT-6.2 release risk](https://github.com/abhijitbansal/smokejumper/blob/feat/v0.1/docs/branch-review-GPT-6.2-Astra-Medium-Thinking.md), [GPT-6.2 feature audit](https://github.com/abhijitbansal/smokejumper/blob/feat/v0.1/docs/feature-audit-GPT-6.2-Astra-High-Thinking.md), SWE-2, Gemini 4 Carbon and Gemini 4 Neon. The combined review and the build plan are in `docs/reviews/2026-12-05-combined-review.md` and `docs/superpowers/plans/2026-12-05-v0.1-launch.md`. The 1,081 tests and the eval score are the December 4 reviews' measurements; this review ran the 900 unit tests only.",
+      "simple": {
+        "text": "Five AI reviews are the source. The combined review and the plan are in the repo's docs folder. The full test count comes from the December 4 reviews. This review ran only the 900 unit tests."
+      }
+    }
+  ]
+}

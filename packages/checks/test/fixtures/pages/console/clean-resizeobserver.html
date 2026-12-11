@@ -1,0 +1,5 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><div id="t" style="width:100px;height:50px"></div><script>
+var el = document.getElementById('t'), w = 100;
+new ResizeObserver(function () { w += 1; el.style.width = w + 'px'; }).observe(el);
+setTimeout(function () { el.style.width = '200px'; }, 50);
+</script></main></body></html>

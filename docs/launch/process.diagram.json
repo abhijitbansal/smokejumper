@@ -1,0 +1,186 @@
+{
+  "title": "How smokejumper v0.1 got to launch",
+  "subtitle": "From the first build to a release candidate: every step a review or a gate checked",
+  "type": "flow",
+  "direction": "down",
+  "nodes": [
+    {
+      "id": "build",
+      "label": "v0.1 build on feat/v0.1",
+      "kind": "start",
+      "detail": "The first build: seven packages, seven code checks, the impact map, flows and the report. It could say PASS when it tested nothing."
+    },
+    {
+      "id": "reviews",
+      "label": "Five reviews, one re-check",
+      "kind": "step",
+      "detail": "Five independent reviews, then a re-check of all 59 claims: 52 confirmed, 7 partly true, 0 wrong, and 21 new defects."
+    },
+    {
+      "id": "combined",
+      "label": "Combined review and launch plan",
+      "kind": "io",
+      "detail": "One combined review, then a plan of seven phases with exact tests per task: docs/superpowers/plans/2026-12-05-v0.1-launch.md."
+    },
+    {
+      "id": "phases",
+      "label": "Phases 1 to 7",
+      "kind": "subprocess",
+      "detail": "The eval proves the gate, no false PASS, impact never misses silently, safe by default, the first ten minutes, docs and release, real and held-out apps."
+    },
+    {
+      "id": "task",
+      "label": "Per task: build, review, fix",
+      "kind": "step",
+      "detail": "A fresh implementer writes the failing test first, a fresh reviewer checks spec and quality, and up to three fix rounds follow."
+    },
+    {
+      "id": "final",
+      "label": "Whole-branch review",
+      "kind": "step",
+      "detail": "One broad review of the whole branch on the strongest model, then fix waves for every blocking finding."
+    },
+    {
+      "id": "triage",
+      "label": "Triage of every Minor",
+      "kind": "step",
+      "detail": "About 594 rows from every review sorted against HEAD: about 170 still real, the rest already fixed, repeats, style or turned down with a reason."
+    },
+    {
+      "id": "minor",
+      "label": "20 minor-fix tasks",
+      "kind": "subprocess",
+      "detail": "CI deferral, core, cli, impact, ai, eval, docs and the five P16 residuals, each built and reviewed like a plan task."
+    },
+    {
+      "id": "residual",
+      "label": "Residual wave",
+      "kind": "subprocess",
+      "detail": "The review notes about leaks, unclosed findings and false docs, fixed in three tasks. Lower notes stay listed, not fixed."
+    },
+    {
+      "id": "gates",
+      "label": "Gates green?",
+      "kind": "decision",
+      "detail": "typecheck, the full test suite, the build and the eval: 100% recall, 0 false positives, 0 model calls in both modes."
+    },
+    {
+      "id": "rc",
+      "label": "Release candidate",
+      "kind": "end",
+      "detail": "Owner steps remain: claim the npm name, tag v0.1.0 and publish."
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "build",
+      "to": "reviews",
+      "label": "review"
+    },
+    {
+      "id": "e2",
+      "from": "reviews",
+      "to": "combined",
+      "label": "merge and plan"
+    },
+    {
+      "id": "e3",
+      "from": "combined",
+      "to": "phases",
+      "label": "execute"
+    },
+    {
+      "id": "e4",
+      "from": "phases",
+      "to": "task",
+      "label": "each task"
+    },
+    {
+      "id": "e5",
+      "from": "task",
+      "to": "final",
+      "label": "all phases done"
+    },
+    {
+      "id": "e6",
+      "from": "final",
+      "to": "triage",
+      "label": "Minors left"
+    },
+    {
+      "id": "e7",
+      "from": "triage",
+      "to": "minor",
+      "label": "fix the real ones"
+    },
+    {
+      "id": "e8",
+      "from": "minor",
+      "to": "residual",
+      "label": "review notes"
+    },
+    {
+      "id": "e9",
+      "from": "residual",
+      "to": "gates",
+      "label": "check"
+    },
+    {
+      "id": "e10",
+      "from": "gates",
+      "to": "rc",
+      "label": "yes"
+    },
+    {
+      "id": "e11",
+      "from": "gates",
+      "to": "residual",
+      "label": "no: fix first",
+      "style": "dashed"
+    }
+  ],
+  "stories": [
+    {
+      "id": "journey",
+      "title": "The road to a release candidate",
+      "beats": [
+        {
+          "title": "The first build",
+          "edge": "e1",
+          "caption": "v0.1 did what the product plan asked, but it could pass a page it never tested."
+        },
+        {
+          "title": "Reviews agree on one problem",
+          "edge": "e2",
+          "caption": "Five reviews and a re-check of 59 claims became one review and a seven-phase plan."
+        },
+        {
+          "title": "The plan runs task by task",
+          "edge": "e4",
+          "caption": "Every task gets a failing test first, a fresh reviewer and up to three fix rounds."
+        },
+        {
+          "title": "One broad review",
+          "edge": "e5",
+          "caption": "After Phase 7 the whole branch is reviewed once, and fix waves close its blocking findings."
+        },
+        {
+          "title": "Every Minor triaged",
+          "edge": "e7",
+          "caption": "About 594 rows sorted against HEAD; about 170 real ones fixed in 20 tasks."
+        },
+        {
+          "title": "The last notes",
+          "edge": "e9",
+          "caption": "Leaks, unclosed findings and false docs from those reviews fixed in a final wave."
+        },
+        {
+          "title": "Gates decide",
+          "edge": "e10",
+          "caption": "Typecheck, tests, build and eval must all pass before the branch is pushed."
+        }
+      ]
+    }
+  ]
+}

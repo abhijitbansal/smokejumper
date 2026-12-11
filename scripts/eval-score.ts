@@ -1,0 +1,296 @@
+export type EvalMode = 'crawl' | 'run';
+
+export interface ManifestItem {
+  id: string;
+  route: string;
+  /** The check id (`finding.source`). A `clean` item uses `*`: any check. */
+  check: string;
+  /**
+   * `finding`: a planted bug the run must report as a new gating finding.
+   * `no-finding`: a trap; a finding that hits it is a false positive.
+   * `clean`: a control route (check `*`, `match: {}`); any non-suppressed finding on it fails the gate.
+   */
+  expected: 'finding' | 'no-finding' | 'clean';
+  modes: EvalMode[];
+  /** The exact viewport set of the finding (order ignored). Omitted: any set. */
+  viewports?: number[];
+  /** A `finding` item must set at least one key; an empty object is a lint error. */
+  match: {
+    selectorIncludes?: string;
+    request?: string;
+    rule?: string;
+    url?: string;
+    messageIncludes?: string;
+  };
+  needs?: 'flows' | 'model';
+  /** Excluded from recall until a later task makes it detectable, but not from the gate: a run that detects it fails `gate`, because the flag is stale. Reported in `Score.pending`. */
+  pending?: boolean;
+  /** Why no check detects a `pending` item yet. Required with `pending`, and only allowed with it. */
+  pendingReason?: string;
+}
+
+export interface EvalFinding {
+  source: string;
+  route: string;
+  viewports: number[];
+  status: 'new' | 'baseline' | 'suppressed';
+  gating: boolean;
+  message: string;
+  selector?: string;
+  request?: { method: string; url: string; status?: number };
+  details?: Record<string, unknown>;
+  url?: string;
+}
+
+/** The part of a report's `pages[]` entry the gate reads: whether the pass ran, and whether every check on it finished. */
+export interface ScorePage {
+  route: string;
+  viewport: number;
+  /** The document's HTTP status; null when navigation failed or the pass was skipped. */
+  status?: number | null;
+  /** Set on a pass the time budget cut off before it started. */
+  skipped?: 'time';
+  /** The ids of the checks that threw on this pass. */
+  incomplete?: string[];
+}
+
+export interface ScoreOptions {
+  mode: EvalMode;
+  flows: boolean;
+  model: boolean;
+}
+
+export interface Score {
+  /** Planted bugs that count toward recall: applicable to the mode and not pending. */
+  applicable: number;
+  found: string[];
+  missed: string[];
+  recall: number;
+  falsePositives: EvalFinding[];
+  trapHits: string[];
+  /** The CLI exit code of the scored run. */
+  exitCode: number;
+  /** Non-suppressed findings on clean control routes. */
+  cleanRouteFindings: number;
+  cleanRouteHits: string[];
+  pending: { found: number; total: number };
+  /** One line per page pass that was skipped or on which a check threw. A scored run must have none. */
+  incompletePasses: string[];
+  /** The run hit its time or model budget. */
+  budgetExhausted: boolean;
+  /** Ids of the clean controls and traps of this mode whose route no completed page pass reached: they tested nothing. */
+  unvisited: string[];
+}
+
+function pathOf(url: string): string {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return url;
+  }
+}
+
+function sameSet(a: number[], b: number[]): boolean {
+  const left = new Set(a);
+  const right = new Set(b);
+  return left.size === right.size && [...left].every((v) => right.has(v));
+}
+
+/**
+ * Whether a finding is about a manifest item: same check and route and every `match` key. Ignores
+ * gating, status and viewports. It decides what is a false positive and which trap a finding hit, so
+ * a finding that describes a planted bug is never noise, however it is reported.
+ */
+export function contentMatches(finding: EvalFinding, item: ManifestItem): boolean {
+  if (finding.source !== item.check || finding.route !== item.route) return false;
+  const m = item.match;
+  if (m.selectorIncludes !== undefined && !(finding.selector ?? '').includes(m.selectorIncludes)) return false;
+  if (m.rule !== undefined && finding.details?.ruleId !== m.rule) return false;
+  if (m.messageIncludes !== undefined && !finding.message.includes(m.messageIncludes)) return false;
+  if (m.request !== undefined) {
+    if (!finding.request) return false;
+    if (`${finding.request.method} ${pathOf(finding.request.url)}` !== m.request) return false;
+  }
+  if (m.url !== undefined) {
+    const haystack = [finding.request?.url, typeof finding.details?.url === 'string' ? finding.details.url : undefined, finding.url];
+    if (!haystack.some((h) => h !== undefined && h.includes(m.url as string))) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether a finding counts as detecting a planted bug: it content-matches, it is a new gating finding
+ * (a non-gating or baseline report does not fail a build), and its viewport set equals the item's
+ * exactly when the item gives one.
+ */
+export function matches(finding: EvalFinding, item: ManifestItem): boolean {
+  if (!contentMatches(finding, item)) return false;
+  if (!(finding.gating && finding.status === 'new')) return false;
+  return !item.viewports || sameSet(finding.viewports, item.viewports);
+}
+
+function applicable(item: ManifestItem, opts: ScoreOptions): boolean {
+  if (!item.modes.includes(opts.mode)) return false;
+  if (item.needs === 'flows' && !opts.flows) return false;
+  if (item.needs === 'model' && !opts.model) return false;
+  return true;
+}
+
+/** The passes the run did not finish. Exit 1 hides this from the exit code (planted bugs always gate), so the gate reads the pages. */
+function incompletePassesOf(pages: ScorePage[]): string[] {
+  return pages.flatMap((p) => {
+    const at = `${p.route} @${p.viewport}`;
+    if (p.skipped !== undefined) return [`${at}: skipped for the time budget`];
+    if ((p.incomplete?.length ?? 0) > 0) return [`${at}: check threw: ${(p.incomplete as string[]).join(', ')}`];
+    return [];
+  });
+}
+
+const isCompletedPass = (p: ScorePage): boolean => p.skipped === undefined && (p.incomplete?.length ?? 0) === 0 && p.status !== null;
+
+export function scoreRun(
+  report: { findings: EvalFinding[]; pages: ScorePage[]; summary: { exitCode: number; budgetExhausted?: boolean } },
+  manifest: ManifestItem[],
+  opts: ScoreOptions,
+): Score {
+  const planted = manifest.filter((i) => i.expected === 'finding' && applicable(i, opts));
+  const counted = planted.filter((i) => !i.pending);
+  const pendingBugs = planted.filter((i) => i.pending);
+  const traps = manifest.filter((i) => i.expected === 'no-finding' && i.modes.includes(opts.mode));
+  const cleanRoutes = new Set(manifest.filter((i) => i.expected === 'clean' && i.modes.includes(opts.mode)).map((i) => i.route));
+  const live = report.findings.filter((f) => f.status !== 'suppressed');
+  const found = counted.filter((b) => live.some((f) => matches(f, b))).map((b) => b.id);
+  const missed = counted.filter((b) => !found.includes(b.id)).map((b) => b.id);
+  const falsePositives = live.filter((f) => !planted.some((b) => contentMatches(f, b)));
+  const trapHits = [
+    ...new Set(falsePositives.flatMap((f) => traps.filter((t) => contentMatches(f, t)).map((t) => t.id))),
+  ];
+  const onClean = live.filter((f) => cleanRoutes.has(f.route));
+  // a clean control or trap is a claim that nothing is found there; it holds only if a check ran there
+  const reached = new Set(report.pages.filter(isCompletedPass).map((p) => p.route));
+  const unvisited = manifest.filter((i) => (i.expected === 'clean' || i.expected === 'no-finding') && i.modes.includes(opts.mode) && !reached.has(i.route));
+  return {
+    applicable: counted.length,
+    found,
+    missed,
+    recall: counted.length === 0 ? 1 : found.length / counted.length,
+    falsePositives,
+    trapHits,
+    exitCode: report.summary.exitCode,
+    cleanRouteFindings: onClean.length,
+    cleanRouteHits: [...new Set(onClean.map((f) => f.route))].sort(),
+    pending: { found: pendingBugs.filter((b) => live.some((f) => matches(f, b))).length, total: pendingBugs.length },
+    incompletePasses: incompletePassesOf(report.pages),
+    budgetExhausted: report.summary.budgetExhausted === true,
+    unvisited: unvisited.map((i) => i.id),
+  };
+}
+
+/**
+ * Scores one CLI run of `eval`: maps what `runCli` collected onto `scoreRun`. Flows replay in `run` mode only,
+ * and an eval run never has a model, so a `needs: 'model'` item is never applicable.
+ */
+export function scoreCliRun(
+  run: { mode: EvalMode; findings: EvalFinding[]; passes: ScorePage[]; exitCode: number; budgetExhausted: boolean },
+  manifest: ManifestItem[],
+): Score {
+  return scoreRun(
+    { findings: run.findings, pages: run.passes, summary: { exitCode: run.exitCode, budgetExhausted: run.budgetExhausted } },
+    manifest,
+    { mode: run.mode, flows: run.mode === 'run', model: false },
+  );
+}
+
+const MATCH_KEYS = ['selectorIncludes', 'request', 'rule', 'url', 'messageIncludes'];
+const EXPECTED_VALUES = ['finding', 'no-finding', 'clean'];
+const MODE_VALUES = ['crawl', 'run'];
+const NEEDS_VALUES = ['flows', 'model'];
+
+/** An item whose `expected`, `modes` or `needs` is a typo scores as nothing: a bug never applicable, a trap that never trips. */
+function lintValues(i: ManifestItem): string[] {
+  const errors: string[] = [];
+  if (!EXPECTED_VALUES.includes(i.expected)) errors.push(`manifest item ${i.id}: expected must be finding, no-finding or clean, got "${String(i.expected)}"`);
+  if (!Array.isArray(i.modes) || i.modes.length === 0 || i.modes.some((m) => !MODE_VALUES.includes(m))) {
+    errors.push(`manifest item ${i.id}: modes must be a non-empty list of crawl or run, got ${JSON.stringify(i.modes)}`);
+  }
+  if (i.needs !== undefined && !NEEDS_VALUES.includes(i.needs)) errors.push(`manifest item ${i.id}: needs must be flows or model when set, got "${String(i.needs)}"`);
+  return errors;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const shown = (v: unknown): string => (v === undefined ? 'undefined' : JSON.stringify(v));
+
+/** A `match` that is not an object (missing, null, a string, a list) is reported before anything reads its keys. */
+function lintMatchShape(i: ManifestItem): string[] {
+  return isObject(i.match) ? [] : [`manifest item ${i.id}: match must be an object (use {} for none), got ${shown(i.match)}`];
+}
+
+/**
+ * `contentMatches` ignores an unknown key (the item would accept any finding of its check), `includes('')` matches
+ * everything, `includes(' ')` nearly everything, and a value that is not a string is ignored or throws in scoring.
+ */
+function lintMatch(i: ManifestItem): string[] {
+  const errors: string[] = [];
+  for (const [key, value] of Object.entries(i.match)) {
+    if (!MATCH_KEYS.includes(key)) errors.push(`manifest item ${i.id}: unknown match key "${key}"; accepted: ${MATCH_KEYS.join(', ')}`);
+    else if (typeof value !== 'string') errors.push(`manifest item ${i.id}: match.${key} must be a string, got ${shown(value)}`);
+    else if (value === '') errors.push(`manifest item ${i.id}: match.${key} is an empty string`);
+    else if (value.trim() === '') errors.push(`manifest item ${i.id}: match.${key} is blank (only whitespace)`);
+  }
+  return errors;
+}
+
+/**
+ * Manifest errors that make a score meaningless. An empty `match` on a planted bug would let any finding on the
+ * route count as detection; a `pending` item with no reason hides why a bug is not scored, and a reason left
+ * behind after the flag is removed is stale.
+ */
+export function lintManifest(manifest: ManifestItem[]): string[] {
+  const errors: string[] = [];
+  for (const i of manifest) {
+    const shape = lintMatchShape(i);
+    // a `match` that is not an object has no keys to lint: say so once and skip every check that reads it
+    const hasMatch = shape.length === 0;
+    errors.push(...lintValues(i), ...shape, ...(hasMatch ? lintMatch(i) : []));
+    if (i.expected === 'clean') {
+      if (i.check !== '*') errors.push(`manifest item ${i.id}: a clean item must use check "*", got "${i.check}"`);
+      const keys = hasMatch ? Object.entries(i.match).filter(([, v]) => v !== undefined).map(([k]) => k) : [];
+      if (keys.length > 0) errors.push(`manifest item ${i.id}: a clean item must have an empty match, got ${keys.join(', ')}`);
+    } else if (i.check === '*') {
+      errors.push(`manifest item ${i.id}: check "*" is only allowed on a clean item`);
+    }
+    if (hasMatch && i.expected === 'finding' && Object.values(i.match).every((v) => v === undefined)) {
+      errors.push(`manifest item ${i.id}: a planted bug needs a non-empty match object (empty match accepts any finding on ${i.route})`);
+    }
+    if (i.pending && !(i.pendingReason ?? '').trim()) {
+      errors.push(`manifest item ${i.id}: a pending item needs a pendingReason that says why no check detects it yet`);
+    }
+    if (!i.pending && i.pendingReason !== undefined) {
+      errors.push(`manifest item ${i.id}: has a pendingReason but is not pending; remove the reason with the flag`);
+    }
+  }
+  return errors;
+}
+
+export function gate(score: Score): { pass: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  if (score.recall < 1) reasons.push(`recall ${(score.recall * 100).toFixed(0)}%, missed: ${score.missed.join(', ')}`);
+  if (score.applicable > 0 && score.exitCode !== 1) reasons.push(`planted bugs present but the run exited ${score.exitCode}`);
+  if (score.falsePositives.length > 0) {
+    reasons.push(
+      `${score.falsePositives.length} false positive(s)${score.trapHits.length ? `, trap hits: ${score.trapHits.join(', ')}` : ''}: ${score.falsePositives
+        .map((f) => `${f.source} ${f.route} ${f.selector ?? f.message}`)
+        .join('; ')}`,
+    );
+  }
+  if (score.cleanRouteFindings > 0) reasons.push(`${score.cleanRouteFindings} finding(s) on clean control route(s): ${score.cleanRouteHits.join(', ')}`);
+  if (score.incompletePasses.length > 0) {
+    reasons.push(`${score.incompletePasses.length} page pass(es) did not complete, so a clean control or trap on them tested nothing: ${score.incompletePasses.join('; ')}`);
+  }
+  if (score.unvisited.length > 0) reasons.push(`clean control(s) and trap(s) whose route no completed page pass reached: ${score.unvisited.join(', ')}`);
+  if (score.budgetExhausted) reasons.push('the run exhausted its budget, so it did not test everything');
+  if (score.pending.found > 0) {
+    reasons.push(`${score.pending.found} pending item(s) are now detected; remove the pending flag and its reason from the manifest in the change that added the check`);
+  }
+  return { pass: reasons.length === 0, reasons };
+}

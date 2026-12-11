@@ -1,0 +1,136 @@
+import type { Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { respond } from '../../../test/helpers/static-server';
+import { overflow } from '../src/index';
+import { createEnv, summarize, type Env } from './helpers';
+
+const bigPage = () => {
+  const spans = '<span>x</span> '.repeat(20_000);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>big</title><style>body{margin:0}#wide{width:900px;height:10px;background:#ccc}</style></head><body><main><h1>Big</h1><div id="wide">w</div>${spans}</main></body></html>`;
+};
+
+const bigCleanPage = () =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>big</title></head><body><main><h1>Big</h1>${'<span>x</span> '.repeat(20_000)}</main></body></html>`;
+
+describe('overflow check', () => {
+  let env: Env;
+  beforeAll(async () => {
+    env = await createEnv({ routes: { '/overflow/big.html': respond.html(bigPage()), '/overflow/big-clean.html': respond.html(bigCleanPage()) } });
+  });
+  afterAll(() => env.close());
+
+  const run = (path: string, width = 1440, extra: Partial<Parameters<Env['run']>[0]> = {}) =>
+    env.run({ path: `/overflow/${path}`, width, checks: [overflow], ...extra });
+
+  it('flags a clipped name at 375 but not at 1440', async () => {
+    const at375 = await run('trigger-clipped-name.html', 375);
+    expect(summarize(at375)).toHaveLength(1);
+    const f = at375.findings[0]!;
+    expect(f).toMatchObject({ checkId: 'overflow', severity: 'high', gating: true });
+    expect(f.target).toMatch(/^clip:/);
+    expect(f.selector).toContain('card');
+    expect(f.details).toMatchObject({ kind: 'clip' });
+    expect(summarize(await run('trigger-clipped-name.html', 1440))).toEqual([]);
+  });
+
+  it('flags a table that makes the page scroll sideways at 375 and 768, not at 1440', async () => {
+    for (const width of [375, 768]) {
+      const r = await run('trigger-sideways-table.html', width);
+      expect(summarize(r), String(width)).toHaveLength(1);
+      expect(r.findings[0]!.target).toMatch(/^page-scroll:.*table/);
+      expect(r.findings[0]!.selector).toContain('table');
+      expect(r.findings[0]!.gating).toBe(true);
+    }
+    expect(summarize(await run('trigger-sideways-table.html', 1440))).toEqual([]);
+  });
+
+  describe('re-check after the wait', () => {
+    // The check waits 1000 ms between its two measurements. The test replaces that wait with a deterministic event:
+    // either the page's overflow goes away (transient) or it stays (control).
+    async function measureWithWait(onWait: (page: Page) => Promise<void>) {
+      const context = await env.browser.newContext({ viewport: { width: 375, height: 812 } });
+      try {
+        const page = await context.newPage();
+        await page.goto(`${env.server.url}/overflow/trigger-transient.html`);
+        const waitsSeen: number[] = [];
+        const clockless = new Proxy(page, {
+          get(target, prop, receiver) {
+            if (prop === 'waitForTimeout') {
+              return async (ms: number) => {
+                waitsSeen.push(ms);
+                await onWait(target);
+              };
+            }
+            const value = Reflect.get(target, prop, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        const session = overflow.create({
+          route: '/overflow/trigger-transient', url: page.url(), origin: env.server.url,
+          viewport: { width: 375, height: 812, isMobile: true }, suppressions: [], devServer: false,
+          phase: () => 'load', links: { check: async () => ({ status: 200, method: 'HEAD' }) }, excludes: [],
+        });
+        await session.collect(clockless);
+        return { findings: await session.evaluate(), waitsSeen };
+      } finally {
+        await context.close();
+      }
+    }
+
+    it('overflow keeps an overflow that is still there at the re-check (positive control)', async () => {
+      const { findings, waitsSeen } = await measureWithWait(async () => {});
+      expect(waitsSeen).toEqual([1000]);
+      expect(findings.map((f) => f.target)).toEqual(['page-scroll:#wide']);
+    });
+
+    it('overflow drops an overflow that is gone at the re-check', async () => {
+      const { findings, waitsSeen } = await measureWithWait((page) => page.evaluate('window.__removeOverflow()').then(() => undefined));
+      expect(waitsSeen).toEqual([1000]);
+      expect(findings).toEqual([]);
+    });
+  });
+
+  it('finishes a 20,000-element page and reports the 5000-element cap in details', async () => {
+    const started = Date.now();
+    const r = await run('big.html', 375, { timeouts: { networkIdleMs: 2000, settleMs: 100 } });
+    expect(Date.now() - started).toBeLessThan(20_000);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]!.details).toMatchObject({ capped: true, examined: 5000 });
+    expect(r.findings[0]!.details!.totalElements).toBeGreaterThan(20_000);
+  });
+
+  it('warns about the cap on a 20,000-element page with no overflow', async () => {
+    const r = await run('big-clean.html', 375, { timeouts: { networkIdleMs: 2000, settleMs: 100 } });
+    expect(r.findings).toEqual([]);
+    expect(r.warnings).toEqual([expect.stringMatching(/^overflow examined 5000 of 20\d{3} elements/)]);
+  });
+
+  it.each([
+    'clean-page',
+    'clean-ellipsis',
+    'clean-line-clamp',
+    'clean-sr-only',
+    'clean-carousel',
+    'clean-pre-scroll',
+    'clean-scroll-container',
+    'clean-hidden-body',
+  ])('raises nothing on %s at 375 and 1440', async (name) => {
+    for (const width of [375, 1440]) {
+      const r = await run(`${name}.html`, width);
+      expect(summarize(r), `${name}@${width}`).toEqual([]);
+      expect(r.warnings, `${name}@${width}`).toEqual([]);
+    }
+  });
+
+  it('marks a finding suppressed (kept, not gating) when the spec ignores an ancestor selector', async () => {
+    const r = await run('trigger-sideways-table.html', 375, {
+      checksConfig: { overflow: { ignore: [{ pattern: '.wrap', reason: 'wide table on purpose' }] } },
+    });
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ gating: false, suppressedBy: { pattern: '.wrap' } });
+    const clipped = await run('trigger-clipped-name.html', 375, {
+      checksConfig: { overflow: { ignore: [{ pattern: '.card' }] } },
+    });
+    expect(clipped.findings[0]).toMatchObject({ gating: false, suppressedBy: { pattern: '.card' } });
+  });
+});

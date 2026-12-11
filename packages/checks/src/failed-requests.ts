@@ -1,0 +1,197 @@
+import type { Page } from 'playwright';
+import {
+  matchesRequestPattern,
+  parseRequestPattern,
+  type ParsedRequestPattern,
+  type Suppression,
+} from '@smokejumper/spec';
+import type { CheckContext, CheckPlugin, CheckSession, RawFinding, Severity } from '@smokejumper/core';
+
+const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
+const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
+
+interface Seen {
+  target: string;
+  message: string;
+  severity: Severity;
+  gating: boolean;
+  request: { method: string; url: string; status?: number; resourceType?: string; failure?: string };
+  phase: string;
+  cors?: boolean;
+}
+
+function pathOf(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.pathname + u.search;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * A request to another origin in a target: the host (and port) without the scheme, then the path. A leading
+ * `scheme://host` is stripped by `normalizeTarget`, so the full URL would give the same fingerprint as the same path on
+ * the page's own origin (D211).
+ */
+function hostAndPath(url: string): string {
+  try {
+    return new URL(url).host + pathOf(url);
+  } catch {
+    return url;
+  }
+}
+
+function isPrefetch(req: { headers(): Record<string, string> }): boolean {
+  const h = req.headers();
+  return (
+    (h['purpose'] ?? '').toLowerCase() === 'prefetch' ||
+    (h['sec-purpose'] ?? '').toLowerCase().includes('prefetch') ||
+    h['next-router-prefetch'] === '1'
+  );
+}
+
+class FailedRequestsSession implements CheckSession {
+  private readonly seen = new Map<string, Seen>();
+  private readonly patterns: Array<{ suppression: Suppression; parsed: ParsedRequestPattern }> = [];
+
+  constructor(private readonly ctx: CheckContext) {
+    for (const suppression of ctx.suppressions) {
+      try {
+        this.patterns.push({ suppression, parsed: parseRequestPattern(suppression.pattern) });
+      } catch {
+        // invalid patterns are rejected when the spec is parsed
+      }
+    }
+  }
+
+  private add(entry: Seen): void {
+    if (!this.seen.has(entry.target)) this.seen.set(entry.target, entry);
+  }
+
+  /** Cross-origin scripts and stylesheets break the page; other cross-origin failures (beacons, analytics, images) stay ignored (R2). */
+  private addCrossOrigin(req: { method(): string; url(): string; resourceType(): string }, outcome: string, extra: { status?: number; failure?: string }): void {
+    const type = req.resourceType();
+    if (type !== 'script' && type !== 'stylesheet') return;
+    this.add({
+      target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
+      message: `Cross-origin ${type} ${req.url()} failed: ${outcome}`,
+      severity: 'medium',
+      gating: true,
+      request: { method: req.method(), url: req.url(), resourceType: type, ...extra },
+      phase: this.ctx.phase(),
+    });
+  }
+
+  /** A fetch or XHR to an origin named in apiOrigins (D154): reported like a same-origin one, with the host and path in the target (D211). */
+  private addApiOrigin(
+    req: { method(): string; url(): string; resourceType(): string },
+    outcome: string,
+    detail: string,
+    extra: { status?: number; failure?: string },
+  ): boolean {
+    const type = req.resourceType();
+    if ((type !== 'fetch' && type !== 'xhr') || !(this.ctx.apiOrigins ?? []).includes(new URL(req.url()).origin)) return false;
+    this.add({
+      target: `${req.method()} ${hostAndPath(req.url())} ${outcome}`,
+      message: `${req.method()} ${req.url()} ${detail} (${type}) on an API origin`,
+      severity: 'high',
+      gating: true,
+      request: { method: req.method(), url: req.url(), resourceType: type, ...extra },
+      phase: this.ctx.phase(),
+    });
+    return true;
+  }
+
+  async setup(page: Page): Promise<void> {
+    page.on('response', (res) => {
+      const status = res.status();
+      if (status < 400) return;
+      const req = res.request();
+      if (isPrefetch(req)) return;
+      if (new URL(req.url()).origin !== this.ctx.origin) {
+        if (!this.addApiOrigin(req, `${status}`, `returned ${status}`, { status })) this.addCrossOrigin(req, `${status}`, { status });
+        return;
+      }
+      const path = pathOf(req.url());
+      const isFavicon = new URL(req.url()).pathname === '/favicon.ico';
+      const type = req.resourceType();
+      this.add({
+        target: `${req.method()} ${path} ${status}`,
+        message: `${req.method()} ${path} returned ${status} (${type})`,
+        severity: isFavicon ? 'low' : HIGH_TYPES.has(type) ? 'high' : 'medium',
+        gating: !isFavicon,
+        request: { method: req.method(), url: req.url(), status, resourceType: type },
+        phase: this.ctx.phase(),
+      });
+    });
+    page.on('requestfailed', (req) => {
+      if (isPrefetch(req)) return;
+      const failure = req.failure()?.errorText ?? 'failed';
+      if (failure.includes('ERR_ABORTED')) return;
+      if (new URL(req.url()).origin !== this.ctx.origin) {
+        if (!this.addApiOrigin(req, failure, `failed: ${failure}`, { failure })) this.addCrossOrigin(req, failure, { failure });
+        return;
+      }
+      const path = pathOf(req.url());
+      const type = req.resourceType();
+      this.add({
+        target: `${req.method()} ${path} ${failure}`,
+        message: `${req.method()} ${path} failed: ${failure} (${type})`,
+        severity: HIGH_TYPES.has(type) ? 'high' : 'medium',
+        gating: true,
+        request: { method: req.method(), url: req.url(), resourceType: type, failure },
+        phase: this.ctx.phase(),
+      });
+    });
+    page.on('console', (msg) => {
+      if (msg.type() !== 'error') return;
+      const text = msg.text();
+      if (!/blocked by CORS policy/.test(text)) return;
+      const url = CORS_URL.exec(text)?.[1];
+      const path = url ? pathOf(url) : text.slice(0, 120);
+      this.add({
+        target: `cors:${path}`,
+        message: `Request to ${url ?? 'another origin'} was blocked by CORS policy`,
+        severity: 'high',
+        gating: true,
+        request: { method: 'GET', url: url ?? '' },
+        phase: this.ctx.phase(),
+        cors: true,
+      });
+    });
+  }
+
+  async collect(): Promise<void> {}
+
+  async evaluate(): Promise<RawFinding[]> {
+    return [...this.seen.values()].map((s): RawFinding => {
+      const match = s.cors
+        ? undefined
+        : this.patterns.find((p) =>
+            matchesRequestPattern(p.parsed, {
+              method: s.request.method,
+              url: s.request.url,
+              ...(s.request.status !== undefined ? { status: s.request.status } : {}),
+            }),
+          );
+      const finding: RawFinding = {
+        checkId: 'failed-requests',
+        severity: s.severity,
+        gating: s.gating && match === undefined,
+        message: s.message,
+        target: s.target,
+        request: s.request,
+        details: { phase: s.phase },
+      };
+      if (match) finding.suppressedBy = match.suppression;
+      return finding;
+    });
+  }
+}
+
+export const failedRequests: CheckPlugin = {
+  id: 'failed-requests',
+  listener: true,
+  create: (ctx) => new FailedRequestsSession(ctx),
+};

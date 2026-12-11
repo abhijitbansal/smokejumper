@@ -1,0 +1,596 @@
+import { createHash } from 'node:crypto';
+import { chromium, request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
+import {
+  ConfigError,
+  resolveSpecUrl,
+  matchesExcludeGlobs,
+  routeMatches,
+  CHECK_KEYS,
+  DEFAULT_LOGIN_PATHS,
+  type ChecksConfig,
+  type HttpOptions,
+  type Spec,
+} from '@smokejumper/spec';
+import { InfraError, RunInterruptedError } from './errors';
+import { apiContextOptions, httpContextOptions } from './http-access';
+import { createLinkStatusCache } from './link-status';
+import { runFlowPass } from './flow-pass';
+import { classifyLanding, isSameSiteMove } from './landing';
+import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
+import { pageKey } from './page-key';
+import { redactText } from './redact';
+import { mergePassWarnings, type PassWarning } from './pass-warnings';
+import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
+
+/** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
+const MAX_ORIGIN_MOVES = 3;
+
+interface Job {
+  route: string;
+  url: string;
+  width: number;
+  spec?: Spec;
+  discover: boolean;
+  key: string;
+}
+
+function normalizeUrl(raw: string, base?: string): string {
+  const u = new URL(raw, base);
+  u.hash = '';
+  return u.href; // a trailing slash is kept: some servers serve /dir/ and 404 /dir
+}
+
+function specForPath(specs: Spec[], pathname: string): Spec | undefined {
+  return (
+    specs.find((s) => s.frontmatter.route === pathname) ?? specs.find((s) => routeMatches(s.frontmatter.route, pathname))
+  );
+}
+
+function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefined): number | undefined {
+  if (patternUsed !== undefined && checkId in CHECK_KEYS) {
+    const kind = CHECK_KEYS[checkId as keyof ChecksConfig];
+    const list = (spec.frontmatter.checks as Record<string, Record<string, Array<{ pattern: string }>> | undefined>)[checkId]?.[kind] ?? [];
+    const i = list.findIndex((s) => s.pattern === patternUsed);
+    const line = i >= 0 ? spec.lines[`checks.${checkId}.${kind}.${i}`] : undefined;
+    if (line !== undefined) return line;
+  }
+  return spec.lines.route;
+}
+
+export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutcome> {
+  const started = Date.now();
+  const startedAt = new Date(started).toISOString();
+  const browser: Browser = deps.browser ?? (await chromium.launch({ headless: true }));
+  const caches = new Map<string, Promise<{ api: APIRequestContext; links: LinkStatusCache; dispose?: () => Promise<void> }>>();
+  const pages: PageResult[] = [];
+  const findings: RunOutcome['findings'] = [];
+  // Run-level warnings (origin moves, skipped links, round notes) in the order they are produced; the warnings of the
+  // passes are collected apart and merged into a fixed order at the end (D203).
+  const warnings: string[] = [];
+  const passWarnings: PassWarning[] = [];
+  const flowResults: FlowResult[] = [];
+  const judgments: Judgment[] = [];
+  let budgetExhausted = false;
+  const keyOwners = new Map<string, string>();
+  // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
+  // keeps the plain key and every other one gets a short hash of its URL, in job-creation order.
+  const keyFor = (route: string, url: string, width: number): string => {
+    const base = pageKey(route, url, 0).slice(0, -2);
+    const owner = keyOwners.get(base);
+    if (owner === undefined) keyOwners.set(base, url);
+    const unique = owner === undefined || owner === url ? base : `${base}-v${createHash('sha1').update(url).digest('hex').slice(0, 6)}`;
+    return `${unique}@${width}`;
+  };
+
+  const authFor = (name: string | undefined) => {
+    const key = name ?? 'none';
+    let p = caches.get(key);
+    if (!p) {
+      p = (async () => {
+        let storageState: string | undefined;
+        if (name !== undefined) {
+          if (!deps.auth) throw new InfraError(`spec requires auth state "${name}" but no auth provider was given`);
+          storageState = await deps.auth.storageStatePath(name);
+        }
+        // Probes of the app under test carry the http options; a probe of any other origin (a spec page on another
+        // site, D154) goes through a context that has none, so a secret never reaches it.
+        const plain = await pwRequest.newContext({ ...(storageState ? { storageState } : {}), ...httpContextOptions(plan.http) });
+        // With no header and no credential there is nothing to keep from another origin: one context serves them all.
+        if (!hasAccess) return { api: plain, links: createLinkStatusCache(plain) };
+        // One context per trusted origin: its Basic credentials are tied to that origin, so a crawl that moves to
+        // `www.` or `https` needs its own (F9). The origin of `baseURL` is made now, so a failure ends the run here;
+        // another trusted origin is made when its first probe asks.
+        const secured = new Map<string, Promise<{ context: APIRequestContext; cache: LinkStatusCache }>>();
+        const securedFor = (origin: string) => {
+          let entry = secured.get(origin);
+          if (!entry) {
+            entry = pwRequest
+              .newContext({ ...(storageState ? { storageState } : {}), ...apiContextOptions(plan.http, origin) })
+              .then((context) => ({ context, cache: createLinkStatusCache(context) }));
+            secured.set(origin, entry);
+          }
+          return entry;
+        };
+        try {
+          await securedFor(new URL(plan.baseURL).origin);
+        } catch (e) {
+          await plain.dispose();
+          throw e;
+        }
+        const without = createLinkStatusCache(plain);
+        const links: LinkStatusCache = {
+          check: async (url) => {
+            // a URL that does not parse goes to the plain probe, which answers it as a failed request (F19)
+            let origin: string | undefined;
+            try {
+              origin = new URL(url).origin;
+            } catch {
+              origin = undefined;
+            }
+            if (origin === undefined || !trustedOrigins.has(origin)) return without.check(url);
+            return (await securedFor(origin)).cache.check(url);
+          },
+        };
+        return {
+          api: plain,
+          links,
+          dispose: async () => {
+            await plain.dispose();
+            for (const entry of secured.values()) {
+              try {
+                await (await entry).context.dispose();
+              } catch {
+                // creation failed earlier
+              }
+            }
+          },
+        };
+      })();
+      caches.set(key, p);
+    }
+    return p;
+  };
+
+  // The http options (D154) belong to the app under test: a page of a spec that names another site's URL gets none.
+  const trustedOrigins = new Set([new URL(plan.baseURL).origin]);
+  const httpFor = (url: string): HttpOptions | undefined =>
+    plan.http !== undefined && trustedOrigins.has(new URL(url).origin) ? plan.http : undefined;
+  // The origins a crawl moved away from (D145, D179): a link to one of them is the same app, so it is mapped onto the
+  // crawl origin instead of being dropped as another origin.
+  const movedFrom = new Set<string>();
+  // Whether `http` holds a header or a credential that a crawl must not hand to an origin it only passed through (D198).
+  const hasAccess = Object.keys(plan.http?.headers ?? {}).length > 0 || plan.http?.credentials !== undefined;
+
+  const refreshNotes = new Set<string>();
+  /**
+   * A page of a spec with `auth` was sent to the login page: sign in again with the state's setup script (once per
+   * run, however many pages ask) and return the new state file, or null when that is not possible (D141).
+   */
+  async function refreshAuth(authName: string, route: string): Promise<string | null> {
+    if (!deps.auth?.refresh) return null;
+    try {
+      const path = await deps.auth.refresh(authName);
+      if (path !== null) refreshNotes.add(`auth state "${authName}" looked expired (${route} was sent to the login page); setup ran again`);
+      return path;
+    } catch (e) {
+      // a setup script that is missing or has no default function is the config error it is when the state file is
+      // absent (exit 2 with the partial report), not a note that lets every page gate
+      if (e instanceof ConfigError) throw e;
+      refreshNotes.add(`auth state "${authName}" could not be refreshed: ${(e as Error).message.split('\n')[0]}`);
+      return null;
+    }
+  }
+  const sentToLogin = (found: RunOutcome['findings'] | PagePassResult['findings']): boolean =>
+    found.some((f) => f.checkId === 'page' && f.target === 'redirected-to-login');
+
+  // Progress: one `deps.log.info` line per finished pass, numbered out of the passes scheduled so far (a crawl adds
+  // a round of passes at a time). A pass's warnings stream through `deps.log.debug`, so `--verbose` shows them as
+  // they happen.
+  let scheduled = 0;
+  let finished = 0;
+  const reportProgress = (label: string, outcome: { findings: number; warnings: string[]; startedAt: number } | 'skipped'): void => {
+    finished++;
+    const counter = `[${finished}/${scheduled}] ${label}`;
+    if (outcome === 'skipped') {
+      deps.log.info(`${counter} skipped (time budget)`);
+      return;
+    }
+    for (const w of outcome.warnings) deps.log.debug(`${label}: ${w}`);
+    const seconds = ((Date.now() - outcome.startedAt) / 1000).toFixed(1);
+    deps.log.info(`${counter} ${outcome.findings} ${outcome.findings === 1 ? 'finding' : 'findings'} ${seconds}s`);
+  };
+
+  /**
+   * The page of a pass in a progress line. A crawl visits `/p/1` and `/p/2` of one route `/p/:id`, so there it names the
+   * path and query when they differ from the route; a run keeps the route. Redacted like every URL in the report (D178).
+   */
+  const passLabel = (job: Job): string => {
+    if (plan.mode !== 'crawl') return `${job.route}@${job.width}`;
+    const url = new URL(job.url);
+    return `${redactText(url.pathname + url.search)}@${job.width}`;
+  };
+
+  async function runJob(job: Job): Promise<string[]> {
+    const label = passLabel(job);
+    if (Date.now() >= plan.deadline) {
+      budgetExhausted = true;
+      pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });
+      reportProgress(label, 'skipped');
+      return [];
+    }
+    const startedAt = Date.now();
+    const authName = job.spec?.frontmatter.auth;
+    const { links } = await authFor(authName);
+    const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+    const key = job.key;
+    const pass = (state: string | undefined) =>
+      runPagePass({
+        browser,
+        route: job.route,
+        url: job.url,
+        width: job.width,
+        checks: deps.checks,
+        ...(job.spec ? { checksConfig: job.spec.frontmatter.checks } : {}),
+        ...(state ? { storageState: state } : {}),
+        ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
+        ...(httpFor(job.url) ? { http: httpFor(job.url) } : {}),
+        ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
+        ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
+        crawl: plan.mode === 'crawl',
+        devServer: plan.devServer,
+        links,
+        excludes: plan.excludes,
+        runDir: plan.runDir,
+        key,
+      });
+    let result = await pass(storageState);
+    if (authName !== undefined && sentToLogin(result.findings)) {
+      const fresh = await refreshAuth(authName, job.route);
+      if (fresh) result = await pass(fresh);
+    }
+    const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
+    pages.push(page);
+    for (const message of result.warnings) passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
+    for (const f of result.findings) {
+      const evidence: Evidence = { ...f.evidence };
+      const out = { ...f, evidence } as RunOutcome['findings'][number];
+      if (job.spec) {
+        out.specId = job.spec.id;
+        evidence.specFile = job.spec.relFile;
+        const line = specLineFor(job.spec, f.checkId, f.suppressedBy?.pattern);
+        if (line !== undefined) evidence.specLine = line;
+      }
+      findings.push(out);
+    }
+    reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
+    return job.discover ? result.links : [];
+  }
+
+  async function runFlowJob(spec: Spec, width: number, key: string): Promise<void> {
+    const route = spec.frontmatter.route;
+    const url = resolveSpecUrl(plan.baseURL, spec.frontmatter.url ?? route);
+    const label = `${route}@${width}:flows`;
+    if (Date.now() >= plan.deadline) {
+      budgetExhausted = true;
+      pages.push({ route, url, viewport: width, specId: spec.id, kind: 'flows', status: null, durationMs: 0, metrics: {}, skipped: 'time' });
+      reportProgress(label, 'skipped');
+      return;
+    }
+    const startedAt = Date.now();
+    const authName = spec.frontmatter.auth;
+    const { links } = await authFor(authName);
+    const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+    const pass = (state: string | undefined) =>
+      runFlowPass({
+        browser,
+        spec,
+        baseURL: plan.baseURL,
+        width,
+        checks: deps.checks.filter((c) => c.listener),
+        checksConfig: spec.frontmatter.checks,
+        ...(state ? { storageState: state } : {}),
+        ...(plan.loginPaths ? { loginPaths: plan.loginPaths } : {}),
+        ...(httpFor(url) ? { http: httpFor(url) } : {}),
+        ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
+        devServer: plan.devServer,
+        links,
+        excludes: plan.excludes,
+        runDir: plan.runDir,
+        key,
+        flows: deps.flows as NonNullable<RunDeps['flows']>,
+        ...(deps.judge ? { judge: deps.judge } : {}),
+      });
+    let result = await pass(storageState);
+    if (authName !== undefined && sentToLogin(result.findings)) {
+      const fresh = await refreshAuth(authName, route);
+      if (fresh) result = await pass(fresh);
+    }
+    pages.push(result.page);
+    flowResults.push(...result.flows);
+    judgments.push(...result.judgments);
+    for (const message of result.warnings) passWarnings.push({ route, kind: 'flows', width, message });
+    for (const f of result.findings) {
+      const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
+      const line = specLineFor(spec, f.checkId, f.suppressedBy?.pattern);
+      if (line !== undefined) evidence.specLine = line;
+      findings.push({ ...f, evidence });
+    }
+    reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
+  }
+
+  /**
+   * Runs `fn` over `items` with `size` workers. After the first error no worker takes a new item, the items
+   * already running finish (their results are kept), and then the error is thrown as a `PoolFailure`.
+   */
+  async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>): Promise<void> {
+    let next = 0;
+    let failure: PoolFailure | undefined;
+    const worker = async (): Promise<void> => {
+      for (let i = next++; i < items.length && failure === undefined; i = next++) {
+        try {
+          await fn(items[i] as T);
+        } catch (e) {
+          failure ??= new PoolFailure(e);
+          return;
+        }
+      }
+    };
+    await Promise.allSettled(Array.from({ length: Math.max(1, Math.min(size, items.length)) }, worker));
+    if (failure) throw failure;
+  }
+
+  let crash: PoolFailure | undefined;
+  try {
+    if (plan.mode === 'run') {
+      const jobs: Job[] = plan.targets.flatMap((t) =>
+        t.viewports.map((width): Job => ({
+          route: t.spec.frontmatter.route,
+          url: resolveSpecUrl(plan.baseURL, t.url),
+          width,
+          spec: t.spec,
+          discover: false,
+          key: keyFor(t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width),
+        })),
+      );
+      const flowJobs = deps.flows
+        ? plan.targets
+            .filter((t) => t.spec.frontmatter.flows.length > 0)
+            .map((t) => {
+              const width = t.flowViewport ?? Math.max(...t.viewports);
+              return { spec: t.spec, width, key: `${keyFor(t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width)}-flows` };
+            })
+        : [];
+      const work: Array<() => Promise<void>> = [
+        ...jobs.map((job) => async () => void (await runJob(job))),
+        ...flowJobs.map((f) => () => runFlowJob(f.spec, f.width, f.key)),
+      ];
+      scheduled = work.length;
+      await pool(work, plan.concurrency, (w) => w());
+    } else {
+      const crawl = plan.crawl;
+      if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
+      const startURL = normalizeUrl(crawl.startURL);
+      let origin = new URL(startURL).origin;
+      trustedOrigins.add(origin);
+      const widest = Math.max(...crawl.viewports);
+      const visited = new Set<string>();
+      let capped = 0;
+
+      const isExcluded = (pathname: string): boolean => matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
+
+      const admit = async (link: string, isStart: boolean): Promise<string | null> => {
+        // A link that names an origin the crawl moved away from is the same page on the current origin; any other
+        // origin is dropped below and never probed (R6).
+        const linkURL = new URL(link);
+        const url = linkURL.origin !== origin && movedFrom.has(linkURL.origin) ? normalizeUrl(linkURL.pathname + linkURL.search, origin) : link;
+        if (new URL(url).origin !== origin) {
+          const note = `link to another origin ${url} not probed or visited`;
+          if (!warnings.includes(note)) warnings.push(note);
+          return null;
+        }
+        const pathname = new URL(url).pathname;
+        const spec = specForPath(plan.specs, pathname);
+        const { links } = await authFor(spec?.frontmatter.auth);
+        if (isExcluded(pathname)) {
+          if (isStart) {
+            // a crawl that starts on an excluded path would visit nothing and read as a pass
+            throw new InfraError(`cannot crawl ${url}: the start path ${pathname} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+          }
+          return null;
+        }
+        let res = await links.check(url);
+        // A start URL that the probe saw leave its origin: another scheme or a `www.` change of the same site moves the
+        // crawl origin there and probes again from it, until the landing origin is stable (at most MAX_ORIGIN_MOVES
+        // moves, each a same-site move): `http://a.com` to `https://a.com` to `https://www.a.com` is one chain (D145,
+        // D179). Anywhere else is an error, not an empty crawl.
+        // `http.headers` and `http.credentials` go to the origin the user typed and to the one the start URL finally
+        // lands on, never to a hop it passes through and never to an origin reached by a downgrade from https to http
+        // (D198). So a moved-to origin is probed without them first: a further move shows it was a hop, and no further
+        // move shows it is the last origin, which is then trusted and probed again with them.
+        let movedOrigin = false;
+        let probedFrom = url;
+        let moves = 0;
+        let downgraded = false;
+        // the origin that was trusted in this loop and probed again with access: if that probe moves on, it was a hop
+        let reprobed: string | null = null;
+        while (isStart) {
+          const to = normalizeUrl(res.finalUrl ?? probedFrom);
+          if (new URL(to).origin === origin) {
+            if (downgraded || trustedOrigins.has(origin)) break;
+            // trusted even when `http` holds no header: the page pass takes the TLS opt-out from the same options
+            trustedOrigins.add(origin);
+            if (!hasAccess) break;
+            reprobed = origin;
+            res = await links.check(probedFrom);
+            continue;
+          }
+          // a hop that moves on only for an authorized request was trusted for that one re-probe (D198); it is not the
+          // last origin, so it stops being trusted and no later probe or page of it carries the header (D228)
+          if (reprobed === origin) {
+            trustedOrigins.delete(origin);
+            reprobed = null;
+          }
+          if (!isSameSiteMove(probedFrom, to)) {
+            throw new InfraError(`cannot crawl ${url}: it redirects to ${to}, another site; start the crawl at ${to} to crawl that site`);
+          }
+          if (moves === MAX_ORIGIN_MOVES) {
+            throw new InfraError(`cannot crawl ${url}: it changes origin more than ${MAX_ORIGIN_MOVES} times (the last redirect goes to ${to}); start the crawl at that URL`);
+          }
+          moves++;
+          // sticky while the chain stays on http: https to http://www. to http://apex is one downgrade, not two moves
+          downgraded = new URL(to).protocol === 'http:' && (downgraded || new URL(probedFrom).protocol === 'https:');
+          movedFrom.add(origin);
+          origin = new URL(to).origin;
+          movedOrigin = true;
+          warnings.push(`crawl origin moved to ${origin}`);
+          probedFrom = to;
+          res = await links.check(to);
+        }
+        if (downgraded) {
+          warnings.push(
+            // an origin the user typed stays trusted even when a chain comes back to it over http
+            `crawl origin ${origin} was reached by a downgrade from https to http${hasAccess && !trustedOrigins.has(origin) ? '; http.headers and http.credentials are not sent to it' : ''}`,
+          );
+        }
+        const html = (res.contentType ?? '').toLowerCase().includes('html');
+        // a probe that stopped at an off-origin redirect has no body to judge; the landing checks below decide
+        if (res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true)) {
+          if (isStart) {
+            throw new InfraError(
+              `cannot crawl ${url}: ${res.status === null ? (res.error ?? 'network error') : `status ${res.status}`}${html || res.status === null ? '' : ' (not HTML)'}`,
+            );
+          }
+          return null;
+        }
+        const final = normalizeUrl(res.finalUrl ?? probedFrom);
+        // The probe followed a redirect. For a page the spec asked for that is a problem to report, so the page is
+        // kept as requested and the page pass finds the same redirect and gates (D141). Any other link is crawled
+        // where it landed, or skipped when that is another origin.
+        // After a move the page is judged as the requested path on the new origin, so a start that lands on the login
+        // page still gates there instead of becoming the crawl's first page.
+        const requested = movedOrigin ? normalizeUrl(new URL(new URL(url).pathname + new URL(url).search, origin).href) : url;
+        // A spec with `auth` signs in, so a landing on another path of its origin is a problem too, as in the page pass
+        // (D181): the probe carries the same saved login, and a sign-in `loginPaths` does not know must not be crawled.
+        const problem = classifyLanding(requested, final, {
+          loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS,
+          signedIn: spec?.frontmatter.auth !== undefined,
+        });
+        // A start URL sent to the login page is kept whether or not a spec covers it: crawling the login page as the
+        // first page would read PASS for an app the crawl never got into (D173).
+        const keepRequested =
+          ((problem === 'redirected-offsite' || problem === 'redirected-elsewhere') && spec !== undefined) ||
+          (problem === 'redirected-to-login' && (spec !== undefined || isStart));
+        if (problem === 'redirected-offsite' && !keepRequested) {
+          // the landing URL as origin and path only: an identity provider's carries state, nonce and client_id (D178)
+          warnings.push(`cross-origin redirect from ${url} to ${new URL(final).origin}${new URL(final).pathname}; not visited`);
+          return null;
+        }
+        const admitted = keepRequested ? normalizeUrl(requested) : final;
+        // A redirect can land on a path the requested one did not name: `/bye` to `/logout` must not be visited (F27).
+        const landedPath = new URL(admitted).pathname;
+        if (isExcluded(landedPath)) {
+          if (isStart) {
+            throw new InfraError(`cannot crawl ${url}: it lands on ${landedPath}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+          }
+          // the path only: a query can carry a credential
+          const where = new URL(url);
+          // one line per link, however many pages of the round carry it
+          const note = `link ${where.origin}${where.pathname} redirects to the excluded path ${landedPath}; not visited`;
+          if (!warnings.includes(note)) warnings.push(note);
+          return null;
+        }
+        if (problem === 'redirected-to-login' && !keepRequested) {
+          // crawled where it lands, as before (D173), but a reader of the report must be able to see the sign-in wall
+          const note = `${new URL(url).pathname} was redirected to the login page (${landedPath}); the crawl checked the login page, not the page behind it`;
+          if (!warnings.includes(note)) warnings.push(note);
+        }
+        if (visited.has(admitted)) return null;
+        if (visited.size >= crawl.maxPages) {
+          capped++;
+          return null;
+        }
+        visited.add(admitted);
+        return admitted;
+      };
+
+      let frontier: string[] = [];
+      const first = await admit(startURL, true);
+      if (first) frontier = [first];
+      let round = 0;
+      while (frontier.length > 0) {
+        round++;
+        deps.log.info(`round ${round}: ${frontier.length} new ${frontier.length === 1 ? 'page' : 'pages'}`);
+        const discovered: string[][] = [];
+        const jobs: Job[] = frontier.flatMap((url) => {
+          const pathname = new URL(url).pathname;
+          const spec = specForPath(plan.specs, pathname);
+          return crawl.viewports.map((width): Job => ({
+            route: spec ? spec.frontmatter.route : pathname,
+            url,
+            width,
+            ...(spec ? { spec } : {}),
+            discover: width === widest,
+            key: keyFor(spec ? spec.frontmatter.route : pathname, url, width),
+          }));
+        });
+        scheduled += jobs.length;
+        await pool(jobs, plan.concurrency, async (job) => {
+          discovered.push(await runJob(job));
+        });
+        const next: string[] = [];
+        for (const url of discovered.flat().sort()) {
+          try {
+            const admitted = await admit(url, false);
+            if (admitted) next.push(admitted);
+          } catch (e) {
+            // an auth state that fails to load here (first matched by a link of this round) must not lose the pages
+            // measured so far: it stops the crawl like a job that threw, and the partial report is written (D176)
+            throw new PoolFailure(e);
+          }
+        }
+        frontier = next;
+      }
+      if (capped > 0) warnings.push(`crawl stopped at maxPages (${crawl.maxPages}); ${capped} more link(s) not visited`);
+    }
+  } catch (e) {
+    if (!(e instanceof PoolFailure)) throw e;
+    crash = e;
+  } finally {
+    for (const p of caches.values()) {
+      try {
+        const entry = await p;
+        await (entry.dispose ? entry.dispose() : entry.api.dispose());
+      } catch {
+        // creation failed earlier
+      }
+    }
+    if (!deps.browser) await browser.close();
+  }
+
+  warnings.push(...mergePassWarnings(passWarnings));
+  for (const w of [...refreshNotes, ...(deps.flows?.warnings?.() ?? []), ...(deps.judge?.warnings?.() ?? [])]) {
+    if (!warnings.includes(w)) warnings.push(w);
+  }
+  if (flowResults.some((f) => f.status === 'skipped-budget') || judgments.some((j) => j.verdict === 'skipped-budget')) {
+    budgetExhausted = true;
+  }
+  pages.sort((a, b) => a.url.localeCompare(b.url) || a.viewport - b.viewport || a.kind.localeCompare(b.kind));
+  flowResults.sort((a, b) => a.route.localeCompare(b.route) || a.flowId.localeCompare(b.flowId));
+  const outcome: RunOutcome = {
+    pages,
+    findings,
+    flows: flowResults,
+    judgments,
+    warnings,
+    startedAt,
+    durationMs: Date.now() - started,
+    budgetExhausted,
+  };
+  if (crash) throw new RunInterruptedError(crash.reason, outcome);
+  return outcome;
+}
+
+/** The first error of a job, carried out of `pool` so `executeRun` can add what the run measured. */
+class PoolFailure {
+  constructor(readonly reason: unknown) {}
+}

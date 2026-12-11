@@ -1,0 +1,670 @@
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { runCli } from '../src/program';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { fakeIo } from './fake-io';
+import { richReport } from './report-fixture';
+
+const RUN_ID = '20261206-090000-abcd';
+/** A 1x1 transparent PNG: the pack only names screenshot files, but a run directory holds real ones. */
+const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+
+function pg(route: string, viewport: number, over: Partial<PageResult> = {}): PageResult {
+  const slug = route === '/' ? 'index' : route.slice(1).replace(/\//g, '_');
+  return {
+    route,
+    url: `http://localhost:3100${route}`,
+    viewport,
+    kind: 'page',
+    status: 200,
+    durationMs: 100,
+    metrics: {},
+    screenshot: `screenshots/${slug}@${viewport}.png`,
+    snapshot: `snapshots/${slug}@${viewport}.yml`,
+    ...over,
+  };
+}
+
+const gatingFinding = (): Finding => ({ ...(richReport().findings[1] as Finding), route: '/pricing', url: 'http://localhost:3100/pricing', message: 'Text is clipped horizontally' });
+
+function report(pages: PageResult[], findings: Finding[] = []): Report {
+  return { ...richReport(), run: { ...richReport().run, id: RUN_ID }, pages, findings };
+}
+
+const TWO_ROUTES = (): Report => report([pg('/pricing', 375), pg('/pricing', 1440), pg('/about', 375), pg('/about', 1440)], [gatingFinding()]);
+
+/** A project folder with one run directory in `.smokejumper/runs`, built from a report and tiny PNG files; no browser. */
+async function project(rep: Report = TWO_ROUTES(), dirName = RUN_ID) {
+  const cwd = await makeTempDir('sj-review-');
+  const runsDir = join(cwd, '.smokejumper', 'runs');
+  const dir = join(runsDir, dirName);
+  await mkdir(join(dir, 'screenshots'), { recursive: true });
+  await mkdir(join(dir, 'snapshots'), { recursive: true });
+  await writeFile(join(dir, 'report.json'), JSON.stringify(rep));
+  await writeFile(join(dir, 'report.html'), '<html></html>');
+  for (const p of rep.pages) {
+    if (p.screenshot) await writeFile(join(dir, p.screenshot), TINY_PNG);
+    if (p.snapshot) await writeFile(join(dir, p.snapshot), `- heading "${p.route}"\n`);
+  }
+  await writeFile(join(runsDir, 'latest.txt'), `${dirName}\n`);
+  return { cwd, dir, runsDir };
+}
+
+async function review(cwd: string, args: string[]) {
+  const f = fakeIo(cwd);
+  const code = await runCli(['review', ...args], f.io);
+  return { code, stdout: f.stdout(), stderr: f.stderr() };
+}
+
+describe('review writes the pack', () => {
+  it('writes the three files, prints the path of pack.md and exits 0', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'review', 'pack.md')}\n` });
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(['findings.schema.json', 'pack.json', 'pack.md']);
+  });
+
+  it('puts the absolute screenshot paths, the checklist headings and the ingest command in pack.md', async () => {
+    const { cwd, dir } = await project();
+    await review(cwd, [dir]);
+    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    expect(md).toContain(join(dir, 'screenshots', 'pricing@375.png'));
+    expect(md).toContain(join(dir, 'screenshots', 'pricing@1440.png'));
+    expect(md).toContain(join(dir, 'snapshots', 'pricing@1440.yml'));
+    for (const heading of ['### wording', '### visual', '### layout', '### ux', '### content', '### consistency', '### accessibility']) expect(md).toContain(heading);
+    expect(md).toContain(`smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`);
+    expect(md).toContain('[high] overflow: `Text is clipped horizontally`');
+    expect(md).toContain(join(dir, 'review', 'findings.schema.json'));
+  });
+
+  it('writes pack.json with the routes in route order and the answer location', async () => {
+    const { cwd, dir } = await project();
+    await review(cwd, [dir]);
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
+    expect(pack).toMatchObject({
+      schemaVersion: 1,
+      runDir: dir,
+      run: { id: RUN_ID, mode: 'run', baseURL: 'http://localhost:3100' },
+      widths: [375, 1440],
+      runWidths: [375, 1440],
+      notReviewable: [],
+      omittedRoutes: 0,
+      answerPath: join(dir, 'review', 'answer.json'),
+      ingestCommand: `smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`,
+    });
+    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/about', '/pricing']);
+    expect(pack.routes[1]).toEqual({
+      route: '/pricing',
+      url: 'http://localhost:3100/pricing',
+      screenshots: { '375': 'screenshots/pricing@375.png', '1440': 'screenshots/pricing@1440.png' },
+      snapshot: 'snapshots/pricing@1440.yml',
+      codeFindings: [{ severity: 'high', source: 'overflow', message: 'Text is clipped horizontally' }],
+    });
+  });
+
+  it('writes findings.schema.json as the JSON Schema of the answer', async () => {
+    const { cwd, dir } = await project();
+    await review(cwd, [dir]);
+    expect(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')).toBe(JSON.stringify(reviewAnswerJsonSchema(), null, 2));
+  });
+
+  it('is idempotent: a second run writes the same bytes', async () => {
+    const { cwd, dir } = await project();
+    await review(cwd, [dir]);
+    const first = await Promise.all(['pack.md', 'pack.json', 'findings.schema.json'].map((f) => readFile(join(dir, 'review', f), 'utf8')));
+    await review(cwd, [dir]);
+    expect(await Promise.all(['pack.md', 'pack.json', 'findings.schema.json'].map((f) => readFile(join(dir, 'review', f), 'utf8')))).toEqual(first);
+  });
+
+  it('works in a folder whose name has spaces and non-ASCII characters', async () => {
+    const { cwd, dir } = await project(TWO_ROUTES(), 'run é 1');
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(`review '${dir}' --ingest`);
+  });
+});
+
+describe('review finds the run', () => {
+  it('reads latest when no run is given', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, []);
+    expect(r).toMatchObject({ code: 0, stdout: `${join(dir, 'review', 'pack.md')}\n` });
+  });
+
+  it('reads a run by its id', async () => {
+    const { cwd, dir } = await project();
+    expect((await review(cwd, [RUN_ID])).stdout).toBe(`${join(dir, 'review', 'pack.md')}\n`);
+  });
+
+  it('reads a run directory given relative to --cwd', async () => {
+    const { cwd, dir } = await project();
+    // the process is in another folder: only --cwd leads to the project
+    const f = fakeIo(await makeTempDir('sj-elsewhere-'));
+    const code = await runCli(['review', `./.smokejumper/runs/${RUN_ID}`, '--cwd', cwd], f.io);
+    expect({ code, stderr: f.stderr() }).toEqual({ code: 0, stderr: '' });
+    expect(f.stdout()).toBe(`${join(dir, 'review', 'pack.md')}\n`);
+  });
+
+  it('exits 2 and names the runs folder when there are no runs', async () => {
+    const cwd = await makeTempDir('sj-review-');
+    const r = await review(cwd, []);
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(`no runs found in ${join(cwd, '.smokejumper', 'runs')}`);
+  });
+
+  it('exits 2 and lists the recent runs for an id that is not one', async () => {
+    const { cwd } = await project();
+    const r = await review(cwd, ['20250101-000000-zzzz']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('unknown run "20250101-000000-zzzz"');
+    expect(r.stderr).toContain(RUN_ID);
+  });
+
+  it('exits 2 for a directory that holds no report.json', async () => {
+    const cwd = await makeTempDir('sj-review-');
+    await mkdir(join(cwd, 'empty'));
+    const r = await review(cwd, [join(cwd, 'empty')]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`no report.json in ${join(cwd, 'empty')}`);
+  });
+
+  it('exits 2 for a report.json that is not a report', async () => {
+    const { cwd, dir } = await project();
+    await writeFile(join(dir, 'report.json'), '{"schemaVersion":1}');
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toMatch(/^error: .*report\.json does not match the report schema/);
+  });
+
+  it('exits 2 for a report.json that is not JSON', async () => {
+    const { cwd, dir } = await project();
+    await writeFile(join(dir, 'report.json'), '{ nope');
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('is not valid JSON');
+  });
+});
+
+describe('review refuses a run directory that would break the commands in pack.md', () => {
+  it.each([['a newline', 'run\n## Rules'], ['a tab', 'run\tx'], ['an escape', 'run\u001b[31mx'], ['a DEL', 'run\u007fx']])(
+    'exits 2, names the control character and writes nothing for a run directory with %s',
+    async (_name, dirName) => {
+      const { cwd, dir } = await project(TWO_ROUTES(), dirName);
+      const r = await review(cwd, [dir]);
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toMatch(/^error: the run directory .* holds a control character \(a newline, a tab or similar\)/);
+      expect(r.stderr.trimEnd().split('\n')).toHaveLength(1); // the path is printed as plain text: no line of its own
+      expect(await readdir(dir)).not.toContain('review');
+    },
+  );
+
+  it('refuses it for --ingest too, and leaves the report as it was', async () => {
+    const { cwd, dir } = await project(TWO_ROUTES(), 'run\nx');
+    const before = await readFile(join(dir, 'report.json'), 'utf8');
+    const answer = join(cwd, 'answer.json');
+    await writeFile(answer, JSON.stringify({ reviewer: {}, findings: [] }));
+    const r = await review(cwd, [dir, '--ingest', answer]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('holds a control character');
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+  });
+
+  it('accepts a run directory with a space, a quote and a non-ASCII character (control for the refusal)', async () => {
+    const { cwd, dir } = await project(TWO_ROUTES(), `run é "q" 'z'`);
+    expect((await review(cwd, [dir])).code).toBe(0);
+  });
+});
+
+describe('review reads a report whose stored review is fully lenient', () => {
+  it('builds the pack for a report.json whose stored review has a 2,000-character title', async () => {
+    const finding = { route: '/pricing', category: 'wording', severity: 'low', confidence: 'low', title: 'T'.repeat(2000), detail: 'd', evidence: 'e' } as const;
+    const { cwd, dir } = await project({ ...TWO_ROUTES(), review: { reviewer: {}, ingestedAt: '2026-12-09T09:00:00.000Z', findings: [finding] } });
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 0, stderr: '' });
+  });
+});
+
+describe('review of a run with pages that never loaded', () => {
+  it('says "screenshot path outside the run directory" for a report that points a screenshot elsewhere, not "page did not load"', async () => {
+    const { cwd, dir } = await project(report([pg('/a', 375, { screenshot: '../../elsewhere.png' })]));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('/a: screenshot path outside the run directory');
+    expect(r.stderr).not.toContain('page did not load');
+  });
+
+  it('exits 2 and writes nothing when no page has a screenshot', async () => {
+    const { cwd, dir } = await project(report([pg('/a', 375, { screenshot: undefined, snapshot: undefined, status: null })]));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('no page with a screenshot to review');
+    expect(r.stderr).toContain('/a: no screenshot (page did not load)');
+    expect((await readdir(dir)).sort()).toEqual(['report.html', 'report.json', 'screenshots', 'snapshots']);
+  });
+
+  it('lists a page that never loaded as not reviewable and reviews the rest, exit 0', async () => {
+    const { cwd, dir } = await project(report([pg('/ok', 375), pg('/gone', 375, { screenshot: undefined, snapshot: undefined, status: null })]));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
+    expect(pack.routes.map((x: { route: string }) => x.route)).toEqual(['/ok']);
+    expect(pack.notReviewable).toEqual([{ route: '/gone', reason: 'no screenshot (page did not load)' }]);
+    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    expect(md).toContain('- `/gone`: no screenshot (page did not load)');
+    expect(md).not.toContain('screenshots/gone');
+  });
+});
+
+describe('review flags', () => {
+  it('--max-pages 1 keeps one route and says how many were left out', async () => {
+    const { cwd, dir } = await project();
+    expect((await review(cwd, [dir, '--max-pages', '1'])).code).toBe(0);
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
+    expect(pack.routes.map((x: { route: string }) => x.route)).toEqual(['/about']);
+    expect(pack.omittedRoutes).toBe(1);
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('1 more route was left out');
+  });
+
+  it.each([['0'], ['-1'], ['abc'], ['2.5'], ['1001'], ['']])('--max-pages %j exits 2 and names the accepted range', async (value) => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--max-pages', value]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--max-pages must be a whole number from 1 to 1000');
+    expect(await readdir(dir)).not.toContain('review');
+  });
+
+  it('--widths 1440 reviews that width only', async () => {
+    const { cwd, dir } = await project();
+    expect((await review(cwd, [dir, '--widths', '1440'])).code).toBe(0);
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
+    expect(pack.widths).toEqual([1440]);
+    expect(pack.runWidths).toEqual([375, 1440]);
+    expect(pack.routes[0].screenshots).toEqual({ '1440': 'screenshots/about@1440.png' });
+  });
+
+  it.each([['abc'], ['100'], ['5000'], ['375,'], ['']])('--widths %j exits 2 and names the accepted values', async (value) => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--widths', value]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--widths must be comma-separated integers from 200 to 4000');
+  });
+
+  it('lists every bad flag value in one run, not only the first', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--max-pages', '0', '--widths', 'abc']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe(
+      'error: --max-pages must be a whole number from 1 to 1000 (got "0")\n' + 'error: --widths must be comma-separated integers from 200 to 4000 (got "abc")\n',
+    );
+    expect(await readdir(dir)).not.toContain('review');
+  });
+
+  it('--widths with a width the run does not have exits 2 and lists the widths it has', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--widths', '768']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('the run has no page at 768');
+    expect(r.stderr).toContain('375, 1440');
+  });
+
+  it('an unknown flag exits 2 and lists the accepted ones', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--max-page', '3']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("unknown option '--max-page'");
+    expect(r.stderr).toMatch(/accepted options for review: .*--max-pages <n>.*--widths <w,w>.*--cwd <dir>/);
+    expect(await readdir(dir)).not.toContain('review');
+  });
+
+  it('--quiet still prints the path of pack.md', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--quiet']);
+    expect(r).toMatchObject({ code: 0, stdout: `${join(dir, 'review', 'pack.md')}\n` });
+  });
+});
+
+describe('review --ingest', () => {
+  const GOOD_FINDING = {
+    route: '/pricing',
+    viewport: 375,
+    category: 'wording',
+    severity: 'medium',
+    confidence: 'high',
+    title: 'Typo in the pricing heading',
+    detail: 'The h1 reads "Pricng that scales"; the nav says "Pricing".',
+    evidence: 'heading "Pricng that scales"',
+    suggestion: 'Change "Pricng" to "Pricing".',
+  };
+  const answerOf = (...findings: Array<Record<string, unknown>>) => ({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings });
+  const SUMMARY_MD = '<!-- the PR comment body -->\n';
+  const JUNIT = '<testsuites/>\n';
+
+  /** A run directory as `run` writes it: report.json in the renderJson format, a report.html, a summary.md and a junit.xml. */
+  async function ingestProject() {
+    const p = await project();
+    const original = `${JSON.stringify(TWO_ROUTES(), null, 2)}\n`;
+    await writeFile(join(p.dir, 'report.json'), original);
+    await writeFile(join(p.dir, 'summary.md'), SUMMARY_MD);
+    await writeFile(join(p.dir, 'junit.xml'), JUNIT);
+    return { ...p, original };
+  }
+  const writeAnswer = async (dir: string, answer: unknown, name = 'answer.json') => {
+    await mkdir(join(dir, 'review'), { recursive: true });
+    const file = join(dir, 'review', name);
+    await writeFile(file, typeof answer === 'string' ? answer : JSON.stringify(answer));
+    return file;
+  };
+  const reportText = (dir: string) => readFile(join(dir, 'report.json'), 'utf8');
+
+  it('writes review into report.json and changes nothing else in it, byte for byte', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const before = Date.now();
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'report.html')}\n` });
+    const text = await reportText(dir);
+    // the old report is the new one up to its closing brace: no other key moved, changed or was reformatted
+    expect(text.startsWith(`${original.slice(0, -'\n}\n'.length)},\n  "review": {`)).toBe(true);
+    expect(text.endsWith('\n  }\n}\n')).toBe(true);
+    const { review: attached, ...rest } = JSON.parse(text);
+    const { review: _none, ...originalRest } = JSON.parse(original);
+    expect(rest).toEqual(originalRest);
+    expect(attached.reviewer).toEqual({ model: 'claude-haiku-5-5', harness: 'claude-code' });
+    expect(attached.findings).toEqual([GOOD_FINDING]);
+    expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'findings']);
+    expect(attached.ingestedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+    expect(Date.parse(attached.ingestedAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(attached.ingestedAt)).toBeLessThanOrEqual(Date.now());
+  });
+
+  it('keeps the run verdict: summary and exit code stay as the run wrote them', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    const after = JSON.parse(await reportText(dir));
+    expect(after.summary).toEqual(TWO_ROUTES().summary);
+    expect(after.summary.exitCode).toBe(1);
+    expect(after.findings).toEqual(JSON.parse(JSON.stringify(TWO_ROUTES().findings)));
+  });
+
+  it('rewrites report.html with the advisory section and leaves summary.md and junit.xml untouched', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(html).toContain('>AI review (advisory)</h2>');
+    expect(html).toContain('Advisory only; never gating.');
+    expect(html).toContain('claude-haiku-5-5');
+    expect(html).toContain('Typo in the pricing heading');
+    expect(await readFile(join(dir, 'summary.md'), 'utf8')).toBe(SUMMARY_MD);
+    expect(await readFile(join(dir, 'junit.xml'), 'utf8')).toBe(JUNIT);
+  });
+
+  it('replaces the previous review when a second answer is ingested', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    const second = { ...GOOD_FINDING, route: '/about', viewport: 1440, title: 'Placeholder text in the footer' };
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: { model: 'other-model' }, findings: [second] })]);
+    expect(r.code).toBe(0);
+    const after = JSON.parse(await reportText(dir));
+    expect(after.review.reviewer).toEqual({ model: 'other-model' });
+    expect(after.review.findings).toEqual([second]);
+    expect(Object.keys(after).filter((k) => k === 'review')).toHaveLength(1);
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(html).toContain('Placeholder text in the footer');
+    expect(html).not.toContain('Typo in the pricing heading');
+  });
+
+  it('attaches an answer with no findings', async () => {
+    const { cwd, dir } = await ingestProject();
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf())]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings).toEqual([]);
+    expect(await readFile(join(dir, 'report.html'), 'utf8')).toContain('The reviewer found nothing to report.');
+  });
+
+  it('stores a token in the answer redacted, in every text field', async () => {
+    const { cwd, dir } = await ingestProject();
+    const leaky = {
+      ...GOOD_FINDING,
+      title: 'Link keeps ?token=sk9x in the title',
+      detail: 'The link goes to /buy?token=sk9x&plan=pro',
+      evidence: 'link "Buy" -> /checkout?token=sk9x',
+      suggestion: 'Drop https://user:pw@example.com/x?session=sk9x from the link',
+    };
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: { model: 'm?apikey=zzz' }, findings: [leaky] })]);
+    expect(r.code).toBe(0);
+    const text = await reportText(dir);
+    const stored = JSON.parse(text).review;
+    expect(stored.findings[0]).toMatchObject({
+      title: 'Link keeps ?token=REDACTED in the title',
+      detail: 'The link goes to /buy?token=REDACTED&plan=pro',
+      evidence: 'link "Buy" -> /checkout?token=REDACTED',
+      suggestion: 'Drop https://REDACTED@example.com/x?session=REDACTED from the link',
+    });
+    expect(stored.reviewer.model).toBe('m?apikey=REDACTED');
+    expect(text).not.toContain('sk9x');
+    expect(text).not.toContain('zzz');
+    expect(await readFile(join(dir, 'report.html'), 'utf8')).not.toContain('token=sk9x');
+  });
+
+  it('accepts a title that is exactly 120 characters once redacted, and stores it in full', async () => {
+    const { cwd, dir } = await ingestProject();
+    const title = `${'x'.repeat(106)} ?key=1`;
+    expect(title).toHaveLength(113);
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf({ ...GOOD_FINDING, title }))]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings[0].title).toBe(`${'x'.repeat(106)} ?key=REDACTED`);
+  });
+
+  it('resolves the answer file against --cwd and the run by its id', async () => {
+    const { cwd, dir } = await ingestProject();
+    await writeAnswer(dir, answerOf(GOOD_FINDING));
+    // the process is in another folder: only --cwd leads to the project
+    const f = fakeIo(await makeTempDir('sj-elsewhere-'));
+    const code = await runCli(['review', RUN_ID, '--ingest', `.smokejumper/runs/${RUN_ID}/review/answer.json`, '--cwd', cwd], f.io);
+    expect({ code, stderr: f.stderr() }).toEqual({ code: 0, stderr: '' });
+    expect(JSON.parse(await reportText(dir)).review.findings).toHaveLength(1);
+  });
+
+  it('does not find the run or the answer from another folder without --cwd (control for the --cwd test)', async () => {
+    const { dir } = await ingestProject();
+    await writeAnswer(dir, answerOf(GOOD_FINDING));
+    const f = fakeIo(await makeTempDir('sj-elsewhere-'));
+    const code = await runCli(['review', RUN_ID, '--ingest', `.smokejumper/runs/${RUN_ID}/review/answer.json`], f.io);
+    expect(code).toBe(2);
+  });
+
+  it('reads a report whose stored review holds a key it does not know, and replaces that review', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const withExtra = { ...JSON.parse(original), review: { reviewer: {}, ingestedAt: '2026-12-09T09:00:00.000Z', findings: [{ ...GOOD_FINDING, addedByANewerWriter: true }] } };
+    await writeFile(join(dir, 'report.json'), `${JSON.stringify(withExtra, null, 2)}\n`);
+    expect((await review(cwd, [dir])).code).toBe(0);
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf({ ...GOOD_FINDING, title: 'Replaced' }))]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings.map((x: { title: string }) => x.title)).toEqual(['Replaced']);
+  });
+
+  it('writes through temporary files that it renames: none is left behind, and a failed write changes neither file', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const answer = await writeAnswer(dir, answerOf(GOOD_FINDING));
+    // a directory where report.html should be makes its replacement fail, after the new texts were written
+    await rm(join(dir, 'report.html'));
+    await mkdir(join(dir, 'report.html'));
+    const failed = await review(cwd, [dir, '--ingest', answer]);
+    expect(failed.code).toBe(2);
+    expect(failed.stderr).toMatch(/^error: /);
+    expect(await reportText(dir)).toBe(original);
+    expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'review', 'screenshots', 'snapshots', 'summary.md']);
+    // control: the same ingest succeeds once report.html is a file again, and leaves no temporary file either
+    await rm(join(dir, 'report.html'), { recursive: true });
+    await writeFile(join(dir, 'report.html'), '<html></html>');
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'review', 'screenshots', 'snapshots', 'summary.md']);
+  });
+
+  it('reads latest when no run is given', async () => {
+    const { cwd, dir } = await ingestProject();
+    const r = await review(cwd, ['--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(await reportText(dir)).review.findings).toHaveLength(1);
+  });
+
+  describe('an answer that is not accepted', () => {
+    async function rejected(answer: unknown) {
+      const p = await ingestProject();
+      await review(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, answerOf(GOOD_FINDING))]);
+      const reportBefore = await reportText(p.dir);
+      const htmlBefore = await readFile(join(p.dir, 'report.html'), 'utf8');
+      const r = await review(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, answer, 'bad.json')]);
+      return { ...p, r, unchanged: async () => (await reportText(p.dir)) === reportBefore && (await readFile(join(p.dir, 'report.html'), 'utf8')) === htmlBefore };
+    }
+
+    it('lists every error with its JSON path, exits 2 and leaves the report and the earlier review alone', async () => {
+      const bad = [{ ...GOOD_FINDING, category: 'typo' }, GOOD_FINDING, { ...GOOD_FINDING, route: '/nowhere', viewport: 768, extra: 1 }];
+      const { r, unchanged } = await rejected({ reviewer: {}, findings: bad });
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toMatch(/^error: .*bad\.json is not a valid review answer/);
+      expect(r.stderr).toContain('findings[0].category: ');
+      expect(r.stderr).toContain('findings[2].extra: unknown key');
+      expect(r.stderr).toContain('findings[2].route: "/nowhere" is not a route of this run\n');
+      expect(r.stderr).toContain('findings[2].viewport: 768 is not a width of this run (widths: 375, 1440)');
+      expect(await unchanged()).toBe(true);
+    });
+
+    it('lists the routes of the run once, however many findings name a wrong route', async () => {
+      const wrong = ['/a', '/b', '/c'].map((route) => ({ ...GOOD_FINDING, route }));
+      const { r } = await rejected({ reviewer: {}, findings: wrong });
+      expect(r.code).toBe(2);
+      expect(r.stderr.match(/routes of this run: /g)).toHaveLength(1);
+      expect(r.stderr).toContain('\n  routes of this run: /about, /pricing\n');
+      expect(r.stderr.match(/is not a route of this run/g)).toHaveLength(3);
+    });
+
+    it('rejects 201 findings with one error', async () => {
+      const { r, unchanged } = await rejected({ reviewer: {}, findings: Array.from({ length: 201 }, () => GOOD_FINDING) });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('findings: ');
+      expect(r.stderr.match(/\n {2}\S/g)).toHaveLength(1);
+      expect(await unchanged()).toBe(true);
+    });
+
+    it('rejects malformed JSON', async () => {
+      const { r, unchanged } = await rejected('{ "reviewer": ');
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(/^error: .*bad\.json is not valid JSON/);
+      expect(await unchanged()).toBe(true);
+    });
+
+    // JSON.parse puts a snippet of the input in its message; an answer path that points at a .env must not echo it
+    it('does not echo any of a file that is not JSON: SECRET=abc stays out of stderr', async () => {
+      const { r, dir, unchanged } = await rejected('SECRET=abc\nTOKEN=hunter2');
+      expect(r.code).toBe(2);
+      // the whole line: the file, and that it is not JSON; the run directory's own name holds "abc" (RUN_ID), so no substring check on it
+      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON\n`);
+      expect(r.stderr).not.toContain('SECRET');
+      expect(r.stderr).not.toContain('hunter2');
+      expect(await unchanged()).toBe(true);
+    });
+
+    // V8 quotes the start of the file in its message: a file that holds the words of a position message must not be read as one
+    it('does not take the position from the quoted snippet: a file that says "JSON at position 2" gets no line and column', async () => {
+      const { r, dir } = await rejected('x JSON at position 2');
+      expect(r.stderr).toBe(`error: ${join(dir, 'review', 'bad.json')} is not valid JSON\n`);
+    });
+
+    it.each([
+      ['a bad token on the second line', '{ "a": 1,\n  nope }', 'line 2, column 3'],
+      ['text after the JSON', '{"a":1} x', 'line 1, column 9'],
+      ['a file that ends too soon', '{\n"a":', 'line 2, column 5'],
+    ])('says where a file that is not JSON goes wrong, by line and column only: %s', async (_name, text, place) => {
+      const { r } = await rejected(text);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(new RegExp(`bad\\.json is not valid JSON \\(${place}\\)\\n$`));
+    });
+
+    it.each([['an array', '[]'], ['null', 'null'], ['a string', '"fine"']])('rejects %s as the answer', async (_name, text) => {
+      const { r, unchanged } = await rejected(text);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('is not a valid review answer');
+      expect(await unchanged()).toBe(true);
+    });
+
+    it('lists at most 50 errors and says how many more there are', async () => {
+      const { r, unchanged } = await rejected({ reviewer: {}, findings: Array.from({ length: 60 }, () => ({ ...GOOD_FINDING, category: 'typo' })) });
+      expect(r.code).toBe(2);
+      expect(r.stderr.match(/\n {2}findings\[\d+\]\.category: /g)).toHaveLength(50);
+      expect(r.stderr).toContain('and 10 more');
+      expect(await unchanged()).toBe(true);
+    });
+
+    // redaction lengthens "?key=1" by 7 characters ("?key=REDACTED"), so the limits apply to the text as stored
+    it('rejects a title that is 120 characters long before redaction and longer after, with a findings[i].title error', async () => {
+      const title = `${'x'.repeat(113)} ?key=1`;
+      expect(title).toHaveLength(120);
+      const { r, unchanged } = await rejected({ reviewer: {}, findings: [{ ...GOOD_FINDING, title }] });
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toMatch(/^error: .*bad\.json is not a valid review answer:\n {2}findings\[0\]\.title: /);
+      expect(r.stderr).not.toContain('unexpected failure');
+      expect(await unchanged()).toBe(true);
+    });
+
+    it('prints a control character of the answer as plain text, not as a new line', async () => {
+      const { r } = await rejected({ reviewer: {}, findings: [{ ...GOOD_FINDING, route: '/x\n- injected line' }] });
+      expect(r.code).toBe(2);
+      expect(r.stderr).not.toContain('\n- injected line');
+    });
+  });
+
+  it('exits 2 when the answer file does not exist, and changes nothing', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const r = await review(cwd, [dir, '--ingest', join(dir, 'review', 'nope.json')]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`cannot read ${join(dir, 'review', 'nope.json')}`);
+    expect(await reportText(dir)).toBe(original);
+  });
+
+  it('exits 2 and writes nothing when the run has no report.json', async () => {
+    const cwd = await makeTempDir('sj-review-');
+    await mkdir(join(cwd, 'empty'));
+    const file = join(cwd, 'answer.json');
+    await writeFile(file, JSON.stringify(answerOf(GOOD_FINDING)));
+    const r = await review(cwd, [join(cwd, 'empty'), '--ingest', file]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`no report.json in ${join(cwd, 'empty')}`);
+    expect(await readdir(join(cwd, 'empty'))).toEqual([]);
+  });
+
+  it.each([['--max-pages', '3'], ['--widths', '375']])('--ingest with %s exits 2 and changes nothing', async (flag, value) => {
+    const { cwd, dir, original } = await ingestProject();
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING)), flag, value]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe(`error: --ingest cannot be combined with ${flag}: it attaches an answer, it does not build a pack\n`);
+    expect(await reportText(dir)).toBe(original);
+  });
+
+  it('--ingest with both pack flags names both', async () => {
+    const { cwd, dir, original } = await ingestProject();
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING)), '--max-pages', '3', '--widths', '375']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--ingest cannot be combined with --max-pages');
+    expect(r.stderr).toContain('--ingest cannot be combined with --widths');
+    expect(await reportText(dir)).toBe(original);
+  });
+
+  it('keeps findings.schema.json equal to the schema the answer is checked against', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir]);
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')).toBe(JSON.stringify(reviewAnswerJsonSchema(), null, 2));
+  });
+
+  it('accepts the report it wrote: a second review of the same run still builds the pack', async () => {
+    const { cwd, dir } = await ingestProject();
+    await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect((await review(cwd, [dir])).code).toBe(0);
+  });
+});

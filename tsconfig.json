@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "allowImportingTsExtensions": true },
+  "include": ["packages/*/src", "packages/*/test", "test", "scripts", "packages/cli/tsup.config.ts", "vitest.config.ts", "vitest.setup.ts"],
+  "exclude": ["**/fixtures/**", "**/dist/**"]
+}

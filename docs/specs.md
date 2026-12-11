@@ -1,0 +1,252 @@
+# Page specs
+
+A spec is one Markdown file per route. Its YAML frontmatter says what to load and which findings are expected; its Markdown body is notes for reviewers. Specs live in git, so every change to them, suppressions included, goes through review.
+
+## Files
+
+- Specs live in the config's `specsDir`, `smokejumper/specs/` by default, relative to the directory that holds the config.
+- Only `.md` files directly in that folder are read, in file-name order. Subfolders are not read.
+- The spec id is the file name without `.md`: `checkout.md` has the id `checkout`. `--spec` matches ids, the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
+- Any file name works. The convention, which generated drafts follow, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped.
+- A spec starts with a `---` line, then the YAML frontmatter, then a closing `---` line, then an optional Markdown body. A byte order mark and CRLF line endings are accepted.
+
+## Frontmatter keys
+
+| Key | Type | Default | Rule |
+| --- | --- | --- | --- |
+| `route` | string | required | Starts with `/`. Dynamic segments use Next.js syntax: `[id]`, `[...slug]`, `[[...slug]]`. |
+| `url` | string | the `route` | Starts with `/`: the path and query to load. Required when `route` has a dynamic segment. |
+| `purpose` | string | required | Not empty. What the page is for. |
+| `auth` | string | none | A key of the config's `auth`. |
+| `viewports` | list of integers | the config's `viewports` (`[375, 768, 1440]`) | At least one; each from 200 to 4000. |
+| `sources` | list of strings | `[]` | Globs relative to the config's directory; hints for the impact map. |
+| `flows` | list of flows | `[]` | Each `{ id, steps, expect }`. Run by `run` after the page passes. |
+| `invariants` | list of strings | `[]` | Not empty. Judged by the advisory judge after the flows (never gates). |
+| `checks` | mapping | `{}` | Per-route suppressions (below). |
+| `status` | `draft` or `approved` | `draft` | Only approved specs gate. |
+
+### `route`
+
+The route names the page everywhere: on its findings and page results in the report (at every viewport), in the impact map, and for crawled pages. `[id]` matches one path segment, `[...slug]` one or more, and `[[...slug]]` zero or more. Route groups such as `(shop)` are ignored, and so are the query and the hash. A crawled page takes the route of the spec whose `route` equals its path, else of the first spec whose pattern matches it, else its own path.
+
+### `url`
+
+The page that is loaded, as a path plus an optional query, for example `/checkout?cart=fixture-3-items` for fixture data. It is relative to the path of `baseURL`: with `baseURL: https://example.com/shop`, `url: /checkout` loads `https://example.com/shop/checkout` (and with a root `baseURL` it loads `/checkout`). It must start with a single `/`: `//host`, backslashes and control characters are rejected, so a url can never leave the base origin. Findings still carry the `route`.
+
+### `auth`
+
+The name of a sign-in state from the config's `auth` (see [config.md](config.md#auth-and-setup-scripts)). The spec's page passes, and the link checks made from its page, use that session. `run` stops with exit 2 when the name is not a key of `auth`, and lists the names that are.
+
+### `viewports`
+
+Widths in CSS pixels. Below 768 the page is emulated as a phone (mobile viewport, touch, 812 px high); from 768 up it is a desktop window 900 px high.
+
+### `sources`
+
+Globs that select this spec when a changed file matches one, in addition to what the import graph finds. They are matched against paths relative to the config's directory, dot files included, and parentheses and brackets also match literally, so `app/(shop)/checkout/**` works as written. With the generic adapter, `sources` is the only way a code change selects a spec without escalating to all of them. See [impact.md](impact.md).
+
+### `flows` and `invariants`
+
+A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]*$/`), and unique within the spec; `steps` is a list of at least one plain-English step; `expect` is an optional plain-English outcome. Invariants are plain-English statements about the page. Both are parsed and validated, so a malformed flow fails the spec. `run` runs the flows (a failed flow of an approved spec gates) and judges the invariants (advisory, never gates); `crawl` does neither. Running flows and the advisory judge: see [ai.md](ai.md).
+
+**Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
+
+### `status`
+
+`draft` (the default) or `approved`; see [Draft and approved](#draft-and-approved).
+
+### The body
+
+The Markdown after the closing `---` is notes for reviewers. The advisory judge also reads it, as context for the invariants (see [ai.md](ai.md)). The code checks do not read it.
+
+## Validation and errors
+
+Every command that reads specs parses all of them first.
+
+- `run`, `baseline` and `impact` stop with exit 2 and list every invalid file.
+- `crawl` and `baseline --crawl` skip an invalid spec with a warning (`warning: ignoring spec: ...`) and carry on without it.
+- `plan` warns for an invalid spec (`warning: this spec is invalid and still occupies its file name: ...`), treats its file name as taken and carries on.
+
+Each error names the file (relative to the config's directory) and the line of the offending key:
+
+```text
+error: 1 spec file(s) are invalid:
+  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status
+```
+
+- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression), and the message lists the accepted keys at that level.
+- A missing required key: `missing required key "purpose"`.
+- A wrong type or value names the key path: `viewports.0: Too small: expected number to be >=200`, `status: Invalid option: expected one of "draft"|"approved"`.
+- A dynamic route without `url`: `route "/products/[id]" is dynamic: add a "url" key with a concrete path to visit`.
+- A repeated flow id: `duplicate flow id "a"`.
+- YAML errors, duplicate keys included: `invalid YAML: Map keys must be unique`.
+- A file that does not start with `---`, or whose frontmatter is not closed, is an error on line 1.
+
+A suppression with no reason is valid, but `run`, `baseline` and `impact` print a warning naming its line:
+
+```text
+warning: smokejumper/specs/checkout.md:21: suppression ".order-summary-table" in checks.overflow.ignore has no reason; use { pattern, reason }
+```
+
+## Draft and approved
+
+A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Because that is quiet, a `run` that includes drafts adds one warning to `report.warnings` (shown by `--verbose`, in `report.json` and in the PR comment's Warnings table): `N of M specs are status: draft, so their findings do not gate; set status: approved on the ones that should`. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
+
+## Suppressions
+
+`checks` holds per-route suppressions, one list per check:
+
+| Check key | List | Entries |
+| --- | --- | --- |
+| `overflow` | `ignore` | CSS selectors |
+| `duplicate-requests` | `allow` | request patterns |
+| `console` | `ignore` | message patterns |
+| `failed-requests` | `allow` | request patterns |
+| `a11y` | `ignore` | axe rule ids, each optionally followed by a selector |
+| `broken-links` | `ignore` | path globs |
+
+`vitals` takes no suppressions: it never makes findings.
+
+Rules for every check:
+
+- An entry is a pattern string or `{ pattern, reason }`. Give the reason: the HTML report shows it beside the finding, and a string with no reason prints a warning.
+- A suppressed finding is not dropped. It stays in the report with `status: suppressed`, carries the suppression, never gates, and its evidence points at the suppression's line (`evidence.specFile`, `evidence.specLine`).
+- A finding seen at several viewports is suppressed only when an entry matched it at every one of them; otherwise it stays `new` (or `baseline`) and can gate.
+- A suppression applies to its spec's route only, in `run` and to crawled pages that match the spec.
+- Quote a pattern in YAML when it contains `: ` or starts with a character YAML treats specially (`*`, `[`, `{`, `&`, `!`, `'`, `"`).
+
+### No blanket suppressions
+
+A suppression must name a selector, request or message. These are rejected (D28):
+
+| Check | Rejected |
+| --- | --- |
+| `overflow` | `*`, `html`, `body`, `:root` (any case) |
+| `a11y` | the rule id `*`; `*`, `html`, `body` or `:root` as the selector after a rule id |
+| `broken-links` | `*`, `**`, `/*`, `/**` |
+| `duplicate-requests`, `failed-requests` | a path glob of `*`, `**`, `/*` or `/**`, with any method or status |
+| `console` | an empty pattern; a `/regex/` that matches the empty string, such as `/.*/` |
+
+The error reads `"<pattern>": blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off` (for `console`, without the pattern in front), at the entry's line. A bare a11y rule id such as `color-contrast` is allowed: it is narrow to one rule.
+
+### `overflow.ignore`: CSS selectors
+
+A finding is suppressed when its element, or any ancestor of it, matches the selector (`Element.closest`). A selector the browser cannot parse matches nothing. The page-level finding on `html`, raised when the page scrolls sideways but no element can be named, cannot be suppressed.
+
+```yaml
+checks:
+  overflow:
+    ignore:
+      - pattern: .order-summary-table
+        reason: The summary table scrolls inside its own wrapper on phones, on purpose.
+```
+
+### `duplicate-requests.allow` and `failed-requests.allow`: request patterns
+
+The grammar is `[METHOD ]<path-glob>[ <status>[,<status>...]]` (D29), for example `GET /api/orders 401`.
+
+- `METHOD` is optional and uppercase: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` or `OPTIONS`. Without it, any method matches.
+- `path-glob` starts with `/` and is a glob: `*` stays within one path segment, `**` crosses segments. It is matched against the URL's path; the query string is ignored unless the glob contains `?`, in which case it is matched against the path plus the query.
+- The statuses are optional three-digit codes joined by commas with no spaces (`401` or `401,403`). With them, the request must have answered one of those codes, so the entry never matches a network failure; without them, any response or failure matches.
+- For duplicate requests, the status is that of the last request in the group. For failed requests, patterns never apply to CORS findings.
+
+```yaml
+checks:
+  duplicate-requests:
+    allow:
+      - pattern: GET /api/cart/poll
+        reason: The cart polls on purpose.
+  failed-requests:
+    allow:
+      - pattern: GET /api/orders 401
+        reason: Guests are not signed in, so the orders API answers 401 on purpose.
+```
+
+`duplicate-requests` also takes one option, `crossOrigin` (boolean, default `false`). By default only requests to the page's own origin and to `apiOrigins` count as duplicates, because a third party's analytics or beacon call is not something the app can fix. `crossOrigin: true` counts requests to every origin; a request to another origin then names its host, without the scheme, in the finding's target (`GET cdn.example.com/x`), so it is a different finding from the same path on the page's own origin.
+
+```yaml
+checks:
+  duplicate-requests:
+    crossOrigin: true
+```
+
+A malformed pattern is an error that names it, for example `invalid request pattern "get /api 401": expected [METHOD ]<path-glob>[ <status>[,<status>...]], for example "GET /api/orders 401"` (the method was lowercase) or `the path glob must start with "/"`.
+
+### `console.ignore`: message patterns
+
+`/regex/flags` (flags are lowercase letters, such as `i`) is a JavaScript regular expression, which matches anywhere in the message unless you anchor it with `^` or `$`; anything else is a case-sensitive substring. A regular expression that does not compile is an error. Exceptions and unhandled rejections match on their message.
+
+```yaml
+checks:
+  console:
+    ignore:
+      - pattern: '/^Warning: Extra attributes from the server/i'
+        reason: Hydration warning caused by a browser extension in the CI image.
+```
+
+### `a11y.ignore`: axe rule ids
+
+`rule-id` suppresses that axe-core rule for every element on the route; `rule-id <selector>` suppresses it only for elements that match the selector or sit inside an element that does. The rule id is shown in each a11y finding's message and in `details.ruleId`. An element inside a shadow root has a nested target and never matches a selector-scoped entry; use the bare rule id for it.
+
+```yaml
+checks:
+  a11y:
+    ignore:
+      - pattern: color-contrast .promo-banner
+        reason: Brand colours, accepted in design review.
+```
+
+### `broken-links.ignore`: path globs
+
+Matched against the link's path, with and without its leading slash, dot files included.
+
+```yaml
+checks:
+  broken-links:
+    ignore:
+      - pattern: /legacy/**
+        reason: Old links redirect at the CDN, which preview deploys do not have.
+```
+
+## Examples
+
+A minimal spec. It is a draft until `status: approved` is added:
+
+```markdown
+---
+route: /about
+purpose: Tell visitors who runs the shop.
+---
+```
+
+The example from the product spec ([PLAN.md](PLAN.md)), which uses every key. It validates, with two caveats: the config needs an `auth.user` entry (the `init` template has one), and its three suppressions have no reason, so `run` prints three warnings. The `/ResizeObserver loop/` entry repeats a built-in console rule.
+
+```markdown
+---
+route: /checkout
+url: /checkout?cart=fixture-3-items
+purpose: Let a signed-in user review the cart, enter shipping, and place an order.
+auth: user            # named auth state from config
+viewports: [375, 768, 1440]
+sources:              # optional manual hints for the impact map
+  - src/app/checkout/**
+  - src/components/cart/**
+flows:
+  - id: place-order
+    steps:
+      - Fill shipping address with fixture data
+      - Select standard shipping
+      - Click Place order
+    expect: Order confirmation page shows an order number
+invariants:
+  - Order total equals sum of line items plus shipping
+  - Place order button is disabled until the form is valid
+checks:
+  overflow: { ignore: [".order-summary-table"] }
+  duplicate-requests: { allow: ["GET /api/cart/poll"] }
+  console: { ignore: ["/ResizeObserver loop/"] }
+status: approved      # draft | approved; only approved specs gate CI
+---
+
+Notes for the model: the coupon field is intentionally hidden for guests.
+```

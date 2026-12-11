@@ -1,0 +1,400 @@
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { availableParallelism } from 'node:os';
+import { applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, loadConfig, parseHeaderLines, resolveConfig } from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
+
+describe('resolveConfig', () => {
+  it('fills defaults', () => {
+    const c = resolveConfig({ baseURL: 'http://localhost:3100' }, '/r', null);
+    expect(c.viewports).toEqual([375, 768, 1440]);
+    expect(c.budget).toEqual({ maxUsdPerRun: 0.5, maxMinutes: 10 });
+    expect(c.crawl).toEqual({ maxPages: 50, sameOrigin: true, exclude: [] });
+    expect(c.concurrency).toBe(defaultConcurrency(availableParallelism()));
+    expect(c.framework).toBe('generic');
+    expect(c.specsDir).toBe('smokejumper/specs');
+    expect(c.cache.dir).toBe('.smokejumper/cache');
+    expect(c.runsDir).toBe('.smokejumper/runs');
+    expect(c.baseline.file).toBe('smokejumper/baseline.json');
+    expect(c.model).toEqual({
+      baseURL: 'https://api.anthropic.com/v1',
+      name: 'claude-haiku-5-5',
+      planner: 'claude-sonnet-5-5',
+      apiKeyEnv: 'SMOKEJUMPER_API_KEY',
+      judge: 'advisory',
+      pricing: {},
+    });
+    expect(c.root).toBe('/r');
+    expect(c.warnings).toEqual([]);
+  });
+
+  it('accepts the PLAN.md config', () => {
+    const c = resolveConfig(
+      defineConfig({
+        baseURL: 'http://localhost:3000',
+        framework: 'nextjs-app',
+        auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } },
+        model: { baseURL: 'https://api.anthropic.com/v1', name: 'claude-haiku', judge: 'advisory' },
+        cache: { dir: '.smokejumper/cache' },
+        budget: { maxUsdPerRun: 0.5, maxMinutes: 10 },
+        crawl: { maxPages: 50, sameOrigin: true },
+      }),
+      '/r',
+      null,
+    );
+    expect(c.auth.user?.setup).toBe('smokejumper/auth.setup.ts');
+    expect(c.warnings).toEqual([]);
+  });
+
+  it('accepts nextjs-pages with a warning and rejects other framework values', () => {
+    const c = resolveConfig({ baseURL: 'http://x', framework: 'nextjs-pages' }, '/r', null);
+    expect(c.framework).toBe('nextjs-pages');
+    expect(c.warnings.join()).toContain('nextjs-pages');
+    expect(() => resolveConfig({ baseURL: 'http://x', framework: 'nextjs' }, '/r', null)).toThrow(
+      /nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite/,
+    );
+  });
+
+  it.each(['astro', 'vite'] as const)('accepts framework %s without a warning (it has its own adapter)', (framework) => {
+    const c = resolveConfig({ baseURL: 'http://x', framework }, '/r', null);
+    expect(c.framework).toBe(framework);
+    expect(c.warnings).toEqual([]);
+  });
+
+  it('rejects unknown keys at the top level and in sections, listing accepted keys', () => {
+    expect(() => resolveConfig({ baseURL: 'http://x', bogus: 1 }, '/r', null)).toThrow(
+      /unknown config key "bogus"; accepted keys: baseURL, framework/,
+    );
+    expect(() => resolveConfig({ baseURL: 'http://x', budget: { maxUsd: 1 } }, '/r', null)).toThrow(
+      /budget\.maxUsd.*maxUsdPerRun, maxMinutes/,
+    );
+  });
+
+  it('loginPaths defaults to the common sign-in paths and accepts an override', () => {
+    expect(resolveConfig({ baseURL: 'http://x' }, '/r', null).loginPaths).toEqual([
+      '**/login',
+      '**/log-in',
+      '**/signin',
+      '**/sign-in',
+      '**/sign_in',
+      '/auth',
+      '/auth/**',
+      '/api/auth/signin/**',
+    ]);
+    expect(resolveConfig({ baseURL: 'http://x', loginPaths: ['/sso/**'] }, '/r', null).loginPaths).toEqual(['/sso/**']);
+  });
+
+  it('loginPaths rejects a non-array and an empty entry, naming the key', () => {
+    expect(() => resolveConfig({ baseURL: 'http://x', loginPaths: '/login' }, '/r', null)).toThrow(/invalid config key "loginPaths"/);
+    expect(() => resolveConfig({ baseURL: 'http://x', loginPaths: [''] }, '/r', null)).toThrow(/invalid config key "loginPaths\.0"/);
+  });
+
+  it('requires baseURL and validates values', () => {
+    expect(() => resolveConfig({}, '/r', null)).toThrow(/missing required config key "baseURL"/);
+    expect(() => resolveConfig({ baseURL: 'nope' }, '/r', null)).toThrow(/baseURL/);
+    expect(() => resolveConfig({ baseURL: 'http://x', concurrency: 99 }, '/r', null)).toThrow(/concurrency/);
+    expect(() => resolveConfig({ baseURL: 'http://x', crawl: { sameOrigin: false } }, '/r', null)).toThrow(/sameOrigin/);
+    expect(() => resolveConfig('x', '/r', null)).toThrow(ConfigError);
+  });
+});
+
+describe('model.baseURL (the model API key is sent to it)', () => {
+  const resolveModelURL = (baseURL: unknown) => resolveConfig({ baseURL: 'http://x', model: { baseURL } }, '/r', null).model.baseURL;
+
+  it.each([
+    ['an https URL', 'https://api.anthropic.com/v1'],
+    ['an https URL on a proxy with a path and port', 'https://llm-proxy.example.com:8443/v1/'],
+    ['http on localhost', 'http://localhost:11434/v1'],
+    ['http on 127.0.0.1', 'http://127.0.0.1:8080'],
+    ['http on [::1]', 'http://[::1]:1234/v1'],
+  ])('accepts %s', (_name, baseURL) => {
+    expect(resolveModelURL(baseURL)).toBe(baseURL);
+  });
+
+  it('keeps the https default when model.baseURL is not set', () => {
+    expect(resolveConfig({ baseURL: 'http://x' }, '/r', null).model.baseURL).toBe('https://api.anthropic.com/v1');
+  });
+
+  it.each([
+    ['http on a public host', 'http://api.example.com/v1'],
+    ['http on a host that only starts like localhost', 'http://localhost.evil.example/v1'],
+    ['http on a host that only starts like a loopback address', 'http://127.0.0.1.evil.example'],
+    ['a scheme-less host', 'api.anthropic.com/v1'],
+    ['a relative path', '/v1'],
+    ['another scheme', 'ftp://api.example.com'],
+    ['an empty string', ''],
+  ])('rejects %s, naming the key', (_name, baseURL) => {
+    expect(() => resolveModelURL(baseURL)).toThrow(/invalid config key "model\.baseURL".*https: URL/s);
+  });
+
+  it('rejects a value that is not a string', () => {
+    expect(() => resolveModelURL(42)).toThrow(/invalid config key "model\.baseURL"/);
+  });
+});
+
+describe('concurrency default (D93c)', () => {
+  it.each([
+    [0, 2],
+    [1, 2],
+    [2, 2],
+    [3, 3],
+    [8, 8],
+    [9, 8],
+    [64, 8],
+  ])('defaultConcurrency(%i cpus) is %i', (cpus, expected) => {
+    expect(defaultConcurrency(cpus)).toBe(expected);
+  });
+
+  it('resolveConfig computes the default from the machine when concurrency is omitted', () => {
+    const c = resolveConfig({ baseURL: 'http://x' }, '/r', null);
+    expect(c.concurrency).toBeGreaterThanOrEqual(2);
+    expect(c.concurrency).toBeLessThanOrEqual(8);
+    expect(c.concurrency).toBe(defaultConcurrency(availableParallelism()));
+  });
+
+  it('resolveConfig keeps an explicit concurrency, including 1 and 16', () => {
+    expect(resolveConfig({ baseURL: 'http://x', concurrency: 1 }, '/r', null).concurrency).toBe(1);
+    expect(resolveConfig({ baseURL: 'http://x', concurrency: 16 }, '/r', null).concurrency).toBe(16);
+  });
+});
+
+describe('loadConfig', () => {
+  const body = `export default { baseURL: 'http://localhost:4000', framework: 'generic' };\n`;
+
+  it.each(['smokejumper.config.ts', 'smokejumper.config.mjs', 'smokejumper.config.js'])('loads %s', async (name) => {
+    const dir = await makeTempDir('sj-config-');
+    await writeFile(join(dir, name), body);
+    const c = await loadConfig(dir);
+    expect(c?.baseURL).toBe('http://localhost:4000');
+    expect(c?.file).toBe(join(dir, name));
+    expect(c?.root).toBe(dir);
+  });
+
+  it('returns null when there is no config', async () => {
+    expect(await loadConfig(await makeTempDir('sj-config-'))).toBeNull();
+  });
+
+  it('throws ConfigError for a missing explicit file, a bad export and a throwing file', async () => {
+    const dir = await makeTempDir('sj-config-');
+    await expect(loadConfig(dir, 'nope.config.ts')).rejects.toBeInstanceOf(ConfigError);
+    await writeFile(join(dir, 'a.mjs'), 'export const x = 1;\n');
+    await expect(loadConfig(dir, 'a.mjs')).rejects.toThrow(/default export/);
+    await writeFile(join(dir, 'b.mjs'), `throw new Error('boom');\n`);
+    await expect(loadConfig(dir, 'b.mjs')).rejects.toThrow(/boom/);
+  });
+
+  it('honours an explicit file', async () => {
+    const dir = await makeTempDir('sj-config-');
+    await writeFile(join(dir, 'custom.mjs'), body);
+    expect((await loadConfig(dir, 'custom.mjs'))?.baseURL).toBe('http://localhost:4000');
+  });
+});
+
+describe('model.pricing entries (Lane G item 8)', () => {
+  it('rejects an unknown key inside a pricing entry and lists the accepted keys', () => {
+    expect(() => resolveConfig({ baseURL: 'http://x', model: { pricing: { m: { inputPerMTok: 1, outputPerMTok: 2, foo: 3 } } } }, '/r', null)).toThrow(/foo.*inputPerMTok, outputPerMTok/s);
+  });
+  it('accepts a valid entry (positive control)', () => {
+    const c = resolveConfig({ baseURL: 'http://x', model: { pricing: { m: { inputPerMTok: 1, outputPerMTok: 2 } } } }, '/r', null);
+    expect(c.model.pricing.m).toEqual({ inputPerMTok: 1, outputPerMTok: 2 });
+  });
+});
+
+describe('http and apiOrigins (protected previews, D154)', () => {
+  const resolve = (extra: Record<string, unknown>) => resolveConfig({ baseURL: 'http://x', ...extra }, '/r', null);
+
+  it('defaults to no http options and no api origins', () => {
+    const c = resolve({});
+    expect(c.http).toEqual({});
+    expect(c.apiOrigins).toEqual([]);
+  });
+
+  it('keeps headers, credentials and ignoreHTTPSErrors as given', () => {
+    const c = resolve({
+      http: {
+        headers: { 'x-vercel-protection-bypass': 's3cret', 'x-vercel-set-bypass-cookie': 'true' },
+        credentials: { username: 'ci', password: 'pw' },
+        ignoreHTTPSErrors: true,
+      },
+    });
+    expect(c.http).toEqual({
+      headers: { 'x-vercel-protection-bypass': 's3cret', 'x-vercel-set-bypass-cookie': 'true' },
+      credentials: { username: 'ci', password: 'pw' },
+      ignoreHTTPSErrors: true,
+    });
+  });
+
+  it('lists http and apiOrigins among the accepted top-level keys', () => {
+    expect(() => resolve({ bogus: 1 })).toThrow(/accepted keys: .*\bhttp, apiOrigins\b/);
+  });
+
+  it('rejects an unknown key under http and under http.credentials, listing the accepted ones', () => {
+    expect(() => resolve({ http: { header: {} } })).toThrow(/unknown config key "http\.header"; accepted keys: headers, credentials, ignoreHTTPSErrors/);
+    expect(() => resolve({ http: { credentials: { user: 'a', password: 'b' } } })).toThrow(
+      /unknown config key "http\.credentials\.user"; accepted keys: username, password/,
+    );
+  });
+
+  it('requires both credential fields', () => {
+    expect(() => resolve({ http: { credentials: { username: 'ci' } } })).toThrow(/missing required config key "http\.credentials\.password"/);
+  });
+
+  it.each([
+    ['a header name with a space', { 'x bypass': 'v' }, 'http.headers.x bypass'],
+    ['an empty header name', { '': 'v' }, 'http.headers.'],
+    ['a header value with a line break', { 'x-bypass': 'v\r\nx-injected: 1' }, 'http.headers.x-bypass'],
+    ['a header value that is not a string', { 'x-bypass': 5 }, 'http.headers.x-bypass'],
+    // the documented `process.env.X ?? ''` pattern must not send an empty bypass header silently (5.1 M-5)
+    ['an empty header value', { 'x-bypass': '' }, 'http.headers.x-bypass'],
+    ['a whitespace-only header value', { 'x-bypass': '  \t' }, 'http.headers.x-bypass'],
+    // headers the browser owns: Playwright drops or ignores them, so the setting would look applied and not be (F28, 5.1 M-6)
+    ['the Host header', { Host: 'example.com' }, 'http.headers.Host'],
+    ['the Cookie header in lower case', { cookie: 'a=b' }, 'http.headers.cookie'],
+    ['the Content-Length header', { 'Content-Length': '5' }, 'http.headers.Content-Length'],
+    ['the Connection header in upper case', { CONNECTION: 'close' }, 'http.headers.CONNECTION'],
+    // the second of two names that differ only in letter case would silently win (F28, 5.1 M-7)
+    ['two names that differ only in letter case', { 'X-A': '1', 'x-a': '2' }, 'http.headers'],
+  ])('rejects %s, naming the key', (_name, headers, key) => {
+    expect(() => resolve({ http: { headers } })).toThrow(new RegExp(`invalid config key "${key.replace(/\./g, '\\.')}"`));
+  });
+
+  it('says why a reserved header is refused: Cookie points at auth.storageState, the others say the browser sets them', () => {
+    expect(() => resolve({ http: { headers: { Cookie: 'a=b' } } })).toThrow(
+      'invalid config key "http.headers.Cookie": Cookie cannot be set here, the browser manages it (use auth.storageState)',
+    );
+    expect(() => resolve({ http: { headers: { host: 'x' } } })).toThrow('invalid config key "http.headers.host": host cannot be set here, the browser sets it');
+  });
+
+  // Mcore3 review M3: the old text said an empty header is not sent; it is sent, and every page then gates on 401
+  it('words an empty header value like the SMOKEJUMPER_HEADERS rule and does not say it is not sent', () => {
+    let message = '';
+    try {
+      resolve({ http: { headers: { 'x-bypass': '' } } });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain('invalid config key "http.headers.x-bypass": must be "Name: value" with a valid header name and a value');
+    expect(message).not.toContain('is not sent');
+  });
+
+  // Mcore3 review M4: the superRefine stopped at the first bad header, so a config with two was fixed one run at a time
+  it.each([
+    ['an empty value and a reserved name', { 'x-a': '', Cookie: 'a=b' }, ['http.headers.x-a', 'http.headers.Cookie']],
+    ['two empty values', { 'x-a': '', 'x-b': ' ' }, ['http.headers.x-a', 'http.headers.x-b']],
+    ['two reserved names', { host: 'x', Connection: 'close' }, ['http.headers.host', 'http.headers.Connection']],
+    ['a reserved name, then a spelling repeat', { Host: 'x', 'X-A': '1', 'x-a': '2' }, ['http.headers.Host', 'http.headers']],
+  ])('reports every bad header, not only the first: %s', (_name, headers, keys) => {
+    let message = '';
+    try {
+      resolve({ http: { headers } });
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    for (const key of keys) expect(message, message).toContain(`invalid config key "${key}":`);
+  });
+
+  it('reports one bad header as it always did (no "also" clause)', () => {
+    expect(() => resolve({ http: { headers: { Cookie: 'a=b' } } })).toThrow(/invalid config key "http\.headers\.Cookie": Cookie cannot be set here, the browser manages it \(use auth\.storageState\)$/);
+  });
+
+  it('still accepts an ordinary bypass header, a value with inner spaces and names that differ by more than case (positive control)', () => {
+    const headers = { 'X-Vercel-Protection-Bypass': 's3cret', 'X-Note': 'two words', 'X-A': '1', 'X-B': '1' };
+    expect(resolve({ http: { headers } }).http.headers).toEqual(headers);
+  });
+
+  it('never echoes a rejected header value or password in the error', () => {
+    const secret = 'sk-do-not-print';
+    for (const http of [{ headers: { 'x-bypass': `${secret}\n` } }, { credentials: { username: 'ci', password: 7 as unknown as string } }, { credentials: { username: `${secret}\n`, password: 'p' } }]) {
+      let message = '';
+      try {
+        resolve({ http });
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message, JSON.stringify(http)).toMatch(/invalid config key "http\./);
+      expect(message).not.toContain(secret);
+    }
+  });
+
+  it('reduces each apiOrigins entry to its origin', () => {
+    expect(resolve({ apiOrigins: ['https://api.example.com', 'http://127.0.0.1:4000/', 'https://API.example.org:443'] }).apiOrigins).toEqual([
+      'https://api.example.com',
+      'http://127.0.0.1:4000',
+      'https://api.example.org',
+    ]);
+  });
+
+  it.each([
+    ['a path', 'https://api.example.com/v1'],
+    ['a query', 'https://api.example.com?x=1'],
+    ['a non-http scheme', 'ftp://api.example.com'],
+    ['a bare host', 'api.example.com'],
+    ['user info', 'https://user:pw@api.example.com'],
+  ])('rejects an apiOrigins entry with %s, asking for an origin', (_name, entry) => {
+    expect(() => resolve({ apiOrigins: [entry] })).toThrow(/invalid config key "apiOrigins\.0": must be an origin/);
+  });
+});
+
+describe('SMOKEJUMPER_HEADERS (the Action headers input)', () => {
+  const base = () => resolveConfig({ baseURL: 'http://x', http: { headers: { 'X-Keep': 'a', 'X-Over': 'old' } } }, '/r', null);
+
+  it('parses Name: value lines, skipping blank lines and CRLF endings, and keeps colons inside a value', () => {
+    expect(parseHeaderLines('x-a: 1\r\n\r\nX-B:  two words \nx-c: https://h:80/p\n')).toEqual({
+      'x-a': '1',
+      'X-B': 'two words',
+      'x-c': 'https://h:80/p',
+    });
+  });
+
+  it.each([
+    ['a line without a colon', 'x-a 1', 1],
+    ['an empty value', 'x-a: 1\nx-b:   ', 2],
+    ['an invalid header name', 'x-a: 1\nx b: 2', 2],
+    ['an empty name', ': value', 1],
+  ])('rejects %s and names the line but not the text', (_name, text, line) => {
+    let message = '';
+    try {
+      parseHeaderLines(text, 'SMOKEJUMPER_HEADERS');
+    } catch (e) {
+      expect(e).toBeInstanceOf(ConfigError);
+      message = (e as Error).message;
+    }
+    expect(message).toBe(`SMOKEJUMPER_HEADERS line ${line} must be "Name: value" with a valid header name and a value`);
+  });
+
+  it.each([
+    ['Cookie', 'x-a: 1\nCookie: session=hunter2', 'SMOKEJUMPER_HEADERS line 2: Cookie cannot be set here, the browser manages it (use auth.storageState)'],
+    ['a reserved name in lower case', 'content-length: 9', 'SMOKEJUMPER_HEADERS line 1: content-length cannot be set here, the browser sets it'],
+    ['two names that differ only in letter case', 'X-A: first-secret\nx-b: 2\nx-a: second-secret', 'SMOKEJUMPER_HEADERS line 3 repeats the header name of line 1 (names are compared ignoring letter case)'],
+  ])('rejects %s, naming the line and never the value', (_name, text, expected) => {
+    let error: unknown;
+    try {
+      parseHeaderLines(text, 'SMOKEJUMPER_HEADERS');
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toBe(expected);
+    expect((error as Error).message).not.toMatch(/hunter2|first-secret|second-secret/);
+  });
+
+  it('merges the env headers over the config headers, replacing a header of the same name in any letter case', () => {
+    const merged = applyEnvHeaders(base(), { SMOKEJUMPER_HEADERS: 'x-over: new\nX-Added: 1' });
+    expect(merged.http.headers).toEqual({ 'X-Keep': 'a', 'x-over': 'new', 'X-Added': '1' });
+  });
+
+  it('leaves the config untouched when the variable is unset or blank', () => {
+    expect(applyEnvHeaders(base(), {}).http.headers).toEqual({ 'X-Keep': 'a', 'X-Over': 'old' });
+    expect(applyEnvHeaders(base(), { SMOKEJUMPER_HEADERS: ' \n ' }).http.headers).toEqual({ 'X-Keep': 'a', 'X-Over': 'old' });
+  });
+
+  it('keeps credentials and ignoreHTTPSErrors when it adds headers to a config that had none', () => {
+    const c = resolveConfig({ baseURL: 'http://x', http: { credentials: { username: 'u', password: 'p' }, ignoreHTTPSErrors: true } }, '/r', null);
+    expect(applyEnvHeaders(c, { SMOKEJUMPER_HEADERS: 'x-a: 1' }).http).toEqual({
+      headers: { 'x-a': '1' },
+      credentials: { username: 'u', password: 'p' },
+      ignoreHTTPSErrors: true,
+    });
+  });
+});

@@ -1,0 +1,134 @@
+# Contributing
+
+Read [AGENTS.md](AGENTS.md) and [docs/DECISIONS.md](docs/DECISIONS.md) first. The decision log is binding: it records every judgment call, and a new one gets an entry there. The product spec is [docs/PLAN.md](docs/PLAN.md) and the design, with every package interface, is [docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md).
+
+## Requirements
+
+- Node.js 22.18 or later (23.6 or later on the 23 line).
+- git.
+- pnpm 12.23.0, run as `npx -y pnpm@12.23.0 <command>`. Corepack 0.34 cannot start pnpm 12, so `corepack pnpm` fails for now (D43). Root scripts never call `pnpm` by name (D42).
+- Chromium for the browser tests and the eval: `npx playwright install chromium` (Playwright 1.64.1).
+
+## Setup
+
+```sh
+git clone https://github.com/abhijitbansal/smokejumper.git
+cd smokejumper
+npx -y pnpm@12.23.0 install --frozen-lockfile
+npx playwright install chromium
+```
+
+Dependency install scripts stay off (D41): `pnpm-workspace.yaml` denies esbuild's with `allowBuilds` (D44), and esbuild works without it.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `npx -y pnpm@12.23.0 typecheck` | `tsc --noEmit` over the whole workspace, one program (D46). |
+| `npx -y pnpm@12.23.0 test` | Every test: the `unit` and `browser` vitest projects. |
+| `npx -y pnpm@12.23.0 vitest run --project unit` | Unit tests only: no browser, no build. |
+| `npx -y pnpm@12.23.0 vitest run --project browser` | Browser tests only. Their global setup builds the CLI and starts one browser server. |
+| `npx -y pnpm@12.23.0 build` | Builds the CLI with tsup into `packages/cli/dist/` (`cli.js`, `index.js`, `index.d.ts`). |
+| `npx -y pnpm@12.23.0 eval` | The fixture eval (below). |
+| `npx -y pnpm@12.23.0 mutate` | Mutation testing with StrykerJS on the pure modules listed in `stryker.config.json`, incremental. |
+| `npx -y pnpm@12.23.0 fixture:build`, `npx -y pnpm@12.23.0 fixture:start` | Build the fixture app, or start it on port 3100 (`FIXTURE_PORT` changes the port). |
+| `npx -y pnpm@12.23.0 exec changeset` | Add a changeset for a user-visible change to the `smokejumper` package (it asks questions; you can also write the file in `.changeset/` by hand). |
+
+Run the built CLI from the repository with `node packages/cli/dist/cli.js <command>`.
+
+## Use a local build in your app
+
+Until the package is published, build it and install the tarball into your app:
+
+```sh
+cd smokejumper
+npx -y pnpm@12.23.0 install --frozen-lockfile
+npx -y pnpm@12.23.0 build
+cd packages/cli
+npx -y pnpm@12.23.0 pack --pack-destination /tmp
+cd /path/to/your-app
+npm i -D /tmp/smokejumper-0.0.0.tgz
+```
+
+Then follow the [README quickstart](README.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
+
+- Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
+- The version is `0.0.0` until a release.
+- The tarball holds `dist/`, the two skills (`skills/smokejumper/SKILL.md` and `skills/smokejumper-review/`, with its `references/`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
+- Its type declarations (`dist/index.d.ts`) import no module, so `defineConfig` is typed with no `@smokejumper/*` package installed (D55; `packages/cli/test/packaging.test.ts` runs `tsc` on a config to prove it).
+
+## Layout and the package graph
+
+The diagrams in [docs/architecture.md](docs/architecture.md) show the package graph, the run pipeline and the other flows with the code that implements each; read it before changing the runner. Every doc is listed in [docs/README.md](docs/README.md).
+
+| Path | What it holds |
+| --- | --- |
+| `packages/spec` | `@smokejumper/spec`: the spec parser and schema, the pattern grammars, the config loader. |
+| `packages/core` | `@smokejumper/core`: the runner (page passes, crawl), findings and fingerprints, the report builder and schema, the baseline, auth states. |
+| `packages/checks` | `@smokejumper/checks`: the seven checks. |
+| `packages/ai` | `@smokejumper/ai`: the model provider, budget, action cache, step rules, the flow executor, the judge and prompts (the AI layer). |
+| `packages/impact` | `@smokejumper/impact`: git diff, import graph, framework adapters. |
+| `packages/report` | `@smokejumper/report`: the JSON, HTML, JUnit and Markdown renderers and the GitHub comment upsert. |
+| `packages/cli` | `smokejumper`: the commands; the only built and published package. |
+| `action/` | The composite GitHub Action: unreleased, never run on a real runner, not part of 0.1.0 (D196). |
+| `skills/smokejumper/`, `skills/smokejumper-review/` | The two skills (the QA run, and the AI review that works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries both. |
+| `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
+| `fixtures/held-out-vite/` | The Vite and React held-out fixture: other bugs and traps, scored separately (D165). |
+| `scripts/` | The eval and fixture scripts. |
+| `test/` | Repository-wide tests: package boundaries, the network guard, the action, the skill, the docs. |
+
+The six libraries are private and export their TypeScript source (`"exports": "./src/index.ts"`), with no build of their own; tsup bundles them into the CLI. They depend on each other only along this graph (D14):
+
+- `spec` <- `core` <- `checks`; `ai` and `report` depend on `core` (and `ai` on `spec`); `impact` depends only on `spec`.
+- `smokejumper` (`packages/cli`) depends on all six. `fixtures/buggy-shop` and `fixtures/held-out-vite` depend on `smokejumper` only.
+- `checks` never imports `ai`. `core` imports none of `checks`, `ai`, `impact` and `report`: the CLI injects the checks, the flow executor and the judge into the runner.
+
+`test/boundaries.test.ts` fails on any edge outside this graph and on a workspace import that is not declared as a dependency.
+
+## Rules
+
+- The report schema is versioned (`schemaVersion: 1`). Any change to `ReportSchema` needs a migration note in [docs/report-schema.md](docs/report-schema.md).
+- Every check ships with a fixture page that triggers it and one that must not, under `packages/checks/test/fixtures/pages/<check>/` (`trigger-*.html` and `clean-*.html`).
+- Never weaken a planted-trap expectation to make a test pass; fix the check.
+- No network in unit tests: `vitest.setup.ts` blocks `fetch` to any host that is not loopback, and test browser contexts abort requests to other hosts.
+- One browser at a time: browser tests connect to the one browser server that vitest's global setup starts. Check `pgrep -fl chrome-headless-shell` before a browser run.
+- The CLI is agent-facing: unknown flags, commands and config keys are errors that list the accepted ones (exit 2), and nothing prompts.
+- Dependencies are pinned to exact versions (D6). A new dependency needs a DECISIONS.md entry first.
+- Test first: write the failing test, see it fail, then write the code.
+- The user docs (README.md, this file and `docs/*.md` apart from the decision logs and the product spec) name only real commands and flags: `test/docs.test.ts` reads them from the CLI and fails otherwise. In prose, the product name followed by a lowercase word reads as a command, so write Smokejumper or rephrase.
+
+## Tests
+
+- `unit` runs `*.test.ts` with no browser. `browser` runs `*.browser.test.ts`; its global setup (`test/browser-server.ts`) builds the CLI and launches one browser server, and test files run in parallel against it. Unit-only runs never build.
+- CLI tests run the built `packages/cli/dist/cli.js` in a child process, connected to the shared browser through `SMOKEJUMPER_BROWSER_WS` (D84).
+- Write and review tests with the test-quality skill, [.agents/skills/test-quality/SKILL.md](.agents/skills/test-quality/SKILL.md) (also linked as `.claude/skills/test-quality`): behaviour over structure, exact oracles, the edge-case pass, a failing run seen first, and every guardrail shown firing.
+- Property tests use `fast-check` and `@fast-check/vitest`. Mutation testing (`npx -y pnpm@12.23.0 mutate`) uses the unit-only `vitest.mutation.config.ts`, so it starts no browser; its incremental state and reports are in `.stryker-tmp/`.
+
+## The fixture and the eval loop
+
+`fixtures/buggy-shop` is a Next.js App Router app with planted bugs, which must be found, and planted traps, which must not be flagged. `fixtures/buggy-shop/manifest.json` lists each one as `{ id, route, check, expected, modes, viewports?, match, needs?, pending? }`, where `expected` is `finding` (a planted bug), `no-finding` (a trap) or `clean` (a control route: `check` is `*`, `match` is `{}`, and any non-suppressed finding on it fails the gate). `modes` says whether `run`, `crawl` or both can reach it, `needs` marks items that need flows or a model, and `viewports` is the exact set of widths the finding must carry. A `finding` item needs a non-empty `match`. `pending: true` keeps an item out of recall until a later change makes it detectable, but not out of the gate: a run that detects a pending item (a new gating finding with its check, route, `match` keys and exact `viewports`) fails the gate, because the flag is stale, and the change that adds the check removes the flag and its reason. A pending item also carries a `pendingReason` that says why no check sees it yet (the lint rejects one without it, and a reason on an item that is not pending). Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`.
+
+`fixtures/held-out-vite` is a second app, a Vite and React single-page app with client routing, built to be different from the first on purpose: its bugs and traps are not buggy-shop's, so a check tuned on one is tested on the other. Nobody tunes a check against it; a check change that needs an edit of `fixtures/held-out-vite/manifest.json` needs a decision entry that says why (D165). It has the same manifest format, and its score is printed apart from buggy-shop's and gated the same way (recall over the items that are not pending is 100%, no false positive, no clean-route finding, no model call). It is served by `vite preview` on a free port that `eval` reads from the preview's output, next to two loopback backends that `scripts/held-out-backends.ts` starts on free ports: the app's separate API origin, which its config lists in `apiOrigins`, and a third party that it does not list.
+
+`npx -y pnpm@12.23.0 eval`:
+
+1. Builds the CLI, and the buggy-shop fixture unless its sources and the lockfile are unchanged since the last build; the held-out app is built on every run.
+2. Refuses a busy port (exit 2), then starts buggy-shop on port 3100 (`FIXTURE_PORT`) with `PREVIEW_URL` pointing at it, and, once the browser is about to start, the held-out backends and preview on free ports.
+3. Starts one browser server and runs the built CLI twice at once against it for buggy-shop, in its directory: `smokejumper run --json --no-model` and `smokejumper crawl http://localhost:3100/ --json`; then the same two runs for the held-out app, with its own preview URL.
+4. Scores each run against its fixture's manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model, and pending items, are left out). A bug counts as found only when a new gating finding matches its check, route and `match` keys with exactly the item's `viewports`; a bug seen only as a non-gating, baseline or other-viewport finding is a miss. A false positive is any finding that matches no planted bug by check, route and `match` keys (pending bugs included), suppressed findings aside.
+5. For buggy-shop, also runs `smokejumper plan --all --no-model` into an empty specs folder and checks that the drafts it writes all parse.
+6. Prints one table per fixture (the held-out one also lists its pending items and why), then exits 0 only when, for both fixtures and in both modes, recall is 100%, false positives are 0, no clean control route has a finding, the CLI itself exited 1 (it must gate on the planted bugs), no model call and no skipped flow happened (the committed action cache replays every fixture flow), no page pass was skipped or had a check throw and the budget did not run out (exit 1 would hide that, so the gate reads `pages[]`), and every clean control and trap route of the mode was reached by a completed page pass (a dropped nav link would otherwise leave a trap testing nothing; D193), and no pending item is detected (a stale flag); for the held-out app the beacon backend must also have received at least two beacons from the home page (a liveness check, so `trap-third-party-beacon` is not a trap that tested nothing); for buggy-shop the drafts must also parse. It exits 1 otherwise, and 2 when the eval itself fails or a manifest is malformed.
+
+The loop for a check change: add or adjust a trigger page and a clean page, run the check's browser test, then run the eval. When the eval reports a false positive, fix the check, never the expectation.
+
+### Measuring noise on a real app: `eval --url`
+
+`npx -y pnpm@12.23.0 eval --url https://your-app.example/` skips both fixtures, crawls that URL anonymously with no model (the crawl runs from an empty folder, so no project config, specs or auth apply), and writes `eval-url.json` (git-ignored) in the working directory: the findings per page, the distinct template groups (`groupKey`), the wall time and the pages per minute. There is no planted truth, so it exits 0 whatever it finds, unless the crawl did not complete (the CLI exited with a code other than 0 or 1, such as 3 or 130, or died on a signal, a check threw on a page, or the time budget ran out, which a gating finding's exit 1 would hide): then it still writes the file, with `exitCode`, `incompletePages` and `budgetExhausted`, prints `not measured: the crawl did not complete`, and exits 3 (D194). It exits 2 for a bad flag (a flag given twice, a flag with no value, or a `--url` that holds a user name or password, because the crawl is anonymous and the URL is written to `eval-url.json`) or an unreadable labels file. Only `--url` and `--labels` are accepted.
+
+To measure the PLAN.md M7 target, review `eval-url.json` once and write `labels.json`, a list of `{ "fingerprint": "<finding fingerprint>", "label": "real" }` (or `"false-positive"`), then run the same command with `--labels labels.json`. It prints the false positives per 20 pages (distinct pages checked, not viewport passes; pages the time budget skipped are left out and counted in `skippedPages`, with a warning when any were skipped or the crawl did not complete) against the target of under 1, and lists findings nobody labelled and labels that match no finding in the run (the rate is a lower bound until none are unlabelled). A crawl that did not complete prints `not measured` instead of a target verdict. The exit code is 0, or 3 for such a crawl (D167, D194).
+
+The weekly workflow `.github/workflows/real-targets.yml` runs this command on two real sites and lists every finding with no label in its job summary; it fails only when the eval exits 2, and emits a `::warning::` and a `not measured` line in the job summary when it exits 3. The labels live in `fixtures/real-targets/<site>.labels.json` (see `fixtures/real-targets/README.md`). It needs the optional secret `FOUNDRY_REPO_TOKEN` (read access to the private `abhijitbansal/foundry` repository) for the foundry job, which skips without it. A scheduled workflow runs only from the default branch, so it does not run until the workflow file is on `main`, and GitHub disables it after 60 days without repository activity (re-enable it in the Actions tab, or start it with `workflow_dispatch`).
+
+## Commits
+
+Conventional commit messages, one logical change each, named files staged (never `git add -A`). Commit messages and pull request descriptions carry no attribution trailer: no `Generated with ...` line and no `Co-Authored-By:` line. Never push to `main`.

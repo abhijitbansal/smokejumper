@@ -1,0 +1,148 @@
+import { execFile } from 'node:child_process';
+import type { ChangedFile } from './types';
+
+// Plumbing flags left out of error messages so they read like the command a person would type.
+const OUTPUT_FLAGS = new Set(['-z', '--no-color', '--no-ext-diff', '--no-relative', '--end-of-options', '--']);
+
+/** A git command failed (unknown base, shallow history, not a repository, git missing). */
+export class GitError extends Error {
+  readonly args: readonly string[];
+  /** git's own error output, trimmed. */
+  readonly stderr: string;
+  /** git's exit code, or null when git could not be started. */
+  readonly exitCode: number | null;
+
+  constructor(args: readonly string[], stderr: string, exitCode: number | null) {
+    const detail = stderr.trim() || 'no error output';
+    const command = args.filter((a) => !OUTPUT_FLAGS.has(a)).join(' ');
+    super(`git ${command} failed${exitCode === null ? '' : ` (exit ${exitCode})`}: ${detail}`);
+    this.name = 'GitError';
+    this.args = args;
+    this.stderr = stderr.trim();
+    this.exitCode = exitCode;
+  }
+}
+
+const MAX_BUFFER = 512 * 1024 * 1024;
+
+/** Runs git in `cwd` and resolves with stdout; rejects with GitError. Never prompts. */
+export function runGit(cwd: string, args: readonly string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'git',
+      args,
+      {
+        cwd,
+        encoding: 'utf8',
+        maxBuffer: MAX_BUFFER,
+        windowsHide: true,
+        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      },
+      (error, stdout, stderr) => {
+        if (!error) {
+          resolve(stdout);
+          return;
+        }
+        const exitCode = typeof error.code === 'number' ? error.code : null;
+        reject(new GitError(args, stderr || error.message, exitCode));
+      },
+    );
+  });
+}
+
+// Flags that keep the output machine-readable whatever the user's git config says
+// (diff.relative, color.diff, diff.external), and --end-of-options so a ref that starts
+// with "-" is read as a revision, never as an option.
+const DIFF = ['diff', '--name-status', '-z', '-M', '--no-color', '--no-ext-diff', '--no-relative', '--end-of-options'];
+
+interface DiffEntry {
+  status: ChangedFile['status'];
+  path: string;
+}
+
+/** Parses `git diff --name-status -z` output. A rename is D old + A new; a copy is A new. */
+function parseNameStatus(out: string, renames: Map<string, string>): DiffEntry[] {
+  const parts = out.split('\0');
+  const entries: DiffEntry[] = [];
+  let i = 0;
+  while (i < parts.length) {
+    const code = parts[i++] ?? '';
+    if (code === '') continue;
+    const letter = code[0];
+    if (letter === 'R' || letter === 'C') {
+      const from = parts[i++];
+      const to = parts[i++];
+      if (from === undefined || to === undefined) break;
+      if (letter === 'R') {
+        entries.push({ status: 'D', path: from });
+        renames.set(from, to);
+      }
+      entries.push({ status: 'A', path: to });
+      continue;
+    }
+    const path = parts[i++];
+    if (path === undefined) break;
+    // T (type change), U (unmerged) and anything unknown count as modified.
+    entries.push({ status: letter === 'A' ? 'A' : letter === 'D' ? 'D' : 'M', path });
+  }
+  return entries;
+}
+
+export interface ChangeSet {
+  files: ChangedFile[];
+  /** Rename source -> rename target, as git detected them (repo-root-relative). */
+  renames: Map<string, string>;
+}
+
+/**
+ * Changed files plus the rename pairs git detected. The public `getChangedFiles` drops the
+ * pairs; `computeImpact` uses them so a renamed file is judged by its new name.
+ */
+export async function collectChanges(
+  gitRoot: string,
+  base: string,
+  opts: { head?: string; workingTree?: boolean; untrackedFrom?: string } = {},
+): Promise<ChangeSet> {
+  const head = opts.head ?? 'HEAD';
+  // The working tree belongs to HEAD; comparing another ref leaves it out unless asked.
+  const workingTree = opts.workingTree ?? head === 'HEAD';
+  const commands: Array<{ cwd: string; args: readonly string[] }> = [{ cwd: gitRoot, args: [...DIFF, `${base}...${head}`, '--'] }];
+  if (workingTree) {
+    // staged and unstaged changes to tracked files
+    commands.push({ cwd: gitRoot, args: [...DIFF, 'HEAD', '--'] });
+    // Untracked files: the whole repository (':/'), or only the directory `untrackedFrom` (pathspec '.'),
+    // so a project in a monorepo is not escalated by an untracked file in a sibling package.
+    // --full-name keeps the paths repository-relative either way.
+    commands.push({
+      cwd: opts.untrackedFrom ?? gitRoot,
+      args: ['ls-files', '-z', '--others', '--exclude-standard', '--full-name', '--', opts.untrackedFrom === undefined ? ':/' : '.'],
+    });
+  }
+  const [committed = '', tracked = '', untracked = ''] = await Promise.all(commands.map(({ cwd, args }) => runGit(cwd, args)));
+
+  const renames = new Map<string, string>();
+  const entries = [...parseNameStatus(committed, renames), ...parseNameStatus(tracked, renames)];
+  for (const path of untracked.split('\0')) if (path !== '') entries.push({ status: 'A', path });
+
+  // Last status wins, except a delete followed by an add of the same path, which is a modification.
+  const byPath = new Map<string, ChangedFile['status']>();
+  for (const { status, path } of entries) {
+    byPath.set(path, byPath.get(path) === 'D' && status === 'A' ? 'M' : status);
+  }
+  const files = [...byPath].map(([path, status]) => ({ path, status })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return { files, renames };
+}
+
+/**
+ * Files changed between `base` and `head` (merge-base diff, `base...head`), plus staged,
+ * unstaged and untracked files when `workingTree` is true. `workingTree` defaults to true when
+ * `head` is HEAD (or not given) and to false for any other ref.
+ * Paths are repo-root-relative posix; renames become D old + A new. Throws GitError.
+ */
+export async function getChangedFiles(
+  gitRoot: string,
+  base: string,
+  opts: { head?: string; workingTree?: boolean } = {},
+): Promise<ChangedFile[]> {
+  return (await collectChanges(gitRoot, base, opts)).files;
+}

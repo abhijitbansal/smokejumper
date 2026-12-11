@@ -1,0 +1,320 @@
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cp, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
+import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
+
+const execFileAsync = promisify(execFile);
+const cliDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(cliDir, '..', '..');
+const require = createRequire(import.meta.url);
+
+/** The files under `dir`, recursively, and with `dirs` the directories too; none when `dir` is absent. */
+async function under(dir: string, opts: { dirs?: boolean } = {}): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+    return entries.filter((e) => e.isFile() || (opts.dirs === true && e.isDirectory())).map((e) => join(e.parentPath, e.name));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
+  }
+}
+
+/** Runs a program and reports how it ended instead of throwing on a non-zero exit. */
+async function run(file: string, args: string[], options: { cwd: string; env?: NodeJS.ProcessEnv }): Promise<{ code: number; stdout: string; stderr: string }> {
+  try {
+    const { stdout, stderr } = await execFileAsync(file, args, { ...options, maxBuffer: 16 * 1024 * 1024 });
+    return { code: 0, stdout, stderr };
+  } catch (e) {
+    const err = e as { code?: number | string; stdout?: string; stderr?: string };
+    if (typeof err.code !== 'number') throw e;
+    return { code: err.code, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+  }
+}
+
+const SKILLS_DIR = join(repoRoot, 'skills');
+const LICENSE_FILE = join(repoRoot, 'LICENSE');
+const README_FILE = join(repoRoot, 'README.md');
+
+/**
+ * What the build reads: every package's sources, the tsup config, the CLI manifest, and the
+ * skills and LICENSE it copies. Directories count too, so a deleted file makes the build stale.
+ */
+async function buildInputs(): Promise<string[]> {
+  const packages = await readdir(join(repoRoot, 'packages'));
+  const roots = [...packages.map((p) => join(repoRoot, 'packages', p, 'src')), SKILLS_DIR];
+  const trees = await Promise.all(roots.map(async (r) => [r, ...(await under(r, { dirs: true }))]));
+  return [...trees.flat(), join(cliDir, 'tsup.config.ts'), join(cliDir, 'package.json'), LICENSE_FILE, README_FILE];
+}
+
+/** What the build writes: the bundles, the declaration file, and a copy of every skill file and of LICENSE. */
+async function buildOutputs(): Promise<string[]> {
+  const skills = (await under(SKILLS_DIR)).map((f) => join(cliDir, 'skills', relative(SKILLS_DIR, f)));
+  return [...['dist/index.js', 'dist/cli.js', 'dist/index.d.ts', 'LICENSE', 'README.md'].map((rel) => join(cliDir, rel)), ...skills];
+}
+
+/**
+ * The unit project has no global build (D85 builds for the browser project only), so this file
+ * runs the build itself when an output is missing or older than an input. A full `vitest run`
+ * finds the browser project's fresh build and does not rebuild, so CLI tests running in parallel
+ * never see dist/ cleaned under them.
+ */
+async function ensureFreshBuild(): Promise<void> {
+  const mtime = (f: string) => stat(f).then((s) => s.mtimeMs, () => null);
+  const outputs = await Promise.all((await buildOutputs()).map(mtime));
+  const inputs = (await Promise.all((await buildInputs()).map(mtime))).filter((m): m is number => m !== null);
+  const fresh = !outputs.includes(null) && Math.max(...inputs) <= Math.min(...(outputs as number[]));
+  if (!fresh) await execFileAsync(join(cliDir, 'node_modules', '.bin', 'tsup'), [], { cwd: cliDir });
+}
+
+/** sha256 of a file, or null when it is missing. */
+const hashOf = (file: string) => readFile(file).then((b) => createHash('sha256').update(b).digest('hex'), () => null);
+
+/** sha256 of every file under `dir`, keyed by its path relative to `dir` with `/` separators. */
+async function treeHashes(dir: string): Promise<Record<string, string | null>> {
+  const files = (await under(dir)).map((f) => relative(dir, f).split(sep).join('/')).sort();
+  return Object.fromEntries(await Promise.all(files.map(async (rel) => [rel, await hashOf(join(dir, rel))] as const)));
+}
+
+/** Every module a declaration file names: import/export from, side-effect imports, import() types, references. */
+function moduleSpecifiers(dts: string): string[] {
+  const patterns = [
+    /\bfrom\s*['"]([^'"]+)['"]/g,
+    /\bimport\s*['"]([^'"]+)['"]/g,
+    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /<reference\s+(?:types|path)\s*=\s*['"]([^'"]+)['"]/g,
+  ];
+  return patterns.flatMap((re) => [...dts.matchAll(re)].map((m) => m[1] as string));
+}
+
+beforeAll(ensureFreshBuild, 120_000);
+
+describe('published types (D55)', () => {
+  const CONFIG_TYPES = ['ChecksConfig', 'Flow', 'Framework', 'ModelPricing', 'SmokejumperConfig', 'SpecFrontmatter', 'SpecStatus', 'Suppression'];
+
+  /**
+   * A config file in a temp project outside the workspace that imports a copy of dist/ by absolute
+   * path, so nothing can resolve through the workspace's node_modules. Both files are identical but
+   * for `extra`, and every exported type is named, so a missing export fails too.
+   */
+  async function typecheck(extra: string): Promise<{ code: number; stdout: string }> {
+    const dir = await realpath(await makeTempDir('sj-types-'));
+    await cp(join(cliDir, 'dist'), join(dir, 'dist'), { recursive: true });
+    const entry = join(dir, 'dist', 'index.js');
+    const source = [
+      `import { defineConfig, ${CONFIG_TYPES.map((t) => `type ${t}`).join(', ')} } from '${entry}';`,
+      '',
+      `export type PublicTypes = [${CONFIG_TYPES.join(', ')}];`,
+      `export default defineConfig({ baseURL: 'http://x'${extra} });`,
+      '',
+    ].join('\n');
+    await writeFile(join(dir, 'smokejumper.config.ts'), source);
+    const tsc = join(dirname(require.resolve('typescript/package.json')), 'bin', 'tsc');
+    const args = ['--noEmit', '--pretty', 'false', '--strict', '--skipLibCheck', 'false', '--target', 'es2023', '--module', 'esnext', '--moduleResolution', 'bundler', 'smokejumper.config.ts'];
+    const { code, stdout } = await run(process.execPath, [tsc, ...args], { cwd: dir });
+    return { code, stdout };
+  }
+
+  it('dist/index.d.ts imports no module, so it needs no @smokejumper/ package', async () => {
+    const dts = await readFile(join(cliDir, 'dist', 'index.d.ts'), 'utf8');
+    expect(moduleSpecifiers(dts)).toEqual([]);
+    expect(dts).toMatch(/^interface SmokejumperConfig \{$/m);
+  });
+
+  it('runs TypeScript 6, the version the typecheck tests below are about', () => {
+    expect((require('typescript/package.json') as { version: string }).version).toMatch(/^6\./);
+  });
+
+  // Each tsc run takes about half a second: a child process type-checks the real declaration file.
+  it('a config that imports defineConfig and the config types from dist/index.js passes tsc --noEmit', async () => {
+    expect(await typecheck('')).toEqual({ code: 0, stdout: '' });
+  });
+
+  it('the same config with an unknown key fails tsc with TS2353 naming the key and SmokejumperConfig', async () => {
+    const r = await typecheck(', bogus: 1');
+    expect(r.code).not.toBe(0);
+    expect(r.stdout.trim().split('\n')).toEqual([
+      expect.stringMatching(
+        /^smokejumper\.config\.ts\(4,\d+\): error TS2353: Object literal may only specify known properties, and 'bogus' does not exist in type 'SmokejumperConfig'\.$/,
+      ),
+    ]);
+  });
+});
+
+describe('files the build copies into the package', () => {
+  it('packages/cli/skills/ holds the same files as skills/, byte for byte', async () => {
+    const source = await treeHashes(SKILLS_DIR);
+    expect(Object.keys(source)).toContain('smokejumper/SKILL.md');
+    expect(await treeHashes(join(cliDir, 'skills'))).toEqual(source);
+  });
+
+  it('packages/cli/LICENSE is the root LICENSE, byte for byte', async () => {
+    expect(await readFile(LICENSE_FILE, 'utf8')).toMatch(/^\s*Apache License\s+Version 2\.0, January 2004\n/);
+    expect(await hashOf(join(cliDir, 'LICENSE'))).toBe(await hashOf(LICENSE_FILE));
+  });
+
+  it('packages/cli/README.md is the root README, byte for byte', async () => {
+    expect(await hashOf(join(cliDir, 'README.md'))).toBe(await hashOf(README_FILE));
+  });
+
+  it('the bundle carries the version, not the whole package.json (no workspace: protocol, no devDependencies)', async () => {
+    const bundle = await readFile(join(cliDir, 'dist', 'cli.js'), 'utf8');
+    expect(bundle).not.toContain('workspace:*');
+    const manifest = JSON.parse(await readFile(join(cliDir, 'package.json'), 'utf8')) as { version: string };
+    const r = await run(process.execPath, [join(cliDir, 'dist', 'cli.js'), '--version'], { cwd: repoRoot });
+    expect(r.stdout.trim()).toBe(manifest.version);
+  });
+
+  it('the built CLI exits 2 on an old Node, naming the minimum and the version found', async () => {
+    // A preload makes this Node report 20.11.1; the CLI is the real bundle, run as a child process.
+    const dir = await realpath(await makeTempDir('sj-oldnode-'));
+    const preload = join(dir, 'old-node.mjs');
+    await writeFile(preload, "Object.defineProperty(process.versions, 'node', { value: '20.11.1' });\n");
+    const old = await run(process.execPath, ['--import', preload, join(cliDir, 'dist', 'cli.js'), '--version'], { cwd: dir });
+    expect(old).toEqual({ code: 2, stdout: '', stderr: 'error: smokejumper needs Node 22.18 or later (found 20.11.1)\n' });
+    // positive control: the same command on this Node answers
+    const current = await run(process.execPath, [join(cliDir, 'dist', 'cli.js'), '--version'], { cwd: dir });
+    expect(current).toMatchObject({ code: 0, stderr: '' });
+  });
+
+  it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {
+    const paths = ['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md', 'packages/cli/package.json'];
+    const r = await run('git', ['check-ignore', ...paths], { cwd: repoRoot });
+    expect(r.stdout.split('\n').filter((l) => l !== '')).toEqual(['packages/cli/LICENSE', 'packages/cli/README.md', 'packages/cli/skills/smokejumper/SKILL.md']);
+  });
+});
+
+describe('npm pack --dry-run --json', () => {
+  const requests: string[] = [];
+  let server: Server;
+  let registry: string;
+  let env: NodeJS.ProcessEnv;
+  let pack: { code: number; stdout: string; stderr: string };
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      res.writeHead(404, { 'content-type': 'application/json' }).end('{"error":"not found"}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    registry = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    // None of the npm_* variables pnpm sets for its scripts, no user or global npmrc, a temp cache,
+    // no update check, and every registry request sent to the loopback server above.
+    const dir = await makeTempDir('sj-npm-');
+    env = {
+      ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^npm_/i.test(k))),
+      npm_config_registry: registry,
+      npm_config_userconfig: join(dir, 'npmrc'),
+      npm_config_globalconfig: join(dir, 'npmrc-global'),
+      npm_config_cache: join(dir, 'cache'),
+      npm_config_update_notifier: 'false',
+    };
+    pack = await run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: cliDir, env });
+  }, 60_000);
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('lists the bundles, the declaration file, the skill, LICENSE and package.json, and nothing from src/ or test/', async () => {
+    expect({ code: pack.code, stderr: pack.stderr }).toEqual({ code: 0, stderr: '' });
+    const [entry, ...others] = JSON.parse(pack.stdout) as Array<{ name: string; files: Array<{ path: string }> }>;
+    expect(others).toEqual([]);
+    const paths = (entry?.files ?? []).map((f) => f.path).sort();
+    // `main-<hash>.js` is the CLI proper, which bin.ts imports only after its Node version check.
+    const chunks = paths.filter((p) => /^dist\/(chunk|main)-[A-Z0-9]+\.js$/.test(p));
+    expect(chunks.filter((p) => p.startsWith('dist/main-'))).toHaveLength(1);
+    expect(paths.filter((p) => !chunks.includes(p))).toEqual([
+      'LICENSE',
+      'README.md',
+      'dist/cli.js',
+      'dist/index.d.ts',
+      'dist/index.js',
+      'package.json',
+      'skills/smokejumper-review/SKILL.md',
+      'skills/smokejumper-review/references/answer.md',
+      'skills/smokejumper-review/references/checklist.md',
+      'skills/smokejumper/SKILL.md',
+    ]);
+    // The shared chunks are hash-named; every one tsup wrote must ship, since index.js and cli.js import them.
+    const written = (await readdir(join(cliDir, 'dist'))).filter((f) => /^(chunk|main)-/.test(f)).map((f) => `dist/${f}`);
+    expect(chunks).toEqual(written.sort());
+    expect(paths.filter((p) => /^(src|test)\//.test(p))).toEqual([]);
+  });
+
+  it('asks the registry nothing, and npm does send registry requests to the recording server', async () => {
+    expect(requests).toEqual([]);
+    // Positive control: npm resolves its registry to the loopback server, which records what npm asks.
+    expect((await run('npm', ['config', 'get', 'registry'], { cwd: cliDir, env })).stdout.trim()).toBe(registry);
+    const view = await run('npm', ['view', 'smokejumper', 'version'], { cwd: cliDir, env });
+    expect(view.code).not.toBe(0);
+    expect(requests).toEqual(['GET /smokejumper']);
+  });
+});
+
+describe('the package manifest (packages/cli/package.json)', () => {
+  const REPO = 'https://github.com/abhijitbansal/smokejumper';
+  const LIBS = ['ai', 'checks', 'core', 'impact', 'report', 'spec'].map((n) => `@smokejumper/${n}`);
+  type Manifest = Record<string, unknown> & {
+    dependencies?: Record<string, string>;
+    devDependencies?: Record<string, string>;
+    peerDependencies?: Record<string, string>;
+    optionalDependencies?: Record<string, string>;
+  };
+  const manifest = async (): Promise<Manifest> => JSON.parse(await readFile(join(cliDir, 'package.json'), 'utf8')) as Manifest;
+
+  it('tells npm what the package is and where its source, home page and issue tracker are', async () => {
+    const m = await manifest();
+    expect(m.description).toEqual(expect.stringMatching(/^A QA agent for web apps: /));
+    expect(m.keywords).toEqual(expect.arrayContaining(['qa', 'testing', 'playwright', 'accessibility', 'claude-code']));
+    expect(m.keywords, '0.1.0 ships without CI support (D196)').not.toContain('github-action');
+    expect(m.repository).toEqual({ type: 'git', url: `git+${REPO}.git`, directory: 'packages/cli' });
+    expect(m.homepage).toBe(`${REPO}#readme`);
+    expect(m.bugs).toEqual({ url: `${REPO}/issues` });
+  });
+
+  it('stays publishable: unscoped name, version 0.0.0 until changesets sets it, not private, Apache-2.0, Node 22.18 or later', async () => {
+    const m = await manifest();
+    expect({ name: m.name, version: m.version, private: m.private, license: m.license, engines: m.engines }).toEqual({
+      name: 'smokejumper',
+      version: '0.0.0',
+      private: undefined,
+      license: 'Apache-2.0',
+      engines: { node: '>=22.18.0 <23.0.0 || >=23.6.0' },
+    });
+  });
+
+  it('keeps the @smokejumper/* libraries in devDependencies only, since the build bundles them, and uses no workspace: protocol outside them', async () => {
+    const m = await manifest();
+    // Positive control: the libraries are there, as workspace links, so the checks below can see the protocol.
+    expect(Object.entries(m.devDependencies ?? {}).filter(([k]) => k.startsWith('@smokejumper/'))).toEqual(LIBS.map((l) => [l, 'workspace:*']));
+    const published = { ...m.dependencies, ...m.peerDependencies, ...m.optionalDependencies };
+    expect(Object.keys(published).filter((k) => k.startsWith('@smokejumper/'))).toEqual([]);
+    expect(Object.entries(published).filter(([, v]) => v.startsWith('workspace:'))).toEqual([]);
+  });
+
+  it('pins every runtime dependency to an exact version (D6)', async () => {
+    const m = await manifest();
+    expect(Object.keys(m.dependencies ?? {})).toContain('playwright');
+    expect(Object.entries(m.dependencies ?? {}).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v))).toEqual([]);
+  });
+
+  it('publishes dist/ and skills/, the bin, the built exports through publishConfig, and builds before every pack', async () => {
+    const m = await manifest();
+    expect({ type: m.type, files: m.files, bin: m.bin, publishConfig: m.publishConfig, scripts: m.scripts }).toEqual({
+      type: 'module',
+      files: ['dist', 'skills'],
+      bin: { smokejumper: './dist/cli.js' },
+      // pnpm replaces `exports` with this when it packs; `exports` itself points types at src/ for the workspace.
+      publishConfig: { exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } } },
+      scripts: { prepack: 'tsup' },
+    });
+  });
+});

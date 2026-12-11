@@ -1,0 +1,139 @@
+import { describe, expect, it } from 'vitest';
+import { findDuplicateRequests, type DuplicateLogEntry } from '../src/duplicate-requests';
+
+const entry = (t: number, over: Partial<DuplicateLogEntry> = {}): DuplicateLogEntry => ({
+  t,
+  method: 'GET',
+  url: 'http://x.test/api/cart',
+  bodyHash: '',
+  phase: 'load',
+  headers: {},
+  ...over,
+});
+const opts = { windowMs: 1000, allow: [] };
+
+describe('findDuplicateRequests', () => {
+  it('flags two requests within the window', () => {
+    const groups = findDuplicateRequests([entry(0), entry(400)], opts);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ method: 'GET', url: 'http://x.test/api/cart', count: 2 });
+  });
+
+  it('ignores two requests 1500 ms apart', () => {
+    expect(findDuplicateRequests([entry(0), entry(1500)], opts)).toEqual([]);
+  });
+
+  it('ignores polling every 300 ms', () => {
+    expect(findDuplicateRequests([0, 300, 600, 900, 1200].map((t) => entry(t)), opts)).toEqual([]);
+  });
+
+  it('ignores jittered polling within 20 percent of the median', () => {
+    expect(findDuplicateRequests([0, 300, 630, 910, 1200].map((t) => entry(t)), opts)).toEqual([]);
+  });
+
+  it('still flags a group whose intervals are not regular', () => {
+    expect(findDuplicateRequests([0, 100, 700, 2000].map((t) => entry(t)), opts)).toHaveLength(1);
+  });
+
+  it('does not treat fast repeats as polling (median under 200 ms)', () => {
+    expect(findDuplicateRequests([0, 100, 200, 300].map((t) => entry(t)), opts)).toHaveLength(1);
+  });
+
+  it('ignores prefetches by header', () => {
+    for (const headers of <Array<Record<string, string>>>[{ purpose: 'prefetch' }, { 'sec-purpose': 'prefetch;prerender' }, { 'next-router-prefetch': '1' }]) {
+      expect(findDuplicateRequests([entry(0, { headers }), entry(50, { headers })], opts)).toEqual([]);
+    }
+  });
+
+  it('ignores a retry after a 5xx or a network failure', () => {
+    expect(findDuplicateRequests([entry(0, { status: 503 }), entry(200, { status: 200 })], opts)).toEqual([]);
+    expect(findDuplicateRequests([entry(0, { failed: true }), entry(200)], opts)).toEqual([]);
+    expect(findDuplicateRequests([entry(0, { status: 404 }), entry(200)], opts)).toHaveLength(1);
+  });
+
+  it('groups by method, full URL, body hash and phase', () => {
+    expect(findDuplicateRequests([entry(0), entry(10, { method: 'POST' })], opts)).toEqual([]);
+    expect(findDuplicateRequests([entry(0), entry(10, { url: 'http://x.test/api/cart?a=1' })], opts)).toEqual([]);
+    expect(findDuplicateRequests([entry(0, { bodyHash: 'a' }), entry(10, { bodyHash: 'b' })], opts)).toEqual([]);
+    expect(findDuplicateRequests([entry(0), entry(10, { phase: 'flow:x:0' })], opts)).toEqual([]);
+  });
+
+  it('keeps an allowed group, marked with the matching suppression', () => {
+    const allow = [{ pattern: 'GET /api/cart', reason: 'known' }];
+    const groups = findDuplicateRequests([entry(0), entry(50)], { windowMs: 1000, allow });
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.suppressedBy).toEqual(allow[0]);
+  });
+
+  it('reports one group per distinct request', () => {
+    const groups = findDuplicateRequests(
+      [entry(0), entry(10), entry(5, { url: 'http://x.test/api/other' }), entry(20, { url: 'http://x.test/api/other' })],
+      opts,
+    );
+    expect(groups.map((g) => g.url).sort()).toEqual(['http://x.test/api/cart', 'http://x.test/api/other']);
+  });
+
+  describe('boundaries', () => {
+    const at = (times: number[], over: Partial<DuplicateLogEntry> = {}) => times.map((t) => entry(t, over));
+
+    it('three requests at a fixed interval of exactly 200 ms are polling, 199 ms are not', () => {
+      expect(findDuplicateRequests(at([0, 200, 400]), opts)).toEqual([]);
+      expect(findDuplicateRequests(at([0, 199, 398]), opts)).toHaveLength(1);
+    });
+
+    it('two requests are never polling, however regular', () => {
+      expect(findDuplicateRequests(at([0, 300]), opts)).toHaveLength(1);
+    });
+
+    it('a gap exactly 20 percent from the median is still polling, one millisecond more is not', () => {
+      // gaps 300, 300, 360: median 300, 360 is +20%
+      expect(findDuplicateRequests(at([0, 300, 600, 960]), opts)).toEqual([]);
+      expect(findDuplicateRequests(at([0, 300, 600, 961]), opts)).toHaveLength(1);
+      // gaps 240, 300, 300: 240 is -20%
+      expect(findDuplicateRequests(at([0, 240, 540, 840]), opts)).toEqual([]);
+      expect(findDuplicateRequests(at([0, 239, 539, 839]), opts)).toHaveLength(1);
+    });
+
+    it('uses the mean of the two middle gaps as the median for an even number of gaps', () => {
+      // gaps 250, 250, 350, 350: median 300, all within 20%? 250 is -16.7%, 350 is +16.7% => polling
+      expect(findDuplicateRequests(at([0, 250, 500, 850, 1200]), opts)).toEqual([]);
+    });
+
+    it('sorts an out-of-order log before looking at gaps', () => {
+      expect(findDuplicateRequests(at([5000, 0, 200, 400, 600]), opts)).toHaveLength(1);
+    });
+
+    it('a 5xx status of 500 or more makes the next request a retry, 499 does not', () => {
+      expect(findDuplicateRequests([entry(0, { status: 500 }), entry(100)], opts)).toEqual([]);
+      expect(findDuplicateRequests([entry(0, { status: 499 }), entry(100)], opts)).toHaveLength(1);
+      expect(findDuplicateRequests([entry(0, { failed: false }), entry(100)], opts)).toHaveLength(1);
+    });
+
+    it('a retry is dropped but a third request after two close ones is still counted', () => {
+      const groups = findDuplicateRequests([entry(0), entry(100), entry(5000, { status: 200 })], opts);
+      expect(groups).toHaveLength(1);
+      expect(groups[0]!.count).toBe(3);
+    });
+
+    it('two requests exactly one window apart are flagged; one millisecond more is not', () => {
+      expect(findDuplicateRequests(at([0, 1000]), opts)).toHaveLength(1);
+      expect(findDuplicateRequests(at([0, 1001]), opts)).toEqual([]);
+    });
+
+    it('reports the status of the last request of the group, and no status when it has none', () => {
+      expect(findDuplicateRequests([entry(0, { status: 200 }), entry(10, { status: 304 })], opts)[0]!.status).toBe(304);
+      expect(findDuplicateRequests(at([0, 10]), opts)[0]).not.toHaveProperty('status');
+    });
+
+    it('matches an allow pattern with a status only when the last request has that status', () => {
+      const allow = [{ pattern: 'GET /api/cart 401' }];
+      expect(findDuplicateRequests([entry(0, { status: 401 }), entry(10, { status: 401 })], { windowMs: 1000, allow })[0]!.suppressedBy).toEqual(allow[0]);
+      expect(findDuplicateRequests([entry(0, { status: 200 }), entry(10, { status: 200 })], { windowMs: 1000, allow })[0]).not.toHaveProperty('suppressedBy');
+    });
+
+    it('treats a header name with capitals as written by the browser (lowercase) only', () => {
+      expect(findDuplicateRequests([entry(0, { headers: { Purpose: 'prefetch' } }), entry(10, { headers: { Purpose: 'prefetch' } })], opts)).toHaveLength(1);
+      expect(findDuplicateRequests([entry(0, { headers: { purpose: 'PREFETCH' } }), entry(10, { headers: { purpose: 'PREFETCH' } })], opts)).toEqual([]);
+    });
+  });
+});

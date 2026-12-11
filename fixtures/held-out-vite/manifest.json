@@ -1,0 +1,112 @@
+[
+  {
+    "id": "bug-cookie-banner-covers-cta",
+    "route": "/",
+    "check": "occlusion",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375],
+    "match": { "messageIncludes": "Start a project" },
+    "pending": true,
+    "pendingReason": "no check looks for a fixed element that covers a button yet (roadmap item 3, the interactive-target occlusion check)"
+  },
+  {
+    "id": "bug-inventory-api-500",
+    "route": "/projects",
+    "check": "failed-requests",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
+    "match": { "request": "GET /api/inventory" }
+  },
+  {
+    "id": "bug-soft-404-team-photo",
+    "route": "/team",
+    "check": "broken-images",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
+    "match": { "url": "/images/team-photo.png" },
+    "pending": true,
+    "pendingReason": "the image answers 200 with HTML and no check reads a content type or an image's natural size yet (roadmap item 3, the broken-image check)"
+  },
+  {
+    "id": "bug-reports-throws-after-navigation",
+    "route": "/",
+    "check": "console",
+    "expected": "finding",
+    "modes": ["run"],
+    "needs": "flows",
+    "viewports": [1440],
+    "match": { "messageIncludes": "reading 'reports'" }
+  },
+  {
+    "id": "bug-pricing-low-contrast",
+    "route": "/pricing",
+    "check": "a11y",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
+    "match": { "rule": "color-contrast" }
+  },
+  {
+    "id": "bug-delete-confirm-throws",
+    "route": "/settings",
+    "check": "console",
+    "expected": "finding",
+    "modes": ["run"],
+    "needs": "flows",
+    "viewports": [1440],
+    "match": { "messageIncludes": "reading 'items'" },
+    "pending": true,
+    "pendingReason": "the error is thrown only after a native confirm() is accepted and a flow cannot accept a dialog yet; Playwright dismisses it (roadmap item 4, dialog accept and dismiss)"
+  },
+  {
+    "id": "trap-backoff-poller-allowed",
+    "route": "/status",
+    "check": "duplicate-requests",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "request": "GET /api/status" }
+  },
+  {
+    "id": "trap-third-party-beacon",
+    "route": "/",
+    "check": "duplicate-requests",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "request": "POST /beacon" }
+  },
+  {
+    "id": "trap-scrollable-snippet",
+    "route": "/docs",
+    "check": "overflow",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "trap-admin-403-ignored",
+    "route": "/projects",
+    "check": "broken-links",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "url": "/admin" }
+  },
+  {
+    "id": "clean-project-detail",
+    "route": "/projects/[id]",
+    "check": "*",
+    "expected": "clean",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "clean-weekly-summaries",
+    "route": "/reports",
+    "check": "*",
+    "expected": "clean",
+    "modes": ["crawl", "run"],
+    "match": {}
+  }
+]

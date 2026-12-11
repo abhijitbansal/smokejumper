@@ -1,0 +1,113 @@
+import picomatch from 'picomatch';
+
+export const BLANKET_REASON =
+  'blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off';
+
+const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);
+const BLANKET_GLOBS = new Set(['*', '**', '/*', '/**']);
+const BLANKET_SELECTORS = new Set(['*', 'html', 'body', ':root']);
+
+export interface ParsedRequestPattern {
+  method?: string;
+  pathGlob: string;
+  statuses?: number[];
+}
+
+export function parseRequestPattern(p: string): ParsedRequestPattern {
+  const tokens = p.trim().split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) throw new Error('request pattern is empty');
+  let method: string | undefined;
+  const first = tokens[0] as string;
+  if (HTTP_METHODS.has(first.toUpperCase()) && first === first.toUpperCase()) {
+    method = first;
+    tokens.shift();
+  }
+  let statuses: number[] | undefined;
+  const last = tokens[tokens.length - 1];
+  if (tokens.length > 1 && last !== undefined && /^\d{3}(,\d{3})*$/.test(last)) {
+    statuses = last.split(',').map(Number);
+    tokens.pop();
+  }
+  if (tokens.length !== 1) {
+    throw new Error(
+      `invalid request pattern "${p}": expected [METHOD ]<path-glob>[ <status>[,<status>...]], for example "GET /api/orders 401"`,
+    );
+  }
+  const pathGlob = tokens[0] as string;
+  if (BLANKET_GLOBS.has(pathGlob)) throw new Error(`"${p}": ${BLANKET_REASON}`);
+  if (!pathGlob.startsWith('/')) {
+    throw new Error(`invalid request pattern "${p}": the path glob must start with "/"`);
+  }
+  const parsed: ParsedRequestPattern = { pathGlob };
+  if (method !== undefined) parsed.method = method;
+  if (statuses !== undefined) parsed.statuses = statuses;
+  return parsed;
+}
+
+export function matchesRequestPattern(
+  p: ParsedRequestPattern,
+  req: { method: string; url: string; status?: number },
+): boolean {
+  if (p.method !== undefined && p.method.toUpperCase() !== req.method.toUpperCase()) return false;
+  if (p.statuses !== undefined && (req.status === undefined || !p.statuses.includes(req.status))) return false;
+  let target: string;
+  try {
+    const u = new URL(req.url, 'http://localhost');
+    target = p.pathGlob.includes('?') ? u.pathname + u.search : u.pathname;
+  } catch {
+    return false;
+  }
+  return picomatch.isMatch(target, p.pathGlob, { dot: true });
+}
+
+const REGEX_PATTERN = /^\/(.+)\/([a-z]*)$/s;
+
+export function matchesTextPattern(pattern: string, text: string): boolean {
+  const m = REGEX_PATTERN.exec(pattern);
+  if (m) {
+    try {
+      return new RegExp(m[1] as string, m[2]).test(text);
+    } catch {
+      return false;
+    }
+  }
+  return pattern !== '' && text.includes(pattern);
+}
+
+export function isBlanketSelector(selector: string): boolean {
+  return BLANKET_SELECTORS.has(selector.trim().toLowerCase());
+}
+
+export function isBlanketGlob(glob: string): boolean {
+  return BLANKET_GLOBS.has(glob.trim());
+}
+
+export function textPatternProblem(pattern: string): string | null {
+  if (pattern.trim() === '') return 'pattern is empty';
+  const m = REGEX_PATTERN.exec(pattern);
+  if (!m) return null;
+  let re: RegExp;
+  try {
+    re = new RegExp(m[1] as string, m[2]);
+  } catch (e) {
+    return `invalid regular expression: ${(e as Error).message}`;
+  }
+  if (re.test('')) return BLANKET_REASON;
+  return null;
+}
+
+/**
+ * Whether a `crawl.exclude` (or built-in exclude) glob names the page at `pathname`, written with or without its
+ * trailing slashes: `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). The home page `/` keeps
+ * its slash. `matchesPathGlobs` itself is unchanged, since login paths and suppressions read it as it is.
+ */
+export function matchesExcludeGlobs(globs: readonly string[], pathname: string): boolean {
+  const trimmed = pathname.length > 1 ? (pathname.replace(/\/+$/, '') || '/') : pathname;
+  return matchesPathGlobs(globs, pathname) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed));
+}
+
+export function matchesPathGlobs(globs: readonly string[], pathname: string, options: { nocase?: boolean } = {}): boolean {
+  const bare = pathname.replace(/^\/+/, '');
+  const pick = { dot: true, nocase: options.nocase === true };
+  return globs.some((g) => picomatch.isMatch(pathname, g, pick) || picomatch.isMatch(bare, g, pick));
+}

@@ -1,0 +1,253 @@
+import { appendFile, lstat, mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import type { Command } from 'commander';
+import { redactText } from '@smokejumper/core';
+import { loadConfig } from '@smokejumper/spec';
+import type { Io } from '../io';
+import {
+  AUTH_SETUP_TEMPLATE,
+  configTemplate,
+  defaultBaseUrl,
+  GITIGNORE_HEADER,
+  GITIGNORE_LINES,
+  INIT_FRAMEWORKS,
+  type InitFramework,
+} from '../init/templates';
+import { plainLine } from '../text';
+import type { GlobalOptions } from './shared';
+
+export interface InitOptions extends GlobalOptions {
+  framework?: string;
+}
+
+/** loadConfig's names, in its order: a config written next to any of them would shadow it or be shadowed. */
+const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
+const GITKEEP_FILE = 'smokejumper/specs/.gitkeep';
+
+/** A file init could not read or write; the message names it. */
+class InitFileError extends Error {}
+
+const errno = (e: unknown): string | undefined => (e as NodeJS.ErrnoException).code;
+const reason = (e: unknown): string => errno(e) ?? (e as Error).message;
+
+/** True when anything is at the path, a dangling symlink included. */
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return true;
+  } catch (e) {
+    if (errno(e) === 'ENOENT' || errno(e) === 'ENOTDIR') return false;
+    throw e;
+  }
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** The working directory's package.json: absent, unreadable, not JSON, or its parsed value. */
+type PackageJson =
+  | { state: 'missing' }
+  | { state: 'unreadable'; reason: string }
+  | { state: 'invalid'; message: string }
+  | { state: 'parsed'; value: unknown };
+
+async function readPackageJson(cwd: string): Promise<PackageJson> {
+  let text: string;
+  try {
+    text = await readFile(join(cwd, 'package.json'), 'utf8');
+  } catch (e) {
+    return errno(e) === 'ENOENT' ? { state: 'missing' } : { state: 'unreadable', reason: reason(e) };
+  }
+  try {
+    return { state: 'parsed', value: JSON.parse(text.replace(/^\uFEFF/, '')) };
+  } catch (e) {
+    return { state: 'invalid', message: (e as Error).message };
+  }
+}
+
+/**
+ * smokejumper.config.ts when package.json says "type": "module", else smokejumper.config.mts (D109).
+ * Node loads a .ts file in a package without that field as an ES module only after a
+ * MODULE_TYPELESS_PACKAGE_JSON warning, on every run (and as CommonJS, which fails, under
+ * "type": "commonjs"); an .mts file is always an ES module.
+ */
+function configFileFor(pkg: PackageJson): string {
+  const type = pkg.state === 'parsed' && typeof pkg.value === 'object' && pkg.value !== null ? (pkg.value as Record<string, unknown>).type : undefined;
+  return type === 'module' ? 'smokejumper.config.ts' : 'smokejumper.config.mts';
+}
+
+interface Detection {
+  framework: InitFramework;
+  why: string;
+  warning?: string;
+}
+
+/**
+ * nextjs-app when package.json lists next (dependencies or devDependencies) and app/ or src/app/ is
+ * a directory; a Next.js project without one stays generic (never the Vite adapter, whose package
+ * often lists vite for its tests). Without next: astro when it lists astro, else vite when it lists
+ * vite (Astro bundles Vite, so astro wins), else generic. D191.
+ */
+async function detectFramework(cwd: string, pkg: PackageJson): Promise<Detection> {
+  if (pkg.state === 'missing') return { framework: 'generic', why: 'no package.json' };
+  if (pkg.state === 'unreadable') {
+    return { framework: 'generic', why: 'package.json could not be read', warning: `cannot read package.json (${pkg.reason}); using framework generic` };
+  }
+  if (pkg.state === 'invalid') {
+    return { framework: 'generic', why: 'package.json could not be parsed', warning: `package.json is not valid JSON (${pkg.message}); using framework generic` };
+  }
+  const lists = (name: string): boolean =>
+    ['dependencies', 'devDependencies'].some((field) => {
+      const deps = (pkg.value as Record<string, unknown> | null)?.[field];
+      return typeof deps === 'object' && deps !== null && Object.hasOwn(deps, name);
+    });
+  if (!lists('next')) {
+    if (lists('astro')) return { framework: 'astro', why: 'astro is a dependency' };
+    if (lists('vite')) return { framework: 'vite', why: 'vite is a dependency' };
+    return { framework: 'generic', why: 'next is not a dependency' };
+  }
+  for (const dir of ['app', 'src/app']) {
+    if (await isDirectory(join(cwd, dir))) return { framework: 'nextjs-app', why: `next is a dependency and ${dir}/ exists` };
+  }
+  return { framework: 'generic', why: 'next is a dependency, but there is no app/ or src/app/ directory' };
+}
+
+/** Writes the file only when nothing is at its path. The exclusive flag means a race can never overwrite. */
+async function create(cwd: string, rel: string, content: string): Promise<boolean> {
+  const file = join(cwd, rel);
+  try {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, content, { flag: 'wx' });
+    return true;
+  } catch (e) {
+    if (errno(e) === 'EEXIST' && (await exists(file))) return false;
+    throw new InitFileError(`cannot write ${rel}: ${reason(e)}`);
+  }
+}
+
+/** Appends the missing ignore lines under a `# smokejumper` header, in the file's own line ending. */
+async function updateGitignore(cwd: string): Promise<string> {
+  const file = join(cwd, '.gitignore');
+  let text: string | null = null;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (e) {
+    if (errno(e) !== 'ENOENT') throw new InitFileError(`cannot read .gitignore: ${reason(e)}`);
+  }
+  // trim() also drops a leading byte order mark: U+FEFF is whitespace to JavaScript.
+  const lines = new Set((text ?? '').split(/\r?\n/).map((l) => l.trim()));
+  // A negation (`!.auth/`) is the user's own decision about that path: leave it alone.
+  const missing = GITIGNORE_LINES.filter((l) => !lines.has(l) && !lines.has(`!${l}`));
+  if (missing.length === 0) return `skipped .gitignore (already lists ${GITIGNORE_LINES.join(' and ')})`;
+  const eol = text?.includes('\r\n') ? '\r\n' : '\n';
+  const block = `${[GITIGNORE_HEADER, ...missing].join(eol)}${eol}`;
+  try {
+    if (text === null) {
+      await writeFile(file, block, { flag: 'wx' });
+      return `created .gitignore (added ${missing.join(', ')})`;
+    }
+    const lead = text === '' ? '' : text.endsWith('\n') ? eol : `${eol}${eol}`;
+    await appendFile(file, `${lead}${block}`);
+    return `updated .gitignore (added ${missing.join(', ')})`;
+  } catch (e) {
+    throw new InitFileError(`cannot write .gitignore: ${reason(e)}`);
+  }
+}
+
+/**
+ * `smokejumper init`: writes smokejumper.config.mts, or smokejumper.config.ts in a "type": "module"
+ * package (framework detected, or --framework), smokejumper/specs/.gitkeep and
+ * smokejumper/auth.setup.mts (or .ts), and appends the run-directory and auth-state lines to
+ * .gitignore. It writes no CI workflow: CI support is not part of 0.1.0 (D196). It never overwrites
+ * a file, and writes no config when one of any name exists; each file it leaves alone is listed as
+ * skipped. Exit 0, or 2 on bad input or a file error.
+ */
+export async function runInit(options: InitOptions, io: Io): Promise<number> {
+  const fail = (message: string): number => {
+    io.err(`error: ${message}\n`);
+    return 2;
+  };
+  if (options.config !== undefined) {
+    return fail('init writes its config file into the working directory and takes no --config; use --cwd <dir>');
+  }
+  let chosen: InitFramework | undefined;
+  if (options.framework !== undefined) {
+    if (!(INIT_FRAMEWORKS as readonly string[]).includes(options.framework)) {
+      return fail(`--framework must be one of ${INIT_FRAMEWORKS.join(', ')} (got "${options.framework}")`);
+    }
+    chosen = options.framework as InitFramework;
+  }
+  const cwd = resolve(io.cwd, options.cwd ?? '.');
+  let isDir: boolean;
+  try {
+    isDir = (await stat(cwd)).isDirectory();
+  } catch {
+    return fail(`directory not found: ${cwd}`);
+  }
+  if (!isDir) return fail(`not a directory: ${cwd}`);
+
+  const say = (line: string) => io.out(`${line}\n`);
+  try {
+    const pkg = await readPackageJson(cwd);
+    const configFile = configFileFor(pkg);
+    // an .mts config gets an .mts setup script, so neither prints MODULE_TYPELESS_PACKAGE_JSON
+    const authSetupFile = configFile.endsWith('.mts') ? 'smokejumper/auth.setup.mts' : 'smokejumper/auth.setup.ts';
+    let createdFramework: InitFramework | null = null;
+    let existing: string | null = null;
+    for (const name of CONFIG_NAMES) {
+      if (await exists(join(cwd, name))) {
+        existing = name;
+        break;
+      }
+    }
+    if (existing !== null) {
+      say(existing === configFile ? `skipped ${configFile} (already exists)` : `skipped ${configFile} (${existing} exists)`);
+      // The config is not rewritten, so say which adapter `run --changed` will use. Never fails init.
+      try {
+        const config = await loadConfig(cwd, existing);
+        if (config !== null) say(`framework ${config.framework} (from ${existing})`);
+      } catch (e) {
+        io.err(`warning: could not read the existing config to name its framework: ${plainLine(redactText((e as Error).message))}\n`);
+      }
+    } else {
+      const detection: Detection = chosen === undefined ? await detectFramework(cwd, pkg) : { framework: chosen, why: 'from --framework' };
+      if (detection.warning !== undefined) io.err(`warning: ${detection.warning}\n`);
+      const configCreated = await create(cwd, configFile, configTemplate(detection.framework, authSetupFile));
+      if (configCreated) createdFramework = detection.framework;
+      say(configCreated ? `created ${configFile} (framework ${detection.framework}: ${detection.why})` : `skipped ${configFile} (already exists)`);
+    }
+
+    for (const [rel, content] of [
+      [GITKEEP_FILE, ''],
+      [authSetupFile, AUTH_SETUP_TEMPLATE],
+    ] as const) {
+      say((await create(cwd, rel, content)) ? `created ${rel}` : `skipped ${rel} (already exists)`);
+    }
+
+    say(await updateGitignore(cwd));
+
+    if (createdFramework !== null && options.quiet !== true) {
+      const url = defaultBaseUrl(createdFramework);
+      say(`next: start your app, then run npx smokejumper crawl ${url}`);
+      say(`next: or draft a spec for a page with npx smokejumper plan ${url}`);
+    }
+    return 0;
+  } catch (e) {
+    return fail(e instanceof InitFileError ? e.message : `unexpected failure: ${(e as Error).message}`);
+  }
+}
+
+export function register(program: Command, io: Io, setCode: (code: number) => void): void {
+  program
+    .command('init')
+    .description('write a starter config, the specs folder, an auth setup stub and .gitignore lines (never overwrites)')
+    .option('--framework <name>', 'impact-map adapter: nextjs-app, astro, vite or generic (default: detected from package.json and app/)')
+    .action(async (_opts: InitOptions, cmd: Command) => {
+      setCode(await runInit(cmd.optsWithGlobals<InitOptions>(), io));
+    });
+}

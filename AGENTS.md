@@ -1,0 +1,36 @@
+# smokejumper: rules for every agent session
+
+smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Action is planned and not yet released). It crawls or spec-runs an app, gates on code checks, uses a model only for cache misses and advisory judgments, and selects specs from the diff. Product spec: `docs/PLAN.md`. Design and interfaces: `docs/superpowers/specs/2026-12-03-smokejumper-v0.1-design.md`. Plan: `docs/superpowers/plans/2026-12-03-smokejumper-v0.1.md` (its commit-trailer instruction is superseded by Commits below and D170: no trailer). Every judgment call is in `docs/DECISIONS.md` (binding; read it first).
+
+## Package graph (D14)
+- `@smokejumper/spec` (spec parser, config) <- `core` (runner, findings, report schema) <- `checks`.
+- `ai` and `report` depend on `core`; `impact` depends only on `spec`.
+- `smokejumper` (packages/cli) depends on all six libraries and is the only built package. `fixtures/buggy-shop` and `fixtures/held-out-vite` depend on `smokejumper` only.
+- **`checks` never imports `ai`.** `core` imports none of checks, ai, impact, report. `test/boundaries.test.ts` fails on any edge outside this graph and on an undeclared workspace import.
+- Libraries export TypeScript source (`"exports": "./src/index.ts"`) and have no build.
+
+## Rules
+- The report schema is versioned (`schemaVersion: 1`). Any change to it needs a migration note in `docs/report-schema.md`.
+- Every check ships with a fixture page that triggers it and one that must not.
+- Never weaken a planted-trap expectation to make a test pass; fix the check.
+- No network in unit tests: `vitest.setup.ts` blocks `fetch` to any non-loopback host, and test browser contexts abort non-loopback requests.
+- One browser at a time: browser tests connect to one browser server from vitest `globalSetup`; check `pgrep -fl chrome-headless-shell` before a browser run.
+- Agent-facing CLI: unknown flags, commands and config keys are errors that list the accepted ones (exit 2). No prompts.
+- Exact dependency versions (D6); a new dependency needs a DECISIONS.md entry first. Install scripts stay off (D41).
+- TDD: a failing test first, seen failing, then the code.
+- **Tests follow `.agents/skills/test-quality/SKILL.md`** (mandatory for every test you write or change; the lead owns that file). Behaviour over structure, strong oracles, a failing run seen first, deterministic and parallel-safe (own loopback servers on port 0, no wall-clock margins under 1 s).
+- `test/docs.test.ts` is a guardrail: every `smokejumper <command> --flag` written in README, CONTRIBUTING or `docs/*.md` must exist in the CLI. Change a command or flag, change the docs in the same commit.
+- `eval` is a gate: recall 100 percent and 0 false positives in both modes against the planted bugs and traps of `fixtures/buggy-shop` and `fixtures/held-out-vite`, and 0 model calls. Fix the check, never the expectation.
+- Parallel workers use git worktrees under `../smokejumper.worktrees/` on `wt/*` branches; only the lead merges them. Run one browser-heavy command at a time.
+
+## Commands
+Run every command as `npx -y pnpm@12.23.0 <cmd>`; corepack cannot run pnpm 12 (D43). Root scripts never call `pnpm` by name (D42).
+- `npx -y pnpm@12.23.0 install`
+- `npx -y pnpm@12.23.0 typecheck`
+- `npx -y pnpm@12.23.0 test`
+- `npx -y pnpm@12.23.0 build`
+- `npx -y pnpm@12.23.0 eval`
+- `npx -y pnpm@12.23.0 mutate`: StrykerJS mutation testing of the pure modules on the unit project only (incremental; outputs in `.stryker-tmp/`, ignored). Survivors are triaged, not chased to 100 percent.
+
+## Commits
+Conventional messages, one logical change each, named files staged (never `git add -A`). No attribution trailer: no `Generated with ...` line and no agent `Co-Authored-By:` line. Never push to `main`.

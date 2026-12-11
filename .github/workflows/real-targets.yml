@@ -1,0 +1,176 @@
+name: real-targets
+# Weekly noise check on real sites: `eval --url` crawls each target with no model and scores the findings against
+# the labels in fixtures/real-targets. It never runs on a pull request or a push, and it fails only when the eval
+# itself crashes (exit 2). A finding nobody has labelled yet is listed in the job summary for a person to label.
+on:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: real-targets
+  cancel-in-progress: false
+jobs:
+  foundry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      # The foundry repo is private. Without the FOUNDRY_REPO_TOKEN secret (a token that can read it) this job skips.
+      - id: gate
+        name: Check for the FOUNDRY_REPO_TOKEN secret
+        env:
+          FOUNDRY_REPO_TOKEN: ${{ secrets.FOUNDRY_REPO_TOKEN }}
+        run: |
+          if [ -n "$FOUNDRY_REPO_TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::FOUNDRY_REPO_TOKEN is not set, so the foundry target is skipped."
+            echo "Foundry target skipped: the FOUNDRY_REPO_TOKEN secret is not set." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Check out smokejumper
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Set up pnpm
+        if: steps.gate.outputs.present == 'true'
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Install smokejumper
+        if: steps.gate.outputs.present == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        if: steps.gate.outputs.present == 'true'
+        run: npx playwright install --with-deps chromium
+      - id: checkout-foundry
+        name: Check out foundry
+        if: steps.gate.outputs.present == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: abhijitbansal/foundry
+          token: ${{ secrets.FOUNDRY_REPO_TOKEN }}
+          path: foundry-app
+          persist-credentials: false
+      - name: Install foundry
+        if: steps.gate.outputs.present == 'true'
+        working-directory: foundry-app
+        run: npm ci --ignore-scripts
+      - id: build-foundry
+        name: Build foundry
+        if: steps.gate.outputs.present == 'true'
+        working-directory: foundry-app
+        run: npx --no-install astro build
+      - id: preview-foundry
+        name: Serve foundry with astro preview
+        if: steps.gate.outputs.present == 'true'
+        working-directory: foundry-app
+        run: |
+          nohup node_modules/.bin/astro preview --host 127.0.0.1 --port 4321 > "$RUNNER_TEMP/foundry-preview.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/foundry-preview.pid"
+          for _ in $(seq 1 60); do
+            if curl --silent --fail --output /dev/null http://127.0.0.1:4321/; then exit 0; fi
+            sleep 1
+          done
+          echo "::error::astro preview did not answer on http://127.0.0.1:4321/ within 60 s"
+          cat "$RUNNER_TEMP/foundry-preview.log"
+          exit 1
+      - id: eval
+        name: eval --url foundry
+        if: steps.gate.outputs.present == 'true'
+        env:
+          SITE: foundry
+          TARGET_URL: http://127.0.0.1:4321/
+        run: |
+          set +e
+          pnpm eval --url "$TARGET_URL" --labels "fixtures/real-targets/$SITE.labels.json"
+          code=$?
+          set -e
+          if [ "$code" -eq 2 ]; then
+            echo "::error::eval --url exited 2 for $SITE: the eval itself failed"
+            exit 2
+          fi
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::eval --url exited 3 for $SITE: the crawl did not complete (time budget, model budget or a check that threw), so its figures are not a measurement; only exit 2 fails this job"
+          elif [ "$code" -ne 0 ]; then
+            echo "::warning::eval --url exited $code for $SITE; only exit 2 fails this job"
+          fi
+      - name: Stop astro preview
+        if: always() && steps.gate.outputs.present == 'true'
+        run: |
+          if [ -f "$RUNNER_TEMP/foundry-preview.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/foundry-preview.pid")" || true
+          fi
+      - id: summary
+        name: Job summary
+        if: always() && steps.gate.outputs.present == 'true'
+        env:
+          SITE: foundry
+        run: node scripts/real-targets-summary.ts "$SITE" eval-url.json "fixtures/real-targets/$SITE.labels.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload eval-url.json
+        if: always() && steps.gate.outputs.present == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: eval-url-foundry
+          path: eval-url.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  books-toscrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out smokejumper
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Set up pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - name: Install smokejumper
+        run: pnpm install --frozen-lockfile
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - id: eval
+        name: eval --url books.toscrape.com
+        env:
+          SITE: books-toscrape
+          TARGET_URL: https://books.toscrape.com
+        run: |
+          set +e
+          pnpm eval --url "$TARGET_URL" --labels "fixtures/real-targets/$SITE.labels.json"
+          code=$?
+          set -e
+          if [ "$code" -eq 2 ]; then
+            echo "::error::eval --url exited 2 for $SITE: the eval itself failed"
+            exit 2
+          fi
+          if [ "$code" -eq 3 ]; then
+            echo "::warning::eval --url exited 3 for $SITE: the crawl did not complete (time budget, model budget or a check that threw), so its figures are not a measurement; only exit 2 fails this job"
+          elif [ "$code" -ne 0 ]; then
+            echo "::warning::eval --url exited $code for $SITE; only exit 2 fails this job"
+          fi
+      - id: summary
+        name: Job summary
+        if: always()
+        env:
+          SITE: books-toscrape
+        run: node scripts/real-targets-summary.ts "$SITE" eval-url.json "fixtures/real-targets/$SITE.labels.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload eval-url.json
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: eval-url-books-toscrape
+          path: eval-url.json
+          if-no-files-found: ignore
+          retention-days: 30

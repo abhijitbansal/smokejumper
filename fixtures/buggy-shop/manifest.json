@@ -1,0 +1,165 @@
+[
+  {
+    "id": "bug-clipped-product-name",
+    "route": "/products",
+    "check": "overflow",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375],
+    "match": { "selectorIncludes": "product-card" }
+  },
+  {
+    "id": "bug-sideways-table",
+    "route": "/compare",
+    "check": "overflow",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375, 768],
+    "match": { "selectorIncludes": "table" }
+  },
+  {
+    "id": "bug-double-cart-fetch",
+    "route": "/cart",
+    "check": "duplicate-requests",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
+    "match": { "request": "GET /api/cart" }
+  },
+  {
+    "id": "bug-broken-product-image",
+    "route": "/products/[id]",
+    "check": "failed-requests",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
+    "match": { "request": "GET /images/missing-product.png" }
+  },
+  {
+    "id": "bug-unhandled-rejection",
+    "route": "/deals",
+    "check": "console",
+    "expected": "finding",
+    "modes": ["run"],
+    "needs": "flows",
+    "viewports": [1440],
+    "match": { "messageIncludes": "coupon service unavailable" }
+  },
+  {
+    "id": "bug-missing-email-label",
+    "route": "/checkout",
+    "check": "a11y",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
+    "match": { "rule": "label" }
+  },
+  {
+    "id": "bug-dead-blog-link",
+    "route": "/blog",
+    "check": "broken-links",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "viewports": [375, 768, 1440],
+    "match": { "url": "/blog/missing-post" }
+  },
+  {
+    "id": "bug-total-ignores-shipping",
+    "route": "/checkout",
+    "check": "judge",
+    "expected": "finding",
+    "modes": ["run"],
+    "needs": "model",
+    "match": { "messageIncludes": "Order total equals sum of line items plus shipping" }
+  },
+  {
+    "id": "bug-page-never-loads",
+    "route": "/slow",
+    "check": "page",
+    "expected": "finding",
+    "modes": ["run"],
+    "viewports": [375, 768, 1440],
+    "match": { "messageIncludes": "Page did not load" }
+  },
+  {
+    "id": "bug-expired-login-redirect",
+    "route": "/members",
+    "check": "page",
+    "expected": "finding",
+    "modes": ["run"],
+    "viewports": [375, 768, 1440],
+    "match": { "messageIncludes": "redirected to the login page" }
+  },
+  {
+    "id": "trap-carousel",
+    "route": "/",
+    "check": "overflow",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "trap-prefetch-link",
+    "route": "/",
+    "check": "duplicate-requests",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "request": "GET /api/products" }
+  },
+  {
+    "id": "trap-pre-scroll",
+    "route": "/products/[id]",
+    "check": "overflow",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "trap-cart-polling",
+    "route": "/cart",
+    "check": "duplicate-requests",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "request": "GET /api/cart/poll" }
+  },
+  {
+    "id": "trap-orders-401",
+    "route": "/orders",
+    "check": "failed-requests",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "request": "GET /api/orders" }
+  },
+  {
+    "id": "trap-resize-observer",
+    "route": "/about",
+    "check": "console",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "clean-account",
+    "route": "/account",
+    "check": "*",
+    "expected": "clean",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "clean-blog-post",
+    "route": "/blog/hello",
+    "check": "*",
+    "expected": "clean",
+    "modes": ["crawl", "run"],
+    "match": {}
+  },
+  {
+    "id": "clean-login",
+    "route": "/login",
+    "check": "*",
+    "expected": "clean",
+    "modes": ["crawl", "run"],
+    "match": {}
+  }
+]

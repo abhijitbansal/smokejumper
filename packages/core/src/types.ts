@@ -1,0 +1,350 @@
+import type { APIRequestContext, Browser, Page } from 'playwright';
+import type { Flow, HttpOptions, Spec, Suppression } from '@smokejumper/spec';
+import type { ReviewFinding } from './review-schema';
+
+export type CheckId =
+  | 'overflow'
+  | 'duplicate-requests'
+  | 'console'
+  | 'failed-requests'
+  | 'a11y'
+  | 'broken-links'
+  | 'vitals';
+export type FindingSource = CheckId | 'flow' | 'page';
+export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
+
+export interface RequestRef {
+  method: string;
+  url: string;
+  status?: number;
+  resourceType?: string;
+  failure?: string;
+}
+export interface Viewport {
+  width: number;
+  height: number;
+  isMobile: boolean;
+}
+
+export interface LinkStatus {
+  status: number | null;
+  contentType?: string;
+  error?: string;
+  finalUrl?: string;
+  /** The probe stopped at a redirect whose Location is on another origin; `finalUrl` is that Location, never fetched. */
+  leftOrigin?: true;
+  method: 'HEAD' | 'GET';
+}
+export interface LinkStatusCache {
+  check(url: string): Promise<LinkStatus>;
+}
+export type CreateLinkStatusCache = (request: APIRequestContext) => LinkStatusCache;
+
+export interface CheckContext {
+  readonly route: string;
+  readonly url: string;
+  readonly origin: string;
+  readonly viewport: Viewport;
+  readonly suppressions: readonly Suppression[];
+  readonly devServer: boolean;
+  readonly phase: () => string;
+  readonly links: LinkStatusCache;
+  readonly excludes: readonly string[];
+  /** Origins of an API on another host (config `apiOrigins`): failed fetch and XHR requests to them are reported like same-origin ones. */
+  readonly apiOrigins?: readonly string[];
+  /** `checks.duplicate-requests.crossOrigin: true`: duplicate-requests also counts requests to any other origin. */
+  readonly duplicateCrossOrigin?: boolean;
+}
+export interface RawFinding {
+  checkId: FindingSource;
+  severity: Severity;
+  gating: boolean;
+  message: string;
+  target: string;
+  selector?: string;
+  request?: RequestRef;
+  details?: Record<string, unknown>;
+  suppressedBy?: Suppression;
+}
+export interface CheckSession {
+  setup(page: Page): Promise<void>;
+  collect(page: Page): Promise<void>;
+  evaluate(): Promise<RawFinding[]>;
+  metrics?(): Record<string, number | null>;
+  warnings?(): string[];
+}
+export interface CheckPlugin {
+  readonly id: CheckId;
+  readonly listener: boolean;
+  create(ctx: CheckContext): CheckSession;
+}
+
+export interface Evidence {
+  screenshot?: string;
+  trace?: string;
+  requestLog?: string;
+  specFile?: string;
+  specLine?: number;
+}
+export interface Finding {
+  id: string;
+  fingerprint: string;
+  /**
+   * sha256 of the check, the normalised target and the rule, without the route: the same defect on many
+   * routes shares one. Reports show one row per groupKey. Absent in reports written before it existed.
+   */
+  groupKey?: string;
+  source: FindingSource;
+  severity: Severity;
+  status: 'new' | 'baseline' | 'suppressed';
+  gating: boolean;
+  route: string;
+  url: string;
+  viewports: number[];
+  message: string;
+  selector?: string;
+  request?: RequestRef;
+  evidence: Evidence;
+  suppression?: Suppression;
+  details?: Record<string, unknown>;
+}
+
+export interface StepResult {
+  index: number;
+  text: string;
+  status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model';
+  resolvedBy?: 'cache' | 'rules' | 'model';
+  error?: string;
+}
+export interface FlowResult {
+  specId: string;
+  route: string;
+  flowId: string;
+  viewport: number;
+  status: 'passed' | 'healed' | 'failed' | 'skipped-budget' | 'skipped-no-model' | 'error';
+  attempts: number;
+  /** Set (true) when the flow passed or healed only on a retry; absent otherwise. */
+  flaky?: boolean;
+  steps: StepResult[];
+  expect?: {
+    text: string;
+    status: 'passed' | 'failed' | 'skipped-budget' | 'skipped-no-model';
+    proposed?: unknown;
+    error?: string;
+  };
+  modelCalls: number;
+  durationMs: number;
+  error?: string;
+}
+export interface Judgment {
+  specId: string;
+  route: string;
+  invariant: string;
+  verdict: 'pass' | 'fail' | 'unsure' | 'skipped-budget';
+  reason: string;
+  evidence: Evidence;
+}
+
+export interface Logger {
+  debug(msg: string): void;
+  info(msg: string): void;
+  warn(msg: string): void;
+  error(msg: string): void;
+}
+export interface FlowExecutor {
+  run(
+    page: Page,
+    input: { spec: Spec; flow: Flow; baseURL: string; setPhase(phase: string): void; runDir: string },
+  ): Promise<FlowResult>;
+  /** warnings gathered so far (cache and pricing warnings, changed targets); read after the flow passes */
+  warnings?(): string[];
+}
+export interface Judge {
+  /** baseURL: the app origin; a page on another origin is never sent to the model */
+  judge(page: Page, input: { spec: Spec; runDir: string; baseURL: string }): Promise<Judgment[]>;
+  warnings?(): string[];
+}
+export interface AuthStates {
+  storageStatePath(name: string): Promise<string>;
+  /**
+   * Signs in again once per run (the saved state looked expired). Resolves to the state file's path, or null
+   * when the state has no setup script and cannot be refreshed.
+   */
+  refresh?(name: string): Promise<string | null>;
+}
+
+export interface SpecTarget {
+  spec: Spec;
+  url: string;
+  viewports: number[];
+  flowViewport: number | null;
+}
+export interface RunPlan {
+  mode: 'crawl' | 'run';
+  baseURL: string;
+  targets: SpecTarget[];
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
+  specs: Spec[];
+  excludes: string[];
+  concurrency: number;
+  devServer: boolean;
+  runDir: string;
+  deadline: number;
+  /** Paths that count as the login page (config `loginPaths`); default `DEFAULT_LOGIN_PATHS`. */
+  loginPaths?: string[];
+  /** Config `http` (D154): headers, basic-auth credentials and the TLS opt-out, applied to every context of the run. */
+  http?: HttpOptions;
+  /** Config `apiOrigins`, as origins. */
+  apiOrigins?: string[];
+}
+export interface RunDeps {
+  checks: CheckPlugin[];
+  browser?: Browser;
+  auth?: AuthStates;
+  flows?: FlowExecutor;
+  judge?: Judge;
+  log: Logger;
+}
+export interface PageResult {
+  route: string;
+  url: string;
+  viewport: number;
+  specId?: string;
+  kind: 'page' | 'flows';
+  status: number | null;
+  durationMs: number;
+  metrics: Record<string, number | null>;
+  screenshot?: string;
+  /** The page's text (accessibility snapshot, redacted), relative to the run directory; `kind: 'page'` only (D232). */
+  snapshot?: string;
+  trace?: string;
+  requestLog?: string;
+  skipped?: 'time';
+  /** Ids of the checks that threw in `collect` or `evaluate` on this pass (D140). Absent when every check completed. */
+  incomplete?: string[];
+}
+export interface ReportDraft {
+  route: string;
+  /** relative to the run directory */
+  file: string;
+  drafted: 'model' | 'skeleton';
+}
+
+export interface RunOutcome {
+  pages: PageResult[];
+  findings: Array<
+    RawFinding & {
+      route: string;
+      url: string;
+      viewport: number;
+      specId?: string;
+      evidence: Evidence;
+    }
+  >;
+  flows: FlowResult[];
+  judgments: Judgment[];
+  warnings: string[];
+  startedAt: string;
+  durationMs: number;
+  budgetExhausted: boolean;
+}
+export type ExecuteRun = (plan: RunPlan, deps: RunDeps) => Promise<RunOutcome>;
+
+export interface Baseline {
+  version: 1;
+  createdAt: string;
+  entries: Array<{ fingerprint: string; source: FindingSource; route: string; message: string }>;
+}
+
+export interface ChangedFile {
+  path: string;
+  status: 'A' | 'M' | 'D';
+}
+export interface ImpactSummary {
+  affected: string[];
+  reason: Record<string, string[]>;
+  escalated: boolean;
+  escalations: Array<{
+    file: string;
+    rule: 'global' | 'unmapped' | 'deleted' | 'git-error' | 'tsconfig-unreadable' | 'basepath-unknown';
+    detail: string;
+  }>;
+  changedFiles: ChangedFile[];
+  ignoredFiles: string[];
+  newRoutes: string[];
+  warnings: string[];
+}
+
+export interface ReportMeta {
+  toolVersion: string;
+  runId: string;
+  mode: 'crawl' | 'run';
+  baseURL: string;
+  devServer: boolean;
+  judge: 'off' | 'advisory';
+  changed?: { base: string };
+  impact?: ImpactSummary;
+  newRoutes?: string[];
+  drafts?: ReportDraft[];
+  modelCalls: number;
+  costUsd: number;
+  /** the message of the error that stopped the run early; the report then has exit code 2 */
+  crash?: string;
+}
+
+export interface Report {
+  schemaVersion: 1;
+  tool: { name: 'smokejumper'; version: string };
+  run: {
+    id: string;
+    mode: 'crawl' | 'run';
+    startedAt: string;
+    durationMs: number;
+    baseURL: string;
+    devServer: boolean;
+    changed?: { base: string };
+    judge: 'off' | 'advisory';
+  };
+  summary: {
+    exitCode: 0 | 1 | 2 | 3;
+    pages: number;
+    findings: number;
+    gating: number;
+    new: number;
+    baseline: number;
+    suppressed: number;
+    /**
+     * `flaky`: flows that passed or healed only on a retry. `needModel`: flows of an approved spec that
+     * were skipped for want of a model (they make the exit code 3; a draft spec's never do).
+     * Both are absent in reports written before they existed.
+     */
+    flows: { passed: number; healed: number; failed: number; skipped: number; flaky?: number; needModel?: number };
+    judgments: { pass: number; fail: number; unsure: number; skipped: number };
+    modelCalls: number;
+    costUsd: number;
+    budgetExhausted: boolean;
+  };
+  pages: PageResult[];
+  findings: Finding[];
+  flows: FlowResult[];
+  judgments: Judgment[];
+  impact?: ImpactSummary;
+  newRoutes: string[];
+  /** drafts of specs for new routes, written under `<run dir>/drafts/` (run --changed) */
+  drafts?: ReportDraft[];
+  warnings: string[];
+  /** an agent's advisory review of the pages, attached by `smokejumper review --ingest`; never gates (D233) */
+  review?: {
+    reviewer: { model?: string; harness?: string };
+    /** ISO time */
+    ingestedAt: string;
+    findings: ReviewFinding[];
+  };
+}
+
+export const silentLogger: Logger = {
+  debug() {},
+  info() {},
+  warn() {},
+  error() {},
+};

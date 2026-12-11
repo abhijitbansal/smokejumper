@@ -1,0 +1,167 @@
+# Checks
+
+Seven code checks run on every page at every viewport, with no model. Six of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone.
+
+## How a page is checked
+
+A page pass loads one page (a spec's URL in `run`, a discovered URL in `crawl`) at one viewport width:
+
+1. A fresh browser context opens with the viewport (below 768 px a phone: mobile viewport, touch, 812 px high; from 768 up a desktop window 900 px high), the spec's sign-in state when it names one, and tracing on.
+2. Every check sets up its listeners, then the page loads (the `load` event, 30 s timeout). A navigation that fails is tried once more on a fresh page. If it fails again, the pass reports a gating `page` finding, `Page did not load: <error>` (see [Page findings](#page-findings)), together with what the listener checks saw.
+3. The pass waits for the network to go idle, for at most 5 s (a timeout is a warning, not a failure), then 500 ms more.
+4. If the page landed on another origin, or on a login path it did not ask for, the pass reports a gating `page` finding and runs no check on the page it landed on (below).
+5. Each check measures the page. Overflow measures twice, 1 s apart, and keeps only what it found both times, so a transient state (an animation, a late font) is not reported.
+6. Evidence is saved in the run directory: a screenshot of the viewport, a cropped screenshot of the element for each finding that has one (the element's box plus 16 px, at most 20 per pass, none for suppressed findings), the request log, and a Playwright trace when the pass has at least one finding that is not suppressed. See [cli.md](cli.md#the-run-directory).
+
+A check that throws becomes a warning in the report; it never stops the pass. The check is also listed in `pages[].incomplete` for that page, so the run exits 3 (never 0) when nothing gates, and the JUnit testcase for that check and width is an `<error>`, not a pass (D140).
+
+## Severity and gating
+
+| Check | Severity | Gates |
+| --- | --- | --- |
+| `overflow` | high | yes |
+| `duplicate-requests` | medium | yes, except with `--dev-server`; only requests to the page's origin and `apiOrigins` count by default |
+| `console` | high for uncaught exceptions and unhandled rejections, medium for `console.error` and for an exception thrown by another origin's script | yes, except an exception thrown by another origin's script |
+| `failed-requests` | high for document, script, stylesheet, fetch and XHR requests and CORS blocks; medium for other resource types; low for `/favicon.ico` | yes, except `/favicon.ico` |
+| `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
+| `broken-links` | medium | yes |
+| `vitals` | no findings | never |
+
+A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
+
+## Page findings
+
+Three findings are made by the page pass itself, not by a check. They have source `page` (not a check id), severity high and gate like any finding (when new, on a spec that is not a draft), and take the route of the page:
+
+| Message starts | When | Target |
+| --- | --- | --- |
+| `Page did not load:` | The navigation failed twice (an unreachable server, a reset, the 30 s timeout), so there is no page to check. | `unreachable` |
+| `Page was redirected to the login page` | The page landed on a path in `loginPaths` that it did not ask for. For a spec with `auth`, the sign-in is first refreshed once and the page tried again ([config.md](config.md#auth-and-setup-scripts)). | `redirected-to-login` |
+| `Page was redirected to another origin` | The page landed on another origin. | `redirected-offsite` |
+| `Page was redirected to another path` | A page of a spec with `auth` landed on another path of its origin that is not in `loginPaths`: most likely a sign-in page after the saved login expired. Not refreshed. Write the final path as the spec's `route` or `url` if the redirect is normal. | `redirected-elsewhere` |
+
+No check measures a page that landed somewhere else (`collect` and `evaluate` are skipped), and a page that never loaded has no page to scan (only what the listener checks saw is reported), so neither can pass as clean. A flows pass whose page did not load, or landed elsewhere, records each of its flows as `error`. Not suppressible: `checks` has no key for them. See [config.md](config.md#loginpaths) and [report-schema.md](report-schema.md).
+
+## One row per fix: a defect that a template repeats
+
+A footer with a contrast problem is one defect on every route, and it has one fix. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (the axe rule id for `a11y`, empty for other checks), without the route. `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
+
+## One finding across viewports
+
+Each finding has a fingerprint: a sha256 of the check, the route and a normalised target. Normalising strips origins, replaces query values with `*` and hash-like path segments (build chunk names) with `:hash`, and removes CSS-module class hashes, while keeping digits, so `/blog/post-1` and `/blog/post-2` stay distinct. The viewport is not part of it, so the same problem at 375 and 768 px is one finding with `viewports: [375, 768]`. Its message, element and evidence come from the narrowest viewport and its severity is the highest one seen. The report's `id` is the first 12 characters of the fingerprint, and the baseline matches on the fingerprint. The trade-off: a known finding that spreads to another viewport is not new.
+
+## overflow
+
+Detects horizontal layout breakage:
+
+- **Sideways page scroll.** The document is wider than the viewport (`scrollWidth > clientWidth + 1`) and neither `html` nor `body` hides horizontal overflow. The finding names the outermost elements that extend past the right edge, up to 10 per page; when none can be named, there is one finding on `html`. Message: `Page scrolls sideways at 375px: table.compare extends past the right edge (to 912px)`.
+- **Clipped text.** An element with `overflow-x: hidden` or `clip` whose content is wider than its box, holding visible text that extends more than 1 px past its right edge. Message: `Text is clipped horizontally by div.card (content is 420px wide in a 343px box)`.
+
+Built-in false-positive rules:
+
+- Horizontal only: text clipped vertically (a "read more" box, a collapsed accordion) is never flagged.
+- Skipped: anything inside a carousel (`[aria-roledescription*="carousel"]`), `pre` or `code`; form controls (`input`, `select`, `textarea`, `button`); screen-reader-only elements (boxes of 1 px or less, or absolutely positioned and clipped with `clip: rect(0 0 0 0)` or `clip-path: inset(50%)`); anything inside a horizontal scroll container (`overflow-x: auto` or `scroll`); text truncated on purpose (`text-overflow: ellipsis`, `-webkit-line-clamp`). For page scroll, elements that are hidden, `position: fixed`, or inside a clipping ancestor are skipped too.
+- The re-check after 1 s drops anything that was not there both times.
+
+Suppress with CSS selectors in `checks.overflow.ignore` ([specs.md](specs.md#overflowignore-css-selectors)). `details` holds `kind` (`page-scroll` or `clip`), `viewportWidth` and the measured widths.
+
+Limits: at most 5000 elements are examined per page; on a larger page the rest are skipped, the pass warns `overflow examined 5000 of N elements`, and findings carry `details.capped`. The page-level finding on `html` cannot be suppressed.
+
+## duplicate-requests
+
+Detects the same fetch or XHR request, with the same method, full URL and request body, sent two or more times with at least two of them no more than 1000 ms apart. One finding per request, for example `GET /api/cart was requested 2 times within 4 ms`, with `details.count` and the times in `details.atMs`. A request to another origin than the page's names its host (no scheme) in its target (`GET cdn.example.com/x`) and its origin in the message, so it never shares a finding with the same path on the page's own origin.
+
+Built-in false-positive rules:
+
+- Only fetch and XHR count: documents, scripts, images and the like never do.
+- Only the app's own requests count: those to the page's origin and to `apiOrigins`. A third party's beacon or analytics call fired twice is not the app's defect (D157). Set `checks.duplicate-requests.crossOrigin: true` in a spec to count every origin ([specs.md](specs.md#duplicate-requestsallow-and-failed-requestsallow-request-patterns)).
+- Prefetches are dropped: requests with `Purpose: prefetch`, `Sec-Purpose: prefetch` or `Next-Router-Prefetch: 1`.
+- Retries are dropped: a request that follows a 5xx answer or a network failure of the same request.
+- Polling is dropped: three or more requests whose gaps are each within 20% of their median gap, with a median of at least 200 ms.
+- With `--dev-server` the findings are still reported, but never gate (`details.devServer: true`): React StrictMode runs effects twice in development.
+
+Suppress with request patterns in `checks.duplicate-requests.allow`.
+
+Limits: the check sees the requests made during the page pass, from navigation until the checks finish. Whether the target is a development server is not detected; pass `--dev-server` yourself.
+
+## console
+
+Detects `console.error` messages (medium) and uncaught exceptions and unhandled promise rejections (high), which look the same to the browser. An exception whose top stack frame is a script of another origin is medium and never gates, with that script's origin in `details.scriptOrigin` (D157); an origin listed in `apiOrigins` counts as the app's own, so an app that serves its bundle from a CDN or asset host lists that host there to keep its exceptions gating; when the same message is also thrown from the app's own script, the finding is high and gating again. Repeats of one message, with digits normalised, are one finding with `details.count`. Messages: `console.error: <text>` and `Uncaught exception: <message>`, cut at 500 characters.
+
+Built-in ignores:
+
+- `Failed to load resource` lines: failed-requests reports those requests, so a 401 you allowed there cannot come back as a console error.
+- CORS block messages: failed-requests reports them.
+- `ResizeObserver loop` messages.
+- Messages from browser extensions (`chrome-extension://`, `moz-extension://`, `safari-web-extension://`).
+- The opaque cross-origin `Script error.`.
+
+Suppress with message patterns in `checks.console.ignore`.
+
+Limits: `console.warn`, `console.info` and `console.log` are not checked. Errors thrown by scripts from other origins are reported with their real message, as medium non-gating findings. **Known limit:** a bundle that the app serves from another origin (a Next.js `assetPrefix`, CloudFront or S3, a Vite `base` on a CDN) is "another origin" too, so every uncaught exception it throws is medium and the run passes until that host is listed in `apiOrigins`. The top frame is read from the stack of the error, so an exception that a third-party script throws from inside an app callback (the app's frame on top) still gates, and one thrown with no readable stack counts as the app's. `console.error` lines are not attributed to a script origin.
+
+## failed-requests
+
+Detects, for requests to the page's own origin:
+
+- A response with status 400 or more, for any resource type: `GET /images/missing-product.png returned 404 (image)`.
+- A request that fails at the network level, except `net::ERR_ABORTED`, which a navigation causes when it cancels requests: `GET /api/stock failed: net::ERR_CONNECTION_REFUSED (fetch)`.
+- A CORS block, read from Chromium's console message, whose blocked URL is on another origin: `Request to https://api.example.com/x was blocked by CORS policy`.
+
+The target includes the status or the network error, so a 404 that becomes a 500 is a new finding. A spec URL that answers 404 is reported here as a failed document request.
+
+Built-in false-positive rules:
+
+- Requests to other origins (analytics, beacons, third-party widgets) are not checked, except for CORS blocks and cross-origin `script` and `stylesheet` requests that fail (a 4xx or 5xx answer, or a network error other than an abort): those break the page, so each is a medium, gating finding whose target is `<METHOD> <host><path> <status or error>` (the host without the scheme, so it never shares a finding with the same path on the page's own origin; the message and `request.url` hold the full URL). Cross-origin fetch, XHR, images, fonts and media stay ignored.
+- Prefetch requests are ignored (`Next-Router-Prefetch: 1`, `Purpose: prefetch`, `Sec-Purpose: prefetch`). A dead `next/link` is reported once, by broken-links, not again by its prefetch.
+- A missing `/favicon.ico` is low and never gates.
+
+Suppress with request patterns in `checks.failed-requests.allow`, for example `GET /api/orders 401`. Patterns never suppress CORS findings.
+
+Limits (D96): in a Next.js app, a `<Link>` prefetch can preload an eager image of the linked page, so a broken image can also be reported on the route that links to it. It is a real failed request on that page, on the wrong route; telling preloads apart needs the request initiator, which is left for later.
+
+## a11y
+
+Runs axe-core with the rule tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa` and `best-practice`, and reports violations only. axe is injected as source text, so the page's Content Security Policy cannot block it; a run longer than 15 s becomes a warning.
+
+There is one finding per rule and element, so a suppression or the baseline can target one element. The report lists every `new` element and caps the rest, those in the baseline or suppressed, so that a rule has at most 10 elements per route (`details.omittedNodes` counts the ones left out); a new element is never cut, however many known ones come before it in the page (D174). Message: `<help text> (<rule id>) at <selector>`; `details` holds `ruleId`, `impact`, `helpUrl` and the element's HTML (first 200 characters).
+
+Critical and serious violations gate; moderate and minor ones are reported only.
+
+Suppress with `rule-id` or `rule-id <selector>` in `checks.a11y.ignore`.
+
+Limits: an element inside a shadow root can only be suppressed by a bare rule id.
+
+## broken-links
+
+Checks every same-origin `a[href]` on the page (http and https, hash removed, each URL once) and reports a link whose target answers 400 or more, except 401, or cannot be reached: `Link to /blog/missing-post returns 404`, or `Link to /x could not be reached (<error>)`. A 401 means the page exists and wants credentials (a basic-auth demo, a members area), so it is not reported. One finding per link path and query, with the first matching anchor as its element.
+
+Each URL is requested with HEAD first, then GET when HEAD fails or answers 400 or more, following up to 5 redirects by hand and stopping at the first redirect to another origin, which is not requested (the link counts as answered with that 3xx), with a 10 s timeout. Results are shared across the run per sign-in state, and six links are checked at a time.
+
+Built-in rules: paths excluded by default (`**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*`) or by `crawl.exclude` are never requested, in `crawl` and in `run`.
+
+Suppress with path globs in `checks.broken-links.ignore`.
+
+Limits: links to other origins are not checked, a link that redirects to another origin is not followed (a dead target behind it is not reported), and only anchors count (not images, scripts or buttons).
+
+## vitals
+
+Records page metrics and never makes a finding, so it never gates. Each page pass gets `pages[].metrics` in `report.json`, also shown in the Pages table of `report.html`:
+
+| Metric | What it is |
+| --- | --- |
+| `lcpMs` | Largest Contentful Paint: the last candidate before the checks run, in ms; `null` when there was none. |
+| `cls` | Cumulative Layout Shift: the largest session window (gaps under 1 s, at most 5 s long), 4 decimals. |
+| `inpMs` | Interaction to Next Paint: the slowest interaction, in ms; `null` without interactions. Page passes never interact, so it is `null` today. |
+| `ttfbMs` | Time to first byte: the navigation's `responseStart`, in ms. |
+
+The metrics cover the time from navigation to the moment the checks measure the page (after network idle plus 500 ms). v0.1 has no thresholds.
+
+## Known limitations
+
+- A broken image preloaded by a `<Link>` prefetch can be reported on the linking route (D96, under failed-requests).
+- Overflow is horizontal only (D21).
+- A crawl never clicks, types or submits (D26), so a bug that only a click triggers needs a spec flow (`run` runs flows; see [ai.md](ai.md)).
+- Fingerprints ignore the viewport (D18): a known finding that spreads to a new viewport is not new.
+- Caps: 5000 elements per page for overflow, 10 known (baseline or suppressed) elements per rule per route for a11y, with no cap on new ones, 20 element screenshots per page pass.
+- Only Chromium is used.

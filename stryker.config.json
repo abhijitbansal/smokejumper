@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "vitest": {
+    "configFile": "vitest.mutation.config.ts"
+  },
+  "mutate": [
+    "packages/spec/src/**/*.ts",
+    "packages/core/src/{findings,report-builder,baseline,page-key}.ts",
+    "packages/checks/src/duplicate-requests.ts",
+    "packages/impact/src/**/*.ts",
+    "packages/ai/src/{budget,pricing,json,cache,rules,schemas,model-client,draft-spec}.ts"
+  ],
+  "incremental": true,
+  "incrementalFile": ".stryker-tmp/incremental.json",
+  "tempDirName": ".stryker-tmp/sandbox",
+  "reporters": [
+    "clear-text",
+    "json",
+    "html"
+  ],
+  "jsonReporter": {
+    "fileName": ".stryker-tmp/reports/mutation.json"
+  },
+  "htmlReporter": {
+    "fileName": ".stryker-tmp/reports/mutation.html"
+  },
+  "coverageAnalysis": "perTest",
+  "concurrency": 4,
+  "timeoutMS": 10000,
+  "ignoreStatic": true,
+  "disableTypeChecks": "packages/**/*.ts",
+  "ignorePatterns": [
+    ".claude",
+    ".cursor",
+    ".git",
+    ".vitest",
+    ".stryker-tmp",
+    "**/dist",
+    "**/.next",
+    "**/.smokejumper/runs",
+    "fixtures/buggy-shop/.auth"
+  ],
+  "plugins": [
+    "@stryker-mutator/vitest-runner"
+  ]
+}

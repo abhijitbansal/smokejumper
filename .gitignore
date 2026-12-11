@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.next/
+**/.smokejumper/runs/
+.auth/
+.scratch/
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*
+next-env.d.ts
+.vitest/
+.stryker-tmp/
+reports/
+# written by `eval --url` (scripts/eval.ts)
+eval-url.json
+# copied into the CLI package by its build (packages/cli/tsup.config.ts)
+packages/cli/skills/
+packages/cli/LICENSE
+packages/cli/README.md

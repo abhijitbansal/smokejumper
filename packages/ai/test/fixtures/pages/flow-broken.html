@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Checkout</title></head>
+<body><main><h1>Checkout</h1>
+<form onsubmit="return false">
+<label for="name">Full name</label><input id="name" name="name">
+<label for="street">Street</label><input id="street" name="street">
+<label><input type="radio" name="ship" value="standard"> Standard shipping</label>
+<label><input type="radio" name="ship" value="express"> Express shipping</label>
+<button type="button" id="go">Place order</button>
+</form>
+<p id="result"></p></main>
+<script>
+document.getElementById('go').addEventListener('click', function () {
+  var ok = document.getElementById('name').value && document.getElementById('street').value && document.querySelector('input[name=ship]:checked');
+  if (ok && false) document.getElementById('result').textContent = 'Order #1001 placed';
+});
+</script></body></html>

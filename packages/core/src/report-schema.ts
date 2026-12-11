@@ -1,0 +1,173 @@
+import { z } from 'zod';
+import { storedReviewFindingSchema } from './review-schema';
+import type { Report } from './types';
+
+const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
+const source = z.enum([
+  'overflow',
+  'duplicate-requests',
+  'console',
+  'failed-requests',
+  'a11y',
+  'broken-links',
+  'vitals',
+  'flow',
+  'page',
+]);
+const suppression = z.object({ pattern: z.string(), reason: z.string().optional() });
+const requestRef = z.object({
+  method: z.string(),
+  url: z.string(),
+  status: z.number().optional(),
+  resourceType: z.string().optional(),
+  failure: z.string().optional(),
+});
+const evidence = z.object({
+  screenshot: z.string().optional(),
+  trace: z.string().optional(),
+  requestLog: z.string().optional(),
+  specFile: z.string().optional(),
+  specLine: z.number().optional(),
+});
+const details = z.record(z.string(), z.unknown());
+const exitCode = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
+
+const finding = z.object({
+  id: z.string(),
+  fingerprint: z.string(),
+  groupKey: z.string().optional(),
+  source,
+  severity,
+  status: z.enum(['new', 'baseline', 'suppressed']),
+  gating: z.boolean(),
+  route: z.string(),
+  url: z.string(),
+  viewports: z.array(z.number()),
+  message: z.string(),
+  selector: z.string().optional(),
+  request: requestRef.optional(),
+  evidence,
+  suppression: suppression.optional(),
+  details: details.optional(),
+});
+
+const pageResult = z.object({
+  route: z.string(),
+  url: z.string(),
+  viewport: z.number(),
+  specId: z.string().optional(),
+  kind: z.enum(['page', 'flows']),
+  status: z.number().nullable(),
+  durationMs: z.number(),
+  metrics: z.record(z.string(), z.number().nullable()),
+  screenshot: z.string().optional(),
+  snapshot: z.string().optional(),
+  trace: z.string().optional(),
+  requestLog: z.string().optional(),
+  skipped: z.literal('time').optional(),
+  incomplete: z.array(z.string()).optional(),
+});
+
+const stepResult = z.object({
+  index: z.number(),
+  text: z.string(),
+  status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model']),
+  resolvedBy: z.enum(['cache', 'rules', 'model']).optional(),
+  error: z.string().optional(),
+});
+const flowResult = z.object({
+  specId: z.string(),
+  route: z.string(),
+  flowId: z.string(),
+  viewport: z.number(),
+  status: z.enum(['passed', 'healed', 'failed', 'skipped-budget', 'skipped-no-model', 'error']),
+  attempts: z.number(),
+  flaky: z.boolean().optional(),
+  steps: z.array(stepResult),
+  expect: z
+    .object({
+      text: z.string(),
+      status: z.enum(['passed', 'failed', 'skipped-budget', 'skipped-no-model']),
+      proposed: z.unknown().optional(),
+      error: z.string().optional(),
+    })
+    .optional(),
+  modelCalls: z.number(),
+  durationMs: z.number(),
+  error: z.string().optional(),
+});
+const judgment = z.object({
+  specId: z.string(),
+  route: z.string(),
+  invariant: z.string(),
+  verdict: z.enum(['pass', 'fail', 'unsure', 'skipped-budget']),
+  reason: z.string(),
+  evidence,
+});
+const impact = z.object({
+  affected: z.array(z.string()),
+  reason: z.record(z.string(), z.array(z.string())),
+  escalated: z.boolean(),
+  escalations: z.array(
+    z.object({
+      file: z.string(),
+      rule: z.enum(['global', 'unmapped', 'deleted', 'git-error', 'tsconfig-unreadable', 'basepath-unknown']),
+      detail: z.string(),
+    }),
+  ),
+  changedFiles: z.array(z.object({ path: z.string(), status: z.enum(['A', 'M', 'D']) })),
+  ignoredFiles: z.array(z.string()),
+  newRoutes: z.array(z.string()),
+  warnings: z.array(z.string()),
+});
+
+export const ReportSchema = z.object({
+  schemaVersion: z.literal(1),
+  tool: z.object({ name: z.literal('smokejumper'), version: z.string() }),
+  run: z.object({
+    id: z.string(),
+    mode: z.enum(['crawl', 'run']),
+    startedAt: z.string(),
+    durationMs: z.number(),
+    baseURL: z.string(),
+    devServer: z.boolean(),
+    changed: z.object({ base: z.string() }).optional(),
+    judge: z.enum(['off', 'advisory']),
+  }),
+  summary: z.object({
+    exitCode,
+    pages: z.number(),
+    findings: z.number(),
+    gating: z.number(),
+    new: z.number(),
+    baseline: z.number(),
+    suppressed: z.number(),
+    flows: z.object({
+      passed: z.number(),
+      healed: z.number(),
+      failed: z.number(),
+      skipped: z.number(),
+      flaky: z.number().optional(),
+      needModel: z.number().optional(),
+    }),
+    judgments: z.object({ pass: z.number(), fail: z.number(), unsure: z.number(), skipped: z.number() }),
+    modelCalls: z.number(),
+    costUsd: z.number(),
+    budgetExhausted: z.boolean(),
+  }),
+  pages: z.array(pageResult),
+  findings: z.array(finding),
+  flows: z.array(flowResult),
+  judgments: z.array(judgment),
+  impact: impact.optional(),
+  newRoutes: z.array(z.string()),
+  drafts: z.array(z.object({ route: z.string(), file: z.string(), drafted: z.enum(['model', 'skeleton']) })).optional(),
+  warnings: z.array(z.string()),
+  review: z
+    .object({
+      reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
+      ingestedAt: z.string(),
+      findings: z.array(storedReviewFindingSchema),
+    })
+    .optional(),
+}) satisfies z.ZodType<Report>;

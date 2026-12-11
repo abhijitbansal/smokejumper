@@ -1,0 +1,57 @@
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { parseSpec, type Spec } from '@smokejumper/spec';
+import { computeImpact } from '../src/index';
+import { commitAll, git, initRepo, makeTempDir, removeTempDirs, scrubGitEnv, writeFile, writeFiles } from './helpers';
+
+const SPECS_DIR = 'smokejumper/specs';
+const CACHE_DIR = '.smokejumper/cache';
+
+beforeAll(() => scrubGitEnv());
+afterAll(() => removeTempDirs());
+
+describe('computeImpact with a tsconfig that does not parse', () => {
+  let repo: string;
+  let spec: Spec;
+
+  beforeAll(() => {
+    repo = makeTempDir('sj-warnings-');
+    writeFiles(repo, {
+      'tsconfig.json': '{ "compilerOptions": { "paths": ',
+      'package.json': '{"name":"app"}\n',
+      'lib/a.ts': 'export const a = 1;\n',
+      'lib/b.ts': 'export const b = 2;\n',
+    });
+    initRepo(repo);
+    commitAll(repo, 'base');
+    git(repo, 'tag', 'base');
+    spec = parseSpec('---\nroute: /\npurpose: The home page.\nstatus: approved\n---\n', join(repo, SPECS_DIR, 'home.md'), repo).spec;
+  });
+
+  beforeEach(() => {
+    git(repo, 'checkout', '-q', '-f', '-B', 'work', 'base');
+    git(repo, 'clean', '-fdq');
+  });
+
+  const run = () =>
+    computeImpact({ projectRoot: repo, base: 'base', framework: 'nextjs-app', specs: [spec], specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+  const tsconfigWarnings = (warnings: string[]) => warnings.filter((w) => w.startsWith('tsconfig unreadable'));
+
+  it('escalates every changed file but names the unreadable tsconfig in one warning', async () => {
+    writeFile(repo, 'lib/a.ts', 'export const a = 10;\n');
+    writeFile(repo, 'lib/b.ts', 'export const b = 20;\n');
+    const result = await run();
+    expect(result.escalations.map((e) => [e.file, e.rule])).toEqual([
+      ['lib/a.ts', 'tsconfig-unreadable'],
+      ['lib/b.ts', 'tsconfig-unreadable'],
+    ]);
+    expect(tsconfigWarnings(result.warnings)).toHaveLength(1);
+  });
+
+  it('still warns once when a single file changed (control)', async () => {
+    writeFile(repo, 'lib/a.ts', 'export const a = 10;\n');
+    const result = await run();
+    expect(result.escalations.map((e) => e.file)).toEqual(['lib/a.ts']);
+    expect(tsconfigWarnings(result.warnings)).toHaveLength(1);
+  });
+});

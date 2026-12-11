@@ -1,0 +1,2228 @@
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { chromium, request as pwRequest, type Browser, type BrowserContext } from 'playwright';
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import { parseSpec, resolveConfig, ConfigError, type Spec } from '@smokejumper/spec';
+import { connectBrowser } from '../../../test/helpers/browser';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
+import { startWsCutter } from '../../../test/helpers/ws-cutter';
+import {
+  buildReport,
+  createAuthStates,
+  executeRun,
+  exitCodeFor,
+  InfraError,
+  RunInterruptedError,
+  silentLogger,
+  type CheckPlugin,
+  type FlowExecutor,
+  type FlowResult,
+  type Logger,
+  type RawFinding,
+  type ReportMeta,
+  type RunPlan,
+} from '../src/index';
+import { makeTempDir } from '../../../test/helpers/tmp';
+
+const page = (title: string, body = '') =>
+  respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title></head><body><main><h1>${title}</h1>${body}</main></body></html>`);
+
+function findingCheck(opts: { forPath: string; suppressedBy?: { pattern: string } }): CheckPlugin {
+  return {
+    id: 'overflow',
+    listener: false,
+    create: (ctx) => ({
+      async setup() {},
+      async collect() {},
+      async evaluate(): Promise<RawFinding[]> {
+        if (new URL(ctx.url).pathname !== opts.forPath) return [];
+        return [
+          {
+            checkId: 'overflow',
+            severity: 'high',
+            gating: opts.suppressedBy === undefined,
+            message: 'stub',
+            target: 'clip:h1',
+            selector: 'h1',
+            ...(opts.suppressedBy ? { suppressedBy: opts.suppressedBy } : {}),
+          },
+        ];
+      },
+    }),
+  };
+}
+
+/**
+ * Stands in for TLS in front of a plain loopback server, so a test can watch an http start URL upgrade to https
+ * without a certificate. For the one `port`: link probes fetch the http server but report the https URL they landed
+ * on, and browser requests for https://localhost:<port> are served from the http server (a redirect becomes a script
+ * navigation to the same Location).
+ * Pass the returned `browser` to executeRun and call `restore` when done.
+ */
+function tlsFront(browser: Browser, port: number, hosts: string[] = ['localhost']): { browser: Browser; restore: () => void } {
+  // every host in `hosts` (`localhost`, `www.localhost`) is served over "https" from the one http server
+  const toHttp = (url: string): string => hosts.reduce((u, h) => u.replace(`https://${h}:${port}`, `http://${h}:${port}`), url);
+  const toHttps = (url: string): string => hosts.reduce((u, h) => u.replace(`http://${h}:${port}`, `https://${h}:${port}`), url);
+  const httpsHosts = new RegExp(`^https://(${hosts.map((h) => h.replace(/\./g, '\\.')).join('|')}):${port}/`);
+  const bound = <T extends object>(target: T, key: string | symbol): unknown => {
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === 'function' ? value.bind(target) : value;
+  };
+  const realNewContext = pwRequest.newContext.bind(pwRequest);
+  const spy = vi.spyOn(pwRequest, 'newContext').mockImplementation(async (options) => {
+    const api = await realNewContext(options);
+    return new Proxy(api, {
+      get: (target, key) => {
+        if (key !== 'fetch') return bound(target, key);
+        return async (url: string, fetchOptions: Parameters<typeof target.fetch>[1]) => {
+          const res = await target.fetch(toHttp(url), fetchOptions);
+          return new Proxy(res, {
+            get: (resTarget, resKey) => (resKey === 'url' ? () => toHttps(resTarget.url()) : bound(resTarget, resKey)),
+          });
+        };
+      },
+    });
+  });
+  const serveFromHttp = async (context: BrowserContext): Promise<void> => {
+    await context.route(httpsHosts, async (route) => {
+      const res = await fetch(route.request().url().replace(/^https:\/\/[^/]+/, `http://127.0.0.1:${port}`), { redirect: 'manual' });
+      const location = res.headers.get('location');
+      if (res.status >= 300 && res.status < 400 && location) {
+        // Playwright does not route the request that follows a fulfilled redirect, so the browser is sent on by script
+        await route.fulfill({ status: 200, contentType: 'text/html', body: `<!doctype html><script>location.replace(${JSON.stringify(location)})</script>` });
+        return;
+      }
+      await route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+    });
+  };
+  const wrapped = new Proxy(browser, {
+    get: (target, key) => {
+      if (key !== 'newContext') return bound(target, key);
+      return async (options: Parameters<Browser['newContext']>[0]) => {
+        const context = await target.newContext(options);
+        await serveFromHttp(context);
+        return context;
+      };
+    },
+  });
+  return { browser: wrapped, restore: () => spy.mockRestore() };
+}
+
+/**
+ * A loopback server whose `held` pages answer only when the test releases them (a latch, not a timer), and that
+ * counts how many of them are waiting at once. A `plain` page answers at once.
+ */
+async function startLatchedServer(held: string[], plain: string[] = []) {
+  const gates = new Map<string, { opened: Promise<void>; open: () => void; left: Promise<void>; leave: () => void }>();
+  for (const path of held) {
+    let open: () => void = () => {};
+    let leave: () => void = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    const left = new Promise<void>((resolve) => (leave = resolve));
+    gates.set(path, { opened, open, left, leave });
+  }
+  const waiting: string[] = []; // held pages that were asked for and not released yet, in arrival order
+  let peak = 0;
+  const routes: Record<string, RouteHandler> = {};
+  for (const path of held) {
+    routes[path] = async (req, res) => {
+      waiting.push(path);
+      peak = Math.max(peak, waiting.length);
+      await gates.get(path)?.opened;
+      waiting.splice(waiting.indexOf(path), 1);
+      gates.get(path)?.leave();
+      return page(path)(req, res);
+    };
+  }
+  for (const path of plain) routes[path] = page(path);
+  const server = await startServer({ routes });
+  return {
+    ...server,
+    /** How many held pages are being waited on right now. */
+    inFlight: (): number => waiting.length,
+    /** The most held pages that were ever waited on at once. */
+    peak: (): number => peak,
+    /** The held page that has waited longest. */
+    oldest: (): string | undefined => waiting[0],
+    /** Lets the page go without waiting for the server to answer it. */
+    open: (path: string): void => gates.get(path)?.open(),
+    /** Lets the page go and resolves once it is no longer counted in `inFlight`. */
+    release: async (path: string): Promise<void> => {
+      gates.get(path)?.open();
+      await gates.get(path)?.left;
+    },
+    releaseAll: (): void => gates.forEach((gate) => gate.open()),
+  };
+}
+
+describe('executeRun', () => {
+  let browser: Browser;
+  let server: TestServer;
+  let other: TestServer;
+  let root: string;
+
+  const mkSpec = (name: string, frontmatter: string): Spec =>
+    parseSpec(`---\n${frontmatter}\n---\n`, join(root, 'specs', `${name}.md`), root).spec;
+
+  const basePlan = (over: Partial<RunPlan> = {}): RunPlan => ({
+    mode: 'run',
+    baseURL: server.url,
+    targets: [],
+    specs: [],
+    excludes: [],
+    concurrency: 2,
+    devServer: false,
+    runDir: root,
+    deadline: Date.now() + 120_000,
+    ...over,
+  });
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    other = await startServer({ routes: { '/x': page('Elsewhere') } });
+    server = await startServer({
+      routes: {
+        '/': page('Home', '<a href="/a">a</a> <a href="/b/">b slash</a> <a href="/missing">missing</a> <a href="/logout">logout</a> <a href="/redir-same">same</a> <a href="/redir-cross">cross</a> <a href="/file.pdf">pdf</a> <a href="/a?x=1">aq</a>'),
+        '/a': page('A', '<a href="/c">c</a> <a href="/">home</a>'),
+        '/dyn': page('Dyn', '<a href="/p/1">one</a> <a href="/p/2">two</a>'),
+        '/p/1': page('P1'),
+        '/p/2': page('P2'),
+        '/b': page('B'),
+        '/c': page('C'),
+        '/logout': respond.status(404),
+        '/redir-same': respond.redirect('/b'),
+        '/redir-cross': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+        '/file.pdf': respond.text(200, '%PDF', 'application/pdf'),
+        '/whoami': page('who'),
+        '/login': respond.cookie('session', 'from-setup', page('Login')),
+        // /members wants the cookie only a working sign-in sets; the two setup routes decide whether it does
+        '/members': (req, res) =>
+          (req.headers.cookie ?? '').includes('members-session=fresh') ? page('Members')(req, res) : respond.redirect('/login')(req, res),
+        '/setup-fresh': respond.cookie('members-session', 'fresh', page('Signed in')),
+        '/setup-stale': page('Still signed out'),
+      },
+    });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+    await other.close();
+  });
+  const fresh = async () => {
+    root = await makeTempDir('sj-run-');
+    await mkdir(join(root, 'specs'), { recursive: true });
+  };
+
+  it('run mode: two specs × two viewports give four page results with evidence, and traces only where a finding is', async () => {
+    await fresh();
+    const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+    const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
+    const outcome = await executeRun(
+      basePlan({
+        targets: [
+          { spec: a, url: '/a', viewports: [375, 1440], flowViewport: null },
+          { spec: b, url: `${server.url}/b`, viewports: [375, 1440], flowViewport: null },
+        ],
+      }),
+      { checks: [findingCheck({ forPath: '/a' })], log: silentLogger, browser },
+    );
+    expect(outcome.pages).toHaveLength(4);
+    expect(outcome.pages.map((p) => `${p.route}@${p.viewport}`).sort()).toEqual(['/a@1440', '/a@375', '/b@1440', '/b@375']);
+    for (const p of outcome.pages) {
+      expect(existsSync(join(root, p.screenshot!)), p.screenshot).toBe(true);
+      expect(existsSync(join(root, p.requestLog!))).toBe(true);
+      expect(Boolean(p.trace), `${p.route} trace`).toBe(p.route === '/a');
+      if (p.trace) expect(existsSync(join(root, p.trace))).toBe(true);
+      expect(p.specId).toBe(p.route === '/a' ? 'a' : 'b');
+    }
+    expect(outcome.findings).toHaveLength(2);
+    for (const f of outcome.findings) {
+      expect(f).toMatchObject({ route: '/a', specId: 'a', evidence: { specFile: 'specs/a.md', specLine: a.lines.route } });
+    }
+    expect(outcome.budgetExhausted).toBe(false);
+  });
+
+  it('run mode: a spec url is relative to the path of baseURL', async () => {
+    await fresh();
+    const prefixed = mkSpec('co', 'route: /checkout\npurpose: p\nstatus: approved');
+    const sub = await startServer({ routes: { '/app/checkout': page('Checkout'), '/checkout': respond.status(404) } });
+    try {
+      const outcome = await executeRun(
+        basePlan({ baseURL: `${sub.url}/app`, targets: [{ spec: prefixed, url: '/checkout', viewports: [1440], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.map((p) => [new URL(p.url).pathname, p.status])).toEqual([['/app/checkout', 200]]);
+      const root = await executeRun(
+        basePlan({ baseURL: sub.url, targets: [{ spec: prefixed, url: '/app/checkout', viewports: [1440], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(root.pages.map((p) => [new URL(p.url).pathname, p.status])).toEqual([['/app/checkout', 200]]);
+    } finally {
+      await sub.close();
+    }
+  });
+
+  it('run mode: a suppressed finding points at the matching suppression line', async () => {
+    await fresh();
+    const a = mkSpec('a', 'route: /a\npurpose: p\nchecks:\n  overflow:\n    ignore:\n      - h2\n      - { pattern: h1, reason: r }\nstatus: approved');
+    const outcome = await executeRun(
+      basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }),
+      { checks: [findingCheck({ forPath: '/a', suppressedBy: { pattern: 'h1' } })], log: silentLogger, browser },
+    );
+    expect(outcome.findings[0]!.evidence.specLine).toBe(a.lines['checks.overflow.ignore.1']);
+    expect(a.lines['checks.overflow.ignore.1']).not.toBe(a.lines.route);
+  });
+
+  it('skips passes after the deadline without navigating', async () => {
+    await fresh();
+    const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+    server.requests.length = 0;
+    const outcome = await executeRun(
+      basePlan({ deadline: Date.now() - 1, targets: [{ spec: a, url: '/a', viewports: [375, 1440], flowViewport: null }] }),
+      { checks: [], log: silentLogger, browser },
+    );
+    expect(outcome.pages.map((p) => p.skipped)).toEqual(['time', 'time']);
+    expect(outcome.budgetExhausted).toBe(true);
+    expect(server.requests).toEqual([]);
+  });
+
+  // D163: one progress line per finished pass; `debug` carries a pass's warnings before that pass's line
+  describe('progress lines', () => {
+    /** Every line of the run in the order it arrived, tagged with its level. */
+    const capture = () => {
+      const lines: string[] = [];
+      const log: Logger = {
+        debug: (m) => void lines.push(`debug ${m}`),
+        info: (m) => void lines.push(`info ${m}`),
+        warn: () => undefined,
+        error: () => undefined,
+      };
+      return { lines, log, info: () => lines.filter((l) => l.startsWith('info ')).map((l) => l.slice(5)) };
+    };
+    /** The `<label>` of every `[n/m] <label> <n> findings <s>s` line (the crawl's `round N` lines are not passes). */
+    const passLabels = (info: string[]): string[] =>
+      info.filter((l) => l.startsWith('[')).map((l) => l.replace(/^\[\d+\/\d+\] /, '').replace(/ \d+ findings? \d+\.\ds$/, ''));
+    const FLOW_SPEC = 'route: /checkout\npurpose: p\nflows:\n  - id: buy\n    steps: [Click buy]\nstatus: approved';
+    const stubFlows: FlowExecutor = {
+      async run(_page, input): Promise<FlowResult> {
+        return { specId: input.spec.id, route: input.spec.frontmatter.route, flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+      },
+    };
+    const manyFindings = (count: number, warnings: string[] = []): CheckPlugin => ({
+      id: 'overflow',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect() {},
+        async evaluate(): Promise<RawFinding[]> {
+          return Array.from({ length: count }, (_, i) => ({ checkId: 'overflow', severity: 'high', gating: true, message: 'stub', target: `clip:.n${i}`, selector: 'h1' }));
+        },
+        warnings: () => warnings,
+      }),
+    });
+
+    it('a pass skipped for the time budget reads "skipped (time budget)", numbered out of all scheduled, and navigates nowhere', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
+      server.requests.length = 0;
+      const { log, info } = capture();
+      await executeRun(
+        basePlan({
+          concurrency: 1,
+          deadline: Date.now() - 1,
+          targets: [
+            { spec: a, url: '/a', viewports: [1440], flowViewport: null },
+            { spec: b, url: '/b', viewports: [1440], flowViewport: null },
+          ],
+        }),
+        { checks: [], log, browser },
+      );
+      expect(info()).toEqual(['[1/2] /a@1440 skipped (time budget)', '[2/2] /b@1440 skipped (time budget)']);
+      expect(server.requests).toEqual([]);
+    });
+
+    it('a flows pass skipped for the time budget carries the :flows label', async () => {
+      await fresh();
+      const s = mkSpec('checkout', FLOW_SPEC);
+      server.requests.length = 0;
+      const { log, info } = capture();
+      await executeRun(
+        basePlan({ concurrency: 1, deadline: Date.now() - 1, targets: [{ spec: s, url: '/checkout', viewports: [1440], flowViewport: 1440 }] }),
+        { checks: [], log, browser, flows: stubFlows },
+      );
+      expect(info().map((l) => l.replace(/^\[\d\/2\] /, '')).sort()).toEqual(['/checkout@1440 skipped (time budget)', '/checkout@1440:flows skipped (time budget)']);
+      expect(info().map((l) => l.slice(0, 5)).sort()).toEqual(['[1/2]', '[2/2]']);
+      expect(server.requests).toEqual([]);
+    });
+
+    it('a finished flows pass reads "<route>@<width>:flows <n> findings <seconds>s", beside its page pass', async () => {
+      await fresh();
+      const own = await startServer({ routes: { '/checkout': page('Checkout') } });
+      try {
+        const s = mkSpec('checkout', FLOW_SPEC);
+        const { log, info } = capture();
+        await executeRun(
+          basePlan({ baseURL: own.url, targets: [{ spec: s, url: '/checkout', viewports: [1440], flowViewport: 1440 }] }),
+          { checks: [], log, browser, flows: stubFlows },
+        );
+        expect(info().filter((l) => l.includes(':flows'))).toHaveLength(1);
+        expect(info().find((l) => l.includes(':flows'))).toMatch(/^\[\d+\/2\] \/checkout@1440:flows 0 findings \d+\.\ds$/);
+        expect(info().find((l) => !l.includes(':flows'))).toMatch(/^\[\d+\/2\] \/checkout@1440 0 findings \d+\.\ds$/);
+      } finally {
+        await own.close();
+      }
+    });
+
+    it.each([
+      [1, '1 finding'],
+      [2, '2 findings'],
+      [0, '0 findings'],
+    ])('a pass with %i finding(s) reads "%s"', async (count, words) => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const { log, info } = capture();
+      await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [manyFindings(count)], log, browser });
+      expect(info()).toHaveLength(1);
+      expect(info()[0]).toMatch(new RegExp(`^\\[1/1\\] /a@1440 ${words} \\d+\\.\\ds$`));
+    });
+
+    it('a pass warning arrives on debug as "<label>: <warning>" before that pass\'s info line', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const { lines, log } = capture();
+      await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [manyFindings(1, ['a note'])], log, browser });
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toBe('debug /a@1440: a note');
+      expect(lines[1]).toMatch(/^info \[1\/1\] \/a@1440 1 finding \d+\.\ds$/);
+    });
+
+    // D212: two pages of one dynamic route printed the same label
+    it('crawl: two URLs of one dynamic route print their own paths, and run mode keeps the route (control)', async () => {
+      await fresh();
+      const dyn = mkSpec('p-id', 'route: /p/[id]\npurpose: p\nurl: /p/1\nstatus: approved');
+      const crawl = capture();
+      await executeRun(
+        basePlan({ mode: 'crawl', specs: [dyn], crawl: { startURL: `${server.url}/dyn`, maxPages: 10, excludes: [], viewports: [1440] } }),
+        { checks: [], log: crawl.log, browser },
+      );
+      const labels = passLabels(crawl.info()).sort();
+      expect(labels).toEqual(['/dyn@1440', '/p/1@1440', '/p/2@1440']);
+
+      const run = capture();
+      await executeRun(basePlan({ targets: [{ spec: dyn, url: '/p/1', viewports: [1440], flowViewport: null }] }), { checks: [], log: run.log, browser });
+      expect(run.info()).toHaveLength(1);
+      expect(run.info()[0]).toMatch(/^\[1\/1\] \/p\/\[id\]@1440 0 findings \d+\.\ds$/);
+    });
+
+    it('crawl: a secret in a page\'s query is redacted in the label (D178)', async () => {
+      await fresh();
+      const own = await startServer({ routes: { '/': page('Home', '<a href="/tok?token=s3cret-value&view=full">t</a>'), '/tok': page('Tok') } });
+      try {
+        const crawl = capture();
+        await executeRun(
+          basePlan({ baseURL: own.url, mode: 'crawl', crawl: { startURL: `${own.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [manyFindings(0, ['a note'])], log: crawl.log, browser },
+        );
+        expect(passLabels(crawl.info()).sort()).toEqual(['/@1440', '/tok?token=REDACTED&view=full@1440']);
+        expect(crawl.lines.join('\n')).not.toContain('s3cret-value');
+        expect(crawl.lines).toContain('debug /tok?token=REDACTED&view=full@1440: a note');
+      } finally {
+        await own.close();
+      }
+    });
+
+    it('crawl: a page that differs from its route only by its query prints the query too', async () => {
+      await fresh();
+      const crawl = capture();
+      await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/`, maxPages: 50, excludes: [], viewports: [1440] } }),
+        { checks: [], log: crawl.log, browser },
+      );
+      const labels = passLabels(crawl.info());
+      expect(labels).toContain('/a?x=1@1440');
+      expect(labels).toContain('/a@1440');
+    });
+  });
+
+  // 5.1 M-2: the CLI always passes `http` (an empty object by default), so a run with no header or credential still made
+  // two probe contexts per auth state and built the origin dispatcher.
+  describe('link-probe contexts (D205)', () => {
+    /** The options of every `pwRequest.newContext` call of one run of /a with `http`. */
+    const contextsOf = async (http: RunPlan['http']): Promise<Array<{ extraHTTPHeaders?: unknown; httpCredentials?: unknown }>> => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const realNew = pwRequest.newContext.bind(pwRequest);
+      const spy = vi.spyOn(pwRequest, 'newContext').mockImplementation((options) => realNew(options));
+      try {
+        await executeRun(basePlan({ ...(http ? { http } : {}), targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), {
+          checks: [],
+          log: silentLogger,
+          browser,
+        });
+        return spy.mock.calls.map(([options]) => (options ?? {}) as { extraHTTPHeaders?: unknown; httpCredentials?: unknown });
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    it.each([
+      ['an empty http', {}],
+      ['only ignoreHTTPSErrors', { ignoreHTTPSErrors: true }],
+      ['an empty headers object', { headers: {} }],
+    ] as const)('makes one probe context per auth state when %s holds no header and no credential', async (_name, http) => {
+      const created = await contextsOf(http);
+      expect(created).toHaveLength(1);
+      expect(created[0]?.extraHTTPHeaders).toBeUndefined();
+    });
+
+    it('makes two when there is a header (the app origin gets it, any other origin goes through the plain one)', async () => {
+      const created = await contextsOf({ headers: { 'x-a': '1' } });
+      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, { 'x-a': '1' }]);
+    });
+
+    it('makes two when there is a credential', async () => {
+      const created = await contextsOf({ credentials: { username: 'u', password: 'p' } });
+      expect(created).toHaveLength(2);
+      expect(created.map((o) => o.httpCredentials !== undefined)).toEqual([false, true]);
+    });
+
+    // F19: `new URL(url)` threw inside the dispatcher, so a check that asked about a URL that does not parse (an anchor
+    // `href="http://[bad"` gives that raw string) got an exception where the probe answers `{ status: null, error }`.
+    it('a URL that does not parse is answered as a failed probe, never an exception that makes the check incomplete', async () => {
+      await fresh();
+      const answers: unknown[] = [];
+      const asker: CheckPlugin = {
+        id: 'broken-links',
+        listener: false,
+        create: (ctx) => ({
+          async setup() {},
+          async collect() {
+            answers.push(await ctx.links.check('http://[bad'));
+          },
+          async evaluate() {
+            return [];
+          },
+        }),
+      };
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const outcome = await executeRun(
+        basePlan({ http: { headers: { 'x-a': '1' } }, targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }),
+        { checks: [asker], log: silentLogger, browser },
+      );
+      expect(answers).toHaveLength(1);
+      expect(answers[0]).toMatchObject({ status: null, method: 'GET', error: expect.any(String) });
+      expect(outcome.pages.map((p) => p.incomplete)).toEqual([undefined]);
+      const meta: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: server.url, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
+      expect(buildReport(outcome, meta, { baseline: null, specs: [a] }).summary.exitCode).toBe(0);
+    });
+  });
+
+  describe('a run that crashes keeps what it measured', () => {
+    const meta: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: 'http://localhost', devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
+    const target = (spec: Spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null });
+    const interrupted = async (run: Promise<unknown>): Promise<RunInterruptedError> => {
+      const error = await run.then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(RunInterruptedError);
+      return error as RunInterruptedError;
+    };
+
+    it('a browser that disconnects mid-run throws with the pages finished before it, and the report that follows exits 2', async () => {
+      await fresh();
+      const cutter = await startWsCutter(inject('wsEndpoint'));
+      const own = await chromium.connect(cutter.endpoint);
+      const site = await startServer({
+        routes: {
+          '/a': page('A'),
+          '/b': (_req, res) => {
+            cutter.cut(); // the browser is gone before this page answers
+            res.writeHead(200).end();
+          },
+          '/c': page('C'),
+        },
+      });
+      try {
+        const specs = ['a', 'b', 'c'].map((n) => mkSpec(n, `route: /${n}\npurpose: p\nstatus: approved`));
+        const error = await interrupted(
+          executeRun(basePlan({ baseURL: site.url, concurrency: 1, targets: specs.map(target) }), { checks: [], log: silentLogger, browser: own }),
+        );
+        expect(error.partial.pages.map((p) => [p.route, p.status])).toEqual([['/a', 200]]);
+        expect(error.reason).toBeInstanceOf(Error);
+        expect((error.reason as Error).message).toMatch(/closed|disconnected/i);
+        const report = buildReport(error.partial, { ...meta, crash: (error.reason as Error).message }, { baseline: null, specs });
+        expect(report.summary.exitCode).toBe(2);
+        expect(report.pages.map((p) => p.route)).toEqual(['/a']);
+        expect(report.warnings.some((w) => w.includes((error.reason as Error).message))).toBe(true);
+      } finally {
+        await site.close();
+        await cutter.close();
+      }
+    });
+
+    it('stops scheduling pages after the first error, and lets a page already running finish into the partial result', async () => {
+      await fresh();
+      // /slow1 is held by the server until the auth stub throws, so the order is forced by a latch, not by a timer
+      const site = await startLatchedServer(['/slow1'], ['/whoami', '/a', '/b']);
+      try {
+        const slow = mkSpec('slow', 'route: /slow1\npurpose: p\nstatus: approved');
+        const bad = mkSpec('bad', 'route: /whoami\npurpose: p\nauth: broken\nstatus: approved');
+        const queuedA = mkSpec('queued-a', 'route: /a\npurpose: p\nstatus: approved');
+        const queuedB = mkSpec('queued-b', 'route: /b\npurpose: p\nstatus: approved');
+        // concurrency 2: the two workers take `slow` and `bad` first
+        const error = await interrupted(
+          executeRun(basePlan({ baseURL: site.url, concurrency: 2, targets: [slow, bad, queuedA, queuedB].map(target) }), {
+            checks: [],
+            log: silentLogger,
+            browser,
+            auth: {
+              async storageStatePath(name) {
+                // `slow` is loading (the server holds it) when `bad` fails; letting it go now makes it finish after the failure
+                await vi.waitFor(() => expect(site.inFlight()).toBe(1), { timeout: 15_000 });
+                site.open('/slow1');
+                throw new InfraError(`auth "${name}" is not available`);
+              },
+            },
+          }),
+        );
+        expect((error.reason as Error).message).toBe('auth "broken" is not available');
+        // /slow1 was in flight when `bad` failed and finished; /a and /b were still queued and never started
+        expect(error.partial.pages.map((p) => p.route)).toEqual(['/slow1']);
+        expect(site.requests.map((q) => q.url)).toContain('/slow1');
+        expect(site.requests.map((q) => q.url)).not.toContain('/a');
+        expect(site.requests.map((q) => q.url)).not.toContain('/b');
+      } finally {
+        site.releaseAll();
+        await site.close();
+      }
+    });
+
+    // F18: when the second probe context cannot be created, the first one was left open: the cleanup awaits the rejected
+    // promise and has nothing to dispose.
+    it('a probe context that cannot be created closes the one made before it, and the run ends interrupted', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const realNew = pwRequest.newContext.bind(pwRequest);
+      const disposed = vi.fn();
+      let calls = 0;
+      const spy = vi.spyOn(pwRequest, 'newContext').mockImplementation(async (options) => {
+        calls++;
+        if (calls === 2) throw new Error('no more contexts');
+        const real = await realNew(options);
+        return new Proxy(real, {
+          get: (target, key) => {
+            if (key === 'dispose') {
+              return async () => {
+                disposed();
+                await target.dispose();
+              };
+            }
+            const value: unknown = Reflect.get(target, key);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+      });
+      try {
+        const error = await interrupted(
+          executeRun(basePlan({ http: { headers: { 'x-a': '1' } }, targets: [target(a)] }), { checks: [], log: silentLogger, browser }),
+        );
+        expect((error.reason as Error).message).toBe('no more contexts');
+        expect(calls).toBe(2); // the plain context was made, the secured one failed (positive control for the spy)
+        expect(disposed).toHaveBeenCalledTimes(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    // Final review A5: `admit` runs between rounds, outside the pool, and resolves the auth state of the spec that a
+    // newly found link matches; a state that cannot be loaded there used to lose every page of the earlier rounds.
+    it('a crawl whose auth state first fails between rounds throws RunInterruptedError with the pages of the first round, and the report exits 2', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: { '/': page('Home', '<a href="/members">members</a> <a href="/about">about</a>'), '/members': page('Members'), '/about': page('About') },
+      });
+      try {
+        const members = mkSpec('members', 'route: /members\npurpose: p\nauth: user\nstatus: approved');
+        const error = await interrupted(
+          executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, specs: [members], crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            {
+              checks: [],
+              log: silentLogger,
+              browser,
+              auth: {
+                async storageStatePath(name) {
+                  throw new InfraError(`auth "${name}": state file is missing and it has no setup script`);
+                },
+              },
+            },
+          ),
+        );
+        expect((error.reason as Error).message).toBe('auth "user": state file is missing and it has no setup script');
+        expect(error.partial.pages.map((p) => new URL(p.url).pathname)).toEqual(['/']);
+        const report = buildReport(error.partial, { ...meta, mode: 'crawl', baseURL: site.url, crash: (error.reason as Error).message }, { baseline: null, specs: [members] });
+        expect(report.summary.exitCode).toBe(2);
+        expect(report.pages).toHaveLength(1);
+      } finally {
+        await site.close();
+      }
+    });
+  });
+
+  // Final review F21, FA #8: pages and findings were sorted but `warnings` kept the order the jobs finished in, and a
+  // warning that does not depend on the width was written once per viewport.
+  describe('pass warnings (D203)', () => {
+    /** A check whose pass always warns, so each page gives one pass warning that names its own path. */
+    const warningCheck: CheckPlugin = {
+      id: 'overflow',
+      listener: false,
+      create: (ctx) => ({
+        async setup() {},
+        async collect() {},
+        async evaluate(): Promise<RawFinding[]> {
+          return [];
+        },
+        warnings: () => [`saw ${new URL(ctx.url).pathname}`],
+      }),
+    };
+
+    /**
+     * Runs `/o1`, `/o2` and `/o3` at concurrency 3. Each page's response is held by the server until the test releases it,
+     * in `order`, and the next release waits for the progress line of the pass that the last one let finish: the passes
+     * finish in exactly that order, with no timer deciding it.
+     */
+    const runFinishingIn = async (order: string[]): Promise<string[]> => {
+      await fresh();
+      const specs = ['/o1', '/o2', '/o3'].map((route, i) => mkSpec(`o${i + 1}`, `route: ${route}\npurpose: p\nstatus: approved`));
+      const release = new Map<string, () => void>();
+      const held = new Map<string, Promise<void>>(order.map((path) => [path, new Promise<void>((resolve) => release.set(path, resolve))]));
+      const finished = new Map<string, () => void>();
+      const done = new Map<string, Promise<void>>(order.map((path) => [path, new Promise<void>((resolve) => finished.set(path, resolve))]));
+      const site = await startServer({
+        routes: Object.fromEntries(
+          order.map((path): [string, RouteHandler] => [
+            path,
+            async (req, res) => {
+              await held.get(path);
+              return page(path)(req, res);
+            },
+          ]),
+        ),
+      });
+      const log = {
+        ...silentLogger,
+        info: (message: string) => {
+          for (const [path, resolve] of finished) if (message.includes(` ${path}@1440 `)) resolve();
+        },
+      };
+      let running: Promise<unknown> = Promise.resolve();
+      try {
+        const run = executeRun(
+          basePlan({ baseURL: site.url, concurrency: 3, targets: specs.map((spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null })) }),
+          { checks: [warningCheck], log, browser },
+        );
+        running = run;
+        // all three pages are asked for before the first one is let go
+        await vi.waitFor(() => expect(site.requests.filter((q) => order.includes(q.url))).toHaveLength(3), { timeout: 15_000 });
+        for (const path of order) {
+          release.get(path)?.();
+          await done.get(path);
+        }
+        return (await run).warnings;
+      } finally {
+        for (const resolve of release.values()) resolve();
+        await running.catch(() => undefined);
+        await site.close();
+      }
+    };
+
+    it('gives the same warnings whichever pass finishes first', async () => {
+      const forward = await runFinishingIn(['/o1', '/o2', '/o3']);
+      const reverse = await runFinishingIn(['/o3', '/o2', '/o1']);
+      expect(forward).toEqual(['/o1@1440: saw /o1', '/o2@1440: saw /o2', '/o3@1440: saw /o3']);
+      expect(reverse).toEqual(forward);
+    });
+
+    it('writes a warning that does not depend on the width once, naming every viewport that gave it', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/go': respond.redirect('/home'), '/home': page('Home') } });
+      try {
+        const spec = mkSpec('go', 'route: /go\npurpose: p\nstatus: approved');
+        const outcome = await executeRun(
+          basePlan({ baseURL: site.url, targets: [{ spec, url: '/go', viewports: [375, 768, 1440], flowViewport: null }] }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.warnings).toEqual(['/go@375,768,1440: landed on /home instead of /go; checked where it landed']);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('keeps the run-level warnings, in the order they came, before the pass warnings', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: { '/': page('Home', '<a href="/bye">bye</a> <a href="/a">a</a> <a href="/b">b</a>'), '/bye': respond.redirect('/logout'), '/logout': page('Out'), '/a': page('A'), '/b': page('B') },
+      });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, concurrency: 3, crawl: { startURL: `${site.url}/`, maxPages: 2, excludes: [], viewports: [1440] } }),
+          { checks: [warningCheck], log: silentLogger, browser },
+        );
+        expect(outcome.warnings).toEqual([
+          `link ${site.url}/bye redirects to the excluded path /logout; not visited`,
+          `crawl stopped at maxPages (2); 1 more link(s) not visited`,
+          '/@1440: saw /',
+          '/a@1440: saw /a',
+        ]);
+      } finally {
+        await site.close();
+      }
+    });
+  });
+
+  describe('a check that did not complete is never a pass (D140)', () => {
+    const meta: ReportMeta = { toolVersion: '0.0.0', runId: 'r1', mode: 'run', baseURL: 'http://localhost', devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
+    /** A check that either throws in `where` or finishes cleanly, and records which hooks ran. */
+    const check = (id: CheckPlugin['id'], throwIn: 'collect' | 'evaluate' | null, ran: string[]): CheckPlugin => ({
+      id,
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect() {
+          ran.push(`${id}:collect`);
+          if (throwIn === 'collect') throw new Error(`${id} blew up`);
+        },
+        async evaluate() {
+          ran.push(`${id}:evaluate`);
+          if (throwIn === 'evaluate') throw new Error(`${id} blew up`);
+          return [];
+        },
+      }),
+    });
+    const runSpec = async (checks: CheckPlugin[], status: 'approved' | 'draft') => {
+      await fresh();
+      const a = mkSpec('a', `route: /a\npurpose: p\nstatus: ${status}`);
+      const outcome = await executeRun(
+        basePlan({ targets: [{ spec: a, url: '/a', viewports: [375, 1440], flowViewport: null }] }),
+        { checks, log: silentLogger, browser },
+      );
+      return { outcome, report: buildReport(outcome, meta, { baseline: null, specs: [a] }) };
+    };
+
+    it.each(['collect', 'evaluate'] as const)('a throwing collector marks the check incomplete and exits 3 (throws in %s)', async (where) => {
+      const ran: string[] = [];
+      const { outcome, report } = await runSpec([check('overflow', where, ran), check('console', null, ran)], 'approved');
+      // the passing check ran beside the throwing one, and only the throwing one is incomplete
+      expect(ran).toContain('console:evaluate');
+      expect(outcome.pages.map((p) => [p.viewport, p.incomplete])).toEqual([[375, ['overflow']], [1440, ['overflow']]]);
+      expect(outcome.warnings.join('\n')).toContain(`overflow failed during ${where}`);
+      expect(report.summary).toMatchObject({ gating: 0, exitCode: 3 });
+      expect(exitCodeFor(report)).toBe(3);
+    });
+
+    it('a clean page with all checks complete still exits 0', async () => {
+      const { outcome, report } = await runSpec([check('overflow', null, []), check('console', null, [])], 'approved');
+      expect(outcome.pages).toHaveLength(2);
+      expect(outcome.pages.every((p) => p.incomplete === undefined)).toBe(true);
+      expect(report.summary.exitCode).toBe(0);
+    });
+
+    it('an incomplete check on a draft spec page does not change the exit code', async () => {
+      const { outcome, report } = await runSpec([check('overflow', 'collect', [])], 'draft');
+      expect(outcome.pages.map((p) => p.incomplete)).toEqual([['overflow'], ['overflow']]);
+      expect(report.pages.map((p) => p.incomplete)).toEqual([undefined, undefined]);
+      expect(outcome.warnings.join('\n')).toContain('overflow failed during collect');
+      expect(report.summary.exitCode).toBe(0);
+    });
+  });
+
+  it('crawl: follows links once, skips 404, logout, non-HTML; counts a same-origin redirect once; warns on a cross-origin redirect', async () => {
+    await fresh();
+    const outcome = await executeRun(
+      basePlan({
+        mode: 'crawl',
+        crawl: { startURL: `${server.url}/`, maxPages: 50, excludes: [], viewports: [1440] },
+      }),
+      { checks: [], log: silentLogger, browser },
+    );
+    const paths = outcome.pages.map((p) => new URL(p.url).pathname + new URL(p.url).search).sort();
+    expect(paths).toEqual(['/', '/a', '/a?x=1', '/b', '/c']);
+    expect(outcome.pages.every((p) => p.status === 200)).toBe(true);
+    expect(outcome.warnings.some((w) => w.includes('cross-origin redirect') && w.includes('/redir-cross'))).toBe(true);
+    expect(other.requests.every((r) => r.headers['sec-fetch-dest'] !== 'document')).toBe(true);
+    expect(outcome.pages.some((p) => p.url.includes('/logout') || p.url.includes('/missing') || p.url.includes('.pdf'))).toBe(false);
+  });
+
+  it('crawl: two URLs of one dynamic route get their own evidence files', async () => {
+    await fresh();
+    const dyn = mkSpec('p-id', 'route: /p/[id]\npurpose: p\nurl: /p/1\nstatus: approved');
+    const outcome = await executeRun(
+      basePlan({
+        mode: 'crawl',
+        specs: [dyn],
+        crawl: { startURL: `${server.url}/dyn`, maxPages: 10, excludes: [], viewports: [375, 1440] },
+      }),
+      { checks: [findingCheck({ forPath: '/p/2' })], log: silentLogger, browser },
+    );
+    const shots = outcome.pages.filter((p) => p.route === '/p/[id]');
+    expect(shots.map((p) => new URL(p.url).pathname).sort()).toEqual(['/p/1', '/p/1', '/p/2', '/p/2']);
+    expect(new Set(shots.map((p) => p.screenshot)).size).toBe(4);
+    expect(new Set(shots.map((p) => p.requestLog)).size).toBe(4);
+    expect(shots.filter((p) => p.trace).map((p) => new URL(p.url).pathname)).toEqual(['/p/2', '/p/2']);
+    expect(new Set(shots.filter((p) => p.trace).map((p) => p.trace)).size).toBe(2);
+    for (const p of shots) expect(existsSync(join(root, p.screenshot!)), p.screenshot).toBe(true);
+    expect(outcome.findings.map((f) => f.url)).toEqual([`${server.url}/p/2`, `${server.url}/p/2`]);
+    expect(outcome.warnings).toEqual([]);
+  });
+
+  it('crawl: never probes a link to another origin (R6), while a same-origin link is probed (positive control)', async () => {
+    await fresh();
+    const foreign = await startServer({ routes: { '/x': page('Foreign') } });
+    const home = await startServer({
+      routes: {
+        '/': page('Home', `<a href="${foreign.url}/x">foreign</a> <a href="/own">own</a>`),
+        '/own': page('Own'),
+      },
+    });
+    try {
+      const outcome = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${home.url}/`, maxPages: 5, excludes: [], viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(foreign.requests).toEqual([]);
+      expect(home.requests.map((r) => r.url)).toContain('/own');
+      expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/own']);
+    } finally {
+      await foreign.close();
+      await home.close();
+    }
+  });
+
+  it('crawl: a page that really lands on another origin has its links skipped, never probed, with a warning (R6); the same page on the crawl origin has its links probed', async () => {
+    await fresh();
+    const bPage = (links: string) => page('B landing', links);
+    const other = await startServer({ routes: { '/landing': bPage('<a href="/b1">b1</a> <a href="/b2">b2</a>'), '/b1': page('b1'), '/b2': page('b2') } });
+    const home = await startServer({
+      routes: {
+        '/': page('Home', '<a href="/hop">hop</a>'),
+        // the link probe (an API request) sees a page; the browser navigation is sent to the other origin
+        '/hop': (req, res) => {
+          if (req.headers['sec-fetch-dest'] === 'document') {
+            res.writeHead(302, { location: `${other.url}/landing` });
+            res.end();
+          } else {
+            res.writeHead(200, { 'content-type': 'text/html' });
+            res.end('<!doctype html><title>hop</title><h1>hop</h1>');
+          }
+        },
+      },
+    });
+    try {
+      const outcome = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${home.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      );
+      const paths = other.requests.map((r) => r.url);
+      expect(paths).toContain('/landing'); // the browser followed the redirect, as a browser does
+      expect(paths).not.toContain('/b1');
+      expect(paths).not.toContain('/b2');
+      // Task 2.3 (D141): the page that landed elsewhere gates as redirected-offsite and its links are never read
+      expect(outcome.findings.map((f) => [f.checkId, f.target, f.route, f.gating])).toEqual([['page', 'redirected-offsite', '/hop', true]]);
+      expect(outcome.pages.every((p) => new URL(p.url).origin === new URL(home.url).origin)).toBe(true);
+
+      // positive control: served on the crawl origin, the same links are probed and visited
+      other.requests.length = 0;
+      const same = await startServer({ routes: { '/': page('Home', '<a href="/landing">l</a>'), '/landing': bPage('<a href="/b1">b1</a>'), '/b1': page('b1') } });
+      try {
+        const control = await executeRun(
+          basePlan({ mode: 'crawl', crawl: { startURL: `${same.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(same.requests.map((r) => r.url)).toContain('/b1');
+        expect(control.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/b1', '/landing']);
+      } finally {
+        await same.close();
+      }
+    } finally {
+      await other.close();
+      await home.close();
+    }
+  });
+
+  it('crawl: a link ending in a slash is visited as written (a server may serve /dir/ and 404 /dir)', async () => {
+    await fresh();
+    const site = await startServer({
+      routes: {
+        '/': page('Home', '<a href="/dir/">dir</a>'),
+        '/dir/': page('Dir'),
+        '/dir': respond.status(404),
+      },
+    });
+    try {
+      const outcome = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${site.url}/`, maxPages: 5, excludes: [], viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.map((p) => [new URL(p.url).pathname, p.status]).sort()).toEqual([['/', 200], ['/dir/', 200]]);
+      expect(site.requests.map((r) => r.url)).not.toContain('/dir');
+    } finally {
+      await site.close();
+    }
+  });
+
+  it('crawl: respects maxPages and says so', async () => {
+    await fresh();
+    const outcome = await executeRun(
+      basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/`, maxPages: 2, excludes: [], viewports: [1440] } }),
+      { checks: [], log: silentLogger, browser },
+    );
+    expect(outcome.pages).toHaveLength(2);
+    expect(outcome.warnings.some((w) => w.includes('maxPages (2)'))).toBe(true);
+  });
+
+  it('crawl: tests every viewport but reads links from the widest, and applies a matching spec route and config', async () => {
+    await fresh();
+    const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+    const outcome = await executeRun(
+      basePlan({
+        mode: 'crawl',
+        specs: [a],
+        crawl: { startURL: `${server.url}/a`, maxPages: 5, excludes: [], viewports: [375, 1440] },
+      }),
+      { checks: [findingCheck({ forPath: '/a' })], log: silentLogger, browser },
+    );
+    expect(outcome.pages.filter((p) => p.url === `${server.url}/a`).map((p) => p.viewport).sort((x, y) => x - y)).toEqual([375, 1440]);
+    expect(outcome.pages.find((p) => p.url === `${server.url}/a`)).toMatchObject({ route: '/a', specId: 'a' });
+    expect(outcome.findings[0]).toMatchObject({ specId: 'a', evidence: { specFile: 'specs/a.md' } });
+  });
+
+  it('crawl: an unreachable start URL is an InfraError', async () => {
+    await fresh();
+    const dead = await startServer();
+    const url = `${dead.url}/`;
+    await dead.close();
+    await expect(
+      executeRun(basePlan({ mode: 'crawl', crawl: { startURL: url, maxPages: 5, excludes: [], viewports: [1440] } }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+      }),
+    ).rejects.toBeInstanceOf(InfraError);
+    await expect(
+      executeRun(basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/missing`, maxPages: 5, excludes: [], viewports: [1440] } }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+      }),
+    ).rejects.toThrow(/status 404/);
+  });
+
+  // The pool size is the behaviour, so it is measured as how many pages the server is waiting on at once, with each
+  // page held by a latch and released one at a time. No clock is read.
+  it.each([
+    // concurrency, held pages waiting at the start, and after each of the four releases
+    [1, 1, [1, 1, 1, 0]],
+    [2, 2, [2, 2, 1, 0]],
+  ])('concurrency %i keeps %i of four held pages in flight, and takes the next one only when a page is released', async (concurrency, atStart, afterEachRelease) => {
+    await fresh();
+    const paths = ['/slow1', '/slow2', '/slow3', '/slow4'];
+    const site = await startLatchedServer(paths);
+    let running: Promise<unknown> = Promise.resolve();
+    try {
+      const specs = paths.map((path, i) => mkSpec(`s${i + 1}`, `route: ${path}\npurpose: p\nstatus: approved`));
+      const run = executeRun(
+        basePlan({ baseURL: site.url, concurrency, targets: specs.map((spec) => ({ spec, url: spec.frontmatter.route, viewports: [1440], flowViewport: null })) }),
+        { checks: [], log: silentLogger, browser },
+      );
+      running = run;
+      await vi.waitFor(() => expect(site.inFlight()).toBe(atStart), { timeout: 15_000 });
+      for (const expected of afterEachRelease) {
+        await site.release(site.oldest() as string);
+        await vi.waitFor(() => expect(site.inFlight()).toBe(expected), { timeout: 15_000 });
+      }
+      const outcome = await run;
+      expect(outcome.pages.map((p) => p.route).sort()).toEqual(paths);
+      expect(site.peak()).toBe(concurrency);
+    } finally {
+      // a failed assertion must not leave the run waiting on a held page or rejecting after the test is over
+      site.releaseAll();
+      await running.catch(() => undefined);
+      await site.close();
+    }
+  });
+
+  it('auth: the storage-state cookie reaches the page', async () => {
+    await fresh();
+    const stateFile = join(root, '.auth', 'user.json');
+    await mkdir(join(root, '.auth'), { recursive: true });
+    await writeFile(
+      stateFile,
+      JSON.stringify({ cookies: [{ name: 'session', value: 'test-user', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+    );
+    const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+    const spec = mkSpec('who', 'route: /whoami\npurpose: p\nauth: user\nstatus: approved');
+    server.requests.length = 0;
+    await executeRun(basePlan({ targets: [{ spec, url: '/whoami', viewports: [1440], flowViewport: null }] }), {
+      checks: [],
+      log: silentLogger,
+      browser,
+      auth: createAuthStates(config, { browser, baseURL: server.url }),
+    });
+    expect(server.requests.find((q) => q.url === '/whoami')?.headers.cookie).toContain('session=test-user');
+  });
+
+  describe('a spec with auth that is sent to the login page', () => {
+    /** A saved login that /members no longer accepts, and a setup script that visits `setupRoute`. */
+    const expiredLogin = async (setupRoute: string, opts: { setupSource?: string; flows?: boolean } = {}) => {
+      await fresh();
+      await mkdir(join(root, '.auth'), { recursive: true });
+      await mkdir(join(root, 'smokejumper'), { recursive: true });
+      await writeFile(
+        join(root, '.auth', 'user.json'),
+        JSON.stringify({ cookies: [{ name: 'members-session', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+      );
+      await writeFile(
+        join(root, 'smokejumper', 'auth.setup.ts'),
+        opts.setupSource ??
+          `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '${setupRoute}'); };\n`,
+      );
+      const config = resolveConfig(
+        { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
+        root,
+        null,
+      );
+      const flowCalls: string[] = [];
+      const flows: FlowExecutor = {
+        async run(_page, input): Promise<FlowResult> {
+          flowCalls.push(input.flow.id);
+          return { specId: input.spec.id, route: '/members', flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+        },
+      };
+      // flows only: no page job, so the first sign-in problem is met by the flows pass alone (no race with a page job's refresh)
+      const spec = opts.flows
+        ? mkSpec('members', 'route: /members\npurpose: p\nauth: user\nflows:\n  - id: buy\n    steps: [Click buy]\nstatus: approved')
+        : mkSpec('members', 'route: /members\npurpose: p\nauth: user\nstatus: approved');
+      const target = opts.flows
+        ? { spec, url: '/members', viewports: [], flowViewport: 1440 }
+        : { spec, url: '/members', viewports: [375, 768, 1440], flowViewport: null };
+      server.requests.length = 0;
+      const outcome = await executeRun(basePlan({ targets: [target] }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+        ...(opts.flows ? { flows } : {}),
+        auth: createAuthStates(config, { browser, baseURL: server.url }),
+      });
+      const hits = (path: string) => server.requests.filter((q) => q.url === path).length;
+      return { outcome, hits, flowCalls };
+    };
+
+    it('re-runs the auth setup once, however many viewports hit the redirect, then gates', async () => {
+      const { outcome, hits } = await expiredLogin('/setup-stale');
+      expect(hits('/setup-stale')).toBe(1);
+      expect(hits('/members')).toBe(6); // each of the three viewports: the first try and one retry
+      const login = outcome.findings.filter((f) => f.checkId === 'page').sort((a, b) => a.viewport - b.viewport);
+      expect(login.map((f) => [f.target, f.viewport, f.gating, f.severity])).toEqual([
+        ['redirected-to-login', 375, true, 'high'],
+        ['redirected-to-login', 768, true, 'high'],
+        ['redirected-to-login', 1440, true, 'high'],
+      ]);
+      expect(login[0]!.message).toContain('redirected to the login page');
+      expect(outcome.findings).toHaveLength(3);
+      expect(outcome.warnings).toContain('auth state "user" looked expired (/members was sent to the login page); setup ran again');
+    });
+
+    it('passes without a finding when the re-run setup signs in again', async () => {
+      const { outcome, hits } = await expiredLogin('/setup-fresh');
+      expect(hits('/setup-fresh')).toBe(1);
+      expect(outcome.findings).toEqual([]);
+      expect(outcome.pages.map((p) => [p.viewport, p.status])).toEqual([[375, 200], [768, 200], [1440, 200]]);
+    });
+
+    it('a setup script that throws on refresh warns with its message and the page still gates', async () => {
+      const { outcome, hits } = await expiredLogin('/unused', { setupSource: "export default async () => { throw new Error('idp is down'); };\n" });
+      expect(hits('/members')).toBe(3); // no retry: there is no fresh state to try
+      const byViewport = [...outcome.findings].sort((a, b) => a.viewport - b.viewport);
+      expect(byViewport.map((f) => [f.checkId, f.target, f.viewport, f.gating])).toEqual([
+        ['page', 'redirected-to-login', 375, true],
+        ['page', 'redirected-to-login', 768, true],
+        ['page', 'redirected-to-login', 1440, true],
+      ]);
+      expect(outcome.warnings).toContain('auth state "user" could not be refreshed: idp is down');
+      expect(outcome.warnings.some((w) => w.includes('setup ran again'))).toBe(false);
+    });
+
+    // 2.3 #4: a setup script that cannot run is a config error (exit 2), the same whether the state file exists or not;
+    // the refresh used to turn it into a warning and let every page gate.
+    it('a setup script that is not a function is a config error that ends the run with its partial report, not a warning', async () => {
+      const error = await expiredLogin('/unused', { setupSource: 'export const notTheDefault = 1;\n' }).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(RunInterruptedError);
+      const reason = (error as RunInterruptedError).reason;
+      expect(reason).toBeInstanceOf(ConfigError);
+      expect((reason as Error).message).toMatch(/must export a default async function/);
+    });
+
+    it('the flows pass signs in again once and runs its flows after a fresh sign-in', async () => {
+      const { outcome, hits, flowCalls } = await expiredLogin('/setup-fresh', { flows: true });
+      expect(hits('/setup-fresh')).toBe(1);
+      expect(hits('/members')).toBe(2); // the first try and one retry
+      expect(flowCalls).toEqual(['buy']);
+      expect(outcome.findings).toEqual([]);
+      expect(outcome.pages.map((p) => [p.kind, p.viewport, p.status])).toEqual([['flows', 1440, 200]]);
+    });
+
+    it('the flows pass runs no flow and gates when the sign-in is still stale after the re-run', async () => {
+      const { outcome, hits, flowCalls } = await expiredLogin('/setup-stale', { flows: true });
+      expect(hits('/setup-stale')).toBe(1);
+      expect(hits('/members')).toBe(2);
+      expect(flowCalls).toEqual([]);
+      expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating, f.specId])).toEqual([['page', 'redirected-to-login', true, 'members']]);
+      expect(outcome.warnings).toContain('auth state "user" looked expired (/members was sent to the login page); setup ran again');
+    });
+  });
+
+  describe('a spec without auth that is sent to the login page (Review Focus 1)', () => {
+    it('every such spec gates as redirected to the login page, never a pass, and no check runs on the login page', async () => {
+      await fresh();
+      const wall = await startServer({
+        routes: { '/': respond.redirect('/login'), '/pricing': respond.redirect('/login'), '/login': page('Login') },
+      });
+      try {
+        const seen: string[] = [];
+        const recorder: CheckPlugin = {
+          id: 'overflow',
+          listener: false,
+          create: (ctx) => ({
+            async setup() {},
+            async collect() {
+              seen.push(new URL(ctx.url).pathname);
+            },
+            async evaluate(): Promise<RawFinding[]> {
+              return [];
+            },
+          }),
+        };
+        const home = mkSpec('home', 'route: /\npurpose: p\nstatus: approved');
+        const pricing = mkSpec('pricing', 'route: /pricing\npurpose: p\nstatus: approved');
+        const outcome = await executeRun(
+          basePlan({
+            baseURL: wall.url,
+            targets: [
+              { spec: home, url: '/', viewports: [1440], flowViewport: null },
+              { spec: pricing, url: '/pricing', viewports: [1440], flowViewport: null },
+            ],
+          }),
+          { checks: [recorder], log: silentLogger, browser },
+        );
+        expect(seen).toEqual([]);
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating]).sort()).toEqual([
+          ['/', 'page', 'redirected-to-login', true],
+          ['/pricing', 'page', 'redirected-to-login', true],
+        ]);
+      } finally {
+        await wall.close();
+      }
+    });
+  });
+
+  describe('crawl: a spec page that the link probe already saw redirected', () => {
+    it('keeps a spec page that the probe saw sent to /login, so it gates; a link with no spec is still crawled where it lands', async () => {
+      await fresh();
+      await mkdir(join(root, '.auth'), { recursive: true });
+      await writeFile(
+        join(root, '.auth', 'user.json'),
+        JSON.stringify({ cookies: [{ name: 'members-session', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+      );
+      const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+      const site = await startServer({
+        routes: {
+          '/': page('Home', '<a href="/members">members</a> <a href="/other">other</a>'),
+          '/members': respond.redirect('/login'),
+          '/other': respond.redirect('/login'),
+          '/login': page('Login'),
+        },
+      });
+      try {
+        const spec = mkSpec('members', 'route: /members\npurpose: p\nauth: user\nstatus: approved');
+        const outcome = await executeRun(
+          basePlan({
+            mode: 'crawl',
+            baseURL: site.url,
+            specs: [spec],
+            crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] },
+          }),
+          { checks: [], log: silentLogger, browser, auth: createAuthStates(config, { browser, baseURL: site.url }) },
+        );
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/login', '/members']);
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/members', 'page', 'redirected-to-login', true]]);
+        // cross-cutting 10 (b): the link with no spec is crawled as the login page, and the report says so, once, by path only
+        expect(outcome.warnings).toEqual(['/other was redirected to the login page (/login); the crawl checked the login page, not the page behind it']);
+      } finally {
+        await site.close();
+      }
+    });
+
+    // P16 (1): `classifyLanding` in `admit` had no `signedIn`, so a sign-in page that `loginPaths` does not know read as a
+    // canonical redirect: the page was admitted as the sign-in page and its checks ran there (D181).
+    describe('a spec with auth whose probe is sent to a sign-in path that loginPaths does not know (P16 1)', () => {
+      const staleState = async () => {
+        await fresh();
+        await mkdir(join(root, '.auth'), { recursive: true });
+        await writeFile(
+          join(root, '.auth', 'user.json'),
+          JSON.stringify({ cookies: [{ name: 'account-session', value: 'stale', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }),
+        );
+        return resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+      };
+
+      it('keeps the spec page as requested so it gates redirected-elsewhere, and never crawls the sign-in page; a link with no spec is crawled where it lands', async () => {
+        const config = await staleState();
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/account">account</a> <a href="/other">other</a>'),
+            '/account': respond.redirect('/sso/start'),
+            '/sso/start': page('Sign in'),
+            '/other': respond.redirect('/elsewhere'),
+            '/elsewhere': page('Elsewhere'),
+          },
+        });
+        try {
+          const spec = mkSpec('account', 'route: /account\npurpose: p\nauth: user\nstatus: approved');
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, specs: [spec], crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser, auth: createAuthStates(config, { browser, baseURL: site.url }) },
+          );
+          expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/account', 'page', 'redirected-elsewhere', true]]);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/account', '/elsewhere']);
+          expect(outcome.warnings).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('gives no finding for the same spec page when it does not redirect (positive control)', async () => {
+        const config = await staleState();
+        const site = await startServer({
+          routes: { '/': page('Home', '<a href="/account">account</a>'), '/account': page('Account') },
+        });
+        try {
+          const spec = mkSpec('account', 'route: /account\npurpose: p\nauth: user\nstatus: approved');
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, specs: [spec], crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser, auth: createAuthStates(config, { browser, baseURL: site.url }) },
+          );
+          expect(outcome.findings).toEqual([]);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/account']);
+          expect(outcome.warnings).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
+    it('keeps a spec page that the probe saw sent to another origin, so it gates; a link with no spec only warns', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/': page('Home', '<a href="/sso">sso</a> <a href="/out">out</a>'),
+          '/sso': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+          '/out': (req, res) => respond.redirect(`${other.url}/x?state=s3cr3t-state&nonce=n0nce`)(req, res),
+        },
+      });
+      try {
+        const spec = mkSpec('sso', 'route: /sso\npurpose: p\nstatus: approved');
+        const outcome = await executeRun(
+          basePlan({
+            mode: 'crawl',
+            baseURL: site.url,
+            specs: [spec],
+            crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] },
+          }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/sso']);
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/sso', 'page', 'redirected-offsite', true]]);
+        expect(outcome.warnings.some((w) => w.includes('cross-origin redirect') && w.includes('/out'))).toBe(true);
+        // the landing URL is named by origin and path, never its query (final review A13)
+        expect(outcome.warnings.filter((w) => w.includes('cross-origin redirect'))).toEqual([
+          `cross-origin redirect from ${site.url}/out to ${other.url}/x; not visited`,
+        ]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a start URL that is sent to another site is an InfraError that names where it went, never 0 pages (D145)', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': (req, res) => respond.redirect(`${other.url}/x`)(req, res) } });
+      try {
+        await expect(
+          executeRun(basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }), {
+            checks: [],
+            log: silentLogger,
+            browser,
+          }),
+        ).rejects.toThrow(new RegExp(`${site.url}/.*redirects to ${other.url}/x.*another site`));
+      } finally {
+        await site.close();
+      }
+    });
+  });
+
+  describe('crawl: where the start URL goes (D145)', () => {
+    it('a start URL redirected to the www. host of the same site crawls the www. origin, links and all, and says so', async () => {
+      await fresh();
+      // `www.localhost` is the same site as `localhost` and loopback, so no request leaves the machine
+      const site = await startServer({
+        routes: {
+          '/': (req, res) => {
+            const port = (req.headers.host ?? '').split(':')[1];
+            return (req.headers.host ?? '').startsWith('www.') ? page('Home', '<a href="/inner">inner</a>')(req, res) : respond.redirect(`http://www.localhost:${port}/`)(req, res);
+          },
+          '/inner': page('Inner'),
+        },
+      });
+      try {
+        const start = `http://localhost:${site.port}/`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        const wwwOrigin = `http://www.localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${wwwOrigin}/`, `${wwwOrigin}/inner`]);
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.warnings).toContain(`crawl origin moved to ${wwwOrigin}`);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a spec-covered start URL that a www. move sends to /login gates redirected-to-login and is not crawled as a login start page', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/dashboard': (req, res) => {
+            const port = (req.headers.host ?? '').split(':')[1];
+            return (req.headers.host ?? '').startsWith('www.') ? respond.redirect('/login')(req, res) : respond.redirect(`http://www.localhost:${port}/login`)(req, res);
+          },
+          '/login': page('Login'),
+        },
+      });
+      try {
+        const spec = mkSpec('dashboard', 'route: /dashboard\npurpose: p\nstatus: approved');
+        const start = `http://localhost:${site.port}/dashboard`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, specs: [spec], crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        const wwwOrigin = `http://www.localhost:${site.port}`;
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/dashboard', 'page', 'redirected-to-login', true]]);
+        expect(outcome.pages.map((p) => p.url)).toEqual([`${wwwOrigin}/dashboard`]);
+        expect(outcome.warnings).toContain(`crawl origin moved to ${wwwOrigin}`);
+      } finally {
+        await site.close();
+      }
+    });
+
+    // Final review A2: a crawl of a login-walled app used to admit /login as its first page and exit 0.
+    it('a start URL with no spec that the probe sees sent to /login gates redirected-to-login and the login page is not crawled as a page', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/': respond.redirect('/login'),
+          '/login': page('Login', '<a href="/signup">sign up</a> <a href="/forgot">forgot</a>'),
+          '/signup': page('Signup'),
+          '/forgot': page('Forgot'),
+        },
+      });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/', 'page', 'redirected-to-login', true]]);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname)).toEqual(['/']);
+        // the start URL gates instead of being crawled as the login page, so there is no "crawled the login page" note
+        expect(outcome.warnings).toEqual([]);
+        const report = buildReport(outcome, { toolVersion: '0.0.0', runId: 'r', mode: 'crawl', baseURL: site.url, devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 }, { baseline: null, specs: [] });
+        expect(report.summary.exitCode).toBe(1);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a start URL that is itself the login page is crawled as asked (positive control: no redirect, no finding)', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/login': page('Login', '<a href="/signup">sign up</a>'), '/signup': page('Signup') } });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/login`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/login', '/signup']);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('an http start URL that the site upgrades to https crawls the https origin, links and all, and says so', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': page('Home', '<a href="/inner">inner</a>'), '/inner': page('Inner') } });
+      const front = tlsFront(browser, site.port);
+      try {
+        const start = `http://localhost:${site.port}/`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser: front.browser },
+        );
+        const httpsOrigin = `https://localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${httpsOrigin}/`, `${httpsOrigin}/inner`]);
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.warnings).toEqual([`crawl origin moved to ${httpsOrigin}`]);
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    // Final review A14: the chain HSTS preloading asks for, http://example.com to https://example.com to https://www.example.com.
+    it('a start URL that moves twice (http to https, then to www.) crawls the last origin, links and all, and says so at each move', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/start': (req, res) => respond.redirect(`https://localhost:${site.port}/hop`)(req, res),
+          '/hop': (req, res) => respond.redirect(`https://www.localhost:${site.port}/home`)(req, res),
+          '/home': page('Home', '<a href="/inner">inner</a>'),
+          '/inner': page('Inner'),
+        },
+      });
+      const front = tlsFront(browser, site.port, ['localhost', 'www.localhost']);
+      try {
+        const start = `http://localhost:${site.port}/start`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser: front.browser },
+        );
+        const last = `https://www.localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${last}/home`, `${last}/inner`]);
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.warnings).toEqual([`crawl origin moved to https://localhost:${site.port}`, `crawl origin moved to ${last}`]);
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    it('a start URL that keeps changing origin stops after 3 moves with an error that names the last URL, never a crawl of a stranger', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/s0': (req, res) => respond.redirect(`https://localhost:${site.port}/s1`)(req, res),
+          '/s1': (req, res) => respond.redirect(`http://localhost:${site.port}/s2`)(req, res),
+          '/s2': (req, res) => respond.redirect(`https://localhost:${site.port}/s3`)(req, res),
+          '/s3': (req, res) => respond.redirect(`http://localhost:${site.port}/s4`)(req, res),
+          '/s4': page('End'),
+        },
+      });
+      const front = tlsFront(browser, site.port);
+      try {
+        const start = `http://localhost:${site.port}/s0`;
+        const err = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser: front.browser },
+        ).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(InfraError);
+        expect((err as Error).message).toBe(
+          `cannot crawl ${start}: it changes origin more than 3 times (the last redirect goes to http://localhost:${site.port}/s4); start the crawl at that URL`,
+        );
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    it('a start URL that moves to another site on its second hop is an InfraError that names where it went', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: {
+          '/start': (req, res) => respond.redirect(`https://localhost:${site.port}/hop`)(req, res),
+          '/hop': (req, res) => respond.redirect(`${other.url}/x`)(req, res),
+        },
+      });
+      const front = tlsFront(browser, site.port);
+      try {
+        const start = `http://localhost:${site.port}/start`;
+        await expect(
+          executeRun(basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }), {
+            checks: [],
+            log: silentLogger,
+            browser: front.browser,
+          }),
+        ).rejects.toThrow(new RegExp(`redirects to ${other.url}/x.*another site`));
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    it('a spec-covered http start URL that the site upgrades to https and sends to /login gates redirected-to-login', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/dashboard': respond.redirect('/login'), '/login': page('Login') } });
+      const front = tlsFront(browser, site.port);
+      try {
+        const spec = mkSpec('dashboard', 'route: /dashboard\npurpose: p\nstatus: approved');
+        const start = `http://localhost:${site.port}/dashboard`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, specs: [spec], crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser: front.browser },
+        );
+        const httpsOrigin = `https://localhost:${site.port}`;
+        expect(outcome.findings.map((f) => [f.route, f.checkId, f.target, f.gating])).toEqual([['/dashboard', 'page', 'redirected-to-login', true]]);
+        expect(outcome.pages.map((p) => p.url)).toEqual([`${httpsOrigin}/dashboard`]);
+      } finally {
+        front.restore();
+        await site.close();
+      }
+    });
+
+    // Cross-cutting 19: after `example.com` moves to `www.example.com`, navigation links written with the old host were
+    // dropped by the page pass as another origin, so a crawl could end after one page with exit 0.
+    it('after an origin move, a link written with the origin the crawl moved from is crawled on the current origin; a link to any other origin is still never requested', async () => {
+      await fresh();
+      const stranger = await startServer({ routes: { '/x': page('Stranger') } });
+      const site = await startServer({
+        routes: {
+          '/': (req, res) => {
+            const host = req.headers.host ?? '';
+            if (!host.startsWith('www.')) return respond.redirect(`http://www.localhost:${site.port}/`)(req, res);
+            return page('Home', `<a href="http://localhost:${site.port}/inner">old host</a> <a href="/own">own</a> <a href="${stranger.url}/x">stranger</a>`)(req, res);
+          },
+          '/inner': page('Inner'),
+          '/own': page('Own'),
+        },
+      });
+      try {
+        const start = `http://localhost:${site.port}/`;
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        const www = `http://www.localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${www}/`, `${www}/inner`, `${www}/own`]);
+        expect(outcome.findings).toEqual([]);
+        expect(outcome.warnings).toEqual([`crawl origin moved to ${www}`]);
+        // the old-host link was probed and loaded on the current origin, never on the old one
+        expect(site.requests.filter((r) => r.url === '/inner').every((r) => (r.headers.host ?? '').startsWith('www.'))).toBe(true);
+        expect(stranger.requests).toEqual([]);
+      } finally {
+        await site.close();
+        await stranger.close();
+      }
+    });
+
+    // P16 (3): `http.headers` are a secret for the app under test. A chain of moves used to trust every origin it passed
+    // through, so an intermediate hop (here `www.`, or an `http` origin) was sent the header. One server answers for
+    // every host (the Host header tells them apart), and `localhost` and `www.localhost` both loop back.
+    describe('http.headers go only to the origin the start URL finally lands on, plus the origin typed (P16 3)', () => {
+      const bypass = { headers: { 'x-bypass': 's3cret' } };
+      const hostOf = (r: { headers: { host?: string | undefined } }): string => r.headers.host ?? '';
+      const onWww = (r: { headers: { host?: string | undefined } }): boolean => hostOf(r).startsWith('www.');
+
+      it('does not send the header to a hop the chain only passes through, and still sends it to the typed origin and the final one', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': (req, res) => respond.redirect(`http://www.localhost:${site.port}/hop`)(req, res),
+            '/hop': (req, res) => respond.redirect(`http://localhost:${site.port}/home`)(req, res),
+            '/home': page('Home', '<a href="/inner">inner</a>'),
+            '/inner': page('Inner'),
+          },
+        });
+        try {
+          const start = `http://localhost:${site.port}/`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`http://localhost:${site.port}/home`, `http://localhost:${site.port}/inner`]);
+          const www = site.requests.filter(onWww);
+          expect(www.map((r) => r.url)).toContain('/hop'); // the chain did pass through www. (positive control)
+          expect(www.filter((r) => r.headers['x-bypass'] !== undefined)).toEqual([]);
+          // the typed origin and the origin the chain ends on are one origin: its probes and its page loads carry the header
+          const home = site.requests.filter((r) => !onWww(r) && (r.url === '/home' || r.url === '/inner'));
+          expect(home.length).toBeGreaterThanOrEqual(4);
+          expect(home.map((r) => r.headers['x-bypass'])).toEqual(home.map(() => 's3cret'));
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a protected final origin still crawls: the first probe without the header may be refused, then every request carries it', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': (req, res) => {
+              if (!onWww(req)) return respond.redirect(`http://www.localhost:${site.port}/`)(req, res);
+              if (req.headers['x-bypass'] !== 's3cret') return respond.status(401)(req, res);
+              return page('Home', '<a href="/inner">inner</a>')(req, res);
+            },
+            '/inner': (req, res) => (req.headers['x-bypass'] === 's3cret' ? page('Inner')(req, res) : respond.status(401)(req, res)),
+          },
+        });
+        try {
+          const start = `http://localhost:${site.port}/`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          const wwwOrigin = `http://www.localhost:${site.port}`;
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${wwwOrigin}/`, `${wwwOrigin}/inner`]);
+          expect(outcome.findings).toEqual([]);
+          // the probe of www. before it is known to be the last origin carries nothing; every request after the first
+          // one that carries the header carries it too (a HEAD and a GET may both go out bare)
+          const www = site.requests.filter(onWww).map((r) => r.headers['x-bypass'] !== undefined);
+          expect(www[0]).toBe(false);
+          expect(www.indexOf(true)).toBeGreaterThan(0);
+          expect(www.slice(www.indexOf(true)).every(Boolean)).toBe(true);
+        } finally {
+          await site.close();
+        }
+      });
+
+      // Mcore1 m2: a hop that answers 200 to the bare probe is trusted and probed again with the header; when only that
+      // authorized probe shows a further move, the hop was never the last origin and must not stay trusted.
+      it('a hop that redirects only when the header is present is not trusted after that move: a later probe of it carries no header', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': (req, res) => {
+              if (!onWww(req)) return respond.redirect(`http://www.localhost:${site.port}/`)(req, res);
+              // www. looks like a plain page to a bare probe, and moves on to the typed host only for an authorized one
+              if (req.headers['x-bypass'] === 's3cret') return respond.redirect(`http://localhost:${site.port}/home`)(req, res);
+              return page('Hop')(req, res);
+            },
+            '/home': page('Home'),
+            '/probe': page('Probe'),
+          },
+        });
+        const probed: Array<{ origin: string; status: number | null }> = [];
+        const asker: CheckPlugin = {
+          id: 'broken-links',
+          listener: false,
+          create: (ctx) => ({
+            async setup() {},
+            async collect() {
+              for (const origin of [`http://www.localhost:${site.port}`, `http://localhost:${site.port}`]) {
+                probed.push({ origin, status: (await ctx.links.check(`${origin}/probe`)).status });
+              }
+            },
+            async evaluate() {
+              return [];
+            },
+          }),
+        };
+        try {
+          const start = `http://localhost:${site.port}/`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [asker], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => p.url)).toEqual([`http://localhost:${site.port}/home`]);
+          // both probes were answered (positive control: the asker ran and reached the server)
+          expect(probed.map((p) => p.status)).toEqual([200, 200]);
+          const wwwProbe = site.requests.filter((r) => onWww(r) && r.url === '/probe');
+          expect(wwwProbe.length).toBeGreaterThan(0);
+          expect(wwwProbe.filter((r) => r.headers['x-bypass'] !== undefined)).toEqual([]);
+          // the typed origin is still trusted, so its probe carries the header
+          const typedProbe = site.requests.filter((r) => !onWww(r) && r.url === '/probe');
+          expect(typedProbe.length).toBeGreaterThan(0);
+          expect(typedProbe.map((r) => r.headers['x-bypass'])).toEqual(typedProbe.map(() => 's3cret'));
+          // the one send D198 accepts: the re-probe of the hop itself
+          const sentToWww = site.requests.filter((r) => onWww(r) && r.headers['x-bypass'] !== undefined);
+          expect(sentToWww.map((r) => r.url)).toEqual(sentToWww.map(() => '/'));
+        } finally {
+          await site.close();
+        }
+      });
+
+      // `http` also carries the TLS opt-out: the page pass builds its browser context from it, so the origin the crawl
+      // ends on must still get it when `http` holds no header or credential (a self-signed https preview).
+      it('a moved-to origin keeps the TLS opt-out for its pages when http holds no header and no credential', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': (req, res) =>
+              (req.headers.host ?? '').startsWith('www.') ? page('Home', '<a href="/inner">inner</a>')(req, res) : respond.redirect(`http://www.localhost:${site.port}/`)(req, res),
+            '/inner': page('Inner'),
+          },
+        });
+        const contexts: Array<boolean | undefined> = [];
+        const realNew = browser.newContext.bind(browser);
+        const spy = vi.spyOn(browser, 'newContext').mockImplementation(async (options) => {
+          contexts.push(options?.ignoreHTTPSErrors);
+          return realNew(options);
+        });
+        try {
+          const start = `http://localhost:${site.port}/`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: { ignoreHTTPSErrors: true }, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`http://www.localhost:${site.port}/`, `http://www.localhost:${site.port}/inner`]);
+          expect(contexts).toEqual([true, true]); // one browser context per page, each with the opt-out
+        } finally {
+          spy.mockRestore();
+          await site.close();
+        }
+      });
+
+      it('a hop that downgrades from https to http is followed but never sent the header, and the crawl says so (D145 stands)', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/start': (req, res) => respond.redirect(`http://www.localhost:${site.port}/home`)(req, res),
+            '/home': page('Home', '<a href="/inner">inner</a>'),
+            '/inner': page('Inner'),
+          },
+        });
+        const front = tlsFront(browser, site.port);
+        try {
+          const start = `https://localhost:${site.port}/start`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser: front.browser },
+          );
+          const down = `http://www.localhost:${site.port}`;
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${down}/home`, `${down}/inner`]);
+          const www = site.requests.filter(onWww);
+          expect(www.map((r) => r.url)).toContain('/inner'); // the crawl read the downgraded origin (positive control)
+          expect(www.filter((r) => r.headers['x-bypass'] !== undefined)).toEqual([]);
+          // the origin the user typed still gets the header
+          expect(site.requests.find((r) => r.url === '/start')?.headers['x-bypass']).toBe('s3cret');
+          expect(outcome.warnings).toContain(`crawl origin moved to ${down}`);
+          expect(outcome.warnings.filter((w) => w.includes('downgrade'))).toEqual([
+            `crawl origin ${down} was reached by a downgrade from https to http; http.headers and http.credentials are not sent to it`,
+          ]);
+        } finally {
+          front.restore();
+          await site.close();
+        }
+      });
+
+      // The downgrade is sticky while the chain stays on http: https to http://www. to http://apex is one downgrade, so the
+      // origin it ends on is never trusted by the same-scheme move that follows the downgrading one. The typed origin is
+      // fronted (https stand-in on `site`); the two http hops are a second plain server, so the stand-in does not turn the
+      // final http origin back into https.
+      it('a downgrade stays a downgrade across a further http hop: the origin it ends on never gets the header (https to http://www. to http://apex)', async () => {
+        await fresh();
+        const plain = await startServer({
+          routes: {
+            '/hop': (req, res) => respond.redirect(`http://localhost:${plain.port}/home`)(req, res),
+            '/home': page('Home', '<a href="/inner">inner</a>'),
+            '/inner': page('Inner'),
+          },
+        });
+        const site = await startServer({
+          routes: { '/start': (req, res) => respond.redirect(`http://www.localhost:${plain.port}/hop`)(req, res) },
+        });
+        const front = tlsFront(browser, site.port);
+        try {
+          const start = `https://localhost:${site.port}/start`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser: front.browser },
+          );
+          const down = `http://localhost:${plain.port}`;
+          expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${down}/home`, `${down}/inner`]); // followed, and read (positive control)
+          expect(site.requests.find((r) => r.url === '/start')?.headers['x-bypass']).toBe('s3cret'); // the header is wired for the typed origin
+          expect(plain.requests.map((r) => r.url)).toContain('/inner'); // the crawl really reached the http origin (positive control)
+          expect(plain.requests.filter((r) => r.headers['x-bypass'] !== undefined)).toEqual([]);
+          expect(outcome.warnings.filter((w) => w.includes('downgrade'))).toEqual([
+            `crawl origin ${down} was reached by a downgrade from https to http; http.headers and http.credentials are not sent to it`,
+          ]);
+        } finally {
+          front.restore();
+          await site.close();
+          await plain.close();
+        }
+      });
+
+      it('an https origin the chain reaches after a downgrade is trusted again: only the http hop is bare (the https to http to https chain)', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/start': (req, res) => respond.redirect(`http://www.localhost:${site.port}/hop`)(req, res),
+            '/hop': (req, res) => respond.redirect(`https://www.localhost:${site.port}/home`)(req, res),
+            '/home': page('Home'),
+          },
+        });
+        const front = tlsFront(browser, site.port, ['localhost', 'www.localhost']);
+        try {
+          const start = `https://localhost:${site.port}/start`;
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: start, http: bypass, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser: front.browser },
+          );
+          expect(outcome.pages.map((p) => p.url)).toEqual([`https://www.localhost:${site.port}/home`]);
+          // the link probes name their host; a page load of the https stand-in is served from 127.0.0.1 and says nothing
+          const byPath = (path: string) => site.requests.filter((r) => onWww(r) && r.url === path).map((r) => r.headers['x-bypass']);
+          expect(byPath('/hop').length).toBeGreaterThan(0);
+          expect(byPath('/hop').every((h) => h === undefined)).toBe(true);
+          // the last origin is probed bare once, to learn that no further hop follows, then with the header
+          const home = byPath('/home');
+          expect(home[0]).toBeUndefined();
+          expect(home.indexOf('s3cret')).toBeGreaterThan(0);
+          expect(home.slice(home.indexOf('s3cret')).every((h) => h === 's3cret')).toBe(true);
+          expect(outcome.warnings.some((w) => w.includes('downgrade'))).toBe(false);
+        } finally {
+          front.restore();
+          await site.close();
+        }
+      });
+    });
+
+    // F9: the Basic credentials of the link probe were tied to the origin of `baseURL`, so after the start URL moved to
+    // `www.` (a trusted origin, D198) its probes carried none: protected links answered 401, and so did the start page.
+    it('after the start URL moves to www., the probes of that origin carry the Basic credentials, and the crawl reads its pages', async () => {
+      await fresh();
+      const authorization = `Basic ${Buffer.from('ci:s3cret').toString('base64')}`;
+      const protectedBy =
+        (handler: RouteHandler): RouteHandler =>
+        (req, res) =>
+          req.headers.authorization === authorization ? handler(req, res) : void res.writeHead(401, { 'www-authenticate': 'Basic realm="preview"' }).end();
+      const site = await startServer({
+        routes: {
+          '/': protectedBy((req, res) =>
+            (req.headers.host ?? '').startsWith('www.')
+              ? page('Home', '<a href="/inner">inner</a>')(req, res)
+              : respond.redirect(`http://www.localhost:${site.port}/`)(req, res),
+          ),
+          '/inner': protectedBy(page('Inner')),
+        },
+      });
+      try {
+        const start = `http://localhost:${site.port}/`;
+        const outcome = await executeRun(
+          basePlan({
+            mode: 'crawl',
+            baseURL: start,
+            http: { credentials: { username: 'ci', password: 's3cret' } },
+            crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440] },
+          }),
+          { checks: [], log: silentLogger, browser },
+        );
+        const www = `http://www.localhost:${site.port}`;
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${www}/`, `${www}/inner`]);
+        expect(outcome.findings).toEqual([]);
+        // a link probe is not a browser request: it sends no sec-fetch-dest
+        const probesOnWww = site.requests.filter((r) => (r.headers.host ?? '').startsWith('www.') && r.headers['sec-fetch-dest'] === undefined);
+        const inner = probesOnWww.filter((r) => r.url === '/inner').map((r) => r.headers.authorization);
+        expect(inner.length).toBeGreaterThan(0); // the crawl did probe the link (positive control)
+        expect(inner.every((h) => h === authorization)).toBe(true);
+        // the start page's own probe on the moved-to origin ends with the credentials too (the first is bare, D198)
+        expect(probesOnWww.filter((r) => r.url === '/').some((r) => r.headers.authorization === authorization)).toBe(true);
+      } finally {
+        await site.close();
+      }
+    });
+
+    // D145: a redirect of the start URL to another path of the same origin is not an origin move
+    it('a start URL that is redirected to another path of its own origin is crawled where it landed, with no origin warning and no finding', async () => {
+      await fresh();
+      const site = await startServer({
+        routes: { '/old': respond.redirect('/home'), '/home': page('Home', '<a href="/inner">inner</a>'), '/inner': page('Inner') },
+      });
+      try {
+        const outcome = await executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/old`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+        expect(outcome.pages.map((p) => new URL(p.url).pathname)).toEqual(['/home', '/inner']);
+        expect(outcome.warnings).toEqual([]);
+        expect(outcome.findings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a start URL that stays on its origin adds no origin warning', async () => {
+      await fresh();
+      const outcome = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/b`, maxPages: 3, excludes: [], viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.warnings.some((w) => w.includes('crawl origin moved'))).toBe(false);
+    });
+
+    // Final review F27: the exclude test ran on the requested path only, so a redirect to `/logout` was visited.
+    describe('a start URL or link that lands on an excluded path', () => {
+      it('a start URL that redirects to an excluded path is an InfraError that names where it lands, never a crawl of it', async () => {
+        await fresh();
+        const site = await startServer({ routes: { '/': respond.redirect('/logout'), '/logout': page('Logged out') } });
+        try {
+          const err = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 5, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          ).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/: it lands on /logout, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          expect(site.requests.filter((r) => r.headers['sec-fetch-dest'] === 'document')).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a link that the server redirects to an excluded path is never opened in the browser and warns; a link redirected to an allowed path is crawled where it lands', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/bye?from=nav">bye</a> <a href="/ok">ok</a>'),
+            '/bye': respond.redirect('/logout'),
+            '/ok': respond.redirect('/fine'),
+            '/logout': page('Logged out'),
+            '/fine': page('Fine'),
+          },
+        });
+        try {
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/fine']);
+          // the link probe asks for /logout, the browser never does
+          expect(site.requests.filter((r) => r.url === '/logout' && r.headers['sec-fetch-dest'] === 'document')).toEqual([]);
+          expect(outcome.warnings).toEqual([`link ${site.url}/bye redirects to the excluded path /logout; not visited`]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('warns once for a link that two pages both carry, in the same round', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/p1">p1</a> <a href="/p2">p2</a>'),
+            '/p1': page('P1', '<a href="/bye">bye</a>'),
+            '/p2': page('P2', '<a href="/bye">bye</a>'),
+            '/bye': respond.redirect('/logout'),
+            '/logout': page('Logged out'),
+          },
+        });
+        try {
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/p1', '/p2']);
+          expect(outcome.warnings).toEqual([`link ${site.url}/bye redirects to the excluded path /logout; not visited`]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('an excluded landing does not use up a maxPages slot', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/bye">bye</a> <a href="/fine">fine</a>'),
+            '/bye': respond.redirect('/logout'),
+            '/logout': page('Logged out'),
+            '/fine': page('Fine'),
+          },
+        });
+        try {
+          const outcome = await executeRun(
+            basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 2, excludes: [], viewports: [1440] } }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/fine']);
+          expect(outcome.warnings.some((w) => w.includes('maxPages'))).toBe(false);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
+    it.each([
+      ['a built-in exclude', '/logout', []],
+      ['a configured exclude', '/a', ['/a']],
+    ])('an excluded start URL (%s) is an InfraError that names the exclusion, never 0 pages', async (_name, path, excludes) => {
+      await fresh();
+      // an InfraError is what the CLI turns into exit 2
+      const err = await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}${path}`, maxPages: 5, excludes, viewports: [1440] } }),
+        { checks: [], log: silentLogger, browser },
+      ).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(InfraError);
+      expect((err as Error).message).toMatch(new RegExp(`${path}.*excluded`));
+    });
+  });
+});
+
+describe('createAuthStates', () => {
+  let browser: Browser;
+  let server: TestServer;
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    server = await startServer({ routes: { '/login': respond.cookie('session', 'from-setup', respond.html('<!doctype html><title>l</title><h1>Login</h1>')) } });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server.close();
+  });
+
+  it('runs a .ts setup script when the state file is missing, then reuses the file', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await mkdir(join(root, 'smokejumper'), { recursive: true });
+    await writeFile(
+      join(root, 'smokejumper', 'auth.setup.ts'),
+      `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '/login'); };\n`,
+    );
+    const config = resolveConfig(
+      { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
+      root,
+      null,
+    );
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    const path = await states.storageStatePath('user');
+    expect(path).toBe(join(root, '.auth', 'user.json'));
+    expect(JSON.parse(await readFile(path, 'utf8')).cookies[0]).toMatchObject({ name: 'session', value: 'from-setup' });
+    expect(await readdir(join(root, '.auth'))).toEqual(['user.json']);
+    server.requests.length = 0;
+    expect(await states.storageStatePath('user')).toBe(path);
+    expect(server.requests).toEqual([]);
+  });
+
+  const SETUP_VISITS_LOGIN = `export default async ({ page, baseURL }: { page: { goto(u: string): Promise<unknown> }; baseURL: string }) => { await page.goto(baseURL + '/login'); };\n`;
+  /** A state file written ahead of the run (by hand, or by an earlier run), with the cookie shape Playwright reads. */
+  const saveState = async (root: string, mode: number): Promise<string> => {
+    await mkdir(join(root, '.auth'), { recursive: true });
+    const path = join(root, '.auth', 'user.json');
+    await writeFile(path, JSON.stringify({ cookies: [{ name: 'session', value: 'old', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }));
+    await chmod(path, mode);
+    return path;
+  };
+
+  it('storage state files are written 0600, also when setup runs again', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await mkdir(join(root, 'smokejumper'), { recursive: true });
+    await writeFile(join(root, 'smokejumper', 'auth.setup.ts'), SETUP_VISITS_LOGIN);
+    const config = resolveConfig(
+      { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
+      root,
+      null,
+    );
+    // the state is created by the setup script: written 0600 from the start
+    const created = createAuthStates(config, { browser, baseURL: server.url });
+    const path = await created.storageStatePath('user');
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    // the refresh rewrites a state that was on disk when the run began
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    await states.storageStatePath('user');
+    await chmod(path, 0o644);
+    expect(await states.refresh('user')).toBe(path);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(await readdir(join(root, '.auth'))).toEqual(['user.json']);
+  });
+
+  // F12: a state file written before D141, or by hand, kept whatever mode it had; it holds session cookies.
+  it('a state file that already exists with a wider mode is tightened to 0600 when it is used', async () => {
+    const root = await makeTempDir('sj-auth-');
+    const path = await saveState(root, 0o644);
+    expect((await stat(path)).mode & 0o777).toBe(0o644); // the setup of this test: really wider
+    const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    expect(await states.storageStatePath('user')).toBe(path);
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(await readFile(path, 'utf8')).cookies[0]).toMatchObject({ name: 'session', value: 'old' }); // content untouched
+  });
+
+  it('refresh runs the setup again only once per name, and gives no path when there is no setup script', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await mkdir(join(root, 'smokejumper'), { recursive: true });
+    await writeFile(join(root, 'smokejumper', 'auth.setup.ts'), SETUP_VISITS_LOGIN);
+    const config = resolveConfig(
+      {
+        baseURL: server.url,
+        auth: {
+          user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' },
+          manual: { storageState: '.auth/manual.json' },
+        },
+      },
+      root,
+      null,
+    );
+    await saveState(root, 0o600); // on disk when the run begins, so a refresh is worth running
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    await states.storageStatePath('user');
+    server.requests.length = 0;
+    const [a, b] = await Promise.all([states.refresh('user'), states.refresh('user')]);
+    expect(a).toBe(join(root, '.auth', 'user.json'));
+    expect(b).toBe(a);
+    expect(await states.refresh('user')).toBe(a);
+    expect(server.requests.filter((q) => q.url === '/login')).toHaveLength(1);
+    expect(await states.refresh('manual')).toBeNull();
+  });
+
+  // F26: a state created by the setup script at the start of the run is as fresh as a sign-in gets; a page that still
+  // lands on the login page would run the same script a second time, and a real identity provider sees two sign-ins.
+  it('does not run the setup a second time in one run when it just created the state; a state found on disk is refreshed once', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await mkdir(join(root, 'smokejumper'), { recursive: true });
+    await writeFile(join(root, 'smokejumper', 'auth.setup.ts'), SETUP_VISITS_LOGIN);
+    const config = resolveConfig(
+      { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' } } },
+      root,
+      null,
+    );
+    const logins = () => server.requests.filter((q) => q.url === '/login').length;
+    server.requests.length = 0;
+    const created = createAuthStates(config, { browser, baseURL: server.url });
+    const path = await created.storageStatePath('user'); // the file is missing: setup runs
+    expect(logins()).toBe(1);
+    expect(await created.refresh('user')).toBeNull();
+    expect(logins()).toBe(1); // no second sign-in
+    // positive control: a state that was already on disk gets its one refresh
+    const onDisk = createAuthStates(config, { browser, baseURL: server.url });
+    expect(await onDisk.storageStatePath('user')).toBe(path);
+    expect(logins()).toBe(1);
+    expect(await onDisk.refresh('user')).toBe(path);
+    expect(logins()).toBe(2);
+  });
+
+  // 2.3 #4: with the state file present the setup script was not looked at until a page reached the login page.
+  it('a setup script that does not exist is a ConfigError when the state file exists, before any page runs', async () => {
+    const root = await makeTempDir('sj-auth-');
+    await saveState(root, 0o600);
+    const config = resolveConfig(
+      { baseURL: server.url, auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/missing.setup.ts' } } },
+      root,
+      null,
+    );
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    const error = await states.storageStatePath('user').then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toBe('auth state "user": setup script smokejumper/missing.setup.ts not found');
+  });
+
+  it('throws ConfigError for an unknown name (listing the keys) and for a missing file without setup', async () => {
+    const root = await makeTempDir('sj-auth-');
+    const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    await expect(states.storageStatePath('admin')).rejects.toThrow(/accepted names.*user/);
+    await expect(states.storageStatePath('admin')).rejects.toBeInstanceOf(ConfigError);
+    await expect(states.storageStatePath('user')).rejects.toThrow(/no setup script/);
+  });
+});

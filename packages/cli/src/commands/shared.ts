@@ -1,0 +1,415 @@
+import { writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { chromium, request as pwRequest, type Browser } from 'playwright';
+import {
+  Budget,
+  createFlowExecutor,
+  createJudge,
+  createLlmLogger,
+  createModelClient,
+  createOpenAICompatibleProvider,
+  type ModelClient,
+} from '@smokejumper/ai';
+import { defaultChecks } from '@smokejumper/checks';
+import {
+  apiContextOptions,
+  buildReport,
+  createAuthStates,
+  createRunDir,
+  executeRun,
+  InfraError,
+  RunInterruptedError,
+  carryOverEntries,
+  readBaseline,
+  redactText,
+  writeBaseline,
+  silentLogger,
+  type FlowExecutor,
+  type ImpactSummary,
+  type ReportDraft,
+  type Judge,
+  type Logger,
+  type Report,
+  type RunOutcome,
+  type SpecTarget,
+} from '@smokejumper/core';
+import { renderHtml, renderJson, renderJunit, renderMarkdown } from '@smokejumper/report';
+import { draftNewRoutes } from './drafts';
+import { ConfigError, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { cliVersion } from '../version';
+import type { Io } from '../io';
+import { firstLine, plainLine } from '../text';
+
+export interface GlobalOptions {
+  config?: string;
+  cwd?: string;
+  quiet?: boolean;
+  verbose?: boolean;
+}
+
+const NETWORK_ERROR_CODE = /\b(E[A-Z]{3,}[A-Z0-9_]*|ERR_[A-Z0-9_]+)\b/;
+
+/**
+ * Any HTTP answer counts as reachable. It sends the config's `http` options like a page pass does (D154): a protected
+ * preview may drop a request that lacks the bypass header. Redirects are not followed, so nothing leaves the origin.
+ * Only the first line of a Playwright error is used: its call log lists the request headers.
+ */
+export async function checkReachable(url: string, http?: HttpOptions): Promise<void> {
+  const api = await pwRequest.newContext(apiContextOptions(http, new URL(url).origin));
+  try {
+    await api.get(url, { timeout: 10_000, maxRedirects: 0, failOnStatusCode: false });
+  } catch (e) {
+    const line = firstLine((e as Error).message);
+    throw new InfraError(`cannot reach ${url}: ${NETWORK_ERROR_CODE.exec(line)?.[1] ?? line}`);
+  } finally {
+    await api.dispose();
+  }
+}
+
+export async function launchBrowser(io: Io): Promise<Browser> {
+  const ws = io.env.SMOKEJUMPER_BROWSER_WS;
+  try {
+    return ws ? await chromium.connect(ws) : await chromium.launch({ headless: true });
+  } catch (e) {
+    throw new InfraError(
+      `could not start the browser: ${firstLine((e as Error).message)}. Install it with: npx playwright install chromium`,
+    );
+  }
+}
+
+/**
+ * Every line goes through `redactText`: a pass warning or a progress line streams out while the run works, before
+ * `buildReport` redacts the report, and it may quote a page URL with a token or user info (D178).
+ */
+export function logger(io: Io, opts: GlobalOptions): Logger {
+  return {
+    debug: (m) => opts.verbose && io.err(`debug: ${redactText(m)}\n`),
+    info: (m) => !opts.quiet && io.err(`${redactText(m)}\n`),
+    warn: (m) => io.err(`warning: ${redactText(m)}\n`),
+    error: (m) => io.err(`error: ${redactText(m)}\n`),
+  };
+}
+
+export interface ExecuteArgs {
+  io: Io;
+  opts: GlobalOptions & { json?: boolean; devServer?: boolean; model?: boolean; judge?: boolean };
+  config: ResolvedConfig;
+  mode: 'crawl' | 'run';
+  baseURL: string;
+  reachableURL: string;
+  specs: Spec[];
+  targets: SpecTarget[];
+  /** a crawl of a URL that is not the project's baseURL: it reads no baseline (specs and auth are already left out) */
+  anonymous?: boolean;
+  /** with `anonymous`: the origin of the project's baseURL, which the crawl is not of (`baseline` names it in its refusal) */
+  projectOrigin?: string;
+  /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
+  notices?: string[];
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
+  /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
+  changed?: { base: string; head?: string; impact: ImpactSummary };
+}
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+interface Ai {
+  client: ModelClient | null;
+  flows: FlowExecutor;
+  judge: Judge | null;
+  warnings: string[];
+}
+
+export function modelAvailable(io: Io, config: ResolvedConfig, opts: { model?: boolean }): boolean {
+  if (opts.model === false) return false;
+  return Boolean(io.env[config.model.apiKeyEnv]) || LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
+}
+
+/** The model client when there is a key, or a loopback endpoint; otherwise null and a warning. */
+export function clientFromConfig(
+  io: Io,
+  config: ResolvedConfig,
+  opts: { model?: boolean },
+  llmLog: () => string,
+): { client: ModelClient | null; warnings: string[] } {
+  const warnings: string[] = [];
+  if (opts.model === false) return { client: null, warnings };
+  const key = io.env[config.model.apiKeyEnv];
+  const loopback = LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
+  if (!key && !loopback) {
+    warnings.push(`no model: ${config.model.apiKeyEnv} is not set, so flows run from the action cache and rules only and the judge is skipped`);
+    return { client: null, warnings };
+  }
+  const client = createModelClient({
+    provider: createOpenAICompatibleProvider({ baseURL: config.model.baseURL, apiKey: key || 'not-needed' }),
+    budget: new Budget({ maxUsd: config.budget.maxUsdPerRun, deadline: Date.now() + config.budget.maxMinutes * 60_000 }),
+    logger: createLlmLogger(llmLog()),
+    baseURL: config.model.baseURL,
+    pricing: config.model.pricing,
+  });
+  return { client, warnings };
+}
+
+/** The model client, the flow executor and the judge. */
+function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
+  const { io, opts, config } = args;
+  const { client, warnings } = clientFromConfig(io, config, opts, () => join(runDir, 'llm.jsonl'));
+  const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log });
+  const judge = client && opts.judge !== false && config.model.judge !== 'off' ? createJudge({ client, model: config.model.name }) : null;
+  return { client, flows, judge, warnings };
+}
+
+export function summary(report: Report, reportPath: string, opts: GlobalOptions): string {
+  const s = report.summary;
+  const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
+  const lines = [
+    `smokejumper ${verdict} (exit ${s.exitCode}): ${s.pages} pages, ${s.findings} findings (${s.gating} gating, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
+  ];
+  const needModel = s.flows.needModel ?? 0;
+  const flaky = s.flows.flaky ?? 0;
+  if (s.exitCode === 3 && needModel > 0) {
+    lines.push(`INCOMPLETE: ${needModel} ${needModel === 1 ? 'flow needs' : 'flows need'} a model or a cached action`);
+  }
+  // exit 3 means nothing gates (exit 1 wins), so the reasons are exactly why the run is incomplete
+  if (s.exitCode === 3) {
+    const reasons = incompleteReasons(report);
+    if (reasons.length > 0) lines.push(`INCOMPLETE: ${reasons.join('; ')}`);
+  }
+  if (flaky > 0) lines.push(`${flaky} ${flaky === 1 ? 'flow' : 'flows'} passed only on a retry (flaky)`);
+  if (!opts.quiet) {
+    const gating = report.findings.filter((f) => f.gating);
+    for (const f of gating.slice(0, 10)) {
+      lines.push(`  [${f.severity}] ${f.source} ${plainLine(f.route)}@${f.viewports.join(',')}: ${plainLine(f.message)}`);
+    }
+    if (gating.length > 10) lines.push(`  ... and ${gating.length - 10} more gating findings`);
+    if (report.warnings.length > 0) {
+      lines.push(`  ${report.warnings.length} warning(s)${opts.verbose ? ':' : ' (see the report, or use --verbose)'}`);
+      if (opts.verbose) for (const w of report.warnings) lines.push(`    ${plainLine(w)}`);
+    }
+  }
+  lines.push(`report: ${reportPath}`);
+  return lines.join('\n') + '\n';
+}
+
+/**
+ * The findings of a spec with `status: draft` (also the default when `status` is absent, D19) never gate, so a project that
+ * commits the specs `plan` wrote as they are gets a green run that tests nothing: the warning says so, with the counts.
+ */
+function draftSpecsWarning(targets: SpecTarget[]): string | null {
+  const drafts = targets.filter((t) => t.spec.frontmatter.status === 'draft').length;
+  if (drafts === 0) return null;
+  const total = `${drafts} of ${targets.length} ${targets.length === 1 ? 'spec' : 'specs'}`;
+  return drafts === 1
+    ? `${total} is status: draft, so its findings do not gate; set status: approved if it should`
+    : `${total} are status: draft, so their findings do not gate; set status: approved on the ones that should`;
+}
+
+export async function buildRunReport(
+  args: ExecuteArgs,
+  opts: { useBaseline: boolean },
+): Promise<{ report: Report; runDir: string }> {
+  const { io, opts: cli, config } = args;
+  const log = cli.quiet ? silentLogger : logger(io, cli);
+  if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
+  const nothingToRun = args.changed !== undefined && args.targets.length === 0;
+  if (!nothingToRun) await checkReachable(args.reachableURL, config.http);
+
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir));
+  const browser = nothingToRun ? null : await launchBrowser(io);
+  const ai = args.mode === 'run' && !nothingToRun ? buildAi(args, runDir, log) : null;
+  let outcome: RunOutcome;
+  let crash: { reason: unknown; message: string } | undefined;
+  try {
+    if (nothingToRun || !browser) {
+      outcome = { pages: [], findings: [], flows: [], judgments: [], warnings: [], startedAt: new Date().toISOString(), durationMs: 0, budgetExhausted: false };
+    } else {
+    outcome = await executeRun(
+      {
+        mode: args.mode,
+        baseURL: args.baseURL,
+        targets: args.targets,
+        ...(args.crawl ? { crawl: args.crawl } : {}),
+        specs: args.specs,
+        excludes: config.crawl.exclude,
+        concurrency: config.concurrency,
+        loginPaths: config.loginPaths,
+        http: config.http,
+        apiOrigins: config.apiOrigins,
+        devServer: cli.devServer === true,
+        runDir,
+        deadline: Date.now() + config.budget.maxMinutes * 60_000,
+      },
+      {
+        checks: defaultChecks,
+        browser,
+        auth: createAuthStates(config, { browser, baseURL: args.baseURL }),
+        log,
+        ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}) } : {}),
+      },
+    );
+    }
+  } catch (e) {
+    // a job threw (the browser disconnected): keep what the run measured and write it as a report below
+    if (!(e instanceof RunInterruptedError)) throw e;
+    outcome = e.partial;
+    crash = { reason: e.reason, message: firstLine(e.message) };
+  } finally {
+    await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
+  }
+
+  let drafts: ReportDraft[] = [];
+  let draftTexts: Record<string, string> = {};
+  let draftClient: ModelClient | null = null;
+  if (!crash && args.changed && args.mode === 'run' && args.changed.impact.newRoutes.some((r) => !/\[.+\]/.test(r))) {
+    const made = clientFromConfig(io, config, cli, () => join(runDir, 'llm.jsonl'));
+    draftClient = ai ? ai.client : made.client;
+    const draftBrowser = await launchBrowser(io);
+    try {
+      const result = await draftNewRoutes({ routes: args.changed.impact.newRoutes, baseURL: args.baseURL, config, browser: draftBrowser, client: draftClient, runDir });
+      drafts = result.drafts;
+      draftTexts = result.texts;
+      outcome.warnings.push(...result.warnings);
+    } finally {
+      await draftBrowser.close();
+    }
+  }
+
+  if (args.mode === 'run') {
+    const draftWarning = draftSpecsWarning(args.targets);
+    if (draftWarning !== null) outcome.warnings.push(draftWarning);
+  }
+  if (ai) outcome.warnings.push(...ai.warnings);
+  outcome.warnings.push(...(args.notices ?? []));
+  if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;
+
+  const baseline = opts.useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
+  const report = buildReport(
+    outcome,
+    {
+      toolVersion: cliVersion(),
+      runId,
+      mode: args.mode,
+      baseURL: args.baseURL,
+      devServer: cli.devServer === true,
+      judge: ai?.judge ? 'advisory' : 'off',
+      modelCalls: (ai?.client ?? draftClient)?.calls ?? 0,
+      costUsd: (ai?.client ?? draftClient)?.spentUsd ?? 0,
+      ...(drafts.length > 0 ? { drafts } : {}),
+      ...(args.changed ? { changed: { base: args.changed.base }, impact: args.changed.impact } : {}),
+      ...(crash ? { crash: crash.message } : {}),
+    },
+    { baseline, specs: args.specs },
+  );
+  // the caller reports the original error and exits 2
+  if (crash) return failWithPartialReport(io, runDir, report, draftTexts, config.specsDir, crash.reason);
+  await writeReportFiles(runDir, report, draftTexts, config.specsDir);
+  return { report, runDir };
+}
+
+/** The four files of a run directory: `report.json`, `report.html`, `junit.xml` and `summary.md`. */
+export async function writeReportFiles(runDir: string, report: Report, draftTexts: Record<string, string>, specsDir: string): Promise<void> {
+  await writeFile(join(runDir, 'report.json'), renderJson(report));
+  await writeFile(join(runDir, 'report.html'), renderHtml(report));
+  await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
+  await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));
+}
+
+/**
+ * Writes the report of a run that stopped early and throws the error that stopped it. A write that fails (a full
+ * disk) is a warning: its error never replaces `reason`, which is what the user has to fix.
+ */
+export async function failWithPartialReport(
+  io: Io,
+  runDir: string,
+  report: Report,
+  draftTexts: Record<string, string>,
+  specsDir: string,
+  reason: unknown,
+): Promise<never> {
+  try {
+    await writeReportFiles(runDir, report, draftTexts, specsDir);
+    io.err(`partial report (${report.summary.pages} page passes before the run stopped): ${join(runDir, 'report.html')}\n`);
+  } catch (e) {
+    io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);
+  }
+  throw reason;
+}
+
+export async function executeAndReport(args: ExecuteArgs): Promise<number> {
+  const { report, runDir } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
+  if (args.changed && args.targets.length === 0) {
+    const head = args.changed.head ?? 'HEAD';
+    args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
+  } else {
+    args.io.err(summary(report, join(runDir, 'report.html'), args.opts));
+  }
+  if (args.opts.json) args.io.out(renderJson(report));
+  return report.summary.exitCode;
+}
+
+const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
+const entries = (n: number): string => (n === 1 ? '1 entry' : `${n} entries`);
+
+/**
+ * Why the pages of a run are not the whole picture, empty when they are. `summary.exitCode` cannot say: a
+ * baseline run gates on everything it finds, and exit 1 hides an exit-3 cause. A flow that needs a model is
+ * not counted: a baseline run never calls one (D160).
+ */
+function incompleteReasons(report: Report): string[] {
+  const skipped = report.pages.filter((p) => p.skipped !== undefined).length;
+  const unfinished = report.pages.filter((p) => (p.incomplete?.length ?? 0) > 0).length;
+  const reasons: string[] = [];
+  if (skipped > 0) reasons.push(`${passes(skipped)} skipped for the time budget`);
+  if (unfinished > 0) reasons.push(`a check did not finish on ${passes(unfinished)}`);
+  // a skipped pass sets this flag too: name it only when no pass shows why
+  if (report.summary.budgetExhausted && skipped === 0) reasons.push('the budget ran out');
+  // a page that did not load or landed elsewhere was never tested: recording it would hide the page from every later run (D172)
+  const unreached = [...new Set(report.findings.filter((f) => f.source === 'page' && f.gating).map((f) => f.route))].sort();
+  if (unreached.length > 0) reasons.push(`a page did not load or was sent elsewhere: ${unreached.join(', ')}`);
+  return reasons;
+}
+
+/**
+ * Runs without the baseline and writes what it found: the entries of every route the run visited are
+ * replaced, those of other routes stay, and `prune` drops them (D160). A run that did not complete writes
+ * nothing and exits 3: a partial view would delete the entries of the pages it never reached. A run with a
+ * gating `page` finding (a page that did not load or landed elsewhere) counts as not complete (D172).
+ */
+export async function recordBaseline(args: ExecuteArgs, options: { prune?: boolean } = {}): Promise<number> {
+  // recording a baseline never spends model budget: flows replay from the cache and rules only
+  args = { ...args, opts: { ...args.opts, model: false, judge: false } };
+  const file = resolve(args.config.root, args.config.baseline.file);
+  // read first, so a file that is not a baseline stops the command before a browser starts
+  const existing = await readBaseline(file);
+  const { report } = await buildRunReport(args, { useBaseline: false });
+  const reasons = incompleteReasons(report);
+  if (reasons.length > 0) {
+    args.io.err(`error: baseline not written: the run did not complete (${reasons.join('; ')}). The baseline file was not changed.\n`);
+    return 3;
+  }
+  const visited = new Set(report.pages.map((p) => p.route));
+  const { kept, pruned } = carryOverEntries(existing, visited, options.prune === true);
+  // a `page` finding is never recorded (a draft spec's, which does not gate, included): it is not a known defect to live with
+  const baseline = await writeBaseline(file, report.findings.filter((f) => f.status !== 'suppressed' && f.source !== 'page'), kept);
+  const n = baseline.entries.length;
+  args.io.err(`baseline: wrote ${n} finding${n === 1 ? '' : 's'} to ${file}\n`);
+  if (kept.length > 0) args.io.err(`baseline: kept ${entries(kept.length)} of routes this run did not visit\n`);
+  if (pruned > 0) args.io.err(`baseline: pruned ${entries(pruned)} of routes this run did not visit\n`);
+  return 0;
+}
+
+export async function guarded(io: Io, opts: GlobalOptions, fn: () => Promise<number>): Promise<number> {
+  try {
+    return await fn();
+  } catch (e) {
+    // an error message may quote a URL (`cannot reach http://user:pw@host`): a credential in it is not printed (D178)
+    if (e instanceof InfraError || e instanceof ConfigError || (e instanceof Error && e.name === 'CacheError')) {
+      io.err(`error: ${redactText(e.message)}\n`);
+    } else if (e instanceof SpecError) {
+      io.err(`error: ${redactText(e.message)}\n`);
+    } else {
+      io.err(`error: unexpected failure: ${redactText((e as Error).message)}\n`);
+      if (opts.verbose) io.err(`${redactText((e as Error).stack ?? '')}\n`);
+    }
+    return 2;
+  }
+}

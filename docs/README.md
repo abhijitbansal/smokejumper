@@ -1,0 +1,26 @@
+# Documentation index
+
+| Doc | What it is |
+| --- | --- |
+| [PLAN.md](PLAN.md) | The product spec (the owner's; unchanged). |
+| [Feature audit](feature-audit-GPT-6.2-Astra-High-Thinking.md) | v0.1 feature inventory, observed behavior, user-facing gaps and recommended release criteria. |
+| [Branch review](branch-review-GPT-6.2-Astra-Medium-Thinking.md) | Companion review of PR gating, security and milestone readiness. |
+| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run (planned, not in 0.1.0); design principles and the code that enforces them. |
+| [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
+| [cli.md](cli.md) | Every command and flag, outputs, the run directory, exit codes, environment variables. |
+| [specs.md](specs.md) | The spec file format, suppressions, flows and invariants, drafts and approval. |
+| [config.md](config.md) | Every config key and default, auth setup scripts, `.ts` versus `.mts`. |
+| [checks.md](checks.md) | What each check detects, severity and gating, false-positive rules, limits. |
+| [impact.md](impact.md) | How a git diff maps to specs, escalation, new routes. |
+| [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |
+| [review.md](review.md) | AI review: the review pack and the `smokejumper-review` skill that has any coding agent review the pages like a manual tester, the answer format, where each agent loads the skill from, cost notes. |
+| [action.md](action.md) | The planned GitHub Action (unreleased, not part of 0.1.0): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
+| [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |
+| [releasing.md](releasing.md) | Versioning with changesets and publishing the package. |
+| [DECISIONS.md](DECISIONS.md) | Every judgment call made while building v0.1, numbered D1 onward (binding). |
+| [decisions-pending.md](decisions-pending.md) | Owner-level questions with the default this build applied. |
+| [test-checklists/feat-v0.1-test-checklist.html](test-checklists/feat-v0.1-test-checklist.html) | Manual test checklist for what automation could not cover (Markdown twin and spec beside it). |
+| [superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](superpowers/specs/2026-12-03-smokejumper-v0.1-design.md) | Historical design record for v0.1. |
+| [superpowers/plans/2026-12-03-smokejumper-v0.1.md](superpowers/plans/2026-12-03-smokejumper-v0.1.md) | Historical task plan for v0.1. |
+
+Outside `docs/`: [../README.md](../README.md) (quickstart), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md), [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md) and [../skills/smokejumper-review/SKILL.md](../skills/smokejumper-review/SKILL.md).

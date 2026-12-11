@@ -1,0 +1,249 @@
+import type { Spec } from '@smokejumper/spec';
+import { findingId, fingerprint, groupKey } from './findings';
+import { redactDeep } from './redact';
+import { ReportSchema } from './report-schema';
+import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
+
+const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+
+/**
+ * 1 when a finding gates, 3 when the run is incomplete (budget, skipped passes, a check that
+ * threw on a page, or a flow of an approved spec that needs a model and has none), else 0.
+ * `buildReport` drops `incomplete` from the pages of draft specs first (their findings never gate
+ * either) and counts `summary.flows.needModel` over approved specs only, so a built report decides
+ * this alone.
+ */
+export function exitCodeFor(report: Pick<Report, 'summary' | 'pages' | 'flows' | 'judgments'>): 0 | 1 | 3 {
+  if (report.summary.gating > 0) return 1;
+  const skipped =
+    report.summary.budgetExhausted ||
+    report.pages.some((p) => p.skipped !== undefined) ||
+    report.pages.some((p) => (p.incomplete?.length ?? 0) > 0) ||
+    (report.summary.flows.needModel ?? 0) > 0 ||
+    report.flows.some((f) => f.status === 'skipped-budget') ||
+    report.judgments.some((j) => j.verdict === 'skipped-budget');
+  return skipped ? 3 : 0;
+}
+
+/** A draft spec's pages never gate, so a check that threw on one is a warning only and not `incomplete` (D140). */
+function withoutDraftIncomplete(specById: Map<string, Spec>): (page: PageResult) => PageResult {
+  return (page) => {
+    if (page.incomplete === undefined || page.specId === undefined) return page;
+    if (specById.get(page.specId)?.frontmatter.status !== 'draft') return page;
+    const { incomplete: _dropped, ...rest } = page;
+    return rest;
+  };
+}
+
+type Raw = RunOutcome['findings'][number];
+
+function isDraftRaw(raw: Raw, specById: Map<string, Spec>): boolean {
+  return raw.specId !== undefined && specById.get(raw.specId)?.frontmatter.status === 'draft';
+}
+
+/**
+ * The part of a groupKey beyond the check and target: the axe rule id of a11y; the route for `flow` and
+ * `page` failures, whose targets are constant (`flow:<id>:<step>`, `unreachable`) while the cause differs
+ * per route, so they never merge across routes; '' for every other check.
+ */
+function ruleOf(raw: Raw): string {
+  if (raw.checkId === 'flow' || raw.checkId === 'page') return `route:${raw.route}`;
+  const rule = raw.details?.ruleId;
+  return typeof rule === 'string' ? rule : '';
+}
+
+/**
+ * A fixed total order over every field the representative can show, so the representative raw never
+ * depends on which pass finished first (the page and flows passes of one spec can tie on the
+ * first four keys and differ only in evidence).
+ */
+function compareRaws(a: Raw, b: Raw): number {
+  return (
+    a.viewport - b.viewport ||
+    cmp(a.specId ?? '', b.specId ?? '') ||
+    cmp(a.url, b.url) ||
+    cmp(a.message, b.message) ||
+    cmp(a.selector ?? '', b.selector ?? '') ||
+    cmp(JSON.stringify(a.evidence), JSON.stringify(b.evidence)) ||
+    cmp(JSON.stringify(a.details ?? null), JSON.stringify(b.details ?? null)) ||
+    cmp(JSON.stringify(a.request ?? null), JSON.stringify(b.request ?? null)) ||
+    // last, so the `suppression` note of a group of raws that tie on everything above never depends on input order
+    cmp(JSON.stringify(a.suppressedBy ?? null), JSON.stringify(b.suppressedBy ?? null))
+  );
+}
+
+function cmp(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** At most this many a11y findings per route and rule that are not `new` (D25, moved here from the check by D174). */
+const MAX_A11Y_NODES_PER_RULE = 10;
+
+/**
+ * Caps the baseline and suppressed a11y findings of one rule on one route at `MAX_A11Y_NODES_PER_RULE` minus the
+ * rule's `new` findings, and counts what it dropped in `details.omittedNodes` of the findings it kept. A `new`
+ * finding is never dropped: the cap runs after the baseline status is known, so ten known nodes earlier in the DOM
+ * cannot push an eleventh, new one out of the report (D174). Keeps the order it is given.
+ */
+function capA11yNodes(findings: Finding[]): Finding[] {
+  const groups = new Map<string, Finding[]>();
+  for (const f of findings) {
+    const rule = f.source === 'a11y' ? f.details?.ruleId : undefined;
+    if (typeof rule !== 'string') continue;
+    const key = `${f.route}\u0000${rule}`;
+    const list = groups.get(key);
+    if (list) list.push(f);
+    else groups.set(key, [f]);
+  }
+  const dropped = new Set<Finding>();
+  const omittedBy = new Map<Finding, number>();
+  for (const group of groups.values()) {
+    if (group.length <= MAX_A11Y_NODES_PER_RULE) continue;
+    const fresh = group.filter((f) => f.status === 'new');
+    const known = group.filter((f) => f.status !== 'new');
+    const room = Math.max(0, MAX_A11Y_NODES_PER_RULE - fresh.length);
+    const omitted = known.length - Math.min(room, known.length);
+    if (omitted === 0) continue;
+    for (const f of known.slice(room)) dropped.add(f);
+    for (const f of [...fresh, ...known.slice(0, room)]) omittedBy.set(f, omitted);
+  }
+  if (dropped.size === 0) return findings;
+  return findings
+    .filter((f) => !dropped.has(f))
+    .map((f) => {
+      const omitted = omittedBy.get(f);
+      return omitted === undefined ? f : { ...f, details: { ...f.details, omittedNodes: omitted } };
+    });
+}
+
+export function buildReport(
+  outcome: RunOutcome,
+  meta: ReportMeta,
+  opts: { baseline: Baseline | null; specs: Spec[] },
+): Report {
+  const specById = new Map(opts.specs.map((s) => [s.id, s]));
+  const known = new Set(opts.baseline?.entries.map((e) => e.fingerprint) ?? []);
+  const raws = [...outcome.findings].sort(compareRaws);
+
+  const groups = new Map<string, RunOutcome['findings']>();
+  for (const raw of raws) {
+    const fp = fingerprint(raw.checkId, raw.route, raw.target);
+    const list = groups.get(fp);
+    if (list) list.push(raw);
+    else groups.set(fp, [raw]);
+  }
+
+  const built: Finding[] = [];
+  for (const [fp, group] of groups) {
+    const allSuppressed = group.every((r) => r.suppressedBy !== undefined);
+    // A `page` finding says the page was never tested (it did not load, or landed elsewhere), so a baseline entry
+    // for it, written by an older version or by hand, must not turn that into a pass (D172).
+    const isBaselined = known.has(fp) && (group[0] as Raw).checkId !== 'page';
+    const status: Finding['status'] = allSuppressed ? 'suppressed' : isBaselined ? 'baseline' : 'new';
+    const isEligible = (r: Raw): boolean => r.gating && r.suppressedBy === undefined && !isDraftRaw(r, specById);
+    const gating = status === 'new' && group.some(isEligible);
+    // the raw whose message, selector and evidence stand for the group: the first that could gate,
+    // else the first unsuppressed one, else the first (the group is already in a fixed order)
+    const first = (group.find(isEligible) ?? group.find((r) => r.suppressedBy === undefined) ?? group[0]) as Raw;
+    // the best severity over the raws that count: those that could gate (so a draft spec's critical raw does not raise
+    // an approved high one), else the unsuppressed ones, else the whole group (an all-suppressed group keeps its best)
+    const counted = [group.filter(isEligible), group.filter((r) => r.suppressedBy === undefined), group].find((raws) => raws.length > 0) as Raw[];
+    const severity = counted.reduce<Severity>(
+      (best, r) => (SEVERITY_RANK[r.severity] < SEVERITY_RANK[best] ? r.severity : best),
+      first.severity,
+    );
+    const finding: Finding = {
+      id: findingId(fp),
+      fingerprint: fp,
+      groupKey: groupKey(first.checkId, first.target, ruleOf(first)),
+      source: first.checkId,
+      severity,
+      status,
+      gating,
+      route: first.route,
+      url: first.url,
+      viewports: [...new Set(group.map((r) => r.viewport))].sort((a, b) => a - b),
+      message: first.message,
+      evidence: first.evidence,
+    };
+    if (first.selector !== undefined) finding.selector = first.selector;
+    if (first.request !== undefined) finding.request = first.request;
+    const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
+    if (suppression) finding.suppression = suppression;
+    if (first.details !== undefined) finding.details = first.details;
+    built.push(finding);
+  }
+
+  const findings = capA11yNodes(built);
+  findings.sort(
+    (a, b) =>
+      Number(b.gating) - Number(a.gating) ||
+      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+      a.route.localeCompare(b.route) ||
+      a.source.localeCompare(b.source) ||
+      a.id.localeCompare(b.id),
+  );
+
+  const flows = {
+    passed: outcome.flows.filter((f) => f.status === 'passed').length,
+    healed: outcome.flows.filter((f) => f.status === 'healed').length,
+    failed: outcome.flows.filter((f) => f.status === 'failed' || f.status === 'error').length,
+    skipped: outcome.flows.filter((f) => f.status === 'skipped-budget' || f.status === 'skipped-no-model').length,
+    flaky: outcome.flows.filter((f) => f.flaky === true).length,
+    // a draft spec never gates, so its flows that need a model do not make the run incomplete (D140)
+    needModel: outcome.flows.filter((f) => f.status === 'skipped-no-model' && specById.get(f.specId)?.frontmatter.status !== 'draft').length,
+  };
+  const judgments = {
+    pass: outcome.judgments.filter((j) => j.verdict === 'pass').length,
+    fail: outcome.judgments.filter((j) => j.verdict === 'fail').length,
+    unsure: outcome.judgments.filter((j) => j.verdict === 'unsure').length,
+    skipped: outcome.judgments.filter((j) => j.verdict === 'skipped-budget').length,
+  };
+
+  const report: Report = {
+    schemaVersion: 1,
+    tool: { name: 'smokejumper', version: meta.toolVersion },
+    run: {
+      id: meta.runId,
+      mode: meta.mode,
+      startedAt: outcome.startedAt,
+      durationMs: outcome.durationMs,
+      baseURL: meta.baseURL,
+      devServer: meta.devServer,
+      judge: meta.judge,
+      ...(meta.changed ? { changed: meta.changed } : {}),
+    },
+    summary: {
+      exitCode: 0,
+      pages: outcome.pages.length,
+      findings: findings.length,
+      gating: findings.filter((f) => f.gating).length,
+      new: findings.filter((f) => f.status === 'new').length,
+      baseline: findings.filter((f) => f.status === 'baseline').length,
+      suppressed: findings.filter((f) => f.status === 'suppressed').length,
+      flows,
+      judgments,
+      modelCalls: meta.modelCalls,
+      costUsd: meta.costUsd,
+      budgetExhausted: outcome.budgetExhausted,
+    },
+    pages: outcome.pages.map(withoutDraftIncomplete(specById)),
+    findings,
+    flows: outcome.flows,
+    judgments: outcome.judgments,
+    ...(meta.impact ? { impact: meta.impact } : {}),
+    newRoutes: meta.newRoutes ?? meta.impact?.newRoutes ?? [],
+    ...(meta.drafts && meta.drafts.length > 0 ? { drafts: meta.drafts } : {}),
+    // the run's warnings, then the impact map's (so a PR comment shows why every spec ran), then the crash line last
+    warnings: [
+      ...outcome.warnings,
+      ...(meta.impact?.warnings ?? []),
+      ...(meta.crash === undefined ? [] : [`run stopped early: ${meta.crash}`]),
+    ],
+  };
+  // a run that stopped early has no complete verdict, so 2 outranks even a gating finding
+  report.summary.exitCode = meta.crash === undefined ? exitCodeFor(report) : 2;
+  // the one choke point (D178): fingerprints and statuses above came from the raw targets, and nothing a reader sees
+  // in a report, or in an output rendered from it, still carries a credential from a URL
+  return ReportSchema.parse(redactDeep(report)) as Report;
+}

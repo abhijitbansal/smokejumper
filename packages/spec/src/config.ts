@@ -1,0 +1,416 @@
+import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
+import { ConfigError } from './errors';
+
+export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
+export type Framework = (typeof FRAMEWORKS)[number];
+/**
+ * The frameworks with an impact adapter of their own; the others run the generic one, with a warning (D31, D147).
+ * Exported so `packages/impact` can test that its adapter choice agrees with this list (D227).
+ */
+export const FRAMEWORKS_WITH_ADAPTER: readonly Framework[] = ['nextjs-app', 'generic', 'astro', 'vite'];
+
+/**
+ * Paths that mean "the app sent me to sign in" when a page lands on one (D141, widened by D175): a sign-in page at
+ * any depth (`/en/login`, `/accounts/login`, `/api/auth/signin`, `/users/sign_in`) and everything under `/auth`.
+ * Matched case-insensitively.
+ */
+export const DEFAULT_LOGIN_PATHS: readonly string[] = [
+  '**/login',
+  '**/log-in',
+  '**/signin',
+  '**/sign-in',
+  '**/sign_in',
+  '/auth',
+  '/auth/**',
+  '/api/auth/signin/**',
+];
+
+export interface ModelPricing {
+  inputPerMTok: number;
+  outputPerMTok: number;
+}
+/**
+ * Access to a protected preview (D154). Headers go only to the origin of the page being tested, credentials are
+ * offered only to that origin, and none of it is written to a report, a request log or a log file.
+ */
+export interface HttpOptions {
+  /** Sent with every request to the page's own origin, such as `x-vercel-protection-bypass`. */
+  headers?: Record<string, string>;
+  /** HTTP basic auth, offered to the page's own origin when it answers 401. */
+  credentials?: { username: string; password: string };
+  ignoreHTTPSErrors?: boolean;
+}
+
+export interface SmokejumperConfig {
+  baseURL: string;
+  framework?: Framework;
+  specsDir?: string;
+  viewports?: number[];
+  auth?: Record<string, { storageState: string; setup?: string }>;
+  loginPaths?: string[];
+  http?: HttpOptions;
+  /** Origins of an API on another host: a fetch or XHR to one that fails is a finding, as on the page's own origin. */
+  apiOrigins?: string[];
+  model?: {
+    baseURL?: string;
+    name?: string;
+    planner?: string;
+    apiKeyEnv?: string;
+    judge?: 'off' | 'advisory';
+    pricing?: Record<string, ModelPricing>;
+  };
+  cache?: { dir?: string };
+  budget?: { maxUsdPerRun?: number; maxMinutes?: number };
+  crawl?: { maxPages?: number; sameOrigin?: true; exclude?: string[] };
+  baseline?: { file?: string };
+  impact?: { ignore?: string[]; global?: string[] };
+  runsDir?: string;
+  concurrency?: number;
+}
+export interface ResolvedConfig {
+  baseURL: string;
+  framework: Framework;
+  specsDir: string;
+  viewports: number[];
+  auth: Record<string, { storageState: string; setup?: string }>;
+  loginPaths: string[];
+  http: HttpOptions;
+  apiOrigins: string[];
+  model: {
+    baseURL: string;
+    name: string;
+    planner: string;
+    apiKeyEnv: string;
+    judge: 'off' | 'advisory';
+    pricing: Record<string, ModelPricing>;
+  };
+  cache: { dir: string };
+  budget: { maxUsdPerRun: number; maxMinutes: number };
+  crawl: { maxPages: number; sameOrigin: true; exclude: string[] };
+  baseline: { file: string };
+  impact: { ignore: string[]; global: string[] };
+  runsDir: string;
+  concurrency: number;
+  root: string;
+  file: string | null;
+  warnings: string[];
+}
+
+export function defaultConcurrency(cpus: number): number {
+  return Math.min(8, Math.max(2, Math.floor(cpus)));
+}
+
+export function defineConfig(config: SmokejumperConfig): SmokejumperConfig {
+  return config;
+}
+
+const TOP_KEYS = [
+  'baseURL',
+  'framework',
+  'specsDir',
+  'viewports',
+  'auth',
+  'loginPaths',
+  'http',
+  'apiOrigins',
+  'model',
+  'cache',
+  'budget',
+  'crawl',
+  'baseline',
+  'impact',
+  'runsDir',
+  'concurrency',
+] as const;
+const NESTED_KEYS: Record<string, readonly string[]> = {
+  http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
+  model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
+  cache: ['dir'],
+  budget: ['maxUsdPerRun', 'maxMinutes'],
+  crawl: ['maxPages', 'sameOrigin', 'exclude'],
+  baseline: ['file'],
+  impact: ['ignore', 'global'],
+};
+
+const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
+
+/** The model API key goes to this URL: https:, or http: only on a loopback host (a local model server). */
+function isSecureModelURL(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK_HOST.test(u.hostname));
+  } catch {
+    return false;
+  }
+}
+
+/** What a header line or entry must be; the text of the env rule and of the empty-value issue in the config (Mcore3 M3). */
+const HEADER_SHAPE = '"Name: value" with a valid header name and a value';
+
+/** An RFC 9110 header field name (a token). */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/;
+
+/** The variable the Action's `headers` input arrives in: one `Name: value` per line, merged over `http.headers`. */
+export const HEADERS_ENV = 'SMOKEJUMPER_HEADERS';
+
+/** `true` when `value` is exactly an origin: http(s), a host, an optional port, no path, query or user info. */
+function isOrigin(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return (
+      (u.protocol === 'http:' || u.protocol === 'https:') &&
+      u.username === '' &&
+      u.password === '' &&
+      u.pathname === '/' &&
+      u.search === '' &&
+      u.hash === ''
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why `name` cannot be set through `http.headers`, or undefined when it can. The browser owns these four: Playwright
+ * drops `Cookie` silently and the others are ignored or break the request, so the setting would look applied and not
+ * be (F28). The text names the header, never a value.
+ */
+function reservedHeaderReason(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (lower === 'cookie') return `${name} cannot be set here, the browser manages it (use auth.storageState)`;
+  if (lower === 'host' || lower === 'content-length' || lower === 'connection') return `${name} cannot be set here, the browser sets it`;
+  return undefined;
+}
+
+/**
+ * Parses `Name: value` lines (blank lines and CRLF endings allowed). A bad line is named by its number only: the
+ * text is a secret, so it never reaches an error message.
+ */
+export function parseHeaderLines(text: string, source: string = HEADERS_ENV): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const lineOf = new Map<string, number>(); // lower-case name to the first line that used it
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (line.trim() === '') return;
+    const colon = line.indexOf(':');
+    const name = colon === -1 ? '' : line.slice(0, colon).trim();
+    const value = colon === -1 ? '' : line.slice(colon + 1).trim();
+    if (!HEADER_NAME.test(name) || value === '' || HEADER_VALUE_FORBIDDEN.test(value)) {
+      throw new ConfigError(`${source} line ${index + 1} must be ${HEADER_SHAPE}`);
+    }
+    const reserved = reservedHeaderReason(name);
+    if (reserved !== undefined) throw new ConfigError(`${source} line ${index + 1}: ${reserved}`);
+    const first = lineOf.get(name.toLowerCase());
+    if (first !== undefined) {
+      throw new ConfigError(`${source} line ${index + 1} repeats the header name of line ${first} (names are compared ignoring letter case)`);
+    }
+    lineOf.set(name.toLowerCase(), index + 1);
+    headers[name] = value;
+  });
+  return headers;
+}
+
+/** The config with the headers of `SMOKEJUMPER_HEADERS` added over `http.headers` (a header of the same name, in any letter case, is replaced). */
+export function applyEnvHeaders(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): ResolvedConfig {
+  const raw = env[HEADERS_ENV];
+  if (raw === undefined || raw.trim() === '') return config;
+  const fromEnv = parseHeaderLines(raw, HEADERS_ENV);
+  const replaced = new Set(Object.keys(fromEnv).map((n) => n.toLowerCase()));
+  const kept = Object.fromEntries(Object.entries(config.http.headers ?? {}).filter(([n]) => !replaced.has(n.toLowerCase())));
+  return { ...config, http: { ...config.http, headers: { ...kept, ...fromEnv } } };
+}
+
+const pricing = z.object({ inputPerMTok: z.number().min(0), outputPerMTok: z.number().min(0) }).strict();
+const httpSchema = z.object({
+  headers: z
+    .record(
+      z.string().regex(HEADER_NAME, 'must be a valid HTTP header name'),
+      z.string().refine((v) => !HEADER_VALUE_FORBIDDEN.test(v), 'must not contain a line break'),
+    )
+    .superRefine((headers, ctx) => {
+      // The issue names the header, never its value (a secret). The same rules as the env text, `parseHeaderLines`.
+      const seen = new Map<string, string>(); // lower-case name to the first spelling
+      for (const [name, value] of Object.entries(headers)) {
+        if (value.trim() === '') {
+          // the documented `process.env.X ?? ''` pattern would otherwise send an empty bypass header and gate every page on 401
+          ctx.addIssue({ code: 'custom', path: [name], message: `must be ${HEADER_SHAPE} (set the variable, or remove the header)` });
+          continue;
+        }
+        const reserved = reservedHeaderReason(name);
+        if (reserved !== undefined) {
+          ctx.addIssue({ code: 'custom', path: [name], message: reserved });
+          continue;
+        }
+        const first = seen.get(name.toLowerCase());
+        if (first !== undefined) {
+          ctx.addIssue({ code: 'custom', message: `"${first}" and "${name}" are the same header name (names are compared ignoring letter case)` });
+          continue;
+        }
+        seen.set(name.toLowerCase(), name);
+      }
+    })
+    .optional(),
+  credentials: z
+    .object({
+      username: z.string().min(1).refine((v) => !v.includes(':') && !HEADER_VALUE_FORBIDDEN.test(v), "must not contain ':' or a line break"),
+      password: z.string(),
+    })
+    .strict()
+    .optional(),
+  ignoreHTTPSErrors: z.boolean().optional(),
+});
+const ConfigSchema = z.object({
+  baseURL: z.string().refine((v) => {
+    try {
+      const u = new URL(v);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'must be an absolute http(s) URL'),
+  framework: z.enum(FRAMEWORKS, { error: `must be one of ${FRAMEWORKS.join(', ')}` }).default('generic'),
+  specsDir: z.string().min(1).default('smokejumper/specs'),
+  viewports: z.array(z.number().int().min(200).max(4000)).min(1).default([375, 768, 1440]),
+  auth: z.record(z.string(), z.object({ storageState: z.string().min(1), setup: z.string().min(1).optional() }).strict()).default({}),
+  loginPaths: z.array(z.string().min(1)).default([...DEFAULT_LOGIN_PATHS]),
+  http: httpSchema.prefault({}),
+  apiOrigins: z
+    .array(
+      z
+        .string()
+        .refine(isOrigin, 'must be an origin such as https://api.example.com (http or https, a host, optional port; no path, query or user info)')
+        .transform((v) => new URL(v).origin),
+    )
+    .default([]),
+  model: z
+    .object({
+      baseURL: z
+        .string()
+        .refine(isSecureModelURL, 'must be an absolute https: URL, or http: on localhost, 127.x.x.x or [::1] (the model API key is sent to it)')
+        .default('https://api.anthropic.com/v1'),
+      name: z.string().min(1).default('claude-haiku-5-5'),
+      planner: z.string().min(1).default('claude-sonnet-5-5'),
+      apiKeyEnv: z.string().min(1).default('SMOKEJUMPER_API_KEY'),
+      judge: z.enum(['off', 'advisory'], { error: 'must be one of off, advisory' }).default('advisory'),
+      pricing: z.record(z.string(), pricing).default({}),
+    })
+    .prefault({}),
+  cache: z.object({ dir: z.string().min(1).default('.smokejumper/cache') }).prefault({}),
+  budget: z
+    .object({
+      maxUsdPerRun: z.number().min(0).default(0.5),
+      maxMinutes: z.number().positive().default(10),
+    })
+    .prefault({}),
+  crawl: z
+    .object({
+      maxPages: z.number().int().min(1).max(1000).default(50),
+      sameOrigin: z.literal(true).default(true),
+      exclude: z.array(z.string().min(1)).default([]),
+    })
+    .prefault({}),
+  baseline: z.object({ file: z.string().min(1).default('smokejumper/baseline.json') }).prefault({}),
+  impact: z
+    .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
+    .prefault({}),
+  runsDir: z.string().min(1).default('.smokejumper/runs'),
+  concurrency: z.number().int().min(1).max(16).optional(),
+});
+
+export function resolveConfig(input: unknown, root: string, file: string | null): ResolvedConfig {
+  const where = file ?? 'config';
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new ConfigError(`${where}: the config must be an object; accepted keys: ${TOP_KEYS.join(', ')}`);
+  }
+  const data = input as Record<string, unknown>;
+  for (const key of Object.keys(data)) {
+    if (!(TOP_KEYS as readonly string[]).includes(key)) {
+      throw new ConfigError(`${where}: unknown config key "${key}"; accepted keys: ${TOP_KEYS.join(', ')}`);
+    }
+  }
+  for (const [section, accepted] of Object.entries(NESTED_KEYS)) {
+    const value = data[section];
+    if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+      for (const key of Object.keys(value)) {
+        if (!accepted.includes(key)) {
+          throw new ConfigError(
+            `${where}: unknown config key "${section}.${key}"; accepted keys: ${accepted.join(', ')}`,
+          );
+        }
+      }
+    }
+  }
+  const pricingEntries = (data.model as { pricing?: unknown } | undefined)?.pricing;
+  if (typeof pricingEntries === 'object' && pricingEntries !== null) {
+    for (const [model, entry] of Object.entries(pricingEntries)) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      for (const key of Object.keys(entry)) {
+        if (key !== 'inputPerMTok' && key !== 'outputPerMTok') {
+          throw new ConfigError(`${where}: unknown config key "model.pricing.${model}.${key}"; accepted keys: inputPerMTok, outputPerMTok`);
+        }
+      }
+    }
+  }
+  const credentials = (data.http as { credentials?: unknown } | undefined)?.credentials;
+  if (typeof credentials === 'object' && credentials !== null && !Array.isArray(credentials)) {
+    for (const key of Object.keys(credentials)) {
+      if (key !== 'username' && key !== 'password') {
+        throw new ConfigError(`${where}: unknown config key "http.credentials.${key}"; accepted keys: username, password`);
+      }
+    }
+  }
+  const result = ConfigSchema.safeParse(data);
+  if (!result.success) {
+    const issue = result.error.issues[0]!;
+    const path = issue.path.map(String).join('.');
+    let cursor: unknown = data;
+    for (const seg of issue.path) {
+      cursor = typeof cursor === 'object' && cursor !== null ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
+    }
+    if (cursor === undefined) throw new ConfigError(`${where}: missing required config key "${path}"`);
+    // http holds secrets (header values, a password) and an apiOrigins entry may carry user info: neither is echoed
+    const secret = issue.path[0] === 'http' || issue.path[0] === 'apiOrigins';
+    const got = typeof cursor === 'string' && !secret ? ` (got "${cursor}")` : '';
+    // a config with several bad headers is fixed in one pass: the other header issues follow, each naming its key and
+    // never a value (the messages do not hold one)
+    const inHeaders = (i: { path: PropertyKey[] }): boolean => i.path[0] === 'http' && i.path[1] === 'headers';
+    const others = inHeaders(issue) ? result.error.issues.slice(1).filter(inHeaders) : [];
+    const also = others.map((i) => `; also invalid config key "${i.path.map(String).join('.')}": ${i.message}`).join('');
+    throw new ConfigError(`${where}: invalid config key "${path}": ${issue.message}${got}${also}`);
+  }
+  const warnings: string[] = [];
+  const v = result.data;
+  if (!FRAMEWORKS_WITH_ADAPTER.includes(v.framework)) {
+    warnings.push(
+      `framework "${v.framework}" has no dedicated adapter in v0.1; the generic adapter is used (coarser, still correct)`,
+    );
+  }
+  return { ...v, concurrency: v.concurrency ?? defaultConcurrency(availableParallelism()), root, file, warnings } as ResolvedConfig;
+}
+
+const CONFIG_NAMES = ['smokejumper.config.ts', 'smokejumper.config.mts', 'smokejumper.config.mjs', 'smokejumper.config.js'];
+
+export async function loadConfig(cwd: string, explicitFile?: string): Promise<ResolvedConfig | null> {
+  let file: string | undefined;
+  if (explicitFile !== undefined) {
+    file = resolve(cwd, explicitFile);
+    if (!existsSync(file)) throw new ConfigError(`config file not found: ${file}`);
+  } else {
+    file = CONFIG_NAMES.map((n) => join(cwd, n)).find((f) => existsSync(f));
+    if (file === undefined) return null;
+  }
+  let mod: { default?: unknown };
+  try {
+    mod = (await import(pathToFileURL(file).href)) as { default?: unknown };
+  } catch (e) {
+    throw new ConfigError(`could not load ${file}: ${(e as Error).message}`);
+  }
+  if (mod.default === undefined) {
+    throw new ConfigError(`${file} must export the config as its default export (export default defineConfig({...}))`);
+  }
+  return resolveConfig(mod.default, dirname(file), file);
+}

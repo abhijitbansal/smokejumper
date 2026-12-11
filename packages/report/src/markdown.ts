@@ -1,0 +1,388 @@
+import { redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { crashMessage } from './crash';
+import { COMMENT_MARKER } from './github';
+import { groupFindings, seenOn, type FindingGroup } from './groups';
+import { incompleteCauses, joinCauses } from './incomplete';
+
+export interface MarkdownOptions {
+  /** the text of each draft spec by its `drafts[].file`; page-controlled, so escaped */
+  draftTexts?: Record<string, string>;
+  /** The CI run that holds the full report (http or https). Linked near the top, so a cut never drops it. */
+  runUrl?: string;
+  /** The specs folder the adopt line names, as the config spells it. Default `smokejumper/specs`. */
+  specsDir?: string;
+  /** Rows per table (findings, flows, judgments, impact, new routes, warnings). Default 20. */
+  maxRows?: number;
+}
+
+const DEFAULT_MAX_ROWS = 20;
+const CELL_CHARS = 140;
+const MAX_BODY_CHARS = 60_000;
+/** Characters of one draft shown in the comment (escaped, so as written in the <pre> block). */
+const MAX_DRAFT_CHARS = 8000;
+const TRUNCATED_NOTE = '\n\n_(truncated: the full report lists everything)_\n';
+const FILES_PER_SPEC = 5;
+const DEFAULT_SPECS_DIR = 'smokejumper/specs';
+
+// Backslash escapes make each of these literal in GitHub Markdown: code spans, emphasis,
+// strikethrough, links and images, table pipes, math, and the backslash itself.
+const MARKDOWN_PUNCTUATION = /[\\`*_~[\]|$]/g;
+const CONTROL = /[\u0000-\u001f\u007f]/g;
+// With the u flag a valid pair is one code point, so only unpaired halves match.
+const LONE_SURROGATE = /[\uD800-\uDFFF]/gu;
+// A zero-width space after the @ keeps GitHub from turning page text into a mention.
+const MENTION = /(^|[^\w])@(?=\w)/g;
+
+const FLOW_RANK: Record<FlowResult['status'], number> = {
+  failed: 0,
+  error: 0,
+  'skipped-budget': 1,
+  'skipped-no-model': 1,
+  healed: 2,
+  passed: 3,
+};
+const VERDICT_RANK: Record<Judgment['verdict'], number> = { fail: 0, unsure: 1, 'skipped-budget': 2, pass: 3 };
+
+/** One line of text: newlines and tabs become spaces, control characters and lone surrogates go. */
+function oneLine(value: unknown): string {
+  return String(value).replace(/\r\n?|\n|\t/g, ' ').replace(CONTROL, '').replace(LONE_SURROGATE, '');
+}
+
+/** One line of text, cut at 140 characters (code points). */
+function clip(value: unknown): string {
+  const text = oneLine(value);
+  const chars = Array.from(text);
+  return chars.length > CELL_CHARS ? `${chars.slice(0, CELL_CHARS - 1).join('')}…` : text;
+}
+
+/**
+ * One table cell or inline value: clipped before escaping, so no escape is ever split, then
+ * escaped so it renders as the literal text and never as markup.
+ */
+function cell(value: unknown): string {
+  return clip(value)
+    .replace(MARKDOWN_PUNCTUATION, '\\$&')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(MENTION, '$1@\u200B')
+    .replace(/:\/\//g, '://\u200B')
+    .replace(/www\./gi, (m) => `${m}\u200B`)
+    .replace(/#(?=\d)/g, '#\u200B');
+}
+
+/**
+ * Page-controlled multi-line text for a <pre> block: control characters go and `&`, `<` and `>` are
+ * HTML-escaped, so the text cannot close the block or open a tag. Nothing else is changed: GitHub
+ * links no mention, URL or issue reference inside <pre>, and a zero-width space there would travel
+ * with a copy and break the spec pasted from it.
+ */
+function preText(value: string): string {
+  return value
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '')
+    .replace(LONE_SURROGATE, '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * The draft as the text of a <pre> block: redacted, escaped, and at most MAX_DRAFT_CHARS characters,
+ * cut at a line end (at a character only when the first line alone is longer, and then never
+ * inside an entity). `cut` says whether anything was left out.
+ */
+function draftPre(text: string): { pre: string; cut: boolean } {
+  const lines = redactText(text.trimEnd()).split('\n').map(preText);
+  const kept: string[] = [];
+  let size = 0;
+  for (const line of lines) {
+    const next = size + line.length + (kept.length > 0 ? 1 : 0);
+    if (next > MAX_DRAFT_CHARS) break;
+    kept.push(line);
+    size = next;
+  }
+  if (kept.length === lines.length) return { pre: kept.join('\n'), cut: false };
+  if (kept.length > 0) return { pre: kept.join('\n'), cut: true };
+  // one first line longer than the limit: cut it by code points, then drop a half entity (`&`, `&am`, `&amp`)
+  const head = Array.from(lines[0] as string).slice(0, MAX_DRAFT_CHARS).join('');
+  return { pre: head.replace(/&[a-z]{0,3}$/, ''), cut: true };
+}
+
+/**
+ * A one-line value inside an inline code span (already `oneLine`d or `clip`ped by the caller): markup is
+ * literal there, so no escaping; the fence is one backtick longer than the longest run of
+ * backticks in the text, which keeps the text from ending the span.
+ */
+function codeSpan(text: string): string {
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  if (longestRun === 0) return `\`${text}\``;
+  const fence = '`'.repeat(longestRun + 1);
+  return `${fence} ${text} ${fence}`;
+}
+
+/** The specs folder as the adopt line names it: no trailing slash, then one. */
+function folderLabel(specsDir: string): string {
+  return `${cell(specsDir.replace(/[\\/]+$/, ''))}/`;
+}
+
+function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${n} ${n === 1 ? singular : pluralForm}`;
+}
+
+/** A table cell that is already safe markup, built from `cell()` parts, so `table` writes it as it is. */
+interface RawCell {
+  raw: string;
+}
+const isRawCell = (value: unknown): value is RawCell => typeof value === 'object' && value !== null && 'raw' in value;
+
+function table(header: readonly string[], rows: ReadonlyArray<readonly unknown[]>, maxRows: number): string[] {
+  return [
+    `| ${header.join(' | ')} |`,
+    `| ${header.map(() => '---').join(' | ')} |`,
+    ...rows.slice(0, maxRows).map((row) => `| ${row.map((value) => (isRawCell(value) ? value.raw : cell(value))).join(' | ')} |`),
+  ];
+}
+
+/** The route of a finding row; a defect on several routes says so and folds the route list away. */
+function routeCell(group: FindingGroup, maxRows: number): string | RawCell {
+  const seen = seenOn(group);
+  if (seen === null) return group.first.route;
+  const shown = group.routes.slice(0, maxRows).map(cell);
+  const hidden = group.routes.length - shown.length;
+  if (hidden > 0) shown.push(`…and ${plural(hidden, 'more route')}`);
+  return { raw: `<details><summary>${seen}</summary>${shown.join('<br>')}</details>` };
+}
+
+function httpHref(runUrl: string): string {
+  let url: URL | null = null;
+  try {
+    url = new URL(runUrl);
+  } catch {
+    url = null;
+  }
+  if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
+    throw new RangeError(`renderMarkdown: runUrl must be an http(s) URL, got ${JSON.stringify(runUrl)}`);
+  }
+  // A serialised URL never holds <, > or whitespace, so it is safe inside <...>.
+  return url.href;
+}
+
+function target(f: Finding): string {
+  if (f.selector !== undefined) return f.selector;
+  if (f.request === undefined) return '';
+  const r = f.request;
+  return `${r.method} ${r.url}${r.status === undefined ? '' : ` ${r.status}`}${r.failure === undefined ? '' : ` (${r.failure})`}`;
+}
+
+function flowDetail(f: FlowResult): string {
+  switch (f.status) {
+    case 'failed':
+    case 'error': {
+      const step = f.steps.find((s) => s.status === 'failed');
+      if (step) return `step ${step.index + 1} "${step.text}": ${step.error ?? 'failed'}`;
+      if (f.expect?.status === 'failed') return `expect "${f.expect.text}": ${f.expect.error ?? 'failed'}`;
+      return f.error ?? f.status;
+    }
+    case 'skipped-budget':
+      return 'the model or time budget ran out';
+    case 'skipped-no-model':
+      return 'a step needs a model and none is configured';
+    case 'healed': {
+      const healed = f.steps.filter((s) => s.status === 'healed').map((s) => s.index + 1);
+      if (healed.length === 0) return 'healed; commit the updated cache';
+      return `healed ${healed.length === 1 ? 'step' : 'steps'} ${healed.join(', ')}; commit the updated cache`;
+    }
+    default:
+      return '';
+  }
+}
+
+function changedFiles(files: readonly string[]): string {
+  if (files.length <= FILES_PER_SPEC) return files.join(', ');
+  return `${files.slice(0, FILES_PER_SPEC).join(', ')} and ${files.length - FILES_PER_SPEC} more`;
+}
+
+/**
+ * The blocks as the comment body, under MAX_BODY_CHARS. Blocks are kept whole, in order, while they
+ * fit with the truncation note; the first block that does not fit ends the comment. A block that
+ * is not `whole` (a table) may keep its leading lines when that makes it fit, so a long table
+ * still shows its first rows; a `whole` block (a draft's open <details> and <pre>) is dropped
+ * instead of cut, because a cut inside it would leave the tags open.
+ */
+function cap(blocks: readonly string[][], whole: ReadonlySet<string[]>): string {
+  const text = (list: readonly string[][]): string => list.map((b) => b.join('\n')).join('\n\n');
+  const all = `${text(blocks)}\n`;
+  if (all.length <= MAX_BODY_CHARS) return all;
+  const room = MAX_BODY_CHARS - TRUNCATED_NOTE.length;
+  const kept: string[][] = [];
+  let used = 0; // length of text(kept)
+  for (const block of blocks) {
+    const gap = kept.length > 0 ? 2 : 0; // the blank line between two blocks
+    const size = block.reduce((sum, line) => sum + line.length, 0) + block.length - 1;
+    if (used + gap + size <= room) {
+      kept.push(block);
+      used += gap + size;
+      continue;
+    }
+    if (whole.has(block)) break;
+    const lines: string[] = [];
+    let linesUsed = used + gap;
+    for (const line of block) {
+      const next = linesUsed + (lines.length > 0 ? 1 : 0) + line.length;
+      if (next > room) break;
+      lines.push(line);
+      linesUsed = next;
+    }
+    if (lines.length > 0) kept.push(lines);
+    break;
+  }
+  return `${text(kept)}${TRUNCATED_NOTE}`;
+}
+
+/**
+ * The pull request comment: the marker `upsertPrComment` finds its comment by, a PASS, FAIL or
+ * INCOMPLETE headline, the new findings (gating first; baseline and suppressed ones are only
+ * counted), then flows, advisory judgments, impact, new routes and warnings when present.
+ * Every table holds at most `maxRows` rows plus an "and N more" line, every dynamic value is
+ * escaped and cut at 140 characters, each draft is cut at 8000 characters, and the body is capped
+ * at 60,000 characters (whole blocks, so a cut never leaves a <details> or <pre> open).
+ */
+export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): string {
+  const maxRows = opts.maxRows ?? DEFAULT_MAX_ROWS;
+  if (!Number.isSafeInteger(maxRows) || maxRows < 1) {
+    throw new RangeError(`renderMarkdown: maxRows must be a positive integer, got ${maxRows}`);
+  }
+  const runHref = opts.runUrl === undefined ? null : httpHref(opts.runUrl);
+  const s = report.summary;
+  const blocks: string[][] = [];
+  // blocks a size cut must drop whole: a draft's <details> and <pre> stay open if they are cut in the middle
+  const whole = new Set<string[]>();
+  const more = (total: number, noun: string, tail = '', pluralForm?: string) => {
+    if (total > maxRows) blocks.push([`…and ${plural(total - maxRows, noun, pluralForm)}${tail}.`]);
+  };
+
+  const crashed = s.exitCode === 2; // the run stopped early: no complete verdict, whatever gated before it
+  const verdict = crashed ? 'INCOMPLETE' : s.gating > 0 || s.exitCode === 1 ? 'FAIL' : s.exitCode === 3 ? 'INCOMPLETE' : 'PASS';
+  blocks.push([COMMENT_MARKER, `## smokejumper: ${verdict}`]);
+  const incompletePages = report.pages.filter((p) => (p.incomplete?.length ?? 0) > 0);
+  let lead = '**No gating findings.**';
+  if (crashed) {
+    const found = s.gating > 0 ? plural(s.gating, 'gating finding') : 'No gating findings';
+    // The message goes in the lead: the warnings table is cut at maxRows and the crash warning is last.
+    const why = crashMessage(report);
+    lead = `**${found}, but the run stopped early after an error${why === null ? ' (see the warnings)' : `: ${cell(why)}`}.**`;
+  } else if (verdict === 'FAIL') {
+    lead = `**${plural(s.gating, 'gating finding')}.**`;
+  } else if (verdict === 'INCOMPLETE') {
+    lead = `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
+  }
+  const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
+  let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${plural(s.pages, 'page pass', 'page passes')}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
+  if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
+  blocks.push([summary]);
+  if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
+
+  const fresh = report.findings.filter((f) => f.status === 'new');
+  // one row per defect: the same finding on several routes is one row, in the order gating first
+  const listed = groupFindings([...fresh.filter((f) => f.gating), ...fresh.filter((f) => !f.gating)]);
+  if (listed.length === 0) {
+    blocks.push(['No new findings.']);
+  } else {
+    blocks.push(
+      table(
+        ['Gates', 'Severity', 'Check', 'Route', 'Viewports', 'Finding', 'Element or request'],
+        listed.map((g) => [g.gating ? 'yes' : 'no', g.severity, g.first.source, routeCell(g, maxRows), g.viewports.join(', '), g.first.message, target(g.first)]),
+        maxRows,
+      ),
+    );
+    // rows are capped, findings are what the reader counts: a hidden row may hold the same defect on several routes
+    const hidden = listed.slice(maxRows).reduce((sum, g) => sum + g.members.length, 0);
+    if (hidden > 0) blocks.push([`…and ${plural(hidden, 'more new finding')} in the full report.`]);
+  }
+  const baseline = report.findings.filter((f) => f.status === 'baseline').length;
+  const suppressed = report.findings.filter((f) => f.status === 'suppressed').length;
+  const unlisted = [baseline > 0 ? plural(baseline, 'baseline finding') : null, suppressed > 0 ? plural(suppressed, 'suppressed finding') : null];
+  if (baseline + suppressed > 0) blocks.push([`Not listed: ${unlisted.filter((p) => p !== null).join(', ')}.`]);
+
+  if (incompletePages.length > 0) {
+    blocks.push(['### Checks that did not complete'], ['A check that threw never counts as passed. The warnings below say why.']);
+    blocks.push(table(['Route', 'Viewport', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
+    more(incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
+  }
+
+  if (report.flows.length > 0) {
+    const f = s.flows;
+    blocks.push(['### Flows'], [`${f.passed} passed, ${f.healed} healed, ${f.failed} failed, ${f.skipped} skipped${(f.flaky ?? 0) > 0 ? `, ${f.flaky} flaky (passed only on a retry)` : ''}.`]);
+    const notPassed = report.flows.filter((x) => x.status !== 'passed').sort((a, b) => FLOW_RANK[a.status] - FLOW_RANK[b.status]);
+    if (notPassed.length > 0) {
+      blocks.push(table(['Route', 'Flow', 'Status', 'Detail'], notPassed.map((x) => [x.route, x.flowId, x.status, flowDetail(x)]), maxRows));
+      more(notPassed.length, 'more flow');
+    }
+  }
+
+  if (report.judgments.length > 0) {
+    const sorted = [...report.judgments].sort((a, b) => VERDICT_RANK[a.verdict] - VERDICT_RANK[b.verdict]);
+    blocks.push(['### Advisory judgments'], ["The model's verdicts on spec invariants are advisory and never gate."]);
+    blocks.push(table(['Verdict', 'Route', 'Invariant', 'Reason'], sorted.map((j) => [j.verdict, j.route, j.invariant, j.reason]), maxRows));
+    more(sorted.length, 'more judgment');
+  }
+
+  const impact = report.impact;
+  if (impact !== undefined) {
+    const counts = `${plural(impact.changedFiles.length, 'changed file')}, ${impact.ignoredFiles.length} ignored.`;
+    const base = report.run.changed?.base;
+    blocks.push(['### Impact'], [base === undefined ? counts : `Compared with ${cell(base)}: ${counts}`]);
+    if (impact.escalated) {
+      blocks.push([`Escalated: all ${plural(impact.affected.length, 'spec')} ran.`]);
+      blocks.push(table(['Rule', 'File', 'Detail'], impact.escalations.map((e) => [e.rule, e.file === '' ? '(git)' : e.file, e.detail]), maxRows));
+      more(impact.escalations.length, 'more escalation');
+    } else if (impact.affected.length === 0) {
+      blocks.push(['No spec is affected.']);
+    } else {
+      blocks.push([`${plural(impact.affected.length, 'spec')} affected.`]);
+      blocks.push(table(['Spec', 'Changed files'], impact.affected.map((id) => [id, changedFiles(impact.reason[id] ?? [])]), maxRows));
+      more(impact.affected.length, 'more spec');
+    }
+  }
+
+  if (report.newRoutes.length > 0) {
+    blocks.push(['### New routes without a spec'], table(['Route'], report.newRoutes.map((r) => [r]), maxRows));
+    more(report.newRoutes.length, 'more route');
+    const drafts = new Map((report.drafts ?? []).map((d) => [d.route, d]));
+    const dynamic = report.newRoutes.filter((r) => /\[.+\]/.test(r));
+    if (dynamic.length > 0) {
+      blocks.push(dynamic.map((r) => `- ${cell(r)}: needs a concrete url (a dynamic route cannot be visited), so it has no draft. Run \`smokejumper plan <url>\` with a real path.`));
+    }
+    const texts = opts.draftTexts ?? {};
+    for (const route of report.newRoutes.slice(0, maxRows)) {
+      const draft = drafts.get(route);
+      if (!draft) continue;
+      const text = texts[draft.file];
+      const folder = folderLabel(opts.specsDir ?? DEFAULT_SPECS_DIR);
+      // the whole route: a cut command would name a path that does not exist
+      const plan = codeSpan(`smokejumper plan ${oneLine(route)}`);
+      if (text === undefined) {
+        blocks.push([`The draft text is not shown here. Draft it again with ${plan} (the spec goes in ${folder}).`]);
+        continue;
+      }
+      const { pre, cut } = draftPre(text);
+      const note = cut ? [`The draft is cut here (the first ${MAX_DRAFT_CHARS} characters are shown); the full file is ${codeSpan(oneLine(draft.file))} in the run artifact.`, ''] : [];
+      const block = ['<details>', `<summary>${cell(route)}: draft spec (${draft.drafted})</summary>`, '', '<pre>', pre, '</pre>', '', ...note, '</details>'];
+      blocks.push(block);
+      whole.add(block);
+      blocks.push([`Adopt it: copy it into ${folder} or run ${plan}.`]);
+    }
+    if (drafts.size === 0 && dynamic.length < report.newRoutes.length) {
+      blocks.push(['Draft a spec for each with `npx smokejumper plan <route>`.']);
+    }
+  }
+
+  const warnings = [...new Set([...report.warnings, ...(impact?.warnings ?? [])])];
+  if (warnings.length > 0) {
+    blocks.push(['### Warnings'], table(['Warning'], warnings.map((w) => [w]), maxRows));
+    more(warnings.length, 'more warning');
+  }
+
+  blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)}</sub>`]);
+  return cap(blocks, whole);
+}

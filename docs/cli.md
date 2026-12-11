@@ -1,0 +1,407 @@
+# CLI reference
+
+Run commands with `npx smokejumper <command>` from the directory that holds `smokejumper.config.ts`, or point at it with `--cwd` or `--config`. `npx smokejumper <command> --help` prints the options of one command; the help texts below are copied from the built CLI at 80 columns.
+
+The CLI never prompts. A missing argument, an unknown command or an unknown flag is an error that exits 2 and lists what is accepted. For example, `run` with `--dev-server` mistyped:
+
+```text
+error: unknown option '--dev-sever'
+(Did you mean --dev-server?)
+accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
+```
+
+## Global options
+
+```text
+Usage: smokejumper [options] [command]
+
+QA agent for web apps: crawl or spec-run an app and gate on code checks
+
+Options:
+  -V, --version              output the version number
+  --config <file>            path to the config file (default:
+                             smokejumper.config.* in --cwd)
+  --cwd <dir>                working directory (default: the current directory)
+  --quiet                    print only the verdict and the report path
+  --verbose                  print warnings and stack traces
+  -h, --help                 display help for command
+
+Commands:
+  init [options]             write a starter config, the specs folder, an auth
+                             setup stub and .gitignore lines (never overwrites)
+  crawl [options] <url>      crawl a site (same origin) and run the code checks;
+                             no specs needed
+  impact [options]           print the specs a git diff affects and why (no
+                             browser, never fails a change)
+  run [options]              run code checks, flows and the advisory judge for
+                             the specs in the config
+  baseline [options]         record the current findings so that later runs fail
+                             only on new ones
+  report [options] [run-id]  open the HTML report of a run (prints its path with
+                             --print, in CI, or when stdout is not a terminal)
+  review [options] [run]     write a review pack for a run: screenshots, page
+                             text and what the code checks found, for an agent
+                             to review like a manual tester
+  plan [options] [route]     draft a spec (status: draft) for each route that
+                             has none; never overwrites an existing spec
+  comment [options]          create or update the smokejumper comment on a pull
+                             request from a report.json (token from
+                             GITHUB_TOKEN)
+  help [command]             display help for command
+```
+
+- Global options work before or after the command: `npx smokejumper --cwd apps/web run` and `npx smokejumper run --cwd apps/web` are the same.
+- `--config <file>`: the config file, relative to the working directory. Its directory becomes the project root. `init` takes no `--config`.
+- `--cwd <dir>`: the working directory, where the config is looked for (default: the current directory).
+- `--quiet`: `run` and `crawl` print only the verdict line and the report path; `init` leaves out its closing hint.
+- `--verbose`: the summary lists every warning, a pass's warnings also stream to stderr as `debug: <label>: <warning>` while the run goes on (the label is the one in the progress line: `/checkout@375`, `/checkout@1440:flows`), and an unexpected error prints its stack trace.
+- Progress: `run` and `crawl` print one stderr line per finished pass, `[12/42] /checkout@375 2 findings 1.8s` (a flow pass reads `/checkout@1440:flows`; a pass skipped for the time budget reads `skipped (time budget)`; a crawl names the page by its path and query, `/p/1@1440` and `/p/2@1440` for two pages of one route `/p/[id]`, and `run` names the route). The first number is the order of finishing; the total is the passes scheduled so far, which in a crawl grows by one round at a time. A crawl also prints `round 2: 14 new pages` before the passes of each round. `--quiet` leaves all of it out, and `--json` keeps stdout to the report (progress goes to stderr).
+- Running `npx smokejumper` with no command prints this help.
+
+## init
+
+```text
+Usage: smokejumper init [options]
+
+write a starter config, the specs folder, an auth setup stub and .gitignore
+lines (never overwrites)
+
+Options:
+  --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
+                      (default: detected from package.json and app/)
+  -h, --help          display help for command
+```
+
+Writes these files into the working directory, and never overwrites one:
+
+| File | What it is |
+| --- | --- |
+| `smokejumper.config.ts` | The config: `baseURL` from `PREVIEW_URL` or the framework's dev-server URL (`http://localhost:3000`; `http://localhost:4321` for `astro`, `http://localhost:5173` for `vite`), the framework, and an `auth.user` entry. Skipped when any `smokejumper.config.{ts,mts,mjs,js}` exists. |
+| `smokejumper/specs/.gitkeep` | Keeps the empty specs folder in git. |
+| `smokejumper/auth.setup.ts` | A sign-in script stub for specs with `auth: user`. |
+| `.gitignore` | Gets `**/.smokejumper/runs/` and `.auth/` under a `# smokejumper` header, unless they are already listed (or negated). |
+
+- The framework is `nextjs-app` when `package.json` lists `next` (in `dependencies` or `devDependencies`) and `app/` or `src/app/` is a directory. Without `next`, it is `astro` when `package.json` lists `astro`, else `vite` when it lists `vite`; otherwise `generic` (a Next.js project with no `app/` stays `generic`, even if it lists `vite`). `--framework nextjs-app`, `astro`, `vite` or `generic` overrides the detection. The first stdout line names the framework written and why, for example `created smokejumper.config.mts (framework astro: astro is a dependency)`. When a config already exists, `init` does not rewrite it and instead prints `framework <name> (from <file>)` after the `skipped` line, so you can see which adapter `run --changed` will use; if the existing config cannot be loaded, it prints no such line, writes `warning: could not read the existing config to name its framework: <message>` to stderr and carries on.
+- stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then two `next:` lines when the config was created (not with `--quiet`): `next: start your app, then run npx smokejumper crawl http://localhost:3000` and `next: or draft a spec for a page with npx smokejumper plan http://localhost:3000`. The URL is the one written into the config: port 4321 for `astro` and 5173 for `vite`.
+- `init` writes no CI workflow: CI support (a GitHub Action) is not part of 0.1.0 (D196). A workflow the project already has is left alone and not mentioned.
+- Exit 0, or 2 for a bad `--framework`, a `--config` flag, a missing directory or a file that cannot be written.
+
+## crawl
+
+```text
+Usage: smokejumper crawl [options] <url>
+
+crawl a site (same origin) and run the code checks; no specs needed
+
+Arguments:
+  url                start URL
+
+Options:
+  --max-pages <n>    stop after this many pages (default 50)
+  --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
+  --dev-server       the target is a dev server: duplicate requests do not gate
+  --json             print report.json on stdout
+  --project          use the project's specs, auth and baseline even when the
+                     URL is not the config baseURL
+  -h, --help         display help for command
+```
+
+Crawls from `<url>` and runs every check on each page it finds, at each viewport. No specs are needed. The origin of `<url>` becomes the base URL; the config's `baseURL` is not used.
+
+- **Anonymous when foreign.** When a config exists and the origin of `<url>` is not the origin of its `baseURL`, stderr says `crawl: <origin> is not this project's baseURL; running anonymously` and the crawl ignores the project's specs, `auth` (no setup script is imported and no saved state is read or written) and baseline. The same sentence is added to `warnings` in `report.json` (and so to the PR comment's Warnings table and `--json`), so a PASS or FAIL is not read as the project's own. `SMOKEJUMPER_HEADERS` is the exception: it applies to any crawl, so do not export it when you crawl a site that must not see the token (see [config.md](config.md#http)). `--project` opts back in: they apply, with the origin of `<url>` as the base URL. Origins are compared exactly, so `localhost` and `127.0.0.1` differ. Without a config there is nothing to ignore.
+
+- **Start.** `<url>` must be `http://` or `https://`. It is fetched first (10 s timeout); no answer exits 2. In the browser crawl, the start URL must answer below 400 with an HTML content type, or the crawl exits 2 (`cannot crawl <url>: status 404`). A start URL on an excluded path, one that redirects to another site, or one that redirects to an excluded path (`it lands on /logout, which is excluded`, D200) exits 2 too. A redirect to the same site with another scheme or a `www.` change moves the crawl origin there (warning `crawl origin moved to <origin>`); a chain of such moves (`http://a.com` to `https://a.com` to `https://www.a.com`) is followed, one warning per move, up to 3 moves, and a fourth exits 2 (`it changes origin more than 3 times`). A move from `https` to `http` is followed too, with a warning, and the crawl reads that origin without `http.headers` or `http.credentials` (D198). After a move, a link written with an origin the crawl moved from (`https://example.com/pricing` on `https://www.example.com`) is followed on the current origin; a link to any other origin is skipped (D199). A start URL that the app sends to a login path is a gating `page` finding, not a crawl of the login page.
+- **Discovery.** Breadth-first rounds. Links are read from the widest viewport's pass of each page: `a[href]`, http or https, same origin, hash removed, not excluded. A link is followed when its status (HEAD, then GET) is below 400 and its content type contains `html`. A redirect is followed to its final URL when that is on the same origin (a page reached twice counts once); a redirect to another origin is a warning and is not visited, and so is a redirect to an excluded path (`link <url> redirects to the excluded path <path>; not visited`, D200). A link with no spec that is redirected to a login path is crawled as the login page, with the warning `<path> was redirected to the login page (<landed path>); the crawl checked the login page, not the page behind it` (D201). URLs are normalised (hash dropped; query and trailing slash kept, because some servers serve `/dir/` and answer 404 for `/dir`) and each round's new URLs are visited in sorted order, so the same site gives the same pages.
+- **Limits.** At most `--max-pages` distinct URLs (default `crawl.maxPages`, 50); when more were found, a warning says how many were not visited. Paths matching `**/logout*`, `**/log-out*`, `**/signout*`, `**/sign-out*` or `crawl.exclude` are never visited. The crawl never clicks, types or submits.
+- **Specs.** With a config and a URL on the config's origin (or with `--project`), the crawl reads the specs. A crawled path takes the route of the spec whose `route` equals it, else of the first spec whose pattern matches it, else the path itself; a matching spec also brings its suppressions, sign-in state and draft status. Invalid specs are skipped with a warning.
+- **Without a config,** the defaults apply: viewports 375, 768 and 1440, runs in `.smokejumper/runs/` and the baseline read from `smokejumper/baseline.json`, both relative to the working directory.
+- `--viewports 375,1440` sets the widths for this crawl: integers from 200 to 4000.
+- `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate.
+- `--json` prints `report.json` on stdout. The verdict line, up to 10 gating findings and the report path go to stderr either way.
+
+## impact
+
+```text
+Usage: smokejumper impact [options]
+
+print the specs a git diff affects and why (no browser, never fails a change)
+
+Options:
+  --base <ref>       git ref the change is compared with, such as origin/main
+  --head <ref>       git ref with the change (default: HEAD plus the working
+                     tree)
+  --no-working-tree  leave out staged, unstaged and untracked changes (the
+                     default with --head)
+  --json             print the result as JSON
+  -h, --help         display help for command
+```
+
+Maps a git diff to the specs it affects, prints the result and exits 0 whatever it finds; it never starts a browser. When unsure it escalates to every spec, and a git failure (an unknown base, a shallow clone) is an escalation, not an error. The rules are in [impact.md](impact.md).
+
+- `--base <ref>` (required): the ref the change is compared with, such as `origin/main`. The diff is `<base>...<head>`, which starts from their merge base.
+- `--head <ref>`: the ref with the change (default `HEAD`). With `--head` set to anything but `HEAD`, uncommitted changes are left out.
+- Without `--head` (or with `--head HEAD`), staged, unstaged and untracked files count as changed; `--no-working-tree` leaves them out.
+- `--json` prints `{ affected, reason, escalated, escalations, changedFiles, ignoredFiles, newRoutes, warnings }` on stdout (see [impact.md](impact.md#output); the JSON does not name the framework); without it, a table whose second line, `framework: <name>`, names the impact adapter that decided:
+
+```text
+impact of main...HEAD (working tree included)
+framework: nextjs-app
+changed: 2 files, 0 ignored
+affected: 1 spec
+  products  lib/x.ts
+new routes without a spec: 1
+  /
+```
+
+- Needs a config (for `framework`, `specsDir`, `cache.dir` and `impact`) and valid specs: a missing config, an invalid spec, a missing `--base` or an empty `--head` exits 2.
+
+## run
+
+```text
+Usage: smokejumper run [options]
+
+run code checks, flows and the advisory judge for the specs in the config
+
+Options:
+  --spec <glob>     only specs whose id or file matches this glob
+  --base-url <url>  override baseURL from the config
+  --dev-server      the target is a dev server: duplicate requests do not gate
+  --json            print report.json on stdout
+  --no-model        never call the model: flows replay from the cache and rules
+                    only, and the judge is skipped
+  --no-judge        skip the advisory judge
+  --changed         run only the specs the git diff affects (needs --base)
+  --base <ref>      with --changed: the git ref the change is compared with
+  --head <ref>      with --changed: the git ref with the change (default: HEAD
+                    plus the working tree)
+  --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
+                    out every affected spec
+  -h, --help        display help for command
+```
+
+Runs the checks for the specs: each spec's `url` (or its `route`) at each of its viewports, against the config's `baseURL`.
+
+- Needs a config. Every spec in `specsDir` is parsed first: any invalid spec exits 2 with the list of errors, and suppressions without a reason print warnings. No spec at all exits 2, except for `--changed` (below).
+- `--spec <glob>` keeps the specs whose id (`checkout`) or file path (`smokejumper/specs/checkout.md`, relative to the config's directory) matches the glob, for example `--spec checkout` or `--spec 'checkout*'`. A glob that matches nothing exits 2 and lists the spec ids.
+- `--base-url <url>` replaces `baseURL` for this run (an `http://` or `https://` URL; trailing slashes are dropped).
+- A spec whose `auth` is not a key of the config's `auth` exits 2.
+- `--dev-server`: duplicate requests are reported but do not gate.
+- `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
+- The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
+- `--changed --base <ref> [--head <ref>]` runs only the specs `smokejumper impact` selects. With none affected it makes no browser run, prints `no specs affected by <base>...<head>` and exits 0; the report still carries `impact` and `newRoutes`. `--base`, `--head` or `--allow-empty` without `--changed` exits 2, and so does `--allow-empty` with `--changed` but without `--spec` (`error: --allow-empty only applies together with --spec`).
+- With `--changed`, stderr says what was decided before anything runs (not with `--quiet`): `impact: 1 of 3 specs affected (cart); framework nextjs-app` (the framework is the impact adapter that decided), then one `impact: escalation <rule> <file>: <detail>` line for each escalation (no file for a `git-error`), then one `warning: ...` line for each impact warning. The impact warnings are also in the report's `warnings`, after the run's own, so the PR comment shows them. Impact reads `runsDir` from the config and never counts the files under it as changes.
+- `--changed` in a project with no spec yet (a fresh `init`): when the diff adds no new route either, stderr says `warning: no specs found in <specsDir> (the folder does not exist | the folder has no spec file): nothing was tested. ...` and a last line `smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in <specsDir>` (also with `--quiet`), no browser starts, no run directory or report is written and the exit code is 0, so the first pull request does not fail (D159, D180). A misnamed `specsDir` gives the same output, which is why the warning names the folder it looked in. A diff that adds a route without a spec takes the usual path: no spec runs, the route gets a draft, and the exit code is 0. Without `--changed`, no spec still exits 2. With `--json`, a run that has no report to print (no spec in the specs folder, or `--allow-empty`) writes nothing to stdout and exits 0; check the exit code and read stderr.
+- `--changed` with `--spec`: when the diff affects specs but `--spec` leaves every one of them out, nothing would run. It prints `impact: 2 specs affected, none selected by --spec <glob>` and an `error:` line, makes no browser run and exits 2. `--allow-empty` makes that case exit 0 (the line is printed unless `--quiet`; no report is written). With no spec affected at all, `--spec` changes nothing: the usual `no specs affected` exit 0.
+- Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
+- `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: ...`.
+- Exit 3 when nothing gates and the run did not complete: page passes were skipped for the time budget (`budget.maxMinutes`), flow steps or judgments were skipped for the model budget (`budget.maxUsdPerRun`), a check threw on a page (`pages[].incomplete`), or a flow of an approved spec had no model or cached action (see Exit codes). A `CacheError` (an unreadable action cache) exits 2.
+- With `--changed`, each new route with a concrete path gets a draft spec in `<run dir>/drafts/` (model-written when a model is available and the budget allows, else a skeleton); see [impact.md](impact.md). Drafts are listed in the report and `summary.md` and never gate.
+
+## plan
+
+```text
+Usage: smokejumper plan [options] [route]
+
+draft a spec (status: draft) for each route that has none; never overwrites an
+existing spec
+
+Arguments:
+  route             a path such as /checkout, or a full URL on the base origin
+
+Options:
+  --all             crawl from the base URL and draft every route without a spec
+  --base-url <url>  override baseURL from the config
+  --no-model        never call the model: write skeleton specs
+  -h, --help        display help for command
+```
+
+Needs a config and a route or `--all`. It visits each page, skips every route an existing spec covers, and writes `<specsDir>/<name>.md` (names from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`; a taken name gets `-2`) with `status: draft`. With a model it uses the planner prompt (accessibility snapshot, links, screenshot); without one it writes a skeleton (purpose from the title, a `TODO` note, no flows). Files are created exclusively, so a person's edit is never overwritten. A page is loaded as it is linked or typed, so a static host that serves `/about/` and answers 404 for `/about` is planned, and its draft has `route: /about/` (an existing spec for `/about` covers it, and when the app redirects `/about` to `/about/` the two links give one draft) (D229). With `--all`, a linked page that is not drafted is named on stderr, `warning: skipped <path>: <why>`, where `<why>` is `status <code>` (4xx or 5xx), the browser's error text (a timeout, `page.goto: net::ERR_...`, or `page.goto: Download is starting` for a PDF or an attachment, which is a download, not a page), `redirected to another origin (<origin>)` with the baseURL hint, `redirected outside the base path <path>`, or `redirected to the excluded path <path>` (a page that a redirect lands on an excluded path is never drafted); a JSON link or another file the browser shows inline gets none. A `?token=` or similar value in the path or the text is printed as `REDACTED`. When `baseURL` has a path (`https://host/app`), `--all` starts at `https://host/app/`, a route is read under it as a run reads it (`/about` and `/app/about` are both `https://host/app/about`), a page outside the path (a link to `/other`, or a redirect out) is not drafted, and a draft keeps the browser route (`route: /app/about/`) with `url: /about/`, so the run loads the page where it was drafted (D230). `crawl.exclude` globs match a link with or without its trailing slash, and they match the full path of the page, base path included: under `https://host/app` write `/app/admin` or `**/admin`, not `/admin` (D230). A route that matches an exclude (or the `--all` start path) is refused before it is visited, exit 2: `cannot plan <path>: it matches the exclude glob <glob> ...`. A typed `javascript:`, `mailto:` or other scheme is a URL on another origin, not a path. A page that sends the visitor to another origin (`http` to `https`, or to `www.`) is not planned, and `plan` follows no redirect to another origin (`crawl` does, D145): it exits 2 with `cannot plan <page>: redirected to another origin (<origin>); set baseURL in the config (or pass --base-url) to that origin and plan again`. See [ai.md](ai.md).
+
+## baseline
+
+```text
+Usage: smokejumper baseline [options]
+
+record the current findings so that later runs fail only on new ones
+
+Options:
+  --spec <glob>     only specs whose id or file matches this glob; the other
+                    routes keep their entries
+  --crawl <url>     record what a crawl of this URL finds instead of running the
+                    specs
+  --project         with --crawl: use the project's specs, auth and baseline
+                    even when the URL is not the config baseURL
+  --base-url <url>  override baseURL from the config
+  --dev-server      the target is a dev server: duplicate requests do not gate
+  --prune           also drop the entries of routes this run did not visit (a
+                    complete run only: not with --spec)
+  -h, --help        display help for command
+```
+
+Records the current findings, so that later runs fail only on new ones.
+
+- Without `--crawl`, it runs the specs like `run`, against the config's `baseURL` (`--spec <glob>` picks some; `--base-url <url>` replaces `baseURL` for this run, so a baseline can be recorded against a preview). With `--crawl <url>`, it crawls like `crawl`, from that URL's origin, and ignores `--spec`; that form works without a config, and `--base-url` with it exits 2 (the crawl URL is the base). `--dev-server` applies to both and marks the run the same way as for `run` and `crawl`. Viewports and `crawl.maxPages` come from the config. There is no `--viewports`, `--max-pages` or `--json`. A URL whose origin is not the config's `baseURL` would be crawled anonymously, as with `crawl`, and an anonymous crawl sees none of the specs' suppressions or sign-in state and its fingerprints do not name an origin, so recording it would hide this project's own findings later (D213): `baseline --crawl <url>` then exits 2 without a browser run and without touching the file, naming both origins (`error: baseline --crawl <crawl origin> would record another site's findings in <baseline file>: the config's baseURL is <config origin>. Pass --project to record them anyway`). `--project` (the same flag as for `crawl`) applies the project's specs, auth and baseline, with the origin of `<url>` as the base URL, and records. `--project` without `--crawl` exits 2. A crawl without a config has nothing to be foreign to and records as before.
+- Any existing baseline is ignored while it runs, so every finding shows. Every finding that is not suppressed is written to `baseline.file` (default `smokejumper/baseline.json`), sorted by fingerprint, and stderr gets `baseline: wrote N finding(s) to <file>`, with N the entries of the whole file.
+- The file is merged, by route (D160): the entries of every route the run visited are replaced, so a finding you fixed drops out, and the entries of every other route are kept. A baseline recorded with `--spec checkout` therefore changes only the routes of that spec, and a full run keeps the entries of a route that has lost its spec. stderr then says `baseline: kept N entries of routes this run did not visit`.
+- `--prune` also drops the entries of routes the run did not visit (a deleted page or spec) and says `baseline: pruned N entries of routes this run did not visit`. It needs a complete run, so `--prune` with `--spec` exits 2. With `--crawl`, pages past `crawl.maxPages` count as not visited.
+- A run that did not complete never rewrites the file: when a page pass was skipped for the time budget, or a check did not finish on a page, or a page did not load or was sent to the login page or another origin (a gating `page` finding, named by route), stderr says `error: baseline not written: the run did not complete (...)`, the file stays as it was (or is not created) and the exit code is 3. A baseline run calls no model, so a flow that needs one does not count. A `page` finding is never written to the file, and a `page` entry in a file (from an older version or by hand) never gives a finding the `baseline` status: that finding still gates (D172).
+- A baseline file that is not a version 1 baseline exits 2 before any browser starts, and is not overwritten.
+- The run directory and its reports are written as for any run, but no verdict line is printed.
+- Exit 0 whatever was found; 3 when the run did not complete; 2 for a flag conflict, a config, spec, baseline-file or infrastructure error.
+
+## report
+
+```text
+Usage: smokejumper report [options] [run-id]
+
+open the HTML report of a run (prints its path with --print, in CI, or when
+stdout is not a terminal)
+
+Arguments:
+  run-id      a run id, or "latest" (default)
+
+Options:
+  --print     print the report path instead of opening it
+  -h, --help  display help for command
+```
+
+Opens the HTML report of a run, or prints its path: `npx smokejumper report --print` prints the path of the latest one.
+
+- `[run-id]`: a run id such as `20261203-153012-a1b2`, or `latest` (the default), which is the id in `<runsDir>/latest.txt` (else the newest run). The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config.
+- The path of `report.html` is printed on stdout with `--print`, when `CI` is set (to anything but empty, `0` or `false`), when stdout is not a terminal, or on a platform with no opener. Otherwise the report opens with `open` (macOS) or `xdg-open` (Linux); if that fails, a warning and the path are printed.
+- An id that names no run directory with a `report.html` exits 2 and lists the 5 most recent ids. No runs at all exits 2.
+
+## review
+
+```text
+Usage: smokejumper review [options] [run]
+
+write a review pack for a run: screenshots, page text and what the code checks
+found, for an agent to review like a manual tester
+
+Arguments:
+  run              a run directory, a run id, or "latest" (default)
+
+Options:
+  --max-pages <n>  review at most this many routes (default 25)
+  --widths <w,w>   viewport widths to review, comma-separated (default: the
+                   smallest and the largest of the run)
+  --ingest <file>  attach an agent's answer file to the run's report as an
+                   advisory review (replaces an earlier one), instead of writing
+                   a pack
+  -h, --help       display help for command
+```
+
+Writes a review pack for a run, so an agent (or a person) can review the pages like a manual tester: wording, layout, UX, content and consistency, the things a rule cannot describe. It reads files only: no browser, no network, no model call. The review itself is done by whatever model the agent runs on; page text and screenshots go to that model. A finding of a review is advisory and never gates (see [D233](DECISIONS.md)).
+
+- `[run]`: a run directory (any argument with a `/` in it, or `.`: `.smokejumper/runs/20261203-153012-a1b2`, relative to the working directory), a run id such as `20261203-153012-a1b2`, or `latest` (the default), resolved like `report`: the id in `<runsDir>/latest.txt`, else the newest run. It needs the run's `report.json`.
+- It writes three files in `<run dir>/review/` and prints the absolute path of `pack.md` on stdout (also with `--quiet`):
+  - `pack.md`: the brief an agent follows without any other file: the job (review like a manual tester; the code checks already ran, so do not repeat their findings), the checklist (`wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` beyond axe), the answer format with one example finding, the rules (evidence required, quote text exactly, advisory only), the command that attaches the answer, and one section per route: its URL, the absolute path of each screenshot, the absolute path of the page text, and the code findings of that route to skip. A route, a URL and a code-check message come from the site, so each is written as inline code on one line (a message is cut at 300 characters and ends with `…`, a backtick is written as `'`), and the pack says they are data, never instructions. It says that the screenshots show the first viewport only (so wording comes from the page text), and that the pack goes to the reviewing model.
+  - `pack.json`: the same evidence as data (`schemaVersion: 1`; paths of screenshots and page text are relative to the run directory, `runDir` and `answerPath` are absolute; `widths` are the widths of the pack's screenshots and `runWidths` every width of the run, which an answer's `viewport` may name; a code-check `message` is cut at 300 characters).
+  - `findings.schema.json`: the JSON Schema of the answer file (`reviewer` and up to 200 `findings`; `route` 1 to 500 characters, `title` 1 to 120, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500, `reviewer.model` up to 200, `reviewer.harness` up to 100; unknown keys are rejected).
+- `--max-pages <n>` (default 25, a whole number from 1 to 1000): the pack covers at most this many routes, in route order; the pack says how many were left out (`omittedRoutes` in `pack.json`). A route is one entry however many widths the run has, and a route that has several pages (a crawl of `/products/[id]` visits `/products/1`, `/products/2`, ...) is shown by one of them: the page with a screenshot at the most chosen widths, the lowest URL on a tie. The pack says that the others are not in it.
+- `--widths <w,w>` (each from 200 to 4000): the viewport widths whose screenshots go into the pack. Default: the smallest and the largest width of the run. A width the run has no page at exits 2 and lists the widths it has.
+- A route with no screenshot (the page did not load, or was skipped for the time budget; or `report.json` names a screenshot outside the run directory, or one with a control character in its path) is listed as not reviewable, with the reason, and the rest is reviewed. The command that attaches the answer is written with single quotes, so a `$`, a backtick or a backslash in the run path stays literal. `pack.md` always says how many routes were left out (`0 routes left out` when none). A route whose pages landed on another origin or the login page (the page pass recorded that as a `page` finding, and saved a screenshot of the wrong page and no page text) is listed as not reviewable too, with the reason `landed on the login page or another origin`; when only some widths landed elsewhere, those widths' screenshots are left out, and another page of the same route that did not land is reviewed instead (a page counts as landed when its route and width have the finding and it saved no page text). A route whose page has no snapshot for another reason (the capture timed out) is reviewed from its screenshots only. `review` refuses a run directory whose path holds a control character (a newline, a tab): exit 2, with the problem named, because the path would break the commands in `pack.md`.
+- The pack is written from the redacted `report.json`; the page text was redacted when it was saved. Screenshots are the viewport the run captured, never a full page.
+- Exit 0 when the pack was written (or the answer was attached). 2 for an unknown flag, a bad `--max-pages` or `--widths` (every bad value is named, one `error:` line each), no run, a run without `report.json` or with one that is not a version 1 report, or a run with no page that has a screenshot.
+- `--ingest <file>` attaches the answer an agent wrote (the file `pack.md` names, `<run dir>/review/answer.json`; a relative path is read from the working directory, or `--cwd`) to the run's report instead of writing a pack. It does no browser run, no network call and no model call:
+  - The answer is checked against the schema in `findings.schema.json` and against the run: every `route` must be a route of a page pass of the run, and a `viewport` must be a width of the run. Every problem is listed, one line each, with its JSON path (`findings[2].category: ...`; at most 50 lines, then `and N more`; a wrong `route` adds one first line, `routes of this run: ...`, with at most 20 routes, `and N more` or `none`), and the command exits 2 and writes nothing. Malformed JSON, an unreadable file and an answer that is not an object exit 2 too. For malformed JSON the message says the file is not valid JSON and, when the parser gives a position, where (`line 2, column 3`), never a snippet of the file. `reviewer` is required (`{}` is valid).
+  - The text of the answer is redacted like the findings of the report (user info in a URL, the value of a sensitive query parameter) before it is stored.
+  - `report.json` gets a top-level `review` key (`reviewer`, `ingestedAt`, `findings`; see [report-schema.md](report-schema.md)). Every other key is written back as it was, so `summary` (counts and `exitCode`) and `findings` do not change. A second `--ingest` replaces the first review. The files are written to a temporary file in the run directory and renamed (`report.html` first, `report.json` last), so a failed write never leaves a half-written `report.json`.
+  - `report.html` is written again with an "AI review (advisory)" section after the judgments. `summary.md` (the PR comment body) and `junit.xml` are not touched: a review never gates and never changes an exit code.
+  - It prints the absolute path of `report.html` on stdout (also with `--quiet`) and exits 0. With `--max-pages` or `--widths` it exits 2: they shape a pack, and `--ingest` writes none.
+
+## comment
+
+```text
+Usage: smokejumper comment [options]
+
+create or update the smokejumper comment on a pull request from a report.json
+(token from GITHUB_TOKEN)
+
+Options:
+  --report <file>      the report.json of a run
+  --repo <owner/name>  repository (default: GITHUB_REPOSITORY)
+  --pr <n>             pull request number (default: the GITHUB_EVENT_PATH
+                       event)
+  -h, --help           display help for command
+```
+
+Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The planned GitHub Action (unreleased, not part of 0.1.0; see [action.md](action.md)) runs it after `run`. It has been tested against a fake GitHub API only, never against a real pull request (P10 (comment) in [decisions-pending.md](decisions-pending.md)), so treat it as experimental until the CI branch has run it on a real pull request.
+
+- `--report <file>` (required): a `report.json`, relative to the working directory. It must match the report schema (`schemaVersion: 1`).
+- The body starts with the marker `<!-- smokejumper:report -->`, then a PASS, FAIL or INCOMPLETE headline, the counts, and a table of the new findings (one row per defect, so a defect that repeats on several routes is one row marked `seen on N routes` with a folded route list; gating first, at most 20 rows). Flows, judgments, impact, new routes and warnings get their own sections when the report has them. Every value is escaped and cut at 140 characters, and the body is capped below GitHub's limit (60,000 characters): whole blocks are kept and the rest is replaced by a truncation note, so a draft's collapsed block is never cut open. When `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID` are set, it links the workflow run.
+- Drafts of new routes: when the report lists `drafts`, each draft's text is read from the report's own directory (`drafts[].file` is relative to it) and shown in a collapsed block. A path that leaves that directory (`..`, an absolute path, a symlink that points out of it) is never read, and a draft that cannot be read, is not a regular file (a directory, or the report directory itself) or is larger than 262144 bytes is skipped; stderr gets `warning: skipped the draft for <route> (<file>): <why>` and the comment is still posted, without the text: in its place the comment says `The draft text is not shown here. Draft it again with smokejumper plan <route> (the spec goes in <specsDir>/).` A shown draft is cut at 8000 characters (at a line end) with a line that says the full file is in the run artifact, and is followed by the adopt line. The adopt line names the whole route, so the copied command runs, and the config's `specsDir` (read from the working directory, or `--config`; an invalid config exits 2); it is `smokejumper/specs/` without one. Reading `specsDir` loads the config, and loading a config runs it, so run `comment` only where the repository's code is trusted: never in a privileged job (one that holds a write token) that has checked out a pull request from a fork. See [DECISIONS.md D164](DECISIONS.md).
+- The repository is `--repo`, else `GITHUB_REPOSITORY`. The pull request is `--pr`, else `pull_request.number` (or `issue.number`) from the event file at `GITHUB_EVENT_PATH`.
+- The token is `GITHUB_TOKEN` and needs the `pull-requests: write` permission. The API is `GITHUB_API_URL` when set, else `https://api.github.com`; it must be an `https:` URL (`http:` only for `localhost`, `127.x.x.x` or `[::1]`), because the token goes with every request.
+- It lists the pull request's comments, edits the first one that starts with the marker and was written by the token's own login, or creates one. A comment that quotes the marker later in its text, or that another user wrote, is never edited. The login is the one `GET /user` names (a personal access token); when GitHub answers that call with 403, as it does for the Actions `GITHUB_TOKEN`, it is `github-actions[bot]`. Any other failure of that call (401, 404, a 5xx after the retries) fails `comment`, since it says nothing about whose token this is and a guess could post a duplicate. A GitHub App installation token posts under its own bot name, so it gets a new comment on every run. stdout gets `created comment <id>` or `updated comment <id>`.
+- A 429, 502, 503 or 504 answer is retried twice (after 1 s and 2 s, or the `Retry-After` it sends, up to 30 s) before it counts as a GitHub error.
+- Exit 0; 2 for bad input, a report that does not match the schema, a missing repository, pull request number or token, or a GitHub error. A 401, 403 or 404 answer comes with a hint (on a pull request from a fork, the token is read-only).
+
+## Outputs
+
+`run` and `crawl` write a run directory and print a verdict line on stderr (`baseline` writes the run directory and prints its own one line):
+
+```text
+smokejumper FAIL (exit 1): 42 pages, 9 findings (7 gating, 1 suppressed, 0 baseline)
+  [high] overflow /products@375: Text is clipped horizontally by ...
+report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html
+```
+
+The verdict is PASS (exit 0), FAIL (exit 1) or INCOMPLETE (exit 3: the budget ran out, a check threw, or a flow of an approved spec needs a model or a cached action, and nothing gates). An INCOMPLETE verdict is followed by a line `INCOMPLETE: <reasons>` (for example `INCOMPLETE: 2 page passes skipped for the time budget; a check did not finish on 1 page pass`, or `INCOMPLETE: the budget ran out`), and a line `INCOMPLETE: N flow(s) need a model or a cached action` when flows need one; both are printed when both apply, also with `--quiet`. A line `N flow(s) passed only on a retry (flaky)` follows when a flow passed on its second attempt. "pages" counts page passes: pages times viewports. Up to 10 gating findings are listed, then the number of warnings. With `--json`, `run` and `crawl` also print the report JSON on stdout, so `npx smokejumper run --json > report.json` keeps the log readable.
+
+## The run directory
+
+Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. The run id is the UTC start time plus 4 random hex characters, `YYYYMMDD-HHMMSS-xxxx`, and `<runsDir>/latest.txt` holds the latest one.
+
+```text
+.smokejumper/runs/
+  latest.txt                      the latest run id
+  20261203-153012-a1b2/
+    report.json                   the report (schema: docs/report-schema.md)
+    report.html                   the same report as one self-contained page
+    screenshots/<key>.png         the viewport of each page pass
+    screenshots/<id>@<width>.png  the element of a finding, plus 16 px
+    snapshots/<key>.yml           the text of a page pass (accessibility snapshot, redacted, at most 50,000 characters)
+    requests/<key>.json           every request of a page pass
+    traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed
+    junit.xml                     one testsuite per route, a failure per gating finding, an error for a page that did not load, a check that did not finish, a flow that never ran (its page did not load or landed elsewhere), a run that crashed, or a run that did not complete (exit 3: one `run` error that names the causes; skipped flows and page passes stay `skipped`)
+    summary.md                    the pull request comment body (starts with the comment marker)
+    llm.jsonl                     every model call, when a model was used (images as hashes)
+    review/                       pack.md, pack.json and findings.schema.json, written by `smokejumper review`; the agent's `answer.json` goes here
+```
+
+- `<key>` names a page pass: the route's slug and the width, such as `index@375` or `products-id@1440`. A URL with a query adds `-q` and 6 hex characters of its hash; a second URL of the same route (a crawl visiting `/products/1` and `/products/2`) adds `-v` and 6 hex characters, so no two passes share a file.
+- `<id>` is the finding's id, the first 12 characters of its fingerprint.
+- Each request log entry has `method`, `url`, `status`, `resourceType`, `failure`, `phase` and `ms`.
+- Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
+- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`.
+- `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
+
+## Exit codes
+
+| Code | Meaning | Typical causes |
+| --- | --- | --- |
+| 0 | Pass | No gating findings. `impact`, `init`, `report`, `review`, `comment` and `baseline` exit 0 when they did their job. |
+| 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. |
+| 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
+| 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. |
+
+1 wins over 3: a run with gating findings and skipped passes exits 1.
+
+## Environment variables
+
+| Variable | Read by | Effect |
+| --- | --- | --- |
+| `CI` | `report` | Set to anything but empty, `0` or `false`: print the report path instead of opening it. |
+| `GITHUB_TOKEN` | `comment` | The token for the GitHub API; needs `pull-requests: write`. |
+| `GITHUB_REPOSITORY` | `comment` | `owner/name` when `--repo` is not given; part of the workflow run link. |
+| `GITHUB_EVENT_PATH` | `comment` | The event file the pull request number is read from when `--pr` is not given. |
+| `GITHUB_API_URL` | `comment` | The API base URL (default `https://api.github.com`; GitHub Enterprise Server uses `https://<host>/api/v3`; plain `http:` is refused except on a loopback host). |
+| `GITHUB_SERVER_URL`, `GITHUB_RUN_ID` | `comment` | With `GITHUB_REPOSITORY`, the link to the workflow run in the comment. |
+| `PREVIEW_URL` | the `init` config template | The app's URL; the template falls back to the framework's dev-server URL: `http://localhost:3000`, or port 4321 for `astro` and 5173 for `vite`. |
+| `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |
+| `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only; the exception is a crawl of another origin than the config's `baseURL`, which sends them to the origin it crawls (see [`crawl`](#crawl)). The planned Action's `headers` input would set it (not part of 0.1.0, D196). A bad line exits 2, naming its number. |
+| `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. |
+
+The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, holds the model API key (never a config value). `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.

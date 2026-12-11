@@ -1,0 +1,410 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
+import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesExcludeGlobs,type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
+import { captureAriaSnapshot } from './aria';
+import { findingId, fingerprint } from './findings';
+import { httpContextOptions, sendAccessTo } from './http-access';
+import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { redactText } from './redact';
+import { viewportFor } from './viewport';
+import type {
+  CheckPlugin,
+  CheckSession,
+  Evidence,
+  LinkStatusCache,
+  PageResult,
+  RawFinding,
+  RunOutcome,
+} from './types';
+
+/** One try and one retry (D139): a single slow or dropped first request must not gate a run. */
+export const NAVIGATION_ATTEMPTS = 2;
+
+export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**/sign-out*'];
+
+/** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
+const SNAPSHOT_MAX_CHARS = 50_000;
+const SNAPSHOT_TIMEOUT_MS = 10_000;
+
+export const MAX_CROPS = 20;
+const CROP_PADDING = 16;
+
+export interface PagePassInput {
+  browser: Browser;
+  route: string;
+  url: string;
+  width: number;
+  checks: CheckPlugin[];
+  checksConfig?: ChecksConfig;
+  storageState?: string;
+  /** Paths that count as the login page (landing on one is a gating finding); default `DEFAULT_LOGIN_PATHS`. */
+  loginPaths?: string[];
+  /** Config `http` (D154): headers for the page's origin, basic-auth credentials, the TLS opt-out. */
+  http?: HttpOptions;
+  /** Config `apiOrigins`, handed to every check. */
+  apiOrigins?: string[];
+  /**
+   * Origins besides the page's own whose links are kept in `PagePassResult.links`: the ones a crawl moved away from
+   * (`example.com` to `www.example.com`), so the caller can map them onto the crawl origin. Any other origin is dropped.
+   */
+  linkOrigins?: string[];
+  /** The pass belongs to a crawl: a landing hint names the start URL, not `baseURL` (D228). */
+  crawl?: boolean;
+  devServer: boolean;
+  links: LinkStatusCache;
+  excludes: string[];
+  runDir: string;
+  key: string;
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
+  onContext?: (context: BrowserContext) => Promise<void>;
+}
+
+export interface PagePassResult {
+  page: PageResult;
+  findings: RunOutcome['findings'];
+  links: string[];
+  warnings: string[];
+}
+
+export interface RequestLogEntry {
+  method: string;
+  url: string;
+  status?: number;
+  resourceType: string;
+  failure?: string;
+  phase: string;
+  ms?: number;
+}
+
+export function suppressionsFor(config: ChecksConfig | undefined, id: string): Suppression[] {
+  if (!config || !(id in CHECK_KEYS)) return [];
+  const entry = (config as Record<string, Record<string, Suppression[]> | undefined>)[id];
+  const kind = CHECK_KEYS[id as keyof ChecksConfig];
+  return entry?.[kind] ?? [];
+}
+
+/** `checks.duplicate-requests.crossOrigin` of a spec: count requests to other origins too (default: no). */
+export function duplicateCrossOriginFor(config: ChecksConfig | undefined): boolean {
+  return config?.['duplicate-requests']?.crossOrigin === true;
+}
+
+export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestLogEntry[] {
+  const log: RequestLogEntry[] = [];
+  const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number }>();
+  page.on('request', (req) => {
+    const entry: RequestLogEntry = {
+      method: req.method(),
+      // the request log is a run artifact people upload: a credential in a URL must not reach it (D178)
+      url: redactText(req.url()),
+      resourceType: req.resourceType(),
+      phase: phase(),
+    };
+    entries.set(req, { entry, t0: Date.now() });
+    log.push(entry);
+  });
+  page.on('response', (res) => {
+    const e = entries.get(res.request());
+    if (e) e.entry.status = res.status();
+  });
+  page.on('requestfinished', (req) => {
+    const e = entries.get(req);
+    if (e) e.entry.ms = Date.now() - e.t0;
+  });
+  page.on('requestfailed', (req) => {
+    const e = entries.get(req);
+    if (e) {
+      e.entry.failure = req.failure()?.errorText ?? 'failed';
+      e.entry.ms = Date.now() - e.t0;
+    }
+  });
+  return log;
+}
+
+export async function cropFinding(page: Page, selector: string, file: string): Promise<boolean> {
+  try {
+    const box = await page.locator(selector).first().boundingBox({ timeout: 2000 });
+    if (!box) return false;
+    const doc = await page.evaluate(() => ({
+      w: Math.max(document.documentElement.scrollWidth, window.innerWidth),
+      h: Math.max(document.documentElement.scrollHeight, window.innerHeight),
+    }));
+    const scrollX = await page.evaluate(() => window.scrollX);
+    const scrollY = await page.evaluate(() => window.scrollY);
+    const x = Math.max(0, box.x + scrollX - CROP_PADDING);
+    const y = Math.max(0, box.y + scrollY - CROP_PADDING);
+    const width = Math.min(doc.w - x, box.width + CROP_PADDING * 2);
+    const height = Math.min(doc.h - y, box.height + CROP_PADDING * 2);
+    if (width < 1 || height < 1) return false;
+    await page.screenshot({ path: file, clip: { x, y, width, height }, fullPage: true, timeout: 5000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function runPagePass(input: PagePassInput): Promise<PagePassResult> {
+  const started = Date.now();
+  const warnings: string[] = [];
+  const navigationMs = input.timeouts?.navigationMs ?? 30_000;
+  const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
+  const settleMs = input.timeouts?.settleMs ?? 500;
+  const viewport = viewportFor(input.width);
+  const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
+  const origin = new URL(input.url).origin;
+
+  await Promise.all(
+    ['screenshots', 'requests', 'traces'].map((d) => mkdir(join(input.runDir, d), { recursive: true })),
+  );
+
+  const context = await input.browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+    isMobile: viewport.isMobile,
+    hasTouch: viewport.isMobile,
+    ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
+    ...httpContextOptions(input.http),
+  });
+  try {
+    // tracing first: sendAccessTo sets the credentials, and a trace writes the options it starts with out in clear
+    await context.tracing.start({ screenshots: true, snapshots: true });
+    await sendAccessTo(context, input.http, origin);
+    await input.onContext?.(context);
+    // Each attempt gets its own page and its own check sessions, so a request that failed during a
+    // discarded attempt never reaches a check's findings or the request log (D139).
+    const startAttempt = async (): Promise<{
+      page: Page;
+      requestLog: RequestLogEntry[];
+      sessions: Array<{ plugin: CheckPlugin; session: CheckSession }>;
+    }> => {
+      const attemptPage = await context.newPage();
+      const attemptSessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks.map((plugin) => ({
+        plugin,
+        session: plugin.create({
+          route: input.route,
+          url: input.url,
+          origin,
+          viewport,
+          suppressions: suppressionsFor(input.checksConfig, plugin.id),
+          devServer: input.devServer,
+          phase: () => 'load',
+          links: input.links,
+          excludes,
+          ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
+          ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
+        }),
+      }));
+      const attemptLog = recordRequests(attemptPage);
+      // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)
+      const ready: Array<{ plugin: CheckPlugin; session: CheckSession }> = [];
+      for (const entry of attemptSessions) {
+        try {
+          await entry.session.setup(attemptPage);
+          ready.push(entry);
+        } catch (e) {
+          noteThrown(entry.plugin.id, 'setup', e);
+        }
+      }
+      return { page: attemptPage, requestLog: attemptLog, sessions: ready };
+    };
+
+    /** Checks that threw: the page may not be called clean for them (D140). */
+    const incomplete = new Set<string>();
+    const noteThrown = (checkId: string, phase: string, e: unknown): void => {
+      warnings.push(`check ${checkId} failed during ${phase}: ${(e as Error).message.split('\n')[0]}`);
+      incomplete.add(checkId);
+    };
+
+    let { page, requestLog, sessions } = await startAttempt();
+    let status: number | null = null;
+    let navigated = false;
+    let navigationError: string | null = null;
+    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
+      try {
+        const response = await page.goto(input.url, { waitUntil: 'load', timeout: navigationMs });
+        status = response?.status() ?? null;
+        navigated = true;
+        // a page that needed its retry is not clean: say so, the first error is otherwise lost (D207)
+        if (navigationError !== null) {
+          warnings.push(`navigation to ${input.url} failed once and succeeded on the retry: ${navigationError}`);
+        }
+      } catch (e) {
+        navigationError = (e as Error).message.split('\n')[0] as string;
+        if (attempt < NAVIGATION_ATTEMPTS) {
+          // Closing the page cancels a navigation that timed out and is still pending (it would swallow a retry).
+          await page.close().catch((closeError: unknown) => {
+            warnings.push(`could not close the page before the navigation retry: ${(closeError as Error).message.split('\n')[0]}`);
+          });
+          ({ page, requestLog, sessions } = await startAttempt());
+        }
+      }
+    }
+    if (!navigated) warnings.push(`navigation failed for ${input.url}: ${navigationError}`);
+
+    // A page that landed on another origin, or on the login page for a spec that signs in, is not the page
+    // the spec asked for: record that and run no check on it (D141).
+    const classify = (): LandingProblem | null =>
+      classifyLanding(input.url, page.url(), {
+        loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS,
+        signedIn: input.storageState !== undefined,
+      });
+    let landing = navigated ? classify() : null;
+
+    if (navigated && landing === null) {
+      try {
+        await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
+      } catch {
+        warnings.push(`network did not go idle within ${networkIdleMs} ms on ${input.url}; continuing`);
+      }
+      await page.waitForTimeout(settleMs);
+      // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.
+      landing = classify();
+    }
+    if (navigated && landing === null) {
+      // not a finding: a canonical redirect (`/dashboard` to `/dashboard/overview`) is normal, but the checks ran
+      // on another page than the one asked for, and a report reader should be able to see that (D175)
+      const asked = new URL(input.url).pathname.replace(/\/+$/, '') || '/';
+      const landed = new URL(page.url()).pathname.replace(/\/+$/, '') || '/';
+      if (asked !== landed) warnings.push(`landed on ${landed} instead of ${asked}; checked where it landed`);
+    }
+
+    if (navigated && landing === null) {
+      for (const { plugin, session } of sessions) {
+        try {
+          await session.collect(page);
+        } catch (e) {
+          noteThrown(plugin.id, 'collect', e);
+        }
+      }
+    }
+
+    const raw: Array<{ finding: RawFinding }> = [];
+    if (!navigated) {
+      raw.push({
+        finding: {
+          checkId: 'page',
+          target: 'unreachable',
+          severity: 'high',
+          gating: true,
+          message: `Page did not load: ${navigationError}`,
+        },
+      });
+    }
+    if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url(), { crawl: input.crawl === true }) });
+    const metrics: Record<string, number | null> = {};
+    for (const { plugin, session } of landing === null ? sessions : []) {
+      try {
+        for (const finding of await session.evaluate()) raw.push({ finding });
+      } catch (e) {
+        noteThrown(plugin.id, 'evaluate', e);
+      }
+      try {
+        Object.assign(metrics, session.metrics?.() ?? {});
+      } catch (e) {
+        noteThrown(plugin.id, 'metrics', e);
+      }
+      try {
+        warnings.push(...(session.warnings?.() ?? []));
+      } catch (e) {
+        noteThrown(plugin.id, 'warnings', e);
+      }
+    }
+
+    let links: string[] = [];
+    if (navigated && landing === null) {
+      try {
+        const hrefs = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href),
+        );
+        const pageOrigin = new URL(page.url()).origin;
+        const seen = new Set<string>();
+        for (const href of hrefs) {
+          let u: URL;
+          try {
+            u = new URL(href);
+          } catch {
+            continue;
+          }
+          if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
+          if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
+          u.hash = '';
+          if (matchesExcludeGlobs(excludes, u.pathname)) continue;
+          seen.add(u.href);
+        }
+        links = [...seen];
+      } catch (e) {
+        warnings.push(`could not read links: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    const screenshotRel = `screenshots/${input.key}.png`;
+    let screenshot: string | undefined;
+    if (navigated) {
+      try {
+        await page.screenshot({ path: join(input.runDir, screenshotRel), timeout: 10_000 });
+        screenshot = screenshotRel;
+      } catch (e) {
+        warnings.push(`screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    // The page text for the review pack (D232). Not taken on a page that landed elsewhere (another origin, the login
+    // page): that is not the page the spec asked for. The same redaction as every other run artifact (D178).
+    const snapshotRel = `snapshots/${input.key}.yml`;
+    let snapshot: string | undefined;
+    if (navigated && landing === null) {
+      try {
+        // Redact the whole text, then cut: a cut first could split user info before its "@" and leave part of the password (D232).
+        const redacted = redactText(await captureAriaSnapshot(page, Infinity, SNAPSHOT_TIMEOUT_MS));
+        const text = redacted.length > SNAPSHOT_MAX_CHARS ? `${redacted.slice(0, SNAPSHOT_MAX_CHARS)}\n[truncated]` : redacted;
+        await mkdir(join(input.runDir, 'snapshots'), { recursive: true });
+        await writeFile(join(input.runDir, snapshotRel), text);
+        snapshot = snapshotRel;
+      } catch (e) {
+        warnings.push(`snapshot failed: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
+    const requestLogRel = `requests/${input.key}.json`;
+    const traceRel = `traces/${input.key}.zip`;
+    const hasReal = raw.some((r) => r.finding.suppressedBy === undefined);
+
+    const findings: RunOutcome['findings'] = [];
+    let crops = 0;
+    for (const { finding } of raw) {
+      const id = findingId(fingerprint(finding.checkId, input.route, finding.target));
+      const evidence: Evidence = { requestLog: requestLogRel };
+      if (screenshot) evidence.screenshot = screenshot;
+      if (navigated && finding.selector && finding.suppressedBy === undefined && crops < MAX_CROPS) {
+        const rel = `screenshots/${id}@${input.width}.png`;
+        if (await cropFinding(page, finding.selector, join(input.runDir, rel))) {
+          evidence.screenshot = rel;
+          crops++;
+        }
+      }
+      if (hasReal) evidence.trace = traceRel;
+      findings.push({ ...finding, route: input.route, url: input.url, viewport: input.width, evidence });
+    }
+
+    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(requestLog, null, 2) + '\n');
+    if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
+    else await context.tracing.stop();
+
+    const result: PageResult = {
+      route: input.route,
+      url: input.url,
+      viewport: input.width,
+      kind: 'page',
+      status,
+      durationMs: Date.now() - started,
+      metrics,
+      requestLog: requestLogRel,
+    };
+    if (screenshot) result.screenshot = screenshot;
+    if (snapshot) result.snapshot = snapshot;
+    if (hasReal) result.trace = traceRel;
+    if (incomplete.size > 0) result.incomplete = [...incomplete];
+    return { page: result, findings, links, warnings };
+  } finally {
+    await context.close();
+  }
+}

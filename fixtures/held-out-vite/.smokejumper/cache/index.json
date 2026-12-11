@@ -1,0 +1,26 @@
+{
+  "entries": {
+    "9808422fa5934868": {
+      "actions": [
+        {
+          "kind": "click",
+          "target": {
+            "name": "Reports",
+            "role": "link"
+          }
+        }
+      ],
+      "domFingerprint": "1956e501481422d6cefccf06929effd1bceb541526b6478ee0623ae91b8a21db",
+      "flowId": "open-weekly-summaries",
+      "key": "9808422fa5934868",
+      "kind": "step",
+      "resolvedBy": "rules",
+      "stepIndex": 0,
+      "stepText": "Click Reports",
+      "updatedAt": "2026-12-06T12:46:05.709Z"
+    }
+  },
+  "route": "/",
+  "specId": "index",
+  "version": 1
+}

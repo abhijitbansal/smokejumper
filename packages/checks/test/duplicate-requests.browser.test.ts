@@ -1,0 +1,153 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { fingerprint } from '@smokejumper/core';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { duplicateRequests } from '../src/index';
+import { createEnv, summarize, type Env } from './helpers';
+
+describe('duplicate-requests check', () => {
+  let env: Env;
+  let flakyHits = 0;
+  beforeAll(async () => {
+    env = await createEnv({
+      routes: {
+        '/api/cart': respond.json(200, { items: [] }),
+        '/api/poll': respond.json(200, { ok: true }),
+        '/api/products': respond.json(200, []),
+        '/api/flaky': (req, res) => {
+          flakyHits++;
+          return flakyHits === 1 ? respond.status(503)(req, res) : respond.json(200, { ok: true })(req, res);
+        },
+      },
+    });
+  });
+  afterAll(() => env.close());
+
+  const run = (path: string, extra: Partial<Parameters<Env['run']>[0]> = {}) =>
+    env.run({ path: `/duplicate-requests/${path}`, checks: [duplicateRequests], ...extra });
+
+  it('flags the same fetch fired twice at once', async () => {
+    const r = await run('trigger-double-fetch.html');
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({
+      checkId: 'duplicate-requests',
+      severity: 'medium',
+      gating: true,
+      target: 'GET /api/cart',
+    });
+    expect(r.findings[0]!.details).toMatchObject({ count: 2, devServer: false });
+  });
+
+  it('does not gate in a dev server', async () => {
+    const r = await run('trigger-double-fetch.html', { devServer: true });
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ gating: false });
+    expect(r.findings[0]!.suppressedBy).toBeUndefined();
+    expect(r.findings[0]!.details).toMatchObject({ devServer: true });
+  });
+
+  it('keeps an allowed duplicate as a suppressed, non-gating finding', async () => {
+    const r = await run('trigger-double-fetch.html', {
+      checksConfig: { 'duplicate-requests': { allow: [{ pattern: 'GET /api/cart', reason: 'known' }] } },
+    });
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ gating: false, suppressedBy: { pattern: 'GET /api/cart' } });
+  });
+
+  it.each(['clean-single-fetch', 'clean-polling', 'clean-prefetch', 'clean-prefetch-header'])(
+    'raises nothing on %s',
+    async (name) => {
+      const r = await run(`${name}.html`);
+      expect(summarize(r), name).toEqual([]);
+    },
+  );
+
+  it('raises nothing for a retry after a 503', async () => {
+    flakyHits = 0;
+    const r = await run('clean-retry-503.html');
+    expect(flakyHits).toBe(2);
+    expect(summarize(r)).toEqual([]);
+  });
+});
+
+describe('duplicate-requests check across origins (Task 5.2)', () => {
+  const cors = { 'access-control-allow-origin': '*' };
+  const doc = (script: string) =>
+    respond.html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><script>${script}</script></main></body></html>`);
+  const twice = (url: string, init = '') => `fetch('${url}'${init}).catch(function () {}); fetch('${url}'${init}).catch(function () {});`;
+  let env: Env;
+  let thirdParty: TestServer;
+  let api: TestServer;
+  beforeAll(async () => {
+    thirdParty = await startServer({ routes: { '/beacon': respond.json(200, { ok: true }, cors), '/api/cart': respond.json(200, { items: [] }, cors) } });
+    api = await startServer({ routes: { '/orders': respond.json(200, { ok: true }, cors), '/api/cart': respond.json(200, { items: [] }, cors) } });
+    env = await createEnv({
+      routes: {
+        '/api/cart': respond.json(200, { items: [] }),
+        '/x/trigger-own-and-cross-origin.html': doc(`${twice('/api/cart')} ${twice(`${thirdParty.url}/api/cart`)}`),
+        '/x/trigger-two-cross-origins.html': doc(`${twice(`${thirdParty.url}/api/cart`)} ${twice(`${api.url}/api/cart`)}`),
+        '/x/trap-third-party-beacon.html': doc(twice(`${thirdParty.url}/beacon`, "")),
+        '/x/trap-third-party-same-path.html': doc(twice(`${thirdParty.url}/api/cart`)),
+        '/x/trigger-same-origin.html': doc(twice('/api/cart')),
+        '/x/trigger-api-origin.html': doc(twice(`${api.url}/orders`)),
+      },
+    });
+  });
+  afterAll(async () => {
+    await env.close();
+    await thirdParty.close();
+    await api.close();
+  });
+
+  const run = (name: string, extra: Partial<Parameters<Env['run']>[0]> = {}) => env.run({ path: `/x/${name}.html`, checks: [duplicateRequests], ...extra });
+
+  it('a third-party beacon fired twice does not gate, while the beacon really was sent twice', async () => {
+    const r = await run('trap-third-party-beacon');
+    expect(thirdParty.requests.filter((q) => q.url === '/beacon')).toHaveLength(2);
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([]);
+  });
+
+  it('a same-origin double fetch still gates (positive control for the trap above)', async () => {
+    const r = await run('trigger-same-origin');
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: 'GET /api/cart', selector: undefined, suppressed: false }]);
+  });
+
+  it('a third-party host that serves the same path as the app is still ignored', async () => {
+    const r = await run('trap-third-party-same-path');
+    expect(thirdParty.requests.filter((q) => q.url === '/api/cart')).toHaveLength(2);
+    expect(summarize(r)).toEqual([]);
+  });
+
+  it('crossOrigin: true counts the third-party beacon again, naming its host in the target', async () => {
+    const r = await run('trap-third-party-beacon', { checksConfig: { 'duplicate-requests': { allow: [], crossOrigin: true } } });
+    expect(r.warnings).toEqual([]);
+    expect(summarize(r)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${new URL(thirdParty.url).host}/beacon`, selector: undefined, suppressed: false }]);
+  });
+
+  // D211: the fingerprint drops a leading `scheme://host`, so a cross-origin target that carried the full URL collided
+  // with the same path on the page's own origin
+  it('a doubled own path and the same path doubled on another origin are two findings with two fingerprints', async () => {
+    const r = await run('trigger-own-and-cross-origin', { checksConfig: { 'duplicate-requests': { allow: [], crossOrigin: true } } });
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => f.target).sort()).toEqual(['GET /api/cart', `GET ${new URL(thirdParty.url).host}/api/cart`]);
+    expect(new Set(r.findings.map((f) => fingerprint('duplicate-requests', f.route, f.target))).size).toBe(2);
+  });
+
+  it('the same path doubled on two other origins is two findings with two fingerprints (positive control)', async () => {
+    const r = await run('trigger-two-cross-origins', { checksConfig: { 'duplicate-requests': { allow: [], crossOrigin: true } } });
+    expect(r.warnings).toEqual([]);
+    expect(r.findings.map((f) => f.target).sort()).toEqual(
+      [`GET ${new URL(thirdParty.url).host}/api/cart`, `GET ${new URL(api.url).host}/api/cart`].sort(),
+    );
+    expect(new Set(r.findings.map((f) => fingerprint('duplicate-requests', f.route, f.target))).size).toBe(2);
+  });
+
+  it('a double fetch to an apiOrigins host gates by default; an unlisted host does not', async () => {
+    const listed = await run('trigger-api-origin', { apiOrigins: [api.url] });
+    expect(listed.warnings).toEqual([]);
+    expect(summarize(listed)).toEqual([{ check: 'duplicate-requests', severity: 'medium', gating: true, target: `GET ${new URL(api.url).host}/orders`, selector: undefined, suppressed: false }]);
+    const unlisted = await run('trigger-api-origin');
+    expect(summarize(unlisted)).toEqual([]);
+  });
+});

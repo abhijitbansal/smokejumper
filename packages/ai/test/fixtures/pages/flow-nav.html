@@ -1,0 +1,18 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Nav</title></head>
+<body><main><h1>Nav</h1>
+<!-- each button moves the address bar without loading a page; the labels share no substring, because a rule step matches a name by substring -->
+<button data-to="/orders">Alpha</button>
+<button data-to="/cart-error">Bravo</button>
+<button data-to="/search?q=sale">Charlie</button>
+<button data-to="/cart/42">Delta</button>
+<button data-to="/cart">Echo</button>
+<button data-to="/search?q=salesman">Foxtrot</button>
+<button data-to="/">Hotel</button>
+<button data-to="/shop/cart">Juliet</button>
+<button data-to="/login?next=/cart">Kilo</button>
+</main>
+<script>
+document.querySelectorAll('button[data-to]').forEach(function (b) {
+  b.addEventListener('click', function () { history.pushState({}, '', b.getAttribute('data-to')); });
+});
+</script></body></html>

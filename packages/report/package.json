@@ -1,0 +1,12 @@
+{
+  "name": "@smokejumper/report",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@smokejumper/core": "workspace:*"
+  }
+}
