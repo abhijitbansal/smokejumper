@@ -53,6 +53,11 @@ const judgment = { specId: 'checkout', index: 0, verdict: 'pass', reason: 'The t
 const { evidence: _judgmentEvidence, ...minimalJudgment } = judgment;
 const withJudgment = (over: Record<string, unknown>) => ({ ...valid, judgments: [{ ...judgment, ...over }] });
 const withFinding = (over: Record<string, unknown>) => ({ ...valid, findings: [{ ...finding, ...over }] });
+/** An answer whose one judgment has no `key` at all (deleted, not set to `undefined`): the JSON Schema `required` check sees a missing key. */
+const withoutJudgmentKey = (key: string) => {
+  const { [key]: _gone, ...rest } = judgment as Record<string, unknown>;
+  return { ...valid, judgments: [rest] };
+};
 const without = (key: string) => {
   const { [key]: _gone, ...rest } = finding as Record<string, unknown>;
   return { ...valid, findings: [rest] };
@@ -100,10 +105,10 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['a judgment verdict outside the list', withJudgment({ verdict: 'maybe' }), false],
   ['a judgment verdict of the wrong case', withJudgment({ verdict: 'Pass' }), false],
   ['an unknown key in a judgment', withJudgment({ extra: 1 }), false],
-  ['a judgment without specId', withJudgment({ specId: undefined }), false],
-  ['a judgment without index', withJudgment({ index: undefined }), false],
-  ['a judgment without verdict', withJudgment({ verdict: undefined }), false],
-  ['a judgment without reason', withJudgment({ reason: undefined }), false],
+  ['a judgment without specId', withoutJudgmentKey('specId'), false],
+  ['a judgment without index', withoutJudgmentKey('index'), false],
+  ['a judgment without verdict', withoutJudgmentKey('verdict'), false],
+  ['a judgment without reason', withoutJudgmentKey('reason'), false],
   ['a judgment reason of 500 characters', withJudgment({ reason: 'a'.repeat(500) }), true],
   ['a judgment reason of 501 characters', withJudgment({ reason: 'a'.repeat(501) }), false],
   ['an empty judgment reason', withJudgment({ reason: '' }), false],
