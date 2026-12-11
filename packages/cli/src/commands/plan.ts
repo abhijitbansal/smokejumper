@@ -1,5 +1,4 @@
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, DEFAULT_EXCLUDES, InfraError, redactText } from '@smokejumper/core';
@@ -10,8 +9,6 @@ import {
   matchesExcludeGlobs,
   resolveSpecUrl,
   routeMatches,
-  serializeSpec,
-  specFileName,
   type ResolvedConfig,
   type Spec,
 } from '@smokejumper/spec';
@@ -20,6 +17,7 @@ import type { Io } from '../io';
 import { redactTyped } from '../text';
 import { draftSpecUrl, draftUrl } from './drafts';
 import { OFF_ORIGIN_ERROR, visit, type Crawled } from './page-data';
+import { writeDrafts } from './plan-write';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, type GlobalOptions } from './shared';
 
 export interface PlanOptions extends GlobalOptions {
@@ -248,25 +246,12 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       })),
     );
 
-    await mkdir(specsDir, { recursive: true });
-    const taken = new Set((await readdir(specsDir)).filter((n) => n.endsWith('.md')));
-    const written: Array<{ file: string; route: string }> = [];
-    for (const { page, draft } of drafts) {
-      for (;;) {
-        // named from the redacted route: the file name is printed, and a `;jsessionid=` in a route is a credential
-        const name = specFileName(redactText(routeOf(page)), taken);
-        taken.add(name);
-        try {
-          // a route that carries the base path runs where it was drafted only with the url that is left of it (D228 (4), D230)
-          const url = draftSpecUrl(baseURL, routeOf(page));
-          await writeFile(join(specsDir, name), serializeSpec(url === undefined ? draft.frontmatter : { ...draft.frontmatter, url }, draft.body), { flag: 'wx' });
-          written.push({ file: relative(config.root, join(specsDir, name)), route: routeOf(page) });
-          break;
-        } catch (e) {
-          if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
-        }
-      }
-    }
+    const written = await writeDrafts({
+      specsDir,
+      root: config.root,
+      baseURL,
+      drafts: drafts.map(({ page, draft }) => ({ route: routeOf(page), draft })),
+    });
     const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
     const kinds = byModel === 0 ? 'skeletons' : byModel === drafts.length ? `${byModel} by the model` : `${byModel} by the model, ${drafts.length - byModel} skeletons`;
     io.err(
