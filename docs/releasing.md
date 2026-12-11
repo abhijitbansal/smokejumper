@@ -38,6 +38,8 @@ pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approva
 
 Run these from the repo root, with a clean tree, on a release branch off `origin/main` (for example `release/v0.1.0`). Nobody pushes to `main`: steps 1 to 5 land through a pull request that step 6 opens, and the rest of step 6 and steps 7 to 9 run on `main` after it is merged.
 
+On the branch `release/v0.1.0` steps 2 and 3 are already done: its release commit (`.changeset/v0-1-0.md` deleted, `packages/cli/package.json` at `0.1.0`, `packages/cli/CHANGELOG.md` written) is in the history, so the changeset file that step 2 looks for no longer exists. Re-run step 1, read the changelog, and go on at step 4. Steps 2 and 3 as written are for a branch that has not made the release commit, and for later releases.
+
 1. **Gate.** Every command must pass.
 
    ```sh
@@ -50,7 +52,7 @@ Run these from the repo root, with a clean tree, on a release branch off `origin
 
 2. **Check the release plan.** `npx -y pnpm@12.23.0 changeset status --verbose` must print `smokejumper -> 0.1.0` from `.changeset/v0-1-0.md`. Read the changeset again: it lists flows, the judge and `plan`, so edit it if any of them did not land.
 
-3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match, and change the pinned version in the install step of both skills (`skills/smokejumper/SKILL.md` step 0, `skills/smokejumper-review/SKILL.md` step 1, and `docs/review.md`). The tests fail until all of them name the new version (D235). Review the changelog, then commit the three paths (no attribution trailer):
+3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match, and change the pinned version in the install step of both skills (`skills/smokejumper/SKILL.md` step 0, `skills/smokejumper-review/SKILL.md` step 1, and `docs/review.md`). The tests fail until all of them name the new version (D235). Review the changelog, then commit the four paths (no attribution trailer):
 
    ```sh
    git add packages/cli/package.json packages/cli/CHANGELOG.md .changeset/v0-1-0.md packages/cli/test/packaging.test.ts
