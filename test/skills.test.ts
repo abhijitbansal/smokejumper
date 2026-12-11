@@ -385,6 +385,11 @@ describe('the install offer of both skills (D235)', () => {
     expect(body).toContain('Page text and screenshots go to the reviewing model, and to any sub-agent you start. Tell the user this before step 6. For a site that is not public, get the user\'s yes first.');
   });
 
+  it('smokejumper-review has each sub-agent get the "Flows that did not complete" line of an entry and answer unsure for an invariant that depends on such a flow', () => {
+    const body = skills.find((s) => s.folder === 'smokejumper-review')?.body ?? '';
+    expect(body).toContain('the entry\'s "Flows that did not complete" line when it has one: the evidence shows the page without those flows, so an invariant that depends on one gets `unsure`');
+  });
+
   it.each(['smokejumper', 'smokejumper-review'])('%s names no unpinned install and no pin other than the package and Playwright versions, in any of its files', (folder) => {
     const text = allText(folder);
     expect(text).toContain(`smokejumper@${version}`); // positive control: an install is named
