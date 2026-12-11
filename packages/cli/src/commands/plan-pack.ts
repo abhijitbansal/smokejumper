@@ -15,6 +15,14 @@ import { launchBrowser } from './shared';
 const MAX_LINKS = 100;
 const MAX_LINE_CHARS = 300;
 const MAX_TITLE_SHOWN = 300;
+/** The longest page text file of the pack, as many characters as the planner prompt of the model path holds; a longer text is cut and ends with `[truncated]`. */
+const MAX_PAGE_TEXT_CHARS = 12_000;
+
+/** The page text as the pack stores it: redacted whole, then cut (D232: a cut first could end inside user info, before its "@", and the redaction would no longer see it). */
+function packPageText(text: string): string {
+  const redacted = redactText(text);
+  return redacted.length > MAX_PAGE_TEXT_CHARS ? `${redacted.slice(0, MAX_PAGE_TEXT_CHARS)}\n[truncated]` : redacted;
+}
 
 /**
  * The links of a page that go into the pack: http(s) links to the origin of the base URL (no `mailto:`, `javascript:` or
@@ -185,7 +193,7 @@ export async function runPlanPack(io: Io, setup: PlanSetup, routeArg: string | u
     const snapshot = join('plan', `${n}.yml`);
     if (page.screenshot) await writeFile(join(runDir, screenshot), page.screenshot);
     // the page text goes to the agent's model: redacted like a finding (D178), as the pack of `review` reads its snapshots
-    await writeFile(join(runDir, snapshot), `${redactText(page.ariaSnapshot)}\n`);
+    await writeFile(join(runDir, snapshot), `${packPageText(page.ariaSnapshot)}\n`);
     routes.push({
       // the route is redacted too (`;jsessionid=` in a path is a credential): the agent answers with this form and so does the spec (D237)
       route: redactText(routeOf(page)),

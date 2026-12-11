@@ -48,7 +48,8 @@ export async function visit(
       url: page.url(),
       pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,
       title: await page.title(),
-      ariaSnapshot: await captureAriaSnapshot(page),
+      // the whole text: a caller that writes it somewhere redacts first and cuts after (a cut first can split user info before its "@", D232); the planner prompts cut it themselves
+      ariaSnapshot: await captureAriaSnapshot(page, Infinity),
       links,
       ...(withScreenshot ? { screenshot: await page.screenshot({ type: 'png' }) } : {}),
     };

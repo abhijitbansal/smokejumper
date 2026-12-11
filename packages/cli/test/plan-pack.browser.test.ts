@@ -92,6 +92,33 @@ describe('plan --pack', () => {
     for (const name of ['pack.md', 'pack.json', '1.yml']) expect(await readFile(join(dir, name), 'utf8'), name).not.toContain('abc123secret');
   });
 
+  // D232: redact the whole text, then cut. A cut first can end inside user info, before its "@", and the redaction no longer sees it.
+  it('redacts the page text before it cuts it at 12,000 characters, so user info that the cut would split does not reach the pack', async () => {
+    const credential = 'https://ci:hunter2@internal.example/x';
+    const packText = async (body: string) => {
+      const own = await startServer({ routes: { '/': respond.html(page(body)) } });
+      try {
+        const cwd = await tempProject({ 'smokejumper.config.ts': config().replace(site.url, own.url) }, { linkCli: true });
+        expect((await runCli(['plan', '/', '--pack'], { cwd })).code).toBe(0);
+        return await readFile(join(await runDirOf(cwd), 'plan', '1.yml'), 'utf8');
+      } finally {
+        await own.close();
+      }
+    };
+    // the probe: where the text of a paragraph starts in the page text file
+    const start = (await packText('<p>MARKER</p>')).indexOf('MARKER');
+    expect(start).toBeGreaterThan(0);
+    // the padding puts the "@" of the credential at character 12,000: the text that is cut ends in "https://ci:hunter2"
+    const padding = 'a'.repeat(12_000 - start - 1 - 'https://ci:hunter2'.length);
+
+    const text = await packText(`<p>${padding} ${credential}</p>`);
+
+    // (booleans, not toContain: the text is 12,000 characters long and would fill the failure message)
+    expect(text.includes('hunter2'), 'the password reached the page text file').toBe(false);
+    expect(text.includes('https://REDACTED@'), 'the credential was in the part that is kept, and was redacted').toBe(true);
+    expect(text.trimEnd().endsWith('[truncated]'), 'the text was cut').toBe(true);
+  });
+
   it('holds only same-origin http(s) links, each clipped to 300 characters, and no other site, script or mail link', async () => {
     const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
 
