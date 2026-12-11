@@ -369,6 +369,19 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       ];
       scheduled = work.length;
       await pool(work, plan.concurrency, (w) => w());
+      // A spec with invariants and no flows has no flow pass, so nothing reloads and judges it. With no model, its
+      // judge input is what its widest page pass saw: the same page, no extra browser work (D236). That pass saved a
+      // snapshot only when the page landed on the app origin and not on the login page (D232, D141).
+      if (deps.captureJudgeInputs && !deps.judge) {
+        for (const t of plan.targets) {
+          if (t.spec.frontmatter.invariants.length === 0 || t.spec.frontmatter.flows.length > 0 || t.viewports.length === 0) continue;
+          const width = Math.max(...t.viewports);
+          const url = resolveSpecUrl(plan.baseURL, t.url);
+          const seen = pages.find((p) => p.kind === 'page' && p.specId === t.spec.id && p.viewport === width && p.url === url);
+          if (!seen?.screenshot || !seen.snapshot) continue;
+          judgeInputs.push({ specId: t.spec.id, route: t.spec.frontmatter.route, url, viewport: width, screenshot: seen.screenshot, snapshot: seen.snapshot, reason: 'no model' });
+        }
+      }
     } else {
       const crawl = plan.crawl;
       if (!crawl) throw new InfraError('crawl mode needs plan.crawl');

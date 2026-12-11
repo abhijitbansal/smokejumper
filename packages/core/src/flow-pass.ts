@@ -183,6 +183,39 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     let landing = navigated ? classify() : null;
 
     const flows: FlowResult[] = [];
+    /**
+     * The spec's page again, after the flows (invariants describe it, and the flows may have left the browser on another
+     * one). False, with a warning that starts with `skipped`, when the reload fails or lands on the login page or another
+     * origin: judging or saving that page would give a wrong verdict (D135, D228).
+     */
+    const reloadSpecPage = async (skipped: string): Promise<boolean> => {
+      try {
+        await page.goto(url, { waitUntil: 'load', timeout: navigationMs });
+        await page.waitForLoadState('networkidle', { timeout: networkIdleMs }).catch(() => undefined);
+        await page.waitForTimeout(settleMs);
+        // a flow that signs out sends the reload to the login page; the flows already ran on the right page, so this
+        // is a warning, no finding (D135)
+        const after = classify();
+        if (after === null) return true;
+        const landed = new URL(page.url());
+        const where = landed.origin === new URL(url).origin ? landed.pathname : `${landed.origin}${landed.pathname}`;
+        warnings.push(`${skipped} for ${spec.id}: after the flows the page was sent to ${where} (${after})`);
+      } catch (e) {
+        // the browser still stands where the flows left it (a login or a confirmation page): judging that page is the F16 failure (D228)
+        warnings.push(`${skipped} for ${spec.id}: could not reload ${url} after the flows: ${(e as Error).message.split('\n')[0]}`);
+      }
+      return false;
+    };
+    const saveInput = async (reason: JudgeInput['reason']): Promise<void> => {
+      // a page on another origin is not the app: nothing is saved there, as the CLI judge sends nothing
+      if (new URL(page.url()).origin !== new URL(input.baseURL).origin) return;
+      try {
+        judgeInputs.push({ specId: spec.id, route, url, viewport: input.width, ...(await saveJudgeInput(page, spec.id, input.runDir)), reason });
+      } catch (e) {
+        warnings.push(`judge input not saved for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+      }
+    };
+    let capturePending = false;
     const judgments: Judgment[] = [];
     const judgeInputs: JudgeInput[] = [];
     if (navigated && landing === null) {
@@ -217,54 +250,26 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
           }),
         );
       }
-      if ((input.judge || input.captureJudgeInputs) && spec.frontmatter.invariants.length > 0) {
+      if (input.judge && spec.frontmatter.invariants.length > 0) {
         phase = 'judge';
-        let judgeSkipped = false;
-        if (flows.length > 0) {
-          // invariants describe the spec's page; the flows may have left the browser on another one
-          try {
-            await page.goto(url, { waitUntil: 'load', timeout: navigationMs });
-            await page.waitForLoadState('networkidle', { timeout: networkIdleMs }).catch(() => undefined);
-            await page.waitForTimeout(settleMs);
-            // a flow that signs out sends the reload to the login page: judging that page would send its snapshot to the
-            // model and give a wrong verdict. The flows already ran on the right page, so this is a warning, no finding (D135)
-            const after = classify();
-            if (after !== null) {
-              const landed = new URL(page.url());
-              const where = landed.origin === new URL(url).origin ? landed.pathname : `${landed.origin}${landed.pathname}`;
-              warnings.push(`judge skipped for ${spec.id}: after the flows the page was sent to ${where} (${after})`);
-              judgeSkipped = true;
-            }
-          } catch (e) {
-            // the browser still stands where the flows left it (a login or a confirmation page): judging that page is
-            // the F16 failure, so the judge is skipped here too (D228)
-            warnings.push(`judge skipped for ${spec.id}: could not reload ${url} after the flows: ${(e as Error).message.split('\n')[0]}`);
-            judgeSkipped = true;
-          }
-        }
-        if (!judgeSkipped) {
+        if (flows.length === 0 || (await reloadSpecPage('judge skipped'))) {
           // why no model verdict was made, when none was (D236); null when the model judged
-          let reason: JudgeInput['reason'] | null = 'no model';
-          if (input.judge) {
-            try {
-              const made = await input.judge.judge(page, { spec, runDir: input.runDir, baseURL: input.baseURL });
-              judgments.push(...made);
-              reason = agentJudgeReason(made);
-            } catch (e) {
-              if ((e as Error).name === 'CacheError') throw e;
-              warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
-              reason = 'call failed';
-            }
+          let reason: JudgeInput['reason'] | null = null;
+          try {
+            const made = await input.judge.judge(page, { spec, runDir: input.runDir, baseURL: input.baseURL });
+            judgments.push(...made);
+            reason = agentJudgeReason(made);
+          } catch (e) {
+            if ((e as Error).name === 'CacheError') throw e;
+            warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+            reason = 'call failed';
           }
-          // a page on another origin is not the app: nothing is saved there, as the CLI judge sends nothing
-          if (input.captureJudgeInputs && reason !== null && new URL(page.url()).origin === new URL(input.baseURL).origin) {
-            try {
-              judgeInputs.push({ specId: spec.id, route, url, viewport: input.width, ...(await saveJudgeInput(page, spec.id, input.runDir)), reason });
-            } catch (e) {
-              warnings.push(`judge input not saved for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
-            }
-          }
+          if (input.captureJudgeInputs && reason !== null) await saveInput(reason);
         }
+      } else if (input.captureJudgeInputs && spec.frontmatter.invariants.length > 0) {
+        // No judge: the reload and the capture wait until the checks, the evidence and the traces are final, so a
+        // no-key run reports the findings it reported before it saved judge inputs (D236)
+        capturePending = true;
       }
     }
 
@@ -348,6 +353,8 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     await writeFile(join(input.runDir, requestLogRel), JSON.stringify(requestLog, null, 2) + '\n');
     if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
     else await context.tracing.stop();
+
+    if (capturePending && (flows.length === 0 || (await reloadSpecPage('judge input not saved')))) await saveInput('no model');
 
     const result: PageResult = {
       route,
