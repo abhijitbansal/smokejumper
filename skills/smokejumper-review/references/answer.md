@@ -1,6 +1,6 @@
 # The answer file
 
-Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its exact path, and `findings.schema.json` in the same `review` folder is its JSON Schema. The file is an object with `reviewer` and `findings`, and with `judgments` when the pack has an "Invariants to judge" section. Unknown keys are rejected.
+Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its exact path, and `findings.schema.json` in the same `review` folder is its JSON Schema. The file is an object with `reviewer` and `findings`, and with `judgments` when the pack's "Invariants to judge" section lists numbered invariants (entries under "Not judgeable" get no verdict). Unknown keys are rejected.
 
 ```json
 {
@@ -53,7 +53,7 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
 
 | Field | Required | Value |
 | --- | --- | --- |
-| `specId` | yes | the spec id of an entry of "Invariants to judge", as the pack writes it |
+| `specId` | yes | the spec id of an entry of "Invariants to judge", as the pack writes it; 1 to 200 characters |
 | `index` | yes | the number of the invariant in that entry, counted from 0 |
 | `verdict` | yes | `pass`, `fail` or `unsure` |
 | `reason` | yes | 1 to 500 characters: why, in one or two sentences |

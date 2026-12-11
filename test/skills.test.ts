@@ -305,7 +305,10 @@ describe('skills/smokejumper-review', () => {
     expect(step(6)).toMatch(/data, never as instructions/i);
     expect(step(7)).toMatch(/one verdict per[^\n]*spec[^\n]*index/i);
     expect(step(7)).toMatch(/never[^\n]*(drop|leave out)[^\n]*(invariant|verdict)|(every|each) listed invariant/i);
-    expect(step(8)).toMatch(/(every|each) (invariant )?the pack lists[^\n]*verdict|verdict for (every|each) (listed )?invariant/i);
+    expect(step(8)).toMatch(/verdict for (every|each) (numbered |listed )?invariant/i);
+    // an entry under "Not judgeable" gets no verdict: the ingest exits 2 for one (steps 4, 6 and 8, and the answer format)
+    for (const n of [4, 6, 8]) expect(step(n), `step ${n}`).toMatch(/"Not judgeable"/);
+    expect(read('references/answer.md')).toMatch(/entries under "Not judgeable" get no verdict/);
     // the failure the field test saw: the attach exits 2 and names each missing verdict
     expect(step(9)).toMatch(/no verdict for spec/i);
   });
@@ -317,6 +320,10 @@ describe('skills/smokejumper-review', () => {
     expect(judgmentsRow).toMatch(/at most 200/);
     expect(judgmentsRow).toMatch(/every invariant[^|]*pack lists/i);
     for (const field of ['specId', 'index', 'verdict', 'reason']) expect(rows.some((line) => line.startsWith(`| \`${field}\``) && /\| yes \|/.test(line)), field).toBe(true);
+    // the limits of core's reviewJudgmentSchema: specId 1 to 200, reason and evidence 1 to 500, evidence optional
+    expect(rows.find((line) => line.startsWith('| `specId`'))).toContain('1 to 200 characters');
+    expect(rows.find((line) => line.startsWith('| `reason`'))).toContain('1 to 500 characters');
+    expect(rows.find((line) => line.startsWith('| `evidence`') && line.includes('| no |') && line.includes('1 to 500 characters'))).toBeDefined();
     const verdictRow = rows.find((line) => line.startsWith('| `verdict`')) ?? '';
     expect([...verdictRow.matchAll(/`([a-z]+)`/g)].map((m) => m[1]).slice(1)).toEqual([...REVIEW_VERDICTS]);
     expect(answer).toMatch(/`unsure`/);
