@@ -36,7 +36,7 @@ pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approva
 
 ## Steps
 
-Run these from the repo root, with a clean tree, on a release branch off `origin/main` (for example `release/v0.1.0`). Nobody pushes to `main`: steps 1 to 5 land through a pull request, and steps 6 to 9 run on `main` after it is merged.
+Run these from the repo root, with a clean tree, on a release branch off `origin/main` (for example `release/v0.1.0`). Nobody pushes to `main`: steps 1 to 5 land through a pull request that step 6 opens, and the rest of step 6 and steps 7 to 9 run on `main` after it is merged.
 
 1. **Gate.** Every command must pass.
 
@@ -53,11 +53,11 @@ Run these from the repo root, with a clean tree, on a release branch off `origin
 3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match, and change the pinned version in the install step of both skills (`skills/smokejumper/SKILL.md` step 0, `skills/smokejumper-review/SKILL.md` step 1, and `docs/review.md`). The tests fail until all of them name the new version (D235). Review the changelog, then commit the three paths (no attribution trailer):
 
    ```sh
-   git add packages/cli/package.json packages/cli/CHANGELOG.md .changeset/v0-1-0.md
+   git add packages/cli/package.json packages/cli/CHANGELOG.md .changeset/v0-1-0.md packages/cli/test/packaging.test.ts
    git commit
    ```
 
-   Use the message `chore(release): smokejumper 0.1.0`.
+   Use the message `chore(release): smokejumper 0.1.0`. In a later release, also stage `.claude-plugin/plugin.json`, both `skills/*/SKILL.md` and `docs/review.md` with their new pins, and name the new `.changeset/*.md` files instead.
 
 4. **Build.** `npx -y pnpm@12.23.0 build`, then `node packages/cli/dist/cli.js --version` must print `0.1.0`.
 
@@ -87,7 +87,7 @@ Run these from the repo root, with a clean tree, on a release branch off `origin
      npx smokejumper init
      ```
 
-6. **Merge, then tag the merge.** Push the release branch, open a pull request and let the owner merge it (squash). Then `git switch main && git pull --ff-only`, check `git diff --quiet release/v0.1.0 main` (the merged tree is the one the gate, the build and the package check saw) and tag that commit. It is a plain release tag (`v0.1.0`). The `v0.1.0` tag holds the untested `action/` folder and must not be referenced as a GitHub action. The tag the publish step creates (`smokejumper@0.1.0`) has another name, so this tag goes first, before anything is on npm.
+6. **Merge, then tag the merge.** Push the release branch (`git push -u origin release/v0.1.0`), open a pull request and let the owner merge it (squash). Then `git switch main && git pull --ff-only`, check that `git diff --quiet origin/release/v0.1.0 main` exits 0 (the merged tree is the one the gate, the build and the package check saw) and tag that commit. If it exits 1 (another pull request landed first, or the branch changed in review), rebase the release branch on `origin/main`, run steps 1, 4 and 5 again and merge again. It is a plain release tag (`v0.1.0`). The `v0.1.0` tag holds the untested `action/` folder and must not be referenced as a GitHub action. The tag the publish step creates (`smokejumper@0.1.0`) has another name, so this tag goes first, before anything is on npm.
 
    ```sh
    git tag v0.1.0
@@ -98,7 +98,7 @@ Run these from the repo root, with a clean tree, on a release branch off `origin
 
 8. **Push the publish tag.** `git push origin smokejumper@0.1.0`.
 
-9. **Verify.** `npm view smokejumper@0.1.0 version` prints `0.1.0`, and in an empty directory `npx -y smokejumper@0.1.0 --version` prints it too.
+9. **Verify.** `npm view smokejumper@0.1.0 version` prints `0.1.0`, `npm view smokejumper@0.1.0 maintainers` names only the owner's npm account, and `npm view smokejumper@0.1.0 gitHead` is the commit `v0.1.0` names; in an empty directory `npx -y smokejumper@0.1.0 --version` prints `0.1.0`. A publish that printed that it skipped `smokejumper` is a failure, not a release: someone else's `0.1.0` is on the registry. Stop and tell the owner (D235).
 
 ## After the release
 

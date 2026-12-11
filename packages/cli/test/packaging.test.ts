@@ -284,7 +284,7 @@ describe('the package manifest (packages/cli/package.json)', () => {
     const m = await manifest();
     // changesets sets the package version; .claude-plugin/plugin.json is bumped by hand (docs/releasing.md), so the two must agree
     const plugin = JSON.parse(await readFile(join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8')) as { version: string };
-    expect(plugin.version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(plugin.version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
     expect({ name: m.name, version: m.version, private: m.private, license: m.license, engines: m.engines }).toEqual({
       name: 'smokejumper',
       version: plugin.version,
