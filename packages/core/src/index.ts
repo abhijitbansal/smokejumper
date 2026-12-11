@@ -3,16 +3,22 @@ export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey } f
 export { ReportSchema } from './report-schema';
 export {
   MAX_REVIEW_FINDINGS,
+  MAX_REVIEW_JUDGMENTS,
   REVIEW_CATEGORIES,
   REVIEW_LEVELS,
+  REVIEW_VERDICTS,
   reviewAnswerJsonSchema,
   reviewAnswerSchema,
   reviewFindingSchema,
+  reviewJudgmentSchema,
+  storedReviewJudgmentSchema,
   validateReviewAnswer,
   type ReviewAnswer,
   type ReviewAnswerContext,
   type ReviewAnswerResult,
   type ReviewFinding,
+  type ReviewJudgment,
+  type StoredReviewJudgment,
 } from './review-schema';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';

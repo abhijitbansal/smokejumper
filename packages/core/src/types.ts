@@ -1,6 +1,6 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, Spec, Suppression } from '@smokejumper/spec';
-import type { ReviewFinding } from './review-schema';
+import type { ReviewFinding, StoredReviewJudgment } from './review-schema';
 
 export type CheckId =
   | 'overflow'
@@ -360,6 +360,8 @@ export interface Report {
     /** ISO time */
     ingestedAt: string;
     findings: ReviewFinding[];
+    /** an agent's verdicts on invariants no model judged (D236); advisory, apart from the top-level `judgments` of the CLI judge */
+    judgments?: StoredReviewJudgment[];
   };
 }
 

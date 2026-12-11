@@ -94,7 +94,7 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   }
   // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
-  const checked = validateReviewAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report) });
+  const checked = validateReviewAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), invariants: [] });
   if (!checked.ok) {
     const shown = checked.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
     const more = checked.errors.length - MAX_ERRORS_SHOWN;

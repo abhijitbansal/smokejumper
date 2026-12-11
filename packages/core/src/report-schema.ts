@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { storedReviewFindingSchema } from './review-schema';
+import { storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
 import type { Report } from './types';
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
@@ -178,6 +178,7 @@ export const ReportSchema = z.object({
       reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
       ingestedAt: z.string(),
       findings: z.array(storedReviewFindingSchema),
+      judgments: z.array(storedReviewJudgmentSchema).optional(),
     })
     .optional(),
 }) satisfies z.ZodType<Report>;
