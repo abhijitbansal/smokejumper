@@ -318,7 +318,7 @@ describe('skills/smokejumper-review', () => {
     const rows = answer.split('\n').filter((line) => line.startsWith('|'));
     const judgmentsRow = rows.find((line) => line.startsWith('| `judgments`')) ?? '';
     expect(judgmentsRow).toMatch(/at most 200/);
-    expect(judgmentsRow).toMatch(/every invariant[^|]*pack lists/i);
+    expect(judgmentsRow).toMatch(/every numbered invariant listed to judge[^|]*none for Not judgeable entries/i);
     for (const field of ['specId', 'index', 'verdict', 'reason']) expect(rows.some((line) => line.startsWith(`| \`${field}\``) && /\| yes \|/.test(line)), field).toBe(true);
     // the limits of core's reviewJudgmentSchema: specId 1 to 200, reason and evidence 1 to 500, evidence optional
     expect(rows.find((line) => line.startsWith('| `specId`'))).toContain('1 to 200 characters');

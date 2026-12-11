@@ -168,6 +168,12 @@ describe('skills/smokejumper/SKILL.md', () => {
     const order = [run, finalRun, inputs, pack, attach, end];
     expect(order.every((at) => at >= 0), `positions ${order}`).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
+    // the loop also ends on an exit 3 caused only by skipped flows (no key, an approved spec, uncached flows: the run that has judgeInputs), before the judging
+    const skippedFlowsEnd = body.search(/or exits 3 only because flows were skipped with no model[^\n]*no gating finding left/);
+    expect(skippedFlowsEnd, 'the exit 3 end of the fix loop').toBeGreaterThanOrEqual(0);
+    expect(skippedFlowsEnd).toBeLessThan(inputs);
+    // with no gating finding the step 4 run is the last full run, and the judging still happens
+    expect(body).toMatch(/With no gating finding in the step 4 run, that run is the last full run: do not skip the judging and do not run again/);
     // judging is said to happen once, after the last full run, and is not in step 5 (which reads the first run)
     expect(body).toMatch(/Judge the invariants once, after that last full run/);
     expect(/^5\. .*(?:\n {2,}.*)*/m.exec(body)?.[0] ?? '').not.toContain('judgeInputs');

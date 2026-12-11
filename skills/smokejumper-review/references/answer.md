@@ -38,7 +38,7 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
 | `reviewer.model` | no | the model that did the review, such as `claude-haiku-5-5`; up to 200 characters |
 | `reviewer.harness` | no | the agent that ran it, such as `claude-code`, `codex` or `copilot`; up to 100 characters |
 | `findings` | yes | at most 200 findings; an empty list is a valid answer ("nothing found") |
-| `judgments` | when the pack lists invariants | at most 200 verdicts; one for every invariant the pack lists, none missing and none twice; leave it out when the pack lists none: a verdict then exits 2 |
+| `judgments` | when the pack lists invariants | at most 200 verdicts; one for every numbered invariant listed to judge, none missing and none twice, and none for Not judgeable entries; leave it out when the pack lists none: a verdict then exits 2 |
 | `route` | yes | a route of the run, written as the pack writes it (`/pricing`); up to 500 characters |
 | `viewport` | no | a width of the run, in pixels; `pack.md` lists the run's widths, not only the ones its screenshots are at |
 | `category` | yes | `wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` or `other` |
