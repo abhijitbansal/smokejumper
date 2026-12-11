@@ -55,11 +55,10 @@ describe('skills/smokejumper/SKILL.md', () => {
     const invocations = [...body.matchAll(/npx[ \t]+[^`\n]*?smokejumper\b(?![./-])/g)].map((m) => m[0]);
     expect(invocations.length).toBeGreaterThanOrEqual(8);
     expect(invocations.filter((i) => !i.startsWith('npx --no-install smokejumper'))).toEqual([]);
-    // the version check comes before the first real command, and tells the agent to stop rather than download
+    // the version check comes before the first real command; what happens when it fails is in test/skills.test.ts (D235)
     const check = body.indexOf('npx --no-install smokejumper --version');
     expect(check).toBeGreaterThanOrEqual(0);
     expect(check).toBeLessThan(body.indexOf('npx --no-install smokejumper impact'));
-    expect(body).toContain('Do not download it.');
   });
 
   it('the command check fires on a made-up command, in code or in prose', () => {

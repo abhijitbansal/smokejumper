@@ -306,3 +306,43 @@ describe('skills/smokejumper-review', () => {
     expect(qa?.body).toContain('smokejumper-review');
   });
 });
+
+describe('the install offer of both skills (D235)', () => {
+  const skills = loadSkills();
+  const cli = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string; dependencies: Record<string, string> };
+  const version = cli.version;
+  const playwright = cli.dependencies.playwright;
+  const UNPINNED_INSTALL = /\b(?:npm (?:i|install)|pnpm add|yarn add)\b[^`\n]*\bsmokejumper(?!@\d)/;
+  const UNPINNED_BROWSER = /\bnpx (?:--no-install )?playwright install\b/;
+
+  it.each(['smokejumper', 'smokejumper-review'])('%s asks once, installs the package version only after a yes, then checks the CLI again', (folder) => {
+    const body = skills.find((s) => s.folder === folder)?.body ?? '';
+    const check = body.indexOf('npx --no-install smokejumper --version');
+    const ask = body.indexOf('ask the user once whether to install it', check);
+    const yes = body.indexOf('Only after a yes', ask);
+    const pnpm = body.indexOf(`\`pnpm add -D smokejumper@${version}\``, yes);
+    const yarn = body.indexOf(`\`yarn add -D smokejumper@${version}\``, pnpm);
+    const npm = body.indexOf(`\`npm i -D smokejumper@${version}\``, yarn);
+    const browser = body.indexOf(`\`npx playwright@${playwright} install chromium\``, npm);
+    const again = body.indexOf('run the version check again', browser);
+    const steps = { check, ask, yes, pnpm, yarn, npm, browser, again };
+    // every step is there, in this order (each search starts at the step before it)
+    expect(Object.entries(steps).filter(([, at]) => at < 0).map(([step]) => step)).toEqual([]);
+    expect(body).toContain('Never install without that yes.');
+  });
+
+  it.each(['smokejumper', 'smokejumper-review'])('%s names no unpinned install of the package or of the browser', (folder) => {
+    const raw = skills.find((s) => s.folder === folder)?.raw ?? '';
+    expect(raw).toMatch(new RegExp(`smokejumper@${version.replaceAll('.', '\\.')}`)); // positive control: an install is named
+    expect(UNPINNED_INSTALL.exec(raw)?.[0]).toBeUndefined();
+    expect(UNPINNED_BROWSER.exec(raw)?.[0]).toBeUndefined();
+  });
+
+  it('the unpinned-install guards fire on a made-up line', () => {
+    expect(UNPINNED_INSTALL.exec('then run `npm i -D smokejumper`')?.[0]).toBe('npm i -D smokejumper');
+    expect(UNPINNED_INSTALL.exec('`pnpm add -D smokejumper@latest`')?.[0]).toBe('pnpm add -D smokejumper');
+    expect(UNPINNED_INSTALL.exec('`yarn add -D smokejumper@0.1.0`')?.[0]).toBeUndefined();
+    expect(UNPINNED_BROWSER.exec('`npx playwright install chromium`')?.[0]).toBe('npx playwright install');
+    expect(UNPINNED_BROWSER.exec('`npx playwright@1.64.1 install chromium`')?.[0]).toBeUndefined();
+  });
+});

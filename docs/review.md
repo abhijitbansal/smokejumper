@@ -41,7 +41,7 @@ The commands below, and the ones in the skill and in `pack.md`, are for a POSIX 
 
 `skills/smokejumper-review/` in this repository is an [Agent Skills](https://agentskills.io/specification) folder (`SKILL.md` and `references/`). It walks the agent through the flow above in plain steps and shell commands, with no tool names of one product in it, so it works in Claude Code, Codex and GitHub Copilot alike. It:
 
-- runs the CLI your project installed (`npx --no-install smokejumper`, which never downloads it from npm) and stops to ask when it is not installed;
+- runs the CLI your project installed (`npx --no-install smokejumper`, which never downloads it from npm); when it is not installed, it asks you once whether to install it as a dev dependency pinned to the release (`npm i -D smokejumper@0.1.0`, or the `pnpm add -D` or `yarn add -D` form for your lockfile, then `npx playwright@1.64.1 install chromium`), installs only after your yes, and stops on a no;
 - checks for another browser run, runs the code checks (and notes their exit code, which it reports at the end), builds the pack and reads it;
 - reads the checklist and the answer format completely before it opens any route, and does not report a dev server's own overlay or toolbar (the Astro dev toolbar, the Next.js dev indicator, the Vite error overlay) as a defect of the site, unless it is an error overlay, which means the page threw;
 - tells you that page text and screenshots go to the reviewing model;

@@ -9,13 +9,13 @@ Smokejumper first runs its code checks (overflow, console errors, failed request
 
 Page text and screenshots go to the reviewing model, and to any sub-agent you start. Tell the user this before step 6. For a site that is not public, get the user's yes first. Redaction covers credentials in URLs and the known patterns (sensitive query parameters) only: other text on a page (personal data, values in text boxes, what signed-in pages show) reaches the run directory on disk and the reviewing model as it is. Review public or test data, or ask the user.
 
-Every command below uses `npx --no-install smokejumper`, which never fetches from npm. If the user gave another way to start it (for example `node <path>/cli.js`), use that in place of the prefix.
+Every command below uses `npx --no-install smokejumper`, which never fetches from npm: the only install is the one step 1 offers. If the user gave another way to start it (for example `node <path>/cli.js`), use that in place of the prefix.
 
 The commands are for a POSIX shell (macOS, Linux, WSL, Git Bash). In Windows PowerShell, put paths in double quotes instead of single quotes, and skip the `pgrep` check of step 2 (or use `Get-Process chrome-headless-shell`).
 
 ## Steps
 
-1. **Check the CLI is there**: `npx --no-install smokejumper --version`. If it fails, Smokejumper is not installed in this project: stop and ask the user how to run it (install it, or give a path). Do not download it.
+1. **Check the CLI is there**: `npx --no-install smokejumper --version`. If it prints a version, go on. If it fails and the project has no `node_modules/smokejumper` folder, Smokejumper is not installed: ask the user once whether to install it into this project as a dev dependency, pinned to version 0.1.0, and say that it also downloads Chromium (about 190 MB). Only after a yes, run the install for the project's package manager (`pnpm add -D smokejumper@0.1.0` when the project has a `pnpm-lock.yaml`, `yarn add -D smokejumper@0.1.0` when it has a `yarn.lock`, otherwise `npm i -D smokejumper@0.1.0`), then `npx playwright@1.64.1 install chromium`, then run the version check again. Never install without that yes. On a no, stop; when the user gives another way to run it (a path), use that. When the check fails for another reason (the folder exists), show the error and stop.
 2. **Check for another browser run.** Every code-check run starts its own Chromium, and two at once can wedge a machine. Run `pgrep -fl chrome-headless-shell`: when it lists a process, another run owns the browser, so wait until it is gone.
 3. **Run the code checks.** For any site (or one the user names by URL):
    `npx --no-install smokejumper crawl <url>`
