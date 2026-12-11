@@ -380,6 +380,11 @@ describe('the install offer of both skills (D235)', () => {
     expect(body).toContain('Offer an install only in a project (a folder with a `package.json`)');
   });
 
+  it('smokejumper-review tells the user that page text and screenshots go to the reviewing model, and asks for a yes first on a site that is not public', () => {
+    const body = skills.find((s) => s.folder === 'smokejumper-review')?.body ?? '';
+    expect(body).toContain('Page text and screenshots go to the reviewing model, and to any sub-agent you start. Tell the user this before step 6. For a site that is not public, get the user\'s yes first.');
+  });
+
   it.each(['smokejumper', 'smokejumper-review'])('%s names no unpinned install and no pin other than the package and Playwright versions, in any of its files', (folder) => {
     const text = allText(folder);
     expect(text).toContain(`smokejumper@${version}`); // positive control: an install is named
