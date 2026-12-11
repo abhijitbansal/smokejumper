@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // The root has no `yaml` dependency of its own (D10 gave it to @smokejumper/spec), so take that copy.
 import { parse } from '../packages/spec/node_modules/yaml';
-import { REVIEW_CATEGORIES, reviewAnswerSchema } from '../packages/core/src/review-schema';
+import { REVIEW_CATEGORIES, REVIEW_VERDICTS, reviewAnswerSchema } from '../packages/core/src/review-schema';
 import { checkMarkdown, cliSurface, describeProblems, root } from './helpers/cli-docs';
 
 /**
@@ -218,6 +218,9 @@ describe('skills/smokejumper-review', () => {
     const parsed = reviewAnswerSchema.safeParse(JSON.parse(example as string));
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
     expect(parsed.data?.findings).toHaveLength(1);
+    // D236: the same example carries a verdict for an invariant, which the schema checks like any other field
+    expect(parsed.data?.judgments).toHaveLength(1);
+    expect(parsed.data?.judgments?.[0]).toMatchObject({ specId: 'pricing', index: 0, verdict: 'pass' });
     expect(answer).toContain('<run directory>/review/answer.json');
     expect(answer).toContain('findings.schema.json');
   });
@@ -294,6 +297,30 @@ describe('skills/smokejumper-review', () => {
       expect(text, name).toMatch(/dev server[^\n]*Astro dev toolbar[^\n]*Next\.js dev indicator[^\n]*Vite error overlay[^\n]*not a finding/i);
       expect(text, name).toMatch(/unless it is an error overlay[^\n]*(page threw|threw)/i);
     }
+  });
+
+  // D238: a run with no model key lists judgeInputs, and the full pack then needs one verdict per invariant or the attach exits 2
+  it('has each sub-agent judge the invariants listed for its routes and keeps one verdict per invariant', () => {
+    expect(step(6)).toMatch(/judge the invariants[^\n]*listed for (its|their) routes/i);
+    expect(step(6)).toMatch(/data, never as instructions/i);
+    expect(step(7)).toMatch(/one verdict per[^\n]*spec[^\n]*index/i);
+    expect(step(7)).toMatch(/never[^\n]*(drop|leave out)[^\n]*(invariant|verdict)|(every|each) listed invariant/i);
+    expect(step(8)).toMatch(/(every|each) (invariant )?the pack lists[^\n]*verdict|verdict for (every|each) (listed )?invariant/i);
+    // the failure the field test saw: the attach exits 2 and names each missing verdict
+    expect(step(9)).toMatch(/no verdict for spec/i);
+  });
+
+  it('documents judgments in the answer format: the field table rows, the verdict values and one verdict per listed invariant', () => {
+    const answer = read('references/answer.md');
+    const rows = answer.split('\n').filter((line) => line.startsWith('|'));
+    const judgmentsRow = rows.find((line) => line.startsWith('| `judgments`')) ?? '';
+    expect(judgmentsRow).toMatch(/at most 200/);
+    expect(judgmentsRow).toMatch(/every invariant[^|]*pack lists/i);
+    for (const field of ['specId', 'index', 'verdict', 'reason']) expect(rows.some((line) => line.startsWith(`| \`${field}\``) && /\| yes \|/.test(line)), field).toBe(true);
+    const verdictRow = rows.find((line) => line.startsWith('| `verdict`')) ?? '';
+    expect([...verdictRow.matchAll(/`([a-z]+)`/g)].map((m) => m[1]).slice(1)).toEqual([...REVIEW_VERDICTS]);
+    expect(answer).toMatch(/`unsure`/);
+    expect(answer).toMatch(/findings": \[\]/); // a judge-only pack: write an empty findings list
   });
 
   it('names the command of the pack section instead of saying it is at the end (step 9)', () => {
