@@ -41,7 +41,7 @@ async function packed(over: Partial<PlanPack> = {}, routes: string[] = ROUTES): 
     baseURL: 'http://localhost:3100',
     routes: routes.map((route, i) => ({
       route,
-      url: `http://localhost:3100${route}`,
+      url: new URL(route, 'http://localhost:3100/').href,
       title: `Page ${i + 1}`,
       links: [],
       screenshot: `plan/${i + 1}.png`,
@@ -276,6 +276,46 @@ describe('plan --ingest', () => {
         ['/app/about/', '/about/'],
         ['/app/products/[id]', '/products/[id]'],
       ]);
+    });
+  });
+
+  describe('a route with a credential path parameter', () => {
+    it('is named in its redacted form, which is the form the spec gets', async () => {
+      const p = await packed({}, ['/cart;jsessionid=REDACTED']);
+      const r = await ingest(p, answerOf([draft('/cart;jsessionid=REDACTED')]));
+      expect(r.code).toBe(0);
+      expect(r.stdout).toBe(`drafted ${join('smokejumper', 'specs', 'cart-jsessionid-redacted.md')} (/cart;jsessionid=REDACTED)\n`);
+    });
+
+    it('is one route in either form: a pack that holds the raw route (edited by hand) takes the redacted form once, and refuses both', async () => {
+      const raw = '/a;jsessionid=abc';
+      const redacted = '/a;jsessionid=REDACTED';
+      const one = await packed({}, [raw]);
+      expect((await ingest(one, answerOf([draft(redacted)]))).code).toBe(0);
+      expect(await specFiles(one.specsDir)).toEqual(['a-jsessionid-redacted.md']);
+
+      const two = await packed({}, [raw]);
+      const r = await ingest(two, answerOf([draft(raw), draft(redacted)]));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(`drafts[1].route: a second draft for ${JSON.stringify(redacted)} (drafts[0] is the first)`);
+      expect(await specFiles(two.specsDir)).toEqual([]);
+    });
+  });
+
+  describe('a pack.json that was edited into a bad shape', () => {
+    it.each([
+      ['a route url that is not a URL', (pack: PlanPack) => ({ ...pack, routes: [{ ...pack.routes[0]!, url: 'not a url' }] }), 'whose "url" is not an http(s) URL'],
+      ['a route url on another scheme', (pack: PlanPack) => ({ ...pack, routes: [{ ...pack.routes[0]!, url: 'file:///etc/passwd' }] }), 'whose "url" is not an http(s) URL'],
+      ['a baseURL that is not a URL', (pack: PlanPack) => ({ ...pack, baseURL: '/just/a/path' }), 'a "baseURL" that is not an http(s) URL'],
+    ])('exits 2 naming the problem, not an unexpected failure, for %s', async (_name, edit, message) => {
+      const p = await packed({}, ['/pricing']);
+      const packFile = join(p.answerPath, '..', 'pack.json');
+      await writeFile(packFile, JSON.stringify(edit(JSON.parse(await readFile(packFile, 'utf8')) as PlanPack)));
+      const r = await ingest(p, answerOf([draft('/pricing')]));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(message);
+      expect(r.stderr).not.toContain('unexpected failure');
+      expect(await specFiles(p.specsDir)).toEqual([]);
     });
   });
 

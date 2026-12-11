@@ -52,13 +52,15 @@ function answerProblems(answer: unknown, packRoutes: PlanPackRoute[], byRoute: M
     drafts.forEach((item: unknown, index) => {
       const route = typeof item === 'object' && item !== null ? (item as { route?: unknown }).route : undefined;
       if (typeof route !== 'string' || route === '') return;
-      if (!byRoute.has(route)) {
+      const entry = byRoute.get(route);
+      if (entry === undefined) {
         badRoute = true;
         found.push({ index, text: `drafts[${index}].route: ${JSON.stringify(plainLine(route))} is not a route of this pack` });
         return;
       }
-      const earlier = first.get(route);
-      if (earlier === undefined) first.set(route, index);
+      // keyed on the pack's route, not the text written: a route and its redacted form are one route
+      const earlier = first.get(entry.route);
+      if (earlier === undefined) first.set(entry.route, index);
       else found.push({ index, text: `drafts[${index}].route: a second draft for ${JSON.stringify(plainLine(route))} (drafts[${earlier}] is the first)` });
     });
     // the routes once, first, so a long list is not repeated per error or cut off by the cap
@@ -78,7 +80,7 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions): Promise<
   const config = await loadConfig(cwd, options.config);
   if (config === null) return `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init`;
   const specsDir = resolve(config.root, config.specsDir);
-  const here = config.file ?? cwd;
+  const here = config.file ?? ''; // as `plan --pack` records it
   if (pack.configPath !== here) return `this pack was built for ${plainLine(pack.configPath)}; the current project is ${plainLine(here)}`;
   if (pack.specsDir !== specsDir) return `this pack was built for the specs folder ${plainLine(pack.specsDir)}; the current project writes to ${plainLine(specsDir)}`;
   const loaded = await loadSpecs(specsDir, config.root);

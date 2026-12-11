@@ -19,14 +19,15 @@ export interface PlanPack {
 }
 
 export interface PlanPackRoute {
+  /** redacted (a `;jsessionid=` path parameter is `REDACTED`): the form the answer names and the spec gets */
   route: string;
   /** the address the page ended at, same origin as `baseURL`; credentials in it are redacted */
   url: string;
   title: string;
-  /** same-origin links of the page, redacted like the page text */
+  /** http(s) links to the origin of `baseURL`, redacted and clipped to 300 characters, at most 100 */
   links: string[];
-  /** relative to `runDir` */
-  screenshot: string;
+  /** relative to `runDir`; absent when the page gave no screenshot */
+  screenshot?: string;
   /** the page text (redacted accessibility snapshot), relative to `runDir` */
   snapshot: string;
 }
@@ -52,7 +53,15 @@ export type PlanAnswer = z.infer<typeof PlanAnswerSchema>;
 export const planAnswerJsonSchema = (): Record<string, unknown> => z.toJSONSchema(PlanAnswerSchema, { io: 'input' }) as Record<string, unknown>;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === 'string');
+function isHttpUrl(text: string): boolean {
+  try {
+    const u = new URL(text);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+const isStringList =(v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === 'string');
 
 /**
  * `pack.json` read back, or the reason it cannot be used. A pack is a file on disk that may have been edited or come from
@@ -62,10 +71,13 @@ export function parsePlanPack(raw: unknown): { pack: PlanPack } | { error: strin
   if (!isRecord(raw) || raw.schemaVersion !== 1) return { error: 'is not a plan pack (schemaVersion 1)' };
   const strings = ['runDir', 'configPath', 'specsDir', 'baseURL', 'answerPath', 'ingestCommand'] as const;
   for (const key of strings) if (typeof raw[key] !== 'string') return { error: `has no "${key}" text` };
+  if (!isHttpUrl(raw.baseURL as string)) return { error: 'has a "baseURL" that is not an http(s) URL' };
   if (!Array.isArray(raw.routes)) return { error: 'has no "routes" list' };
   for (const r of raw.routes) {
-    const ok = isRecord(r) && ['route', 'url', 'title', 'screenshot', 'snapshot'].every((k) => typeof r[k] === 'string') && isStringList(r.links);
+    const ok =
+      isRecord(r) && ['route', 'url', 'title', 'snapshot'].every((k) => typeof r[k] === 'string') && isStringList(r.links) && (r.screenshot === undefined || typeof r.screenshot === 'string');
     if (!ok) return { error: 'has a route entry that is not in the shape `plan --pack` writes' };
+    if (!isHttpUrl(r.url as string)) return { error: `has a route entry whose "url" is not an http(s) URL (route ${JSON.stringify(String(r.route).slice(0, 100))})` };
   }
   return { pack: raw as unknown as PlanPack };
 }

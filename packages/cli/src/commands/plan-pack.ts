@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { clipLine } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Io } from '../io';
 import { plainLine } from '../text';
@@ -10,9 +11,30 @@ import { shellQuote } from './review-pack';
 import { siteValue } from './review-paths';
 import { launchBrowser } from './shared';
 
-/** Links shown per route in `pack.md`, as many as the planner prompt shows; `pack.json` holds them all. */
-const MAX_LINKS_SHOWN = 100;
+/** The links of a route and the length of each, as many as the planner prompt of the model path holds (`prompts/planner.ts`). */
+const MAX_LINKS = 100;
+const MAX_LINE_CHARS = 300;
 const MAX_TITLE_SHOWN = 300;
+
+/**
+ * The links of a page that go into the pack: http(s) links to the origin of the base URL (no `mailto:`, `javascript:` or
+ * `data:` href, no other site), redacted first and then clipped to a line, at most `MAX_LINKS`.
+ */
+export function packLinks(links: string[], baseURL: string): string[] {
+  const origin = new URL(baseURL).origin;
+  const kept: string[] = [];
+  for (const link of links) {
+    let u: URL;
+    try {
+      u = new URL(link);
+    } catch {
+      continue;
+    }
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && u.origin === origin) kept.push(clipLine(redactText(link), MAX_LINE_CHARS));
+    if (kept.length >= MAX_LINKS) break;
+  }
+  return kept;
+}
 
 // C0 controls (newline and ESC included) and DEL: a run directory that holds one breaks the command pack.md prints
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
@@ -66,21 +88,18 @@ function attachLines(pack: PlanPack): string[] {
 function routeSection(pack: PlanPack, route: PlanPackRoute): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const lines = [
-    // a path parameter such as `;jsessionid=` is a credential: the agent is shown it redacted, and the ingest takes that form too
-    `## ${siteValue(redactText(route.route))}`,
+    `## ${siteValue(route.route)}`,
     '',
     `- URL: ${siteValue(route.url)}`,
     `- Title: ${route.title === '' ? '(none)' : siteValue([...route.title].slice(0, MAX_TITLE_SHOWN).join(''))}`,
-    `- Screenshot (first viewport only): ${abs(route.screenshot)}`,
+    route.screenshot === undefined ? '- Screenshot: none was saved for this route; draft from the page text only.' : `- Screenshot (first viewport only): ${abs(route.screenshot)}`,
     `- Page text: ${abs(route.snapshot)}`,
   ];
   if (route.links.length === 0) {
     lines.push('- Links: none.');
   } else {
-    const more = route.links.length - MAX_LINKS_SHOWN;
-    lines.push(`- Links (${route.links.length}):`);
-    for (const link of route.links.slice(0, MAX_LINKS_SHOWN)) lines.push(`  - ${siteValue(link)}`);
-    if (more > 0) lines.push(`  - ${more} more are in pack.json.`);
+    lines.push(`- Links (${route.links.length}, same-origin only):`);
+    for (const link of route.links) lines.push(`  - ${siteValue(link)}`);
   }
   return lines.join('\n');
 }
@@ -168,11 +187,12 @@ export async function runPlanPack(io: Io, setup: PlanSetup, routeArg: string | u
     // the page text goes to the agent's model: redacted like a finding (D178), as the pack of `review` reads its snapshots
     await writeFile(join(runDir, snapshot), `${redactText(page.ariaSnapshot)}\n`);
     routes.push({
-      route: routeOf(page),
+      // the route is redacted too (`;jsessionid=` in a path is a credential): the agent answers with this form and so does the spec (D237)
+      route: redactText(routeOf(page)),
       url: redactText(page.url),
       title: redactText(page.title),
-      links: page.links.map(redactText),
-      screenshot,
+      links: packLinks(page.links, baseURL),
+      ...(page.screenshot ? { screenshot } : {}),
       snapshot,
     });
   }
@@ -190,7 +210,7 @@ export async function runPlanPack(io: Io, setup: PlanSetup, routeArg: string | u
   };
   await writeFile(join(planDir, 'pack.md'), renderPlanPackMarkdown(pack));
   await writeFile(join(planDir, 'pack.json'), `${JSON.stringify(pack, null, 2)}\n`);
-  await writeFile(join(planDir, 'drafts.schema.json'), JSON.stringify(planAnswerJsonSchema(), null, 2));
+  await writeFile(join(planDir, 'drafts.schema.json'), `${JSON.stringify(planAnswerJsonSchema(), null, 2)}\n`);
   io.err(`plan --pack: packed ${routes.length} ${plural(routes.length, 'route', 'routes')}${skipped > 0 ? `, skipped ${skipped} that already ${plural(skipped, 'has', 'have')} a spec` : ''}\n`);
   io.out(`${join(planDir, 'pack.md')}\n`);
   return 0;

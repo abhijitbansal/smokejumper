@@ -38,6 +38,7 @@ export {
   PROMPT_VERSION,
   TRUNCATION_MARKER,
   truncate,
+  clipLine,
   untrustedBlock,
   type Prompt,
 } from './prompts/shared';
