@@ -456,9 +456,12 @@ describe('renderHtml', () => {
         expect(sectionOf(html, 'Judgments')).not.toContain('Shipping');
       });
 
-      it('shows the judgments table for a review with no findings, next to the nothing-found line', () => {
+      it('shows the judgments table for a review with no findings, with a line that says no page findings are attached and not that the reviewer found nothing', () => {
         const review = sectionOf(withReview(judged, []), 'AI review (advisory)');
-        expect(review).toContain('The reviewer found nothing to report.');
+        // a judge-only attach never looked at the routes: "found nothing" would be a claim about pages that were not reviewed
+        expect(review).not.toContain('The reviewer found nothing to report.');
+        expect(review).toContain('<p>No page findings are attached; the verdicts on the invariants follow.</p>');
+        expect(review.indexOf('No page findings are attached')).toBeLessThan(review.indexOf('<td class="nowrap">fail</td>'));
         expect(review).toContain('<td class="nowrap">fail</td>');
         expect(review).not.toContain('<caption>0 findings');
       });

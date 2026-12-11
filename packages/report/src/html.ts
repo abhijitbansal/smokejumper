@@ -156,7 +156,11 @@ function reviewSection(review: Review): string {
   const who = by.length === 0 ? 'Reviewer not named' : `Reviewed by ${by.map(e).join(' in ')}`;
   const intro = `<p class="muted">Advisory only; never gating.</p><p class="muted">${who}, attached ${e(review.ingestedAt)}.</p>`;
   const judgments = reviewJudgmentsTable(review.judgments ?? []);
-  if (review.findings.length === 0) return section('AI review (advisory)', `${intro}<p>The reviewer found nothing to report.</p>${judgments}`);
+  if (review.findings.length === 0) {
+    // a judge-only attach (D236) holds no findings because the routes were not reviewed, not because the reviewer found nothing
+    const none = (review.judgments ?? []).length > 0 ? 'No page findings are attached; the verdicts on the invariants follow.' : 'The reviewer found nothing to report.';
+    return section('AI review (advisory)', `${intro}<p>${none}</p>${judgments}`);
+  }
   // The page lets any word break anywhere (`overflow-wrap:anywhere`), which also shrinks a column's minimum width to one
   // letter, so a table that must fit 1100 px broke words one or two letters per line (field test at 1280 px). Route and
   // kind are short and never wrap (`.nowrap`, header cells too); title, detail and evidence get a minimum width and break
