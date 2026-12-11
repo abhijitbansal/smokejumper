@@ -167,7 +167,8 @@ describe('.claude-plugin/plugin.json', () => {
     expect(Object.keys(plugin).sort()).toEqual(['description', 'keywords', 'license', 'name', 'repository', 'version']);
     expect(plugin.name).toBe('smokejumper');
     expect(plugin.name).toBe(loadSkill().frontmatter.name);
-    expect(plugin.version).toBe('0.1.0');
+    // the package version, which changesets sets; the plugin manifest is bumped by hand to match (docs/releasing.md)
+    expect(plugin.version).toBe((JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string }).version);
     expect(plugin.license).toBe('Apache-2.0');
     expect(plugin.repository).toBe('https://github.com/abhijitbansal/smokejumper');
     expect(typeof plugin.description === 'string' && plugin.description.length > 0).toBe(true);
