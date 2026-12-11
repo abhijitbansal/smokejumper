@@ -42,7 +42,7 @@ const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
  * `is not valid JSON`, with the line and column of the first problem when the parser says where it is. Never the parser's
  * own message: it quotes a snippet of the file, and a file given by mistake (a `.env`) must not be echoed to a log (D233).
  */
-function notJson(text: string, error: unknown): string {
+export function notJson(text: string, error: unknown): string {
   const message = error instanceof Error ? error.message : '';
   // anchored to the end: the snippet form of the message quotes the file, which may itself say "JSON at position 2"
   const at = /JSON at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(message);

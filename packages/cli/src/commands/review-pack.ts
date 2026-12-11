@@ -84,7 +84,7 @@ function landedPasses(report: Report): Set<string> {
 }
 
 /** `'...'` with each `'` inside as `'\''`: a shell expands nothing in single quotes (`$`, a backtick and `\` stay as they are). */
-const shellQuote = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
+export const shellQuote = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`;
 
 /** The widths the run's page passes were made at, ascending. */
 export function runWidths(report: Report): number[] {

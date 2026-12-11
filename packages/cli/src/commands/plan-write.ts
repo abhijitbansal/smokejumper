@@ -13,6 +13,15 @@ export interface WriteDraftsArgs {
 }
 
 /**
+ * The text of the spec file of one draft: a route that carries the base path runs where it was drafted only with the url
+ * that is left of it (D228 (4), D230).
+ */
+export function draftText(baseURL: string, route: string, draft: DraftSpecResult): string {
+  const url = draftSpecUrl(baseURL, route);
+  return serializeSpec(url === undefined ? draft.frontmatter : { ...draft.frontmatter, url }, draft.body);
+}
+
+/**
  * Writes each draft to a new file in `specsDir`, in order, and returns the files written (named from `root`).
  * It never overwrites: a name that exists (a file already there, or one made by a parallel run) is skipped for the next free one (D38).
  */
@@ -27,9 +36,7 @@ export async function writeDrafts(args: WriteDraftsArgs): Promise<Array<{ file: 
       const name = specFileName(redactText(route), taken);
       taken.add(name);
       try {
-        // a route that carries the base path runs where it was drafted only with the url that is left of it (D228 (4), D230)
-        const url = draftSpecUrl(baseURL, route);
-        await writeFile(join(specsDir, name), serializeSpec(url === undefined ? draft.frontmatter : { ...draft.frontmatter, url }, draft.body), { flag: 'wx' });
+        await writeFile(join(specsDir, name), draftText(baseURL, route, draft), { flag: 'wx' });
         written.push({ file: relative(root, join(specsDir, name)), route });
         break;
       } catch (e) {
