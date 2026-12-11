@@ -104,6 +104,15 @@ const judgment = z.object({
   reason: z.string(),
   evidence,
 });
+const judgeInput = z.object({
+  specId: z.string(),
+  route: z.string(),
+  url: z.string(),
+  viewport: z.number(),
+  screenshot: z.string(),
+  snapshot: z.string(),
+  reason: z.enum(['no model', 'budget', 'call failed', 'no verdict']),
+});
 const impact = z.object({
   affected: z.array(z.string()),
   reason: z.record(z.string(), z.array(z.string())),
@@ -159,6 +168,7 @@ export const ReportSchema = z.object({
   findings: z.array(finding),
   flows: z.array(flowResult),
   judgments: z.array(judgment),
+  judgeInputs: z.array(judgeInput).optional(),
   impact: impact.optional(),
   newRoutes: z.array(z.string()),
   drafts: z.array(z.object({ route: z.string(), file: z.string(), drafted: z.enum(['model', 'skeleton']) })).optional(),

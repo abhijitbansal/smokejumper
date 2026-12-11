@@ -231,6 +231,7 @@ export function buildReport(
     findings,
     flows: outcome.flows,
     judgments: outcome.judgments,
+    ...(outcome.judgeInputs.length > 0 ? { judgeInputs: outcome.judgeInputs } : {}),
     ...(meta.impact ? { impact: meta.impact } : {}),
     newRoutes: meta.newRoutes ?? meta.impact?.newRoutes ?? [],
     ...(meta.drafts && meta.drafts.length > 0 ? { drafts: meta.drafts } : {}),

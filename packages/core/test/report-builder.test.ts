@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseSpec, type Spec } from '@smokejumper/spec';
-import { buildReport, exitCodeFor, fingerprint, ReportSchema, type Baseline, type ReportMeta, type RunOutcome } from '../src/index';
+import { buildReport, exitCodeFor, fingerprint, ReportSchema, type Baseline, type JudgeInput, type ReportMeta, type RunOutcome } from '../src/index';
 
 const meta: ReportMeta = {
   toolVersion: '0.0.0',
@@ -35,6 +35,7 @@ const outcome = (findings: Raw[], over: Partial<RunOutcome> = {}): RunOutcome =>
   findings,
   flows: [],
   judgments: [],
+  judgeInputs: [],
   warnings: [],
   startedAt: '2026-12-03T12:00:00.000Z',
   durationMs: 5,
@@ -484,6 +485,37 @@ describe('flow counts in the summary', () => {
     const r = build([], [spec('a', 'approved')], null, { flows: [flowOf({ attempts: 2, flaky: true })] });
     expect(r.flows[0]).toMatchObject({ status: 'passed', attempts: 2, flaky: true });
     expect(r.summary.exitCode).toBe(0);
+  });
+});
+
+describe('judgeInputs in the report (D236)', () => {
+  const input: JudgeInput = {
+    specId: 'a', route: '/a', url: 'http://localhost:3100/a', viewport: 1440,
+    screenshot: 'screenshots/a-judge.png', snapshot: 'snapshots/a-judge.yml', reason: 'no model',
+  };
+
+  it('buildReport writes judgeInputs only when there are some', () => {
+    const none = build([], [spec('a', 'approved')], null, { judgeInputs: [] });
+    expect('judgeInputs' in none).toBe(false);
+    const some = build([], [spec('a', 'approved')], null, { judgeInputs: [input, { ...input, specId: 'b', reason: 'budget' }] });
+    expect(some.judgeInputs).toEqual([input, { ...input, specId: 'b', reason: 'budget' }]);
+  });
+
+  it('judgeInputs change neither the summary nor the exit code', () => {
+    const without = build([], [spec('a', 'approved')]);
+    const withInputs = build([], [spec('a', 'approved')], null, { judgeInputs: [input] });
+    expect(withInputs.summary).toEqual(without.summary);
+    expect(withInputs.summary.exitCode).toBe(0);
+  });
+
+  it('ReportSchema parses a report with and without judgeInputs, and rejects a reason it does not know', () => {
+    const withInputs = build([], [spec('a', 'approved')], null, { judgeInputs: [input] });
+    expect(ReportSchema.safeParse(withInputs).success).toBe(true);
+    expect(ReportSchema.safeParse(build([], [spec('a', 'approved')])).success).toBe(true);
+    const bad = { ...withInputs, judgeInputs: [{ ...input, reason: 'because' }] };
+    expect(ReportSchema.safeParse(bad).success).toBe(false);
+    const missing = { ...withInputs, judgeInputs: [{ specId: 'a' }] };
+    expect(ReportSchema.safeParse(missing).success).toBe(false);
   });
 });
 

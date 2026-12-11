@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import type { Browser } from 'playwright';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -612,5 +613,158 @@ describe('flow pass', () => {
     expect(crawl.flows).toEqual([]);
     const { outcome } = await run(s, undefined as never);
     expect(outcome.flows).toEqual([]);
+  });
+
+  // D236 (1): with no model verdict, the judge's input (the screenshot and the snapshot of the reloaded spec page) is saved
+  // for a coding agent's own model
+  describe('the judge input saved for an agent when no model judged the spec', () => {
+    const FLOW_NEXT = '  - id: next\n    steps: [Click Next]\n';
+    const INVARIANTS = 'invariants:\n  - Totals add up\n';
+    const SHOP_HTML =
+      '<!doctype html><html lang="en"><title>s</title><body><main><h1 id="h">Shop heading</h1>' +
+      '<button id="next" onclick="document.getElementById(\'h\').textContent=\'Flow only text\'">Next</button></main></body></html>';
+    const afterClick: string[] = [];
+    // the flow changes the page text; the judge reload then brings the original text back
+    const clickNext: FlowExecutor = {
+      async run(page, input) {
+        await page.click('#next');
+        afterClick.push((await page.textContent('#h')) ?? '');
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const runOnShop = async (
+      site: TestServer,
+      deps: { judge?: Judge; captureJudgeInputs?: boolean },
+      flows: FlowExecutor = clickNext,
+    ) => {
+      const s = spec(FLOW_NEXT, INVARIANTS);
+      const runDir = await makeTempDir('sj-fp-');
+      afterClick.length = 0;
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: site.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
+        },
+        { checks: [], log: silentLogger, browser, flows, ...deps },
+      );
+      return { outcome, runDir };
+    };
+    const shop = () => startServer({ routes: { '/shop': respond.html(SHOP_HTML), '/login': respond.html('<!doctype html><html lang="en"><title>l</title><body><main><h1>Login</h1></main></body></html>') } });
+    const verdictJudge = (verdict: 'pass' | 'skipped-budget'): Judge => ({
+      async judge(_page, input) {
+        return [{ specId: input.spec.id, route: '/shop', invariant: 'Totals add up', verdict, reason: 'ok', evidence: {} }];
+      },
+    });
+
+    it('saves the post-flow screenshot and the reloaded page text with reason "no model" when there is no judge and capture is on', async () => {
+      const site = await shop();
+      try {
+        const { outcome, runDir } = await runOnShop(site, { captureJudgeInputs: true });
+        expect(outcome.judgeInputs).toEqual([
+          {
+            specId: 'shop', route: '/shop', url: `${site.url}/shop`, viewport: 1440,
+            screenshot: 'screenshots/shop-judge.png', snapshot: 'snapshots/shop-judge.yml', reason: 'no model',
+          },
+        ]);
+        expect(existsSync(join(runDir, 'screenshots/shop-judge.png'))).toBe(true);
+        const snapshot = await readFile(join(runDir, 'snapshots/shop-judge.yml'), 'utf8');
+        // the page after the reload, not the page the flow left
+        expect(snapshot).toContain('Shop heading');
+        expect(snapshot).not.toContain('Flow only text');
+        // positive control: the flow ran and did change the text before the reload
+        expect(afterClick).toEqual(['Flow only text']);
+        expect(outcome.flows.map((f) => f.status)).toEqual(['passed']);
+        expect(outcome.warnings).toEqual([]);
+        expect(outcome.judgments).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('redacts a credential in the saved page text', async () => {
+      const site = await startServer({
+        routes: { '/shop': respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1><a href="https://alice:hunter2pass@example.com/x">Docs link</a></main></body></html>') },
+      });
+      try {
+        const { outcome, runDir } = await runOnShop(site, { captureJudgeInputs: true }, { async run(_p, input) { return flowResult(input.flow.id, 'passed'); } });
+        expect(outcome.judgeInputs).toHaveLength(1);
+        const snapshot = await readFile(join(runDir, 'snapshots/shop-judge.yml'), 'utf8');
+        // positive control: the link is in the text, the password is not
+        expect(snapshot).toContain('Docs link');
+        expect(snapshot).not.toContain('hunter2pass');
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('captures nothing with capture off', async () => {
+      const site = await shop();
+      try {
+        const { outcome, runDir } = await runOnShop(site, {});
+        expect(outcome.judgeInputs).toEqual([]);
+        expect(existsSync(join(runDir, 'screenshots/shop-judge.png'))).toBe(false);
+        expect(existsSync(join(runDir, 'snapshots/shop-judge.yml'))).toBe(false);
+        expect(outcome.flows.map((f) => f.status)).toEqual(['passed']);
+        expect(afterClick).toEqual(['Flow only text']);
+        expect(outcome.warnings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('captures nothing when the judge returned model verdicts', async () => {
+      const site = await shop();
+      try {
+        const { outcome, runDir } = await runOnShop(site, { judge: verdictJudge('pass'), captureJudgeInputs: true });
+        expect(outcome.judgments.map((j) => j.verdict)).toEqual(['pass']);
+        expect(outcome.judgeInputs).toEqual([]);
+        expect(existsSync(join(runDir, 'snapshots/shop-judge.yml'))).toBe(false);
+        expect(outcome.flows.map((f) => f.status)).toEqual(['passed']);
+        expect(outcome.warnings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('captures with reason "budget" when the judge returned skipped-budget', async () => {
+      const site = await shop();
+      try {
+        const { outcome } = await runOnShop(site, { judge: verdictJudge('skipped-budget'), captureJudgeInputs: true });
+        expect(outcome.judgments.map((j) => j.verdict)).toEqual(['skipped-budget']);
+        expect(outcome.judgeInputs.map((j) => [j.specId, j.reason])).toEqual([['shop', 'budget']]);
+        expect(outcome.warnings).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('captures nothing when the reload after the flows lands on the login page, and says so', async () => {
+      const site = await startServer({
+        routes: {
+          '/shop': (req, res) => {
+            if (/(^|;\s*)signedout=1/.test(req.headers.cookie ?? '')) return respond.redirect('/login')(req, res);
+            respond.html(SHOP_HTML)(req, res);
+          },
+          '/login': respond.html('<!doctype html><html lang="en"><title>l</title><body><main><h1>Login</h1></main></body></html>'),
+        },
+      });
+      try {
+        const flows: FlowExecutor = {
+          async run(page, input) {
+            await page.evaluate(() => { document.cookie = 'signedout=1; path=/'; });
+            return flowResult(input.flow.id, 'passed');
+          },
+        };
+        const { outcome, runDir } = await runOnShop(site, { captureJudgeInputs: true }, flows);
+        expect(outcome.judgeInputs).toEqual([]);
+        expect(existsSync(join(runDir, 'snapshots/shop-judge.yml'))).toBe(false);
+        expect(outcome.flows.map((f) => f.status)).toEqual(['passed']);
+        expect(outcome.warnings).toEqual([
+          '/shop@1440 (flows): judge skipped for shop: after the flows the page was sent to /login (redirected-to-login)',
+        ]);
+      } finally {
+        await site.close();
+      }
+    });
   });
 });

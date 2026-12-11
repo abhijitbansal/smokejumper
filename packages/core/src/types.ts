@@ -159,6 +159,22 @@ export interface FlowExecutor {
   /** warnings gathered so far (cache and pricing warnings, changed targets); read after the flow passes */
   warnings?(): string[];
 }
+/**
+ * What the judge would have been given for a spec, saved when no model verdict was made (D236), so a coding agent's own
+ * model can judge the invariants. Paths are relative to the run directory.
+ */
+export interface JudgeInput {
+  specId: string;
+  route: string;
+  url: string;
+  viewport: number;
+  /** `screenshots/<spec id>-judge.png` */
+  screenshot: string;
+  /** `snapshots/<spec id>-judge.yml` (redacted) */
+  snapshot: string;
+  /** why no model verdict was made: no model, the budget ran out, the call failed, or it gave no verdict for an invariant */
+  reason: 'no model' | 'budget' | 'call failed' | 'no verdict';
+}
 export interface Judge {
   /** baseURL: the app origin; a page on another origin is never sent to the model */
   judge(page: Page, input: { spec: Spec; runDir: string; baseURL: string }): Promise<Judgment[]>;
@@ -203,6 +219,8 @@ export interface RunDeps {
   auth?: AuthStates;
   flows?: FlowExecutor;
   judge?: Judge;
+  /** Save the judge's input for specs with invariants when no model verdict is made (`judgeInputs`, D236); off for `--no-judge`. */
+  captureJudgeInputs?: boolean;
   log: Logger;
 }
 export interface PageResult {
@@ -243,6 +261,7 @@ export interface RunOutcome {
   >;
   flows: FlowResult[];
   judgments: Judgment[];
+  judgeInputs: JudgeInput[];
   warnings: string[];
   startedAt: string;
   durationMs: number;
@@ -328,6 +347,8 @@ export interface Report {
   findings: Finding[];
   flows: FlowResult[];
   judgments: Judgment[];
+  /** the judge's input for specs no model judged, for an agent to judge (D236); written only when non-empty */
+  judgeInputs?: JudgeInput[];
   impact?: ImpactSummary;
   newRoutes: string[];
   /** drafts of specs for new routes, written under `<run dir>/drafts/` (run --changed) */

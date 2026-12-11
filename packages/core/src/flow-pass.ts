@@ -4,6 +4,7 @@ import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
+import { agentJudgeReason, saveJudgeInput } from './judge-input';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import {
   cropFinding,
@@ -23,6 +24,7 @@ import type {
   FlowExecutor,
   FlowResult,
   Judge,
+  JudgeInput,
   Judgment,
   LinkStatusCache,
   PageResult,
@@ -51,6 +53,8 @@ export interface FlowPassInput {
   key: string;
   flows: FlowExecutor;
   judge?: Judge;
+  /** Save the judge's input when no model verdict is made (`judgeInputs`, D236). */
+  captureJudgeInputs?: boolean;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
@@ -60,6 +64,7 @@ export interface FlowPassResult {
   findings: RunOutcome['findings'];
   flows: FlowResult[];
   judgments: Judgment[];
+  judgeInputs: JudgeInput[];
   warnings: string[];
 }
 
@@ -179,6 +184,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
 
     const flows: FlowResult[] = [];
     const judgments: Judgment[] = [];
+    const judgeInputs: JudgeInput[] = [];
     if (navigated && landing === null) {
       try {
         await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
@@ -211,7 +217,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
           }),
         );
       }
-      if (input.judge && spec.frontmatter.invariants.length > 0) {
+      if ((input.judge || input.captureJudgeInputs) && spec.frontmatter.invariants.length > 0) {
         phase = 'judge';
         let judgeSkipped = false;
         if (flows.length > 0) {
@@ -237,11 +243,26 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
           }
         }
         if (!judgeSkipped) {
-          try {
-            judgments.push(...(await input.judge.judge(page, { spec, runDir: input.runDir, baseURL: input.baseURL })));
-          } catch (e) {
-            if ((e as Error).name === 'CacheError') throw e;
-            warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+          // why no model verdict was made, when none was (D236); null when the model judged
+          let reason: JudgeInput['reason'] | null = 'no model';
+          if (input.judge) {
+            try {
+              const made = await input.judge.judge(page, { spec, runDir: input.runDir, baseURL: input.baseURL });
+              judgments.push(...made);
+              reason = agentJudgeReason(made);
+            } catch (e) {
+              if ((e as Error).name === 'CacheError') throw e;
+              warnings.push(`judge failed for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+              reason = 'call failed';
+            }
+          }
+          // a page on another origin is not the app: nothing is saved there, as the CLI judge sends nothing
+          if (input.captureJudgeInputs && reason !== null && new URL(page.url()).origin === new URL(input.baseURL).origin) {
+            try {
+              judgeInputs.push({ specId: spec.id, route, url, viewport: input.width, ...(await saveJudgeInput(page, spec.id, input.runDir)), reason });
+            } catch (e) {
+              warnings.push(`judge input not saved for ${spec.id}: ${(e as Error).message.split('\n')[0]}`);
+            }
           }
         }
       }
@@ -342,7 +363,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     if (screenshot) result.screenshot = screenshot;
     if (hasReal) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
-    return { page: result, findings, flows: [...flows, ...unrun], judgments, warnings };
+    return { page: result, findings, flows: [...flows, ...unrun], judgments, judgeInputs, warnings };
   } finally {
     await context.close();
   }

@@ -30,6 +30,8 @@ Every locator must resolve to exactly one visible element within 5 seconds. Afte
 
 For each spec that has `invariants`, the judge makes one model call after the flows, with the purpose, the numbered invariants, the spec body, the page's accessibility snapshot and a screenshot. It returns one verdict per invariant (`pass`, `fail` or `unsure`, with a reason), matched by index. Judgments appear in `report.json`, the HTML report and the pull request comment, and **never gate in v0.1**: they cannot change the exit code. `--no-judge` or `model.judge: off` skips it.
 
+When no model judges a spec that has invariants (no key, `--no-model`, a spent budget, a failed call, or a missing verdict), `run` saves what the judge would have been given, a screenshot and the redacted accessibility snapshot of the page after the flows, as `screenshots/<spec id>-judge.png` and `snapshots/<spec id>-judge.yml`, and lists them in `report.json` under `judgeInputs` with the reason (D236). A coding agent's own model can then judge the invariants. Nothing is saved with `--no-judge` or `model.judge: off`.
+
 ## `plan`
 
 `smokejumper plan [route] [--all]` drafts specs. It never overwrites: a route that an existing spec covers is skipped, and a file that exists is left alone, so a re-plan keeps every human edit. Drafts always have `status: draft`. With a model the planner prompt (snapshot, links, screenshot) fills in a purpose, flows and invariants; with `--no-model`, or when the answer is unusable, it writes a skeleton: the purpose from the page title, a `TODO` note and no flows.

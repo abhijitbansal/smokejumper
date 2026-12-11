@@ -91,6 +91,7 @@ describe('flows, judge and the model through the CLI', () => {
     const { report, dir } = await latestRun(cwd);
     expect(report.judgments).toEqual([expect.objectContaining({ verdict: 'fail', invariant: 'Order total equals sum of line items plus shipping', route: '/shop' })]);
     expect(report.summary.judgments).toEqual({ pass: 0, fail: 1, unsure: 0, skipped: 0 });
+    expect(report.judgeInputs).toBeUndefined(); // the model judged, so nothing is left for an agent (D236)
     expect(report.run.judge).toBe('advisory');
     // one resolver call for the fill step, one judge call; each costs (1000 * $1 + 100 * $5) / 1M
     expect(report.summary.modelCalls).toBe(2);
@@ -109,6 +110,8 @@ describe('flows, judge and the model through the CLI', () => {
     const noJudge = (await latestRun(cwd)).report;
     expect(noJudge.judgments).toEqual([]);
     expect(noJudge.flows[0].status).toBe('passed');
+    // --no-judge means do not judge: nothing is saved for an agent either (D236)
+    expect(noJudge.judgeInputs).toBeUndefined();
   });
 
   it('model.judge off skips the judge while the flow still runs through the model', async () => {
@@ -123,6 +126,7 @@ describe('flows, judge and the model through the CLI', () => {
     await runCli(['run'], { cwd });
     const { report } = await latestRun(cwd);
     expect(report.judgments).toEqual([]);
+    expect(report.judgeInputs).toBeUndefined();
     expect(report.run.judge).toBe('off');
     expect(report.flows[0]).toMatchObject({ status: 'passed', modelCalls: 1 });
     expect(calls()).toBe(1);
@@ -140,6 +144,13 @@ describe('flows, judge and the model through the CLI', () => {
     expect(report.summary).toMatchObject({ modelCalls: 0, costUsd: 0, exitCode: 3 });
     expect(report.summary.flows).toMatchObject({ skipped: 1, needModel: 1 });
     expect(report.judgments).toEqual([]);
+    // no model judged, so the judge's input is saved for an agent (D236); positive control for the three "none" tests above
+    expect(report.judgeInputs).toEqual([
+      {
+        specId: 'shop', route: '/shop', url: `${site.url}/shop`, viewport: 1440,
+        screenshot: 'screenshots/shop-judge.png', snapshot: 'snapshots/shop-judge.yml', reason: 'no model',
+      },
+    ]);
 
     const cwd2 = await project({ 'smokejumper/specs/shop.md': SHOP() });
     await runCli(['run'], { cwd: cwd2 });
@@ -161,6 +172,16 @@ describe('flows, judge and the model through the CLI', () => {
     expect(report.warnings.some((w: string) => w.startsWith('no model: SMOKEJUMPER_API_KEY is not set'))).toBe(true);
     expect(report.flows[0].status).toBe('skipped-no-model');
     expect(calls()).toBe(0);
+    // no key: the judge's input is saved, with both files in the run directory
+    expect(report.judgeInputs).toEqual([
+      {
+        specId: 'shop', route: '/shop', url: `${site.url}/shop`, viewport: 1440,
+        screenshot: 'screenshots/shop-judge.png', snapshot: 'snapshots/shop-judge.yml', reason: 'no model',
+      },
+    ]);
+    const { dir } = await latestRun(cwd);
+    expect(await readFile(join(dir, 'snapshots/shop-judge.yml'), 'utf8')).toContain('Place order');
+    expect((await readFile(join(dir, 'screenshots/shop-judge.png'))).subarray(1, 4).toString()).toBe('PNG');
   });
 
   it('exits 3 when flows were skipped for the budget and nothing gates', async () => {

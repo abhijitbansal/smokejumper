@@ -20,7 +20,7 @@ import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass'
 import { pageKey } from './page-key';
 import { redactText } from './redact';
 import { mergePassWarnings, type PassWarning } from './pass-warnings';
-import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
+import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
 const MAX_ORIGIN_MOVES = 3;
@@ -70,6 +70,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const passWarnings: PassWarning[] = [];
   const flowResults: FlowResult[] = [];
   const judgments: Judgment[] = [];
+  const judgeInputs: JudgeInput[] = [];
   let budgetExhausted = false;
   const keyOwners = new Map<string, string>();
   // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
@@ -299,6 +300,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         key,
         flows: deps.flows as NonNullable<RunDeps['flows']>,
         ...(deps.judge ? { judge: deps.judge } : {}),
+        ...(deps.captureJudgeInputs ? { captureJudgeInputs: true } : {}),
       });
     let result = await pass(storageState);
     if (authName !== undefined && sentToLogin(result.findings)) {
@@ -308,6 +310,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     pages.push(result.page);
     flowResults.push(...result.flows);
     judgments.push(...result.judgments);
+    judgeInputs.push(...result.judgeInputs);
     for (const message of result.warnings) passWarnings.push({ route, kind: 'flows', width, message });
     for (const f of result.findings) {
       const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
@@ -576,11 +579,13 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   }
   pages.sort((a, b) => a.url.localeCompare(b.url) || a.viewport - b.viewport || a.kind.localeCompare(b.kind));
   flowResults.sort((a, b) => a.route.localeCompare(b.route) || a.flowId.localeCompare(b.flowId));
+  judgeInputs.sort((a, b) => a.route.localeCompare(b.route) || a.specId.localeCompare(b.specId) || a.viewport - b.viewport);
   const outcome: RunOutcome = {
     pages,
     findings,
     flows: flowResults,
     judgments,
+    judgeInputs,
     warnings,
     startedAt,
     durationMs: Date.now() - started,
