@@ -49,6 +49,19 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(used).toEqual(expect.arrayContaining(['impact', 'run']));
   });
 
+  it('never lets npx fetch a package named smokejumper from npm, and checks the CLI is there first', () => {
+    const { body } = loadSkill();
+    // every invocation carries --no-install, so a missing local install fails instead of running whatever npm serves
+    const invocations = [...body.matchAll(/npx[ \t]+[^`\n]*?smokejumper\b(?![./-])/g)].map((m) => m[0]);
+    expect(invocations.length).toBeGreaterThanOrEqual(8);
+    expect(invocations.filter((i) => !i.startsWith('npx --no-install smokejumper'))).toEqual([]);
+    // the version check comes before the first real command, and tells the agent to stop rather than download
+    const check = body.indexOf('npx --no-install smokejumper --version');
+    expect(check).toBeGreaterThanOrEqual(0);
+    expect(check).toBeLessThan(body.indexOf('npx --no-install smokejumper impact'));
+    expect(body).toContain('Do not download it.');
+  });
+
   it('the command check fires on a made-up command, in code or in prose', () => {
     const body = [
       'Run `npx smokejumper deploy --prod` first.',
@@ -62,8 +75,8 @@ describe('skills/smokejumper/SKILL.md', () => {
   it('gives the exact impact and run commands, and how to find and read the report', () => {
     const { body } = loadSkill();
     for (const text of [
-      'npx smokejumper impact --base <base> --json',
-      'npx smokejumper run --changed --base <base> --dev-server',
+      'npx --no-install smokejumper impact --base <base> --json',
+      'npx --no-install smokejumper run --changed --base <base> --dev-server',
       'report.json',
       'gating: true',
       'npx playwright show-trace',
@@ -79,10 +92,10 @@ describe('skills/smokejumper/SKILL.md', () => {
     const { body } = loadSkill();
     const lines = body.split('\n');
     // positive control: the checked lines exist (the run, the re-check and the crawl) and the impact command keeps its flag
-    const printed = lines.filter((l) => /npx smokejumper (run|crawl)\b/.test(l));
+    const printed = lines.filter((l) => /npx --no-install smokejumper (run|crawl)\b/.test(l));
     expect(printed).toHaveLength(3);
     for (const line of printed) expect(line, line).not.toContain('--json');
-    expect(lines.filter((l) => l.includes('npx smokejumper impact'))).toEqual([expect.stringContaining('npx smokejumper impact --base <base> --json')]);
+    expect(lines.filter((l) => l.includes('npx --no-install smokejumper impact'))).toEqual([expect.stringContaining('npx --no-install smokejumper impact --base <base> --json')]);
     expect(body).toContain('Do not add `--json`');
   });
 
@@ -98,13 +111,13 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(body).toContain('Stop the dev server you started');
     expect(body).toContain('pgrep -fl chrome-headless-shell');
     // the check comes before the run it protects
-    expect(body.indexOf('pgrep -fl chrome-headless-shell')).toBeLessThan(body.indexOf('npx smokejumper run --changed'));
+    expect(body.indexOf('pgrep -fl chrome-headless-shell')).toBeLessThan(body.indexOf('npx --no-install smokejumper run --changed'));
   });
 
   it('warns that crawl is anonymous on another origin and names --project', () => {
     const { body } = loadSkill();
     const lines = body.split('\n');
-    const at = lines.findIndex((l) => l.includes('npx smokejumper crawl'));
+    const at = lines.findIndex((l) => l.includes('npx --no-install smokejumper crawl'));
     expect(at).toBeGreaterThanOrEqual(0);
     const after = lines.slice(at + 1, at + 4).join('\n');
     expect(after).toContain('anonymously');
