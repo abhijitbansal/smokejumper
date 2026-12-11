@@ -193,7 +193,7 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - `--changed` in a project with no spec yet (a fresh `init`): when the diff adds no new route either, stderr says `warning: no specs found in <specsDir> (the folder does not exist | the folder has no spec file): nothing was tested. ...` and a last line `smokejumper PASS (exit 0) with a warning: nothing was tested, because there is no spec in <specsDir>` (also with `--quiet`), no browser starts, no run directory or report is written and the exit code is 0, so the first pull request does not fail (D159, D180). A misnamed `specsDir` gives the same output, which is why the warning names the folder it looked in. A diff that adds a route without a spec takes the usual path: no spec runs, the route gets a draft, and the exit code is 0. Without `--changed`, no spec still exits 2. With `--json`, a run that has no report to print (no spec in the specs folder, or `--allow-empty`) writes nothing to stdout and exits 0; check the exit code and read stderr.
 - `--changed` with `--spec`: when the diff affects specs but `--spec` leaves every one of them out, nothing would run. It prints `impact: 2 specs affected, none selected by --spec <glob>` and an `error:` line, makes no browser run and exits 2. `--allow-empty` makes that case exit 0 (the line is printed unless `--quiet`; no report is written). With no spec affected at all, `--spec` changes nothing: the usual `no specs affected` exit 0.
 - Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
-- `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: ...`.
+- `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: ...`; a spec with `invariants` then gets a `judgeInputs` entry (a screenshot and a page text file) that `review --judge-only` turns into a pack for your coding agent's model (D236, [review.md](review.md#judging-invariants-with-your-agent-no-api-key)). `--no-judge` and `model.judge: off` save nothing.
 - Exit 3 when nothing gates and the run did not complete: page passes were skipped for the time budget (`budget.maxMinutes`), flow steps or judgments were skipped for the model budget (`budget.maxUsdPerRun`), a check threw on a page (`pages[].incomplete`), or a flow of an approved spec had no model or cached action (see Exit codes). A `CacheError` (an unreadable action cache) exits 2.
 - With `--changed`, each new route with a concrete path gets a draft spec in `<run dir>/drafts/` (model-written when a model is available and the budget allows, else a skeleton); see [impact.md](impact.md). Drafts are listed in the report and `summary.md` and never gate.
 
@@ -375,20 +375,23 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     report.html                   the same report as one self-contained page
     screenshots/<key>.png         the viewport of each page pass
     screenshots/<id>@<width>.png  the element of a finding, plus 16 px
+    screenshots/<spec id>-judge.png  the judge's page screenshot, for a spec with invariants and no model verdict (see judgeInputs)
     snapshots/<key>.yml           the text of a page pass (accessibility snapshot, redacted, at most 50,000 characters)
+    snapshots/<spec id>-judge.yml the same for the judge's page (see judgeInputs)
     requests/<key>.json           every request of a page pass
     traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed
     junit.xml                     one testsuite per route, a failure per gating finding, an error for a page that did not load, a check that did not finish, a flow that never ran (its page did not load or landed elsewhere), a run that crashed, or a run that did not complete (exit 3: one `run` error that names the causes; skipped flows and page passes stay `skipped`)
     summary.md                    the pull request comment body (starts with the comment marker)
     llm.jsonl                     every model call, when a model was used (images as hashes)
     review/                       pack.md, pack.json and findings.schema.json, written by `smokejumper review`; the agent's `answer.json` goes here
+    plan/                         pack.md, pack.json, drafts.schema.json, <n>.png and <n>.yml, written by `smokejumper plan --pack` (a run directory of its own, with no report); the agent's `answer.json` goes here
 ```
 
 - `<key>` names a page pass: the route's slug and the width, such as `index@375` or `products-id@1440`. A URL with a query adds `-q` and 6 hex characters of its hash; a second URL of the same route (a crawl visiting `/products/1` and `/products/2`) adds `-v` and 6 hex characters, so no two passes share a file.
 - `<id>` is the finding's id, the first 12 characters of its fingerprint.
 - Each request log entry has `method`, `url`, `status`, `resourceType`, `failure`, `phase` and `ms`.
 - Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
-- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`.
+- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`; `plan/` only by `plan --pack`.
 - `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
 
 ## Exit codes
