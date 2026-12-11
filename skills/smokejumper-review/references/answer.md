@@ -59,7 +59,7 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
 | `reason` | yes | 1 to 500 characters: why, in one or two sentences |
 | `evidence` | no | 1 to 500 characters: the exact quoted snapshot text, or what the judge screenshot shows |
 
-Judge each invariant against the entry's judge screenshot and snapshot, which show the page after the spec's flows, not against the route screenshots of the pack. When that evidence cannot settle an invariant, write `unsure` with a reason: a missing verdict is an error. A pack made with `--judge-only` has no routes to review, so write `"findings": []`.
+Judge each invariant against the entry's judge screenshot and snapshot, which show the page at the end of the spec's flows, not against the route screenshots of the pack. When an entry has a "Flows that did not complete" line, the evidence shows the page without what those flows would have done: answer `unsure` for an invariant that depends on them. When that evidence cannot settle an invariant, write `unsure` with a reason: a missing verdict is an error. A pack made with `--judge-only` has no routes to review, so write `"findings": []`.
 
 ## Writing it
 

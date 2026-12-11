@@ -145,13 +145,24 @@ describe('review with invariants to judge (D236)', () => {
       expect((await readJson(join(dir, 'review', 'pack.json'))).invariants).toEqual([]);
     });
 
+    it('redacts user info in a config error before it prints the warning', async () => {
+      const { cwd, dir } = await judgeProject();
+      await writeFile(join(cwd, 'smokejumper.config.mjs'), "throw new Error('cannot reach https://ci:hunter2@internal.example/x');\n");
+      const r = await review(cwd, [dir]);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toMatch(/^warning: invariants not judged: .*https:\/\/REDACTED@internal\.example\/x/);
+      expect(r.stderr).not.toContain('hunter2');
+    });
+
     it('does not put the note in pack.json', async () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await review(cwd, [dir]);
       expect(Object.keys(await readJson(join(dir, 'review', 'pack.json'))).sort()).toEqual([
         'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
       ]);
-      expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('no invariants to judge: the run judged them with a model, or it was a crawl');
+      expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
+        'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
+      );
     });
 
     // the control for the two tests above: with judgeInputs there, a loadable config is read and its specs are used
@@ -202,7 +213,9 @@ describe('review with invariants to judge (D236)', () => {
       const r = await review(cwd, [dir, '--judge-only']);
       expect(r.code).toBe(2);
       expect(r.stdout).toBe('');
-      expect(r.stderr).toBe('error: nothing to judge: no invariants to judge: the run judged them with a model, or it was a crawl\n');
+      expect(r.stderr).toBe(
+        'error: nothing to judge: no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)\n',
+      );
       expect(await readdir(dir)).not.toContain('review');
     });
 
@@ -297,6 +310,34 @@ describe('review with invariants to judge (D236)', () => {
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))]);
       expect(r.code).toBe(2);
       expect(r.stderr).toContain('run "smokejumper review" for this run first');
+    });
+
+    it('reports a judgments value that is not an array as the schema error, not as a missing pack.json', async () => {
+      const { cwd, dir, original } = await judgeProject();
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: {}, findings: [], judgments: 'x' })]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(/^error: .*answer\.json is not a valid review answer:\n {2}judgments: /);
+      expect(r.stderr).not.toContain('run "smokejumper review" for this run first');
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
+    });
+
+    it('exits 2 with the cause when pack.json cannot be read for a reason other than being missing', async () => {
+      const { cwd, dir, original } = await judgeProject();
+      // a directory where the file should be: readFile fails with EISDIR, which "run review first" does not cure
+      await mkdir(join(dir, 'review', 'pack.json'), { recursive: true });
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(/^error: cannot read .*pack\.json: EISDIR/);
+      expect(r.stderr).not.toContain('run "smokejumper review" for this run first');
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
+    });
+
+    it('exits 2 with the cause for an unreadable pack.json also when the answer has no judgments', async () => {
+      const { cwd, dir } = await judgeProject();
+      await mkdir(join(dir, 'review', 'pack.json'), { recursive: true });
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: {}, findings: [GOOD_FINDING] })]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toMatch(/^error: cannot read .*pack\.json: EISDIR/);
     });
 
     it('accepts an answer with no judgments and no pack.json, as before D236', async () => {

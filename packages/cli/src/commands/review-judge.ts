@@ -18,6 +18,11 @@ export interface JudgeEntry {
   screenshot: string;
   /** absolute, after the path checks */
   snapshot: string;
+  /**
+   * The flows of the spec that did not complete (any status but `passed` and `healed`), which the evidence does not show
+   * the effect of; absent when every flow completed and for a spec with no flows. Additive in `pack.json`.
+   */
+  flowsNotRun?: Array<{ flowId: string; status: string }>;
 }
 
 export interface NotJudgeable {
@@ -38,13 +43,27 @@ const MAX_INVARIANTS_PER_PACK = 200;
 /** The longest spec body the pack holds, in characters; a longer one is cut and ends with an ellipsis. */
 const MAX_NOTES_CHARACTERS = 2000;
 
-const NO_JUDGE_INPUTS = 'no invariants to judge: the run judged them with a model, or it was a crawl';
+// A list of the causes a report with no judgeInputs can have (D236), none of them claimed: the report does not say which
+const NO_JUDGE_INPUTS =
+  'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)';
 const NO_CONFIG = 'no invariants to judge: the config could not be loaded, so the spec texts are not available (run review from the project folder, or pass --config)';
 const OVER_CAP = `more than ${MAX_INVARIANTS_PER_PACK} invariants in one pack`;
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-const capNotes = (text: string): string => {
+const COMPLETED_FLOW_STATUSES = new Set(['passed', 'healed']);
+
+/** The flows of a spec whose result is not `passed` or `healed`, once each (a flow at two widths with one status is one), in report order. */
+function flowsNotCompleted(report: Report, specId: string): Array<{ flowId: string; status: string }> {
+  const out: Array<{ flowId: string; status: string }> = [];
+  for (const flow of report.flows) {
+    if (flow.specId !== specId || COMPLETED_FLOW_STATUSES.has(flow.status)) continue;
+    if (!out.some((o) => o.flowId === flow.flowId && o.status === flow.status)) out.push({ flowId: flow.flowId, status: flow.status });
+  }
+  return out;
+}
+
+const capNotes =(text: string): string => {
   const characters = [...text.trim()];
   return characters.length <= MAX_NOTES_CHARACTERS ? characters.join('') : `${characters.slice(0, MAX_NOTES_CHARACTERS).join('')}…`;
 };
@@ -89,6 +108,7 @@ export function buildJudgeSection(report: Report, runDir: string, specs: Spec[] 
       skip(OVER_CAP);
     } else {
       total += spec.frontmatter.invariants.length;
+      const flowsNotRun = flowsNotCompleted(report, input.specId);
       invariants.push({
         specId: input.specId,
         route: input.route,
@@ -99,6 +119,7 @@ export function buildJudgeSection(report: Report, runDir: string, specs: Spec[] 
         notes: capNotes(redactText(spec.body)),
         screenshot: join(runDir, shot.path),
         snapshot: join(runDir, text.path),
+        ...(flowsNotRun.length === 0 ? {} : { flowsNotRun }),
       });
     }
   }
@@ -130,10 +151,16 @@ function entryBlock(entry: JudgeEntry): string[] {
     `- Screenshot: ${entry.screenshot}`,
     `- Page text: ${entry.snapshot}`,
     `- Spec notes: ${entry.notes === '' ? 'none.' : siteValue(entry.notes)}`,
+  ];
+  if (entry.flowsNotRun !== undefined) {
+    const named = entry.flowsNotRun.map((f) => `${siteValue(f.flowId)} (${plainLine(f.status)})`).join(', ');
+    lines.push(`- Flows that did not complete: ${named}. The evidence shows the page without what they would have done: answer \`unsure\` for an invariant that depends on them.`);
+  }
+  lines.push(
     '',
     'Invariants (the number is the `index` of the verdict):',
     '',
-  ];
+  );
   entry.invariants.forEach((text, index) => lines.push(`${index}. ${siteValue(text)}`));
   return lines;
 }
@@ -148,7 +175,7 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
   const out: string[] = ['## Invariants to judge', ''];
   if (section.invariants.length > 0) {
     out.push(
-      'Judge each numbered invariant below against the screenshot and the page text listed for its spec. They show the page as it was after the spec\'s flows ran (a spec with no flows: as the run loaded it), which is not the state in the route screenshots of a full review pack, taken before any flow. The CLI could not judge these invariants with a model. Your verdicts are advisory: they never fail a run.',
+      'Judge each numbered invariant below against the screenshot and the page text listed for its spec. They show the page at the end of the spec\'s flows (a spec with no flows: as the run loaded it), which is not the state in the route screenshots of a full review pack, taken before any flow. Where the entry lists flows that did not complete, they show the page without what those flows would have done. The CLI could not judge these invariants with a model. Your verdicts are advisory: they never fail a run.',
       '',
       'For every invariant write one verdict: `pass`, `fail` or `unsure`, with a `reason` (1 to 500 characters) that quotes the page text exactly or names what the screenshot shows. `evidence` (optional, 1 to 500) is the page text or the detail of the screenshot the verdict rests on. If the evidence cannot settle an invariant, answer `unsure` with the reason: do not leave one out, and do not guess. Every invariant listed here needs exactly one verdict, and no other `specId` or `index` is accepted.',
       '',
@@ -183,11 +210,19 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  * The invariants of `<run>/review/pack.json`, which the ingest checks an answer against (never the spec files, which may
  * have changed since the pack). `undefined` when the file is missing, is not JSON or is not a pack; a pack written before
  * D236 has no `invariants` key and reads as one with none. An entry that is not in the shape the pack writes is dropped.
+ * A file that exists and cannot be read (a permission, a directory) throws, so the cause is not mistaken for a missing pack.
  */
 export async function readPackedJudge(runDir: string): Promise<PackedJudge | undefined> {
+  let text: string;
+  try {
+    text = await readFile(join(runDir, 'review', 'pack.json'), 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw e;
+  }
   let pack: unknown;
   try {
-    pack = JSON.parse(await readFile(join(runDir, 'review', 'pack.json'), 'utf8'));
+    pack = JSON.parse(text);
   } catch {
     return undefined;
   }

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve, sep } from 'node:path';
 import type { Command } from 'commander';
-import { redactDeep, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewJudgment, type StoredReviewJudgment } from '@smokejumper/core';
+import { redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewJudgment, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml } from '@smokejumper/report';
 import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
@@ -74,9 +74,10 @@ async function readReport(dir: string): Promise<{ report: Report; raw: Record<st
   return { error: `${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}` };
 }
 
+/** An answer that names verdicts: a non-empty `judgments` array. Any other value is left to the answer schema, which says what is wrong with it. */
 const hasJudgments = (answer: unknown): boolean => {
   const judgments = typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? (answer as { judgments?: unknown }).judgments : undefined;
-  return judgments !== undefined && !(Array.isArray(judgments) && judgments.length === 0);
+  return Array.isArray(judgments) && judgments.length > 0;
 };
 
 /** The verdicts of an accepted answer as `report.json` stores them, in (spec, index) order, with the route and the text of each invariant from the pack. */
@@ -122,7 +123,13 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   }
   // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
   // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
-  const packed = await readPackedJudge(dir);
+  let packed: PackedJudge | undefined;
+  try {
+    packed = await readPackedJudge(dir);
+  } catch (e) {
+    // a pack.json that exists and cannot be read (a permission, a directory): "run review first" would not cure it
+    return usageError(io, `cannot read ${plainLine(join(dir, 'review', 'pack.json'))}: ${plainLine(firstLine((e as Error).message))}`);
+  }
   if (packed === undefined && hasJudgments(answer)) {
     return usageError(io, `run "smokejumper review" for this run first: ${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge`);
   }
@@ -185,14 +192,16 @@ async function loadPackSpecs(io: Io, options: ReviewOptions): Promise<{ specs: S
     if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read: their invariants are not judgeable\n`);
     return { specs: loaded.specs, configPath: config.file };
   } catch (e) {
-    io.err(`warning: invariants not judged: ${plainLine(firstLine((e as Error).message))}\n`);
+    // redacted: a config error can name a URL with user info or a token (the same text of report.json goes through redactText)
+    io.err(`warning: invariants not judged: ${plainLine(redactText(firstLine((e as Error).message)))}\n`);
     return { specs: null, configPath: null };
   }
 }
 
 /**
  * `smokejumper review [run]`: writes `<run>/review/pack.md`, `pack.json` and `findings.schema.json` from the run's
- * `report.json` and prints the path of `pack.md`. It reads files only: no browser, no network, no model (D233).
+ * `report.json` and prints the path of `pack.md`. It reads files only (the run's and, when the run has `judgeInputs`, the
+ * project's config and spec files, which it loads and runs): no browser, no network, no model (D233, D236).
  * Exit 0, or 2 for a bad flag, a missing or invalid report, or a run with no page that has a screenshot.
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnswer`); exit 0, or 2 for an answer that is not accepted.
  */

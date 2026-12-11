@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { JudgeInput, Report } from '@smokejumper/core';
 import { parseSpec, type Spec } from '@smokejumper/spec';
 import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
-import { buildJudgeSection } from '../src/commands/review-judge';
+import { buildJudgeSection, type JudgeEntry } from '../src/commands/review-judge';
 import { richReport } from './report-fixture';
 
 const RUN_DIR = '/runs/20261206-090000-abcd';
@@ -30,7 +30,15 @@ function input(specId: string, over: Partial<JudgeInput> = {}): JudgeInput {
   };
 }
 
-const reportWith = (judgeInputs?: JudgeInput[]): Report => ({ ...richReport(), ...(judgeInputs === undefined ? {} : { judgeInputs }) });
+type FlowResult = Report['flows'][number];
+
+/** One flow result of a spec, as the run reports it; `steps` are the steps that ran before it ended. */
+function flowOf(specId: string, flowId: string, status: FlowResult['status']): FlowResult {
+  return { specId, route: '/cart', flowId, viewport: 1440, status, attempts: 1, steps: [], modelCalls: 0, durationMs: 10 };
+}
+
+/** The rich report with no flows of its own (its checkout flow would add one to every `checkout` entry), and the given judge inputs and flows. */
+const reportWith = (judgeInputs?: JudgeInput[], flows: FlowResult[] = []): Report => ({ ...richReport(), flows, ...(judgeInputs === undefined ? {} : { judgeInputs }) });
 
 describe('buildJudgeSection', () => {
   it('lists every judgeInputs entry with the spec purpose, invariants and notes, paths joined to the run dir', () => {
@@ -88,7 +96,7 @@ describe('buildJudgeSection', () => {
   });
 
   it('returns a note and no entries for a report without judgeInputs, and for an empty list', () => {
-    const note = 'no invariants to judge: the run judged them with a model, or it was a crawl';
+    const note = 'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)';
     expect(buildJudgeSection(reportWith(), RUN_DIR, [specOf('cart')])).toEqual({ invariants: [], notJudgeable: [], note });
     expect(buildJudgeSection(reportWith([]), RUN_DIR, [specOf('cart')])).toEqual({ invariants: [], notJudgeable: [], note });
   });
@@ -142,6 +150,44 @@ describe('buildJudgeSection', () => {
     const section = buildJudgeSection(reportWith([input('cart'), input('cart')]), RUN_DIR, [specOf('cart')]);
     expect(section.invariants.map((e) => e.specId)).toEqual(['cart']);
   });
+
+  describe('flows that did not complete', () => {
+    const entryFor = (flows: FlowResult[], specId = 'cart') =>
+      buildJudgeSection(reportWith([input(specId)], flows), RUN_DIR, [specOf(specId)]).invariants[0] as JudgeEntry;
+
+    it.each(['skipped-no-model', 'skipped-budget', 'failed', 'error'] as const)('names a flow of the spec with the status %s on its entry', (status) => {
+      expect(entryFor([flowOf('cart', 'add-to-cart', status)]).flowsNotRun).toEqual([{ flowId: 'add-to-cart', status }]);
+    });
+
+    it('names only the flows that did not complete, in the order of the report, and none of another spec', () => {
+      const entry = entryFor([
+        flowOf('cart', 'open-cart', 'passed'),
+        flowOf('cart', 'add-to-cart', 'skipped-no-model'),
+        flowOf('cart', 'apply-coupon', 'healed'),
+        flowOf('cart', 'checkout-flow', 'skipped-no-model'),
+        flowOf('other', 'unrelated', 'failed'),
+      ]);
+      expect(entry.flowsNotRun).toEqual([
+        { flowId: 'add-to-cart', status: 'skipped-no-model' },
+        { flowId: 'checkout-flow', status: 'skipped-no-model' },
+      ]);
+    });
+
+    it('names a flow once when the run lists it at two widths with the same status', () => {
+      const entry = entryFor([flowOf('cart', 'add-to-cart', 'skipped-no-model'), { ...flowOf('cart', 'add-to-cart', 'skipped-no-model'), viewport: 375 }]);
+      expect(entry.flowsNotRun).toEqual([{ flowId: 'add-to-cart', status: 'skipped-no-model' }]);
+    });
+
+    it('adds no key to an entry whose flows passed or healed', () => {
+      const entry = entryFor([flowOf('cart', 'open-cart', 'passed'), flowOf('cart', 'apply-coupon', 'healed')]);
+      expect(entry).not.toHaveProperty('flowsNotRun');
+    });
+
+    it('adds no key to an entry of a spec with no flows', () => {
+      expect(entryFor([])).not.toHaveProperty('flowsNotRun');
+      expect(entryFor([flowOf('other', 'unrelated', 'failed')])).not.toHaveProperty('flowsNotRun');
+    });
+  });
 });
 
 describe('the pack with an invariants section', () => {
@@ -176,6 +222,36 @@ describe('the pack with an invariants section', () => {
     expect(md).toContain(join(RUN_DIR, 'snapshots/cart-judge.yml'));
   });
 
+  it('tells the agent in pack.md which flows of an entry did not complete, and to answer unsure for what depends on them', () => {
+    const flows = [flowOf('cart', 'add-to-cart', 'skipped-no-model'), flowOf('cart', 'apply-coupon', 'failed'), flowOf('other', 'unrelated', 'error')];
+    const pack = buildReviewPack({ ...pagesReport(), flows }, RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null });
+    const md = renderPackMarkdown(pack);
+    expect(md).toContain(
+      '- Flows that did not complete: `add-to-cart` (skipped-no-model), `apply-coupon` (failed). The evidence shows the page without what they would have done: answer `unsure` for an invariant that depends on them.',
+    );
+    // the flow of another spec is not named
+    expect(md).not.toContain('unrelated');
+    expect(pack.invariants[0]?.flowsNotRun).toEqual([
+      { flowId: 'add-to-cart', status: 'skipped-no-model' },
+      { flowId: 'apply-coupon', status: 'failed' },
+    ]);
+  });
+
+  it('writes no flows line for an entry whose flows passed, and no line for a flowless spec', () => {
+    const passed = buildReviewPack({ ...pagesReport(), flows: [flowOf('cart', 'open-cart', 'passed')] }, RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null });
+    const flowless = buildReviewPack({ ...pagesReport(), flows: [] }, RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null });
+    for (const pack of [passed, flowless]) {
+      expect(pack.invariants).toHaveLength(1);
+      expect(renderPackMarkdown(pack)).not.toContain('Flows that did not complete');
+    }
+  });
+
+  it('describes the evidence as the page at the end of the flows that completed, not as the state after every flow', () => {
+    const md = renderPackMarkdown(buildReviewPack(pagesReport(), RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: null }));
+    expect(md).not.toContain("after the spec's flows ran");
+    expect(md).toContain('Where the entry lists flows that did not complete');
+  });
+
   it('puts the section in pack.json data and the config path', () => {
     const pack = buildReviewPack(pagesReport(), RUN_DIR, { maxPages: 25, specs: [specOf('cart')], configPath: '/project/smokejumper.config.ts' });
     expect(pack.judgeOnly).toBe(false);
@@ -201,7 +277,9 @@ describe('the pack with an invariants section', () => {
     expect(bare.invariants).toEqual([]);
     const md = renderPackMarkdown(bare, buildJudgeSection({ ...pagesReport(), judgeInputs: undefined }, RUN_DIR, [specOf('cart')]).note);
     expect(md).not.toContain('## Invariants to judge');
-    expect(md).toContain('no invariants to judge: the run judged them with a model, or it was a crawl');
+    expect(md).toContain(
+      'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
+    );
   });
 
   it('lists what is not judgeable, with the reason, in pack.md', () => {
