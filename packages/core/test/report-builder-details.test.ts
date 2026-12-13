@@ -11,7 +11,7 @@ const raw = (over: Partial<Raw> = {}): Raw => ({
   checkId: 'overflow', severity: 'high', gating: true, message: 'm', target: 't', route: '/a', url: 'http://x/a', viewport: 375, specId: 'a', evidence: {}, ...over,
 });
 const outcome = (over: Partial<RunOutcome> = {}): RunOutcome => ({
-  pages: [], findings: [], flows: [], judgments: [], warnings: ['w1'], startedAt: '2026-12-03T12:00:00.000Z', durationMs: 77, budgetExhausted: false, ...over,
+  pages: [], findings: [], flows: [], judgments: [], judgeInputs: [], warnings: ['w1'], startedAt: '2026-12-03T12:00:00.000Z', durationMs: 77, budgetExhausted: false, ...over,
 });
 const flow = (status: FlowResult['status']): FlowResult => ({ specId: 'a', route: '/a', flowId: 'f', viewport: 1440, status, attempts: 1, steps: [], modelCalls: 0, durationMs: 1 });
 const judgment = (verdict: Judgment['verdict']): Judgment => ({ specId: 'a', route: '/a', invariant: 'i', verdict, reason: 'r', evidence: {} });

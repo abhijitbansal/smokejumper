@@ -30,7 +30,7 @@ const raw = (route: string, over: Partial<Raw> = {}): Raw => ({
 });
 const build = (findings: Raw[]): Report =>
   buildReport(
-    { pages: [], findings, flows: [], judgments: [], warnings: [], startedAt: '2026-12-03T12:00:00.000Z', durationMs: 5, budgetExhausted: false },
+    { pages: [], findings, flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-03T12:00:00.000Z', durationMs: 5, budgetExhausted: false },
     meta,
     { baseline: null, specs: [] },
   );

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReportSchema, type Finding, type ReviewFinding } from '@smokejumper/core';
+import { ReportSchema, type Finding, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderJson } from '../src/index';
 import { finding, report } from './helpers';
 
@@ -426,6 +426,59 @@ describe('renderHtml', () => {
       expect(html).not.toContain('<b>x</b>');
       expect(html).not.toContain('<i>y</i>');
       expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    });
+
+    describe('agent judgments', () => {
+      const judged: StoredReviewJudgment[] = [
+        { specId: 'checkout', route: '/checkout', invariant: 'Total is <script>alert(1)</script> the sum', verdict: 'fail', reason: 'Shipping "missing"', evidence: 'total 40.00 & no <b>shipping</b>' },
+      ];
+      const cliJudgments = [{ specId: 'a', route: '/a', invariant: 'Looks right', verdict: 'pass' as const, reason: 'ok', evidence: {} }];
+      const withReview = (judgments?: StoredReviewJudgment[], findings: ReviewFinding[] = [typo]) =>
+        renderHtml(report([], { judgments: cliJudgments, review: { reviewer: { model: 'm' }, ingestedAt: '2026-12-10T09:00:00.000Z', findings, ...(judgments === undefined ? {} : { judgments }) } }));
+      const sectionOf = (html: string, title: string) => html.slice(Math.max(0, html.indexOf(`>${title}</h2>`))).match(/^.*?<\/section>/s)?.[0] ?? '';
+
+      it('lists agent judgments after the findings, escaped, and leaves the Judgments section alone', () => {
+        const html = withReview(judged);
+        const review = sectionOf(html, 'AI review (advisory)');
+        expect(review).toContain('<table><caption>1 verdict');
+        expect(review).toContain(
+          '<tr><td class="nowrap"><code>/checkout</code></td><td class="review-text">Total is &lt;script&gt;alert(1)&lt;/script&gt; the sum</td><td class="nowrap">fail</td><td class="review-text">Shipping &quot;missing&quot;</td><td class="review-text">total 40.00 &amp; no &lt;b&gt;shipping&lt;/b&gt;</td></tr>',
+        );
+        expect(review).toContain('<th scope="col" class="nowrap">Route</th><th scope="col">Invariant</th><th scope="col" class="nowrap">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th>');
+        expect(html).not.toContain('<script>alert(1)');
+        expect(html).not.toContain('<b>shipping</b>');
+        expect(review.indexOf('Typo in the heading')).toBeGreaterThan(-1);
+        expect(review.indexOf('<caption>1 verdict')).toBeGreaterThan(review.indexOf('Typo in the heading'));
+        // the CLI judge's section is byte-identical with and without the agent's verdicts, and holds none of them
+        const without = withReview();
+        expect(sectionOf(html, 'Judgments')).toBe(sectionOf(without, 'Judgments'));
+        expect(sectionOf(html, 'Judgments')).toContain('Looks right');
+        expect(sectionOf(html, 'Judgments')).not.toContain('Shipping');
+      });
+
+      it('shows the judgments table for a review with no findings, with a line that says no page findings are attached and not that the reviewer found nothing', () => {
+        const review = sectionOf(withReview(judged, []), 'AI review (advisory)');
+        // a judge-only attach never looked at the routes: "found nothing" would be a claim about pages that were not reviewed
+        expect(review).not.toContain('The reviewer found nothing to report.');
+        expect(review).toContain('<p>No page findings are attached; the verdicts on the invariants follow.</p>');
+        expect(review.indexOf('No page findings are attached')).toBeLessThan(review.indexOf('<td class="nowrap">fail</td>'));
+        expect(review).toContain('<td class="nowrap">fail</td>');
+        expect(review).not.toContain('<caption>0 findings');
+      });
+
+      it('omits the evidence text when a verdict has none, and the table when the list is empty', () => {
+        const { evidence: _e, ...bare } = judged[0]!;
+        expect(sectionOf(withReview([bare]), 'AI review (advisory)')).toContain('<td class="review-text">Shipping &quot;missing&quot;</td><td class="review-text"></td></tr>');
+        expect(sectionOf(withReview([]), 'AI review (advisory)')).not.toContain('verdict');
+      });
+
+      it('renders one row per verdict, with the singular caption for one and the plural for two', () => {
+        const two = [...judged, { ...judged[0]!, specId: 'b', route: '/b', verdict: 'unsure' as const }];
+        const review = sectionOf(withReview(two), 'AI review (advisory)');
+        expect(review).toContain('<caption>2 verdicts');
+        expect(review.match(/<td class="nowrap">(?:fail|unsure)<\/td>/g)).toHaveLength(2);
+        expect(sectionOf(withReview(judged), 'AI review (advisory)')).toContain('<caption>1 verdict ');
+      });
     });
 
     it('renders a finding with no viewport and no suggestion', () => {

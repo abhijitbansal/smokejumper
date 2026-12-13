@@ -20,7 +20,7 @@ import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass'
 import { pageKey } from './page-key';
 import { redactText } from './redact';
 import { mergePassWarnings, type PassWarning } from './pass-warnings';
-import type { Evidence, FlowResult, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
+import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
 const MAX_ORIGIN_MOVES = 3;
@@ -70,6 +70,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const passWarnings: PassWarning[] = [];
   const flowResults: FlowResult[] = [];
   const judgments: Judgment[] = [];
+  const judgeInputs: JudgeInput[] = [];
   let budgetExhausted = false;
   const keyOwners = new Map<string, string>();
   // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
@@ -299,6 +300,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         key,
         flows: deps.flows as NonNullable<RunDeps['flows']>,
         ...(deps.judge ? { judge: deps.judge } : {}),
+        ...(deps.captureJudgeInputs ? { captureJudgeInputs: true } : {}),
       });
     let result = await pass(storageState);
     if (authName !== undefined && sentToLogin(result.findings)) {
@@ -308,6 +310,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     pages.push(result.page);
     flowResults.push(...result.flows);
     judgments.push(...result.judgments);
+    judgeInputs.push(...result.judgeInputs);
     for (const message of result.warnings) passWarnings.push({ route, kind: 'flows', width, message });
     for (const f of result.findings) {
       const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
@@ -366,6 +369,19 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       ];
       scheduled = work.length;
       await pool(work, plan.concurrency, (w) => w());
+      // A spec with invariants and no flows has no flow pass, so nothing reloads and judges it. With no model, its
+      // judge input is what its widest page pass saw: the same page, no extra browser work (D236). That pass saved a
+      // snapshot only when the page landed on the app origin and not on the login page (D232, D141).
+      if (deps.captureJudgeInputs && !deps.judge) {
+        for (const t of plan.targets) {
+          if (t.spec.frontmatter.invariants.length === 0 || t.spec.frontmatter.flows.length > 0 || t.viewports.length === 0) continue;
+          const width = Math.max(...t.viewports);
+          const url = resolveSpecUrl(plan.baseURL, t.url);
+          const seen = pages.find((p) => p.kind === 'page' && p.specId === t.spec.id && p.viewport === width && p.url === url);
+          if (!seen?.screenshot || !seen.snapshot) continue;
+          judgeInputs.push({ specId: t.spec.id, route: t.spec.frontmatter.route, url, viewport: width, screenshot: seen.screenshot, snapshot: seen.snapshot, reason: 'no model' });
+        }
+      }
     } else {
       const crawl = plan.crawl;
       if (!crawl) throw new InfraError('crawl mode needs plan.crawl');
@@ -576,11 +592,13 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   }
   pages.sort((a, b) => a.url.localeCompare(b.url) || a.viewport - b.viewport || a.kind.localeCompare(b.kind));
   flowResults.sort((a, b) => a.route.localeCompare(b.route) || a.flowId.localeCompare(b.flowId));
+  judgeInputs.sort((a, b) => a.route.localeCompare(b.route) || a.specId.localeCompare(b.specId) || a.viewport - b.viewport);
   const outcome: RunOutcome = {
     pages,
     findings,
     flows: flowResults,
     judgments,
+    judgeInputs,
     warnings,
     startedAt,
     durationMs: Date.now() - started,

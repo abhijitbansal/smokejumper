@@ -21,8 +21,8 @@ describe('docs/releasing.md step order', () => {
       [3, 'Set the version'],
       [4, 'Build'],
       [5, 'Check the package'],
-      [6, 'Tag the release, then push the release commit and the tag'],
-      [7, 'Publish (the owner, logged in to npm)'],
+      [6, 'Merge, then tag the merge'],
+      [7, 'Publish (the owner, logged in to npm), from `main` at `v0.1.0` with a clean tree'],
       [8, 'Push the publish tag'],
       [9, 'Verify'],
     ]);
@@ -33,21 +33,25 @@ describe('docs/releasing.md step order', () => {
     expect(at('git tag v0.1.0')).toBeGreaterThan(at('chore(release): smokejumper 0.1.0'));
   });
 
-  // A tag made before the build and package checks would name a tree they never looked at.
-  it('tags HEAD after the build and the package check, after the release commit', () => {
-    expect(at('git tag v0.1.0')).toBeGreaterThan(at('Check the package'));
-    expect(steps).toMatch(/Tag HEAD, after the commit step 3 made/);
+  // A tag made before the build and package checks would name a tree they never looked at; the squash merge is a new
+  // commit, so the tag goes on it only after its tree is checked to be the one the release branch tested.
+  it('tags the merge after the build and the package check, once its tree equals the release branch', () => {
+    const diff = at('git diff --quiet origin/release/v0.1.0 main');
+    expect(diff).toBeGreaterThan(at('Check the package'));
+    expect(at('git tag v0.1.0')).toBeGreaterThan(diff);
   });
 
-  it('pushes the release commit and the v0.1.0 tag before changeset publish', () => {
-    const push = at('git push origin main v0.1.0');
+  // Nobody pushes to main (AGENTS.md): the release commit lands through a pull request, and only the tag is pushed.
+  it('pushes only the v0.1.0 tag, never main, and before changeset publish', () => {
+    const push = at('git push origin v0.1.0');
     expect(push).toBeGreaterThan(-1);
     expect(push).toBeLessThan(at('changeset publish'));
+    expect(steps).not.toMatch(/git push origin main\b/);
   });
 
   // The v0.1.0 tag carries the untested action/ folder; a workflow that pinned the folder to it would run that folder.
   it('says the v0.1.0 tag holds the untested action/ folder and is not to be used as a reference', () => {
-    const tagStep = steps.slice(at('Tag the release'), at('Publish (the owner'));
+    const tagStep = steps.slice(at('Merge, then tag the merge'), at('Publish (the owner'));
     expect(tagStep).toMatch(/`v0\.1\.0` tag holds the untested `action\/` folder/);
     expect(tagStep).toMatch(/must not be referenced/);
   });

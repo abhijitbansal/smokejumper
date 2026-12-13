@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { redactDeep } from '../src/redact';
 import { ReportSchema } from '../src/report-schema';
 import { reviewAnswerJsonSchema, reviewAnswerSchema, validateReviewAnswer } from '../src/review-schema';
 
@@ -48,7 +49,15 @@ function jsonSchemaAccepts(schema: any, value: unknown): boolean {
   }
 }
 
+const judgment = { specId: 'checkout', index: 0, verdict: 'pass', reason: 'The total equals the sum of the lines.', evidence: 'total 42.00 = 40.00 + 2.00' };
+const { evidence: _judgmentEvidence, ...minimalJudgment } = judgment;
+const withJudgment = (over: Record<string, unknown>) => ({ ...valid, judgments: [{ ...judgment, ...over }] });
 const withFinding = (over: Record<string, unknown>) => ({ ...valid, findings: [{ ...finding, ...over }] });
+/** An answer whose one judgment has no `key` at all (deleted, not set to `undefined`): the JSON Schema `required` check sees a missing key. */
+const withoutJudgmentKey = (key: string) => {
+  const { [key]: _gone, ...rest } = judgment as Record<string, unknown>;
+  return { ...valid, judgments: [rest] };
+};
 const without = (key: string) => {
   const { [key]: _gone, ...rest } = finding as Record<string, unknown>;
   return { ...valid, findings: [rest] };
@@ -88,6 +97,36 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['a reviewer model of 201 characters', { ...valid, reviewer: { model: 'm'.repeat(201) } }, false],
   ['a reviewer harness of 100 characters', { ...valid, reviewer: { harness: 'h'.repeat(100) } }, true],
   ['a reviewer harness of 101 characters', { ...valid, reviewer: { harness: 'h'.repeat(101) } }, false],
+  ['an answer with a judgment', withJudgment({}), true],
+  ['an answer with an empty judgments list', { ...valid, judgments: [] }, true],
+  ['a judgment without evidence', { ...valid, judgments: [minimalJudgment] }, true],
+  ['a judgment verdict fail', withJudgment({ verdict: 'fail' }), true],
+  ['a judgment verdict unsure', withJudgment({ verdict: 'unsure' }), true],
+  ['a judgment verdict outside the list', withJudgment({ verdict: 'maybe' }), false],
+  ['a judgment verdict of the wrong case', withJudgment({ verdict: 'Pass' }), false],
+  ['an unknown key in a judgment', withJudgment({ extra: 1 }), false],
+  ['a judgment without specId', withoutJudgmentKey('specId'), false],
+  ['a judgment without index', withoutJudgmentKey('index'), false],
+  ['a judgment without verdict', withoutJudgmentKey('verdict'), false],
+  ['a judgment without reason', withoutJudgmentKey('reason'), false],
+  ['a judgment reason of 500 characters', withJudgment({ reason: 'a'.repeat(500) }), true],
+  ['a judgment reason of 501 characters', withJudgment({ reason: 'a'.repeat(501) }), false],
+  ['an empty judgment reason', withJudgment({ reason: '' }), false],
+  ['a judgment evidence of 500 characters', withJudgment({ evidence: 'a'.repeat(500) }), true],
+  ['a judgment evidence of 501 characters', withJudgment({ evidence: 'a'.repeat(501) }), false],
+  ['an empty judgment evidence', withJudgment({ evidence: '' }), false],
+  ['a judgment index of -1', withJudgment({ index: -1 }), false],
+  ['a judgment index of 0', withJudgment({ index: 0 }), true],
+  ['a fractional judgment index', withJudgment({ index: 0.5 }), false],
+  ['a judgment index given as text', withJudgment({ index: '0' }), false],
+  ['an empty judgment specId', withJudgment({ specId: '' }), false],
+  ['a judgment specId of 1 character', withJudgment({ specId: 's' }), true],
+  ['a judgment specId of 200 characters', withJudgment({ specId: 's'.repeat(200) }), true],
+  ['a judgment specId of 201 characters', withJudgment({ specId: 's'.repeat(201) }), false],
+  ['200 judgments', { ...valid, judgments: Array.from({ length: 200 }, () => judgment) }, true],
+  ['201 judgments', { ...valid, judgments: Array.from({ length: 201 }, () => judgment) }, false],
+  ['judgments given as an object', { ...valid, judgments: judgment }, false],
+  ['an answer with no findings and a judgment (judge-only)', { reviewer: {}, findings: [], judgments: [judgment] }, true],
   ['a finding without evidence', without('evidence'), false],
   ['an answer without reviewer', { findings: [] }, false],
   ['an answer without findings', { reviewer: {} }, false],
@@ -118,7 +157,7 @@ describe('reviewAnswerJsonSchema', () => {
 
   it('closes every object and lists the categories', () => {
     const text = JSON.stringify(jsonSchema);
-    expect(text.match(/"additionalProperties":false/g)).toHaveLength(3);
+    expect(text.match(/"additionalProperties":false/g)).toHaveLength(4);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
   });
 });
@@ -152,10 +191,52 @@ describe('the review stored in a report', () => {
   it('stays strict for an answer that is being ingested', () => {
     expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: stored.findings }).success).toBe(false);
   });
+
+  describe('judgments', () => {
+    const storedJudgment = { specId: 'checkout', route: '/checkout', invariant: 'The total equals the sum of the lines', verdict: 'fail', reason: 'Shipping is missing.', evidence: 'total 40.00' };
+    const parse = (judgments: unknown) => ReportSchema.shape.review.safeParse({ ...stored, judgments });
+
+    it('keeps a stored judgment with every field', () => {
+      expect(parse([storedJudgment])).toMatchObject({ success: true, data: { judgments: [storedJudgment] } });
+    });
+
+    it('keeps a review that has no judgments key as it was (no key added)', () => {
+      const parsed = ReportSchema.shape.review.parse(stored);
+      expect(parsed).not.toHaveProperty('judgments');
+    });
+
+    it('reads a stored judgment without evidence', () => {
+      const { evidence: _e, ...bare } = storedJudgment;
+      expect(parse([bare])).toMatchObject({ success: true, data: { judgments: [bare] } });
+    });
+
+    it('drops a key it does not know in a stored judgment', () => {
+      expect(parse([{ ...storedJudgment, addedByANewerWriter: 1 }])).toMatchObject({ success: true, data: { judgments: [storedJudgment] } });
+    });
+
+    it.each([
+      ['a reason of 5,000 characters', { reason: 'R'.repeat(5000) }],
+      ['an evidence of 5,000 characters', { evidence: 'E'.repeat(5000) }],
+      ['an invariant of 5,000 characters', { invariant: 'I'.repeat(5000) }],
+      ['an empty reason', { reason: '' }],
+      ['an empty route', { route: '' }],
+    ])('parses a stored judgment with %s (no limits on the stored review)', (_name, over) => {
+      expect(parse([{ ...storedJudgment, ...over }])).toMatchObject({ success: true, data: { judgments: [{ ...storedJudgment, ...over }] } });
+    });
+
+    it('still rejects a verdict outside the list (positive control for the lenient fields)', () => {
+      expect(parse([{ ...storedJudgment, verdict: 'maybe' }]).success).toBe(false);
+    });
+
+    it('still requires the findings of a review that has judgments', () => {
+      const { findings: _f, ...noFindings } = stored;
+      expect(ReportSchema.shape.review.safeParse({ ...noFindings, judgments: [storedJudgment] }).success).toBe(false);
+    });
+  });
 });
 
 describe('validateReviewAnswer', () => {
-  const ctx = { routes: ['/pricing', '/about'], widths: [375, 1440] };
+  const ctx = { routes: ['/pricing', '/about'], widths: [375, 1440], invariants: [] };
 
   it('accepts a valid answer and returns it unchanged', () => {
     expect(validateReviewAnswer(valid, ctx)).toEqual({ ok: true, answer: valid });
@@ -223,18 +304,18 @@ describe('validateReviewAnswer', () => {
 
   it('lists 20 routes and counts the rest', () => {
     const routes = Array.from({ length: 21 }, (_, i) => `/r${String(i).padStart(2, '0')}`);
-    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes, widths: [375] });
+    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes, widths: [375], invariants: [] });
     expect((r as { errors: string[] }).errors[0]).toBe(`routes of this run: ${routes.slice(0, 20).join(', ')}, and 1 more`);
   });
 
   it('lists exactly 20 routes with no "more" when the run has 20', () => {
     const routes = Array.from({ length: 20 }, (_, i) => `/r${String(i).padStart(2, '0')}`);
-    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes, widths: [375] });
+    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes, widths: [375], invariants: [] });
     expect((r as { errors: string[] }).errors[0]).toBe(`routes of this run: ${routes.join(', ')}`);
   });
 
   it('says there are no routes when the run has none', () => {
-    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes: [], widths: [375] });
+    const r = validateReviewAnswer(withFinding({ route: '/nowhere' }), { routes: [], widths: [375], invariants: [] });
     expect((r as { errors: string[] }).errors).toEqual(['routes of this run: none', 'findings[0].route: "/nowhere" is not a route of this run']);
   });
 
@@ -274,5 +355,133 @@ describe('validateReviewAnswer', () => {
     const r = validateReviewAnswer({ reviewer: {} }, ctx);
     expect(r).toMatchObject({ ok: false });
     expect((r as { errors: string[] }).errors).toEqual([expect.stringMatching(/^findings: /)]);
+  });
+
+  describe('judgments', () => {
+    const jctx = { ...ctx, invariants: [{ specId: 'x', count: 2 }, { specId: 'y', count: 1 }] };
+    const verdict = (specId: string, index: number, over: Record<string, unknown> = {}) => ({ specId, index, verdict: 'pass', reason: 'Looks right.', ...over });
+    const full = [verdict('x', 0), verdict('x', 1), verdict('y', 0)];
+    const answerWith = (judgments: unknown[], findings: unknown[] = []) => ({ reviewer: {}, findings, judgments });
+    const errorsOf = (raw: unknown, c = jctx) => {
+      const r = validateReviewAnswer(raw, c);
+      expect(r.ok).toBe(false);
+      return (r as { errors: string[] }).errors;
+    };
+
+    it('accepts a verdict for every invariant of the pack and returns the answer unchanged', () => {
+      const answer = answerWith(full);
+      expect(validateReviewAnswer(answer, jctx)).toEqual({ ok: true, answer });
+    });
+
+    it('accepts a judge-only answer: no findings and a verdict for every invariant', () => {
+      expect(validateReviewAnswer(answerWith(full, []), jctx)).toMatchObject({ ok: true });
+    });
+
+    it('accepts the verdicts in any order', () => {
+      expect(validateReviewAnswer(answerWith([full[2], full[1], full[0]]), jctx)).toMatchObject({ ok: true });
+    });
+
+    it('names a spec that is not in the pack', () => {
+      expect(errorsOf(answerWith([...full, verdict('zzz', 0)]))).toEqual(['judgments[3].specId: "zzz" is not a spec of this pack']);
+    });
+
+    it('names an index out of range, with how many invariants the spec has', () => {
+      expect(errorsOf(answerWith([verdict('x', 0), verdict('x', 3), verdict('y', 0)]))).toEqual([
+        'judgments[1].index: 3 is out of range (spec x has 2 invariants)',
+        'judgments: no verdict for spec x invariant 1',
+      ]);
+    });
+
+    it('says "1 invariant" for a spec that has one', () => {
+      expect(errorsOf(answerWith([...full, verdict('y', 1)]))).toEqual(['judgments[3].index: 1 is out of range (spec y has 1 invariant)']);
+    });
+
+    it('names a second verdict for the same invariant, at the later one', () => {
+      expect(errorsOf(answerWith([...full, verdict('x', 0, { verdict: 'fail' })]))).toEqual(['judgments[3]: a second verdict for spec x invariant 0']);
+    });
+
+    it('names every missing verdict, one line each, in spec then index order', () => {
+      expect(errorsOf(answerWith([verdict('x', 0)]))).toEqual(['judgments: no verdict for spec x invariant 1', 'judgments: no verdict for spec y invariant 0']);
+    });
+
+    it('lists every invariant as missing when the answer has no judgments key', () => {
+      expect(errorsOf({ reviewer: {}, findings: [] })).toEqual([
+        'judgments: no verdict for spec x invariant 0',
+        'judgments: no verdict for spec x invariant 1',
+        'judgments: no verdict for spec y invariant 0',
+      ]);
+    });
+
+    it('lists every invariant as missing for an empty judgments list', () => {
+      expect(errorsOf(answerWith([]))).toHaveLength(3);
+    });
+
+    it('says the pack has no invariants when a verdict comes with none to judge', () => {
+      expect(errorsOf(answerWith([verdict('x', 0)]), { ...ctx, invariants: [] })).toEqual(['judgments: this pack has no invariants to judge']);
+    });
+
+    it('accepts an answer with no judgments when the pack has no invariants', () => {
+      expect(validateReviewAnswer(valid, ctx)).toMatchObject({ ok: true });
+    });
+
+    it('gives the shape problems of a verdict with the JSON path', () => {
+      expect(errorsOf(answerWith([verdict('x', 0, { verdict: 'maybe', extra: 1 }), verdict('x', 1), verdict('y', 0)]))).toEqual([
+        expect.stringMatching(/^judgments\[0\]\.verdict: .*pass.*fail.*unsure/),
+        'judgments[0].extra: unknown key',
+      ]);
+    });
+
+    it('counts a verdict with a bad reason as given, so it is not also reported missing', () => {
+      expect(errorsOf(answerWith([verdict('x', 0, { reason: '' }), verdict('x', 1), verdict('y', 0)]))).toEqual([expect.stringMatching(/^judgments\[0\]\.reason: /)]);
+    });
+
+    it('does not check the specId or index of a verdict that failed the shape', () => {
+      const errors = errorsOf(answerWith([...full, { specId: 5, index: 'a', verdict: 'pass', reason: 'r' }]));
+      expect(errors).toHaveLength(2);
+      expect(errors[0]).toMatch(/^judgments\[3\]\.specId: /);
+      expect(errors[1]).toMatch(/^judgments\[3\]\.index: /);
+    });
+
+    it('gives one error for 201 judgments', () => {
+      const big = { ...ctx, invariants: [{ specId: 'x', count: 201 }] };
+      const errors = errorsOf(answerWith(Array.from({ length: 201 }, (_, i) => verdict('x', i))), big);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toMatch(/^judgments: /);
+      expect(errors[0]).toContain('200');
+    });
+
+    it('lists findings problems first, then the verdict problems by index, then the missing verdicts last', () => {
+      const answer = {
+        reviewer: {},
+        findings: [{ ...finding, route: '/nowhere' }],
+        judgments: [verdict('x', 0), verdict('x', 7), verdict('nope', 0, { reason: '' }), verdict('x', 0)],
+      };
+      expect(errorsOf(answer)).toEqual([
+        'routes of this run: /pricing, /about',
+        'findings[0].route: "/nowhere" is not a route of this run',
+        'judgments[1].index: 7 is out of range (spec x has 2 invariants)',
+        expect.stringMatching(/^judgments\[2\]\.reason: /),
+        'judgments[2].specId: "nope" is not a spec of this pack',
+        'judgments[3]: a second verdict for spec x invariant 0',
+        'judgments: no verdict for spec x invariant 1',
+        'judgments: no verdict for spec y invariant 0',
+      ]);
+    });
+
+    it('keeps top-level problems first, before the findings', () => {
+      expect(errorsOf({ ...answerWith(full), verdict: 'ok', findings: [{ ...finding, severity: 'critical' }] })).toEqual([
+        'verdict: unknown key',
+        expect.stringMatching(/^findings\[0\]\.severity: /),
+      ]);
+    });
+
+    // D233 (7): the CLI redacts before it validates, so a text that redaction lengthens is judged at its stored length
+    it('fails a reason that redaction lengthens past 500 characters (494 characters ending " ?key=1")', () => {
+      const reason = `${'a'.repeat(487)} ?key=1`;
+      expect(reason).toHaveLength(494);
+      const answer = answerWith([verdict('x', 0, { reason }), verdict('x', 1), verdict('y', 0)]);
+      expect(validateReviewAnswer(answer, jctx)).toMatchObject({ ok: true }); // control: fits as written
+      expect(errorsOf(redactDeep(answer))).toEqual([expect.stringMatching(/^judgments\[0\]\.reason: /)]);
+    });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseSpec, serializeSpec } from '@smokejumper/spec';
-import { Budget, createLlmLogger, createModelClient, draftSpec, type ModelClient } from '../src/index';
+import { Budget, createLlmLogger, createModelClient, draftFromPlannerOutput, draftSpec, type ModelClient } from '../src/index';
 import { fakeModel, type FakeModel } from './helpers/fake-model';
 
 const SNAPSHOT = '- heading "Contact us" [level=1]\n- textbox "Your email"\n- button "Send message"';
@@ -81,6 +81,31 @@ describe('draftSpec with a model', () => {
     const d = await draftSpec({ ...base, client: client(fake, 0) });
     expect(d.drafted).toBe('skeleton');
     expect(fake.requests).toHaveLength(0);
+  });
+});
+
+describe('draftFromPlannerOutput', () => {
+  const output = {
+    purpose: 'Show one product.',
+    flows: [{ id: 'view-product', steps: ['Click Add to cart'], expect: 'the cart count is 1' }],
+    invariants: ['The price is shown'],
+  };
+  const note = 'Drafted by an agent. Review it.';
+
+  it('builds a draft spec with status draft, the url for a dynamic route and the given note', () => {
+    const d = draftFromPlannerOutput({ route: '/products/[id]', url: 'http://h/products/7?x=1' }, output, note);
+    expect(d).toEqual({
+      frontmatter: { route: '/products/[id]', url: '/products/7?x=1', purpose: output.purpose, sources: [], flows: output.flows, invariants: output.invariants, checks: {}, status: 'draft' },
+      body: note,
+      drafted: 'model',
+    });
+    expect(validates(d).frontmatter).toEqual(d.frontmatter);
+  });
+
+  it('writes no url key for a static route', () => {
+    const d = draftFromPlannerOutput({ route: '/contact', url: 'http://h/contact?x=1' }, output, note);
+    expect(d.frontmatter).not.toHaveProperty('url');
+    expect(d.frontmatter.route).toBe('/contact');
   });
 });
 

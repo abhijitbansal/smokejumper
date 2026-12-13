@@ -116,6 +116,8 @@ interface Ai {
   client: ModelClient | null;
   flows: FlowExecutor;
   judge: Judge | null;
+  /** save the judge's input when no model judges a spec, for the agent to judge; off exactly when the user said not to judge (D236) */
+  captureJudgeInputs: boolean;
   warnings: string[];
 }
 
@@ -154,8 +156,9 @@ function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
   const { io, opts, config } = args;
   const { client, warnings } = clientFromConfig(io, config, opts, () => join(runDir, 'llm.jsonl'));
   const flows = createFlowExecutor({ cacheDir: resolve(config.root, config.cache.dir), client, model: config.model.name, log });
-  const judge = client && opts.judge !== false && config.model.judge !== 'off' ? createJudge({ client, model: config.model.name }) : null;
-  return { client, flows, judge, warnings };
+  const wantsJudge = opts.judge !== false && config.model.judge !== 'off';
+  const judge = client && wantsJudge ? createJudge({ client, model: config.model.name }) : null;
+  return { client, flows, judge, captureJudgeInputs: wantsJudge, warnings };
 }
 
 export function summary(report: Report, reportPath: string, opts: GlobalOptions): string {
@@ -220,7 +223,7 @@ export async function buildRunReport(
   let crash: { reason: unknown; message: string } | undefined;
   try {
     if (nothingToRun || !browser) {
-      outcome = { pages: [], findings: [], flows: [], judgments: [], warnings: [], startedAt: new Date().toISOString(), durationMs: 0, budgetExhausted: false };
+      outcome = { pages: [], findings: [], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: new Date().toISOString(), durationMs: 0, budgetExhausted: false };
     } else {
     outcome = await executeRun(
       {
@@ -243,7 +246,7 @@ export async function buildRunReport(
         browser,
         auth: createAuthStates(config, { browser, baseURL: args.baseURL }),
         log,
-        ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}) } : {}),
+        ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}), ...(ai.captureJudgeInputs ? { captureJudgeInputs: true } : {}) } : {}),
       },
     );
     }

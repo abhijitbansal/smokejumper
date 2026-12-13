@@ -28,7 +28,7 @@ describe('core properties', () => {
     'one finding seen at any set of viewports merges into one finding listing them ascending, with a viewport-free fingerprint',
     (viewports) => {
       const outcome: RunOutcome = {
-        pages: [], findings: viewports.map(raw), flows: [], judgments: [], warnings: [],
+        pages: [], findings: viewports.map(raw), flows: [], judgments: [], judgeInputs: [], warnings: [],
         startedAt: '2026-12-03T12:00:00.000Z', durationMs: 1, budgetExhausted: false,
       };
       const report = buildReport(outcome, meta, { baseline: null, specs: [] });

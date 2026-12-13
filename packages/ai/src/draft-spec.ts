@@ -1,7 +1,7 @@
 import { isDynamicRoute, type SpecFrontmatter } from '@smokejumper/spec';
 import type { ModelClient } from './model-client';
 import { buildPlannerPrompt } from './prompts/planner';
-import { PlannerOutputSchema } from './schemas';
+import { PlannerOutputSchema, type PlannerOutput } from './schemas';
 
 export interface DraftSpecInput {
   route: string;
@@ -23,7 +23,7 @@ export interface DraftSpecResult {
 const MAX_PURPOSE = 300;
 /** Sonnet 5.5 thinks by default and thinking counts toward max_tokens, so the cap leaves room for both (D231). */
 const PLANNER_MAX_TOKENS = 8000;
-const MODEL_NOTE = 'Drafted by smokejumper plan from the page as it was crawled. Review it, then set status to approved in a pull request.';
+export const MODEL_NOTE = 'Drafted by smokejumper plan from the page as it was crawled. Review it, then set status to approved in a pull request.';
 const SKELETON_NOTE = 'TODO: describe what this page is for, then add flows and invariants. Drafted by smokejumper plan without a model.';
 
 function skeletonPurpose(input: DraftSpecInput): string {
@@ -38,19 +38,32 @@ function pathAndQuery(url: string): string {
   return u.pathname + u.search;
 }
 
-/**
- * Drafts the spec for one page (D38: the caller never overwrites an existing one). With a model it uses
- * the planner prompt; when there is no model, or the model's answer is unusable or refused for budget,
- * it writes a skeleton. A draft always has `status: draft`.
- */
-export async function draftSpec(input: DraftSpecInput): Promise<DraftSpecResult> {
-  const common = {
+/** The frontmatter fields every draft shares: the route, the concrete url of a dynamic route, no sources or checks, `status: draft`. */
+function draftCommon(input: { route: string; url: string }) {
+  return {
     route: input.route,
     ...(isDynamicRoute(input.route) ? { url: pathAndQuery(input.url) } : {}),
     sources: [] as string[],
     checks: {},
     status: 'draft' as const,
   };
+}
+
+/** Builds the draft spec of one page from a planner answer (a model's, or an agent's) with `note` as its body. Pure. */
+export function draftFromPlannerOutput(input: { route: string; url: string }, output: PlannerOutput, note: string): DraftSpecResult {
+  return {
+    frontmatter: { ...draftCommon(input), purpose: output.purpose, flows: output.flows, invariants: output.invariants },
+    body: note,
+    drafted: 'model',
+  };
+}
+
+/**
+ * Drafts the spec for one page (D38: the caller never overwrites an existing one). With a model it uses
+ * the planner prompt; when there is no model, or the model's answer is unusable or refused for budget,
+ * it writes a skeleton. A draft always has `status: draft`.
+ */
+export async function draftSpec(input: DraftSpecInput): Promise<DraftSpecResult> {
   if (input.client) {
     const prompt = buildPlannerPrompt({
       route: input.route,
@@ -65,16 +78,10 @@ export async function draftSpec(input: DraftSpecInput): Promise<DraftSpecResult>
       ...(input.screenshot ? [{ type: 'image' as const, mediaType: 'image/png' as const, base64: input.screenshot.toString('base64') }] : []),
     ];
     const res = await input.client.call('planner', { model: input.model, system: prompt.system, user, schema: PlannerOutputSchema, maxTokens: PLANNER_MAX_TOKENS });
-    if (res.ok) {
-      return {
-        frontmatter: { ...common, purpose: res.value.purpose, flows: res.value.flows, invariants: res.value.invariants },
-        body: MODEL_NOTE,
-        drafted: 'model',
-      };
-    }
+    if (res.ok) return draftFromPlannerOutput(input, res.value, MODEL_NOTE);
   }
   return {
-    frontmatter: { ...common, purpose: skeletonPurpose(input), flows: [], invariants: [] },
+    frontmatter: { ...draftCommon(input), purpose: skeletonPurpose(input), flows: [], invariants: [] },
     body: SKELETON_NOTE,
     drafted: 'skeleton',
   };

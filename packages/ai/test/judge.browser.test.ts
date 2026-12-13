@@ -6,6 +6,7 @@ import { parseSpec, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { agentJudgeReason } from '@smokejumper/core';
 import { Budget, createJudge, createLlmLogger, createModelClient } from '../src/index';
 import { fakeModel, type FakeModel } from './helpers/fake-model';
 
@@ -97,6 +98,7 @@ describe('createJudge', () => {
     ]);
     const { out } = await judge(spec(INV), fake);
     expect(out.map((j) => [j.verdict, j.reason])).toEqual([['pass', 'first'], ['unsure', 'the judge gave no verdict for this invariant']]);
+    expect(agentJudgeReason(out)).toBe('no verdict'); // core reads the judge's own texts back (D236)
   });
 
   it('a spent budget gives skipped-budget for every invariant with no provider call', async () => {
@@ -104,6 +106,7 @@ describe('createJudge', () => {
     const { out } = await judge(spec(INV), fake, 0);
     expect(fake.requests).toHaveLength(0);
     expect(out.map((j) => j.verdict)).toEqual(['skipped-budget', 'skipped-budget']);
+    expect(agentJudgeReason(out)).toBe('budget');
   });
 
   it('an unusable answer gives unsure with the reason, never a pass or fail', async () => {
@@ -111,6 +114,7 @@ describe('createJudge', () => {
     const { out } = await judge(spec(INV), bad);
     expect(out.map((j) => j.verdict)).toEqual(['unsure', 'unsure']);
     expect(out[0]!.reason).toContain('the judge call failed (invalid');
+    expect(agentJudgeReason(out)).toBe('call failed');
   });
 
   it('a page on another origin than the base URL gets unsure for every invariant, with no call and no screenshot', async () => {
@@ -123,6 +127,7 @@ describe('createJudge', () => {
         INV.map((i) => [i, 'unsure', `the page is on ${elsewhere.url}, not ${server.url}; nothing was sent to the model`]),
       );
       expect(out.map((j) => j.evidence)).toEqual([{}, {}]);
+      expect(agentJudgeReason(out)).toBeNull(); // not the app's page: nothing for an agent to judge either
       expect(existsSync(join(runDir, 'screenshots/checkout-judge.png'))).toBe(false);
     } finally {
       await elsewhere.close();

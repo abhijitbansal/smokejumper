@@ -5,6 +5,8 @@ export const REVIEW_CATEGORIES = ['wording', 'visual', 'layout', 'ux', 'content'
 export const REVIEW_LEVELS = ['high', 'medium', 'low'] as const;
 
 export const MAX_REVIEW_FINDINGS = 200;
+export const MAX_REVIEW_JUDGMENTS = 200;
+export const REVIEW_VERDICTS = ['pass', 'fail', 'unsure'] as const;
 
 const reviewFindingShape = {
   route: z.string().min(1).max(500),
@@ -39,22 +41,56 @@ export const storedReviewFindingSchema = z.object({
   suggestion: z.string().optional(),
 });
 
+/**
+ * An agent's verdict on one invariant of a spec, as the answer writes it: closed, bounded text. `specId` and `index`
+ * (the place in the spec's `invariants`) name the invariant; they are checked against the pack in `validateReviewAnswer`.
+ */
+export const reviewJudgmentSchema = z
+  .object({
+    specId: z.string().min(1).max(200),
+    index: z.number().int().min(0),
+    verdict: z.enum(REVIEW_VERDICTS),
+    reason: z.string().min(1).max(500),
+    evidence: z.string().min(1).max(500).optional(),
+  })
+  .strict();
+
+/**
+ * A judgment as `report.json` stores it under `review.judgments`: lenient like `storedReviewFindingSchema` (an unknown key is
+ * dropped, no length limit), with the invariant's text and route filled in by the ingest. The verdict enum stays.
+ */
+export const storedReviewJudgmentSchema = z.object({
+  specId: z.string(),
+  route: z.string(),
+  invariant: z.string(),
+  verdict: z.enum(REVIEW_VERDICTS),
+  reason: z.string(),
+  evidence: z.string().optional(),
+});
+
 export const reviewAnswerSchema = z
   .object({
     reviewer: z.object({ model: z.string().max(200).optional(), harness: z.string().max(100).optional() }).strict(),
     findings: z.array(reviewFindingSchema).max(MAX_REVIEW_FINDINGS),
+    judgments: z.array(reviewJudgmentSchema).max(MAX_REVIEW_JUDGMENTS).optional(),
   })
   .strict();
 
 export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
+export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
+export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 
 export type ReviewAnswerResult = { ok: true; answer: ReviewAnswer } | { ok: false; errors: string[] };
 
-/** What the run holds that an answer may point at: the routes of its page passes and the widths they were made at. */
+/**
+ * What the run holds that an answer may point at: the routes of its page passes, the widths they were made at, and the
+ * invariants the pack asks a verdict for (`count` per spec; an empty list when the pack had none).
+ */
 export interface ReviewAnswerContext {
   routes: string[];
   widths: number[];
+  invariants: Array<{ specId: string; count: number }>;
 }
 
 const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
@@ -62,6 +98,18 @@ const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
 
 /** The index of the finding a path belongs to, or -1 for a problem outside `findings[]`: errors are listed in finding order. */
 const findingIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'findings' && typeof path[1] === 'number' ? path[1] : -1);
+
+/** The index of the judgment a path belongs to, or -1 for a problem of `judgments` itself (its length, its type). */
+const judgmentIndex = (path: ReadonlyArray<PropertyKey>): number => (path[0] === 'judgments' && typeof path[1] === 'number' ? path[1] : -1);
+
+/** Where an error sorts: top-level and finding problems, then judgment problems, then the missing verdicts. */
+type Group = 'findings' | 'judgments' | 'missing';
+interface Found {
+  group: Group;
+  index: number;
+  text: string;
+}
+const GROUP_ORDER: Record<Group, number> = { findings: 0, judgments: 1, missing: 2 };
 
 const MAX_ROUTES_LISTED = 20;
 
@@ -72,43 +120,93 @@ function routesLine(routes: string[]): string {
   return `routes of this run: ${routes.slice(0, MAX_ROUTES_LISTED).join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
 }
 
+/** The errors a judgment's `specId` and `index` earn against the pack, and the (spec, index) slots the answer gave a verdict for. */
+function checkJudgments(judgments: unknown[], invariants: Map<string, number>, found: Found[]): Set<string> {
+  const given = new Set<string>();
+  judgments.forEach((item: unknown, index) => {
+    const j = (typeof item === 'object' && item !== null ? item : {}) as { specId?: unknown; index?: unknown };
+    // a verdict that failed the shape (no usable specId or index) already has its shape error: no second error for the same field
+    if (typeof j.specId !== 'string' || j.specId === '') return;
+    const count = invariants.get(j.specId);
+    if (count === undefined) {
+      found.push({ group: 'judgments', index, text: `judgments[${index}].specId: ${JSON.stringify(j.specId)} is not a spec of this pack` });
+      return;
+    }
+    if (typeof j.index !== 'number' || !Number.isInteger(j.index) || j.index < 0) return;
+    if (j.index >= count) {
+      found.push({ group: 'judgments', index, text: `judgments[${index}].index: ${j.index} is out of range (spec ${j.specId} has ${count} ${count === 1 ? 'invariant' : 'invariants'})` });
+      return;
+    }
+    const slot = `${j.specId}\u0000${j.index}`;
+    if (given.has(slot)) found.push({ group: 'judgments', index, text: `judgments[${index}]: a second verdict for spec ${j.specId} invariant ${j.index}` });
+    given.add(slot);
+  });
+  return given;
+}
+
 /**
  * Checks the answer a reviewer wrote against `reviewAnswerSchema`, then against the run: each finding's `route` is a
- * route of the run and its `viewport`, when given, a width of the run. Every problem is listed, one line each, with
+ * route of the run and its `viewport`, when given, a width of the run; each judgment names a spec of the pack and an
+ * invariant in range, once, and every invariant of the pack has a verdict. Every problem is listed, one line each, with
  * the JSON path (`findings[2].category: ...`), so the writer can fix them all in one pass; when a route is wrong, one
  * extra line first lists the routes of the run (at most 20) once (D233).
+ *
+ * Order of the lines: problems of the answer itself and of `findings[]` first (in finding order), then those of
+ * `judgments[]` in judgment order, then `judgments: no verdict for spec <id> invariant <n>` for each invariant left
+ * without one, in (specId, index) order. An answer with `judgments` when the pack has no invariants gets the one line
+ * `judgments: this pack has no invariants to judge`; an empty `judgments` list there is fine.
  */
 export function validateReviewAnswer(raw: unknown, ctx: ReviewAnswerContext): ReviewAnswerResult {
-  const found: Array<{ index: number; text: string }> = [];
+  const found: Found[] = [];
   const parsed = reviewAnswerSchema.safeParse(raw);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      const index = findingIndex(issue.path);
+      const inJudgments = issue.path[0] === 'judgments';
+      const group: Group = inJudgments ? 'judgments' : 'findings';
+      const index = inJudgments ? judgmentIndex(issue.path) : findingIndex(issue.path);
       if (issue.code === 'unrecognized_keys') {
-        for (const key of issue.keys) found.push({ index, text: `${jsonPath([...issue.path, key])}: unknown key` });
+        for (const key of issue.keys) found.push({ group, index, text: `${jsonPath([...issue.path, key])}: unknown key` });
       } else {
-        found.push({ index, text: `${jsonPath(issue.path)}: ${issue.message}` });
+        found.push({ group, index, text: `${jsonPath(issue.path)}: ${issue.message}` });
       }
     }
   }
-  const findings = (raw as { findings?: unknown } | null)?.findings;
+  const answer = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as { findings?: unknown; judgments?: unknown }) : undefined;
+  const findings = answer?.findings;
   if (Array.isArray(findings)) {
     let badRoute = false;
     findings.forEach((item: unknown, index) => {
       const f = (typeof item === 'object' && item !== null ? item : {}) as { route?: unknown; viewport?: unknown };
       if (typeof f.route === 'string' && f.route !== '' && !ctx.routes.includes(f.route)) {
         badRoute = true;
-        found.push({ index, text: `findings[${index}].route: ${JSON.stringify(f.route)} is not a route of this run` });
+        found.push({ group: 'findings', index, text: `findings[${index}].route: ${JSON.stringify(f.route)} is not a route of this run` });
       }
       if (typeof f.viewport === 'number' && Number.isInteger(f.viewport) && f.viewport >= 1 && !ctx.widths.includes(f.viewport)) {
-        found.push({ index, text: `findings[${index}].viewport: ${f.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})` });
+        found.push({ group: 'findings', index, text: `findings[${index}].viewport: ${f.viewport} is not a width of this run (widths: ${ctx.widths.join(', ')})` });
       }
     });
     // the routes once, first (index -1 sorts before every finding), so a long list is not repeated per error or cut off by a cap
-    if (badRoute) found.push({ index: -1, text: routesLine(ctx.routes) });
+    if (badRoute) found.push({ group: 'findings', index: -1, text: routesLine(ctx.routes) });
+  }
+  const judgments = answer?.judgments;
+  if (answer !== undefined && (judgments === undefined || Array.isArray(judgments))) {
+    const given = judgments ?? [];
+    if (ctx.invariants.length === 0) {
+      if (given.length > 0) found.push({ group: 'judgments', index: -1, text: 'judgments: this pack has no invariants to judge' });
+    } else {
+      const invariants = new Map(ctx.invariants.map((i) => [i.specId, i.count]));
+      const slots = checkJudgments(given, invariants, found);
+      const specIds = [...invariants.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+      for (const specId of specIds) {
+        for (let i = 0; i < (invariants.get(specId) ?? 0); i += 1) {
+          if (!slots.has(`${specId}\u0000${i}`)) found.push({ group: 'missing', index: -1, text: `judgments: no verdict for spec ${specId} invariant ${i}` });
+        }
+      }
+    }
   }
   if (found.length > 0 || !parsed.success) {
-    return { ok: false, errors: found.map((e, i) => ({ ...e, i })).sort((a, b) => a.index - b.index || a.i - b.i).map((e) => e.text) };
+    const sorted = found.map((e, i) => ({ ...e, i })).sort((a, b) => GROUP_ORDER[a.group] - GROUP_ORDER[b.group] || a.index - b.index || a.i - b.i);
+    return { ok: false, errors: sorted.map((e) => e.text) };
   }
   return { ok: true, answer: parsed.data };
 }

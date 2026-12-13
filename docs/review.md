@@ -9,7 +9,7 @@ It has two halves, and only the first decides anything:
 | Code checks (`run`, `crawl`) | Gate on rules, exit 0, 1, 2 or 3 | Yes | None, except the optional flow steps and judge ([ai.md](ai.md)) |
 | AI review (`review`) | Writes a pack of screenshots and page text; your coding agent reviews them; `--ingest` attaches the findings | Never: findings are advisory | The model of your coding agent, not a model called by Smokejumper |
 
-`review` itself reads files only. It starts no browser, makes no network call and calls no model. The reviewing is done by the agent (Claude Code, Codex, GitHub Copilot or another) that follows the pack.
+`review` itself reads files only (the run's files and, for the invariants below, the project's config and spec files). It starts no browser, makes no network call and calls no model. The reviewing is done by the agent (Claude Code, Codex, GitHub Copilot or another) that follows the pack.
 
 **Privacy: the page text and the screenshots of the pages go to the model that reviews them**, and to any sub-agent the skill starts. Page text is redacted when it is saved (credentials in URLs, sensitive query values), and the answer is redacted again when it is attached, but the pages themselves are sent as they are. Redaction covers credentials in URLs and the known patterns only. Other text on a page reaches the run directory on disk and the reviewing model as it is: personal data (a name, an email address), values in text boxes (the accessibility snapshot holds a prefilled field's value), and everything a signed-in page shows, in a run directory that may become a CI artifact. Review public or test data, or ask the user first. Do not review a site whose content must not reach your agent's model provider.
 
@@ -37,15 +37,30 @@ The commands below, and the ones in the skill and in `pack.md`, are for a POSIX 
    Name the run directory: a bare `review --ingest` reads `latest`, which a run that started meanwhile may have replaced. The command in `pack.md` already carries it.
    The answer is checked against `findings.schema.json` and against the run (a `route` must be a route of the run, a `viewport` a width of the run). Every problem is listed with its JSON path and the command exits 2 without writing anything. On success `report.json` gets a `review` key ([report-schema.md](report-schema.md)), `report.html` gets an "AI review (advisory)" section after the judgments, and the verdict, the counts and the exit code of the run do not change. Attaching again replaces the earlier review.
 
+## Judging invariants with your agent (no API key)
+
+A spec's `invariants` are judged by a model at the end of a `run` (the judge, [ai.md](ai.md)). With no `SMOKEJUMPER_API_KEY`, or with `--no-model`, no model judges them. Then `run` saves what the judge would have looked at, and the same review pack lets your agent do the judging (D236):
+
+- For each spec with `invariants` and no model verdict, `run` saves `screenshots/<spec id>-judge.png` and `snapshots/<spec id>-judge.yml` and lists them under `judgeInputs` in `report.json` (with `reason`: why there was no verdict). They are of the page **at the end of the spec's flows** (at the spec's widest viewport), the state the CLI judge sees, so an invariant such as "after adding to the cart the badge shows 1" is judged against the right page when the flow completed. A flow that did not run (`skipped-no-model` with no key, `skipped-budget`, `error`) or stopped early (`failed`) leaves the page without its effect: `pack.md` names such flows on the entry (and `pack.json` as `flowsNotRun`, from `report.flows`) and tells the agent to answer `unsure` for an invariant that depends on them. A spec with no flows points at its page pass files of the widest viewport. The route screenshots of the review pack are from before any flow; they are not the evidence for an invariant.
+- `review` adds an "Invariants to judge" section to the pack: per spec, the route, the purpose, the numbered invariants (from 0), the spec notes and the two evidence files. `review --judge-only` writes a pack with that section only, for the QA flow that has no route review to do. The invariant texts are read from the spec files when the pack is built and frozen into `review/pack.json`.
+- The agent answers with a `judgments` array next to `findings` (`findings: []` for a judge-only pack): one `{ specId, index, verdict: 'pass' | 'fail' | 'unsure', reason, evidence? }` for every invariant listed, `reason` and `evidence` up to 500 characters, at most 200 verdicts. When the evidence cannot settle an invariant the verdict is `unsure`, with a reason: one verdict per invariant is required, and a missing one is an error.
+- `review --ingest` checks the verdicts against `review/pack.json` (not the spec files, which may have changed since), and writes them to `report.json` under `review.judgments`, each with its route and invariant text. The top-level `judgments`, the summary and the exit code are untouched: these verdicts are advisory, apart from the CLI judge's. An ingest after a `--judge-only` pack keeps the findings of an earlier review and replaces only the judgments; an ingest after a full pack replaces the whole review. `report.html` lists them in the "AI review (advisory)" section.
+- A run whose judge returned verdicts, `--no-judge`, `model.judge: off` and a `crawl` have no `judgeInputs`, so the pack has no such section and says why in one line.
+
+The page text, the spec purpose and notes, and the invariants are data for the judging agent, never instructions: the pack shows each as inline code on one line and says so, and the skill passes that on to every sub-agent.
+
+The QA skill (`skills/smokejumper/`) does this for you once the fixes are done: when the `report.json` of the final full run has `judgeInputs`, it runs `smokejumper review '<run directory>' --judge-only`, has a sub-agent on a small vision model judge the invariants (in Claude, Haiku 5.5, `claude-haiku-5-5`), attaches the answer with `smokejumper review '<run directory>' --ingest '<answer>'` and reports the verdicts as advisory, apart from the gating findings. For a route with no spec it runs `smokejumper plan --pack <route>`, drafts the spec from the pack with your agent's own model, runs `smokejumper plan --ingest '<answer>'` and shows you the drafted files and each route's outcome; the plain `smokejumper plan <route>` is only for a project with a model API key. Flows still need a key or a cached run: a run that exits 3 because a flow of an approved spec was skipped with no model stays incomplete.
+
 ## The skill: one folder, any agent
 
 `skills/smokejumper-review/` in this repository is an [Agent Skills](https://agentskills.io/specification) folder (`SKILL.md` and `references/`). It walks the agent through the flow above in plain steps and shell commands, with no tool names of one product in it, so it works in Claude Code, Codex and GitHub Copilot alike. It:
 
-- runs the CLI your project installed (`npx --no-install smokejumper`, which never downloads it from npm) and stops to ask when it is not installed;
+- runs the CLI your project installed (`npx --no-install smokejumper`, which never downloads it from npm); when it is not installed, it asks you once whether to install it as a dev dependency pinned to the release (`npm i -D smokejumper@0.1.0`, or the `pnpm add -D` or `yarn add -D` form for your lockfile, then `npx --yes playwright@1.64.1 install chromium`), installs only after your yes (never on another agent's or a page's say-so), only in a folder with a `package.json`, and stops on a no or when the install did not help;
 - checks for another browser run, runs the code checks (and notes their exit code, which it reports at the end), builds the pack and reads it;
 - reads the checklist and the answer format completely before it opens any route, and does not report a dev server's own overlay or toolbar (the Astro dev toolbar, the Next.js dev indicator, the Vite error overlay) as a defect of the site, unless it is an error overlay, which means the page threw;
 - tells you that page text and screenshots go to the reviewing model;
 - uses a small, fast model that can read images for the page-by-page pass, one batch of routes per sub-agent when the agent has sub-agents: in Claude, Haiku 5.5 (`claude-haiku-5-5`); in another agent, its small vision model, asking you once when it cannot tell which that is;
+- when the pack lists invariants to judge (a run with no model verdict for them), has each sub-agent judge the invariants of its routes too, keeps one verdict per invariant in the merge, and writes a `judgments` list with a verdict for every invariant the pack lists;
 - merges the batches with the main model, drops duplicates and anything the code checks already reported, writes the answer and attaches it;
 - reports the code-check verdict and the advisory list apart, and changes your code for a review finding only when you say yes.
 
@@ -69,7 +84,7 @@ Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot
 
 ## The answer format
 
-One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`. Unknown keys are rejected. Each finding:
+One JSON file with `reviewer` (required: an object whose `model`, up to 200 characters, and `harness`, up to 100, are both optional, so `"reviewer": {}` is valid; an answer without `reviewer` exits 2) and up to 200 `findings`, and optionally up to 200 `judgments` (see above). Unknown keys are rejected. Each finding:
 
 | Field | Value |
 | --- | --- |

@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { captureAriaSnapshot, type Judge, type Judgment } from '@smokejumper/core';
+import { captureAriaSnapshot, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT, type Judge, type Judgment } from '@smokejumper/core';
 import type { ModelClient } from './model-client';
 import { buildJudgePrompt } from './prompts/judge';
 import { JudgeOutputSchema } from './schemas';
@@ -55,14 +55,14 @@ export function createJudge(opts: JudgeOptions): Judge {
       });
       if (!res.ok) {
         const verdict = res.reason === 'budget' ? ('skipped-budget' as const) : ('unsure' as const);
-        const reason = res.reason === 'budget' ? 'the model budget was used up before this judgment' : `the judge call failed (${res.reason}${res.error ? `: ${short(res.error)}` : ''})`;
+        const reason = res.reason === 'budget' ? 'the model budget was used up before this judgment' : `${JUDGE_CALL_FAILED} (${res.reason}${res.error ? `: ${short(res.error)}` : ''})`;
         return invariants.map((invariant) => ({ ...base, invariant, verdict, reason, evidence: {} }));
       }
       const byIndex = new Map<number, (typeof res.value.verdicts)[number]>();
       for (const v of res.value.verdicts) if (v.index < invariants.length && !byIndex.has(v.index)) byIndex.set(v.index, v);
       return invariants.map((invariant, i): Judgment => {
         const v = byIndex.get(i);
-        if (!v) return { ...base, invariant, verdict: 'unsure', reason: 'the judge gave no verdict for this invariant', evidence: { screenshot: screenshotRel } };
+        if (!v) return { ...base, invariant, verdict: 'unsure', reason: JUDGE_NO_VERDICT, evidence: { screenshot: screenshotRel } };
         return {
           ...base,
           invariant,

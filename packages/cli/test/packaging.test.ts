@@ -280,11 +280,14 @@ describe('the package manifest (packages/cli/package.json)', () => {
     expect(m.bugs).toEqual({ url: `${REPO}/issues` });
   });
 
-  it('stays publishable: unscoped name, version 0.0.0 until changesets sets it, not private, Apache-2.0, Node 22.18 or later', async () => {
+  it('stays publishable: unscoped name, the version of the Claude Code plugin, not private, Apache-2.0, Node 22.18 or later', async () => {
     const m = await manifest();
+    // changesets sets the package version; .claude-plugin/plugin.json is bumped by hand (docs/releasing.md), so the two must agree
+    const plugin = JSON.parse(await readFile(join(repoRoot, '.claude-plugin', 'plugin.json'), 'utf8')) as { version: string };
+    expect(plugin.version).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
     expect({ name: m.name, version: m.version, private: m.private, license: m.license, engines: m.engines }).toEqual({
       name: 'smokejumper',
-      version: '0.0.0',
+      version: plugin.version,
       private: undefined,
       license: 'Apache-2.0',
       engines: { node: '>=22.18.0 <23.0.0 || >=23.6.0' },

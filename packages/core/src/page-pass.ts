@@ -24,8 +24,8 @@ export const NAVIGATION_ATTEMPTS = 2;
 export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**/sign-out*'];
 
 /** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
-const SNAPSHOT_MAX_CHARS = 50_000;
-const SNAPSHOT_TIMEOUT_MS = 10_000;
+export const SNAPSHOT_MAX_CHARS = 50_000;
+export const SNAPSHOT_TIMEOUT_MS = 10_000;
 
 export const MAX_CROPS = 20;
 const CROP_PADDING = 16;

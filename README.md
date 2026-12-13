@@ -2,7 +2,7 @@
 
 Smokejumper is a QA agent for web apps. It opens each page of your app in headless Chromium at phone, tablet and desktop widths, runs code checks for layout overflow, duplicate requests, console errors, failed requests, accessibility and broken links (and records Web Vitals), and fails only on findings from checks that gate. Page specs in your repository name the routes to test and hold per-route suppressions, a baseline stops an existing app's known findings from failing CI, and the impact map works out which specs a git diff touches.
 
-Code checks decide pass or fail and need no model or API key. An optional model (any OpenAI-compatible endpoint) drafts specs, resolves plain-English flow steps once into a committed action cache, and gives advisory judgments that never fail a build: see [docs/ai.md](docs/ai.md).
+Code checks decide pass or fail and need no model or API key. An optional model (any OpenAI-compatible endpoint) drafts specs, resolves plain-English flow steps once into a committed action cache, and gives advisory judgments that never fail a build: see [docs/ai.md](docs/ai.md). With no API key, your coding agent's own model can judge the invariants and draft the specs instead ([docs/review.md](docs/review.md#judging-invariants-with-your-agent-no-api-key)).
 
 Status: v0.1 is built and not yet published (see [docs/decisions-pending.md](docs/decisions-pending.md), P1 and P2).
 
@@ -11,8 +11,8 @@ Status: v0.1 is built and not yet published (see [docs/decisions-pending.md](doc
 - **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals.
 - **Crawl** any site with no setup (`crawl <url>`), or run **page specs** (`run`) with per-route suppressions, auth states and a baseline for an existing app.
 - **Impact map**: `impact` and `run --changed` run only the specs a git diff touches, failing open to every spec; new routes get a draft spec in the run directory.
-- **Flows** written in plain English, resolved once by a model into a committed action cache and replayed with no model; an **advisory judge** for spec invariants.
-- **`plan`** drafts specs for routes that have none.
+- **Flows** written in plain English, resolved once by a model into a committed action cache and replayed with no model; an **advisory judge** for spec invariants (with no API key, your coding agent's model judges them: `review --judge-only`).
+- **`plan`** drafts specs for routes that have none (with no API key, `plan --pack` and `plan --ingest` let your coding agent's model draft them).
 - **Reports**: `report.json`, a self-contained `report.html`, `junit.xml` and a pull request comment `summary.md`.
 - A **Claude Code skill** and an `init` command.
 
@@ -104,7 +104,7 @@ npx smokejumper run
 
 It loads every spec in `smokejumper/specs/` and runs the checks on each spec's URL at each viewport, against the config's `baseURL` (`PREVIEW_URL` when set, else the dev-server address `init` wrote: `http://localhost:3000` for Next and `generic`, `http://localhost:4321` for Astro, `http://localhost:5173` for Vite; edit it if your app runs elsewhere). `--base-url` overrides it and `--spec <glob>` picks specs by id. A finding on an approved spec that gates makes the exit code 1. Add `--dev-server` against a development server, as with the crawl.
 
-Without `SMOKEJUMPER_API_KEY` (the config's `model.apiKeyEnv`) the report carries the warning `no model: ...`: flows replay from the cache and the judge is skipped. The summary counts it in a line `N warning(s) (see the report, or use --verbose)`, where N includes every other warning. Code checks are unaffected; `--no-model` silences the warning.
+Without `SMOKEJUMPER_API_KEY` (the config's `model.apiKeyEnv`) the report carries the warning `no model: ...`: flows replay from the cache and the judge is skipped; the `smokejumper` skill has your coding agent's own model judge the invariants and draft specs instead ([docs/review.md](docs/review.md#judging-invariants-with-your-agent-no-api-key)). The summary counts it in a line `N warning(s) (see the report, or use --verbose)`, where N includes every other warning. Code checks are unaffected; `--no-model` silences the warning.
 
 When a run fails, the summary lists up to 10 gating findings, one per line as `[severity] source route@viewports: message`. Open `report.html` for the evidence, then fix the app, suppress the finding in the spec with a reason (a 403 on an admin link or a poller that asks again on purpose are typical: [docs/specs.md](docs/specs.md#suppressions)), or record it in the baseline (step 7).
 
@@ -130,7 +130,7 @@ CI support (a GitHub Action) is not part of 0.1.0 and will come in a later relea
 
 ### 10. Use the skills
 
-Two skills ship in `skills/`. [skills/smokejumper/SKILL.md](skills/smokejumper/SKILL.md) teaches Claude Code to check what a change touches, run the affected specs against your dev server, read `report.json` and fix the gating findings. [skills/smokejumper-review/SKILL.md](skills/smokejumper-review/SKILL.md) has any coding agent review the pages like a manual tester after a run and attach the findings to the report ([docs/review.md](docs/review.md) says where each agent loads it from). Copy the folders you want (`skills/smokejumper/` and `skills/smokejumper-review/`) into your project's `.claude/skills/` (or `~/.claude/skills/` for every project). This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`) that carries both.
+Two skills ship in `skills/`. [skills/smokejumper/SKILL.md](skills/smokejumper/SKILL.md) teaches Claude Code to check what a change touches, run the affected specs against your dev server, read `report.json` and fix the gating findings; with no API key it then has the agent's own model judge the invariants and draft specs for new routes. [skills/smokejumper-review/SKILL.md](skills/smokejumper-review/SKILL.md) has any coding agent review the pages like a manual tester after a run and attach the findings to the report ([docs/review.md](docs/review.md) says where each agent loads it from). Copy the folders you want (`skills/smokejumper/` and `skills/smokejumper-review/`) into your project's `.claude/skills/` (or `~/.claude/skills/` for every project). This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`) that carries both.
 
 ## Exit codes
 
@@ -153,6 +153,7 @@ A gating finding outranks a budget stop: a run with both exits 1.
 - [docs/action.md](docs/action.md): the planned GitHub Action (unreleased, not part of 0.1.0) and its design.
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema.
 - [docs/ai.md](docs/ai.md): flows, the action cache, the judge, `plan`, providers and budget.
+- [docs/review.md](docs/review.md): AI review of the pages, judging invariants with your agent (no API key), the review skill and the answer format.
 - [docs/architecture.md](docs/architecture.md): architecture diagrams; [docs/README.md](docs/README.md): index of every doc.
 - [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and the fixture eval.
 
