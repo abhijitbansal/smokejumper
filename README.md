@@ -4,7 +4,7 @@ Smokejumper is a QA agent for web apps. It opens each page of your app in headle
 
 Code checks decide pass or fail and need no model or API key. An optional model (any OpenAI-compatible endpoint) drafts specs, resolves plain-English flow steps once into a committed action cache, and gives advisory judgments that never fail a build: see [docs/ai.md](docs/ai.md). With no API key, your coding agent's own model can judge the invariants and draft the specs instead ([docs/review.md](docs/review.md#judging-invariants-with-your-agent-no-api-key)).
 
-Status: v0.1 is built and not yet published (see [docs/decisions-pending.md](docs/decisions-pending.md), P1 and P2).
+Status: 0.1.0 is published on npm as [`smokejumper`](https://www.npmjs.com/package/smokejumper).
 
 ## What it does
 
@@ -42,7 +42,7 @@ These steps work for a Next.js app or any other web app that serves pages over H
 npm i -D smokejumper
 ```
 
-This works once the package is published. For now, build it from source and install the tarball into your app: see [CONTRIBUTING.md](CONTRIBUTING.md#use-a-local-build-in-your-app).
+To try an unreleased build instead, build it from source and install the tarball into your app: see [CONTRIBUTING.md](CONTRIBUTING.md#use-a-local-build-in-your-app).
 
 ### 2. Install Chromium
 
