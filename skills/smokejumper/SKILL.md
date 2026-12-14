@@ -5,7 +5,7 @@ description: 'Run Smokejumper against a web app: code checks and spec flows on t
 
 # Smokejumper
 
-Code checks decide pass or fail. A model is used only for flow steps missing from the action cache and for advisory judgments. Specs live in `smokejumper/specs/*.md`, one per route; the config is `smokejumper.config.ts` (or `.mts`). Run every command from the directory that holds the config.
+Code checks decide pass or fail. A model is used only for flow steps missing from the action cache and for advisory judgments. Specs live in the specs folder (`smokejumper/specs/` by default): a `.md` file per spec, or entries in `specs.yaml` (`specs.yml` also works); the config is `smokejumper.config.ts` (or `.mts`). Run every command from the directory that holds the config.
 
 Every command in this skill uses `npx --no-install smokejumper`, which never fetches from npm. Install nothing without the user's yes: the only installs are the one below and the browser install that `references/qa-change.md` names under its exit codes. If the user gave another way to start it (for example `node <path>/cli.js`), use that in place of the prefix.
 
@@ -29,6 +29,7 @@ Every run starts its own Chromium, and two at once can wedge a machine. Run `pgr
 | --- | --- |
 | To test a change or a page, fix what the code checks found, judge invariants, draft a spec for a new route | [references/qa-change.md](references/qa-change.md) |
 | A review like a manual tester: wording, layout, UX | [references/review.md](references/review.md) |
+| Specs for every route of the app; routes the CLI cannot list | [references/bootstrap-specs.md](references/bootstrap-specs.md) |
 | Any command or flag; installing or updating this skill | [references/commands.md](references/commands.md) |
 
 ## Rules

@@ -160,7 +160,7 @@ describe('skills/smokejumper/references/review.md', () => {
   });
 
   it('ships the checklist and the answer format it points to, one file each', () => {
-    expect(review?.files).toEqual(['SKILL.md', 'references/answer.md', 'references/checklist.md', 'references/commands.md', 'references/qa-change.md', 'references/review.md']);
+    expect(review?.files).toEqual(['SKILL.md', 'references/answer.md', 'references/bootstrap-specs.md', 'references/checklist.md', 'references/commands.md', 'references/qa-change.md', 'references/review.md']);
     expect(body).toContain('(checklist.md)');
     expect(body).toContain('(answer.md)');
   });
