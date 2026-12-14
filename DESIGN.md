@@ -216,7 +216,7 @@ Under the header, the tab strip (seven tabs: Overview, Findings, Routes, Perform
 
 Spacing observed: 4px (tab gap, text stacks), 8px (cell padding, control gaps), 16px (column and block gaps, phone page padding), 26px (above a panel heading), 36px (specimen column gap), 48px (Overview column gap), 56px (page padding).
 
-Tables sit in a `.scroll` box that scrolls sideways inside itself, so the page never scrolls sideways. Table minimum widths: 38rem metrics, 44rem default, 60rem Routes, 62rem Network. A word in a table cell is never split; only message, route and URL cells break anywhere.
+Tables sit in a `.scroll` box that scrolls sideways inside itself, so the page never scrolls sideways. Table minimum widths: 38rem metrics, 44rem default, 60rem Routes, 62rem Network. A word in a table cell is never split, and a route is never split except in the Overview metrics table; only the Findings message and the free-text cells (a long selector or URL) break anywhere.
 
 **Phone (max-width 899px):** tab strip scrolls sideways with a sticky `›` cue at its right edge while more tabs lie beyond (the cue's box is always present so the strip does not jump). The gating table's head is kept for screen readers and not drawn. In the Overview the metric bands shrink to nothing and draw nothing, columns keep their grid, and a flag-less column takes no width.
 
