@@ -1,6 +1,8 @@
-import { DEFAULT_PERF, matchesPathGlobs, parsePerfPattern, type Suppression } from '@smokejumper/spec';
-import type { CheckContext, CheckPlugin, CheckSession, PerfFindingDetails, RawFinding } from '@smokejumper/core';
-import { auditRequests, type PerfIssue } from './perf-audits';
+import type { Page } from 'playwright';
+import { DEFAULT_PERF, matchesPathGlobs, parsePerfPattern, PERF_RULES, type Suppression } from '@smokejumper/spec';
+import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
+import { evalInPage } from './in-page';
+import { auditImages, auditRequests, auditUnusedJs, unusedBytes, type ImageSample, type PerfIssue } from './perf-audits';
 
 /** The first `checks.perf.ignore` entry that names the issue's rule and, when it has a glob, matches the resource path. */
 function suppressionFor(issue: PerfIssue, suppressions: readonly Suppression[]): Suppression | undefined {
@@ -34,26 +36,103 @@ function toFinding(issue: PerfIssue, ctx: CheckContext): RawFinding {
   return finding;
 }
 
+interface ImageRead {
+  images: ImageSample[];
+  viewportHeight: number;
+  devicePixelRatio: number;
+}
+
+/** Runs in the page: every `<img>` that has a source, with the sizes the audits compare. */
+function readImages(_arg: null, cssPath: (el: Element) => string): ImageRead {
+  const images: ImageSample[] = [];
+  for (const img of Array.from(document.images)) {
+    const src = (img.currentSrc || img.src).split('#')[0] ?? '';
+    if (src === '') continue;
+    const rect = img.getBoundingClientRect();
+    images.push({
+      src,
+      naturalWidth: img.naturalWidth,
+      naturalHeight: img.naturalHeight,
+      renderedWidth: rect.width,
+      renderedHeight: rect.height,
+      top: rect.top + window.scrollY,
+      lazy: img.loading === 'lazy',
+      selector: cssPath(img),
+    });
+  }
+  return { images, viewportHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio };
+}
+
+const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '';
+const ruleOrder = (issue: PerfIssue): number => PERF_RULES.indexOf(issue.ruleId);
+
 /**
- * Advisory performance audits (never gating). This session reads the page pass's request log; with no log it reports
- * nothing and does not throw.
+ * Advisory performance audits (never gating). This session reads the page pass's request log, the images of the page
+ * and, at the widest viewport of a production build, the JavaScript coverage. With no log it reports nothing and does
+ * not throw. A capability that fails (coverage already running, the page unreadable) is a warning: an advisory check
+ * must not turn a run into exit 3 (D140).
  */
 class PerfSession implements CheckSession {
+  private readonly notes: string[] = [];
+  private coverageRunning = false;
+  private imageRead: ImageRead | null = null;
+  private scripts: Array<{ url: string; sourceLength: number; unused: number }> = [];
+
   constructor(private readonly ctx: CheckContext) {}
 
-  async setup(): Promise<void> {}
+  async setup(page: Page): Promise<void> {
+    if (this.ctx.perf?.widest !== true || this.ctx.devServer) return;
+    try {
+      await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousScripts: false });
+      this.coverageRunning = true;
+    } catch (e) {
+      this.notes.push(`perf: JS coverage unavailable: ${firstLine(e)}`);
+    }
+  }
 
-  async collect(): Promise<void> {}
+  async collect(page: Page): Promise<void> {
+    if (this.coverageRunning) await this.collectCoverage(page);
+    try {
+      this.imageRead = await evalInPage(page, readImages, null);
+    } catch (e) {
+      this.notes.push(`perf: images could not be read: ${firstLine(e)}`);
+    }
+  }
+
+  /** The unused bytes of every script of the log that coverage saw; inline scripts report the document URL and are not in it. */
+  private async collectCoverage(page: Page): Promise<void> {
+    this.coverageRunning = false;
+    try {
+      const scriptUrls = new Set((this.ctx.requests?.() ?? []).filter((e) => e.resourceType === 'script').map((e) => e.url));
+      const entries = await page.coverage.stopJSCoverage();
+      for (const { url, source, functions } of entries) {
+        const redacted = redactText(url);
+        if (source === undefined || !scriptUrls.has(redacted)) continue;
+        this.scripts.push({ url: redacted, sourceLength: source.length, unused: unusedBytes(source.length, functions) });
+      }
+    } catch (e) {
+      this.scripts = [];
+      this.notes.push(`perf: JS coverage unavailable: ${firstLine(e)}`);
+    }
+  }
+
+  warnings(): string[] {
+    return [...this.notes];
+  }
 
   async evaluate(): Promise<RawFinding[]> {
     const log = this.ctx.requests?.() ?? [];
+    const thresholds = this.ctx.perf?.thresholds ?? DEFAULT_PERF;
     const issues = auditRequests(log, {
       origin: this.ctx.origin,
       apiOrigins: this.ctx.apiOrigins ?? [],
       devServer: this.ctx.devServer,
-      thresholds: this.ctx.perf?.thresholds ?? DEFAULT_PERF,
+      thresholds,
     });
-    return issues.map((issue) => toFinding(issue, this.ctx));
+    if (this.imageRead) issues.push(...auditImages(this.imageRead.images, log, { origin: this.ctx.origin, ...this.imageRead, thresholds }));
+    issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, thresholds }));
+    // the order of `PERF_RULES`, then each audit's own order (the sort is stable)
+    return issues.sort((a, b) => ruleOrder(a) - ruleOrder(b)).map((issue) => toFinding(issue, this.ctx));
   }
 }
 

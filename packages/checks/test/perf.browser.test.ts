@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { viewportFor, type PerfContext, type RequestLogEntry } from '@smokejumper/core';
+import { viewportFor, type CheckPlugin, type PerfContext, type RequestLogEntry } from '@smokejumper/core';
 import { DEFAULT_PERF } from '@smokejumper/spec';
 import { blockNonLoopback } from '../../../test/helpers/browser';
 import { respond, type RouteHandler } from '../../../test/helpers/static-server';
@@ -37,6 +37,30 @@ const jsOfBytes = (bytes: number, seed: number): string => {
   return lines.join('\n').slice(0, bytes);
 };
 const cssOfBytes = (bytes: number, seed: number): string => `/*${noise(bytes - 4, seed, '*/')}*/`;
+
+/** A valid 24-bit BMP (54-byte header, seeded pixel bytes): 400x300 is 360,054 bytes, and a browser decodes it. */
+function bmp(width: number, height: number, seed: number): Buffer {
+  const rowBytes = (width * 3 + 3) & ~3;
+  const pixelBytes = rowBytes * height;
+  const out = Buffer.alloc(54 + pixelBytes);
+  out.write('BM', 0, 'latin1');
+  out.writeUInt32LE(54 + pixelBytes, 2);
+  out.writeUInt32LE(54, 10);
+  out.writeUInt32LE(40, 14);
+  out.writeInt32LE(width, 18);
+  out.writeInt32LE(height, 22);
+  out.writeUInt16LE(1, 26);
+  out.writeUInt16LE(24, 28);
+  out.writeUInt32LE(pixelBytes, 34);
+  const next = seeded(seed);
+  for (let i = 0; i < pixelBytes; i += 1) out[54 + i] = Math.floor(next() * 256);
+  return out;
+}
+
+/** About 600 KB of functions that are never called: the file compresses far below 300 KB and the page runs none of it. */
+const UNUSED_JS = Array.from({ length: 10_000 }, (_, i) => `function f${i}(){return"${'x'.repeat(40)}${i}"}`).join('');
+/** About 600 KB of top-level statements: all of it runs. */
+const USED_JS = `var a=0;${'a++;'.repeat(150_000)}`;
 
 const RAW_JSON = jsonOfBytes(20_000);
 const BIG_JS = gzipSync(jsOfBytes(400_000, 1));
@@ -76,6 +100,9 @@ const routes: Record<string, RouteHandler> = {
   '/perf/async.js': send({ ...js, 'cache-control': CACHED }, '/* async */'),
   '/perf/module.js': send({ ...js, 'cache-control': CACHED }, 'export {};'),
   '/perf/small.css': send({ 'content-type': 'text/css; charset=utf-8', 'cache-control': CACHED }, cssOfBytes(1000, 4)),
+  '/perf/photo.bmp': send({ 'content-type': 'image/bmp', 'cache-control': CACHED }, bmp(400, 300, 5)),
+  '/perf/unused.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(UNUSED_JS)),
+  '/perf/used.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(USED_JS)),
 };
 
 type Result = Awaited<ReturnType<Env['run']>>;
@@ -220,6 +247,127 @@ describe('perf check', () => {
     // positive control: the same page, a production server
     const prod = await run('trigger-build-and-slow', { perf: thresholds, timeouts: SLOW });
     expect(rules(prod)).toEqual(['large-js', 'slow-api']);
+  });
+
+  describe('images', () => {
+    it('flags a 400x300 image shown at 100x75, with its selector and ratio', async () => {
+      const r = await run('trigger-oversized-image');
+      expect(r.warnings).toEqual([]);
+      expect(rules(r)).toEqual(['oversized-image']);
+      const [finding] = r.findings;
+      expect(finding).toMatchObject({
+        checkId: 'perf',
+        severity: 'low',
+        gating: false,
+        selector: 'img',
+        target: 'oversized-image /perf/photo.bmp',
+        message: 'Image /perf/photo.bmp is 400x300 but shown at 100x75 (16.0 times the pixels needed), 351.6 KB',
+      });
+      expect(finding?.details).toEqual({
+        ruleId: 'oversized-image',
+        actual: 16,
+        threshold: 4,
+        unit: 'ratio',
+        url: `${env.server.url}/perf/photo.bmp`,
+        devServer: false,
+      });
+    });
+
+    it('raises nothing for an image shown at its natural size, a data: image and an img with no src, and the log shows the image was read', async () => {
+      const r = await run('clean-sized-image');
+      const photo = (await requestLog(r)).find((e) => e.url.endsWith('/perf/photo.bmp'));
+      expect(photo).toMatchObject({ resourceType: 'image', status: 200, bodyBytes: 360_054, contentType: 'image/bmp' });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+    });
+
+    it('flags an image 4,000 px down the page with no loading="lazy"', async () => {
+      const r = await run('trigger-lazy-offscreen');
+      expect(r.warnings).toEqual([]);
+      expect(rules(r)).toEqual(['lazy-offscreen']);
+      expect(r.findings[0]).toMatchObject({ severity: 'info', gating: false, selector: 'img', target: 'lazy-offscreen /perf/photo.bmp' });
+      expect(r.findings[0]?.details).toMatchObject({ ruleId: 'lazy-offscreen', unit: 'px', threshold: 2 * viewportFor(1440).height });
+      expect(Number(r.findings[0]?.details?.actual)).toBeGreaterThan(4000);
+    });
+
+    it('raises nothing for a lazy image far down the page and an image above the fold, and the above-the-fold image was read', async () => {
+      const r = await run('clean-lazy-offscreen');
+      expect((await requestLog(r)).find((e) => e.url.endsWith('/perf/photo.bmp'))).toMatchObject({ status: 200, bodyBytes: 360_054 });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+    });
+
+    it('with --dev-server lazy-offscreen still reports', async () => {
+      const r = await run('trigger-lazy-offscreen', { devServer: true });
+      expect(r.warnings).toEqual([]);
+      expect(rules(r)).toEqual(['lazy-offscreen']);
+      expect(r.findings[0]?.details).toMatchObject({ devServer: true });
+    });
+  });
+
+  describe('unused JavaScript', () => {
+    const widest: PerfContext = { thresholds: DEFAULT_PERF, widest: true };
+
+    it('the payloads are as compressible as the pages need (precondition of the unused-js rows)', () => {
+      expect(UNUSED_JS.length).toBeGreaterThan(590_000);
+      expect(USED_JS.length).toBeGreaterThan(590_000);
+      expect(gzipSync(UNUSED_JS).length).toBeLessThan(100_000);
+      expect(gzipSync(USED_JS).length).toBeLessThan(100_000);
+      expect(bmp(400, 300, 5).length).toBe(360_054);
+    });
+
+    it('flags a 600 KB script that never runs at the widest viewport, and nothing at another one', async () => {
+      const r = await run('trigger-unused-js', { perf: widest });
+      expect(r.warnings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+      expect(rules(r)).toEqual(['unused-js']);
+      expect(r.findings[0]).toMatchObject({ severity: 'low', gating: false, target: 'unused-js /perf/unused.js' });
+      expect(r.findings[0]?.details).toMatchObject({ ruleId: 'unused-js', threshold: 60, unit: 'percent', url: `${env.server.url}/perf/unused.js` });
+      expect(Number(r.findings[0]?.details?.actual)).toBeGreaterThan(95);
+
+      // positive control: the same page and the same script, not the widest pass
+      const narrow = await run('trigger-unused-js', { perf: { thresholds: DEFAULT_PERF, widest: false } });
+      expect((await requestLog(narrow)).find((e) => e.url.endsWith('/perf/unused.js'))).toMatchObject({ resourceType: 'script', status: 200 });
+      expect(narrow.findings).toEqual([]);
+      expect(narrow.warnings).toEqual([]);
+    });
+
+    it('raises nothing for a 600 KB script whose statements all run, and the script was loaded', async () => {
+      const r = await run('clean-used-js', { perf: widest });
+      expect((await requestLog(r)).find((e) => e.url.endsWith('/perf/used.js'))).toMatchObject({ resourceType: 'script', status: 200 });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+    });
+
+    it('with --dev-server no coverage runs, so the unused script is not reported', async () => {
+      const r = await run('trigger-unused-js', { perf: widest, devServer: true });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+    });
+
+    it('a JS coverage failure is a warning and does not make the check incomplete', async () => {
+      // another check already runs the coverage profiler, so the perf check cannot start its own
+      const starter: CheckPlugin = {
+        id: 'console',
+        listener: false,
+        create: () => ({
+          setup: (page) => page.coverage.startJSCoverage(),
+          collect: async () => {},
+          evaluate: async () => [],
+        }),
+      };
+      const r = await env.run({ path: '/perf/trigger-unused-js.html', checks: [starter, perf], perf: widest });
+      expect(r.warnings).toHaveLength(1);
+      expect(r.warnings[0]).toMatch(/^perf: JS coverage unavailable: /);
+      expect(r.page.incomplete).toBeUndefined();
+      expect(rules(r)).toEqual([]);
+      // positive control: without the other profiler the same page reports the script
+      expect(rules(await run('trigger-unused-js', { perf: widest }))).toEqual(['unused-js']);
+    });
   });
 
   describe('checks.perf.ignore', () => {

@@ -1,4 +1,4 @@
-import type { PerfFindingDetails, RequestLogEntry } from '@smokejumper/core';
+import { redactText, type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
 import { DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfAuditId, type PerfRuleId, type PerfThresholds } from '@smokejumper/spec';
 
 export interface PerfIssue {
@@ -45,7 +45,7 @@ interface Located {
   label: string;
 }
 
-function locate(entry: RequestLogEntry, opts: AuditOptions): Located | null {
+function locate(entry: RequestLogEntry, opts: Pick<AuditOptions, 'origin' | 'apiOrigins'>): Located | null {
   let url: URL;
   try {
     url = new URL(entry.url);
@@ -221,7 +221,145 @@ const AUDITS: ReadonlyArray<readonly [PerfAuditId, Audit]> = [
   ['render-blocking', renderBlocking],
 ];
 
+export interface ImageSample {
+  src: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  renderedWidth: number;
+  renderedHeight: number;
+  top: number;
+  lazy: boolean;
+  selector: string;
+}
+
 const byTarget = (a: PerfIssue, b: PerfIssue): number => (a.target < b.target ? -1 : a.target > b.target ? 1 : 0);
+
+/** The same target twice gives one issue, the one with the larger `actual`; the result is ordered by target. */
+function uniqueByTarget(issues: readonly PerfIssue[]): PerfIssue[] {
+  const unique = new Map<string, PerfIssue>();
+  for (const issue of issues) {
+    const seen = unique.get(issue.target);
+    if (!seen || issue.actual > seen.actual) unique.set(issue.target, issue);
+  }
+  return [...unique.values()].sort(byTarget);
+}
+
+/** The log entry an image was loaded through: a 2xx answer for the redacted source; a `data:` or `blob:` source has none. */
+function imageEntry(src: string, log: readonly RequestLogEntry[]): RequestLogEntry | undefined {
+  if (src.startsWith('data:') || src.startsWith('blob:')) return undefined;
+  const logged = redactText(src);
+  return log.find((e) => e.url === logged && succeeded(e));
+}
+
+const isVector = (contentType: string | undefined): boolean => mediaType(contentType ?? '').startsWith('image/svg');
+
+/**
+ * The image audits over what the page showed: `oversized-image` (more than `oversizedImageRatio` times the pixels the
+ * screen needs) and `lazy-offscreen` (no `loading="lazy"` and more than two viewport heights down). An image counts
+ * only when the log has a 2xx answer for it with a body size; a vector image, a `data:` or `blob:` source, an image
+ * that never loaded (natural width 0) and an image with no log entry give nothing. Pure.
+ */
+export function auditImages(
+  images: readonly ImageSample[],
+  log: readonly RequestLogEntry[],
+  opts: { origin: string; viewportHeight: number; devicePixelRatio: number; thresholds: PerfThresholds },
+): PerfIssue[] {
+  const { thresholds } = opts;
+  const lazyLimit = 2 * opts.viewportHeight;
+  const oversized: PerfIssue[] = [];
+  const offscreen: PerfIssue[] = [];
+  for (const image of images) {
+    if (image.naturalWidth <= 0) continue;
+    const entry = imageEntry(image.src, log);
+    if (entry === undefined || entry.bodyBytes === undefined || isVector(entry.contentType)) continue;
+    const found = locate(entry, { origin: opts.origin, apiOrigins: [] });
+    if (found === null) continue;
+    const { path, label } = found;
+    const base = { url: entry.url, path, selector: image.selector };
+
+    const renderedArea = image.renderedWidth * image.renderedHeight;
+    const neededPixels = renderedArea * opts.devicePixelRatio ** 2;
+    const naturalArea = image.naturalWidth * image.naturalHeight;
+    if (renderedArea > 0 && naturalArea > thresholds.oversizedImageRatio * neededPixels && entry.bodyBytes > thresholds.oversizedImageMinKb * BYTES_PER_KB) {
+      const ratio = naturalArea / neededPixels;
+      oversized.push({
+        ...base,
+        ruleId: 'oversized-image',
+        severity: 'low',
+        target: `oversized-image ${label}`,
+        message: `Image ${label} is ${image.naturalWidth}x${image.naturalHeight} but shown at ${image.renderedWidth}x${image.renderedHeight} (${ratio.toFixed(1)} times the pixels needed), ${kb(entry.bodyBytes)} KB`,
+        actual: Math.round(ratio * 10) / 10,
+        threshold: thresholds.oversizedImageRatio,
+        unit: 'ratio',
+      });
+    }
+    if (!image.lazy && image.top > lazyLimit && entry.bodyBytes > thresholds.lazyImageMinKb * BYTES_PER_KB) {
+      offscreen.push({
+        ...base,
+        ruleId: 'lazy-offscreen',
+        severity: 'info',
+        target: `lazy-offscreen ${label}`,
+        message: `Image ${label} starts ${Math.round(image.top)} px down the page and has no loading="lazy"`,
+        actual: Math.round(image.top),
+        threshold: lazyLimit,
+        unit: 'px',
+      });
+    }
+  }
+  return [...uniqueByTarget(oversized), ...uniqueByTarget(offscreen)];
+}
+
+export interface CoverageFunction {
+  ranges: Array<{ startOffset: number; endOffset: number; count: number }>;
+}
+
+/**
+ * How many of the `sourceLength` offsets of a script no function ran. The ranges are applied in the order given and a
+ * later one overwrites an earlier one (V8 lists the whole script first, then the nested functions); an offset no range
+ * covers counts as unused.
+ */
+export function unusedBytes(sourceLength: number, functions: readonly CoverageFunction[]): number {
+  const used = new Uint8Array(sourceLength);
+  for (const fn of functions) {
+    for (const { startOffset, endOffset, count } of fn.ranges) {
+      used.fill(count > 0 ? 1 : 0, Math.max(0, startOffset), Math.min(sourceLength, endOffset));
+    }
+  }
+  return sourceLength - used.reduce((sum, flag) => sum + flag, 0);
+}
+
+/**
+ * `unused-js` over scripts of the page (`url` already redacted): the share of unused bytes must exceed `unusedJsPercent`
+ * and the unused bytes themselves `unusedJsMinKb`, so a large framework chunk that is mostly unused on a small page
+ * stays silent. Pure.
+ */
+export function auditUnusedJs(
+  scripts: ReadonlyArray<{ url: string; sourceLength: number; unused: number }>,
+  opts: { origin: string; thresholds: PerfThresholds },
+): PerfIssue[] {
+  const { thresholds } = opts;
+  const floor = thresholds.unusedJsMinKb * BYTES_PER_KB;
+  const issues: PerfIssue[] = [];
+  for (const { url, sourceLength, unused } of scripts) {
+    // integers on both sides, so exactly 60 percent is not over 60 percent
+    if (unused * 100 <= thresholds.unusedJsPercent * sourceLength || unused <= floor) continue;
+    const found = locate({ method: 'GET', url, resourceType: 'script', phase: 'load' }, { origin: opts.origin, apiOrigins: [] });
+    if (found === null) continue;
+    const percent = Math.round((unused / sourceLength) * 100);
+    issues.push({
+      ruleId: 'unused-js',
+      severity: 'low',
+      target: `unused-js ${found.label}`,
+      message: `${found.label} is ${percent}% unused on this page (${kb(unused)} KB of ${kb(sourceLength)} KB)`,
+      actual: percent,
+      threshold: thresholds.unusedJsPercent,
+      unit: 'percent',
+      url,
+      path: found.path,
+    });
+  }
+  return uniqueByTarget(issues);
+}
 
 /**
  * The audits over one page's request log. Pure: an entry that lacks a field an audit needs is skipped. The same rule
@@ -234,12 +372,7 @@ export function auditRequests(log: readonly RequestLogEntry[], opts: AuditOption
   for (const rule of PERF_AUDITS) {
     const audit = AUDITS.find(([id]) => id === rule)?.[1];
     if (!audit || skipped.includes(rule)) continue;
-    const unique = new Map<string, PerfIssue>();
-    for (const issue of audit(located, log, opts)) {
-      const seen = unique.get(issue.target);
-      if (!seen || issue.actual > seen.actual) unique.set(issue.target, issue);
-    }
-    out.push(...[...unique.values()].sort(byTarget));
+    out.push(...uniqueByTarget(audit(located, log, opts)));
   }
   return out;
 }
