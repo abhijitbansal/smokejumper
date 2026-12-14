@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { ConfigError, loadSpecs } from '../src/index';
+import { ConfigError, listSpecIds, loadSpecs } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('loadSpecs', () => {
@@ -204,5 +204,27 @@ describe('loadSpecs', () => {
   it('returns nothing for a missing directory', async () => {
     const r = await loadSpecs(join(tmpdir(), 'sj-does-not-exist'), tmpdir());
     expect(r).toEqual({ specs: [], errors: [], warnings: [] });
+  });
+});
+
+describe('listSpecIds', () => {
+  it('returns the stems of .md files and the keys of YAML files, invalid specs included', async () => {
+    const dir = await makeTempDir();
+    await writeFile(join(dir, 'a.md'), '---\nroute: /a\npurpose: A\n---\n');
+    await writeFile(join(dir, 'broken.md'), '---\nroute: /b\n---\n');
+    await writeFile(join(dir, 'specs.yaml'), 'b:\n  route: /b\n  purpose: B\nc: 5\n01:\n  route: /d\n');
+    await writeFile(join(dir, 'other.yml'), 'e:\n  route: /e\n  purpose: E\n');
+    await writeFile(join(dir, 'notes.txt'), 'x');
+    expect([...(await listSpecIds(dir))].sort()).toEqual(['01', 'a', 'b', 'broken', 'c', 'e']);
+  });
+  it('skips a YAML file that is not a mapping and still lists the other files', async () => {
+    const dir = await makeTempDir();
+    await writeFile(join(dir, 'a.md'), '---\nroute: /a\npurpose: A\n---\n');
+    await writeFile(join(dir, 'bad.yaml'), 'x: [\n');
+    await writeFile(join(dir, 'list.yaml'), '- x\n');
+    expect([...(await listSpecIds(dir))]).toEqual(['a']);
+  });
+  it('returns an empty set for a folder that does not exist', async () => {
+    expect((await listSpecIds(join(tmpdir(), 'sj-does-not-exist'))).size).toBe(0);
   });
 });

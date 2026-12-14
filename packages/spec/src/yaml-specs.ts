@@ -102,6 +102,56 @@ export function parseSpecsYaml(
   return { specs, errors, warnings };
 }
 
+/**
+ * `text` (a specs file, or '' for a new one) with the entries added at the end, through the yaml Document API:
+ * comments and the order of the existing entries are kept; indentation becomes 2 spaces and line endings LF on the
+ * first append to a hand-formatted file. Ids are compared as the source text of the keys (yaml reads a hand-written
+ * `404:` as a number, so `doc.has('404')` is false), and an existing key that yaml read as a non-string gets its
+ * source text as its value so the file is written back as `"01":`, not `1:`.
+ * @throws SpecError (file `file`) when text is not a specs mapping, an id is already a key or an id fails SPEC_ID_PATTERN.
+ */
+export function appendSpecEntries(
+  text: string,
+  entries: ReadonlyArray<{ id: string; entry: Record<string, unknown> }>,
+  file: string,
+): string {
+  const fail = (message: string): never => {
+    throw new SpecError(message, { file });
+  };
+  const doc = parseDocument(text.replace(/^﻿/, '').replace(/\r\n?/g, '\n'), { prettyErrors: false, uniqueKeys: true });
+  const [firstError] = doc.errors;
+  if (firstError) fail(`not a valid specs file: ${firstError.message.split('\n')[0]}`);
+  if (doc.contents !== null && !isMap(doc.contents)) fail('a specs file must be a mapping of spec id to spec');
+
+  const taken = new Set<string>();
+  if (isMap(doc.contents)) {
+    for (const pair of doc.contents.items as Pair[]) {
+      if (!isScalar(pair.key)) continue;
+      const source = pair.key.source ?? String(pair.key.value);
+      if (typeof pair.key.value !== 'string') pair.key.value = source;
+      taken.add(source);
+    }
+  }
+  for (const { id } of entries) {
+    if (!SPEC_ID_PATTERN.test(id)) fail(`spec id "${id}" must match ${SPEC_ID_PATTERN}`);
+    if (taken.has(id)) fail(`spec id "${id}" is already defined`);
+    taken.add(id);
+  }
+  if (entries.length === 0) return text;
+  for (const { id, entry } of entries) doc.set(id, doc.createNode(entry));
+  return doc.toString({ lineWidth: 0 });
+}
+
+/** The top-level keys of a specs file as written (an id written twice counts once); none when it is not YAML or not a mapping. */
+export function yamlSpecIds(text: string): string[] {
+  const doc = parseDocument(text.replace(/^﻿/, '').replace(/\r\n?/g, '\n'), { prettyErrors: false, uniqueKeys: true });
+  if (doc.errors.some((e) => e.code !== 'DUPLICATE_KEY') || !isMap(doc.contents)) return [];
+  const ids = (doc.contents.items as Pair[]).map((pair) =>
+    isScalar(pair.key) ? (pair.key.source ?? String(pair.key.value)) : String(pair.key),
+  );
+  return [...new Set(ids)];
+}
+
 /** The top-level entries of a specs file as id -> parsed value, or null when the text has a YAML error or is not a mapping. */
 function entryValues(text: string): Map<string, unknown> | null {
   const doc = parseDocument(text.replace(/^﻿/, '').replace(/\r\n?/g, '\n'), { prettyErrors: false, uniqueKeys: true });

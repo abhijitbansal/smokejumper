@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { ConfigError, SpecError, type SpecWarning } from './errors';
 import { parseSpec } from './parse';
 import type { Spec } from './schema';
-import { parseSpecsYaml } from './yaml-specs';
+import { parseSpecsYaml, yamlSpecIds } from './yaml-specs';
 
 const SPEC_FILE = /\.(md|ya?ml)$/;
 const isYamlFile = (name: string): boolean => /\.ya?ml$/.test(name);
@@ -46,7 +46,30 @@ export async function loadSpecs(
   return { specs, errors, warnings };
 }
 
-/** Where a spec is defined: its file, and for a YAML entry the line of its id. */
+/**
+ * Every id the folder holds: the stem of each .md file and each top-level key of each .yaml/.yml file, invalid
+ * specs included. A YAML file that is not a mapping (or not YAML) holds none. A missing folder is empty.
+ */
+export async function listSpecIds(dir: string): Promise<Set<string>> {
+  const ids = new Set<string>();
+  let names: string[];
+  try {
+    names = (await readdir(dir)).filter((n) => SPEC_FILE.test(n));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return ids;
+    throw e;
+  }
+  for (const name of names) {
+    if (!isYamlFile(name)) {
+      ids.add(name.replace(/\.md$/, ''));
+      continue;
+    }
+    for (const id of yamlSpecIds(await readFile(join(dir, name), 'utf8'))) ids.add(id);
+  }
+  return ids;
+}
+
+/** Where a spec is defined:its file, and for a YAML entry the line of its id. */
 function locationOf(spec: Spec): string {
   return spec.line === undefined ? spec.relFile : `${spec.relFile}:${spec.line}`;
 }

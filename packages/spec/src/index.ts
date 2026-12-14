@@ -1,10 +1,10 @@
 export * from './schema';
 export * from './errors';
 export { parseSpec } from './parse';
-export { changedYamlSpecIds, parseSpecsYaml, SPEC_ID_PATTERN } from './yaml-specs';
-export { loadSpecs } from './load';
-export { serializeSpec } from './serialize';
-export { routeMatches, specFileName, isDynamicRoute } from './routes';
+export { appendSpecEntries, changedYamlSpecIds, parseSpecsYaml, SPEC_ID_PATTERN } from './yaml-specs';
+export { listSpecIds, loadSpecs } from './load';
+export { serializeSpec, specEntry } from './serialize';
+export { routeMatches, specFileName, specIdForRoute, isDynamicRoute } from './routes';
 export {
   parseRequestPattern,
   matchesRequestPattern,

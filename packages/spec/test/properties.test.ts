@@ -1,6 +1,17 @@
 import { fc, test } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
-import { parseSpec, routeMatches, serializeSpec, type SpecFrontmatter, type Suppression } from '../src/index';
+import {
+  appendSpecEntries,
+  parseSpec,
+  parseSpecsYaml,
+  routeMatches,
+  serializeSpec,
+  SPEC_ID_PATTERN,
+  type SpecFrontmatter,
+  specEntry,
+  specIdForRoute,
+  type Suppression,
+} from '../src/index';
 
 const word = fc.stringMatching(/^[a-z0-9]{1,8}$/);
 const text = fc.string({ minLength: 1, maxLength: 24 });
@@ -52,6 +63,26 @@ describe('spec properties', () => {
       const parsed = parseSpec(serializeSpec(frontmatter, body), '/r/x.md', '/r').spec;
       expect(parsed.frontmatter).toEqual(frontmatter);
       expect(parsed.body.trim()).toBe(body.trim());
+    },
+  );
+
+  test.prop([frontmatterArb, fc.string({ maxLength: 40 })], { numRuns: 200 })(
+    'parseSpecsYaml(appendSpecEntries(specEntry(frontmatter, notes))) gives back the frontmatter and the notes',
+    (frontmatter, notes) => {
+      const file = '/r/specs.yaml';
+      const parsed = parseSpecsYaml(appendSpecEntries('', [{ id: 'x', entry: specEntry(frontmatter, notes) }], file), file, '/r');
+      expect(parsed.errors).toEqual([]);
+      expect(parsed.specs[0]?.frontmatter).toEqual(frontmatter);
+      expect(parsed.specs[0]?.body).toBe(notes);
+    },
+  );
+
+  test.prop([fc.string({ maxLength: 30 }), fc.uniqueArray(word, { maxLength: 4 })], { numRuns: 300 })(
+    'specIdForRoute always matches SPEC_ID_PATTERN and is never taken',
+    (route, taken) => {
+      const id = specIdForRoute(route, new Set(taken));
+      expect(id).toMatch(SPEC_ID_PATTERN);
+      expect(taken).not.toContain(id);
     },
   );
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { routeMatches, specFileName } from '../src/index';
+import { routeMatches, specFileName, specIdForRoute } from '../src/index';
 
 describe('routeMatches', () => {
   it('matches dynamic segments', () => {
@@ -37,5 +37,21 @@ describe('specFileName', () => {
     expect(specFileName('/products/[id]', new Set(['products-id.md', 'products-id-2.md']))).toBe(
       'products-id-3.md',
     );
+  });
+  it('still names the file of a route and skips a taken name', () => {
+    expect(specFileName('/about', new Set(['about.md']))).toBe('about-2.md');
+  });
+});
+
+describe('specIdForRoute', () => {
+  it.each([
+    ['/', [], 'index'],
+    ['/products/[id]', [], 'products-id'],
+    ['/(shop)/cart', [], 'cart'],
+    ['/about', ['about'], 'about-2'],
+    ['/about', ['about', 'about-2'], 'about-3'],
+    ['/Über uns', [], 'ber-uns'],
+  ])('specIdForRoute(%j) with %j taken is %j', (route, taken, id) => {
+    expect(specIdForRoute(route, new Set(taken))).toBe(id);
   });
 });

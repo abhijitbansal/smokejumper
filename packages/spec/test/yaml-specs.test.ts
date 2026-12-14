@@ -1,6 +1,6 @@
 import { fc, it as propIt } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { changedYamlSpecIds, parseSpecsYaml } from '../src/index';
+import { appendSpecEntries, changedYamlSpecIds, parseSpecsYaml, SpecError, specEntry } from '../src/index';
 
 const word = fc.stringMatching(/^[a-z][a-z0-9-]{0,7}$/);
 
@@ -114,4 +114,134 @@ describe('changedYamlSpecIds', () => {
       expect(changedYamlSpecIds(same, file((id) => (id === target ? `${purpose}!` : `p ${id}`)))).toEqual([target]);
     },
   );
+});
+
+const ENTRY = { route: '/contact', purpose: 'Reach "us": now', status: 'draft', notes: 'Drafted by x.' };
+
+describe('appendSpecEntries', () => {
+  it('writes a new file as one mapping, keys in the given order', () =>
+    expect(appendSpecEntries('', [{ id: 'contact', entry: ENTRY }], 'specs.yaml')).toBe(
+      'contact:\n  route: /contact\n  purpose: \'Reach "us": now\'\n  status: draft\n  notes: Drafted by x.\n',
+    ));
+  it('keeps comments and the order of the existing entries and adds the new ones at the end', () => {
+    const before =
+      '# shop specs\n\nabout:\n    route: /about   # keep me\n    purpose: Who.\n\n# pricing below\npricing: { route: /pricing, purpose: Plans }\n';
+    const after = appendSpecEntries(before, [{ id: 'contact', entry: ENTRY }], 'specs.yaml');
+    for (const comment of ['# shop specs', '# keep me', '# pricing below']) expect(after).toContain(comment);
+    const [a, b] = [parseSpecsYaml(before, '/r/specs.yaml', '/r'), parseSpecsYaml(after, '/r/specs.yaml', '/r')];
+    expect(b.errors).toEqual([]);
+    expect(b.specs.map((s) => s.id)).toEqual(['about', 'pricing', 'contact']);
+    expect(b.specs.slice(0, 2).map((s) => s.frontmatter)).toEqual(a.specs.map((s) => s.frontmatter));
+  });
+  it('leaves a file it wrote itself byte-identical before the new entry', () => {
+    const first = appendSpecEntries('', [{ id: 'a', entry: ENTRY }], 'specs.yaml');
+    expect(appendSpecEntries(first, [{ id: 'b', entry: ENTRY }], 'specs.yaml').startsWith(first)).toBe(true);
+  });
+  it('reads a CRLF file and keeps every entry', () =>
+    expect(
+      parseSpecsYaml(
+        appendSpecEntries('a:\r\n  route: /a\r\n  purpose: A\r\n', [{ id: 'b', entry: ENTRY }], 'specs.yaml'),
+        '/r/s.yaml',
+        '/r',
+      ).specs.map((s) => s.id),
+    ).toEqual(['a', 'b']));
+  it('adds to a file that holds only a comment and keeps the comment', () => {
+    const after = appendSpecEntries('# my specs\n', [{ id: 'contact', entry: ENTRY }], 'specs.yaml');
+    expect(after.startsWith('# my specs\n')).toBe(true);
+    expect(parseSpecsYaml(after, '/r/s.yaml', '/r').specs.map((s) => s.id)).toEqual(['contact']);
+  });
+  it('reads a file with a BOM and keeps every entry', () =>
+    expect(
+      parseSpecsYaml(
+        appendSpecEntries('\uFEFFa:\n  route: /a\n  purpose: A\n', [{ id: 'b', entry: ENTRY }], 'specs.yaml'),
+        '/r/s.yaml',
+        '/r',
+      ).specs.map((s) => s.id),
+    ).toEqual(['a', 'b']));
+  it('adds several entries in the given order', () =>
+    expect(
+      parseSpecsYaml(
+        appendSpecEntries(
+          'a:\n  route: /a\n  purpose: A\n',
+          [
+            { id: 'z', entry: ENTRY },
+            { id: 'b', entry: ENTRY },
+          ],
+          'specs.yaml',
+        ),
+        '/r/s.yaml',
+        '/r',
+      ).specs.map((s) => s.id),
+    ).toEqual(['a', 'z', 'b']));
+  it('refuses an id that is also given twice in one call', () =>
+    expect(() =>
+      appendSpecEntries(
+        '',
+        [
+          { id: 'a', entry: ENTRY },
+          { id: 'a', entry: ENTRY },
+        ],
+        'specs.yaml',
+      ),
+    ).toThrow('spec id "a" is already defined'));
+  it.each([
+    ['a:\n  route: /a\n', 'a', 'spec id "a" is already defined'],
+    ['404:\n  route: /a\n', '404', 'spec id "404" is already defined'],
+    ['- a\n', 'b', 'a specs file must be a mapping of spec id to spec'],
+    ['a: [\n', 'b', 'not a valid specs file:'],
+    ['', 'A b', 'spec id "A b" must match /^[a-z0-9][a-z0-9-]*$/'],
+  ])('refuses to add to %j the id %j', (text, id, message) =>
+    expect(() => appendSpecEntries(text, [{ id, entry: ENTRY }], 'specs.yaml')).toThrow(message));
+  it('names the file in the error', () => {
+    try {
+      appendSpecEntries('- a\n', [{ id: 'b', entry: ENTRY }], 'specs/specs.yaml');
+      expect.unreachable();
+    } catch (e) {
+      expect(e).toBeInstanceOf(SpecError);
+      expect((e as SpecError).message).toBe('specs/specs.yaml: a specs file must be a mapping of spec id to spec');
+    }
+  });
+  it('keeps an id that YAML reads as a number as it was written', () => {
+    const after = appendSpecEntries(
+      '01:\n  route: /a\n  purpose: A\n404:\n  route: /b\n  purpose: B\n',
+      [{ id: '500', entry: ENTRY }],
+      'specs.yaml',
+    );
+    const parsed = parseSpecsYaml(after, '/r/specs.yaml', '/r');
+    expect([parsed.errors, parsed.specs.map((s) => s.id)]).toEqual([[], ['01', '404', '500']]);
+  });
+});
+
+describe('specEntry', () => {
+  it('leaves out empty lists, an empty checks and empty notes, and always writes status', () =>
+    expect(
+      specEntry({ route: '/a', purpose: 'P', sources: [], flows: [], invariants: [], checks: {}, status: 'draft' }, ''),
+    ).toEqual({ route: '/a', purpose: 'P', status: 'draft' }));
+  it('keeps the order of serializeSpec and puts notes last', () =>
+    expect(
+      Object.keys(
+        specEntry(
+          {
+            route: '/a',
+            url: '/a?x=1',
+            purpose: 'P',
+            auth: 'user',
+            viewports: [390],
+            sources: ['s'],
+            flows: [{ id: 'f', steps: ['go'] }],
+            invariants: ['i'],
+            checks: { overflow: { ignore: [{ pattern: '.x', reason: 'r' }] } },
+            status: 'approved',
+          },
+          'Notes.',
+        ),
+      ),
+    ).toEqual(['route', 'url', 'purpose', 'auth', 'viewports', 'sources', 'flows', 'invariants', 'checks', 'status', 'notes']));
+  it('writes a suppression without a reason as its pattern', () =>
+    expect(
+      specEntry(
+        { route: '/a', purpose: 'P', sources: [], flows: [], invariants: [], checks: { overflow: { ignore: [{ pattern: '.x' }] } }, status: 'draft' },
+        '',
+      ).checks,
+    ).toEqual({ overflow: { ignore: ['.x'] } }));
 });
