@@ -52,3 +52,42 @@ describe('smokejumper routes --crawl', () => {
     expect(r.stderr).toContain('cannot reach');
   });
 });
+
+// A crawled path may carry a credential (`;jsessionid=`): `plan --pack` redacts it (D237), so `routes` must too.
+describe('smokejumper routes --crawl with a credential in a linked path', () => {
+  let site: TestServer;
+  beforeAll(async () => {
+    site = await startServer({
+      routes: {
+        '/': respond.html(page('<a href="/cart;jsessionid=SECRET123">Cart</a> <a href="/about">About</a>')),
+        '/cart;jsessionid=SECRET123': respond.html(page('<p>Cart</p>')),
+        '/about': respond.html(page('<p>About us</p>')),
+      },
+    });
+  });
+  afterAll(() => site.close());
+
+  const project = () =>
+    tempProject(
+      {
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', framework: 'generic', viewports: [1440] });\n`,
+      },
+      { linkCli: true },
+    );
+
+  it('redacts the credential in the JSON routes and keeps the plain path (positive control)', async () => {
+    const r = await runCli(['routes', '--crawl', '--json'], { cwd: await project() });
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toContain('SECRET123');
+    expect(r.stderr).not.toContain('SECRET123');
+    expect(JSON.parse(r.stdout).routes.map((x: { route: string }) => x.route)).toEqual(['/', '/about', '/cart;jsessionid=REDACTED']);
+  });
+
+  it('redacts the credential in the table too', async () => {
+    const r = await runCli(['routes', '--crawl'], { cwd: await project() });
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toContain('SECRET123');
+    expect(r.stdout).toContain('/cart;jsessionid=REDACTED');
+    expect(r.stdout).toContain('/about');
+  });
+});

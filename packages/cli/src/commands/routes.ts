@@ -19,7 +19,7 @@ function table(listing: RouteListing): string {
   const withoutSpec = listing.routes.filter((r) => r.specId === null).length;
   const lines = [
     `routes: ${listing.routes.length} (${withoutSpec} without a spec); framework ${listing.framework}; adapter coverage ${listing.adapterCoverage}`,
-    ...rows(listing.routes.map((r) => [r.route, r.sources.join(', '), r.specId ?? '(no spec)', r.dynamic ? 'dynamic' : ''])),
+    ...rows(listing.routes.map((r) => [plainLine(r.route), r.sources.join(', '), plainLine(r.specId ?? '(no spec)'), r.dynamic ? 'dynamic' : ''])),
   ];
   if (listing.adapterCoverage === 'none') {
     lines.push(`the ${listing.framework} adapter cannot list routes: read the router source and pass the routes to plan --pack --routes-file <file>`);
@@ -37,7 +37,8 @@ async function crawledPaths(io: Io, config: ResolvedConfig, baseURL: string): Pr
     const { pages, skipped } = await crawlAll(browser, start, config, false);
     // `why` was redacted where it was made (`planFailure`); the target is not, because it may carry a token in its query
     for (const s of skipped) io.err(`warning: skipped ${redactText(s.target)}: ${s.why}\n`);
-    return pages.map((p) => p.pathname);
+    // `;jsessionid=` in a path is a credential: redacted as `plan --pack` does (D237), so a spec drafted from a pack still matches
+    return pages.map((p) => redactText(p.pathname));
   } finally {
     await browser.close();
   }
