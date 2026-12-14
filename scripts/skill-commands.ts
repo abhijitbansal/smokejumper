@@ -19,7 +19,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',
   review:
     'No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer.',
-  plan: 'Drafts specs for routes that have none. With no model API key: `--pack <route>`, draft from the pack, then `--ingest <answer>`.',
+  plan: 'Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`.',
   comment:
     'For CI: creates or updates the pull request comment from a `report.json`, and needs `GITHUB_TOKEN`. Run it only when the user asks.',
   'skills install':

@@ -87,11 +87,13 @@ export function draftFormat(draft: DraftSpecResult, format?: DraftFormat): Draft
 
 /**
  * The frontmatter a draft is written with: the draft's own. A route that carries the base path runs where it was drafted
- * only with the url that is left of it (D228 (4), D230).
+ * only with the url that is left of it (D228 (4), D230). A dynamic route already holds the concrete path it was read at
+ * (`/app/products/7`): the base path comes off that, never off the pattern (`/products/[id]` is no page to load).
  */
 export function draftFrontmatter(baseURL: string, route: string, draft: DraftSpecResult): SpecFrontmatter {
-  const url = draftSpecUrl(baseURL, route);
-  return url === undefined ? draft.frontmatter : { ...draft.frontmatter, url };
+  const own = draft.frontmatter.url;
+  const url = own === undefined ? draftSpecUrl(baseURL, route) : (draftSpecUrl(baseURL, own) ?? own);
+  return url === undefined || url === own ? draft.frontmatter : { ...draft.frontmatter, url };
 }
 
 /** The text of the `.md` spec file of one draft. */

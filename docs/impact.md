@@ -64,8 +64,10 @@ A file matching one of these globs, or a glob in the config's `impact.ignore`, i
 
 ```text
 **/*.md  docs/**  **/*.test.*  **/*.spec.*  **/__tests__/**  test/**  tests/**  e2e/**
-.github/**  LICENSE*  .gitignore  .vscode/**  .claude/**  .cursor/**  .agents/**  .smokejumper/runs/**
+.github/**  LICENSE*  .gitignore  .vscode/**  .claude/**  .cursor/**  .agents/**  .smokejumper/runs/**  .smokejumper/routes.txt
 ```
+
+`.smokejumper/routes.txt` is the route list the bootstrap skill writes for `plan --pack --routes-file`; it holds no code, so an untracked copy never escalates `run --changed` (D251).
 
 Not ignored, though a glob matches, when:
 

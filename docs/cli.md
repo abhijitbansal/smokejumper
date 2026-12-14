@@ -18,38 +18,40 @@ Usage: smokejumper [options] [command]
 QA agent for web apps: crawl or spec-run an app and gate on code checks
 
 Options:
-  -V, --version           output the version number
-  --config <file>         path to the config file (default: smokejumper.config.*
-                          in --cwd)
-  --cwd <dir>             working directory (default: the current directory)
-  --quiet                 print only the verdict and the report path
-  --verbose               print warnings and stack traces
-  -h, --help              display help for command
+  -V, --version               output the version number
+  --config <file>             path to the config file (default:
+                              smokejumper.config.* in --cwd)
+  --cwd <dir>                 working directory (default: the current directory)
+  --quiet                     print only the verdict and the report path
+  --verbose                   print warnings and stack traces
+  -h, --help                  display help for command
 
 Commands:
-  init [options]          write a starter config, the specs folder, an auth
-                          setup stub and .gitignore lines (never overwrites)
-  crawl [options] <url>   crawl a site (same origin) and run the code checks; no
-                          specs needed
-  impact [options]        print the specs a git diff affects and why (no
-                          browser, never fails a change)
-  run [options]           run code checks, flows and the advisory judge for the
-                          specs in the config
-  baseline [options]      record the current findings so that later runs fail
-                          only on new ones
-  report [options] [run]  open the HTML report of a run (prints its path with
-                          --print, in CI, or when stdout is not a terminal)
-  runs [options]          list the runs in the runs directory, newest first
-  review [options] [run]  write a review pack for a run: screenshots, page text
-                          and what the code checks found, for an agent to review
-                          like a manual tester
-  plan [options] [route]  draft a spec (status: draft) for each route that has
-                          none; never overwrites an existing spec
-  comment [options]       create or update the smokejumper comment on a pull
-                          request from a report.json (token from GITHUB_TOKEN)
-  skills                  install the bundled agent skills into a project, or
-                          check the installed copies
-  help [command]          display help for command
+  init [options]              write a starter config, the specs folder, an auth
+                              setup stub and .gitignore lines (never overwrites)
+  crawl [options] <url>       crawl a site (same origin) and run the code
+                              checks; no specs needed
+  impact [options]            print the specs a git diff affects and why (no
+                              browser, never fails a change)
+  run [options]               run code checks, flows and the advisory judge for
+                              the specs in the config
+  baseline [options]          record the current findings so that later runs
+                              fail only on new ones
+  report [options] [run]      open the HTML report of a run (prints its path
+                              with --print, in CI, or when stdout is not a
+                              terminal)
+  runs [options]              list the runs in the runs directory, newest first
+  review [options] [run]      write a review pack for a run: screenshots, page
+                              text and what the code checks found, for an agent
+                              to review like a manual tester
+  plan [options] [routes...]  draft a spec (status: draft) for each route that
+                              has none; never overwrites an existing spec
+  comment [options]           create or update the smokejumper comment on a pull
+                              request from a report.json (token from
+                              GITHUB_TOKEN)
+  skills                      install the bundled agent skills into a project,
+                              or check the installed copies
+  help [command]              display help for command
 ```
 
 - Global options work before or after the command: `npx smokejumper --cwd apps/web run` and `npx smokejumper run --cwd apps/web` are the same.
@@ -208,29 +210,32 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 ## plan
 
 ```text
-Usage: smokejumper plan [options] [route]
+Usage: smokejumper plan [options] [routes...]
 
 draft a spec (status: draft) for each route that has none; never overwrites an
 existing spec
 
 Arguments:
-  route              a path such as /checkout, or a full URL on the base origin
+  routes                a path such as /checkout, or a full URL on the base
+                        origin; with --pack several, a dynamic one as
+                        <route>=<path>
 
 Options:
-  --all              crawl from the base URL and draft every route without a
-                     spec
-  --base-url <url>   override baseURL from the config
-  --no-model         never call the model: write skeleton specs
-  --pack             write the evidence for an agent's own model to draft the
-                     specs from (no model call here), instead of drafting
-  --ingest <file>    validate the drafts an agent wrote for a pack and write
-                     them as status: draft specs
-  --run-id <name>    with --pack: file the pack run under <runsDir>/<name>/
-                     (also SMOKEJUMPER_RUN_ID)
-  --format <format>  write every draft as a .md file or as an entry of
-                     specs.yaml (default: specs.yaml, and .md for a draft with
-                     flows) (choices: "md", "yaml")
-  -h, --help         display help for command
+  --all                 crawl from the base URL and draft every route without a
+                        spec
+  --base-url <url>      override baseURL from the config
+  --no-model            never call the model: write skeleton specs
+  --pack                write the evidence for an agent's own model to draft the
+                        specs from (no model call here), instead of drafting
+  --ingest <file>       validate the drafts an agent wrote for a pack and write
+                        them as status: draft specs
+  --routes-file <file>  with --pack: a file with one route per line
+  --run-id <name>       with --pack: file the pack run under <runsDir>/<name>/
+                        (also SMOKEJUMPER_RUN_ID)
+  --format <format>     write every draft as a .md file or as an entry of
+                        specs.yaml (default: specs.yaml, and .md for a draft
+                        with flows) (choices: "md", "yaml")
+  -h, --help            display help for command
 ```
 
 Needs a config and a route or `--all` (not with `--ingest`). It visits each page, skips every route an existing spec covers, and writes each draft with `status: draft`. A draft without flows (every skeleton, and a model draft that has none) is an entry of `<specsDir>/specs.yaml`, under an id made from the route (`/` is `index`, `/products/[id]` is `products-id`); a draft with flows is its own file, `<specsDir>/<id>.md`. `--format md` writes every draft as a `.md` file, `--format yaml` every draft as an entry of `specs.yaml` (a flow is written into the entry). The two kinds share one id space with the specs already in the folder (the stem of each `.md` file, the keys of each YAML file): a taken id gets `-2` (then `-3`, ...), and an existing spec is never changed. Where drafts are written, and what is kept when `specs.yaml` is appended to, is in [specs.md](specs.md#where-drafts-are-written). The line `plan` prints for a draft is the file for a `.md` draft and `<id> in <file>` for a YAML draft. With a model it uses the planner prompt (accessibility snapshot, links, screenshot); without one it writes a skeleton (purpose from the title, a `TODO` note, no flows). The YAML drafts of one run are written in one step: the file is replaced only if it is unchanged since `plan` read it. When `specs.yaml` changed in between, `plan` exits 2 with `<file> changed while ... nothing was written. Run the command again.`, and a `specs.yaml` that is not a mapping of spec id to spec exits 2 too, in both cases with no draft written, not even the `.md` ones. `--format` is not accepted with `--pack` (exit 2: a pack writes no spec; pass it to `--ingest`). A page is loaded as it is linked or typed, so a static host that serves `/about/` and answers 404 for `/about` is planned, and its draft has `route: /about/` (an existing spec for `/about` covers it, and when the app redirects `/about` to `/about/` the two links give one draft) (D229). With `--all`, a linked page that is not drafted is named on stderr, `warning: skipped <path>: <why>`, where `<why>` is `status <code>` (4xx or 5xx), the browser's error text (a timeout, `page.goto: net::ERR_...`, or `page.goto: Download is starting` for a PDF or an attachment, which is a download, not a page), `redirected to another origin (<origin>)` with the baseURL hint, `redirected outside the base path <path>`, or `redirected to the excluded path <path>` (a page that a redirect lands on an excluded path is never drafted); a JSON link or another file the browser shows inline gets none. A `?token=` or similar value in the path or the text is printed as `REDACTED`. When `baseURL` has a path (`https://host/app`), `--all` starts at `https://host/app/`, a route is read under it as a run reads it (`/about` and `/app/about` are both `https://host/app/about`), a page outside the path (a link to `/other`, or a redirect out) is not drafted, and a draft keeps the browser route (`route: /app/about/`) with `url: /about/`, so the run loads the page where it was drafted (D230). `crawl.exclude` globs match a link with or without its trailing slash, and they match the full path of the page, base path included: under `https://host/app` write `/app/admin` or `**/admin`, not `/admin` (D230). A route that matches an exclude (or the `--all` start path) is refused before it is visited, exit 2: `cannot plan <path>: it matches the exclude glob <glob> ...`. A typed `javascript:`, `mailto:` or other scheme is a URL on another origin, not a path. A page that sends the visitor to another origin (`http` to `https`, or to `www.`) is not planned, and `plan` follows no redirect to another origin (`crawl` does, D145): it exits 2 with `cannot plan <page>: redirected to another origin (<origin>); set baseURL in the config (or pass --base-url) to that origin and plan again`. See [ai.md](ai.md).
@@ -239,7 +244,8 @@ Needs a config and a route or `--all` (not with `--ingest`). It visits each page
 
 - `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) with `--pack` files the pack run under `<runsDir>/<name>/<id>/` (the pack is then `<runsDir>/<name>/<id>/plan/pack.md`). It needs `--pack`: `--run-id` without it exits 2, because `plan` writes specs and only a pack is a run. `SMOKEJUMPER_RUN_ID` without `--pack` is ignored, even when it is not a valid name. The name follows the rule of `run`.
 
-- `plan --pack [route] [--all]` selects pages, skips routes and fails exactly as `plan` does (a route a spec covers is skipped; a page on another origin is refused). Instead of drafting it creates a run directory and writes `<run dir>/plan/pack.md` (the brief an agent follows with no other file: the job, the planner's rules for flows and invariants, the answer format and the ingest command), `pack.json` (the same evidence as data, `schemaVersion: 1`), `drafts.schema.json` (the JSON Schema of the answer) and, per route `<n>` (1, 2, ...), `<n>.png` (the screenshot of the first viewport) and `<n>.yml` (the page text, an accessibility snapshot, redacted like a finding: a `?token=` or user info is `REDACTED`). It prints the absolute path of `pack.md` on stdout (also with `--quiet`) and a summary line on stderr, `plan --pack: packed <n> routes, skipped <m> that already have a spec`. When every selected page already has a spec it writes no pack, prints `plan --pack: no route to pack, <n> pages already have a spec` on stderr and exits 0 with nothing on stdout. The page text and screenshots go to the agent's model, which is why the pack says so. `pack.json` holds `runDir`, `configPath` and `specsDir` (absolute: the project the pack was built for), `baseURL`, `routes[]` (`route`, `url`, `title`, `links`, and `screenshot` and `snapshot` relative to `runDir`; `route`, `url`, `title` and `links` redacted, so a `;jsessionid=abc` path parameter is `;jsessionid=REDACTED` in the route the answer names and the spec gets; `links` are http(s) links to the origin of `baseURL` only, each clipped to 300 characters, at most 100; `screenshot` is absent when the page gave none), `answerPath` (`<run dir>/plan/answer.json`) and `ingestCommand` (`smokejumper plan --ingest '<answerPath>'`, the path in single quotes with `'` written `'\''`, as for `review`, D233 (6)).
+- `plan --pack [routes...] [--routes-file <file>] [--all]` selects pages, skips routes and fails exactly as `plan` does (a route a spec covers is skipped; a page on another origin is refused). Instead of drafting it creates a run directory and writes `<run dir>/plan/pack.md` (the brief an agent follows with no other file: the job, the planner's rules for flows and invariants, the answer format and the ingest command), `pack.json` (the same evidence as data, `schemaVersion: 1`), `drafts.schema.json` (the JSON Schema of the answer) and, per route `<n>` (1, 2, ...), `<n>.png` (the screenshot of the first viewport) and `<n>.yml` (the page text, an accessibility snapshot, redacted like a finding: a `?token=` or user info is `REDACTED`). It prints the absolute path of `pack.md` on stdout (also with `--quiet`) and a summary line on stderr, `plan --pack: packed <n> routes, skipped <m> that already have a spec`. When every selected page already has a spec it writes no pack, prints `plan --pack: no route to pack, <n> pages already have a spec` on stderr and exits 0 with nothing on stdout. The page text and screenshots go to the agent's model, which is why the pack says so. `pack.json` holds `runDir`, `configPath` and `specsDir` (absolute: the project the pack was built for), `baseURL`, `routes[]` (`route`, `url`, `title`, `links`, and `screenshot` and `snapshot` relative to `runDir`; `route`, `url`, `title` and `links` redacted, so a `;jsessionid=abc` path parameter is `;jsessionid=REDACTED` in the route the answer names and the spec gets; `links` are http(s) links to the origin of `baseURL` only, each clipped to 300 characters, at most 100; `screenshot` is absent when the page gave none), `answerPath` (`<run dir>/plan/answer.json`) and `ingestCommand` (`smokejumper plan --ingest '<answerPath>'`, the path in single quotes with `'` written `'\''`, as for `review`, D233 (6)).
+- Several routes (D251). `plan --pack` takes any number of routes, as arguments and from `--routes-file <file>` (one route per line; a blank line and a line that starts with `#` are skipped; a BOM and CRLF line ends are accepted; the path is read from `--cwd`, as for `--ingest`). A route is a path (`/checkout`, `/search?q=a=b`) or a full URL on the base origin. A **dynamic route** is written `<route>=<path>`: the pattern a spec is named by, then a concrete path to visit, `/products/[id]=/products/1`. The pack names the page by the pattern (`route: /products/[id]`) and holds the page read at the path (`url`), and a draft for it is written with `route: /products/[id]` and `url: /products/1`, under a base path as `url: /products/1` too, never with the base path twice. A route whose path holds `[` and has no `=<path>` exits 2 and shows how to write it; so does a path after `=` that does not start with `/`. Only the first `=` that follows a `[` in the path splits, so a `=` in a query is part of the route. The arguments come first, then the lines of the file, and a route named twice is packed once, the first. A bad line of the file is listed as `<file>:<line>: <why>`, all of them, and the command exits 2 before any browser starts; a file with no route exits 2 too. Several routes without `--pack`, `--routes-file` without `--pack`, `--routes-file` with `--all`, and `--routes-file` with `--ingest` exit 2 as well. The routes are visited up to 4 at a time and packed in the order they were given. A route that cannot be read among several (a 404, a refusal, an exclude) is `warning: skipped <route>: <why>` on stderr and the rest is packed; when none can be read the command exits 2 with `no route could be read`, and one route alone exits 2 with its own reason, as before. More routes than `crawl.maxPages` visit the first `maxPages`, with `warning: --pack visits the first <max> of <n> routes (crawl.maxPages)`. A route a spec covers (the spec has that exact `route`, or covers the page) is skipped as before.
 - `plan --ingest <file>` takes the answer an agent wrote to the path `pack.md` names (a relative path is read from the working directory, or `--cwd`): `{ "drafter": { "model"?, "harness"? }, "drafts": [{ "route", "purpose", "flows", "invariants" }] }`. Each draft is checked by the schema of the model path (`purpose` up to 300 characters, up to 5 flows of up to 12 steps, up to 8 invariants, flow ids of lowercase letters, digits and hyphens, no duplicate flow id), unknown keys are rejected (a key inside a flow is dropped, as on the model path), `route` must be a route of the pack (the redacted form `pack.md` shows; the raw form of a route is the same route) and each route has at most one draft. A `pack.json` whose `baseURL` or a route `url` is not an http(s) URL exits 2 with that named. A route the pack has and the answer leaves out is `not drafted`. It reads `pack.json` from the folder of the answer and resolves the config as `plan` does (`--cwd`, `--config`); when the config or the specs folder differs from the ones in the pack it exits 2 with `this pack was built for <config>; the current project is <config>` (or the same with the specs folders), so drafts never land in another project. Every problem is listed, one line each with its JSON path (`drafts[1].flows[0].id: ...`; at most 50 lines, then `and N more`; a wrong `route` adds one line, `routes of this pack: ...`), including a draft whose spec file would not parse with the spec parser, and the command exits 2 and writes nothing. Malformed JSON and an unreadable file exit 2 too (the message gives the line and column, never a snippet of the file). With no problem it writes each draft with `status: draft`, the url of a dynamic route and of a base path (as `plan` does, D230) and the note `Drafted by <harness, else model, else "an agent"> from smokejumper plan --pack. Review it, then set status to approved in a pull request.` (the `notes` of a YAML entry), where `plan` writes it: a draft without flows to `specs.yaml`, a draft with flows to its own `.md` file, or all of them as one format with `--format md|yaml`; an id that is taken gets `-2`, and a spec that exists is never changed. A route a spec now covers is skipped. It prints one line per route of the pack on stdout, in the pack's order: `drafted <id> in <file> (<route>)` for a YAML draft, `drafted <file> (<route>)` for a `.md` draft, `skipped: a spec now covers <route>` or `not drafted: <route>`, and exits 0. `--ingest` with a route, `--all` or `--base-url` exits 2 (the pack holds them); `--pack` with `--ingest` exits 2.
 
 ## baseline

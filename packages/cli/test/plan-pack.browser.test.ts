@@ -21,6 +21,7 @@ describe('plan --pack', () => {
         '/about': respond.html(page('<p>About us</p>')),
         '/deals': respond.html(page('<p>Deals</p>')),
         '/cart;jsessionid=secretvalue': respond.html(page('<p>Cart</p>')),
+        '/products/1': respond.html(page('<h2>Product 1</h2>')),
         '/links': respond.html(
           page(
             `<a href="/ok">Ok</a> <a href="https://elsewhere.example/x">Elsewhere</a> <a href="javascript:alert(1)">Script</a> <a href="mailto:a@example.com">Mail</a> <a href="/long?q=${'a'.repeat(400)}">Long</a>`,
@@ -219,6 +220,123 @@ describe('plan --pack', () => {
     const r = await runCli(['plan', '--pack', '--ingest', join(cwd, 'answer.json')], { cwd });
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('--pack and --ingest cannot be combined');
+  });
+
+  describe('several routes (D251)', () => {
+    const packRoutes = async (cwd: string) =>
+      (await readJson(join(await runDirOf(cwd), 'plan', 'pack.json'))).routes.map((x: { route: string; url: string }) => [x.route, new URL(x.url).pathname]);
+    const LINKS_AND_PRODUCT = [
+      ['/links', '/links'],
+      ['/products/[id]', '/products/1'],
+    ];
+
+    it('packs the routes given as arguments in order, names a dynamic route by its pattern and skips a covered one', async () => {
+      const cwd = await project();
+
+      const r = await runCli(['plan', '--pack', '/links', '/products/[id]=/products/1', '/about'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(await packRoutes(cwd)).toEqual(LINKS_AND_PRODUCT);
+      expect(r.stderr).toContain('packed 2 routes, skipped 1 that already has a spec');
+    });
+
+    it('skips a dynamic route that a spec names by that exact route', async () => {
+      const cwd = await tempProject(
+        { 'smokejumper.config.ts': config(), 'smokejumper/specs/product.md': '---\nroute: /products/[id]\nurl: /products/1\npurpose: A product.\nstatus: approved\n---\n' },
+        { linkCli: true },
+      );
+
+      const r = await runCli(['plan', '--pack', '/links', '/products/[id]=/products/1'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(await packRoutes(cwd)).toEqual([['/links', '/links']]);
+      expect(r.stderr).toContain('packed 1 route, skipped 1 that already has a spec');
+    });
+
+    it('route arguments and --routes-file are packed together, a route named twice once', async () => {
+      const cwd = await project();
+      await writeFile(join(cwd, 'r.txt'), '/links\n/products/[id]=/products/1\n');
+
+      const r = await runCli(['plan', '--pack', '/links', '--routes-file', 'r.txt'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(await packRoutes(cwd)).toEqual(LINKS_AND_PRODUCT);
+    });
+
+    it('--routes-file packs one route per line, with comments, blank lines and CRLF', async () => {
+      const cwd = await project();
+      await writeFile(join(cwd, 'r.txt'), '# shop\r\n/links\r\n\r\n/products/[id]=/products/1\r\n');
+
+      const r = await runCli(['plan', '--pack', '--routes-file', 'r.txt'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(await packRoutes(cwd)).toEqual(LINKS_AND_PRODUCT);
+    });
+
+    it('a route that cannot be read among several is a warning, and the rest is packed', async () => {
+      const cwd = await project();
+
+      const r = await runCli(['plan', '--pack', '/links', '/missing'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('warning: skipped /missing: status 404');
+      expect(await packRoutes(cwd)).toEqual([['/links', '/links']]);
+    });
+
+    it('exits 2 when none of several routes can be read, and writes no pack', async () => {
+      const cwd = await project();
+
+      const r = await runCli(['plan', '--pack', '/missing', '/gone'], { cwd });
+
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('no route could be read');
+      await expect(readdir(join(cwd, '.smokejumper', 'runs'))).rejects.toThrow();
+    });
+
+    it('one unreadable route alone still exits 2 with its own reason (as before)', async () => {
+      const cwd = await project();
+
+      const r = await runCli(['plan', '--pack', '/missing'], { cwd });
+
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('cannot plan /missing: status 404');
+    });
+
+    it('visits at most crawl.maxPages routes and says how many it left out', async () => {
+      const cwd = await tempProject(
+        { 'smokejumper.config.ts': config().replace('viewports: [1440]', 'viewports: [1440], crawl: { maxPages: 2 }') },
+        { linkCli: true },
+      );
+
+      const r = await runCli(['plan', '--pack', '/links', '/about', '/deals'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('warning: --pack visits the first 2 of 3 routes (crawl.maxPages)');
+      expect((await packRoutes(cwd)).map((x: string[]) => x[0])).toEqual(['/links', '/about']);
+    });
+
+    it('a route with = in its query is one static route, not a route=path pair', async () => {
+      const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
+
+      const r = await runCli(['plan', '--pack', '/deals?token=x=y'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(await packRoutes(cwd)).toEqual([['/deals', '/deals']]);
+    });
+
+    it('ingest writes the draft of a dynamic pack route with its route and its url', async () => {
+      const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
+      expect((await runCli(['plan', '--pack', '/products/[id]=/products/1'], { cwd })).code).toBe(0);
+      const pack = await readJson(join(await runDirOf(cwd), 'plan', 'pack.json'));
+      await writeFile(pack.answerPath, JSON.stringify({ drafter: {}, drafts: [{ route: '/products/[id]', purpose: 'Show one product.' }] }));
+
+      const ingest = await runCli(['plan', '--ingest', pack.answerPath], { cwd });
+
+      expect(ingest.code).toBe(0);
+      expect(ingest.stdout).toBe(`drafted products-id in ${join('smokejumper', 'specs', 'specs.yaml')} (/products/[id])\n`);
+      const spec = (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.find((s) => s.id === 'products-id');
+      expect([spec?.frontmatter.route, spec?.frontmatter.url, spec?.frontmatter.status]).toEqual(['/products/[id]', '/products/1', 'draft']);
+    });
   });
 
   it('a pack, an answer and the ingest command that pack.md names write a draft spec that parses, from the shell form', async () => {

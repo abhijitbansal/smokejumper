@@ -47,7 +47,7 @@ describe('a bad run name stops the command before the config is read', () => {
 
   it('plan --pack', async () => {
     const f = fakeIo(await makeTempDir('sj-name-'));
-    expect(await runPlan(undefined, { all: true, pack: true, runId: 'latest.txt' }, f.io)).toBe(2);
+    expect(await runPlan([], { all: true, pack: true, runId: 'latest.txt' }, f.io)).toBe(2);
     expect(f.stderr()).toBe(`error: --run-id "latest.txt": ${RUN_NAME_RULE}\n`);
   });
 });
@@ -55,13 +55,13 @@ describe('a bad run name stops the command before the config is read', () => {
 describe('plan takes a run name only with --pack', () => {
   it('--run-id without --pack exits 2', async () => {
     const f = fakeIo(await makeTempDir('sj-name-'));
-    expect(await runPlan(undefined, { all: true, runId: 'pr-42' }, f.io)).toBe(2);
+    expect(await runPlan([], { all: true, runId: 'pr-42' }, f.io)).toBe(2);
     expect(f.stderr()).toBe('error: --run-id only applies together with --pack: plan writes specs, and only a pack is a run\n');
   });
 
   it('SMOKEJUMPER_RUN_ID without --pack is ignored, even when it is not a valid name (control: the command goes on to its own error)', async () => {
     const f = fakeIo(await makeTempDir('sj-name-'), { SMOKEJUMPER_RUN_ID: 'Not A Name' });
-    expect(await runPlan(undefined, { all: true }, f.io)).toBe(2);
+    expect(await runPlan([], { all: true }, f.io)).toBe(2);
     expect(f.stderr()).not.toContain('SMOKEJUMPER_RUN_ID');
     expect(f.stderr()).toContain('smokejumper.config');
   });

@@ -21,7 +21,7 @@ describe('a URL argument that is rejected is echoed without its credentials', ()
 
   it('plan --base-url', async () => {
     const f = fakeIo(await project());
-    expect(await runPlan('/x', { baseUrl: BAD_URL }, f.io)).toBe(2);
+    expect(await runPlan(['/x'], { baseUrl: BAD_URL }, f.io)).toBe(2);
     expect(f.stderr()).toBe('error: --base-url "ftp://REDACTED@host.test" is not an http(s) URL\n');
     expect(f.stderr()).not.toContain('s3cret');
   });
@@ -46,7 +46,7 @@ describe('a URL argument that is rejected is echoed without its credentials', ()
 
     it('plan --base-url', async () => {
       const f = fakeIo(await project());
-      expect(await runPlan('/x', { baseUrl: NO_SCHEME }, f.io)).toBe(2);
+      expect(await runPlan(['/x'], { baseUrl: NO_SCHEME }, f.io)).toBe(2);
       expect(f.stderr()).toBe('error: --base-url "REDACTED@preview.example.com" is not an http(s) URL\n');
       expect(f.stderr()).not.toContain('s3cret');
     });

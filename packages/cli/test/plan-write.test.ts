@@ -144,6 +144,13 @@ describe('writeDrafts', () => {
       expect(await urlsOf(specsDir, root)).toEqual([['/app/products/[id]', '/products/[id]']]);
     });
 
+    it('gives a dynamic route packed under a base path the concrete url without the base path', async () => {
+      const { root, specsDir } = await folder();
+      await writeDrafts({ specsDir, root, baseURL, drafts: [draft('/app/products/[id]', 'https://host.example/app/products/7')] });
+      const spec = (await loadSpecs(specsDir, root)).specs[0];
+      expect([spec?.frontmatter.route, spec?.frontmatter.url]).toEqual(['/app/products/[id]', '/products/7']);
+    });
+
     it('keeps the url of a dynamic route that does not carry the base path (the draft already holds its concrete path)', async () => {
       const { root, specsDir } = await folder();
       await writeDrafts({ specsDir, root, baseURL, drafts: [draft('/products/[id]', 'https://host.example/products/7?x=1')] });

@@ -39,6 +39,8 @@ export const BUILT_IN_IGNORE: readonly string[] = [
   '.cursor/**',
   '.agents/**',
   '.smokejumper/runs/**',
+  // the route list the bootstrap skill writes for `plan --pack --routes-file`; it holds no code
+  '.smokejumper/routes.txt',
 ];
 
 /**

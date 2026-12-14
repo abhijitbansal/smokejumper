@@ -12,38 +12,40 @@ Usage: smokejumper [options] [command]
 QA agent for web apps: crawl or spec-run an app and gate on code checks
 
 Options:
-  -V, --version           output the version number
-  --config <file>         path to the config file (default: smokejumper.config.*
-                          in --cwd)
-  --cwd <dir>             working directory (default: the current directory)
-  --quiet                 print only the verdict and the report path
-  --verbose               print warnings and stack traces
-  -h, --help              display help for command
+  -V, --version               output the version number
+  --config <file>             path to the config file (default:
+                              smokejumper.config.* in --cwd)
+  --cwd <dir>                 working directory (default: the current directory)
+  --quiet                     print only the verdict and the report path
+  --verbose                   print warnings and stack traces
+  -h, --help                  display help for command
 
 Commands:
-  init [options]          write a starter config, the specs folder, an auth
-                          setup stub and .gitignore lines (never overwrites)
-  crawl [options] <url>   crawl a site (same origin) and run the code checks; no
-                          specs needed
-  impact [options]        print the specs a git diff affects and why (no
-                          browser, never fails a change)
-  run [options]           run code checks, flows and the advisory judge for the
-                          specs in the config
-  baseline [options]      record the current findings so that later runs fail
-                          only on new ones
-  report [options] [run]  open the HTML report of a run (prints its path with
-                          --print, in CI, or when stdout is not a terminal)
-  runs [options]          list the runs in the runs directory, newest first
-  review [options] [run]  write a review pack for a run: screenshots, page text
-                          and what the code checks found, for an agent to review
-                          like a manual tester
-  plan [options] [route]  draft a spec (status: draft) for each route that has
-                          none; never overwrites an existing spec
-  comment [options]       create or update the smokejumper comment on a pull
-                          request from a report.json (token from GITHUB_TOKEN)
-  skills                  install the bundled agent skills into a project, or
-                          check the installed copies
-  help [command]          display help for command
+  init [options]              write a starter config, the specs folder, an auth
+                              setup stub and .gitignore lines (never overwrites)
+  crawl [options] <url>       crawl a site (same origin) and run the code
+                              checks; no specs needed
+  impact [options]            print the specs a git diff affects and why (no
+                              browser, never fails a change)
+  run [options]               run code checks, flows and the advisory judge for
+                              the specs in the config
+  baseline [options]          record the current findings so that later runs
+                              fail only on new ones
+  report [options] [run]      open the HTML report of a run (prints its path
+                              with --print, in CI, or when stdout is not a
+                              terminal)
+  runs [options]              list the runs in the runs directory, newest first
+  review [options] [run]      write a review pack for a run: screenshots, page
+                              text and what the code checks found, for an agent
+                              to review like a manual tester
+  plan [options] [routes...]  draft a spec (status: draft) for each route that
+                              has none; never overwrites an existing spec
+  comment [options]           create or update the smokejumper comment on a pull
+                              request from a report.json (token from
+                              GITHUB_TOKEN)
+  skills                      install the bundled agent skills into a project,
+                              or check the installed copies
+  help [command]              display help for command
 ```
 
 ## init
@@ -220,32 +222,35 @@ Options:
 
 ## plan
 
-Drafts specs for routes that have none. With no model API key: `--pack <route>`, draft from the pack, then `--ingest <answer>`.
+Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`.
 
 ```text
-Usage: smokejumper plan [options] [route]
+Usage: smokejumper plan [options] [routes...]
 
 draft a spec (status: draft) for each route that has none; never overwrites an
 existing spec
 
 Arguments:
-  route              a path such as /checkout, or a full URL on the base origin
+  routes                a path such as /checkout, or a full URL on the base
+                        origin; with --pack several, a dynamic one as
+                        <route>=<path>
 
 Options:
-  --all              crawl from the base URL and draft every route without a
-                     spec
-  --base-url <url>   override baseURL from the config
-  --no-model         never call the model: write skeleton specs
-  --pack             write the evidence for an agent's own model to draft the
-                     specs from (no model call here), instead of drafting
-  --ingest <file>    validate the drafts an agent wrote for a pack and write
-                     them as status: draft specs
-  --run-id <name>    with --pack: file the pack run under <runsDir>/<name>/
-                     (also SMOKEJUMPER_RUN_ID)
-  --format <format>  write every draft as a .md file or as an entry of
-                     specs.yaml (default: specs.yaml, and .md for a draft with
-                     flows) (choices: "md", "yaml")
-  -h, --help         display help for command
+  --all                 crawl from the base URL and draft every route without a
+                        spec
+  --base-url <url>      override baseURL from the config
+  --no-model            never call the model: write skeleton specs
+  --pack                write the evidence for an agent's own model to draft the
+                        specs from (no model call here), instead of drafting
+  --ingest <file>       validate the drafts an agent wrote for a pack and write
+                        them as status: draft specs
+  --routes-file <file>  with --pack: a file with one route per line
+  --run-id <name>       with --pack: file the pack run under <runsDir>/<name>/
+                        (also SMOKEJUMPER_RUN_ID)
+  --format <format>     write every draft as a .md file or as an entry of
+                        specs.yaml (default: specs.yaml, and .md for a draft
+                        with flows) (choices: "md", "yaml")
+  -h, --help            display help for command
 ```
 
 ## comment
