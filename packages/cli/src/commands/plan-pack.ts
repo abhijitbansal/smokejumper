@@ -173,7 +173,12 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
       const crawl = await visitPages(io, browser, setup, undefined, options, true);
       visited = 'error' in crawl ? crawl : crawl.map((page) => ({ page, route: routeOf(page) }));
     } else {
-      visited = await visitRoutes(io, browser, setup, toVisit, true);
+      visited = await visitRoutes(io, browser, setup, toVisit, true, requests.length);
+    }
+    // routes a spec covers were listed too: when none of the rest can be read (each already warned), nothing is left to pack
+    if ('error' in visited && coveredBefore > 0) {
+      io.err(`plan --pack: no route to pack, ${coveredBefore} ${plural(coveredBefore, 'page already has', 'pages already have')} a spec\n`);
+      return 0;
     }
     if ('error' in visited) {
       io.err(`error: ${visited.error}\n`);

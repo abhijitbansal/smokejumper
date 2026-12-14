@@ -333,7 +333,8 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
  * The pages of the routes `plan --pack` was given, visited at most `CONCURRENCY` at a time, in the order of the requests.
  * One request that cannot be read is `{ error }` (exit 2, as a single route always was); with several, each one that cannot
  * be read is a `warning: skipped` line and the rest is packed, unless none can be (D251). More requests than
- * `crawl.maxPages`: the first `maxPages` are visited.
+ * `crawl.maxPages`: the first `maxPages` are visited. `listed` is how many routes the user wrote, covered ones and ones over
+ * `crawl.maxPages` included: one alone is an error, several are warnings, whatever is left to visit.
  */
 export async function visitRoutes(
   io: Io,
@@ -341,6 +342,7 @@ export async function visitRoutes(
   setup: PlanSetup,
   requests: readonly RouteRequest[],
   withScreenshot: boolean,
+  listed: number,
 ): Promise<PlannedPage[] | { error: string }> {
   const max = setup.config.crawl.maxPages;
   const asked = requests.slice(0, max);
@@ -357,7 +359,7 @@ export async function visitRoutes(
     const request = asked[i] as RouteRequest;
     if ('title' in result) {
       planned.push({ page: result, route: request.route ?? routeOf(result) });
-    } else if (asked.length === 1) {
+    } else if (listed === 1) {
       return { error: result.error };
     } else {
       io.err(`warning: skipped ${plainLine(redactTyped(request.target))}: ${result.why}\n`);

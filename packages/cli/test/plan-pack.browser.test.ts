@@ -293,6 +293,33 @@ describe('plan --pack', () => {
       await expect(readdir(join(cwd, '.smokejumper', 'runs'))).rejects.toThrow();
     });
 
+    it('one covered route plus one unreadable route is a warning and exit 0, not the error of a route alone', async () => {
+      const cwd = await project();
+
+      const r = await runCli(['plan', '--pack', '/about', '/missing'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain('warning: skipped /missing: status 404');
+      expect(r.stderr).toContain('plan --pack: no route to pack, 1 page already has a spec');
+      expect(r.stderr).not.toContain('error:');
+      await expect(readdir(join(cwd, '.smokejumper', 'runs'))).rejects.toThrow();
+    });
+
+    it('covered routes plus several unreadable routes warn for each and exit 0 with the covered count', async () => {
+      const cwd = await project();
+
+      const r = await runCli(['plan', '--pack', '/about', '/missing', '/deals', '/gone'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain('warning: skipped /missing: status 404');
+      expect(r.stderr).toContain('warning: skipped /gone: status 404');
+      expect(r.stderr).toContain('plan --pack: no route to pack, 2 pages already have a spec');
+      expect(r.stderr).not.toContain('no route could be read');
+      await expect(readdir(join(cwd, '.smokejumper', 'runs'))).rejects.toThrow();
+    });
+
     it('one unreadable route alone still exits 2 with its own reason (as before)', async () => {
       const cwd = await project();
 
