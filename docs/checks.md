@@ -1,6 +1,6 @@
 # Checks
 
-Seven code checks run on every page at every viewport, with no model. Six of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone.
+Eight code checks run on every page at every viewport, with no model. Seven of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` is advisory: its audits never fail a run.
 
 ## How a page is checked
 
@@ -160,7 +160,7 @@ The metrics cover the time from navigation to the moment the checks measure the 
 
 ## perf
 
-Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. A budget finding has severity `medium` (see [Budgets](#budgets)). The check is built and exported (`@smokejumper/checks`, `perf`) but is not part of the default checks yet; it is switched on later in v0.2 with the rest of the performance capture.
+Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, with the other seven, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget gates.
 
 Nine audits: six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
 

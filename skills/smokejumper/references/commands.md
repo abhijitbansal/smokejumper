@@ -81,7 +81,8 @@ Arguments:
 Options:
   --max-pages <n>    stop after this many pages (default 50)
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
-  --dev-server       the target is a dev server: duplicate requests do not gate
+  --dev-server       the target is a dev server: duplicate requests do not gate,
+                     and the perf audits that measure the build are skipped
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
@@ -138,7 +139,8 @@ run code checks, flows and the advisory judge for the specs in the config
 Options:
   --spec <glob>     only specs whose id or file matches this glob
   --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate
+  --dev-server      the target is a dev server: duplicate requests do not gate,
+                    and the perf audits that measure the build are skipped
   --json            print report.json on stdout
   --no-model        never call the model: flows replay from the cache and rules
                     only, and the judge is skipped
@@ -171,7 +173,8 @@ Options:
   --project         with --crawl: use the project's specs, auth and baseline
                     even when the URL is not the config baseURL
   --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate
+  --dev-server      the target is a dev server: duplicate requests do not gate,
+                    and the perf audits that measure the build are skipped
   --prune           also drop the entries of routes this run did not visit (a
                     complete run only: not with --spec)
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs

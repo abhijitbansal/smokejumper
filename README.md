@@ -1,6 +1,6 @@
 # smokejumper
 
-- A QA agent for web apps: it opens each page in headless Chromium at phone, tablet and desktop widths and runs code checks.
+- A QA agent for web apps: it opens each page in headless Chromium at phone, tablet and desktop widths and runs code checks, plus advisory performance audits that never fail a run.
 - Code checks decide pass or fail, with no model and no API key. A model is an optional fallback ([docs/ai.md](docs/ai.md)).
 - On npm as [`smokejumper`](https://www.npmjs.com/package/smokejumper).
 

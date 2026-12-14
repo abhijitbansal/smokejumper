@@ -109,7 +109,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .argument('<url>', 'start URL')
     .option('--max-pages <n>', 'stop after this many pages (default 50)')
     .option('--viewports <w,w>', 'viewport widths, comma-separated (default 375,768,1440)')
-    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate')
+    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, and the perf audits that measure the build are skipped')
     .option('--json', 'print report.json on stdout')
     .option('--project', "use the project's specs, auth and baseline even when the URL is not the config baseURL")
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')

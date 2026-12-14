@@ -105,7 +105,8 @@ Arguments:
 Options:
   --max-pages <n>    stop after this many pages (default 50)
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
-  --dev-server       the target is a dev server: duplicate requests do not gate
+  --dev-server       the target is a dev server: duplicate requests do not gate,
+                     and the perf audits that measure the build are skipped
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
@@ -124,7 +125,7 @@ Crawls from `<url>` and runs every check on each page it finds, at each viewport
 - **Specs.** With a config and a URL on the config's origin (or with `--project`), the crawl reads the specs. A crawled path takes the route of the spec whose `route` equals it, else of the first spec whose pattern matches it, else the path itself; a matching spec also brings its suppressions, sign-in state and draft status. Invalid specs are skipped with a warning.
 - **Without a config,** the defaults apply: viewports 375, 768 and 1440, runs in `.smokejumper/runs/` and the baseline read from `smokejumper/baseline.json`, both relative to the working directory.
 - `--viewports 375,1440` sets the widths for this crawl: integers from 200 to 4000.
-- `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate.
+- `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate, and the six `perf` audits that measure the build (`uncompressed-text`, `no-cache-static`, `large-js`, `unused-js`, `render-blocking`, `heavy-page`) are skipped, and a budget never gates ([checks.md](checks.md#perf)).
 - `--json` prints `report.json` on stdout. The verdict line, up to 10 gating findings and the report path go to stderr either way.
 - `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, so the runs of one task stay together (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id (`20261213-101500-a1b2`); anything else exits 2 with that rule.
 
@@ -222,7 +223,8 @@ run code checks, flows and the advisory judge for the specs in the config
 Options:
   --spec <glob>     only specs whose id or file matches this glob
   --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate
+  --dev-server      the target is a dev server: duplicate requests do not gate,
+                    and the perf audits that measure the build are skipped
   --json            print report.json on stdout
   --no-model        never call the model: flows replay from the cache and rules
                     only, and the judge is skipped
@@ -244,7 +246,7 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - `--spec <glob>` keeps the specs whose id (`checkout`) or file path (`smokejumper/specs/checkout.md`, relative to the config's directory) matches the glob, for example `--spec checkout` or `--spec 'checkout*'`. A glob that matches nothing exits 2 and lists the spec ids.
 - `--base-url <url>` replaces `baseURL` for this run (an `http://` or `https://` URL; trailing slashes are dropped).
 - A spec whose `auth` is not a key of the config's `auth` exits 2.
-- `--dev-server`: duplicate requests are reported but do not gate.
+- `--dev-server`: duplicate requests are reported but do not gate, and the `perf` audits that measure the build are skipped ([checks.md](checks.md#perf)).
 - `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
 - `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, and the report's `run.runName` is the name (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id; anything else exits 2 with that rule, before the config is read.
 - The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
@@ -313,7 +315,8 @@ Options:
   --project         with --crawl: use the project's specs, auth and baseline
                     even when the URL is not the config baseURL
   --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate
+  --dev-server      the target is a dev server: duplicate requests do not gate,
+                    and the perf audits that measure the build are skipped
   --prune           also drop the entries of routes this run did not visit (a
                     complete run only: not with --spec)
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs

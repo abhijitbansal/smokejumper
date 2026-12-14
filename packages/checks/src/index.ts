@@ -8,7 +8,6 @@ import { overflow } from './overflow';
 import { perf } from './perf';
 import { vitals } from './vitals';
 
-// `perf` is exported but not in `defaultChecks` yet: it joins them once the eval fixtures carry planted perf bugs.
 export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf };
 export { findDuplicateRequests, type DuplicateGroup, type DuplicateLogEntry } from './duplicate-requests';
 export const defaultChecks: CheckPlugin[] = [
@@ -19,4 +18,5 @@ export const defaultChecks: CheckPlugin[] = [
   a11y,
   brokenLinks,
   vitals,
+  perf,
 ];
