@@ -95,7 +95,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 - The CLI is agent-facing: unknown flags, commands and config keys are errors that list the accepted ones (exit 2), and nothing prompts.
 - Dependencies are pinned to exact versions (D6). A new dependency needs a DECISIONS.md entry first.
 - Test first: write the failing test, see it fail, then write the code.
-- The user docs (README.md, this file and `docs/*.md` apart from the decision logs and the product spec) name only real commands and flags: `test/docs.test.ts` reads them from the CLI and fails otherwise. In prose, the product name followed by a lowercase word reads as a command, so write Smokejumper or rephrase.
+- The user docs (README.md, this file, `docs/*.md` apart from the decision logs and the product spec, and every `skills/**/*.md`) name only real commands and flags: `test/docs.test.ts` reads them from the CLI and fails otherwise. In prose, the product name followed by a lowercase word reads as a command, so write Smokejumper or rephrase. `skills/smokejumper/references/commands.md` is generated: after changing a command, a flag or a help text, add or edit its line in `scripts/skill-commands.ts` and run `npx -y pnpm@12.23.0 gen:skill-commands`; a test fails while the file is stale.
 
 ## Tests
 

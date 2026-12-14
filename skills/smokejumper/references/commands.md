@@ -1,0 +1,273 @@
+# Smokejumper commands
+
+<!-- Generated from the CLI's own --help by scripts/gen-skill-commands.ts. Do not edit by hand. -->
+
+Run every command as `npx --no-install smokejumper <command>`, from the folder that holds the config. A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.
+
+## Global options
+
+```text
+Usage: smokejumper [options] [command]
+
+QA agent for web apps: crawl or spec-run an app and gate on code checks
+
+Options:
+  -V, --version              output the version number
+  --config <file>            path to the config file (default:
+                             smokejumper.config.* in --cwd)
+  --cwd <dir>                working directory (default: the current directory)
+  --quiet                    print only the verdict and the report path
+  --verbose                  print warnings and stack traces
+  -h, --help                 display help for command
+
+Commands:
+  init [options]             write a starter config, the specs folder, an auth
+                             setup stub and .gitignore lines (never overwrites)
+  crawl [options] <url>      crawl a site (same origin) and run the code checks;
+                             no specs needed
+  impact [options]           print the specs a git diff affects and why (no
+                             browser, never fails a change)
+  run [options]              run code checks, flows and the advisory judge for
+                             the specs in the config
+  baseline [options]         record the current findings so that later runs fail
+                             only on new ones
+  report [options] [run-id]  open the HTML report of a run (prints its path with
+                             --print, in CI, or when stdout is not a terminal)
+  review [options] [run]     write a review pack for a run: screenshots, page
+                             text and what the code checks found, for an agent
+                             to review like a manual tester
+  plan [options] [route]     draft a spec (status: draft) for each route that
+                             has none; never overwrites an existing spec
+  comment [options]          create or update the smokejumper comment on a pull
+                             request from a report.json (token from
+                             GITHUB_TOKEN)
+  skills                     install the bundled agent skills into a project, or
+                             check the installed copies
+  help [command]             display help for command
+```
+
+## init
+
+Run once per project, from the app folder. It never overwrites a file, so running it again is safe.
+
+```text
+Usage: smokejumper init [options]
+
+write a starter config, the specs folder, an auth setup stub and .gitignore
+lines (never overwrites)
+
+Options:
+  --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
+                      (default: detected from package.json and app/)
+  -h, --help          display help for command
+```
+
+## crawl
+
+For a site or a page with no spec. Add `--dev-server` against a development server, and use the origin of the config's `baseURL`, or the crawl runs anonymously.
+
+```text
+Usage: smokejumper crawl [options] <url>
+
+crawl a site (same origin) and run the code checks; no specs needed
+
+Arguments:
+  url                start URL
+
+Options:
+  --max-pages <n>    stop after this many pages (default 50)
+  --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
+  --dev-server       the target is a dev server: duplicate requests do not gate
+  --json             print report.json on stdout
+  --project          use the project's specs, auth and baseline even when the
+                     URL is not the config baseURL
+  -h, --help         display help for command
+```
+
+## impact
+
+Run it first on a change: no browser, and with `--json` it prints the affected spec ids and the routes that have no spec.
+
+```text
+Usage: smokejumper impact [options]
+
+print the specs a git diff affects and why (no browser, never fails a change)
+
+Options:
+  --base <ref>       git ref the change is compared with, such as origin/main
+  --head <ref>       git ref with the change (default: HEAD plus the working
+                     tree)
+  --no-working-tree  leave out staged, unstaged and untracked changes (the
+                     default with --head)
+  --json             print the result as JSON
+  -h, --help         display help for command
+```
+
+## run
+
+The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec. Do not add `--json`: read `report.json` in the run directory instead.
+
+```text
+Usage: smokejumper run [options]
+
+run code checks, flows and the advisory judge for the specs in the config
+
+Options:
+  --spec <glob>     only specs whose id or file matches this glob
+  --base-url <url>  override baseURL from the config
+  --dev-server      the target is a dev server: duplicate requests do not gate
+  --json            print report.json on stdout
+  --no-model        never call the model: flows replay from the cache and rules
+                    only, and the judge is skipped
+  --no-judge        skip the advisory judge
+  --changed         run only the specs the git diff affects (needs --base)
+  --base <ref>      with --changed: the git ref the change is compared with
+  --head <ref>      with --changed: the git ref with the change (default: HEAD
+                    plus the working tree)
+  --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
+                    out every affected spec
+  -h, --help        display help for command
+```
+
+## baseline
+
+Only when the user asks: it records today's findings as known, so later runs fail only on new ones.
+
+```text
+Usage: smokejumper baseline [options]
+
+record the current findings so that later runs fail only on new ones
+
+Options:
+  --spec <glob>     only specs whose id or file matches this glob; the other
+                    routes keep their entries
+  --crawl <url>     record what a crawl of this URL finds instead of running the
+                    specs
+  --project         with --crawl: use the project's specs, auth and baseline
+                    even when the URL is not the config baseURL
+  --base-url <url>  override baseURL from the config
+  --dev-server      the target is a dev server: duplicate requests do not gate
+  --prune           also drop the entries of routes this run did not visit (a
+                    complete run only: not with --spec)
+  -h, --help        display help for command
+```
+
+## report
+
+Opens `report.html` for the user; `--print` prints its path and opens nothing.
+
+```text
+Usage: smokejumper report [options] [run-id]
+
+open the HTML report of a run (prints its path with --print, in CI, or when
+stdout is not a terminal)
+
+Arguments:
+  run-id      a run id, or "latest" (default)
+
+Options:
+  --print     print the report path instead of opening it
+  -h, --help  display help for command
+```
+
+## review
+
+No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer.
+
+```text
+Usage: smokejumper review [options] [run]
+
+write a review pack for a run: screenshots, page text and what the code checks
+found, for an agent to review like a manual tester
+
+Arguments:
+  run              a run directory, a run id, or "latest" (default)
+
+Options:
+  --max-pages <n>  review at most this many routes (default 25)
+  --widths <w,w>   viewport widths to review, comma-separated (default: the
+                   smallest and the largest of the run)
+  --judge-only     write a pack of the invariants the run could not judge with a
+                   model, with no routes to review
+  --ingest <file>  attach an agent's answer file to the run's report as an
+                   advisory review (replaces an earlier one), instead of writing
+                   a pack
+  -h, --help       display help for command
+```
+
+## plan
+
+Drafts specs for routes that have none. With no model API key: `--pack <route>`, draft from the pack, then `--ingest <answer>`.
+
+```text
+Usage: smokejumper plan [options] [route]
+
+draft a spec (status: draft) for each route that has none; never overwrites an
+existing spec
+
+Arguments:
+  route             a path such as /checkout, or a full URL on the base origin
+
+Options:
+  --all             crawl from the base URL and draft every route without a spec
+  --base-url <url>  override baseURL from the config
+  --no-model        never call the model: write skeleton specs
+  --pack            write the evidence for an agent's own model to draft the
+                    specs from (no model call here), instead of drafting
+  --ingest <file>   validate the drafts an agent wrote for a pack and write them
+                    as status: draft specs
+  -h, --help        display help for command
+```
+
+## comment
+
+For CI: creates or updates the pull request comment from a `report.json`, and needs `GITHUB_TOKEN`. Run it only when the user asks.
+
+```text
+Usage: smokejumper comment [options]
+
+create or update the smokejumper comment on a pull request from a report.json
+(token from GITHUB_TOKEN)
+
+Options:
+  --report <file>      the report.json of a run
+  --repo <owner/name>  repository (default: GITHUB_REPOSITORY)
+  --pr <n>             pull request number (default: the GITHUB_EVENT_PATH
+                       event)
+  -h, --help           display help for command
+```
+
+## skills install
+
+Copies this skill into the project for Claude Code and for agents that read `.agents/skills`. A file the user edited is skipped and listed; use `--force` only after the user agrees.
+
+```text
+Usage: smokejumper skills install [options]
+
+copy the bundled skills into .claude/skills and .agents/skills (never overwrites
+a file you edited)
+
+Options:
+  --agent <name>  the agents to install for: claude, agents or all (default:
+                  "all")
+  --global        install into the home directory (~/.claude/skills,
+                  ~/.agents/skills), not the project
+  --force         replace installed files that differ from the bundled ones
+  --dry-run       print what would be written and write nothing
+  -h, --help      display help for command
+```
+
+## skills status
+
+Says whether the installed copy of this skill is current, outdated, modified or missing. Run it after the package is upgraded.
+
+```text
+Usage: smokejumper skills status [options]
+
+compare each installed skill with the bundled one: current, outdated, modified
+or missing
+
+Options:
+  --json      print the result as JSON on stdout
+  -h, --help  display help for command
+```

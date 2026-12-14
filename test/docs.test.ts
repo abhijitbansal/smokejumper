@@ -8,14 +8,28 @@ import { checkMarkdown, cliSurface, commandHelps, describeProblems, root, silent
 /** The decision logs and the product spec record history and plans, so they may name commands that do not exist yet. */
 const EXCLUDED_DOCS = ['docs/DECISIONS.md', 'docs/decisions-pending.md', 'docs/PLAN.md'];
 
-/** README.md, CONTRIBUTING.md and docs/*.md without the excluded files (docs/superpowers/ is a subdirectory, never read). */
+/** Every `*.md` under `dir` (repo-relative, `/`-separated), at any depth, sorted. */
+function markdownUnder(dir: string): string[] {
+  return readdirSync(join(root, dir), { withFileTypes: true })
+    .flatMap((entry) => {
+      const rel = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return markdownUnder(rel);
+      return entry.name.endsWith('.md') ? [rel] : [];
+    })
+    .sort();
+}
+
+/**
+ * README.md, CONTRIBUTING.md and docs/*.md without the excluded files (docs/superpowers/ is a subdirectory, never read),
+ * and every Markdown file under skills/ (the skill is read by agents, so a command it names must exist).
+ */
 function userDocs(): string[] {
   const docs = readdirSync(join(root, 'docs'), { withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.md'))
     .map((entry) => `docs/${entry.name}`)
     .filter((file) => !EXCLUDED_DOCS.includes(file))
     .sort();
-  return ['README.md', 'CONTRIBUTING.md', ...docs];
+  return ['README.md', 'CONTRIBUTING.md', ...docs, ...markdownUnder('skills')];
 }
 
 let scanned: { files: string[]; checks: DocCheck[] } | undefined;
@@ -125,8 +139,8 @@ describe('the docs checker', () => {
   });
 });
 
-describe('README.md, CONTRIBUTING.md and docs/*.md', () => {
-  it('cover the reference pages and leave out the decision logs, the product spec and docs/superpowers', () => {
+describe('README.md, CONTRIBUTING.md, docs/*.md and skills/**/*.md', () => {
+  it('cover the reference pages and the skill files, and leave out the decision logs, the product spec and docs/superpowers', () => {
     const { files } = scanUserDocs();
     expect(files).toEqual(
       expect.arrayContaining([
@@ -139,6 +153,8 @@ describe('README.md, CONTRIBUTING.md and docs/*.md', () => {
         'docs/impact.md',
         'docs/report-schema.md',
         'docs/specs.md',
+        'skills/smokejumper/SKILL.md',
+        'skills/smokejumper/references/commands.md',
       ]),
     );
     for (const excluded of EXCLUDED_DOCS) expect(files).not.toContain(excluded);
@@ -158,7 +174,7 @@ describe('README.md, CONTRIBUTING.md and docs/*.md', () => {
   it('invoke every command, with flags, so the checks above are not vacuous', () => {
     const invocations = scanUserDocs().checks.flatMap((c) => c.invocations);
     expect([...new Set(invocations.map((i) => i.command))]).toEqual(
-      expect.arrayContaining(['init', 'crawl', 'impact', 'run', 'baseline', 'report', 'comment', 'skills install']),
+      expect.arrayContaining(['init', 'crawl', 'impact', 'run', 'baseline', 'report', 'comment', 'skills install', 'skills status']),
     );
     const withFlags = new Set(invocations.filter((i) => i.flags.length > 0).map((i) => i.command));
     expect([...withFlags]).toEqual(expect.arrayContaining(['crawl', 'impact', 'run', 'baseline', 'report', 'comment', 'skills install']));

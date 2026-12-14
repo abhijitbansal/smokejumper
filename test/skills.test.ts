@@ -4,12 +4,12 @@ import { describe, expect, it } from 'vitest';
 // The root has no `yaml` dependency of its own (D10 gave it to @smokejumper/spec), so take that copy.
 import { parse } from '../packages/spec/node_modules/yaml';
 import { REVIEW_CATEGORIES, REVIEW_VERDICTS, reviewAnswerSchema } from '../packages/core/src/review-schema';
-import { checkMarkdown, cliSurface, describeProblems, root } from './helpers/cli-docs';
+import { root } from './helpers/cli-docs';
 
 /**
  * Every folder of `skills/` is an Agent Skill that Claude Code, Codex, GitHub Copilot and others load
  * (D234). These guards keep each one portable: valid frontmatter, no tool of one harness named in the
- * text, only real commands and flags, and no link that goes nowhere.
+ * text, and no link that goes nowhere. Real commands and flags are checked by test/docs.test.ts.
  */
 const SKILLS_DIR = join(root, 'skills');
 
@@ -156,12 +156,6 @@ describe('every skills/*/SKILL.md', () => {
     expect(problems).toEqual([]);
   });
 
-  it.each(skills.map((s) => [s.folder, s] as const))('%s: writes only smokejumper commands and flags that the CLI has', (_folder, skill) => {
-    const cli = cliSurface();
-    const problems = skill.files.flatMap((file) => checkMarkdown(readFileSync(join(skill.dir, file), 'utf8'), `skills/${skill.folder}/${file}`, cli).problems);
-    expect(describeProblems(problems)).toBe('');
-  });
-
   it.each(skills.map((s) => [s.folder, s] as const))('%s: every relative link resolves', (_folder, skill) => {
     const problems = skill.files.flatMap((file) => brokenLinks(readFileSync(join(skill.dir, file), 'utf8'), join(skill.dir, file)).map((t) => `${skill.folder}/${file}: ${t}`));
     expect(problems).toEqual([]);
@@ -179,7 +173,7 @@ describe('skills/smokejumper/references/review.md', () => {
   });
 
   it('ships the checklist and the answer format it points to, one file each', () => {
-    expect(review?.files).toEqual(['SKILL.md', 'references/answer.md', 'references/checklist.md', 'references/qa-change.md', 'references/review.md']);
+    expect(review?.files).toEqual(['SKILL.md', 'references/answer.md', 'references/checklist.md', 'references/commands.md', 'references/qa-change.md', 'references/review.md']);
     expect(body).toContain('(checklist.md)');
     expect(body).toContain('(answer.md)');
   });
