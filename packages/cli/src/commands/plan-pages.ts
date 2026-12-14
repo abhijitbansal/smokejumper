@@ -256,6 +256,32 @@ export function parseRoutesFile(text: string, name: string): { requests: RouteRe
   return { requests: distinctRequests(requests) };
 }
 
+/**
+ * Whether a spec covers a request before it is visited: a spec that names the route as written (a dynamic route), or one that
+ * covers the path the target is served at, as `routeCovered` does for a page. A target that cannot be read as a URL on the
+ * origin of baseURL is never covered here: its visit reports why.
+ */
+export function requestCovered(setup: PlanSetup, request: RouteRequest): boolean {
+  const { specs, baseURL } = setup;
+  if (request.route !== undefined && specs.some((s) => s.frontmatter.route === request.route)) return true;
+  try {
+    const url = typedUrl(baseURL, request.target);
+    return url.origin === new URL(baseURL).origin && routeCovered(specs, baseURL, url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The URL a typed route stands for: under the path of baseURL, unless it already starts with that path (D228 (4)); a typed
+ * scheme (`javascript:`, `mailto:`, `ftp://`) or `//host/x` is a URL too, never a path, so it fails an origin check. Throws for
+ * text that is neither.
+ */
+function typedUrl(baseURL: string, typed: string): URL {
+  const isUrl = typed.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(typed);
+  return normalize(isUrl ? new URL(typed, baseURL).href : draftUrl(baseURL, typed));
+}
+
 /** A page `plan --pack` read, with the route it is packed under: the pattern of a dynamic route, else the path it was served at. */
 export interface PlannedPage {
   page: Crawled;
@@ -274,11 +300,9 @@ interface Unreadable {
  */
 async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, withScreenshot: boolean): Promise<Crawled | Unreadable> {
   const { config, baseURL } = setup;
-  // a typed scheme (`javascript:`, `mailto:`, `ftp://`) is a URL too, never a path: it fails the origin check below
-  const isUrl = typed.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(typed);
   let url: URL;
   try {
-    url = normalize(isUrl ? new URL(typed, baseURL).href : draftUrl(baseURL, typed));
+    url = typedUrl(baseURL, typed);
   } catch {
     const why = 'not a path or a URL';
     return { error: `${redactTyped(typed)}: ${why}`, why };

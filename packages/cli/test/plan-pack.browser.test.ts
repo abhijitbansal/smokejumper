@@ -315,6 +315,51 @@ describe('plan --pack', () => {
       expect((await packRoutes(cwd)).map((x: string[]) => x[0])).toEqual(['/links', '/about']);
     });
 
+    describe('with routes a spec already covers listed first and crawl.maxPages 2', () => {
+      const covered = async (maxPages: number) =>
+        tempProject(
+          {
+            'smokejumper.config.ts': config().replace('viewports: [1440]', `viewports: [1440], crawl: { maxPages: ${maxPages} }`),
+            'smokejumper/specs/about.md': ABOUT,
+            'smokejumper/specs/deals.md': DEALS,
+          },
+          { linkCli: true },
+        );
+
+      it('does not count a covered route against the cap: the uncovered routes behind it are packed', async () => {
+        const cwd = await covered(2);
+
+        const r = await runCli(['plan', '--pack', '/about', '/deals', '/links', '/products/[id]=/products/1'], { cwd });
+
+        expect(r.code).toBe(0);
+        expect(await packRoutes(cwd)).toEqual(LINKS_AND_PRODUCT);
+        expect(r.stderr).not.toContain('crawl.maxPages');
+        expect(r.stderr).toContain('packed 2 routes, skipped 2 that already have a spec');
+      });
+
+      it('still applies the cap to the uncovered routes (control: one more than the cap)', async () => {
+        const cwd = await covered(1);
+
+        const r = await runCli(['plan', '--pack', '/about', '/deals', '/links', '/products/[id]=/products/1'], { cwd });
+
+        expect(r.code).toBe(0);
+        expect(r.stderr).toContain('warning: --pack visits the first 1 of 2 routes (crawl.maxPages)');
+        expect(await packRoutes(cwd)).toEqual([['/links', '/links']]);
+        expect(r.stderr).toContain('packed 1 route, skipped 2 that already have a spec');
+      });
+
+      it('writes no pack for a route list that specs cover entirely, and counts every route as skipped (control)', async () => {
+        const cwd = await covered(2);
+
+        const r = await runCli(['plan', '--pack', '/about', '/deals'], { cwd });
+
+        expect(r.code).toBe(0);
+        expect(r.stdout).toBe('');
+        expect(r.stderr).toContain('plan --pack: no route to pack, 2 pages already have a spec');
+        await expect(readdir(join(cwd, '.smokejumper', 'runs'))).rejects.toThrow();
+      });
+    });
+
     it('a route with = in its query is one static route, not a route=path pair', async () => {
       const cwd = await tempProject({ 'smokejumper.config.ts': config() }, { linkCli: true });
 
