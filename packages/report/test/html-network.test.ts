@@ -115,14 +115,40 @@ describe('the Network tab', () => {
     const failed = [call({ method: 'GET', path: '/api/x', status: 500 }), call({ method: 'POST', path: '/api/y', status: undefined, failure: 'net::ERR_FAILED' }), call({ path: '/api/z', status: 404 })];
     const row = onlyRow(withNetwork([net({ failedCount: 5, failed })]));
     expect(row).toContain('<details><summary>5 failed</summary>');
-    expect(row.match(/<details>[\s\S]*<\/details>/)?.[0].match(/<li><code>/g)).toHaveLength(3);
+    // the summary keeps 3 failed calls; the row lists the first, and the line counts the 4 it does not list
+    expect(row.match(/<details>[\s\S]*<\/details>/)?.[0].match(/<li><code>/g)).toHaveLength(1);
     expect(row).toContain('<li><code>GET /api/x</code> 500</li>');
-    expect(row).toContain('<li><code>POST /api/y</code> net::ERR_FAILED</li>');
-    expect(row).toContain('<li>and 2 more in the request log</li>');
-    // control: every failed call listed, and the count equals the list, so there is no "and more" line
-    const all = onlyRow(withNetwork([net({ failedCount: 3, failed })]));
-    expect(all).toContain('<summary>3 failed</summary>');
+    expect(row).not.toContain('/api/y');
+    expect(row).not.toContain('/api/z');
+    expect(row).toContain('<li>and 4 more in the request log</li>');
+    // a call with no status shows its failure when it is the one listed
+    expect(onlyRow(withNetwork([net({ failedCount: 1, failed: failed.slice(1) })]))).toContain('<li><code>POST /api/y</code> net::ERR_FAILED</li>');
+    // control: the one failed call is listed, and the count equals the list, so there is no "and more" line
+    const all = onlyRow(withNetwork([net({ failedCount: 1, failed: failed.slice(0, 1) })]));
+    expect(all).toContain('<summary>1 failed</summary>');
     expect(all).not.toContain('more in the request log');
+    // boundary: one more failed call than the row lists
+    expect(onlyRow(withNetwork([net({ failedCount: 2, failed })]))).toContain('<li>and 1 more in the request log</li>');
+  });
+
+  it('a failure text over 32 characters is cut to 31 and an ellipsis, counting code points; 32 is shown whole', () => {
+    const exact = 'net::ERR_' + 'A'.repeat(23); // 32 characters
+    const long = 'net::ERR_' + 'B'.repeat(200);
+    expect(exact).toHaveLength(32);
+    const whole = onlyRow(withNetwork([net({ failedCount: 1, failed: [call({ path: '/a', status: undefined, failure: exact })] })]));
+    expect(whole).toContain(`<li><code>GET /a</code> ${exact}</li>`);
+    const row = onlyRow(withNetwork([net({ failedCount: 1, failed: [call({ path: '/b', status: undefined, failure: long })] })]));
+    expect(row).toContain(`<li><code>GET /b</code> net::ERR_${'B'.repeat(22)}…</li>`);
+    expect(row).not.toContain('B'.repeat(23));
+    // boundary: one character more than 32 is cut
+    expect(onlyRow(withNetwork([net({ failedCount: 1, failed: [call({ path: '/c', status: undefined, failure: `${exact}C` })] })])))
+      .toContain(`<li><code>GET /c</code> ${exact.slice(0, 31)}…</li>`);
+    // a cut never splits a surrogate pair: 33 code points, 34 UTF-16 units
+    const pair = onlyRow(withNetwork([net({ failedCount: 1, failed: [call({ status: undefined, failure: `${'a'.repeat(30)}\u{1F600}bb` })] })]));
+    expect(pair).toContain(`${'a'.repeat(30)}\u{1F600}…</li>`);
+    // a status is never cut, and a call with neither status nor failure shows no text
+    expect(onlyRow(withNetwork([net({ failedCount: 1, failed: [call({ path: '/s', status: 503, failure: long })] })]))).toContain('<li><code>GET /s</code> 503</li>');
+    expect(onlyRow(withNetwork([net({ failedCount: 1, failed: [call({ path: '/n', status: undefined })] })]))).toContain('<li><code>GET /n</code></li>');
   });
 
   it('no failed call: the cell is 0 and has no details', () => {

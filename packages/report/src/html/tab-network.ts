@@ -14,32 +14,37 @@ const PERCENT = 100;
 const NO_SUMMARY = '<p>No request-log summary is available for this report.</p><p class="muted">The summary is computed from the files in <code>requests/</code> when the report is written; this report was written without them.</p>';
 
 /**
- * What a pass row shows of its calls. The summary keeps 3 failed and 3 slowest calls of up to 120 characters each; at 900
- * page passes that is over 1 MiB, so the row shows a shorter path and the one slowest call, and the request log (linked in
- * the row) holds the rest. See D271 part 5.
+ * What a pass row shows of its calls. The summary keeps 3 failed and 3 slowest calls of up to 120 characters each, and a
+ * failure text of any length; at 900 page passes that is over 1 MiB, so the row shows a shorter path, a failure text cut to
+ * `SHOWN_FAILURE_MAX`, the first failed call and the one slowest call, and the request log (linked in the row) holds the
+ * rest. See D271 parts 5 and 8.
  */
 const SHOWN_PATH_MAX = 36;
 const SHOWN_SLOWEST = 1;
+const SHOWN_FAILED = 1;
+/** The failure text of a call has no cap in the summary; 32 holds `net::ERR_CONNECTION_REFUSED` and `net::ERR_CERT_AUTHORITY_INVALID` whole. */
+const SHOWN_FAILURE_MAX = 32;
 const ELLIPSIS = '…';
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-/** The first `SHOWN_PATH_MAX - 1` characters and `…` of a longer path; counts code points, so it never cuts a surrogate pair. */
-function shownPath(path: string): string {
-  const chars = Array.from(path);
-  return chars.length <= SHOWN_PATH_MAX ? path : `${chars.slice(0, SHOWN_PATH_MAX - 1).join('')}${ELLIPSIS}`;
+/** The first `max - 1` characters and `…` of a longer text; counts code points, so it never cuts a surrogate pair. */
+function cutTo(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : `${chars.slice(0, max - 1).join('')}${ELLIPSIS}`;
 }
 
 /** `GET /api/x` in a code element, then the status, else the failure, as text. */
 function callItem(call: NetworkCall, tail: string): string {
-  return `<li><code>${e(call.method)} ${e(shownPath(call.path))}</code>${tail === '' ? '' : ` ${e(tail)}`}</li>`;
+  return `<li><code>${e(call.method)} ${e(cutTo(call.path, SHOWN_PATH_MAX))}</code>${tail === '' ? '' : ` ${e(tail)}`}</li>`;
 }
 
 /** `0`, or a folded list of the failed calls (at most the ones the summary keeps) that says how many more the request log holds. */
 function failedCell(page: NetworkPage): string {
   if (page.failedCount === 0) return '<td>0</td>';
-  const items = page.failed.map((call) => callItem(call, call.status !== undefined ? String(call.status) : (call.failure ?? ''))).join('');
-  const more = page.failedCount - page.failed.length;
+  const shown = page.failed.slice(0, SHOWN_FAILED);
+  const items = shown.map((call) => callItem(call, call.status !== undefined ? String(call.status) : cutTo(call.failure ?? '', SHOWN_FAILURE_MAX))).join('');
+  const more = page.failedCount - shown.length;
   const rest = more > 0 ? `<li>and ${e(more)} more in the request log</li>` : '';
   return `<td><details><summary>${e(page.failedCount)} failed</summary><ul>${items}${rest}</ul></details></td>`;
 }

@@ -74,7 +74,14 @@ const CALL_PATH_CHARS = 120;
 const FAILED_PER_PASS = 3;
 
 const call = (n: number): NetworkCall => ({ method: 'GET', path: `/static/chunks/vendor-${n}.js`.padEnd(CALL_PATH_CHARS, 'x').slice(0, CALL_PATH_CHARS), status: 200, ms: 900 - n * 100, transferBytes: 200_000 - n * 10_000 });
-const failedCall = (n: number): NetworkCall => ({ method: 'GET', path: `/api/catalogue?page=${n}`.padEnd(CALL_PATH_CHARS, 'y').slice(0, CALL_PATH_CHARS), status: 500, ms: 240 });
+/**
+ * A failed call with no status (a network-level failure), the worst the renderer shows: its failure text is far over the cap the
+ * renderer cuts it to, and its path holds `&`, which `escapeHtml` writes as `&amp;` (5 bytes).
+ */
+const failedCall = (n: number): NetworkCall => ({
+  method: 'GET', path: `/api/catalogue?page=${n}&sort=price&limit=50&filter=in-stock`.padEnd(CALL_PATH_CHARS, 'y').slice(0, CALL_PATH_CHARS),
+  failure: 'net::ERR_CONNECTION_REFUSED'.padEnd(CALL_PATH_CHARS, 'z'), ms: 240,
+});
 
 /**
  * The extras of `crawlReport()`: one network page per pass, a 100-character purpose for every route and the page weight setting.
