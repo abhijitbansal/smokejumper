@@ -46,6 +46,9 @@ Commands:
   review [options] [run]      write a review pack for a run: screenshots, page
                               text and what the code checks found, for an agent
                               to review like a manual tester
+  analyze [options] [run]     compute network and performance statistics for a
+                              run, compare them with an earlier run, and write a
+                              pack for an agent to find anomalies
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
   comment [options]           create or update the smokejumper comment on a pull
@@ -455,6 +458,40 @@ Writes a review pack for a run, so an agent (or a person) can review the pages l
   - `report.html` is written again with an "AI review (advisory)" section after the judgments. `summary.md` (the PR comment body) and `junit.xml` are not touched: a review never gates and never changes an exit code.
   - It prints the absolute path of `report.html` on stdout (also with `--quiet`) and exits 0. With `--max-pages` or `--widths` it exits 2: they shape a pack, and `--ingest` writes none.
 
+## analyze
+
+```text
+Usage: smokejumper analyze [options] [run]
+
+compute network and performance statistics for a run, compare them with an
+earlier run, and write a pack for an agent to find anomalies
+
+Arguments:
+  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
+                   (default)
+
+Options:
+  --compare <run>  the run to compare with (default: the previous run of the
+                   same group, else of the same command and base URL)
+  --no-compare     do not compare with another run
+  --print          print the flagged items and write stats.json only, with no
+                   pack
+  -h, --help       display help for command
+```
+
+Computes network and performance statistics for a run from its request logs and vitals, compares them with an earlier run, and writes a pack an agent's own model reads to look for anomalies. It reads files only: no browser, no network, no model call. It never changes a run's verdict: `report.json`, `junit.xml` and the exit code of the run stay as they are. The statistics and flags are described in [analyze.md](analyze.md); the decisions are in [D269](DECISIONS.md).
+
+- `[run]`: a run reference, resolved like the one of `review` (see [Run references](#run-references)). It needs the run's `report.json`. A run directory is input: a request log path of the report that is absolute, leaves the run directory or leads out of it by a symbolic link is never read.
+- Order of work: flag conflicts (every one is named, one `error:` line each), the run, a run directory whose path holds a control character, `report.json`, the request logs, the compare run, the statistics, the files. Nothing is written when one of the steps before the files exits 2.
+- The pages: one entry per page pass that has a request log. A pass that is left out is listed under `notAnalyzed` in `stats.json` with its reason (`not visited (skipped for the time budget)`, `no request log`, `unsafe path in report.json`, `request log path outside the run directory`, `request log not found`, `request log larger than 20 MB`, `request log could not be read`, `request log is not a JSON array`); the last four also print `warning: <route> at <width>: <path>: <reason>`, and a log with items that are not calls adds `warning: <route> at <width>: <n> entries of <path> were not read`. Flow passes are not analyzed. A log is read only up to 20 MB (by its size on disk, before reading). When no page is left, it exits 2: `error: no page pass with a request log to analyze in <dir>`, then one `  <route> at <width>: <reason>` line per page (at most 20, then `  and <n> more`).
+- The compare run: `--compare <run>` names it (the same references as `[run]`); the same run as the analyzed one exits 2 (`error: --compare names the run being analyzed`), and a reference that cannot be resolved or a report that cannot be read exits 2 with `error: --compare: <cause>`. `--no-compare` leaves the comparison out. With neither, the run is compared with the newest earlier run of its group, else with the newest earlier run of the same command and base URL (a run id is earlier when it sorts before; a plan pack and a run with no pages never count). Only the 200 newest runs are looked at. A run directory typed from outside the runs directory has no id, so it is not compared unless `--compare` names a run. The reason there is no comparison is `compareNote` in `stats.json` and is printed.
+- `--compare` with `--no-compare` exits 2: `error: --compare cannot be combined with --no-compare`, whichever comes first.
+- Files, in `<run dir>/analysis/`: `stats.json` always; without `--print` also `pack.md` (the brief an agent follows), `pack.json` (the same data, for the ingest) and `anomalies.schema.json` (the JSON Schema of the answer). A second run on the same input writes the same bytes. `stats.json` and `pack.json` are written with 2-space indent and a final newline, after the text was redacted again (a URL's user info and sensitive query values).
+- stdout is one line, also with `--quiet`: the absolute path of `pack.md`, or with `--print` the path of `stats.json`. `--print` prints the flagged items to stderr as a table (`ID`, `KIND`, `ROUTE`, `WIDTH`, `WHAT`), or `no flagged items in <n> page passes`, and does not read the specs for purposes.
+- stderr: one line says what was compared (not with `--quiet`): `compared with <ref> (the previous run of group <name>)`, `compared with <ref> (the previous <command> of <baseURL>)`, `compared with <ref> (--compare)`, or `not compared: <reason>`. Warnings are `warning: <text>`; every value is one line of plain text.
+- Purposes (without `--print`): the pack holds each route's `purpose` from the specs of the project, read through the config found from `--cwd` and `--config`. No config is no purposes and no warning. A config or spec folder that fails prints `warning: purposes left out of the pack: <cause>`, and spec files that are invalid print `warning: <n> spec file(s) in <specsDir> are invalid and were not read: their purposes are not in the pack`; the pack is still written.
+- Exit 0 when the files were written. 2 for an unknown flag, a conflicting pair of flags, no run, a run directory whose path holds a control character, a run without `report.json` or with one that is not a version 1 report, no page to analyze, and a `--compare` that is not accepted.
+
 ## comment
 
 ```text
@@ -594,6 +631,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     summary.md                    the pull request comment body (starts with the comment marker)
     llm.jsonl                     every model call, when a model was used (images as hashes)
     review/                       pack.md, pack.json and findings.schema.json, written by `smokejumper review`; the agent's `answer.json` goes here
+    analysis/                     stats.json, pack.md, pack.json and anomalies.schema.json, written by `smokejumper analyze`; the agent's `answer.json` goes here
     plan/                         pack.md, pack.json, drafts.schema.json, <n>.png and <n>.yml, written by `smokejumper plan --pack` (a run directory of its own, with no report); the agent's `answer.json` goes here
 ```
 
@@ -601,14 +639,14 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 - `<id>` is the finding's id, the first 12 characters of its fingerprint.
 - Each request log entry has `method`, `url`, `resourceType` and `phase`, and, when the request got that far, `status`, `failure`, `ms`, `transferBytes`, `bodyBytes`, `contentType`, `contentEncoding`, `cacheControl`, `fromCache`, `timing`, `initiatorType` and `renderBlocking`. `bodyBytes` is the encoded body size (what crossed the wire, before gzip or brotli is undone); `transferBytes` is the response header bytes plus `bodyBytes`. `timing` is `{ dnsMs, connectMs, ttfbMs, downloadMs }`, each a rounded number of milliseconds or `null` when Chromium did not measure that phase. Only three response headers are kept (`content-type`, `content-encoding`, `cache-control`), each with credentials redacted; `cookie`, `set-cookie` and `authorization` are never stored, and neither is any other header. `initiatorType`, `renderBlocking` and `fromCache` come from the browser's Resource Timing and exist for page passes only, never for a flows pass. A request that never finished (hung, aborted, failed) keeps only the first fields. Two limits: Playwright routing turns the HTTP cache off, so `fromCache` is always `false` when `http.headers` is set; and Resource Timing keeps 250 entries, so requests after the 250th have no `initiatorType`, `renderBlocking` or `fromCache`.
 - Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`, `pages[].screenshotFull`, `pages[].lighthouse.report`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
-- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`; `plan/` only by `plan --pack`.
+- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`; `analysis/` only by `analyze`; `plan/` only by `plan --pack`.
 - `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
 
 ### Run references
 
-`report` and `review` take the same `[run]` argument, read in this order (the first form that fits wins):
+`report`, `review` and `analyze` take the same `[run]` argument (`analyze` also for its `--compare <run>`), read in this order (the first form that fits wins):
 
-1. nothing, or `latest`: the run in `<runsDir>/latest.txt`; with no `latest.txt`, the newest run that has the file the command needs (`report.html` for `report`, `report.json` for `review`).
+1. nothing, or `latest`: the run in `<runsDir>/latest.txt`; with no `latest.txt`, the newest run that has the file the command needs (`report.html` for `report`, `report.json` for `review` and `analyze`).
 2. a run id, `20261213-101500-a1b2`: `<runsDir>/<id>` when that folder exists; otherwise the group that holds the id. An id found in two or more groups is an error that lists them: name one as `<name>/<id>`.
 3. `<name>/<id>`: always looked up in `<runsDir>`, never in the working directory (write `./<name>/<id>` for a folder of the working directory).
 4. a run name `<name>`: the run in `<runsDir>/<name>/latest.txt`, or the newest run of that group.

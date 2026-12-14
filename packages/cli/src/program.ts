@@ -1,4 +1,5 @@
 import { Command, CommanderError } from 'commander';
+import { register as registerAnalyze } from './commands/analyze';
 import { register as registerBaseline } from './commands/baseline';
 import { register as registerComment } from './commands/comment';
 import { register as registerCrawl } from './commands/crawl';
@@ -33,6 +34,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerReport(program, io, setCode);
   registerRuns(program, io, setCode);
   registerReview(program, io, setCode);
+  registerAnalyze(program, io, setCode);
   registerPlan(program, io, setCode);
   registerComment(program, io, setCode);
   registerSkills(program, io, setCode);

@@ -40,6 +40,9 @@ Commands:
   review [options] [run]      write a review pack for a run: screenshots, page
                               text and what the code checks found, for an agent
                               to review like a manual tester
+  analyze [options] [run]     compute network and performance statistics for a
+                              run, compare them with an earlier run, and write a
+                              pack for an agent to find anomalies
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
   comment [options]           create or update the smokejumper comment on a pull
@@ -243,6 +246,29 @@ Options:
   --ingest <file>  attach an agent's answer file to the run's report as an
                    advisory review (replaces an earlier one), instead of writing
                    a pack
+  -h, --help       display help for command
+```
+
+## analyze
+
+No browser and no model call: it computes network and performance statistics for a run and compares them with the previous run. `--print` shows the flagged items; without it, it also writes a pack for your own model.
+
+```text
+Usage: smokejumper analyze [options] [run]
+
+compute network and performance statistics for a run, compare them with an
+earlier run, and write a pack for an agent to find anomalies
+
+Arguments:
+  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
+                   (default)
+
+Options:
+  --compare <run>  the run to compare with (default: the previous run of the
+                   same group, else of the same command and base URL)
+  --no-compare     do not compare with another run
+  --print          print the flagged items and write stats.json only, with no
+                   pack
   -h, --help       display help for command
 ```
 

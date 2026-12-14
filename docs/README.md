@@ -15,6 +15,7 @@
 | [impact.md](impact.md) | How a git diff maps to specs, escalation, new routes. |
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |
 | [review.md](review.md) | AI review: the review pack and the `smokejumper` skill's review reference, which has any coding agent review the pages like a manual tester, the answer format, where each agent loads the skill from, cost notes. |
+| [analyze.md](analyze.md) | `analyze`: what `stats.json` holds, the thresholds, what each flag means, and the data rules; the pack an agent reads to find anomalies. |
 | [action.md](action.md) | The planned GitHub Action (unreleased, not part of 0.1.0): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
 | [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package. |

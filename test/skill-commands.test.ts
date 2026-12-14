@@ -59,7 +59,7 @@ describe('renderSkillCommands', () => {
 });
 
 describe('SKILL_COMMAND_GUIDANCE', () => {
-  it('has one line of at most 240 characters for each of the 13 leaf commands, in the order of the CLI', () => {
+  it('has one line of at most 240 characters for each of the 14 leaf commands, in the order of the CLI', () => {
     expect(Object.keys(SKILL_COMMAND_GUIDANCE)).toEqual([
       'init',
       'crawl',
@@ -70,6 +70,7 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
       'report',
       'runs',
       'review',
+      'analyze',
       'plan',
       'comment',
       'skills install',

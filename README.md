@@ -42,6 +42,7 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | `smokejumper report` | Open the HTML report of a run, or print its path. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
+| `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies. |
 | `smokejumper plan` | Draft specs for routes that have none. |
 | `smokejumper comment` | Post the run summary as a pull request comment. |
 | `smokejumper skills` | Install the bundled agent skill, or check the installed copies. |
@@ -79,6 +80,7 @@ products-id:
     requests/               every request of each page pass
     traces/                 Playwright traces of passes with a finding
     review/                 the review pack, written by `smokejumper review`
+    analysis/               statistics and a pack, written by `smokejumper analyze`
 ```
 
 Add `--run-id <name>` (or set `SMOKEJUMPER_RUN_ID`) to keep the runs of one task together in `.smokejumper/runs/<name>/`. The run directory in full: [docs/cli.md](docs/cli.md#the-run-directory).
@@ -107,10 +109,8 @@ A gating finding outranks a budget stop: a run with both exits 1.
 - [docs/specs.md](docs/specs.md): the spec format, suppressions, drafts and approval.
 - [docs/config.md](docs/config.md): every config key and default, auth setup scripts.
 - [docs/checks.md](docs/checks.md): what each check detects, severity and gating, built-in false-positive rules, limitations.
-- [docs/impact.md](docs/impact.md): how a diff maps to specs.
-- [docs/action.md](docs/action.md): the planned GitHub Action (unreleased, not part of 0.1.0) and its design.
-- [docs/report-schema.md](docs/report-schema.md): the `report.json` schema.
-- [docs/ai.md](docs/ai.md): flows, the action cache, the judge, `plan`, providers and budget.
+- [docs/impact.md](docs/impact.md): how a diff maps to specs; [docs/action.md](docs/action.md): the planned GitHub Action (unreleased).
+- [docs/report-schema.md](docs/report-schema.md): the `report.json` schema; [docs/ai.md](docs/ai.md): flows, the judge, `plan`, providers and budget.
 - [docs/review.md](docs/review.md): AI review of the pages, judging invariants with your agent (no API key), the review skill and the answer format.
 - [docs/architecture.md](docs/architecture.md): architecture diagrams; [docs/README.md](docs/README.md): index of every doc; [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and the fixture eval.
 
