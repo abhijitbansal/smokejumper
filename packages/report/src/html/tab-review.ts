@@ -1,9 +1,3 @@
-/**
- * The section bodies of the 0.1.0 report page, moved here unchanged so the split into modules and the tabbed shell
- * (v0.2 P6 Task 2) change no byte of any section. Each tab task of the redesign replaces one of these bodies
- * (Anomalies and Review by Task 9; the Overview left in Task 4, the Findings in Task 5, the Performance in Task 6, the Routes in Task 7);
- * the old tests of `render.test.ts`, `grouping.test.ts` and `anomalies.test.ts` prove the move kept every section.
- */
 import type { Report } from '@smokejumper/core';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
@@ -49,59 +43,38 @@ function reviewSection(review: Review): string {
   return panel('AI review (advisory)', `${intro}${scrollTable('AI review table', table)}${judgments}`);
 }
 
-type Analysis = NonNullable<Report['analysis']>;
-
-/** A cite is a flag id of the pack (`F3`) or a file of the run, relative to it; only a plain run path becomes a link. */
-const citeLink = (cite: string): string => (!/^F\d+$/.test(cite) && isRunPath(cite) ? `<a href="${relativeHref(cite)}">${e(cite)}</a>` : e(cite));
-
-/** The advisory analysis an agent attached with `analyze --ingest` (D269): one row per anomaly, never counted in the verdict. Same cell classes as the review table. */
-function anomaliesSection(analysis: Analysis): string {
-  const { model, harness } = analysis.reviewer;
-  const who = model !== undefined && harness !== undefined ? `${e(model)} (${e(harness)})` : e(model ?? harness ?? 'an agent');
-  const against = analysis.compare === null ? 'not compared with an earlier run' : `compared with <code>${e(analysis.compare)}</code>`;
-  const intro = `<p class="muted">Advisory only; never gating.</p><p class="muted">Analysis of the network and performance statistics of this run by ${who}, attached ${e(analysis.ingestedAt)}; ${against}.</p>`;
-  const found = analysis.anomalies;
-  if (found.length === 0) return panel('Anomalies (advisory)', `${intro}<p>The analysis found no anomalies.</p>`);
-  const rows = found
-    .map((a) => {
-      const kind = `${e(a.kind)} · ${e(a.severity)} · ${e(a.confidence)} conf · ${a.viewport === undefined ? 'all widths' : `${e(a.viewport)} px`}`;
-      return `<tr><td class="nowrap"><code>${e(a.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(a.title)}</td><td class="review-text">${e(a.evidence)}<p>Suggestion: ${e(a.suggestion)}</p></td><td class="review-text">${a.cites.map(citeLink).join(' · ')}</td></tr>`;
-    })
+/** The CLI judge's verdicts, one row each. */
+function judgmentsSection(judgments: Report['judgments']): string {
+  const rows = judgments
+    .map((j) => `<tr><td><code>${e(j.route)}</code></td><td>${e(j.invariant)}</td><td>${e(j.verdict)}</td><td>${e(j.reason)}</td><td>${evidenceLinks(j.evidence)}</td></tr>`)
     .join('');
-  const table = `<table><caption>${found.length === 1 ? '1 anomaly' : `${e(found.length)} anomalies`}</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Evidence</th><th scope="col">Cites</th></tr></thead><tbody>${rows}</tbody></table>`;
-  return panel('Anomalies (advisory)', `${intro}${scrollTable('Anomalies table', table)}`);
+  return panel(
+    'Judgments',
+    `<p class="muted">Advisory only; never gating.</p>${scrollTable('Judgments table', `<table><caption>Invariant judgments</caption><thead><tr><th scope="col">Route</th><th scope="col">Invariant</th><th scope="col">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`)}`,
+  );
 }
 
-/** Anomalies: the analysis of `analyze --ingest`, or nothing. */
-export function legacyAnomalies(ctx: PageCtx): string {
-  return ctx.report.analysis ? anomaliesSection(ctx.report.analysis) : '';
+/** A drafted spec is linked only when its file is a plain path inside the run folder; any other path is named as text. */
+function draftsSection(drafts: NonNullable<Report['drafts']>): string {
+  const items = drafts
+    .map((d) => `<li><code>${e(d.route)}</code>: ${isRunPath(d.file) ? `<a href="${relativeHref(d.file)}">${e(d.file)}</a>` : e(d.file)} <span class="muted">(${e(d.drafted)})</span></li>`)
+    .join('');
+  return panel('Drafts', `<ul>${items}</ul>`);
 }
 
-/** Review: the CLI judge's Judgments, the agent's AI review, then the drafts written for new routes. */
-export function legacyReview(ctx: PageCtx): string {
+/** The empty state names the command that makes a review, so the tab is never a dead end. */
+const NO_REVIEW = panel(
+  'Review',
+  '<p>No review is attached to this run.</p><p class="muted">Run <code>smokejumper review</code> to write a pack your coding agent reviews the pages with; <code>smokejumper review --ingest &lt;file&gt;</code> attaches its answer here. Advisory only; never gating.</p>',
+);
+
+/** Review: the CLI judge's Judgments, the agent's AI review, then the drafts written for new routes; without a review, the hint last. */
+export function renderReview(ctx: PageCtx): string {
   const { report } = ctx;
   const parts: string[] = [];
-
-  if (report.judgments.length > 0) {
-    const rows = report.judgments
-      .map((j) => `<tr><td><code>${e(j.route)}</code></td><td>${e(j.invariant)}</td><td>${e(j.verdict)}</td><td>${e(j.reason)}</td><td>${evidenceLinks(j.evidence)}</td></tr>`)
-      .join('');
-    parts.push(
-      panel(
-        'Judgments',
-        `<p class="muted">Advisory only; never gating.</p>${scrollTable('Judgments table', `<table><caption>Invariant judgments</caption><thead><tr><th scope="col">Route</th><th scope="col">Invariant</th><th scope="col">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`)}`,
-      ),
-    );
-  }
-
+  if (report.judgments.length > 0) parts.push(judgmentsSection(report.judgments));
   if (report.review) parts.push(reviewSection(report.review));
-
-  if (report.drafts && report.drafts.length > 0) {
-    const items = report.drafts
-      .map((d) => `<li><code>${e(d.route)}</code>: <a href="${relativeHref(d.file)}">${e(d.file)}</a> <span class="muted">(${e(d.drafted)})</span></li>`)
-      .join('');
-    parts.push(panel('Drafts', `<ul>${items}</ul>`));
-  }
-
+  if (report.drafts && report.drafts.length > 0) parts.push(draftsSection(report.drafts));
+  if (!report.review) parts.push(NO_REVIEW);
   return parts.join('\n');
 }
