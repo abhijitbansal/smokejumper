@@ -1,0 +1,149 @@
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { connectBrowser } from '../../../test/helpers/browser';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { CLEAN_PAGE, latestRun, page, runCli, tempProject } from './helpers';
+
+interface LighthousePage {
+  route: string;
+  viewport: number;
+  lighthouse?: {
+    formFactor: string;
+    scores: { performance: number | null; accessibility: number | null; bestPractices: number | null; seo: number | null };
+    opportunities: unknown[];
+    report: string;
+  };
+}
+
+const withLighthouse = (report: { pages: LighthousePage[] }): LighthousePage[] => report.pages.filter((p) => p.lighthouse !== undefined);
+const exists = (path: string): Promise<boolean> => stat(path).then(() => true, () => false);
+
+const SKIP_NO_PORT = 'lighthouse: skipped: the browser was connected through SMOKEJUMPER_BROWSER_WS and SMOKEJUMPER_BROWSER_CDP_PORT is not set';
+const SKIP_HTTP = "lighthouse: skipped: http.headers and http.credentials cannot be limited to the app's origin in a Lighthouse run";
+
+const STATE = JSON.stringify({
+  cookies: [{ name: 'sid', value: '1', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }],
+  origins: [],
+});
+
+// A real Lighthouse run on a loopback page takes 10 to 25 seconds (it loads the page, then throttles and traces it),
+// and three of these tests run one: the default test timeout is far too short.
+describe('run --lighthouse', { timeout: 120_000 }, () => {
+  let server: TestServer;
+  beforeAll(async () => {
+    server = await startServer({
+      routes: {
+        '/': respond.html(CLEAN_PAGE),
+        '/tokens': respond.html(page('<p>Loads a script</p><script src="/app.js?token=abc123"></script>')),
+        '/app.js': respond.text(200, '/* nothing */', 'text/javascript'),
+        '/me': (req, res) => {
+          if ((req.headers.cookie ?? '').includes('sid=1')) return respond.html(page('<p>Signed in</p>'))(req, res);
+          return respond.redirect('/login')(req, res);
+        },
+        '/login': respond.html(page('<p>Sign in</p>')),
+      },
+    });
+  });
+  afterAll(() => server.close());
+
+  const config = (extra = '') =>
+    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [375, 768]${extra} });\n`;
+  const spec = (route: string, extra = '') => `---\nroute: ${route}\npurpose: test\nviewports: [375, 768]\n${extra}status: approved\n---\n`;
+  const project = (route: string, configExtra = '', specExtra = '', files: Record<string, string> = {}) =>
+    tempProject({ 'smokejumper.config.ts': config(configExtra), 'smokejumper/specs/page.md': spec(route, specExtra), ...files }, { linkCli: true });
+
+  it('run --lighthouse writes lighthouse/<key>.json and the four scores, on the browser the run used', async () => {
+    const cwd = await project('/');
+    const without = await runCli(['run', '--no-model'], { cwd });
+    expect(without.code).toBe(0);
+
+    const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
+    expect(r.code).toBe(without.code);
+    const { report, dir } = await latestRun(cwd);
+    expect(report.warnings).toEqual([]);
+
+    // the narrowest viewport of the page holds it, and only that entry
+    const held = withLighthouse(report);
+    expect(held.map((p) => [p.route, p.viewport])).toEqual([['/', 375]]);
+    const summary = held[0]?.lighthouse;
+    expect(summary?.formFactor).toBe('mobile');
+    expect(summary?.report).toBe('lighthouse/index@375.json');
+    expect(typeof summary?.scores.performance).toBe('number');
+    for (const score of Object.values(summary?.scores ?? {})) {
+      expect(score === null || (typeof score === 'number' && score >= 0 && score <= 1)).toBe(true);
+    }
+
+    const lhr = JSON.parse(await readFile(join(dir, 'lighthouse', 'index@375.json'), 'utf8')) as { requestedUrl: string; userAgent: string };
+    expect(lhr.requestedUrl).toBe(`${server.url}/`);
+    // one browser: Lighthouse measured the Chromium that the run used, which is the one the test server launched
+    const browser = await connectBrowser();
+    try {
+      expect(lhr.userAgent).toContain(`HeadlessChrome/${browser.version()}`);
+    } finally {
+      await browser.close();
+    }
+    expect(await readFile(join(dir, 'report.html'), 'utf8')).toContain('Lighthouse (advisory)');
+  });
+
+  it('a connected browser with no SMOKEJUMPER_BROWSER_CDP_PORT skips Lighthouse with a warning', async () => {
+    const cwd = await project('/');
+    const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd, env: { SMOKEJUMPER_BROWSER_CDP_PORT: '' } });
+    expect(r.code).toBe(0);
+    const { report, dir } = await latestRun(cwd);
+    expect(report.warnings).toEqual([SKIP_NO_PORT]);
+    expect(await exists(join(dir, 'lighthouse'))).toBe(false);
+    expect(withLighthouse(report)).toEqual([]);
+    // control: the pages were visited, so the skip is the only reason there is no result
+    expect(report.pages.map((p: LighthousePage) => p.viewport)).toEqual([375, 768]);
+  });
+
+  it('a route that needs sign-in gets its cookie in the Lighthouse run', async () => {
+    const cwd = await project('/me', ", auth: { user: { storageState: 'auth/user.json' } }", 'auth: user\n', { 'auth/user.json': STATE });
+    const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
+    expect(r.code).toBe(0);
+    const { report, dir } = await latestRun(cwd);
+    expect(report.warnings).toEqual([]);
+    const held = withLighthouse(report);
+    expect(held.map((p) => [p.route, p.viewport])).toEqual([['/me', 375]]);
+    const lhr = JSON.parse(await readFile(join(dir, 'lighthouse', 'me@375.json'), 'utf8')) as { finalDisplayedUrl: string };
+    // without the cookie the server sends Lighthouse to /login
+    expect(lhr.finalDisplayedUrl).toBe(`${server.url}/me`);
+    // control: Lighthouse's own tab (it emulates a phone; the page passes send the plain headless user agent) reached the server with the cookie
+    expect(server.requests.some((q) => q.url === '/me' && q.headers.cookie === 'sid=1' && String(q.headers['user-agent']).includes('Android'))).toBe(true);
+
+    // the cookie was put in the browser's default context for the route only: it is gone after the run
+    const browser = await connectBrowser();
+    try {
+      const cdp = await browser.newBrowserCDPSession();
+      const { cookies } = await cdp.send('Storage.getCookies');
+      expect(cookies.map((c) => c.name)).not.toContain('sid');
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it('http.headers set in the config skips Lighthouse', async () => {
+    const cwd = await project('/', ", http: { headers: { 'x-bypass': 'k' } }");
+    const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
+    expect(r.code).toBe(0);
+    const { report, dir } = await latestRun(cwd);
+    expect(report.warnings).toEqual([SKIP_HTTP]);
+    expect(await exists(join(dir, 'lighthouse'))).toBe(false);
+    expect(withLighthouse(report)).toEqual([]);
+    expect(report.pages.map((p: LighthousePage) => p.viewport)).toEqual([375, 768]);
+  });
+
+  it('the Lighthouse JSON holds no token from a URL', async () => {
+    const cwd = await project('/tokens');
+    const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
+    expect(r.code).toBe(0);
+    const { report, dir } = await latestRun(cwd);
+    expect(withLighthouse(report).map((p) => p.lighthouse?.report)).toEqual(['lighthouse/tokens@375.json']);
+    const text = await readFile(join(dir, 'lighthouse', 'tokens@375.json'), 'utf8');
+    // control: the script was loaded, so the URL is in the file; the token is not
+    // booleans, not `toContain(text)`: a failure would print the whole file, which is megabytes of base64 screenshots
+    expect(text.includes('/app.js?token=REDACTED'), 'the script URL is in the file with its token redacted').toBe(true);
+    expect(text.includes('abc123'), 'the token is nowhere in the file').toBe(false);
+  });
+});

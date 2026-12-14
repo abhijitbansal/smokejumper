@@ -30,10 +30,10 @@ export default defineConfig({
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture` and `perf`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `perf` and `lighthouse`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, perf, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, perf, lighthouse, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -82,6 +82,8 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `perf.unusedJsPercent` | number above 0 and at most 100 | `60` | `perf` check: a script of which at least this share of the bytes never ran |
 | `perf.unusedJsMinKb` | number above 0, KB | `250` | `perf` check: the unused bytes of such a script must also exceed this |
 | `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
+| `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
+| `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
@@ -228,6 +230,10 @@ Three defaults are floors that keep an ordinary production framework page quiet;
 - `unusedJsMinKb: 250`. The largest script of the fixture is 229,281 bytes with 66 to 67 percent of it unused (about 152,000 bytes), on every route; a share alone would flag every page. The unused bytes, not the file size, must exceed this.
 - `lazyImageMinKb: 10`. An icon or a small image below the fold gains almost nothing from `loading="lazy"`. This one is a floor, not a measured value.
 
+### `lighthouse`
+
+`lighthouse.enabled` (boolean, default `false`) is the config form of `--lighthouse` on `run` and `crawl`: Lighthouse runs on each route after the checks. `baseline` never runs it. `lighthouse.formFactor` (`mobile`, the default, or `desktop`) is the form factor of its one run per route; `desktop` uses Lighthouse's own desktop settings. Any other value is an error that lists the two. Lighthouse is advisory and never gates. It needs the `lighthouse` package (`npm i -D lighthouse@13.8.0`) and is skipped, with a warning, when `http.headers` or `http.credentials` is set. What it writes, every skip and the DevTools port it needs: [checks.md](checks.md#lighthouse-opt-in).
+
 ### `runsDir`
 
 Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>/<run id>/` with `--run-id <name>`, and `<runsDir>/latest.txt` for the latest run. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
@@ -279,6 +285,7 @@ export default defineConfig({
     unusedJsMinKb: 250,
     gateBudgets: false,
   },
+  lighthouse: { enabled: false, formFactor: 'mobile' },
   runsDir: '.smokejumper/runs',
   concurrency: 4,
 });

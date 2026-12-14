@@ -18,7 +18,8 @@ export function runCli(args: string[], opts: { cwd: string; env?: Record<string,
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cliBin, ...args], {
       cwd: opts.cwd,
-      env: { ...process.env, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint'), ...opts.env },
+      // the `unit` project has no global setup, so it provides neither; a test overrides the port with '' or a bad value in `opts.env`
+      env: { ...process.env, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint'), ...(inject('cdpPort') ? { SMOKEJUMPER_BROWSER_CDP_PORT: String(inject('cdpPort')) } : {}), ...opts.env },
     });
     let stdout = '';
     let stderr = '';

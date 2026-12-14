@@ -176,6 +176,23 @@ function reviewSection(review: Review): string {
   return section('AI review (advisory)', `${intro}${scrollTable('AI review table', table)}${judgments}`);
 }
 
+const scoreCell = (score: number | null): string => `<td>${score === null ? 'n/a' : e(Math.round(score * 100))}</td>`;
+
+/** One row per route that has a Lighthouse run (`--lighthouse`): the four scores as 0 to 100 and the largest savings. Empty when none has. */
+function lighthouseSection(pages: Report['pages']): string {
+  const rows = pages
+    .flatMap((p) => (p.lighthouse ? [{ page: p, lh: p.lighthouse }] : []))
+    .map(({ page, lh }) => {
+      const opportunities = lh.opportunities.length === 0 ? 'none' : `<ul>${lh.opportunities.map((o) => `<li>${e(o.title)} (${e(o.savingsMs)} ms)</li>`).join('')}</ul>`;
+      const s = lh.scores;
+      return `<tr><td><code>${e(page.route)}</code></td><td>${e(lh.formFactor)}</td>${scoreCell(s.performance)}${scoreCell(s.accessibility)}${scoreCell(s.bestPractices)}${scoreCell(s.seo)}<td>${opportunities}</td><td><a href="${relativeHref(lh.report)}">report</a></td></tr>`;
+    })
+    .join('');
+  if (rows === '') return '';
+  const table = `<table><caption>Lighthouse scores, 0 to 100, one row per route</caption><thead><tr><th scope="col">Route</th><th scope="col">Form factor</th><th scope="col">Performance</th><th scope="col">Accessibility</th><th scope="col">Best practices</th><th scope="col">SEO</th><th scope="col">Opportunities</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return section('Lighthouse (advisory)', `<p class="muted">One Lighthouse run per route, not a median: scores vary between runs. Never gating.</p>${scrollTable('Lighthouse table', table)}`);
+}
+
 export function renderHtml(report: Report): string {
   const v = verdict(report);
   const s = report.summary;
@@ -274,6 +291,9 @@ export function renderHtml(report: Report): string {
       scrollTable('Pages table', `<table><caption>${e(report.pages.length)} page passes</caption><thead><tr><th scope="col">Route</th><th scope="col">Viewport</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Vitals</th><th scope="col">Evidence</th></tr></thead><tbody>${pageRows}</tbody></table>`),
     ),
   );
+
+  const lighthouse = lighthouseSection(report.pages);
+  if (lighthouse !== '') parts.push(lighthouse);
 
   return `<!doctype html>
 <html lang="en">

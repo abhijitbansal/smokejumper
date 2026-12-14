@@ -7,7 +7,7 @@ The CLI never prompts. A missing argument, an unknown command or an unknown flag
 ```text
 error: unknown option '--dev-sever'
 (Did you mean --dev-server?)
-accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, --run-id <name>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
+accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --lighthouse, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, --run-id <name>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
 ```
 
 ## Global options
@@ -107,6 +107,8 @@ Options:
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
   --dev-server       the target is a dev server: duplicate requests do not gate,
                      and the perf audits that measure the build are skipped
+  --lighthouse       run Lighthouse on each route after the checks; needs the
+                     lighthouse package; never gates
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
@@ -126,6 +128,7 @@ Crawls from `<url>` and runs every check on each page it finds, at each viewport
 - **Without a config,** the defaults apply: viewports 375, 768 and 1440, runs in `.smokejumper/runs/` and the baseline read from `smokejumper/baseline.json`, both relative to the working directory.
 - `--viewports 375,1440` sets the widths for this crawl: integers from 200 to 4000.
 - `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate, and the six `perf` audits that measure the build (`uncompressed-text`, `no-cache-static`, `large-js`, `unused-js`, `render-blocking`, `heavy-page`) are skipped, and a budget never gates ([checks.md](checks.md#perf)).
+- `--lighthouse` (or `lighthouse.enabled` in the config) runs Lighthouse on each page of the crawl after the checks, on the browser the crawl used; see [checks.md](checks.md#lighthouse-opt-in) for what it needs, what it writes and every case where it is skipped. It never gates.
 - `--json` prints `report.json` on stdout. The verdict line, up to 10 gating findings and the report path go to stderr either way.
 - `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, so the runs of one task stay together (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id (`20261213-101500-a1b2`); anything else exits 2 with that rule.
 
@@ -225,6 +228,8 @@ Options:
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     and the perf audits that measure the build are skipped
+  --lighthouse      run Lighthouse on each route after the checks; needs the
+                    lighthouse package; never gates
   --json            print report.json on stdout
   --no-model        never call the model: flows replay from the cache and rules
                     only, and the judge is skipped
@@ -247,6 +252,7 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - `--base-url <url>` replaces `baseURL` for this run (an `http://` or `https://` URL; trailing slashes are dropped).
 - A spec whose `auth` is not a key of the config's `auth` exits 2.
 - `--dev-server`: duplicate requests are reported but do not gate, and the `perf` audits that measure the build are skipped ([checks.md](checks.md#perf)).
+- `--lighthouse` (or `lighthouse.enabled` in the config) runs Lighthouse on each route after the checks, on the browser the run used; see [checks.md](checks.md#lighthouse-opt-in) for what it needs, what it writes and every case where it is skipped. It never gates. If the `lighthouse` package is not installed the run exits 2 before any browser starts, with the install line.
 - `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
 - `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, and the report's `run.runName` is the name (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id; anything else exits 2 with that rule, before the config is read.
 - The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
@@ -582,6 +588,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     snapshots/<key>.yml           the text of a page pass (accessibility snapshot, redacted, at most 50,000 characters)
     snapshots/<spec id>-judge.yml the same for the judge's page (see judgeInputs)
     requests/<key>.json           every request of a page pass
+    lighthouse/<key>.json         the Lighthouse result of a route, URLs redacted, with `--lighthouse` (the `<key>` of its `pages[].lighthouse.report`)
     traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed
     junit.xml                     one testsuite per route, a failure per gating finding, an error for a page that did not load, a check that did not finish, a flow that never ran (its page did not load or landed elsewhere), a run that crashed, or a run that did not complete (exit 3: one `run` error that names the causes; skipped flows and page passes stay `skipped`)
     summary.md                    the pull request comment body (starts with the comment marker)
@@ -593,7 +600,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 - `<key>` names a page pass: the route's slug and the width, such as `index@375` or `products-id@1440`. A URL with a query adds `-q` and 6 hex characters of its hash; a second URL of the same route (a crawl visiting `/products/1` and `/products/2`) adds `-v` and 6 hex characters, so no two passes share a file.
 - `<id>` is the finding's id, the first 12 characters of its fingerprint.
 - Each request log entry has `method`, `url`, `resourceType` and `phase`, and, when the request got that far, `status`, `failure`, `ms`, `transferBytes`, `bodyBytes`, `contentType`, `contentEncoding`, `cacheControl`, `fromCache`, `timing`, `initiatorType` and `renderBlocking`. `bodyBytes` is the encoded body size (what crossed the wire, before gzip or brotli is undone); `transferBytes` is the response header bytes plus `bodyBytes`. `timing` is `{ dnsMs, connectMs, ttfbMs, downloadMs }`, each a rounded number of milliseconds or `null` when Chromium did not measure that phase. Only three response headers are kept (`content-type`, `content-encoding`, `cache-control`), each with credentials redacted; `cookie`, `set-cookie` and `authorization` are never stored, and neither is any other header. `initiatorType`, `renderBlocking` and `fromCache` come from the browser's Resource Timing and exist for page passes only, never for a flows pass. A request that never finished (hung, aborted, failed) keeps only the first fields. Two limits: Playwright routing turns the HTTP cache off, so `fromCache` is always `false` when `http.headers` is set; and Resource Timing keeps 250 entries, so requests after the 250th have no `initiatorType`, `renderBlocking` or `fromCache`.
-- Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`, `pages[].screenshotFull`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
+- Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`, `pages[].screenshotFull`, `pages[].lighthouse.report`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
 - `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`; `plan/` only by `plan --pack`.
 - `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
 
@@ -642,5 +649,6 @@ Anything else (`Nope`, an empty string) is an unknown run.
 | `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only; the exception is a crawl of another origin than the config's `baseURL`, which sends them to the origin it crawls (see [`crawl`](#crawl)). The planned Action's `headers` input would set it (not part of 0.1.0, D196). A bad line exits 2, naming its number. |
 | `SMOKEJUMPER_RUN_ID` | `run`, `crawl`, `baseline`, `plan --pack` | The same as `--run-id <name>`, which wins when both are given: file the run under `<runsDir>/<name>/`. Unset or empty means no name. A value that is not a valid name exits 2 with the rule. Other commands, and `plan` without `--pack`, ignore it. |
 | `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. |
+| `SMOKEJUMPER_BROWSER_CDP_PORT` | `run`, `crawl`, with `--lighthouse` when `SMOKEJUMPER_BROWSER_WS` is set | The loopback DevTools port of the browser that `SMOKEJUMPER_BROWSER_WS` connects to, for Lighthouse to attach to. Unset or empty: Lighthouse is skipped with a warning. Anything but a port from 1 to 65535 exits 2. Not read when the CLI launches its own browser, which picks its own port. |
 
 The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, holds the model API key (never a config value). `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.

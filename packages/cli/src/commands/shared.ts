@@ -1,4 +1,5 @@
 import { writeFile } from 'node:fs/promises';
+import { createServer, type AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
 import { chromium, request as pwRequest, type Browser } from 'playwright';
 import {
@@ -24,6 +25,7 @@ import {
   redactText,
   writeBaseline,
   silentLogger,
+  type AuthStates,
   type FlowExecutor,
   type ImpactSummary,
   type ReportDraft,
@@ -38,6 +40,17 @@ import { draftNewRoutes } from './drafts';
 import { ConfigError, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
+import {
+  CDP_PORT_ENV,
+  cdpPortFromEnv,
+  lighthouseTargets,
+  loadLighthouse,
+  requestKey,
+  runLighthouse,
+  SKIP_HTTP,
+  SKIP_NO_PORT,
+  type LighthouseRun,
+} from '../lighthouse';
 import { firstLine, plainLine } from '../text';
 
 export interface GlobalOptions {
@@ -66,15 +79,41 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
   }
 }
 
-export async function launchBrowser(io: Io): Promise<Browser> {
+/** A free loopback port: bind port 0, read it, close. Another process could take it before Chromium does; the launch then fails and says so. */
+function freeLoopbackPort(): Promise<number> {
+  return new Promise((resolvePort, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as AddressInfo;
+      probe.close(() => resolvePort(port));
+    });
+  });
+}
+
+/**
+ * The browser of a run. With `wantCdpPort` (Lighthouse is on) Lighthouse must be able to attach to it: a browser the run
+ * launches listens on a loopback DevTools port picked here, and a browser it connects to (`SMOKEJUMPER_BROWSER_WS`) is
+ * given its port by `SMOKEJUMPER_BROWSER_CDP_PORT`, whose absence is `cdpPort: null`. No port is opened without it.
+ */
+export async function launchRunBrowser(io: Io, wantCdpPort: boolean): Promise<{ browser: Browser; cdpPort: number | null }> {
   const ws = io.env.SMOKEJUMPER_BROWSER_WS;
+  // a bad port is a config error (exit 2), never "could not start the browser"
+  const cdpPort = wantCdpPort ? (ws ? cdpPortFromEnv(io.env[CDP_PORT_ENV]) : await freeLoopbackPort()) : null;
   try {
-    return ws ? await chromium.connect(ws) : await chromium.launch({ headless: true });
+    const browser = ws
+      ? await chromium.connect(ws)
+      : await chromium.launch({ headless: true, ...(cdpPort !== null ? { args: [`--remote-debugging-port=${cdpPort}`] } : {}) });
+    return { browser, cdpPort };
   } catch (e) {
     throw new InfraError(
       `could not start the browser: ${firstLine((e as Error).message)}. Install it with: npx playwright install chromium`,
     );
   }
+}
+
+export async function launchBrowser(io: Io): Promise<Browser> {
+  return (await launchRunBrowser(io, false)).browser;
 }
 
 /**
@@ -92,7 +131,7 @@ export function logger(io: Io, opts: GlobalOptions): Logger {
 
 export interface ExecuteArgs {
   io: Io;
-  opts: GlobalOptions & { json?: boolean; devServer?: boolean; model?: boolean; judge?: boolean };
+  opts: GlobalOptions & { json?: boolean; devServer?: boolean; model?: boolean; judge?: boolean; lighthouse?: boolean };
   config: ResolvedConfig;
   mode: 'crawl' | 'run';
   /** the command that made the run, when it is not `mode`: `baseline` is a `run` or a `crawl` of its own */
@@ -210,6 +249,56 @@ function draftSpecsWarning(targets: SpecTarget[]): string | null {
     : `${total} are status: draft, so their findings do not gate; set status: approved on the ones that should`;
 }
 
+const hasHttpAccess = (http: HttpOptions): boolean => Object.keys(http.headers ?? {}).length > 0 || http.credentials !== undefined;
+
+/**
+ * Lighthouse on the pages of a finished run: each result goes on its page entry and every skip is a warning, never a
+ * different exit code. It never throws, so a Lighthouse problem cannot cost the report of a run that has finished.
+ */
+async function addLighthouse(input: {
+  args: ExecuteArgs;
+  run: LighthouseRun;
+  blockedByHttp: boolean;
+  browser: Browser;
+  cdpPort: number | null;
+  runDir: string;
+  deadline: number;
+  auth: AuthStates;
+  log: Logger;
+  outcome: RunOutcome;
+}): Promise<RunOutcome> {
+  const { args, outcome } = input;
+  const { formFactor } = args.config.lighthouse;
+  const targets = lighthouseTargets(outcome.pages, formFactor);
+  // nothing loaded (a crashed run never gets here): nothing to measure and nothing to say
+  if (targets.length === 0) return outcome;
+  if (input.blockedByHttp) return { ...outcome, warnings: [...outcome.warnings, SKIP_HTTP] };
+  if (input.cdpPort === null) return { ...outcome, warnings: [...outcome.warnings, SKIP_NO_PORT] };
+  try {
+    const { byKey, warnings } = await runLighthouse({
+      run: input.run,
+      browser: input.browser,
+      port: input.cdpPort,
+      targets,
+      formFactor,
+      runDir: input.runDir,
+      deadline: input.deadline,
+      storageStateFor: async (specId) => {
+        const name = specId === undefined ? undefined : args.specs.find((s) => s.id === specId)?.frontmatter.auth;
+        return name === undefined ? undefined : input.auth.storageStatePath(name);
+      },
+      progress: (route) => input.log.info(`lighthouse: ${route}`),
+    });
+    const pages = outcome.pages.map((p) => {
+      const summary = p.kind === 'page' ? byKey.get(requestKey(p.requestLog) ?? '') : undefined;
+      return summary ? { ...p, lighthouse: summary } : p;
+    });
+    return { ...outcome, pages, warnings: [...outcome.warnings, ...warnings] };
+  } catch (e) {
+    return { ...outcome, warnings: [...outcome.warnings, `lighthouse: ${plainLine(firstLine((e as Error).message))}`] };
+  }
+}
+
 export async function buildRunReport(
   args: ExecuteArgs,
   opts: { useBaseline: boolean },
@@ -220,10 +309,19 @@ export async function buildRunReport(
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
   // `gateBudgets` is a run option, not a threshold of an audit: the plan keeps the two apart
   const { gateBudgets, ...thresholds } = config.perf;
+  // Lighthouse is imported before the reachability check and before any browser starts: a missing package is an exit 2 up front.
+  // `baseline` records findings, which Lighthouse never makes, so it never runs it.
+  const lighthouseOn = args.command !== 'baseline' && (cli.lighthouse === true || config.lighthouse.enabled);
+  const lighthouse = lighthouseOn && !nothingToRun ? await loadLighthouse() : null;
+  // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's tab:
+  // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
+  const blockedByHttp = hasHttpAccess(config.http);
   if (!nothingToRun) await checkReachable(args.reachableURL, config.http);
 
   const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
-  const browser = nothingToRun ? null : await launchBrowser(io);
+  const launched = nothingToRun ? null : await launchRunBrowser(io, lighthouse !== null && !blockedByHttp);
+  const browser = launched?.browser ?? null;
+  const auth = browser ? createAuthStates(config, { browser, baseURL: args.baseURL }) : undefined;
   const ai = args.mode === 'run' && !nothingToRun ? buildAi(args, runDir, log) : null;
   let outcome: RunOutcome;
   let crash: { reason: unknown; message: string } | undefined;
@@ -231,6 +329,8 @@ export async function buildRunReport(
     if (nothingToRun || !browser) {
       outcome = { pages: [], findings: [], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: new Date().toISOString(), durationMs: 0, budgetExhausted: false };
     } else {
+    // one deadline for the page passes and for Lighthouse after them
+    const deadline = Date.now() + config.budget.maxMinutes * 60_000;
     outcome = await executeRun(
       {
         mode: args.mode,
@@ -247,16 +347,20 @@ export async function buildRunReport(
         perf: { thresholds, gateBudgets },
         devServer: cli.devServer === true,
         runDir,
-        deadline: Date.now() + config.budget.maxMinutes * 60_000,
+        deadline,
       },
       {
         checks: defaultChecks,
         browser,
-        auth: createAuthStates(config, { browser, baseURL: args.baseURL }),
+        ...(auth ? { auth } : {}),
         log,
         ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}), ...(ai.captureJudgeInputs ? { captureJudgeInputs: true } : {}) } : {}),
       },
     );
+    // after the checks and before the browser closes: Lighthouse attaches to the browser the run used
+    if (lighthouse && launched && auth) {
+      outcome = await addLighthouse({ args, run: lighthouse, blockedByHttp, browser, cdpPort: launched.cdpPort, runDir, deadline, auth, log, outcome });
+    }
     }
   } catch (e) {
     // a job threw (the browser disconnected): keep what the run measured and write it as a report below

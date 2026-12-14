@@ -83,6 +83,8 @@ Options:
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
   --dev-server       the target is a dev server: duplicate requests do not gate,
                      and the perf audits that measure the build are skipped
+  --lighthouse       run Lighthouse on each route after the checks; needs the
+                     lighthouse package; never gates
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
@@ -141,6 +143,8 @@ Options:
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     and the perf audits that measure the build are skipped
+  --lighthouse      run Lighthouse on each route after the checks; needs the
+                    lighthouse package; never gates
   --json            print report.json on stdout
   --no-model        never call the model: flows replay from the cache and rules
                     only, and the judge is skipped

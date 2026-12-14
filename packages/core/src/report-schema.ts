@@ -52,6 +52,14 @@ const finding = z.object({
   details: details.optional(),
 });
 
+const score = z.number().nullable();
+const lighthouseSummary = z.object({
+  formFactor: z.enum(['mobile', 'desktop']),
+  scores: z.object({ performance: score, accessibility: score, bestPractices: score, seo: score }),
+  opportunities: z.array(z.object({ id: z.string(), title: z.string(), savingsMs: z.number() })),
+  report: z.string(),
+});
+
 const pageResult = z.object({
   route: z.string(),
   url: z.string(),
@@ -66,6 +74,7 @@ const pageResult = z.object({
   snapshot: z.string().optional(),
   trace: z.string().optional(),
   requestLog: z.string().optional(),
+  lighthouse: lighthouseSummary.optional(),
   skipped: z.literal('time').optional(),
   incomplete: z.array(z.string()).optional(),
 });

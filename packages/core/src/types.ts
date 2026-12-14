@@ -1,6 +1,6 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
-import type { PerfContext } from './perf';
+import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { ReviewFinding, StoredReviewJudgment } from './review-schema';
 
@@ -250,6 +250,8 @@ export interface PageResult {
   snapshot?: string;
   trace?: string;
   requestLog?: string;
+  /** The Lighthouse run of this route (`--lighthouse`), on the narrowest page entry for mobile and the widest for desktop. Advisory. */
+  lighthouse?: LighthouseSummary;
   skipped?: 'time';
   /** Ids of the checks that threw in `collect` or `evaluate` on this pass (D140). Absent when every check completed. */
   incomplete?: string[];

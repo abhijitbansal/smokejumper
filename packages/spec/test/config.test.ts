@@ -13,6 +13,20 @@ describe('resolveConfig', () => {
     expect(resolve({ capture: { fullPage: false } }).capture).toEqual({ fullPage: false });
   });
 
+  it('lighthouse defaults to off with the mobile form factor, and takes both settings', () => {
+    expect(resolve({}).lighthouse).toEqual({ enabled: false, formFactor: 'mobile' });
+    expect(resolve({ lighthouse: { enabled: true, formFactor: 'desktop' } }).lighthouse).toEqual({ enabled: true, formFactor: 'desktop' });
+    expect(resolve({ lighthouse: { enabled: true } }).lighthouse).toEqual({ enabled: true, formFactor: 'mobile' });
+  });
+
+  it('rejects an unknown lighthouse key and a form factor that is not mobile or desktop', () => {
+    expect(() => resolve({ lighthouse: { on: true } })).toThrow(/unknown config key "lighthouse\.on"; accepted keys: enabled, formFactor/);
+    expect(() => resolve({ lighthouse: { formFactor: 'tablet' } })).toThrow(
+      /invalid config key "lighthouse\.formFactor": must be one of mobile, desktop \(got "tablet"\)/,
+    );
+    expect(() => resolve({ lighthouse: { enabled: 'yes' } })).toThrow(/invalid config key "lighthouse\.enabled"/);
+  });
+
   it('rejects an unknown capture key and a non-boolean value', () => {
     expect(() => resolve({ capture: { fullpage: true } })).toThrow(/unknown config key "capture\.fullpage"; accepted keys: fullPage/);
     expect(() => resolve({ capture: { fullPage: 'yes' } })).toThrow(/invalid config key "capture\.fullPage"/);

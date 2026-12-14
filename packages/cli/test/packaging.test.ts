@@ -307,6 +307,7 @@ describe('the package manifest (packages/cli/package.json)', () => {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
     optionalDependencies?: Record<string, string>;
   };
   const manifest = async (): Promise<Manifest> => JSON.parse(await readFile(join(cliDir, 'package.json'), 'utf8')) as Manifest;
@@ -344,10 +345,19 @@ describe('the package manifest (packages/cli/package.json)', () => {
     expect(Object.entries(published).filter(([, v]) => v.startsWith('workspace:'))).toEqual([]);
   });
 
-  it('pins every runtime dependency to an exact version (D6)', async () => {
+  it('pins every runtime dependency and every peer dependency to an exact version (D6)', async () => {
     const m = await manifest();
     expect(Object.keys(m.dependencies ?? {})).toContain('playwright');
     expect(Object.entries(m.dependencies ?? {}).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v))).toEqual([]);
+    expect(Object.keys(m.peerDependencies ?? {})).toContain('lighthouse');
+    expect(Object.entries(m.peerDependencies ?? {}).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v))).toEqual([]);
+  });
+
+  it('declares lighthouse as an optional peer pinned to 13.8.0', async () => {
+    const m = await manifest();
+    expect(m.peerDependencies).toEqual({ lighthouse: '13.8.0' });
+    expect(m.peerDependenciesMeta).toEqual({ lighthouse: { optional: true } });
+    expect(Object.keys(m.dependencies ?? {})).not.toContain('lighthouse');
   });
 
   it('publishes dist/ and skills/, the bin, the built exports through publishConfig, and builds before every pack', async () => {

@@ -76,6 +76,11 @@ export interface SmokejumperConfig {
    * (default false) makes a budget finding of an approved spec gate; timing budgets are noisy, so it is opt-in.
    */
   perf?: Partial<PerfThresholds> & { gateBudgets?: boolean };
+  /**
+   * Opt-in Lighthouse on each route, after the checks (`--lighthouse` also turns it on). It needs the `lighthouse`
+   * package, uses one form factor (default `mobile`) and never gates.
+   */
+  lighthouse?: { enabled?: boolean; formFactor?: 'mobile' | 'desktop' };
   runsDir?: string;
   concurrency?: number;
 }
@@ -103,6 +108,7 @@ export interface ResolvedConfig {
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
   perf: PerfThresholds & { gateBudgets: boolean };
+  lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
   runsDir: string;
   concurrency: number;
   root: string;
@@ -135,6 +141,7 @@ const TOP_KEYS = [
   'impact',
   'capture',
   'perf',
+  'lighthouse',
   'runsDir',
   'concurrency',
 ] as const;
@@ -148,6 +155,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets'],
+  lighthouse: ['enabled', 'formFactor'],
 };
 
 const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
@@ -345,6 +353,12 @@ const ConfigSchema = z.object({
       unusedJsPercent: z.number().positive().max(100).default(DEFAULT_PERF.unusedJsPercent),
       unusedJsMinKb: z.number().positive().default(DEFAULT_PERF.unusedJsMinKb),
       gateBudgets: z.boolean().default(false),
+    })
+    .prefault({}),
+  lighthouse: z
+    .object({
+      enabled: z.boolean().default(false),
+      formFactor: z.enum(['mobile', 'desktop'], { error: 'must be one of mobile, desktop' }).default('mobile'),
     })
     .prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),

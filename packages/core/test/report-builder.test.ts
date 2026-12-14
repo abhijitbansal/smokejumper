@@ -55,6 +55,19 @@ describe('buildReport', () => {
     expect(r.pages[1]).not.toHaveProperty('screenshotFull');
   });
 
+  it('buildReport keeps pages[].lighthouse', () => {
+    const page = { route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {} };
+    const lighthouse = {
+      formFactor: 'mobile' as const,
+      scores: { performance: 0.61, accessibility: 1, bestPractices: null, seo: 0.9 },
+      opportunities: [{ id: 'render-blocking-resources', title: 'Eliminate render-blocking resources', savingsMs: 900 }],
+      report: 'lighthouse/a@375.json',
+    };
+    const r = build([], [spec('a', 'approved')], null, { pages: [{ ...page, lighthouse }, { ...page, viewport: 768 }] });
+    expect(r.pages[0]?.lighthouse).toEqual(lighthouse);
+    expect(r.pages[1]).not.toHaveProperty('lighthouse');
+  });
+
   it('merges the same fingerprint across viewports, sorted ascending', () => {
     const r = build([raw({ viewport: 1440, message: 'wide' }), raw({ viewport: 375, message: 'narrow' })]);
     expect(r.findings).toHaveLength(1);
