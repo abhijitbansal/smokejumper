@@ -69,17 +69,25 @@ export function crawlReport(): Report {
   };
 }
 
-const call = (n: number): NetworkCall => ({ method: 'GET', path: `/static/chunks/vendor-${n}.js`.padEnd(40, 'x').slice(0, 40), status: 200, ms: 900 - n * 100, transferBytes: 200_000 - n * 10_000 });
+/** The longest call path the summary keeps (`callPath` caps it at 120 characters). */
+const CALL_PATH_CHARS = 120;
+const FAILED_PER_PASS = 3;
 
-/** The extras of `crawlReport()`: one network page per pass, a 100-character purpose for every route and the page weight setting. */
+const call = (n: number): NetworkCall => ({ method: 'GET', path: `/static/chunks/vendor-${n}.js`.padEnd(CALL_PATH_CHARS, 'x').slice(0, CALL_PATH_CHARS), status: 200, ms: 900 - n * 100, transferBytes: 200_000 - n * 10_000 });
+const failedCall = (n: number): NetworkCall => ({ method: 'GET', path: `/api/catalogue?page=${n}`.padEnd(CALL_PATH_CHARS, 'y').slice(0, CALL_PATH_CHARS), status: 500, ms: 240 });
+
+/**
+ * The extras of `crawlReport()`: one network page per pass, a 100-character purpose for every route and the page weight setting.
+ * Worst case of what the CLI can compute: every pass holds the 3 failed and the 3 slowest calls the summary keeps, each with a
+ * 120-character path.
+ */
 export function crawlExtras(): ReportExtras {
   const pages: NetworkPage[] = [];
   Array.from({ length: CRAWL_ROUTES }, (_, i) => i).forEach((i) => {
-    CRAWL_WIDTHS.forEach((width, w) => {
-      const failed = (i * CRAWL_WIDTHS.length + w) % 3 === 0;
+    CRAWL_WIDTHS.forEach((width) => {
       pages.push({
         route: routeOf(i), viewport: width, requestLog: `requests/${keyOf(i, width)}.json`, requests: 40, transferBytes: 800_000,
-        failedCount: failed ? 1 : 0, failed: failed ? [{ method: 'GET', path: '/api/catalogue?page=2'.padEnd(40, 'y').slice(0, 40), status: 500, ms: 240 }] : [],
+        failedCount: FAILED_PER_PASS, failed: Array.from({ length: FAILED_PER_PASS }, (_, n) => failedCall(n)),
         slowest: [call(0), call(1), call(2)],
         thirdParty: { requests: 5, transferBytes: 100_000, share: 0.125 },
       });

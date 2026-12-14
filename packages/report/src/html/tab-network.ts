@@ -13,11 +13,26 @@ const NOT_RECORDED = 'not recorded';
 const PERCENT = 100;
 const NO_SUMMARY = '<p>No request-log summary is available for this report.</p><p class="muted">The summary is computed from the files in <code>requests/</code> when the report is written; this report was written without them.</p>';
 
+/**
+ * What a pass row shows of its calls. The summary keeps 3 failed and 3 slowest calls of up to 120 characters each; at 900
+ * page passes that is over 1 MiB, so the row shows a shorter path and the one slowest call, and the request log (linked in
+ * the row) holds the rest. See D271 part 5.
+ */
+const SHOWN_PATH_MAX = 36;
+const SHOWN_SLOWEST = 1;
+const ELLIPSIS = '…';
+
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** The first `SHOWN_PATH_MAX - 1` characters and `…` of a longer path; counts code points, so it never cuts a surrogate pair. */
+function shownPath(path: string): string {
+  const chars = Array.from(path);
+  return chars.length <= SHOWN_PATH_MAX ? path : `${chars.slice(0, SHOWN_PATH_MAX - 1).join('')}${ELLIPSIS}`;
+}
 
 /** `GET /api/x` in a code element, then the status, else the failure, as text. */
 function callItem(call: NetworkCall, tail: string): string {
-  return `<li><code>${e(call.method)} ${e(call.path)}</code>${tail === '' ? '' : ` ${e(tail)}`}</li>`;
+  return `<li><code>${e(call.method)} ${e(shownPath(call.path))}</code>${tail === '' ? '' : ` ${e(tail)}`}</li>`;
 }
 
 /** `0`, or a folded list of the failed calls (at most the ones the summary keeps) that says how many more the request log holds. */
@@ -38,7 +53,7 @@ function thirdPartyCell(page: NetworkPage): string {
 
 function slowestCell(page: NetworkPage): string {
   if (page.slowest.length === 0) return '<td><span class="muted">no timings</span></td>';
-  const items = page.slowest.map((call) => callItem(call, call.ms === undefined ? '' : fmtMs(call.ms))).join('');
+  const items = page.slowest.slice(0, SHOWN_SLOWEST).map((call) =>callItem(call, call.ms === undefined ? '' : fmtMs(call.ms))).join('');
   return `<td><ol>${items}</ol></td>`;
 }
 
@@ -52,7 +67,7 @@ function pageRow(ctx: PageCtx, page: NetworkPage): string {
 }
 
 function pagesPanel(ctx: PageCtx, pages: readonly NetworkPage[]): string {
-  const head = '<thead><tr><th scope="col">Route</th><th scope="col">Width</th><th scope="col" colspan="2">Requests</th><th scope="col" colspan="2">Transfer</th><th scope="col">Failed</th><th scope="col">Third party</th><th scope="col">Slowest calls</th><th scope="col">Log</th></tr></thead>';
+  const head = '<thead><tr><th scope="col">Route</th><th scope="col">Width</th><th scope="col" colspan="2">Requests</th><th scope="col" colspan="2">Transfer</th><th scope="col">Failed</th><th scope="col">Third party</th><th scope="col">Slowest call</th><th scope="col">Log</th></tr></thead>';
   const passes = plural(pages.length, 'page pass', 'page passes');
   const table = `<table class="m net"><caption>Request log summary, one row per page pass</caption>${head}<tbody>${pages.map((page) => pageRow(ctx, page)).join('')}</tbody></table>`;
   return panel('Requests by page', scrollTable('Requests by page table', table), passes);

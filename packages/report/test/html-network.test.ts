@@ -45,7 +45,35 @@ describe('the Network tab', () => {
     // the panel says how many page passes it holds, and the table names its columns in the order of the row
     expect(html).toContain('>Requests by page <span>1 page pass</span></h2>');
     const heads = [...html.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
-    expect(heads).toEqual(['Route', 'Width', 'Requests', 'Transfer', 'Failed', 'Third party', 'Slowest calls', 'Log']);
+    expect(heads).toEqual(['Route', 'Width', 'Requests', 'Transfer', 'Failed', 'Third party', 'Slowest call', 'Log']);
+  });
+
+  it('a path over 36 characters is cut to 35 and an ellipsis, in the failed list and in the slowest call; 36 is shown whole', () => {
+    const exact = '/api/' + 'a'.repeat(31); // 36 characters
+    const long = '/api/' + 'b'.repeat(115); // 120 characters
+    expect(exact).toHaveLength(36);
+    const row = onlyRow(withNetwork([net({ failedCount: 1, failed: [call({ path: long, status: 500 })], slowest: [call({ path: exact })] })]));
+    expect(row).toContain(`<li><code>GET ${exact}</code> 900 ms</li>`);
+    expect(row).toContain(`<li><code>GET /api/${'b'.repeat(30)}…</code> 500</li>`);
+    expect(row).not.toContain('b'.repeat(31));
+    // boundary: one character more is cut
+    const over = onlyRow(withNetwork([net({ slowest: [call({ path: `${exact}c` })] })]));
+    expect(over).toContain(`<code>GET ${exact.slice(0, 35)}…</code>`);
+  });
+
+  it('a cut never splits a surrogate pair', () => {
+    const path = `${'a'.repeat(34)}\u{1F600}bb`; // 37 code points, 38 UTF-16 units
+    const row = onlyRow(withNetwork([net({ slowest: [call({ path })] })]));
+    expect(row).toContain(`<code>GET ${'a'.repeat(34)}\u{1F600}…</code>`);
+  });
+
+  it('a pass row shows its slowest call only; the others stay in the request log', () => {
+    const slowest = [call({ path: '/api/first', ms: 900 }), call({ path: '/api/second', ms: 800 }), call({ path: '/api/third', ms: 700 })];
+    const row = onlyRow(withNetwork([net({ slowest })]));
+    expect(row).toContain('<ol><li><code>GET /api/first</code> 900 ms</li></ol>');
+    expect(row).not.toContain('/api/second');
+    expect(row).not.toContain('/api/third');
+    expect(row).toContain('<a href="requests/products@375.json">requests</a>');
   });
 
   it('the rows keep the order of the summary, one per page pass, and each carries its width', () => {
