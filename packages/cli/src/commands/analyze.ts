@@ -13,7 +13,7 @@ import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
 import { runRoutes, runWidths } from './review-pack';
-import { notJson, readReport, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { notJson, readReport, readRunFile, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -214,7 +214,7 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
   // summary.md is read before anything is written, so a summary that cannot be read stops the ingest with nothing changed
   let summary: string | null = null;
   try {
-    summary = await readFile(join(dir, 'summary.md'), 'utf8');
+    summary = await readRunFile(dir, 'summary.md');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
   }

@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { join } from 'node:path';
 import { ReportSchema, type Report } from '@smokejumper/core';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
+import { isInside } from './review-paths';
 
 const SCHEMA_ISSUES_SHOWN = 5;
 
@@ -29,14 +30,34 @@ export function notJson(text: string, error: unknown): string {
   return `is not valid JSON (line ${before.split('\n').length}, column ${position - before.lastIndexOf('\n')})`;
 }
 
+/** The largest file of a run folder that `readRunFile` reads (the limit `analyze` puts on a request log). */
+export const MAX_RUN_FILE_BYTES = 20 * 1024 * 1024;
+
+/**
+ * The text of the file `rel` of the run `runDir`, which may be a downloaded artifact or a hand edit (D270): refused, with an
+ * error that says why, when the file is a symbolic link or not a regular file, is over `MAX_RUN_FILE_BYTES`, or has a real
+ * path outside the real path of `runDir` (a link in a folder above it). A missing file throws the `ENOENT` of `lstat`, so
+ * a caller can tell "missing" from "refused". Never reads through a link, so what a link points at is not copied into an output.
+ */
+export async function readRunFile(runDir: string, rel: string): Promise<string> {
+  const file = join(runDir, rel);
+  const info = await lstat(file);
+  if (info.isSymbolicLink()) throw new Error('it is a symbolic link; smokejumper does not read through links in a run folder');
+  if (!info.isFile()) throw new Error('it is not a regular file');
+  if (info.size > MAX_RUN_FILE_BYTES) throw new Error('it is larger than 20 MB');
+  const real = await realpath(file);
+  if (!isInside(await realpath(runDir), real)) throw new Error('it is not inside the run folder');
+  return readFile(real, 'utf8');
+}
+
 export async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {
   const file = join(dir, 'report.json');
   let text: string;
   try {
-    text = await readFile(file, 'utf8');
+    text = await readRunFile(dir, 'report.json');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { error: `no report.json in ${dir}` };
-    return { error: `cannot read ${file}: ${firstLine((e as Error).message)}` };
+    return { error: `cannot read ${plainLine(file)}: ${plainLine(firstLine((e as Error).message))}` };
   }
   let raw: unknown;
   try {
@@ -59,7 +80,8 @@ export async function readReport(dir: string): Promise<{ report: Report; raw: Re
 export async function replaceFiles(dir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<void> {
   const temps = files.map(([name]) => join(dir, `.${name}.${randomUUID()}.tmp`));
   try {
-    await Promise.all(files.map(([, text], i) => writeFile(temps[i] as string, text)));
+    // `wx`: a temporary file is always new; an entry already at that name (a link included) is an error, not written through
+    await Promise.all(files.map(([, text], i) => writeFile(temps[i] as string, text, { flag: 'wx' })));
     for (const [i, [name]] of files.entries()) await rename(temps[i] as string, join(dir, name));
   } finally {
     await Promise.all(temps.map((temp) => rm(temp, { force: true })));
@@ -81,24 +103,37 @@ async function runSubdir(runDir: string, realRun: string, subdir: string): Promi
   const info = await lstat(target);
   if (info.isSymbolicLink()) return { ok: false, message: `${plainLine(target)} is a symbolic link; smokejumper does not write through links in a run folder` };
   if (!info.isDirectory()) return { ok: false, message: `${plainLine(target)} is not a folder; smokejumper cannot write its files there` };
+  // A second guard: `subdir` is one name that `lstat` just showed to be a real folder, so its real path is under the real path of
+  // the run and this cannot fail today (no test reaches it). It keeps the rule if `subdir` ever has several names.
   const real = await realpath(target);
-  const rel = relative(realRun, real);
-  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+  if (!isInside(realRun, real)) {
     return { ok: false, message: `${plainLine(target)} is outside the run folder ${plainLine(runDir)}; smokejumper does not write there` };
   }
   return { ok: true, dir: real };
 }
 
+/** A name of `files` that is a folder: a rename over it fails half way, so it is refused before anything is written. */
+async function folderAmong(dir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<string | null> {
+  for (const [name] of files) {
+    const info = await lstat(join(dir, name)).catch(() => null);
+    if (info?.isDirectory() === true) return name;
+  }
+  return null;
+}
+
 /**
  * Writes `files` into the folder `subdir` of the run `runDir` (`''` for the run folder itself) without following a symbolic
  * link (D270): the run folder may be a downloaded artifact or a hand edit. `subdir` is made when it is missing; it is refused
- * when it is a link, is not a folder, or has a real path outside the real path of `runDir`, and then nothing is written. Each
- * file is written to a temporary file and renamed over its name (`replaceFiles`), so a file that is a link is replaced by a
- * regular file and what it pointed at is not written.
+ * when it is a link, is not a folder, or has a real path outside the real path of `runDir`, and a file name that is a folder is
+ * refused too; then nothing is written. Each file is written to a temporary file and renamed over its name (`replaceFiles`),
+ * so a file that is a link is replaced by a regular file and what it pointed at is not written. A `runDir` that is itself a
+ * link is followed: the user named it, and every check is against its real path.
  */
 export async function writeRunFiles(runDir: string, subdir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<RunFilesWrite> {
   const target = await runSubdir(runDir, await realpath(runDir), subdir);
   if (!target.ok) return target;
+  const folder = await folderAmong(target.dir, files);
+  if (folder !== null) return { ok: false, message: `${plainLine(join(runDir, subdir, folder))} is a folder; smokejumper cannot replace it with a file` };
   await replaceFiles(target.dir, files);
   return { ok: true };
 }

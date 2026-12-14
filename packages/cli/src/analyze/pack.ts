@@ -1,8 +1,8 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ANOMALY_KINDS } from '@smokejumper/core';
 import { shellQuote } from '../commands/review-pack';
 import { siteValue } from '../commands/review-paths';
+import { readRunFile } from '../commands/run-files';
 import { plainLine } from '../text';
 import type { AnalysisStats, CallRef, CompareHow, Flag, PageStats } from './types';
 
@@ -304,7 +304,7 @@ export type PackRead = { ok: true; citable: string[]; compare: string | null } |
 export async function readAnalysisPack(runDir: string): Promise<PackRead> {
   let text: string;
   try {
-    text = await readFile(join(runDir, 'analysis', 'pack.json'), 'utf8');
+    text = await readRunFile(runDir, join('analysis', 'pack.json'));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { ok: false, reason: 'missing' };
     throw e;

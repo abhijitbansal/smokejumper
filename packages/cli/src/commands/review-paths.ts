@@ -1,4 +1,6 @@
-import { isAbsolute, normalize, sep } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { isAbsolute, normalize, relative, resolve, sep } from 'node:path';
+import type { Report } from '@smokejumper/core';
 import { plainLine } from '../text';
 
 export const UNSAFE_PATH = 'unsafe path in report.json';
@@ -21,6 +23,60 @@ export function checkRunPath(file: string | undefined): PathCheck {
   if (isAbsolute(file)) return { problem: OUTSIDE_PATH };
   const clean = normalize(file);
   return clean === '..' || clean.startsWith(`..${sep}`) ? { problem: OUTSIDE_PATH } : { path: file };
+}
+
+/** `path` is strictly inside the folder `root` (both real paths). */
+export function isInside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/**
+ * The files of the run that a pack names are checked by their path alone (`checkRunPath`); this says whether the real path of
+ * one that exists lies outside the run, which is what a symbolic link out of the run does (D270). A file that is missing, or
+ * whose real path cannot be read, is not "outside": the pack names it as before and the reader finds it missing.
+ * `realRunDir` is `realpath(runDir)`; `rel` has passed `checkRunPath`.
+ */
+export async function resolvesOutsideRun(realRunDir: string, runDir: string, rel: string): Promise<boolean> {
+  try {
+    return !isInside(realRunDir, await realpath(resolve(runDir, rel)));
+  } catch {
+    return false;
+  }
+}
+
+/** What a file path of a report becomes when its real path leaves the run: `checkRunPath` says `OUTSIDE_PATH` for it, like any path out of the run. */
+const LINKED_OUT = '../(a symbolic link to a file outside the run)';
+
+/**
+ * `report` for the pack of `review`: a screenshot or page text (of a page pass or of a judge input) whose real path lies
+ * outside the run is replaced by a path that `checkRunPath` refuses, so the pack never names it and says why the route or the
+ * spec was left out, and one warning per file is returned. The pack tells the agent to open these files, and a link out of a
+ * downloaded run would make it read, and send to its model, a file that is not part of the run (D270).
+ */
+export async function withoutLinkedFiles(report: Report, runDir: string): Promise<{ report: Report; warnings: string[] }> {
+  const warnings: string[] = [];
+  const realRunDir = await realpath(runDir).catch(() => resolve(runDir));
+  const safe = async (where: string, file: string | undefined): Promise<string | undefined> => {
+    const checked = checkRunPath(file);
+    if (file === undefined || checked === undefined || !('path' in checked)) return file;
+    if (!(await resolvesOutsideRun(realRunDir, runDir, checked.path))) return file;
+    warnings.push(`${where}: ${file}: resolves outside the run folder and is left out of the pack`);
+    return LINKED_OUT;
+  };
+  const pages = [];
+  for (const page of report.pages) {
+    const where = `${page.route} at ${page.viewport}`;
+    const screenshot = await safe(where, page.screenshot);
+    const snapshot = await safe(where, page.snapshot);
+    pages.push({ ...page, ...(screenshot === undefined ? {} : { screenshot }), ...(snapshot === undefined ? {} : { snapshot }) });
+  }
+  const judgeInputs = [];
+  for (const input of report.judgeInputs ?? []) {
+    const where = `spec ${input.specId}`;
+    judgeInputs.push({ ...input, screenshot: (await safe(where, input.screenshot)) ?? input.screenshot, snapshot: (await safe(where, input.snapshot)) ?? input.snapshot });
+  }
+  return { report: { ...report, pages, ...(report.judgeInputs === undefined ? {} : { judgeInputs }) }, warnings };
 }
 
 /**

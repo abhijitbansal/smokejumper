@@ -1,7 +1,7 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import type { PageResult, Report } from '@smokejumper/core';
-import { checkRunPath, OUTSIDE_PATH } from '../commands/review-paths';
+import { checkRunPath, isInside, OUTSIDE_PATH, resolvesOutsideRun } from '../commands/review-paths';
 import { buildPageStats, parseRequestLog } from './stats';
 import type { AnalysisStats, PageStats } from './types';
 
@@ -19,16 +19,12 @@ const REASON = {
   tooLarge: 'request log larger than 20 MB',
   unreadable: 'request log could not be read',
   notAList: 'request log is not a JSON array',
+  linkedOut: 'resolves outside the run folder and is left out of the pack',
 } as const;
 
 type Located = { ok: true; file: string } | { ok: false; reason: string; warn: boolean };
 
 const isMissing = (e: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((e as NodeJS.ErrnoException).code ?? '');
-
-const isInside = (root: string, path: string): boolean => {
-  const rel = relative(root, path);
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-};
 
 /**
  * The real file a page's request log path names, only when the path is relative, stays inside the run directory and so does
@@ -61,14 +57,22 @@ async function readLogText(file: string): Promise<{ text: string } | { reason: s
   }
 }
 
-/** `page` with the screenshot paths the pack may name: one that `checkRunPath` refuses is left out. */
-function withSafeScreenshots(page: PageResult): PageResult {
+/**
+ * `page` with the screenshot paths the pack may name: one that `checkRunPath` refuses is left out, and so is one whose real
+ * path lies outside the run (a symbolic link), with a warning, because the pack tells the agent to open the file.
+ */
+async function withSafeScreenshots(realRunDir: string, runDir: string, page: PageResult, warnings: string[]): Promise<PageResult> {
   const { screenshot, screenshotFull, ...rest } = page;
-  const safe = (file: string | undefined): string | undefined => {
+  const safe = async (file: string | undefined): Promise<string | undefined> => {
     const checked = checkRunPath(file);
-    return checked !== undefined && 'path' in checked ? checked.path : undefined;
+    if (checked === undefined || !('path' in checked)) return undefined;
+    if (await resolvesOutsideRun(realRunDir, runDir, checked.path)) {
+      warnings.push(`${page.route} at ${page.viewport}: ${checked.path}: ${REASON.linkedOut}`);
+      return undefined;
+    }
+    return checked.path;
   };
-  const kept = { screenshot: safe(screenshot), screenshotFull: safe(screenshotFull) };
+  const kept = { screenshot: await safe(screenshot), screenshotFull: await safe(screenshotFull) };
   return { ...rest, ...(kept.screenshot === undefined ? {} : { screenshot: kept.screenshot }), ...(kept.screenshotFull === undefined ? {} : { screenshotFull: kept.screenshotFull }) };
 }
 
@@ -119,7 +123,7 @@ export async function readRunPages(dir: string, report: Report): Promise<{ pages
       continue;
     }
     if (parsed.dropped > 0) warnings.push(`${where}: ${parsed.dropped} entries of ${page.requestLog} were not read`);
-    pages.push(buildPageStats(withSafeScreenshots(page), parsed.entries, report.findings));
+    pages.push(buildPageStats(await withSafeScreenshots(realRunDir, dir, page, warnings), parsed.entries, report.findings));
   }
   return { pages, notAnalyzed, warnings };
 }

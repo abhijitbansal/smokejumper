@@ -718,20 +718,82 @@ describe('review never writes through a symbolic link in the run folder (D270)',
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
   });
 
-  it('--ingest with report.json a link to a file: the file is not written and the run gets a regular report.json', async () => {
+  describe('--ingest reads no run file through a link', () => {
+    /** A run with a pack (so `review/` exists) and an empty answer. */
+    async function ingestable() {
+      const p = await project();
+      expect((await review(p.cwd, [p.dir])).code).toBe(0);
+      const answer = join(p.dir, 'review', 'answer.json');
+      await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings: [] }));
+      return { ...p, answer };
+    }
+
+    it('a run that is not linked takes the answer (positive control)', async () => {
+      const { cwd, dir, answer } = await ingestable();
+      expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+      expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')).review.findings).toEqual([]);
+    });
+
+    it.each(['report.json', 'review/pack.json'])('%s a link to a file: exit 2, nothing is written and the link stays', async (name) => {
+      const { cwd, dir, answer } = await ingestable();
+      const { folder } = await outsideFolder();
+      const outside = join(folder, 'moved');
+      const bytes = await readFile(join(dir, name), 'utf8');
+      await writeFile(outside, bytes);
+      await rm(join(dir, name));
+      await symlink(outside, join(dir, name));
+      const r = await review(cwd, [dir, '--ingest', answer]);
+      expect(r).toMatchObject({ code: 2, stdout: '' });
+      expect(r.stderr).toBe(`error: cannot read ${join(dir, name)}: it is a symbolic link; smokejumper does not read through links in a run folder\n`);
+      expect(await readFile(outside, 'utf8')).toBe(bytes);
+      expect((await lstat(join(dir, name))).isSymbolicLink()).toBe(true);
+    });
+
+    it('report.html a link to a file: the file is not written and the run gets a regular report.html', async () => {
+      const { cwd, dir, answer } = await ingestable();
+      const { folder } = await outsideFolder();
+      const outside = join(folder, 'report.html');
+      await writeFile(outside, OUTSIDE_BYTES);
+      await rm(join(dir, 'report.html'));
+      await symlink(outside, join(dir, 'report.html'));
+      expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+      expect(await readFile(outside, 'utf8')).toBe(OUTSIDE_BYTES);
+      expect((await lstat(join(dir, 'report.html'))).isFile()).toBe(true);
+    });
+  });
+
+  it('review/pack.md that is a folder: exit 2 with a message, and nothing else is written', async () => {
     const { cwd, dir } = await project();
-    const { folder } = await outsideFolder();
-    const outsideReport = join(folder, 'report.json');
-    await writeFile(outsideReport, await readFile(join(dir, 'report.json'), 'utf8'));
-    await rm(join(dir, 'report.json'));
-    await symlink(outsideReport, join(dir, 'report.json'));
-    const before = await readFile(outsideReport, 'utf8');
-    await mkdir(join(dir, 'review'));
-    const answer = join(dir, 'review', 'answer.json');
-    await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings: [] }));
-    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
-    expect(await readFile(outsideReport, 'utf8')).toBe(before);
-    expect((await lstat(join(dir, 'report.json'))).isFile()).toBe(true);
-    expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')).review.findings).toEqual([]);
+    await mkdir(join(dir, 'review', 'pack.md'), { recursive: true });
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 2, stdout: '', stderr: `error: ${join(dir, 'review', 'pack.md')} is a folder; smokejumper cannot replace it with a file\n` });
+    expect(await readdir(join(dir, 'review'))).toEqual(['pack.md']);
+  });
+
+  it('a screenshot and a page text that are links to files outside the run are not named in the pack', async () => {
+    const { cwd, dir } = await project();
+    const { file } = await outsideFolder();
+    for (const name of ['screenshots/pricing@375.png', 'snapshots/pricing@1440.yml']) {
+      await rm(join(dir, name));
+      await symlink(file, join(dir, name));
+    }
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      [
+        'warning: /pricing at 375: screenshots/pricing@375.png: resolves outside the run folder and is left out of the pack',
+        'warning: /pricing at 1440: snapshots/pricing@1440.yml: resolves outside the run folder and is left out of the pack',
+        '',
+      ].join('\n'),
+    );
+    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    const pack = await readFile(join(dir, 'review', 'pack.json'), 'utf8');
+    for (const text of [md, pack]) {
+      expect(text).not.toContain('pricing@375.png');
+      expect(text).not.toContain('pricing@1440.yml');
+      // positive control: the files that are files of the run are named
+      expect(text).toContain('pricing@1440.png');
+      expect(text).toContain('about@1440.yml');
+    }
   });
 });

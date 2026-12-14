@@ -559,22 +559,134 @@ describe('analyze never writes through a symbolic link in the run folder (D270)'
     expect((await readdir(newer)).sort()).toEqual([...RUN_FILES, 'analysis'].sort());
   });
 
-  it('--ingest with report.json a link to a file: the file is not written and the run gets a regular report.json', async () => {
+  it('--print with analysis/stats.json a link to a file: the file is not written and the run gets a regular stats.json', async () => {
     const { cwd, newer } = await twoRuns();
-    expect((await analyze(cwd, [])).code).toBe(0);
+    const { file } = await outsideFolder();
+    await mkdir(join(newer, 'analysis'));
+    await symlink(file, join(newer, 'analysis', 'stats.json'));
+    expect((await analyze(cwd, ['--print'])).code).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+    expect((await lstat(join(newer, 'analysis', 'stats.json'))).isFile()).toBe(true);
+    expect((await statsOf(newer)).pages.map((p) => p.route)).toEqual(['/a', '/b']);
+  });
+
+  it('analysis/pack.md that is a folder: exit 2 with a message, and stats.json is not written', async () => {
+    const { cwd, newer } = await twoRuns();
+    await mkdir(join(newer, 'analysis', 'pack.md'), { recursive: true });
+    const r = await analyze(cwd, []);
+    expect(r).toMatchObject({ code: 2, stdout: '', stderr: `error: ${join(newer, 'analysis', 'pack.md')} is a folder; smokejumper cannot replace it with a file\n` });
+    expect(await readdir(join(newer, 'analysis'))).toEqual(['pack.md']);
+  });
+
+  describe('--ingest reads no run file through a link', () => {
+    const ANSWER = { reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, anomalies: [] };
+
+    /** The newer run of `twoRuns`, analyzed once so it has a pack, and an empty answer next to it. */
+    async function ingestable() {
+      const p = await twoRuns();
+      expect((await analyze(p.cwd, [])).code).toBe(0);
+      const answer = join(p.newer, 'analysis', 'answer.json');
+      await writeFile(answer, JSON.stringify(ANSWER));
+      const run = (): Promise<{ code: number; stdout: string; stderr: string }> => analyze(p.cwd, [p.newer, '--ingest', answer]);
+      return { ...p, run };
+    }
+
+    /** Moves `name` of the run to an outside folder and leaves a link to it; returns the outside file and its bytes. */
+    async function linkOut(dir: string, name: string): Promise<{ file: string; bytes: string }> {
+      const { folder } = await outsideFolder();
+      const file = join(folder, name.replace(/\//g, '_'));
+      const bytes = await readFile(join(dir, name), 'utf8');
+      await writeFile(file, bytes);
+      await rm(join(dir, name));
+      await symlink(file, join(dir, name));
+      return { file, bytes };
+    }
+
+    it('a run that is not linked takes the answer (positive control)', async () => {
+      const { newer, run } = await ingestable();
+      expect((await run()).code).toBe(0);
+      expect(JSON.parse(await readFile(join(newer, 'report.json'), 'utf8')).analysis.anomalies).toEqual([]);
+    });
+
+    it.each(['summary.md', 'report.json', 'analysis/pack.json'])('%s a link to a file: exit 2, nothing is written and the link stays', async (name) => {
+      const { newer, run } = await ingestable();
+      const outside = await linkOut(newer, name);
+      const before = await readFile(join(newer, 'report.json'), 'utf8');
+      const r = await run();
+      expect(r).toMatchObject({ code: 2, stdout: '' });
+      expect(r.stderr).toBe(`error: cannot read ${join(newer, name)}: it is a symbolic link; smokejumper does not read through links in a run folder\n`);
+      expect(await readFile(outside.file, 'utf8')).toBe(outside.bytes);
+      expect((await lstat(join(newer, name))).isSymbolicLink()).toBe(true);
+      expect(await readFile(join(newer, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    it('analysis that is a link to a folder holding a pack: the pack is not read', async () => {
+      const { cwd, newer } = await ingestable();
+      const { folder } = await outsideFolder();
+      await rm(join(newer, 'analysis', 'answer.json'));
+      const answer = join(folder, 'answer.json');
+      await writeFile(answer, JSON.stringify(ANSWER));
+      await writeFile(join(folder, 'pack.json'), await readFile(join(newer, 'analysis', 'pack.json'), 'utf8'));
+      await rm(join(newer, 'analysis'), { recursive: true });
+      await symlink(folder, join(newer, 'analysis'));
+      const r = await analyze(cwd, [newer, '--ingest', answer]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(`cannot read ${join(newer, 'analysis', 'pack.json')}: it is not inside the run folder`);
+    });
+
+    it('summary.md that is a folder: exit 2 and it stays', async () => {
+      const { newer, run } = await ingestable();
+      await rm(join(newer, 'summary.md'));
+      await mkdir(join(newer, 'summary.md'));
+      const r = await run();
+      expect(r).toMatchObject({ code: 2, stderr: `error: cannot read ${join(newer, 'summary.md')}: it is not a regular file\n` });
+    });
+
+    it('summary.md over 20 MB: exit 2, it is not read', async () => {
+      const { newer, run } = await ingestable();
+      await truncate(join(newer, 'summary.md'), TWENTY_MB + 1);
+      const r = await run();
+      expect(r).toMatchObject({ code: 2, stderr: `error: cannot read ${join(newer, 'summary.md')}: it is larger than 20 MB\n` });
+      expect((await lstat(join(newer, 'summary.md'))).size).toBe(TWENTY_MB + 1);
+    });
+
+    it('summary.md of exactly 20 MB is read (the other side of the limit)', async () => {
+      const { newer, run } = await ingestable();
+      await truncate(join(newer, 'summary.md'), TWENTY_MB);
+      expect((await run()).code).toBe(0);
+    });
+
+    it('report.html a link to a file: the file is not written and the run gets a regular report.html', async () => {
+      const { newer, run } = await ingestable();
+      const outside = await linkOut(newer, 'report.html');
+      expect((await run()).code).toBe(0);
+      expect(await readFile(outside.file, 'utf8')).toBe(outside.bytes);
+      expect((await lstat(join(newer, 'report.html'))).isFile()).toBe(true);
+      expect(await readFile(join(newer, 'report.html'), 'utf8')).not.toBe(outside.bytes);
+    });
+  });
+
+  it('a screenshot that is a link to a file outside the run is not named in the pack', async () => {
+    const cwd = await makeTempDir('sj-analyze-');
+    const runsDir = join(cwd, '.smokejumper', 'runs');
+    const id = '20261213-100000-a1b1';
     const { folder } = await outsideFolder();
-    const outsideReport = join(folder, 'report.json');
-    await writeFile(outsideReport, await readFile(join(newer, 'report.json'), 'utf8'));
-    await rm(join(newer, 'report.json'));
-    await symlink(outsideReport, join(newer, 'report.json'));
-    const before = await readFile(outsideReport, 'utf8');
-    const answer = join(newer, 'analysis', 'answer.json');
-    await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, anomalies: [] }));
-    const r = await analyze(cwd, [newer, '--ingest', answer]);
+    const secret = join(folder, 'precious.txt');
+    const dir = await writeRun(runsDir, id, reportOf(id, [pageOf('/a', 1440, { screenshot: 'screenshots/a@1440.png', screenshotFull: 'screenshots/a-full@1440.png' })]), {
+      'requests/a@1440.json': [entry()],
+      'screenshots/a-full@1440.png': 'png bytes',
+    });
+    await symlink(secret, join(dir, 'screenshots', 'a@1440.png'));
+    const r = await analyze(cwd, []);
     expect(r.code).toBe(0);
-    expect(await readFile(outsideReport, 'utf8')).toBe(before);
-    expect((await lstat(join(newer, 'report.json'))).isFile()).toBe(true);
-    expect(JSON.parse(await readFile(join(newer, 'report.json'), 'utf8')).analysis.anomalies).toEqual([]);
+    expect(r.stderr).toContain('warning: /a at 1440: screenshots/a@1440.png: resolves outside the run folder and is left out of the pack\n');
+    const pack = await readFile(join(dir, 'analysis', 'pack.json'), 'utf8');
+    const md = await readFile(join(dir, 'analysis', 'pack.md'), 'utf8');
+    for (const text of [pack, md]) {
+      expect(text).not.toContain('a@1440.png');
+      // positive control: the screenshot that is a file of the run is named
+      expect(text).toContain('a-full@1440.png');
+    }
   });
 });
 

@@ -7,6 +7,7 @@ import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { parseViewports } from './crawl';
+import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
@@ -192,11 +193,14 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       return usageError(io, `--widths: the run has no page at ${missing.join(', ')} (widths in this run: ${inRun.join(', ') || 'none'})`);
     }
 
+    // a file that is a link out of the run is never named in the pack: the agent is told to open every file it names (D270)
+    const linked = await withoutLinkedFiles(report, dir);
+    for (const text of linked.warnings) io.err(`warning: ${plainLine(text)}\n`);
     const judge = (report.judgeInputs ?? []).length > 0 ? await loadPackSpecs(io, options) : { specs: null, configPath: null };
     const judgeOnly = options.judgeOnly === true;
-    const pack = buildReviewPack(report, dir, { maxPages, ...(widths ? { widths } : {}), specs: judge.specs, configPath: judge.configPath, judgeOnly });
+    const pack = buildReviewPack(linked.report, dir, { maxPages, ...(widths ? { widths } : {}), specs: judge.specs, configPath: judge.configPath, judgeOnly });
     // why there is no invariants section, when that is not a spec's reason: it goes to pack.md and the error, not to pack.json
-    const note = buildJudgeSection(report, dir, judge.specs).note;
+    const note = buildJudgeSection(linked.report, dir, judge.specs).note;
     if (judgeOnly && pack.invariants.length === 0) {
       const why = note !== undefined ? ` ${note}` : pack.notJudgeable.map((n) => `\n  ${plainLine(n.specId)} (${plainLine(n.route)}): ${plainLine(n.reason)}`).join('');
       return usageError(io, `nothing to judge:${why}`);

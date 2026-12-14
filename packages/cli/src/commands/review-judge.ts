@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { redactText, type Report } from '@smokejumper/core';
 import type { Spec } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { checkRunPath, OUTSIDE_PATH, siteValue, type PathProblem } from './review-paths';
+import { readRunFile } from './run-files';
 
 /** One spec whose invariants an agent judges: what the pack holds, frozen at pack time (the ingest reads this, not the spec file). */
 export interface JudgeEntry {
@@ -215,7 +215,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 export async function readPackedJudge(runDir: string): Promise<PackedJudge | undefined> {
   let text: string;
   try {
-    text = await readFile(join(runDir, 'review', 'pack.json'), 'utf8');
+    text = await readRunFile(runDir, join('review', 'pack.json'));
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw e;
