@@ -36,6 +36,8 @@ const OLD = new Map([
 ]);
 // OLD without the one file a newer bundle dropped.
 const OLD_MINUS_GONE = new Map([['smokejumper', tree({ 'SKILL.md': '# old\n', 'references/a.md': 'a\n' })]]);
+// NEW plus one file a newer bundle adds.
+const NEWER = new Map([['smokejumper', tree({ ...NEW_FILES, 'references/b.md': 'b\n' })]]);
 // sha256 of the two-line listing `<sha256 of file>  <path>` (shasum -a 256), sorted by path.
 const TREE_HASH = '027c33335d07dc3d659c904a16e40ab6245e5a974fa7a2450531a0551b957205';
 // What install writes for NEW: the tree hash plus the bundled paths the hash covers.
@@ -317,6 +319,46 @@ describe('installSkills', () => {
     expect(await text(join(dir, 'notes.md'))).toBe('mine\n');
   });
 
+  it('installSkills skips an older copy when the user keeps a different file where the new bundle adds one, and writes nothing', async () => {
+    const root = await freshRoot();
+    await installSkills(OLD_MINUS_GONE, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
+    const dir = skillDir(root, 'claude');
+    await write(join(dir, 'references/b.md'), 'mine\n');
+    const markerBefore = await markerText(root, 'claude');
+
+    const results = await installSkills(NEWER, optionsFor(root, { agents: ['claude'] }));
+
+    expect(results[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['references/b.md'] });
+    expect(await text(join(dir, 'references/b.md'))).toBe('mine\n');
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# old\n');
+    expect(await markerText(root, 'claude')).toBe(markerBefore);
+  });
+
+  it('installSkills with force replaces the user\'s file where the new bundle adds one', async () => {
+    const root = await freshRoot();
+    await installSkills(OLD_MINUS_GONE, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
+    const dir = skillDir(root, 'claude');
+    await write(join(dir, 'references/b.md'), 'mine\n');
+
+    const results = await installSkills(NEWER, optionsFor(root, { agents: ['claude'], force: true }));
+
+    expect(results[0]).toMatchObject({ outcome: 'updated' });
+    expect(await text(join(dir, 'references/b.md'))).toBe('b\n');
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# s\n');
+  });
+
+  it('installSkills updates an older copy when the user already holds the exact file the new bundle adds', async () => {
+    const root = await freshRoot();
+    await installSkills(OLD_MINUS_GONE, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
+    const dir = skillDir(root, 'claude');
+    await write(join(dir, 'references/b.md'), 'b\r\n');
+
+    const results = await installSkills(NEWER, optionsFor(root, { agents: ['claude'] }));
+
+    expect(results[0]).toMatchObject({ outcome: 'updated', modified: [] });
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# s\n');
+  });
+
   it('installSkills leaves a current copy with a file of the user\'s own as unchanged and keeps its marker', async () => {
     const root = await freshRoot();
     await installSkills(NEW, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
@@ -559,6 +601,16 @@ describe('skillStatus', () => {
       },
       bundle: NEW,
       state: 'outdated',
+      installedVersion: '0.1.0',
+    },
+    {
+      name: 'a pristine older copy plus a different user file where the bundle adds one',
+      prepare: async (root) => {
+        await installSkills(OLD_MINUS_GONE, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
+        await write(join(skillDir(root, 'claude'), 'references/b.md'), 'mine\n');
+      },
+      bundle: NEWER,
+      state: 'modified',
       installedVersion: '0.1.0',
     },
     {

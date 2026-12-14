@@ -79,6 +79,7 @@ type Comparison =
   | { kind: 'superset' }
   | { kind: 'incomplete'; missing: string[] }
   | { kind: 'edited'; modified: string[]; missing: string[] };
+// 'edited': `modified` is every differing bundled file, or, for a pristine older copy, only the user's files the update would overwrite.
 
 /**
  * When the marker vouches for the installed copy: the files it names (the whole folder for a marker without a path
@@ -106,8 +107,15 @@ function compare(bundled: SkillTree, installed: SkillTree, marker: SkillMarker |
   const allBundledEqual = modified.length === 0 && missing.length === 0;
   if (allBundledEqual && installed.size === bundled.size) return { kind: 'equal' };
   const obsolete = pristineObsolete(bundled, installed, marker);
-  // Pristine, but nothing to write or delete: the files that are there already are the bundled ones.
-  if (obsolete !== null && !(allBundledEqual && obsolete.length === 0)) return { kind: 'pristine', obsolete };
+  if (obsolete !== null) {
+    // The marker vouches only for the files it names. A different file of the user's at a path the bundle now adds is
+    // theirs, not an old bundled file: an update would overwrite it.
+    const vouched = new Set(marker!.files ?? installed.keys());
+    const theirs = modified.filter((path) => !vouched.has(path));
+    if (theirs.length > 0) return { kind: 'edited', modified: theirs, missing };
+    // Pristine, but nothing to write or delete: the files that are there already are the bundled ones.
+    if (!(allBundledEqual && obsolete.length === 0)) return { kind: 'pristine', obsolete };
+  }
   if (allBundledEqual) return { kind: 'superset' };
   if (modified.length === 0) return { kind: 'incomplete', missing };
   return { kind: 'edited', modified, missing };
