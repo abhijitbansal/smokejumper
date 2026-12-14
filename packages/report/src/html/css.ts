@@ -114,6 +114,10 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .totals{margin:8px 0}
 @media (min-width:900px){
 .cols{display:grid;grid-template-columns:600px 1fr;gap:48px}
+/* the search and the width sit at the right of the tab bar, on the row of the tabs; narrow screens keep them stacked under it */
+.tabs{display:flex;flex-wrap:wrap;align-items:flex-end}
+.tools{flex-wrap:nowrap;margin-left:auto;padding:6px 0}
+.tools input{flex:none;width:14rem}
 }
 footer{margin-top:40px;padding:12px 0;border-top:1px solid var(--hair)}
 footer p{margin:0}

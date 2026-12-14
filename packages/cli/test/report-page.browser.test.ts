@@ -71,6 +71,35 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
+  it('at 1440 the search and width controls sit at the right of the tab bar, on its row; at 375 they stack under it', async () => {
+    const wide = await open(failServer, WIDE);
+    try {
+      const list = await box(wide.page, 'nav.tabs ul');
+      const search = await box(wide.page, '#q');
+      const width = await box(wide.page, '#w');
+      const nav = await box(wide.page, 'nav.tabs');
+      const lastTab = await box(wide.page, 'nav.tabs li:last-child a');
+      // on the row of the tabs: the controls start above the bottom of the tab list and right of its last tab
+      expect(search.y).toBeLessThan(list.y + list.height);
+      expect(width.y).toBeLessThan(list.y + list.height);
+      expect(search.x).toBeGreaterThanOrEqual(lastTab.x + lastTab.width);
+      // at the right edge of the bar, and inside it
+      expect(nav.x + nav.width - (width.x + width.width)).toBeLessThanOrEqual(1);
+      expect(nav.y + nav.height).toBeGreaterThanOrEqual(search.y + search.height);
+    } finally {
+      await wide.close();
+    }
+    // control: on a phone the controls are under the tab list, as before
+    const narrow = await open(failServer, 375);
+    try {
+      const list = await box(narrow.page, 'nav.tabs ul');
+      const search = await box(narrow.page, '#q');
+      expect(search.y).toBeGreaterThanOrEqual(list.y + list.height);
+    } finally {
+      await narrow.close();
+    }
+  });
+
   it('the page is ink on white, and only the failing verdict is red', async () => {
     const colours = async (server: TestServer) => {
       const { page, close } = await open(server, WIDE);
