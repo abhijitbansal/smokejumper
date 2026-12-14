@@ -72,7 +72,7 @@ products-id:
   latest.txt                the latest run id
   <run id>/
     report.json             the report
-    report.html             the same report as one page
+    report.html             the report as one page: verdict, tabs, search, evidence
     junit.xml               one test suite per route
     summary.md              the pull request comment body
     screenshots/            the viewport of each page pass and of each finding

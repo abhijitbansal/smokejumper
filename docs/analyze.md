@@ -77,7 +77,7 @@ A run with fewer than 5 pages at a width has no outlier for that width, and page
 
 ## The answer format
 
-The agent that reads `pack.md` writes one JSON file, `<run dir>/analysis/answer.json`, and `smokejumper analyze --ingest <file>` attaches it to the run's `report.json` as `analysis`, to `report.html` as the section "Anomalies (advisory)" and to `summary.md` as a block between `<!-- smokejumper:anomalies -->` and `<!-- /smokejumper:anomalies -->`. The anomalies are advisory: they never change `summary`, `junit.xml` or the exit code of the run. `anomalies.schema.json` in the same folder is the JSON Schema of the file.
+The agent that reads `pack.md` writes one JSON file, `<run dir>/analysis/answer.json`, and `smokejumper analyze --ingest <file>` attaches it to the run's `report.json` as `analysis`, to `report.html` as the section "Anomalies (advisory)" in its Anomalies tab and to `summary.md` as a block between `<!-- smokejumper:anomalies -->` and `<!-- /smokejumper:anomalies -->`. The anomalies are advisory: they never change `summary`, `junit.xml` or the exit code of the run. `anomalies.schema.json` in the same folder is the JSON Schema of the file.
 
 ```json
 {
