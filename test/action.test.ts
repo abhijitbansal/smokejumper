@@ -271,12 +271,14 @@ describe('action.yml shape', () => {
     }
   });
 
-  it('exposes the exit code, the run id and the report path as outputs of the run step', () => {
+  // GitHub expressions have no replace function, so a later job cannot derive the artifact name from run-id.
+  it('exposes the exit code, the run id, the artifact name and the report path as outputs of the run step', () => {
     const { action } = loadAction() as { action: Action & { outputs?: Record<string, { description?: string; value?: string }> } };
-    expect(Object.keys(action.outputs ?? {}).sort()).toEqual(['exit-code', 'report', 'run-id']);
+    expect(Object.keys(action.outputs ?? {}).sort()).toEqual(['artifact-name', 'exit-code', 'report', 'run-id']);
     expect(Object.fromEntries(Object.entries(action.outputs ?? {}).map(([k, v]) => [k, v.value]))).toEqual({
       'exit-code': '${{ steps.run.outputs.exit-code }}',
       'run-id': '${{ steps.run.outputs.run-id }}',
+      'artifact-name': '${{ steps.run.outputs.artifact-name }}',
       report: '${{ steps.run.outputs.report }}',
     });
     for (const [name, output] of Object.entries(action.outputs ?? {})) expect(output.description, `outputs.${name}.description`).toMatch(/\S/);

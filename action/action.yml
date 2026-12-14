@@ -65,6 +65,9 @@ outputs:
   run-id:
     description: Id of the run directory this job wrote. Empty when it wrote none.
     value: ${{ steps.run.outputs.run-id }}
+  artifact-name:
+    description: Name of the artifact this job uploaded, `smokejumper-<run-id>` with `/` written as `-`. Use it to download the artifact in a later job. Empty when no run directory was written.
+    value: ${{ steps.run.outputs.artifact-name }}
   report:
     description: Path of the report.json this job wrote. Empty when it wrote none.
     value: ${{ steps.run.outputs.report }}
