@@ -1,4 +1,5 @@
 import { relative, resolve } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { isMap, isNode, isScalar, LineCounter, parseDocument, type Pair } from 'yaml';
 import { SpecError, type SpecWarning } from './errors';
 import { collectLines, toPosix, validateSpecData } from './parse';
@@ -99,4 +100,30 @@ export function parseSpecsYaml(
     }
   }
   return { specs, errors, warnings };
+}
+
+/** The top-level entries of a specs file as id -> parsed value, or null when the text has a YAML error or is not a mapping. */
+function entryValues(text: string): Map<string, unknown> | null {
+  const doc = parseDocument(text.replace(/^﻿/, '').replace(/\r\n?/g, '\n'), { prettyErrors: false, uniqueKeys: true });
+  if (doc.errors.length > 0) return null;
+  const entries = new Map<string, unknown>();
+  if (doc.contents === null) return entries;
+  if (!isMap(doc.contents)) return null;
+  for (const pair of doc.contents.items as Pair[]) {
+    const id = isScalar(pair.key) ? (pair.key.source ?? String(pair.key.value)) : String(pair.key);
+    entries.set(id, isNode(pair.value) ? pair.value.toJS(doc) : pair.value);
+  }
+  return entries;
+}
+
+/**
+ * Ids of `headText` whose entry is absent from `baseText` or differs from it. Entries are compared by their parsed
+ * values, so comments, blank lines, entry order, key order and quoting never count. Ids only in the base are not
+ * returned. null: one of the texts has a YAML error or is not a mapping.
+ */
+export function changedYamlSpecIds(baseText: string, headText: string): string[] | null {
+  const base = entryValues(baseText);
+  const head = entryValues(headText);
+  if (base === null || head === null) return null;
+  return [...head].filter(([id, value]) => !base.has(id) || !isDeepStrictEqual(base.get(id), value)).map(([id]) => id);
 }

@@ -1,5 +1,8 @@
+import { fc, it as propIt } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { parseSpecsYaml } from '../src/index';
+import { changedYamlSpecIds, parseSpecsYaml } from '../src/index';
+
+const word = fc.stringMatching(/^[a-z][a-z0-9-]{0,7}$/);
 
 const FILE = '/r/specs/specs.yaml';
 const parse = (text: string) => parseSpecsYaml(text, FILE, '/r');
@@ -71,4 +74,44 @@ describe('parseSpecsYaml', () => {
       ['a', 4],
     ]);
   });
+});
+
+describe('changedYamlSpecIds', () => {
+  const BASE = 'a:\n  route: /a\n  purpose: A\nb:\n  route: /b\n  purpose: B\n';
+  it('returns only the id whose entry changed', () =>
+    expect(changedYamlSpecIds(BASE, BASE.replace('purpose: B', 'purpose: B2'))).toEqual(['b']));
+  it('ignores comments, blank lines, entry order, key order and quoting', () =>
+    expect(changedYamlSpecIds(BASE, '# note\nb:\n  purpose: "B"\n  route: /b\n\na:\n  route: /a # home\n  purpose: A\n')).toEqual([]));
+  it('returns an added id and never a removed one', () =>
+    expect(changedYamlSpecIds(BASE, 'a:\n  route: /a\n  purpose: A\nc:\n  route: /c\n  purpose: C\n')).toEqual(['c']));
+  it('returns every id when the base is empty', () => expect(changedYamlSpecIds('', BASE)).toEqual(['a', 'b']));
+  it('returns every id when the base is only comments', () => expect(changedYamlSpecIds('# none yet\n', BASE)).toEqual(['a', 'b']));
+  it('returns nothing when the head is empty (every entry was removed)', () => expect(changedYamlSpecIds(BASE, '')).toEqual([]));
+  it.each([['a: [\n'], ['- a\n'], ['a:\n  route: /a\n---\nb:\n  route: /b\n']])('returns null for the base text %j', (base) =>
+    expect(changedYamlSpecIds(base, BASE)).toBeNull(),
+  );
+  it.each([['a: [\n'], ['- a\n'], ['just text\n']])('returns null for the head text %j', (head) =>
+    expect(changedYamlSpecIds(BASE, head)).toBeNull(),
+  );
+  it('takes an id as written: a numeric-looking id is "01", never 1', () =>
+    expect(changedYamlSpecIds('01:\n  route: /a\n  purpose: A\n', '01:\n  route: /a\n  purpose: B\n')).toEqual(['01']));
+  it('reads a CRLF file with a BOM as the same file as its LF form', () =>
+    expect(changedYamlSpecIds(BASE, `\uFEFF${BASE.replace(/\n/g, '\r\n')}`)).toEqual([]));
+  it('counts a changed nested value (a list item) as a change of that entry only', () => {
+    const base = 'a:\n  route: /a\n  purpose: A\n  sources:\n    - src/a/**\nb:\n  route: /b\n  purpose: B\n';
+    expect(changedYamlSpecIds(base, base.replace('src/a/**', 'src/b/**'))).toEqual(['a']);
+  });
+  it('tells a string from a number: purpose 1 is not purpose "1"', () =>
+    expect(changedYamlSpecIds('a:\n  route: /a\n  purpose: "1"\n', 'a:\n  route: /a\n  purpose: 1\n')).toEqual(['a']));
+  propIt.prop([fc.uniqueArray(word, { minLength: 1, maxLength: 5 }), fc.stringMatching(/^[A-Za-z0-9 ]{1,12}$/)])(
+    'returns [] for the same text and exactly the id whose purpose changed',
+    (ids, purpose) => {
+      const file = (purposeOf: (id: string) => string) =>
+        ids.map((id) => `${id}:\n  route: /${id}\n  purpose: ${JSON.stringify(purposeOf(id))}\n`).join('');
+      const same = file((id) => `p ${id}`);
+      expect(changedYamlSpecIds(same, same)).toEqual([]);
+      const target = ids[0] as string;
+      expect(changedYamlSpecIds(same, file((id) => (id === target ? `${purpose}!` : `p ${id}`)))).toEqual([target]);
+    },
+  );
 });
