@@ -31,7 +31,10 @@ export const DEV_SERVER_SKIPPED: readonly PerfAuditId[] = [
 
 /** Config `perf.*`: the thresholds of the audits. 1 KB is 1,024 bytes. */
 export interface PerfThresholds {
-  /** An image whose natural width is more than this many times its rendered width. */
+  /**
+   * An image whose natural pixels (width times height) are more than this many times the pixels it is shown at
+   * (rendered area times the device pixel ratio squared). An area ratio, not a width ratio: 4 flags 2 times wider and taller.
+   */
   oversizedImageRatio: number;
   oversizedImageMinKb: number;
   uncompressedTextMinKb: number;

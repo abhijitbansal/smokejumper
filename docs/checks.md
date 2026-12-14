@@ -205,8 +205,8 @@ A spec's [`budgets`](specs.md#budgets) add up to four rules, checked at every vi
   - `lighthouse: <route>: <first line of the error>`: a route whose run threw; the next route still runs.
   - `lighthouse: skipped <route>: its sign-in state could not be passed to Lighthouse (<reason>)`: see below.
   - A run that crashed, or had no page that loaded, has no Lighthouse and no warning.
-- **Sign-in.** Lighthouse opens its own tab in the browser's default context, apart from every context of the page passes. For a spec with `auth`, the cookies of its saved state are put in that context through the DevTools protocol before the route and cleared after it. A state that holds `localStorage` cannot be passed: the route is skipped with `it holds localStorage`.
-- **Security.** With `--lighthouse` the browser listens on a loopback DevTools port for the length of the run. Any process of the same machine user can drive that browser, signed-in sessions included. It is not opened without the flag.
+- **Sign-in.** Lighthouse opens its own tab in the browser's default context, apart from every context of the page passes. For a spec with `auth`, the cookies of its saved state are put in that context through the DevTools protocol before the route and cleared after it with `Storage.clearCookies`, which removes every cookie of that default context (on a browser you connected with `SMOKEJUMPER_BROWSER_WS`, your own cookies too). A state that holds `localStorage` cannot be passed: the route is skipped with `it holds localStorage`.
+- **Security.** With `--lighthouse` the browser listens on a loopback DevTools port (`--remote-debugging-port`) for the whole run, while every page pass runs, not only while Lighthouse does. The port has no authentication: any local process, and any user account on the machine, can connect to `127.0.0.1:<port>`, drive the browser and read the cookies of the signed-in contexts over the DevTools protocol. Chromium's Host and Origin checks stop web pages, not local processes. Do not use `--lighthouse` on a shared host or a CI runner other people can log in to. The port is not opened without the flag.
 
 ## Known limitations
 

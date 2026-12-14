@@ -27,7 +27,7 @@ export interface LighthouseSummary {
 /** What the page pass hands the `perf` check besides the request log. */
 export interface PerfContext {
   thresholds: PerfThresholds;
-  /** this pass is at the widest viewport of its page (audits and budgets that measure the page once run only there) */
+  /** this pass is at the widest viewport of its page (only the JavaScript coverage of `unused-js` runs only there; the other audits and the budgets run at every viewport) */
   widest: boolean;
   /** The `budgets` of the spec that covers this page; absent when no spec does or the spec sets none. */
   budgets?: PerfBudgets;

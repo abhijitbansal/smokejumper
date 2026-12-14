@@ -32,7 +32,7 @@ interface Job {
   width: number;
   spec?: Spec;
   discover: boolean;
-  /** the widest viewport of this page: audits and budgets that measure the page once run only there */
+  /** the widest viewport of this page: only the JavaScript coverage of `unused-js` runs only there; the other audits and the budgets run at every viewport */
   widest: boolean;
   key: string;
 }
