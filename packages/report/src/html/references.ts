@@ -96,14 +96,16 @@ export function valueCells(metric: MetricKey, value: number | null, ref: Referen
   return `<td class="n">${e(fmtMetric(metric, value))}${note}</td><td class="f">${flag}</td>`;
 }
 
-/** Three cells: the band cell (the cell is the track), then `valueCells`. For a table with one row per route. */
+/** The band cell (the cell is the track): the range and the mark of `value` on one scale; an empty cell when there is no range or no value. */
+export function bandCell(value: number | null, max: number | null): string {
+  if (value === null || max === null) return '<td class="b"></td>';
+  const g = bandGeometry(value, max);
+  return `<td class="b"><i style="width:${g.bandPct}%"></i><b${g.over ? ' class="h"' : ''} style="left:${g.markPct}%"></b></td>`;
+}
+
+/** Three cells: the band cell, then `valueCells`. For a table with one row per route. */
 export function metricCells(metric: MetricKey, value: number | null, ref: Reference | null, missing: string, over: 'H' | 'C' = 'H', note = ''): string {
-  let band = '<td class="b"></td>';
-  if (ref !== null && value !== null) {
-    const g = bandGeometry(value, ref.max);
-    band = `<td class="b"><i style="width:${g.bandPct}%"></i><b${g.over ? ' class="h"' : ''} style="left:${g.markPct}%"></b></td>`;
-  }
-  return band + valueCells(metric, value, ref, missing, over, note);
+  return bandCell(value, ref === null ? null : ref.max) + valueCells(metric, value, ref, missing, over, note);
 }
 
 /** The distinct routes of `report.pages`, in report order. */

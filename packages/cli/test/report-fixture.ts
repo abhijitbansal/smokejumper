@@ -98,16 +98,31 @@ export function richReport(): Report {
   };
 }
 
+/** An advisory or budget `perf` finding of `/shop/route-1` at 1440 (the width that page pass was measured at), with its own `groupKey`. */
+function sheetPerfFinding(i: number, over: Partial<Finding>): Finding {
+  return finding(i, {
+    source: 'perf', severity: 'low', gating: false, status: 'new', route: '/shop/route-1', url: 'http://localhost:3100/shop/route-1', viewports: [1440],
+    selector: undefined, evidence: { requestLog: 'requests/route-1@1440.json' }, ...over,
+  });
+}
+
 /**
  * `richReport()` with `run.runName` `pr-42`, `run.command` `run`, `summary.pages` 4 and one more page pass:
- * `/shop/route-1` at 1440, with its three screenshot and request-log paths.
+ * `/shop/route-1` at 1440, with its three screenshot and request-log paths; and three `perf` findings on that route at 1440,
+ * none gating: `large-js` and `heavy-page` (low) and `budget-lcp` (medium, 2600 ms of a 2000 ms budget).
  */
 export function sheetReport(): Report {
   const base = richReport();
+  const perf = [
+    sheetPerfFinding(11, { message: 'Large JavaScript: /static/app.js transfers 412 KB', details: { ruleId: 'large-js', actual: 421_888, threshold: 307_200, unit: 'bytes' } }),
+    sheetPerfFinding(12, { message: 'The page transfers 3.4 MB', details: { ruleId: 'heavy-page', actual: 3_565_158, threshold: 3_145_728, unit: 'bytes' } }),
+    sheetPerfFinding(13, { severity: 'medium', message: 'LCP 2600 ms is over the budget of 2000 ms', details: { ruleId: 'budget-lcp', actual: 2600, threshold: 2000, unit: 'ms' } }),
+  ];
   return {
     ...base,
     run: { ...base.run, runName: 'pr-42', command: 'run' },
-    summary: { ...base.summary, pages: 4 },
+    summary: { ...base.summary, pages: 4, findings: base.summary.findings + perf.length, new: base.summary.new + perf.length },
+    findings: [...base.findings, ...perf],
     pages: [
       ...base.pages,
       {

@@ -1,7 +1,7 @@
 /**
  * The section bodies of the 0.1.0 report page, moved here unchanged so the split into modules and the tabbed shell
  * (v0.2 P6 Task 2) change no byte of any section. Each tab task of the redesign replaces one of these bodies
- * (Performance and Routes by Tasks 6 and 7, Anomalies and Review by Task 9; the Overview left in Task 4, the Findings in Task 5);
+ * (Routes by Task 7, Anomalies and Review by Task 9; the Overview left in Task 4, the Findings in Task 5, the Performance in Task 6);
  * the old tests of `render.test.ts`, `grouping.test.ts` and `anomalies.test.ts` prove the move kept every section.
  */
 import type { Report } from '@smokejumper/core';
@@ -90,23 +90,6 @@ function anomaliesSection(analysis: Analysis): string {
   return panel('Anomalies (advisory)', `${intro}${scrollTable('Anomalies table', table)}`);
 }
 
-const scoreCell = (score: number | null): string => `<td>${score === null ? 'n/a' : e(Math.round(score * 100))}</td>`;
-
-/** One row per route that has a Lighthouse run (`--lighthouse`): the four scores as 0 to 100 and the largest savings. Empty when none has. */
-function lighthouseSection(pages: Report['pages']): string {
-  const rows = pages
-    .flatMap((p) => (p.lighthouse ? [{ page: p, lh: p.lighthouse }] : []))
-    .map(({ page, lh }) => {
-      const opportunities = lh.opportunities.length === 0 ? 'none' : `<ul>${lh.opportunities.map((o) => `<li>${e(o.title)} (${e(o.savingsMs)} ms)</li>`).join('')}</ul>`;
-      const s = lh.scores;
-      return `<tr><td><code>${e(page.route)}</code></td><td>${e(lh.formFactor)}</td>${scoreCell(s.performance)}${scoreCell(s.accessibility)}${scoreCell(s.bestPractices)}${scoreCell(s.seo)}<td>${opportunities}</td><td><a href="${relativeHref(lh.report)}">report</a></td></tr>`;
-    })
-    .join('');
-  if (rows === '') return '';
-  const table = `<table><caption>Lighthouse scores, 0 to 100, one row per route</caption><thead><tr><th scope="col">Route</th><th scope="col">Form factor</th><th scope="col">Performance</th><th scope="col">Accessibility</th><th scope="col">Best practices</th><th scope="col">SEO</th><th scope="col">Opportunities</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
-  return panel('Lighthouse (advisory)', `<p class="muted">One Lighthouse run per route, not a median: scores vary between runs. Never gating.</p>${scrollTable('Lighthouse table', table)}`);
-}
-
 /** Routes: the page passes, then the flows. */
 export function legacyRoutes(ctx: PageCtx): string {
   const { report } = ctx;
@@ -143,11 +126,6 @@ export function legacyRoutes(ctx: PageCtx): string {
   }
 
   return parts.join('\n');
-}
-
-/** Performance: the Lighthouse section, or nothing. */
-export function legacyPerformance(ctx: PageCtx): string {
-  return lighthouseSection(ctx.report.pages);
 }
 
 /** Anomalies: the analysis of `analyze --ingest`, or nothing. */

@@ -287,27 +287,35 @@ describe('the shell of report.html in a browser', () => {
   });
 
   it('the width select hides the elements of other widths', async () => {
-    const { page, close } = await open(failServer, WIDE);
+    // the rows of the Vitals panel carry a data-w: the first elements of the page that the width select acts on
+    const { page, close } = await open(failServer, WIDE, { hash: '#performance' });
     try {
-      await page.evaluate(() => {
-        for (const width of ['375', '1440']) {
-          const el = document.createElement('p');
-          el.setAttribute('data-w', width);
-          el.id = `probe-${width}`;
-          el.textContent = `a row at ${width}`;
-          document.getElementById('overview')!.append(el);
-        }
-      });
-      expect(await page.locator('#probe-375').isVisible()).toBe(true);
-      expect(await page.locator('#probe-1440').isVisible()).toBe(true);
+      const row = (width: string) => page.locator(`#performance tr[data-w="${width}"]`);
+      expect(await row('375').isVisible()).toBe(true);
+      expect(await row('1440').isVisible()).toBe(true);
       await page.locator('#w').selectOption('375');
-      expect(await page.locator('#probe-375').isVisible()).toBe(true);
-      expect(await page.locator('#probe-1440').isVisible()).toBe(false);
-      expect(await page.evaluate(() => location.hash)).toBe('#overview?w=375');
+      expect(await row('375').isVisible()).toBe(true);
+      expect(await row('1440').isVisible()).toBe(false);
+      expect(await page.evaluate(() => location.hash)).toBe('#performance?w=375');
       await page.locator('#w').selectOption('');
-      expect(await page.locator('#probe-375').isVisible()).toBe(true);
-      expect(await page.locator('#probe-1440').isVisible()).toBe(true);
-      expect(await page.evaluate(() => location.hash)).toBe('#overview');
+      expect(await row('375').isVisible()).toBe(true);
+      expect(await row('1440').isVisible()).toBe(true);
+      expect(await page.evaluate(() => location.hash)).toBe('#performance');
+    } finally {
+      await close();
+    }
+  });
+
+  it('the width select filters the vitals rows', async () => {
+    const { page, close } = await open(failServer, WIDE, { hash: '#performance' });
+    try {
+      const shownWidths = (): Promise<string[]> =>
+        page.evaluate(() => [...document.querySelectorAll('#performance tr[data-w]')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.getAttribute('data-w') ?? ''));
+      expect(await shownWidths()).toEqual(['375', '1440']); // control: a pass at each width has its row
+      await page.locator('#w').selectOption('375');
+      expect(await shownWidths()).toEqual(['375']);
+      await page.locator('#w').selectOption('1440');
+      expect(await shownWidths()).toEqual(['1440']);
     } finally {
       await close();
     }
@@ -453,7 +461,7 @@ describe('the shell of report.html in a browser', () => {
   });
 
   describe('the Findings tab', () => {
-    const ROWS = 7; // the failing fixture: 5 gating, 1 baseline, 1 suppressed; every finding at 375, 768 and 1440
+    const ROWS = 10; // the failing fixture: 5 gating, 1 baseline, 1 suppressed (each at 375, 768 and 1440) and 3 advisory perf findings (at 1440 only)
     /** The ids of the rows the page shows, in the order it shows them. */
     const shownIds = (page: Page): Promise<string[]> =>
       page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.id));
@@ -468,10 +476,10 @@ describe('the shell of report.html in a browser', () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
-        expect(await status(page)).toBe('Showing 6 of 7 rows');
+        expect(await status(page)).toBe('Showing 9 of 10 rows');
         await page.locator('#f-sup').check();
         expect(await shownIds(page)).toHaveLength(ROWS);
-        expect(await status(page)).toBe('Showing 7 of 7 rows');
+        expect(await status(page)).toBe('Showing 10 of 10 rows');
         expect(await paramOf(page, 'sup')).toBe('1');
         await page.locator('#f-sup').uncheck();
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
@@ -499,13 +507,13 @@ describe('the shell of report.html in a browser', () => {
         await page.locator('#q').fill('image-alt');
         const lower = await shownIds(page);
         expect(lower).toHaveLength(1);
-        expect(await status(page)).toBe('Showing 1 of 7 rows');
+        expect(await status(page)).toBe('Showing 1 of 10 rows');
         expect(await hashOf(page)).toBe('#findings?q=image-alt');
         await page.locator('#q').fill('IMAGE-ALT');
         expect(await shownIds(page)).toEqual(lower);
         await page.locator('#q').fill('zzz');
         expect(await shownIds(page)).toHaveLength(0);
-        expect(await status(page)).toBe('Showing 0 of 7 rows');
+        expect(await status(page)).toBe('Showing 0 of 10 rows');
       } finally {
         await close();
       }
@@ -513,16 +521,16 @@ describe('the shell of report.html in a browser', () => {
 
     it.each([
       ['#f-route', '/shop/route-3', 'route', 1],
-      ['#f-sev', 'medium', 'sev', 2],
+      ['#f-sev', 'medium', 'sev', 3],
       ['#f-check', 'console', 'check', 1],
-      ['#f-gate', 'advisory', 'gate', 1],
+      ['#f-gate', 'advisory', 'gate', 4],
       ['#w', '768', 'w', 6],
     ] as const)('the select %s set to %s narrows the rows', async (selector, value, key, rows) => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         await page.locator(selector).selectOption(value);
         expect(await shownIds(page)).toHaveLength(rows);
-        expect(await status(page)).toBe(`Showing ${rows} of 7 rows`);
+        expect(await status(page)).toBe(`Showing ${rows} of 10 rows`);
         expect(await paramOf(page, key)).toBe(value);
       } finally {
         await close();
@@ -549,7 +557,8 @@ describe('the shell of report.html in a browser', () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         const head = page.locator('#findings th[data-sort="route"]');
-        const ascending = ['/shop/route-1', '/shop/route-2', '/shop/route-3', '/shop/route-4', '/shop/route-5', '/shop/route-6'];
+        // route-1 has its gating finding and the three advisory perf findings
+        const ascending = ['/shop/route-1', '/shop/route-1', '/shop/route-1', '/shop/route-1', '/shop/route-2', '/shop/route-3', '/shop/route-4', '/shop/route-5', '/shop/route-6'];
         // control: the report order is not route order, so the sort below moved the rows
         expect(await shownRoutes(page)).not.toEqual(ascending);
         await head.getByRole('button', { name: 'Route' }).click();
@@ -569,7 +578,7 @@ describe('the shell of report.html in a browser', () => {
     it('a hash restores the filters and the controls', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings?sev=medium&sort=route&dir=desc' });
       try {
-        expect(await shownRoutes(page)).toEqual(['/shop/route-5', '/shop/route-4']);
+        expect(await shownRoutes(page)).toEqual(['/shop/route-5', '/shop/route-4', '/shop/route-1']);
         expect(await page.locator('#f-sev').inputValue()).toBe('medium');
         expect(await page.locator('#findings th[data-sort="route"]').getAttribute('aria-sort')).toBe('descending');
       } finally {
@@ -584,7 +593,7 @@ describe('the shell of report.html in a browser', () => {
         expect(await page.locator('#f-sev').evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent ?? null)).toBe('All severities');
         // control: a value it has is applied, so the script read the address
         await page.goto(`${failServer.url}/report.html#findings?sev=medium`);
-        expect(await shownIds(page)).toHaveLength(2);
+        expect(await shownIds(page)).toHaveLength(3);
       } finally {
         await close();
       }
@@ -615,7 +624,7 @@ describe('the shell of report.html in a browser', () => {
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await visibleTabs(page)).toEqual(['findings']);
         expect(await page.locator('#f-gate').inputValue()).toBe('advisory');
-        expect(await shownIds(page)).toHaveLength(1);
+        expect(await shownIds(page)).toHaveLength(4);
       } finally {
         await close();
       }
@@ -628,7 +637,7 @@ describe('the shell of report.html in a browser', () => {
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await page.locator('#f-route').inputValue()).toBe('/shop/route-1');
         expect(await page.locator('#f-sev').inputValue()).toBe('');
-        expect(await shownRoutes(page)).toEqual(['/shop/route-1']);
+        expect(await shownRoutes(page)).toEqual(['/shop/route-1', '/shop/route-1', '/shop/route-1', '/shop/route-1']);
       } finally {
         await close();
       }

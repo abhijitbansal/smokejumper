@@ -75,6 +75,7 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .m .b b{position:absolute;top:6px;bottom:6px;width:4px;margin-left:-2px;background:var(--ink)}
 .m .b b.h{width:6px;margin-left:-3px;outline:2px solid var(--ground)}
 .m .n{text-align:right;white-space:nowrap;font-weight:600}
+.m thead th.n{text-align:right}
 .m .n small{display:block;white-space:normal;font-size:12px;font-weight:400;color:var(--muted)}
 .m .f{width:30px;padding:7px 2px;text-align:center}
 .m .flag{width:24px;height:24px;line-height:20px;font-size:14px}

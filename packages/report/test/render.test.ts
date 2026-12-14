@@ -132,25 +132,6 @@ describe('renderHtml', () => {
     expect(without).not.toContain('full page');
   });
 
-  it('shows a Lighthouse (advisory) section with the scores as 0 to 100 only when a page has a Lighthouse run', () => {
-    const base = report([]);
-    const lighthouse = {
-      formFactor: 'mobile' as const,
-      scores: { performance: 0.61, accessibility: 1, bestPractices: null, seo: 0.9 },
-      opportunities: [{ id: 'render-blocking-resources', title: 'Eliminate <b>render-blocking</b> resources', savingsMs: 900 }],
-      report: 'lighthouse/a b@375.json',
-    };
-    const html = renderHtml({ ...base, pages: [{ ...base.pages[0]!, route: '/shop', lighthouse }] });
-    expect(html).toContain('Lighthouse (advisory)');
-    expect(html).toContain('<td>61</td><td>100</td><td>n/a</td><td>90</td>');
-    expect(html).toContain('Eliminate &lt;b&gt;render-blocking&lt;/b&gt; resources (900 ms)');
-    expect(html).toContain('<a href="lighthouse/a%20b@375.json">report</a>');
-    expect(html).toContain('One Lighthouse run per route, not a median: scores vary between runs. Never gating.');
-    // control: the same report without a Lighthouse entry has no such section
-    const without = renderHtml(base);
-    expect(without).not.toContain('Lighthouse');
-  });
-
   it('prints the model cost with four decimals, never a raw float', () => {
     const base = report([]);
     const html = renderHtml({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
