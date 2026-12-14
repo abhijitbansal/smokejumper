@@ -1,31 +1,13 @@
 /**
  * The section bodies of the 0.1.0 report page, moved here unchanged so the split into modules and the tabbed shell
  * (v0.2 P6 Task 2) change no byte of any section. Each tab task of the redesign replaces one of these bodies
- * (Routes by Task 7, Anomalies and Review by Task 9; the Overview left in Task 4, the Findings in Task 5, the Performance in Task 6);
+ * (Anomalies and Review by Task 9; the Overview left in Task 4, the Findings in Task 5, the Performance in Task 6, the Routes in Task 7);
  * the old tests of `render.test.ts`, `grouping.test.ts` and `anomalies.test.ts` prove the move kept every section.
  */
 import type { Report } from '@smokejumper/core';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
 import { evidenceLinks, isRunPath, panel, scrollTable } from './parts';
-
-const VITALS: Record<string, { label: string; unit: string }> = {
-  lcpMs: { label: 'LCP', unit: ' ms' },
-  cls: { label: 'CLS', unit: '' },
-  inpMs: { label: 'INP', unit: ' ms' },
-  ttfbMs: { label: 'TTFB', unit: ' ms' },
-};
-
-/** One line per vital, with its unit; `not measured` for a vital the page never reported. */
-function vitalsCell(metrics: Record<string, number | null>): string {
-  return Object.entries(metrics)
-    .map(([key, value]) => {
-      const known = VITALS[key];
-      const reading = value === null ? 'not measured' : `${value}${known?.unit ?? ''}`;
-      return e(`${known?.label ?? key} ${reading}`);
-    })
-    .join('<br>');
-}
 
 type Review = NonNullable<Report['review']>;
 
@@ -88,44 +70,6 @@ function anomaliesSection(analysis: Analysis): string {
     .join('');
   const table = `<table><caption>${found.length === 1 ? '1 anomaly' : `${e(found.length)} anomalies`}</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Evidence</th><th scope="col">Cites</th></tr></thead><tbody>${rows}</tbody></table>`;
   return panel('Anomalies (advisory)', `${intro}${scrollTable('Anomalies table', table)}`);
-}
-
-/** Routes: the page passes, then the flows. */
-export function legacyRoutes(ctx: PageCtx): string {
-  const { report } = ctx;
-  const parts: string[] = [];
-
-  const pageRows = report.pages
-    .map(
-      (p) =>
-        `<tr><td><code>${e(p.route)}</code></td><td>${e(p.viewport)}</td><td>${e(p.kind)}</td><td>${p.skipped ? `skipped (${e(p.skipped)})` : e(p.status ?? 'no response')}${p.incomplete && p.incomplete.length > 0 ? `<br><strong>incomplete: ${e(p.incomplete.join(', '))}</strong>` : ''}</td><td>${e(p.durationMs)} ms</td><td>${vitalsCell(p.metrics)}</td><td>${evidenceLinks({ screenshot: p.screenshot, trace: p.trace, requestLog: p.requestLog }, true, p.screenshotFull)}</td></tr>`,
-    )
-    .join('');
-  parts.push(
-    panel(
-      'Pages',
-      scrollTable('Pages table', `<table><caption>${e(report.pages.length)} page passes</caption><thead><tr><th scope="col">Route</th><th scope="col">Viewport</th><th scope="col">Kind</th><th scope="col">Status</th><th scope="col">Time</th><th scope="col">Vitals</th><th scope="col">Evidence</th></tr></thead><tbody>${pageRows}</tbody></table>`),
-    ),
-  );
-
-  if (report.flows.length > 0) {
-    const rows = report.flows
-      .map((f) => {
-        const expectation = f.expect
-          ? `<p>Expect: ${e(f.expect.text)}: ${e(f.expect.status)}</p>${f.expect.error ? `<p>${e(f.expect.error)}</p>` : ''}${f.expect.proposed === undefined ? '' : `<details><summary>Proposed expectation</summary><pre>${e(JSON.stringify(f.expect.proposed, null, 2))}</pre></details>`}`
-          : '';
-        return `<tr><td><code>${e(f.route)}</code></td><td>${e(f.flowId)}</td><td>${e(f.viewport)}</td><td>${e(f.status)}${f.flaky === true ? ' <span class="muted">(flaky: passed on a retry)</span>' : ''}</td><td><ol>${f.steps.map((st) => `<li>${e(st.text)}: ${e(st.status)}${st.resolvedBy ? ` (${e(st.resolvedBy)})` : ''}${st.error ? ` ${e(st.error)}` : ''}</li>`).join('')}</ol>${expectation}${f.error ? `<p>${e(f.error)}</p>` : ''}</td></tr>`;
-      })
-      .join('');
-    parts.push(
-      panel(
-        'Flows',
-        scrollTable('Flows table', `<table><caption>Flow results</caption><thead><tr><th scope="col">Route</th><th scope="col">Flow</th><th scope="col">Viewport</th><th scope="col">Status</th><th scope="col">Steps</th></tr></thead><tbody>${rows}</tbody></table>`),
-      ),
-    );
-  }
-
-  return parts.join('\n');
 }
 
 /** Anomalies: the analysis of `analyze --ingest`, or nothing. */

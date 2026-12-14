@@ -98,6 +98,14 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .shot{margin-top:6px}
 .shot summary{cursor:pointer}
 .shot img{display:block;width:240px;max-width:100%;height:auto;margin-top:6px;border:1px solid var(--hair)}
+/* Routes: a line per page pass, and thumbnails that hold their box (120 by 80) before the lazy image loads, so the row keeps its height */
+.r{min-width:60rem}
+.r tbody th small{display:block;margin-top:2px;font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
+.r .pass{display:block;margin-bottom:6px;font-size:14px}
+.r .pass b{display:inline-block;min-width:3.2ch;font-weight:700}
+.r .pass .flag{width:22px;height:22px;line-height:18px;font-size:13px;vertical-align:middle}
+.thumb{display:inline-block;margin:0 6px 4px 0;line-height:0;vertical-align:top}
+.thumb img{display:block;width:120px;height:80px;object-fit:cover;object-position:top;border:1px solid var(--hair);background:var(--track)}
 .by-check{margin:8px 0}
 .totals{margin:8px 0}
 @media (min-width:900px){

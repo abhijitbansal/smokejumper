@@ -147,7 +147,7 @@ Limits: links to other origins are not checked, a link that redirects to another
 
 ## vitals
 
-Records page metrics and makes no finding itself, so it never gates. A spec's [`budgets`](specs.md#budgets) on `lcpMs` or `cls` are the exception to "metrics only": the `perf` check reads the same measurements and raises a finding when one is over its budget ([perf](#perf)). Each page pass gets `pages[].metrics` in `report.json`, also shown in the Pages table of `report.html`:
+Records page metrics and makes no finding itself, so it never gates. A spec's [`budgets`](specs.md#budgets) on `lcpMs` or `cls` are the exception to "metrics only": the `perf` check reads the same measurements and raises a finding when one is over its budget ([perf](#perf)). Each page pass gets `pages[].metrics` in `report.json`, also shown in the Vitals table of the Performance tab and the Routes tab of `report.html`:
 
 | Metric | What it is |
 | --- | --- |

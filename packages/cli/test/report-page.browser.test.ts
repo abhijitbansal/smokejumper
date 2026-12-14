@@ -677,6 +677,105 @@ describe('the shell of report.html in a browser', () => {
     });
   });
 
+  describe('the Routes tab', () => {
+    const FIRST_SHOT = '/screenshots/route-1@375.png';
+    /** The first thumbnail image, scrolled into view and loaded (it is lazy, so it loads only near the viewport). */
+    async function loadedThumb(page: Page): Promise<{ naturalWidth: number; currentSrc: string; loading: string }> {
+      const img = page.locator('#routes a.thumb img').first();
+      await img.scrollIntoViewIfNeeded();
+      await page.waitForFunction(() => {
+        const first = document.querySelector<HTMLImageElement>('#routes a.thumb img');
+        return first !== null && first.complete && first.naturalWidth > 0;
+      });
+      return img.evaluate((el) => ({ naturalWidth: (el as HTMLImageElement).naturalWidth, currentSrc: (el as HTMLImageElement).currentSrc, loading: (el as HTMLImageElement).loading }));
+    }
+    /** The elements of the Routes tab with this width that have a box on the page. */
+    const drawnAt = (page: Page, width: string): Promise<number> =>
+      page.evaluate((w) => [...document.querySelectorAll(`#routes [data-w="${w}"]`)].filter((el) => el.getClientRects().length > 0).length, width);
+
+    it('a thumbnail loads from the run folder', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
+      try {
+        const thumb = await loadedThumb(page);
+        expect(thumb.naturalWidth).toBeGreaterThan(0);
+        expect(thumb.currentSrc).toBe(`${failServer.url}${FIRST_SHOT}`);
+        expect(thumb.loading).toBe('lazy');
+      } finally {
+        await close();
+      }
+    });
+
+    it('a thumbnail has the box the stylesheet gives it', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
+      try {
+        const box = await page.locator('#routes a.thumb img').first().boundingBox();
+        expect(box === null ? null : { width: box.width, height: box.height }).toEqual({ width: 120, height: 80 });
+      } finally {
+        await close();
+      }
+    });
+
+    it('a click on a thumbnail opens the full image', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
+      try {
+        await page.locator('#routes a.thumb').first().click();
+        await page.waitForURL(`${failServer.url}${FIRST_SHOT}`);
+        expect(page.url()).toBe(`${failServer.url}${FIRST_SHOT}`);
+      } finally {
+        await close();
+      }
+    });
+
+    it('a click on a route filters Findings to it', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
+      try {
+        await page.locator('#routes a[data-route="/shop/route-1"]').click();
+        await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
+        expect(await visibleTabs(page)).toEqual(['findings']);
+        expect(await page.locator('#f-route').inputValue()).toBe('/shop/route-1');
+        const shown = await page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.children[1]?.textContent ?? ''));
+        expect(shown.length).toBeGreaterThan(0);
+        for (const route of shown) expect(route).toContain('/shop/route-1');
+        // control: the report has rows of other routes, so the filter left them out
+        expect(await page.locator('#findings tbody tr').count()).toBeGreaterThan(shown.length);
+        expect(await page.evaluate(() => location.hash)).toBe('#findings?route=%2Fshop%2Froute-1');
+      } finally {
+        await close();
+      }
+    });
+
+    it('the width select hides the passes and thumbnails of other widths', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
+      try {
+        expect(await drawnAt(page, '1440')).toBeGreaterThan(0); // control: with All widths a 1440 element is drawn
+        expect(await drawnAt(page, '375')).toBeGreaterThan(0);
+        await page.locator('#w').selectOption('375');
+        expect(await drawnAt(page, '1440')).toBe(0);
+        expect(await drawnAt(page, '375')).toBeGreaterThan(0);
+        // the pass lines and the thumbnails are both among the hidden (a locator that matches nothing is also "not visible", so count first)
+        for (const selector of ['#routes span.pass[data-w="1440"]', '#routes a.thumb[data-w="1440"]']) {
+          expect(await page.locator(selector).count(), selector).toBeGreaterThan(0);
+          expect(await page.locator(selector).first().isVisible(), selector).toBe(false);
+        }
+        // control: the width that was chosen still shows both
+        for (const selector of ['#routes span.pass[data-w="375"]', '#routes a.thumb[data-w="375"]']) expect(await page.locator(selector).first().isVisible(), selector).toBe(true);
+      } finally {
+        await close();
+      }
+    });
+
+    it('with scripts off the thumbnails are still images of the run', async () => {
+      const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false, hash: '#routes' });
+      try {
+        const thumb = await loadedThumb(page);
+        expect(thumb.naturalWidth).toBeGreaterThan(0);
+        expect(thumb.currentSrc).toBe(`${failServer.url}${FIRST_SHOT}`);
+      } finally {
+        await close();
+      }
+    });
+  });
+
   it('the page logs no error', async () => {
     const context = await browser.newContext({ viewport: { width: WIDE, height: 900 }, colorScheme: 'light' });
     await blockNonLoopback(context);

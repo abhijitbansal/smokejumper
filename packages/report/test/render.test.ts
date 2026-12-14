@@ -123,31 +123,11 @@ describe('renderHtml', () => {
     expect(renderHtml(base)).not.toContain('incomplete:');
   });
 
-  it('links the full-page screenshot on a page row, relative and escaped, and none when the page has none', () => {
-    const base = report([]);
-    const withFull = renderHtml({ ...base, pages: [{ ...base.pages[0]!, screenshot: 'screenshots/a b@375.png', screenshotFull: 'screenshots/a b@375-full.png' }] });
-    expect(withFull).toContain('<a href="screenshots/a%20b@375.png">screenshot</a> · <a href="screenshots/a%20b@375-full.png">full page</a>');
-    const without = renderHtml({ ...base, pages: [{ ...base.pages[0]!, screenshot: 'screenshots/a@375.png' }] });
-    expect(without).toContain('>screenshot</a>');
-    expect(without).not.toContain('full page');
-  });
-
   it('prints the model cost with four decimals, never a raw float', () => {
     const base = report([]);
     const html = renderHtml({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
     expect(html).toContain('$0.3000');
     expect(html).not.toContain('0.30000000000000004');
-  });
-
-  it('prints vitals with their units and says not measured for a null one', () => {
-    const html = renderHtml(report());
-    expect(html).toContain('LCP 120 ms');
-    expect(html).toContain('CLS 0');
-    expect(html).toContain('INP not measured');
-    expect(html).toContain('TTFB 5 ms');
-    const { rest } = pageScripts(html);
-    expect(rest).not.toContain('n/a');
-    expect(rest).not.toContain('null');
   });
 
   it('lists new routes and the drafts written for them, linked relative to the run directory', () => {
