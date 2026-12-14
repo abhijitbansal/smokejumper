@@ -38,6 +38,8 @@ const OLD = new Map([
 const OLD_MINUS_GONE = new Map([['smokejumper', tree({ 'SKILL.md': '# old\n', 'references/a.md': 'a\n' })]]);
 // sha256 of the two-line listing `<sha256 of file>  <path>` (shasum -a 256), sorted by path.
 const TREE_HASH = '027c33335d07dc3d659c904a16e40ab6245e5a974fa7a2450531a0551b957205';
+// What install writes for NEW: the tree hash plus the bundled paths the hash covers.
+const NEW_MARKER = { version: '0.2.0', sha256: TREE_HASH, files: ['SKILL.md', 'references/a.md'] };
 
 async function freshRoot(): Promise<string> {
   const root = join(await makeTempDir('sj-skills-'), 'my app é');
@@ -119,6 +121,13 @@ describe('tree', () => {
 
     await writeFile(join(dir, SKILL_MARKER_FILE), JSON.stringify({ version: '0.1.0', sha256: 'x' }));
     expect(await readMarker(dir)).toEqual({ version: '0.1.0', sha256: 'x' });
+
+    await writeFile(join(dir, SKILL_MARKER_FILE), JSON.stringify({ version: '0.1.0', sha256: 'x', files: ['b', 'a/c'] }));
+    expect(await readMarker(dir)).toEqual({ version: '0.1.0', sha256: 'x', files: ['b', 'a/c'] });
+
+    // A path list that is not a list of strings is no path list: the marker then vouches for the whole folder.
+    await writeFile(join(dir, SKILL_MARKER_FILE), JSON.stringify({ version: '0.1.0', sha256: 'x', files: ['b', 1] }));
+    expect(await readMarker(dir)).toEqual({ version: '0.1.0', sha256: 'x' });
   });
 
   it('bundledSkills takes each folder that holds SKILL.md and returns an empty map for a missing folder', async () => {
@@ -151,7 +160,7 @@ describe('installSkills', () => {
     for (const agent of SKILL_AGENTS) {
       expect(await text(join(skillDir(root, agent), 'SKILL.md'))).toBe('# s\n');
       expect(await text(join(skillDir(root, agent), 'references/a.md'))).toBe('a\n');
-      expect(JSON.parse(await markerText(root, agent))).toEqual({ version: '0.2.0', sha256: TREE_HASH });
+      expect(JSON.parse(await markerText(root, agent))).toEqual(NEW_MARKER);
     }
   });
 
@@ -159,9 +168,7 @@ describe('installSkills', () => {
     const root = await freshRoot();
     await installSkills(NEW, optionsFor(root, { agents: ['agents'] }));
 
-    expect(await markerText(root, 'agents')).toBe(
-      JSON.stringify({ version: '0.2.0', sha256: TREE_HASH }, null, 2) + '\n',
-    );
+    expect(await markerText(root, 'agents')).toBe(JSON.stringify(NEW_MARKER, null, 2) + '\n');
   });
 
   it('installSkills leaves an identical copy and its marker untouched', async () => {
@@ -204,7 +211,7 @@ describe('installSkills', () => {
     for (const agent of SKILL_AGENTS) {
       expect(existsSync(join(skillDir(root, agent), 'references/gone.md'))).toBe(false);
       expect(await text(join(skillDir(root, agent), 'SKILL.md'))).toBe('# s\n');
-      expect(JSON.parse(await markerText(root, agent))).toEqual({ version: '0.2.0', sha256: TREE_HASH });
+      expect(JSON.parse(await markerText(root, agent))).toEqual(NEW_MARKER);
     }
   });
 
@@ -255,7 +262,7 @@ describe('installSkills', () => {
 
     expect(results[0]).toMatchObject({ outcome: 'updated', modified: [] });
     expect(await text(join(dir, 'references/a.md'))).toBe('a\n');
-    expect(JSON.parse(await markerText(root, 'claude'))).toEqual({ version: '0.2.0', sha256: TREE_HASH });
+    expect(JSON.parse(await markerText(root, 'claude'))).toEqual(NEW_MARKER);
   });
 
   it('installSkills with force replaces an edited file, keeps the user\'s own file and writes the marker', async () => {
@@ -277,17 +284,75 @@ describe('installSkills', () => {
     expect(await text(join(dir, 'notes.md'))).toBe('mine\n');
   });
 
-  it('installSkills skips an older copy once the user added a file to it, because it is no longer pristine', async () => {
+  it('installSkills updates an older copy that holds files of the user\'s own, and leaves those files alone', async () => {
     const root = await freshRoot();
     await installSkills(OLD, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
     const dir = skillDir(root, 'claude');
     await write(join(dir, 'notes.md'), 'mine\n');
+    await write(join(dir, '.DS_Store'), 'finder\n');
+    await write(join(dir, 'references/my-notes.md'), 'also mine\n');
 
-    // The extra file changes the tree hash, so the marker no longer vouches for the copy; SKILL.md differs from the bundle.
+    const results = await installSkills(NEW, optionsFor(root, { agents: ['claude'] }));
+
+    expect(results[0]).toMatchObject({ outcome: 'updated', modified: [] });
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# s\n');
+    expect(existsSync(join(dir, 'references/gone.md'))).toBe(false);
+    expect(await text(join(dir, 'notes.md'))).toBe('mine\n');
+    expect(await text(join(dir, '.DS_Store'))).toBe('finder\n');
+    expect(await text(join(dir, 'references/my-notes.md'))).toBe('also mine\n');
+    expect(JSON.parse(await markerText(root, 'claude'))).toEqual(NEW_MARKER);
+  });
+
+  it('installSkills still skips an older copy whose bundled file was edited, even beside a file of the user\'s own', async () => {
+    const root = await freshRoot();
+    await installSkills(OLD, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
+    const dir = skillDir(root, 'claude');
+    await write(join(dir, 'notes.md'), 'mine\n');
+    await writeFile(join(dir, 'SKILL.md'), '# mine\n');
+
     const results = await installSkills(NEW, optionsFor(root, { agents: ['claude'] }));
 
     expect(results[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['SKILL.md'] });
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# mine\n');
     expect(await text(join(dir, 'notes.md'))).toBe('mine\n');
+  });
+
+  it('installSkills leaves a current copy with a file of the user\'s own as unchanged and keeps its marker', async () => {
+    const root = await freshRoot();
+    await installSkills(NEW, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
+    const dir = skillDir(root, 'claude');
+    await write(join(dir, '.DS_Store'), 'finder\n');
+    const before = await markerText(root, 'claude');
+
+    const results = await installSkills(NEW, optionsFor(root, { agents: ['claude'] }));
+
+    expect(results[0]).toMatchObject({ outcome: 'unchanged' });
+    expect(await markerText(root, 'claude')).toBe(before);
+  });
+
+  it('installSkills treats a marker without a path list as vouching for the whole folder', async () => {
+    const root = await freshRoot();
+    const dir = skillDir(root, 'claude');
+    for (const [path, bytes] of OLD.get('smokejumper')!) await write(join(dir, path), bytes.toString());
+    const legacy = { version: '0.1.0', sha256: treeSha256(OLD.get('smokejumper')!) };
+    await write(join(dir, SKILL_MARKER_FILE), JSON.stringify(legacy));
+
+    const results = await installSkills(NEW, optionsFor(root, { agents: ['claude'] }));
+
+    expect(results[0]).toMatchObject({ outcome: 'updated' });
+    expect(existsSync(join(dir, 'references/gone.md'))).toBe(false);
+    expect(JSON.parse(await markerText(root, 'claude'))).toEqual(NEW_MARKER);
+
+    // The same legacy marker no longer vouches once a file is added: the whole folder is hashed.
+    const other = await freshRoot();
+    const otherDir = skillDir(other, 'claude');
+    for (const [path, bytes] of OLD.get('smokejumper')!) await write(join(otherDir, path), bytes.toString());
+    await write(join(otherDir, SKILL_MARKER_FILE), JSON.stringify(legacy));
+    await write(join(otherDir, 'notes.md'), 'mine\n');
+
+    const skipped = await installSkills(NEW, optionsFor(other, { agents: ['claude'] }));
+
+    expect(skipped[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['SKILL.md'] });
   });
 
   it('installSkills never writes through a linked skill folder, even with force', async () => {
@@ -485,6 +550,27 @@ describe('skillStatus', () => {
       bundle: NEW,
       state: 'current',
       installedVersion: '0.2.0',
+    },
+    {
+      name: 'a pristine older copy plus the user\'s own file',
+      prepare: async (root) => {
+        await installSkills(OLD, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
+        await write(join(skillDir(root, 'claude'), '.DS_Store'), 'finder\n');
+      },
+      bundle: NEW,
+      state: 'outdated',
+      installedVersion: '0.1.0',
+    },
+    {
+      name: 'an edited older copy plus the user\'s own file',
+      prepare: async (root) => {
+        await installSkills(OLD, optionsFor(root, { agents: ['claude'], version: '0.1.0' }));
+        await write(join(skillDir(root, 'claude'), '.DS_Store'), 'finder\n');
+        await writeFile(join(skillDir(root, 'claude'), 'SKILL.md'), '# mine\n');
+      },
+      bundle: NEW,
+      state: 'modified',
+      installedVersion: '0.1.0',
     },
     {
       name: 'a pristine copy against a bundle that only drops a file',

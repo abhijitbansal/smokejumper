@@ -210,6 +210,7 @@ describe('files the build copies into the package', () => {
         expect(JSON.parse(await readFile(join(installed, MARKER), 'utf8'))).toEqual({
           version: manifest.version,
           sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+          files: Object.keys(bundled).sort(),
         });
       }
     }

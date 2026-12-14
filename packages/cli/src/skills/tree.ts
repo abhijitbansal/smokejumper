@@ -8,7 +8,10 @@ export const SKILL_MARKER_FILE = '.smokejumper-skill.json';
 
 export interface SkillMarker {
   version: string;
+  /** Hash of the bundled tree at `version`, over the `files` paths. */
   sha256: string;
+  /** The bundled paths `sha256` covers. Absent in a marker an older build wrote: then it covers the whole folder. */
+  files?: string[];
 }
 
 /** Path relative to the skill folder, `/` separators -> the file's bytes. Never holds SKILL_MARKER_FILE. */
@@ -78,7 +81,13 @@ export async function readSkillTree(dir: string): Promise<SkillTree | null> {
   return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
-/** null when the file is missing, is not JSON, or lacks a string `version` and a string `sha256`. */
+/** The files of `tree` whose paths are in `paths`. */
+export function subTree(tree: SkillTree, paths: readonly string[]): SkillTree {
+  const wanted = new Set(paths);
+  return new Map([...tree].filter(([path]) => wanted.has(path)));
+}
+
+/** null when the file is missing, is not JSON, or lacks a string `version` and a string `sha256`. `files` is kept only as a list of strings. */
 export async function readMarker(dir: string): Promise<SkillMarker | null> {
   let parsed: unknown;
   try {
@@ -87,8 +96,10 @@ export async function readMarker(dir: string): Promise<SkillMarker | null> {
     return null; // unreadable or not JSON: no marker
   }
   if (typeof parsed !== 'object' || parsed === null) return null;
-  const { version, sha256 } = parsed as Record<string, unknown>;
-  return typeof version === 'string' && typeof sha256 === 'string' ? { version, sha256 } : null;
+  const { version, sha256, files } = parsed as Record<string, unknown>;
+  if (typeof version !== 'string' || typeof sha256 !== 'string') return null;
+  const isPathList = Array.isArray(files) && files.every((path) => typeof path === 'string');
+  return isPathList ? { version, sha256, files: files as string[] } : { version, sha256 };
 }
 
 /** `<package root>/skills`: the nearest ancestor of this module that holds a package.json, plus `skills`. */

@@ -5,6 +5,7 @@ import {
   readMarker,
   readSkillTree,
   sameContent,
+  subTree,
   treeSha256,
   type SkillMarker,
   type SkillTree,
@@ -74,10 +75,22 @@ async function pathKind(path: string): Promise<PathKind> {
 
 type Comparison =
   | { kind: 'equal' }
-  | { kind: 'pristine' }
+  | { kind: 'pristine'; obsolete: string[] }
   | { kind: 'superset' }
   | { kind: 'incomplete'; missing: string[] }
   | { kind: 'edited'; modified: string[]; missing: string[] };
+
+/**
+ * When the marker vouches for the installed copy: the files it names (the whole folder for a marker without a path
+ * list) hash to `marker.sha256`, so nobody edited one of them. Returns those files the bundle no longer holds; null when
+ * the marker does not vouch. Files the marker does not name (a `.DS_Store`, the user's notes) are never part of it.
+ */
+function pristineObsolete(bundled: SkillTree, installed: SkillTree, marker: SkillMarker | null): string[] | null {
+  if (marker === null) return null;
+  const covered = marker.files === undefined ? installed : subTree(installed, marker.files);
+  if (treeSha256(covered) !== marker.sha256) return null;
+  return [...covered.keys()].filter((path) => !bundled.has(path));
+}
 
 /** How an installed tree relates to the bundled one; the first match decides, in the order the rules are written. */
 function compare(bundled: SkillTree, installed: SkillTree, marker: SkillMarker | null): Comparison {
@@ -92,7 +105,9 @@ function compare(bundled: SkillTree, installed: SkillTree, marker: SkillMarker |
   missing.sort();
   const allBundledEqual = modified.length === 0 && missing.length === 0;
   if (allBundledEqual && installed.size === bundled.size) return { kind: 'equal' };
-  if (marker !== null && treeSha256(installed) === marker.sha256) return { kind: 'pristine' };
+  const obsolete = pristineObsolete(bundled, installed, marker);
+  // Pristine, but nothing to write or delete: the files that are there already are the bundled ones.
+  if (obsolete !== null && !(allBundledEqual && obsolete.length === 0)) return { kind: 'pristine', obsolete };
   if (allBundledEqual) return { kind: 'superset' };
   if (modified.length === 0) return { kind: 'incomplete', missing };
   return { kind: 'edited', modified, missing };
@@ -147,7 +162,7 @@ async function installTarget(
   runDirs: ReadonlySet<string>,
   options: InstallOptions,
 ): Promise<InstallResult> {
-  const marker: SkillMarker = { version: options.version, sha256: treeSha256(bundled) };
+  const marker: SkillMarker = { version: options.version, sha256: treeSha256(bundled), files: [...bundled.keys()].sort() };
   const apply = async (paths: Iterable<string>, obsolete: Iterable<string> = []): Promise<void> => {
     if (!options.dryRun) await writeSkill(target.dir, bundled, paths, obsolete, marker);
   };
@@ -173,7 +188,7 @@ async function installTarget(
     case 'superset':
       return result(target, 'unchanged');
     case 'pristine':
-      await apply(bundled.keys(), [...installed.keys()].filter((path) => !bundled.has(path)));
+      await apply(bundled.keys(), found.obsolete);
       return result(target, 'updated');
     case 'incomplete':
       await apply(found.missing);
