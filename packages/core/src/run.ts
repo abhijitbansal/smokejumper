@@ -238,6 +238,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
         crawl: plan.mode === 'crawl',
+        fullPage: plan.capture?.fullPage === true,
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,

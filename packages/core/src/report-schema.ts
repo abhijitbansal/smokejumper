@@ -61,6 +61,7 @@ const pageResult = z.object({
   durationMs: z.number(),
   metrics: z.record(z.string(), z.number().nullable()),
   screenshot: z.string().optional(),
+  screenshotFull: z.string().optional(),
   snapshot: z.string().optional(),
   trace: z.string().optional(),
   requestLog: z.string().optional(),

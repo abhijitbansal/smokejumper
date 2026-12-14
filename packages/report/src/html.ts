@@ -63,9 +63,10 @@ function vitalsCell(metrics: Record<string, number | null>): string {
 }
 
 /** Links to the evidence files; `showTraceHint` adds the command that opens a trace. */
-function evidenceLinks(ev: Evidence, showTraceHint = true): string {
+function evidenceLinks(ev: Evidence, showTraceHint = true, fullPage?: string): string {
   const links: string[] = [];
   if (ev.screenshot) links.push(`<a href="${relativeHref(ev.screenshot)}">screenshot</a>`);
+  if (fullPage) links.push(`<a href="${relativeHref(fullPage)}">full page</a>`);
   if (ev.trace) links.push(`<a href="${relativeHref(ev.trace)}">trace</a>`);
   if (ev.requestLog) links.push(`<a href="${relativeHref(ev.requestLog)}">requests</a>`);
   if (ev.specFile) links.push(`<code>${e(ev.specFile)}${ev.specLine ? `:${e(ev.specLine)}` : ''}</code>`);
@@ -264,7 +265,7 @@ export function renderHtml(report: Report): string {
   const pageRows = report.pages
     .map(
       (p) =>
-        `<tr><td><code>${e(p.route)}</code></td><td>${e(p.viewport)}</td><td>${e(p.kind)}</td><td>${p.skipped ? `skipped (${e(p.skipped)})` : e(p.status ?? 'no response')}${p.incomplete && p.incomplete.length > 0 ? `<br><strong>incomplete: ${e(p.incomplete.join(', '))}</strong>` : ''}</td><td>${e(p.durationMs)} ms</td><td>${vitalsCell(p.metrics)}</td><td>${evidenceLinks({ screenshot: p.screenshot, trace: p.trace, requestLog: p.requestLog })}</td></tr>`,
+        `<tr><td><code>${e(p.route)}</code></td><td>${e(p.viewport)}</td><td>${e(p.kind)}</td><td>${p.skipped ? `skipped (${e(p.skipped)})` : e(p.status ?? 'no response')}${p.incomplete && p.incomplete.length > 0 ? `<br><strong>incomplete: ${e(p.incomplete.join(', '))}</strong>` : ''}</td><td>${e(p.durationMs)} ms</td><td>${vitalsCell(p.metrics)}</td><td>${evidenceLinks({ screenshot: p.screenshot, trace: p.trace, requestLog: p.requestLog }, true, p.screenshotFull)}</td></tr>`,
     )
     .join('');
   parts.push(

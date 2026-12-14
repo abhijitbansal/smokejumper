@@ -30,10 +30,10 @@ export default defineConfig({
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline` and `impact`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact` and `capture`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -70,6 +70,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `baseline.file` | string | `'smokejumper/baseline.json'` | `baseline`, `run`, `crawl` |
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
+| `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
@@ -200,6 +201,10 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 `ignore` and `global` are globs added to the impact map's built-in lists: a matching changed file is ignored, or makes every spec run. They are matched against paths relative to the config's directory. The built-in lists are in [impact.md](impact.md#3-global-files). An ignore glob (yours or built in) gives way to explicit hints: a file that a spec's `sources` glob matches, a file a page imports, and a content page (a Markdown or Astro page under `app/`, `src/app/` or `src/pages/`) is not ignored. So `ignore: ['lib/**']` hides a change to `lib/unused.ts` that no page imports, but not a change to a `lib` file that a page imports. Rules in [impact.md](impact.md#2-ignored-files).
 
+### `capture`
+
+`capture.fullPage` (boolean, default `true`) saves a second screenshot with each page pass: `screenshots/<key>-full.png`, the whole page from the top, named by `pages[].screenshotFull` in `report.json` and linked as `full page` in `report.html`. The width is the page's scroll width and the height is its scroll height, at least the viewport height and at most 12,000 px (a longer page is cut there). It is saved only for a page that loaded and did not land on another origin or the login page, never for a flow pass, and a capture that fails is a warning (`full-page screenshot failed: ...`), not a failure. The request log is written as it stood before the capture, so a lazy image the capture would load is not in it. Set `capture: { fullPage: false }` to save only the viewport screenshot.
+
 ### `runsDir`
 
 Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>/<run id>/` with `--run-id <name>`, and `<runsDir>/latest.txt` for the latest run. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
@@ -237,6 +242,7 @@ export default defineConfig({
   crawl: { maxPages: 50, sameOrigin: true, exclude: ['/admin/**'] },
   baseline: { file: 'smokejumper/baseline.json' },
   impact: { ignore: ['storybook/**'], global: ['src/styles/tokens.ts'] },
+  capture: { fullPage: true },
   runsDir: '.smokejumper/runs',
   concurrency: 4,
 });

@@ -122,6 +122,15 @@ describe('renderHtml', () => {
     expect(renderHtml(base)).not.toContain('incomplete:');
   });
 
+  it('links the full-page screenshot on a page row, relative and escaped, and none when the page has none', () => {
+    const base = report([]);
+    const withFull = renderHtml({ ...base, pages: [{ ...base.pages[0]!, screenshot: 'screenshots/a b@375.png', screenshotFull: 'screenshots/a b@375-full.png' }] });
+    expect(withFull).toContain('<a href="screenshots/a%20b@375.png">screenshot</a> · <a href="screenshots/a%20b@375-full.png">full page</a>');
+    const without = renderHtml({ ...base, pages: [{ ...base.pages[0]!, screenshot: 'screenshots/a@375.png' }] });
+    expect(without).toContain('>screenshot</a>');
+    expect(without).not.toContain('full page');
+  });
+
   it('prints the model cost with four decimals, never a raw float', () => {
     const base = report([]);
     const html = renderHtml({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });

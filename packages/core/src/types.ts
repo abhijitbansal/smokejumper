@@ -212,6 +212,8 @@ export interface RunPlan {
   http?: HttpOptions;
   /** Config `apiOrigins`, as origins. */
   apiOrigins?: string[];
+  /** Config `capture`: `fullPage` saves a full-page screenshot with each page pass. Absent means off. */
+  capture?: { fullPage: boolean };
 }
 export interface RunDeps {
   checks: CheckPlugin[];
@@ -233,6 +235,8 @@ export interface PageResult {
   durationMs: number;
   metrics: Record<string, number | null>;
   screenshot?: string;
+  /** The whole page, `screenshots/<key>-full.png` (at most 12,000 px tall), relative to the run directory; `kind: 'page'` only. */
+  screenshotFull?: string;
   /** The page's text (accessibility snapshot, redacted), relative to the run directory; `kind: 'page'` only (D232). */
   snapshot?: string;
   trace?: string;

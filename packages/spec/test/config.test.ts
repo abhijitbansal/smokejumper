@@ -5,7 +5,19 @@ import { availableParallelism } from 'node:os';
 import { applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, loadConfig, parseHeaderLines, resolveConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
+const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
+
 describe('resolveConfig', () => {
+  it('capture.fullPage defaults to true and takes false', () => {
+    expect(resolve({}).capture).toEqual({ fullPage: true });
+    expect(resolve({ capture: { fullPage: false } }).capture).toEqual({ fullPage: false });
+  });
+
+  it('rejects an unknown capture key and a non-boolean value', () => {
+    expect(() => resolve({ capture: { fullpage: true } })).toThrow(/unknown config key "capture\.fullpage"; accepted keys: fullPage/);
+    expect(() => resolve({ capture: { fullPage: 'yes' } })).toThrow(/invalid config key "capture\.fullPage"/);
+  });
+
   it('fills defaults', () => {
     const c = resolveConfig({ baseURL: 'http://localhost:3100' }, '/r', null);
     expect(c.viewports).toEqual([375, 768, 1440]);

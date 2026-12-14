@@ -241,6 +241,7 @@ export async function buildRunReport(
         loginPaths: config.loginPaths,
         http: config.http,
         apiOrigins: config.apiOrigins,
+        capture: config.capture,
         devServer: cli.devServer === true,
         runDir,
         deadline: Date.now() + config.budget.maxMinutes * 60_000,

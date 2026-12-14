@@ -7,7 +7,7 @@ import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { redactText } from './redact';
-import { recordRequests, type RequestRecorder } from './request-log';
+import { recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -27,6 +27,10 @@ export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**
 /** The page text saved with each page pass (D232): at most this many characters, and this long to capture. */
 export const SNAPSHOT_MAX_CHARS = 50_000;
 export const SNAPSHOT_TIMEOUT_MS = 10_000;
+
+/** The full-page screenshot is cut at this height (px) and given this long to take. */
+export const FULL_PAGE_MAX_HEIGHT = 12_000;
+export const FULL_PAGE_TIMEOUT_MS = 15_000;
 
 export const MAX_CROPS = 20;
 const CROP_PADDING = 16;
@@ -52,6 +56,8 @@ export interface PagePassInput {
   linkOrigins?: string[];
   /** The pass belongs to a crawl: a landing hint names the start URL, not `baseURL` (D228). */
   crawl?: boolean;
+  /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
+  fullPage?: boolean;
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -310,6 +316,33 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       }
     }
 
+    // The whole page, taken only on the page the spec asked for, like the text snapshot below. A full-page capture
+    // resizes the viewport, which starts lazy loads: the request log is frozen first, so what the capture caused is
+    // in no request log entry (a deep copy, because a late response would still write into the live entries).
+    const fullRel = `screenshots/${input.key}-full.png`;
+    let screenshotFull: string | undefined;
+    let frozenLog: RequestLogEntry[] | undefined;
+    if (input.fullPage === true && navigated && landing === null) {
+      await recorder.settle();
+      frozenLog = structuredClone(recorder.entries);
+      try {
+        const doc = await page.evaluate(() => ({
+          width: Math.max(document.documentElement.scrollWidth, window.innerWidth),
+          height: Math.max(document.documentElement.scrollHeight, window.innerHeight),
+        }));
+        await page.screenshot({
+          path: join(input.runDir, fullRel),
+          fullPage: true,
+          scale: 'css',
+          clip: { x: 0, y: 0, width: doc.width, height: Math.min(doc.height, FULL_PAGE_MAX_HEIGHT) },
+          timeout: FULL_PAGE_TIMEOUT_MS,
+        });
+        screenshotFull = fullRel;
+      } catch (e) {
+        warnings.push(`full-page screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
     // The page text for the review pack (D232). Not taken on a page that landed elsewhere (another origin, the login
     // page): that is not the page the spec asked for. The same redaction as every other run artifact (D178).
     const snapshotRel = `snapshots/${input.key}.yml`;
@@ -349,7 +382,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     await recorder.settle();
-    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(recorder.entries, null, 2) + '\n');
+    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(frozenLog ?? recorder.entries, null, 2) + '\n');
     if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
     else await context.tracing.stop();
 
@@ -364,6 +397,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       requestLog: requestLogRel,
     };
     if (screenshot) result.screenshot = screenshot;
+    if (screenshotFull) result.screenshotFull = screenshotFull;
     if (snapshot) result.snapshot = snapshot;
     if (hasReal) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];

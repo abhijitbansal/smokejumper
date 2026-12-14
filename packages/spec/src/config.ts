@@ -68,6 +68,8 @@ export interface SmokejumperConfig {
   crawl?: { maxPages?: number; sameOrigin?: true; exclude?: string[] };
   baseline?: { file?: string };
   impact?: { ignore?: string[]; global?: string[] };
+  /** What each page pass saves besides the viewport screenshot. */
+  capture?: { fullPage?: boolean };
   runsDir?: string;
   concurrency?: number;
 }
@@ -93,6 +95,7 @@ export interface ResolvedConfig {
   crawl: { maxPages: number; sameOrigin: true; exclude: string[] };
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
+  capture: { fullPage: boolean };
   runsDir: string;
   concurrency: number;
   root: string;
@@ -123,6 +126,7 @@ const TOP_KEYS = [
   'crawl',
   'baseline',
   'impact',
+  'capture',
   'runsDir',
   'concurrency',
 ] as const;
@@ -134,6 +138,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   crawl: ['maxPages', 'sameOrigin', 'exclude'],
   baseline: ['file'],
   impact: ['ignore', 'global'],
+  capture: ['fullPage'],
 };
 
 const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
@@ -317,6 +322,7 @@ const ConfigSchema = z.object({
   impact: z
     .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
     .prefault({}),
+  capture: z.object({ fullPage: z.boolean().default(true) }).prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),
   concurrency: z.number().int().min(1).max(16).optional(),
 });

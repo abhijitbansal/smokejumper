@@ -46,6 +46,15 @@ const build = (findings: Raw[], specs: Spec[] = [spec('a', 'approved')], baselin
   buildReport(outcome(findings, over), meta, { baseline, specs });
 
 describe('buildReport', () => {
+  it('buildReport keeps pages[].screenshotFull', () => {
+    const page = { route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {} };
+    const r = build([], [spec('a', 'approved')], null, {
+      pages: [{ ...page, screenshot: 'screenshots/a@375.png', screenshotFull: 'screenshots/a@375-full.png' }, { ...page, viewport: 768 }],
+    });
+    expect(r.pages[0]?.screenshotFull).toBe('screenshots/a@375-full.png');
+    expect(r.pages[1]).not.toHaveProperty('screenshotFull');
+  });
+
   it('merges the same fingerprint across viewports, sorted ascending', () => {
     const r = build([raw({ viewport: 1440, message: 'wide' }), raw({ viewport: 375, message: 'narrow' })]);
     expect(r.findings).toHaveLength(1);
