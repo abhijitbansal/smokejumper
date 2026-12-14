@@ -1,6 +1,7 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadSpecs } from '@smokejumper/spec';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { page, runCli, tempProject } from './helpers';
 
@@ -8,6 +9,9 @@ const home = (links: string): string =>
   `<!doctype html><html lang="en"><head><title>Home | Shop</title></head><body><main><h1>Home</h1>${links}</main></body></html>`;
 
 const SECRET = 'SECRET123';
+
+/** The ids of the drafted specs, sorted (`plan` writes them to specs.yaml in the order it crawled). */
+const specIdsOf = async (cwd: string): Promise<string[]> => (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.map((s) => s.id).sort();
 
 describe('plan --all honours crawl.exclude for a link written with a trailing slash (D230)', () => {
   let site: TestServer;
@@ -41,7 +45,7 @@ describe('plan --all honours crawl.exclude for a link written with a trailing sl
     expect(r.code).toBe(0);
     expect(r.stderr).not.toContain('warning');
     expect(pagesRequested()).toEqual(['/', '/ok/']);
-    expect((await readdir(join(cwd, 'smokejumper', 'specs'))).sort()).toEqual(['index.md', 'ok.md']);
+    expect(await specIdsOf(cwd)).toEqual(['index', 'ok']);
   });
 
   it('without the excludes the same links are requested and drafted (positive control)', async () => {
@@ -49,7 +53,7 @@ describe('plan --all honours crawl.exclude for a link written with a trailing sl
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(r.code).toBe(0);
     expect(pagesRequested()).toEqual(['/', '/admin/', '/ok/', '/reports/q1/']);
-    expect((await readdir(join(cwd, 'smokejumper', 'specs'))).sort()).toEqual(['admin.md', 'index.md', 'ok.md', 'reports-q1.md']);
+    expect(await specIdsOf(cwd)).toEqual(['admin', 'index', 'ok', 'reports-q1']);
   });
 });
 
@@ -87,7 +91,7 @@ describe('plan does not draft a page that a redirect lands on an excluded path, 
     expect(r.stderr).toContain('warning: skipped /account/remove/: redirected to the excluded path /account/delete/\n');
     expect(r.stderr.match(/warning: skipped/g)).toHaveLength(1);
     expect(r.stderr).toContain('plan: drafted 2 specs (skeletons)');
-    expect(await specsOf(cwd)).toEqual(['index.md', 'ok.md']); // positive control: the other pages are drafted, the excluded one is not
+    expect(await specIdsOf(cwd)).toEqual(['index', 'ok']); // positive control: the other pages are drafted, the excluded one is not
   });
 
   it('plan <route> that redirects onto an excluded path is an error and writes no spec', async () => {
@@ -127,7 +131,7 @@ describe('plan does not draft a page that a redirect lands on an excluded path, 
     const cwd = await project(site.url);
     const r = await runCli(['plan', '/ok/', '--no-model'], { cwd });
     expect(r.code).toBe(0);
-    expect(await specsOf(cwd)).toEqual(['ok.md']);
+    expect(await specIdsOf(cwd)).toEqual(['ok']);
   });
 });
 
@@ -160,9 +164,11 @@ describe('plan prints no credential from a path parameter either (D230)', () => 
     const cwd = await project(site.url);
     const r = await runCli(['plan', '/seen;jsessionid=SECRET123', '--no-model'], { cwd });
     expect(r.code).toBe(0);
-    // the file name is a slug of the route, so it is made from the redacted route
-    expect(r.stderr).toContain('\n  smokejumper/specs/seen-jsessionid-redacted.md  /seen;jsessionid=REDACTED\n');
+    // the id is a slug of the route, so it is made from the redacted route
+    expect(r.stderr).toContain('\n  seen-jsessionid-redacted in smokejumper/specs/specs.yaml  /seen;jsessionid=REDACTED\n');
     expect(r.stderr).not.toMatch(/secret123/i);
+    expect(await readdir(join(cwd, 'smokejumper', 'specs'))).toEqual(['specs.yaml']);
+    expect(await readFile(join(cwd, 'smokejumper', 'specs', 'specs.yaml'), 'utf8')).toMatch(/^seen-jsessionid-redacted:$/m);
   });
 });
 

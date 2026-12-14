@@ -154,8 +154,8 @@ describe('plan --pack', () => {
     const ingest = await runCli(['plan', '--ingest', pack.answerPath], { cwd });
 
     expect(ingest.code).toBe(0);
-    expect(ingest.stdout).toBe(`drafted ${join('smokejumper', 'specs', 'cart-jsessionid-redacted.md')} (/cart;jsessionid=REDACTED)\n`);
-    const spec = (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs[0];
+    expect(ingest.stdout).toBe(`drafted cart-jsessionid-redacted in ${join('smokejumper', 'specs', 'specs.yaml')} (/cart;jsessionid=REDACTED)\n`);
+    const spec = (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.find((s) => s.id === 'cart-jsessionid-redacted');
     expect([spec?.frontmatter.route, spec?.frontmatter.status]).toEqual(['/cart;jsessionid=REDACTED', 'draft']);
   });
 

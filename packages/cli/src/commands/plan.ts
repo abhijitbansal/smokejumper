@@ -1,5 +1,5 @@
 import { join, resolve } from 'node:path';
-import type { Command } from 'commander';
+import { Option, type Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Io } from '../io';
@@ -8,7 +8,7 @@ import { planSetup, routeCovered, routeOf, visitPages, type PlanFlags } from './
 import { runPlanIngest } from './plan-ingest';
 import { runPlanPack } from './plan-pack';
 import { runNameFrom } from './run-name';
-import { writeDrafts } from './plan-write';
+import { draftLabel, writeDrafts, type DraftFormat } from './plan-write';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable } from './shared';
 
 export interface PlanOptions extends PlanFlags {
@@ -20,6 +20,8 @@ export interface PlanOptions extends PlanFlags {
   ingest?: string;
   /** with --pack: file the pack run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
   runId?: string;
+  /** write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows) */
+  format?: DraftFormat;
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -31,6 +33,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       return 2;
     };
     if (options.pack === true && options.ingest !== undefined) return fail('--pack and --ingest cannot be combined: --pack writes the evidence for an agent, --ingest reads the answer it wrote');
+    if (options.pack === true && options.format !== undefined) return fail('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
     if (options.ingest !== undefined) {
       const given = [...(routeArg !== undefined ? ['a route'] : []), ...(options.all ? ['--all'] : []), ...(options.baseUrl !== undefined ? ['--base-url'] : [])];
       if (given.length > 0) return fail(`--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL`);
@@ -88,13 +91,14 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       root: config.root,
       baseURL,
       drafts: drafts.map(({ page, draft }) => ({ route: routeOf(page), draft })),
+      ...(options.format !== undefined ? { format: options.format } : {}),
     });
     const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
     const kinds = byModel === 0 ? 'skeletons' : byModel === drafts.length ? `${byModel} by the model` : `${byModel} by the model, ${drafts.length - byModel} skeletons`;
     io.err(
       `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
     );
-    for (const w of written) io.err(`  ${w.file}  ${redactText(w.route)}\n`);
+    for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
     if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
     return 0;
   });
@@ -111,6 +115,12 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--pack', "write the evidence for an agent's own model to draft the specs from (no model call here), instead of drafting")
     .option('--ingest <file>', "validate the drafts an agent wrote for a pack and write them as status: draft specs")
     .option('--run-id <name>', 'with --pack: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
+    .addOption(
+      new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows)').choices([
+        'md',
+        'yaml',
+      ]),
+    )
     .action(async (route: string | undefined, _opts: PlanOptions, cmd: Command) => {
       setCode(await runPlan(route, cmd.optsWithGlobals<PlanOptions>(), io));
     });

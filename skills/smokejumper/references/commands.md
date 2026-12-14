@@ -229,19 +229,23 @@ draft a spec (status: draft) for each route that has none; never overwrites an
 existing spec
 
 Arguments:
-  route             a path such as /checkout, or a full URL on the base origin
+  route              a path such as /checkout, or a full URL on the base origin
 
 Options:
-  --all             crawl from the base URL and draft every route without a spec
-  --base-url <url>  override baseURL from the config
-  --no-model        never call the model: write skeleton specs
-  --pack            write the evidence for an agent's own model to draft the
-                    specs from (no model call here), instead of drafting
-  --ingest <file>   validate the drafts an agent wrote for a pack and write them
-                    as status: draft specs
-  --run-id <name>   with --pack: file the pack run under <runsDir>/<name>/ (also
-                    SMOKEJUMPER_RUN_ID)
-  -h, --help        display help for command
+  --all              crawl from the base URL and draft every route without a
+                     spec
+  --base-url <url>   override baseURL from the config
+  --no-model         never call the model: write skeleton specs
+  --pack             write the evidence for an agent's own model to draft the
+                     specs from (no model call here), instead of drafting
+  --ingest <file>    validate the drafts an agent wrote for a pack and write
+                     them as status: draft specs
+  --run-id <name>    with --pack: file the pack run under <runsDir>/<name>/
+                     (also SMOKEJUMPER_RUN_ID)
+  --format <format>  write every draft as a .md file or as an entry of
+                     specs.yaml (default: specs.yaml, and .md for a draft with
+                     flows) (choices: "md", "yaml")
+  -h, --help         display help for command
 ```
 
 ## comment

@@ -71,10 +71,12 @@ describe('plan --ingest', () => {
     const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW], invariants: ['The form has a submit button'] }), draft('/pricing')]));
 
     expect(r.code).toBe(0);
-    // the pack's order, not the answer's; a route the answer left out is named
+    // the pack's order, not the answer's; a route the answer left out is named. A draft without flows is an entry of specs.yaml
+    // (D247), the draft with a flow its own .md file.
     expect(r.stdout).toBe(
-      [`drafted ${join('smokejumper', 'specs', 'pricing.md')} (/pricing)`, 'not drafted: /about', `drafted ${join('smokejumper', 'specs', 'contact.md')} (/contact)`, ''].join('\n'),
+      [`drafted pricing in ${join('smokejumper', 'specs', 'specs.yaml')} (/pricing)`, 'not drafted: /about', `drafted ${join('smokejumper', 'specs', 'contact.md')} (/contact)`, ''].join('\n'),
     );
+    expect(await specFiles(p.specsDir)).toEqual(['contact.md', 'specs.yaml']);
     expect(r.stdout).not.toContain('by the model');
     const loaded = await loadSpecs(p.specsDir, p.cwd);
     expect(loaded.errors).toEqual([]);
@@ -113,10 +115,10 @@ describe('plan --ingest', () => {
 
       expect(r.code).toBe(0);
       expect(r.stdout).toBe(
-        ['skipped: a spec now covers /pricing', `drafted ${join('smokejumper', 'specs', 'about.md')} (/about)`, 'not drafted: /contact', ''].join('\n'),
+        ['skipped: a spec now covers /pricing', `drafted about in ${join('smokejumper', 'specs', 'specs.yaml')} (/about)`, 'not drafted: /contact', ''].join('\n'),
       );
       expect(await readFile(join(p.specsDir, 'pricing.md'), 'utf8')).toBe(SPEC('/pricing'));
-      expect(await specFiles(p.specsDir)).toEqual(['about.md', 'pricing.md']);
+      expect(await specFiles(p.specsDir)).toEqual(['pricing.md', 'specs.yaml']);
     });
 
     it('is not overwritten when it holds the file name of a draft for another route: the draft takes the next free name', async () => {
@@ -127,7 +129,7 @@ describe('plan --ingest', () => {
       const r = await ingest(p, answerOf([draft('/pricing')]));
 
       expect(r.code).toBe(0);
-      expect(r.stdout).toBe(`drafted ${join('smokejumper', 'specs', 'pricing-2.md')} (/pricing)\n`);
+      expect(r.stdout).toBe(`drafted pricing-2 in ${join('smokejumper', 'specs', 'specs.yaml')} (/pricing)\n`);
       expect(await readFile(join(p.specsDir, 'pricing.md'), 'utf8')).toBe(SPEC('/something-else'));
     });
   });
@@ -272,9 +274,10 @@ describe('plan --ingest', () => {
       expect(r.code).toBe(0);
       const loaded = await loadSpecs(p.specsDir, p.cwd);
       expect(loaded.errors).toEqual([]);
+      // both entries of specs.yaml, in the order of the answer
       expect(loaded.specs.map((s) => [s.frontmatter.route, s.frontmatter.url])).toEqual([
-        ['/app/about/', '/about/'],
         ['/app/products/[id]', '/products/[id]'],
+        ['/app/about/', '/about/'],
       ]);
     });
   });
@@ -284,7 +287,7 @@ describe('plan --ingest', () => {
       const p = await packed({}, ['/cart;jsessionid=REDACTED']);
       const r = await ingest(p, answerOf([draft('/cart;jsessionid=REDACTED')]));
       expect(r.code).toBe(0);
-      expect(r.stdout).toBe(`drafted ${join('smokejumper', 'specs', 'cart-jsessionid-redacted.md')} (/cart;jsessionid=REDACTED)\n`);
+      expect(r.stdout).toBe(`drafted cart-jsessionid-redacted in ${join('smokejumper', 'specs', 'specs.yaml')} (/cart;jsessionid=REDACTED)\n`);
     });
 
     it('is one route in either form: a pack that holds the raw route (edited by hand) takes the redacted form once, and refuses both', async () => {
@@ -292,7 +295,8 @@ describe('plan --ingest', () => {
       const redacted = '/a;jsessionid=REDACTED';
       const one = await packed({}, [raw]);
       expect((await ingest(one, answerOf([draft(redacted)]))).code).toBe(0);
-      expect(await specFiles(one.specsDir)).toEqual(['a-jsessionid-redacted.md']);
+      expect((await loadSpecs(one.specsDir, one.cwd)).specs.map((s) => s.id)).toEqual(['a-jsessionid-redacted']);
+      expect(await specFiles(one.specsDir)).toEqual(['specs.yaml']);
 
       const two = await packed({}, [raw]);
       const r = await ingest(two, answerOf([draft(raw), draft(redacted)]));
@@ -346,6 +350,51 @@ describe('plan --ingest', () => {
     it('accepts --no-model: the ingest calls no model anyway', async () => {
       const p = await packed({}, ['/pricing']);
       expect((await ingest(p, answerOf([draft('/pricing')]), ['--no-model'])).code).toBe(0);
+    });
+  });
+
+  describe('where the drafts go (D247)', () => {
+    it('--format md writes every draft as a .md file', async () => {
+      const p = await packed({}, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing')]), ['--format', 'md']);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toBe(`drafted ${join('smokejumper', 'specs', 'pricing.md')} (/pricing)\n`);
+      expect(await specFiles(p.specsDir)).toEqual(['pricing.md']);
+    });
+
+    it('--format yaml writes a draft with a flow as an entry of specs.yaml, flow included', async () => {
+      const p = await packed({}, ['/contact']);
+      const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW] })]), ['--format', 'yaml']);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toBe(`drafted contact in ${join('smokejumper', 'specs', 'specs.yaml')} (/contact)\n`);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs.map((s) => [s.id, s.frontmatter.flows])).toEqual([['contact', [FLOW]]]);
+    });
+
+    it('exits 2 and writes nothing when specs.yaml is not a specs mapping', async () => {
+      const p = await packed({}, ['/pricing', '/contact']);
+      await mkdir(p.specsDir, { recursive: true });
+      await writeFile(join(p.specsDir, 'specs.yaml'), '- x\n');
+      const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW] }), draft('/pricing')]));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('a specs file must be a mapping of spec id to spec');
+      expect(await specFiles(p.specsDir)).toEqual(['specs.yaml']);
+      expect(await readFile(join(p.specsDir, 'specs.yaml'), 'utf8')).toBe('- x\n');
+    });
+
+    it('--format with a value other than md or yaml exits 2 and names the choices', async () => {
+      const p = await packed();
+      const f = fakeIo(p.cwd);
+      const code = await runCli(['plan', '/a', '--format', 'json'], f.io);
+      expect(code).toBe(2);
+      expect(f.stderr()).toContain('md, yaml');
+    });
+
+    it('--pack with --format exits 2, naming --ingest', async () => {
+      const p = await packed();
+      const f = fakeIo(p.cwd);
+      const code = await runCli(['plan', '--pack', '--format', 'md'], f.io);
+      expect(code).toBe(2);
+      expect(f.stderr()).toContain('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
     });
   });
 });

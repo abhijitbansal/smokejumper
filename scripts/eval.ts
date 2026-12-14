@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -155,7 +155,8 @@ async function planCheck(): Promise<{ ok: boolean; drafted: number; detail: stri
   try {
     await writeFile(join(dir, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}', specsDir: 'drafts', viewports: [1440] };\n`);
     const plan = await exec(process.execPath, [cliBin, 'plan', '--all', '--no-model'], dir, {}, true);
-    const drafted = existsSync(join(dir, 'drafts')) ? (await readdir(join(dir, 'drafts'))).filter((f) => f.endsWith('.md')).length : 0;
+    // skeleton drafts are entries of drafts/specs.yaml (D247), so the count is the one `plan` prints: "plan: drafted <n> spec(s)"
+    const drafted = Number(/^plan: drafted (\d+) spec/m.exec(plan.stderr)?.[1] ?? 0);
     if (plan.code !== 0 || drafted === 0) return { ok: false, drafted, detail: `plan exited ${plan.code}: ${plan.stderr.slice(-300)}` };
     const check = await exec(process.execPath, [cliBin, 'run', '--spec', 'no-such-spec-zz'], dir, {}, true);
     const loaded = check.stderr.includes('matches no spec') && !check.stderr.includes('invalid');

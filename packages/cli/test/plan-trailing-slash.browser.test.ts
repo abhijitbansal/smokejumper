@@ -64,13 +64,13 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
     const cwd = await project(slashOnly);
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(r.code).toBe(0);
-    expect(await specsOf(cwd)).toEqual(['about.md', 'index.md']);
+    expect(await specsOf(cwd)).toEqual(['specs.yaml']);
     expect((await draftsOf(cwd)).map((s) => [s.id, s.frontmatter.route])).toEqual([
-      ['about', '/about/'],
       ['index', '/'],
+      ['about', '/about/'],
     ]);
     expect(r.stderr).toContain('plan: drafted 2 specs (skeletons)');
-    expect(r.stderr).toContain('about.md  /about/\n');
+    expect(r.stderr).toContain('about in smokejumper/specs/specs.yaml  /about/\n');
   });
 
   it('plan /about/ drafts the page it was given, and prints no error', async () => {
@@ -84,7 +84,7 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
   it('a draft of the page runs where it was drafted: the approved spec loads /about/, never /about', async () => {
     const cwd = await project(slashOnly);
     expect((await runCli(['plan', '/about/', '--no-model'], { cwd })).code).toBe(0);
-    const file = join(specsDir(cwd), 'about.md');
+    const file = join(specsDir(cwd), 'specs.yaml');
     const draft = await readFile(file, 'utf8');
     expect(draft).toContain('status: draft');
     await writeFile(file, draft.replace('status: draft', 'status: approved'));
@@ -104,7 +104,8 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(r.code).toBe(0);
     expect(r.stderr).toContain('warning: skipped /gone/: status 404\n');
-    expect(await specsOf(cwd)).toEqual(['about.md', 'index.md']);
+    expect(await specsOf(cwd)).toEqual(['specs.yaml']);
+    expect((await draftsOf(cwd)).map((s) => s.id)).toEqual(['index', 'about']);
   });
 
   it('plan --all says nothing of a linked file that is not a page (a 200 JSON link), never a warning for it', async () => {
@@ -135,7 +136,8 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
       expect(r.code).toBe(0);
       expect(r.stderr).toContain('warning: skipped /brochure.pdf: page.goto: Download is starting\n');
       expect(r.stderr).toContain('warning: skipped /data.zip: page.goto: Download is starting\n');
-      expect(await specsOf(cwd)).toEqual(['about.md', 'index.md']);
+      expect(await specsOf(cwd)).toEqual(['specs.yaml']);
+      expect((await draftsOf(cwd)).map((s) => s.id)).toEqual(['index', 'about']);
     } finally {
       await files.close();
     }
@@ -145,10 +147,10 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
     const cwd = await project(redirecting);
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(r.code).toBe(0);
-    expect(await specsOf(cwd)).toEqual(['about.md', 'index.md']);
+    expect(await specsOf(cwd)).toEqual(['specs.yaml']);
     expect((await draftsOf(cwd)).map((s) => [s.id, s.frontmatter.route])).toEqual([
-      ['about', '/about/'],
       ['index', '/'],
+      ['about', '/about/'],
     ]);
     expect(r.stderr).toContain('plan: drafted 2 specs (skeletons)');
     expect(r.stderr).not.toContain('warning');
@@ -166,8 +168,8 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(r.code).toBe(0);
     expect((await draftsOf(cwd)).map((s) => [s.id, s.frontmatter.route])).toEqual([
-      ['about', '/about/'],
       ['index', '/'],
+      ['about', '/about/'],
     ]);
     expect(r.stderr).not.toContain('warning');
   });
@@ -177,7 +179,8 @@ describe('plan keeps the trailing slash a page is served at (D229)', () => {
     const cwd = await project(slashOnly, { 'smokejumper/specs/about.md': existing });
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(r.code).toBe(0);
-    expect(await specsOf(cwd)).toEqual(['about.md', 'index.md']);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'specs.yaml']);
+    expect((await draftsOf(cwd)).map((s) => s.id)).toEqual(['about', 'index']);
     expect(await readFile(join(specsDir(cwd), 'about.md'), 'utf8')).toBe(existing);
     expect(r.stderr).toContain('plan: drafted 1 spec (skeletons), skipped 1 that already have a spec');
   });

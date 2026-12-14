@@ -42,6 +42,7 @@ describe('plan under a baseURL that has a path (D230)', () => {
     );
   const specsDir = (cwd: string) => join(cwd, 'smokejumper', 'specs');
   const specsOf = async (cwd: string) => (await readdir(specsDir(cwd)).catch(() => [])).sort();
+  const idsOf = async (cwd: string) => (await loadSpecs(specsDir(cwd), cwd)).specs.map((s) => s.id);
   const draftsOf = async (cwd: string) => {
     const loaded = await loadSpecs(specsDir(cwd), cwd);
     expect(loaded.errors).toEqual([]);
@@ -57,15 +58,16 @@ describe('plan under a baseURL that has a path (D230)', () => {
     expect(r.stderr).toContain('plan: drafted 2 specs (skeletons)');
     // `/`, `/other/` and `/apple/` (which only shares the letters of /app) are never asked for
     expect(pagesRequested()).toEqual(['/app', '/app/', '/app/about/']);
-    expect(await specsOf(cwd)).toEqual(['app-about.md', 'app.md']);
+    expect(await specsOf(cwd)).toEqual(['specs.yaml']);
+    expect(await idsOf(cwd)).toEqual(['app', 'app-about']);
   });
 
   it('plan --all drafts each page with the route as the browser sees it and a url relative to the base path', async () => {
     const cwd = await project();
     expect((await runCli(['plan', '--all', '--no-model'], { cwd })).code).toBe(0);
     expect(await draftsOf(cwd)).toEqual([
-      { route: '/app/about/', url: '/about/' },
       { route: '/app/', url: '/' },
+      { route: '/app/about/', url: '/about/' },
     ]);
   });
 
@@ -85,10 +87,10 @@ describe('plan under a baseURL that has a path (D230)', () => {
   it('an approved draft runs the page where it was drafted, never under /app/app/', async () => {
     const cwd = await project();
     expect((await runCli(['plan', '--all', '--no-model'], { cwd })).code).toBe(0);
-    for (const name of ['app.md', 'app-about.md']) {
-      const file = join(specsDir(cwd), name);
-      await writeFile(file, (await readFile(file, 'utf8')).replace('status: draft', 'status: approved'));
-    }
+    const file = join(specsDir(cwd), 'specs.yaml');
+    const drafted = await readFile(file, 'utf8');
+    expect(drafted.match(/status: draft/g)).toHaveLength(2);
+    await writeFile(file, drafted.replaceAll('status: draft', 'status: approved'));
     // the target the run resolves, as run.ts does it (positive control for the request log below)
     const loaded = await loadSpecs(specsDir(cwd), cwd);
     expect(loaded.specs.map((s) => resolveSpecUrl(`${site.url}/app`, s.frontmatter.url ?? s.frontmatter.route)).sort()).toEqual([
@@ -108,12 +110,14 @@ describe('plan under a baseURL that has a path (D230)', () => {
     const first = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(first.code).toBe(0);
     expect(first.stderr).toContain('plan: drafted 1 spec (skeletons), skipped 1 that already have a spec');
-    expect(await specsOf(cwd)).toEqual(['about.md', 'app.md']);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'specs.yaml']);
+    expect(await idsOf(cwd)).toEqual(['about', 'app']);
     expect(await readFile(join(specsDir(cwd), 'about.md'), 'utf8')).toBe(existing);
     const second = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(second.code).toBe(0);
     expect(second.stderr).toContain('plan: drafted 0 specs, skipped 2 that already have a spec');
-    expect(await specsOf(cwd)).toEqual(['about.md', 'app.md']);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'specs.yaml']);
+    expect(await idsOf(cwd)).toEqual(['about', 'app']);
   });
 });
 
@@ -144,7 +148,8 @@ describe('plan and a page outside the base path (D230)', () => {
     expect(r.code).toBe(0);
     expect(r.stderr).toContain('warning: skipped /app/leave/: redirected outside the base path /app\n');
     expect(r.stderr).toContain('plan: drafted 1 spec (skeletons)');
-    expect(await readdir(join(cwd, 'smokejumper', 'specs'))).toEqual(['app.md']);
+    expect(await readdir(join(cwd, 'smokejumper', 'specs'))).toEqual(['specs.yaml']);
+    expect((await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.map((s) => s.id)).toEqual(['app']);
   });
 
   it('plan <full URL outside the base path> is an error and requests nothing but the reachability probe', async () => {
@@ -236,8 +241,8 @@ describe('plan with no path in baseURL (control for D230)', () => {
     expect((await runCli(['plan', '--all', '--no-model'], { cwd })).code).toBe(0);
     const loaded = await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd);
     expect(loaded.specs.map((s) => ({ route: s.frontmatter.route, url: s.frontmatter.url }))).toEqual([
-      { route: '/about/', url: undefined },
       { route: '/', url: undefined },
+      { route: '/about/', url: undefined },
     ]);
   });
 });

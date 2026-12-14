@@ -8,7 +8,7 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 - Only `.md`, `.yaml` and `.yml` files directly in that folder are read, in file-name order; the entries of a YAML file keep their order in the file. Subfolders are not read.
 - The id of a `.md` spec is the file name without `.md`: `checkout.md` has the id `checkout`. The id of a YAML entry is its key (see [Compact file](#compact-file)). `--spec` matches ids or files (the path of a YAML file selects every entry in it), the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
 - An id defined twice, in any files of either kind, stops every command that reads specs with exit 2: `spec id "about" is defined twice: smokejumper/specs/about.md and smokejumper/specs/specs.yaml:4; rename one of them`. A location is the file, plus `:<line>` of the id key for a YAML entry.
-- Any file name works for a `.md` spec. The convention, which generated drafts follow, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped.
+- Any file name works for a `.md` spec. The convention, which a generated draft with flows follows, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped. A generated draft without flows is an entry of `specs.yaml` instead: see [Where drafts are written](#where-drafts-are-written).
 - A spec starts with a `---` line, then the YAML frontmatter, then a closing `---` line, then an optional Markdown body. A byte order mark and CRLF line endings are accepted.
 
 ## Frontmatter keys
@@ -112,6 +112,22 @@ products-id:
 - **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
 - **Duplicates.** An id written twice in one file is the same error as an id defined in two files, naming both lines (`smokejumper/specs/specs.yaml:1 and smokejumper/specs/specs.yaml:4`); two entries that target the same page name their lines too.
 - **Evidence.** A finding's `evidence.specFile` is the YAML file and `evidence.specLine` the line of its suppression, else of the entry's `route`.
+
+## Where drafts are written
+
+`smokejumper plan` and `smokejumper plan --ingest` write each draft with `status: draft`, in one of two forms:
+
+- A draft without flows is an entry of `<specsDir>/specs.yaml`, added at the end of the file. The note that says who drafted it is the entry's `notes`.
+- A draft with flows is its own file, `<specsDir>/<id>.md`, because a flow is long and reads better as a file.
+- `--format md` writes every draft as a `.md` file, `--format yaml` every draft as an entry of `specs.yaml` (a flow is then written into the entry).
+
+The id is the route as a slug: `/` is `index`, `/products/[id]` is `products-id`, route groups such as `(shop)` are dropped, and a credential in a route (`;jsessionid=...`) is redacted before it becomes an id. A `.md` draft and a YAML draft share one id space with every spec already in the folder (the stem of each `.md` file and the keys of each YAML file): a taken id gets `-2`, then `-3`. Nothing already there is ever changed, and a second `plan` of the same page adds a second entry only under a new id.
+
+Adding to a hand-written `specs.yaml` keeps every comment, the order of the entries and the meaning of every entry. The file is rewritten with the YAML library's formatter, so on the first append a hand-formatted file gets 2-space indentation and LF line endings, and a long line is not folded. A hand-written id that YAML would read as a number (`404:`, `01:`) is kept as written.
+
+The write is a temp file, a check, then a rename: `plan` reads `specs.yaml`, writes the new text to a hidden temp file in the same folder (`.specs.yaml.<pid>.<uuid>.tmp`, which the loader never reads), reads `specs.yaml` again and renames the temp file over it only if it is unchanged since the first read. When it changed (an editor or another run wrote to it in between), nothing is written and the command exits 2 with `<file> changed while ... nothing was written. Run the command again.` (the file is named, and the message says it changed while it was being written) The few milliseconds between the check and the rename are not covered, and a lock file is not used because a crash would leave it behind. If `specs.yaml` is not a mapping of spec id to spec, the command exits 2 with `a specs file must be a mapping of spec id to spec` and writes no draft at all, not even a `.md` one: the YAML write is done first.
+
+`run --changed` is different: its drafts of new routes stay in `<run dir>/drafts/` and are never written to the specs folder (D131).
 
 ## Draft and approved
 
