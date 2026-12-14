@@ -81,6 +81,8 @@ Options:
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
+  --run-id <name>    file this run under <runsDir>/<name>/, a named group of
+                     runs (also SMOKEJUMPER_RUN_ID)
   -h, --help         display help for command
 ```
 
@@ -126,6 +128,8 @@ Options:
                     plus the working tree)
   --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
                     out every affected spec
+  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
+                    (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
 ```
 
@@ -149,6 +153,8 @@ Options:
   --dev-server      the target is a dev server: duplicate requests do not gate
   --prune           also drop the entries of routes this run did not visit (a
                     complete run only: not with --spec)
+  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
+                    (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
 ```
 
@@ -216,6 +222,8 @@ Options:
                     specs from (no model call here), instead of drafting
   --ingest <file>   validate the drafts an agent wrote for a pack and write them
                     as status: draft specs
+  --run-id <name>   with --pack: file the pack run under <runsDir>/<name>/ (also
+                    SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
 ```
 

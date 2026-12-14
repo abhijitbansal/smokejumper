@@ -7,7 +7,7 @@ The CLI never prompts. A missing argument, an unknown command or an unknown flag
 ```text
 error: unknown option '--dev-sever'
 (Did you mean --dev-server?)
-accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
+accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, --run-id <name>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
 ```
 
 ## Global options
@@ -105,6 +105,8 @@ Options:
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
+  --run-id <name>    file this run under <runsDir>/<name>/, a named group of
+                     runs (also SMOKEJUMPER_RUN_ID)
   -h, --help         display help for command
 ```
 
@@ -120,6 +122,7 @@ Crawls from `<url>` and runs every check on each page it finds, at each viewport
 - `--viewports 375,1440` sets the widths for this crawl: integers from 200 to 4000.
 - `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate.
 - `--json` prints `report.json` on stdout. The verdict line, up to 10 gating findings and the report path go to stderr either way.
+- `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, so the runs of one task stay together (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id (`20261213-101500-a1b2`); anything else exits 2 with that rule.
 
 ## impact
 
@@ -178,6 +181,8 @@ Options:
                     plus the working tree)
   --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
                     out every affected spec
+  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
+                    (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
 ```
 
@@ -189,6 +194,7 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - A spec whose `auth` is not a key of the config's `auth` exits 2.
 - `--dev-server`: duplicate requests are reported but do not gate.
 - `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
+- `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, and the report's `run.runName` is the name (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id; anything else exits 2 with that rule, before the config is read.
 - The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
 - `--changed --base <ref> [--head <ref>]` runs only the specs `smokejumper impact` selects. With none affected it makes no browser run, prints `no specs affected by <base>...<head>` and exits 0; the report still carries `impact` and `newRoutes`. `--base`, `--head` or `--allow-empty` without `--changed` exits 2, and so does `--allow-empty` with `--changed` but without `--spec` (`error: --allow-empty only applies together with --spec`).
 - With `--changed`, stderr says what was decided before anything runs (not with `--quiet`): `impact: 1 of 3 specs affected (cart); framework nextjs-app` (the framework is the impact adapter that decided), then one `impact: escalation <rule> <file>: <detail>` line for each escalation (no file for a `git-error`), then one `warning: ...` line for each impact warning. The impact warnings are also in the report's `warnings`, after the run's own, so the PR comment shows them. Impact reads `runsDir` from the config and never counts the files under it as changes.
@@ -218,12 +224,16 @@ Options:
                     specs from (no model call here), instead of drafting
   --ingest <file>   validate the drafts an agent wrote for a pack and write them
                     as status: draft specs
+  --run-id <name>   with --pack: file the pack run under <runsDir>/<name>/ (also
+                    SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
 ```
 
 Needs a config and a route or `--all` (not with `--ingest`). It visits each page, skips every route an existing spec covers, and writes `<specsDir>/<name>.md` (names from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`; a taken name gets `-2`) with `status: draft`. With a model it uses the planner prompt (accessibility snapshot, links, screenshot); without one it writes a skeleton (purpose from the title, a `TODO` note, no flows). Files are created exclusively, so a person's edit is never overwritten. A page is loaded as it is linked or typed, so a static host that serves `/about/` and answers 404 for `/about` is planned, and its draft has `route: /about/` (an existing spec for `/about` covers it, and when the app redirects `/about` to `/about/` the two links give one draft) (D229). With `--all`, a linked page that is not drafted is named on stderr, `warning: skipped <path>: <why>`, where `<why>` is `status <code>` (4xx or 5xx), the browser's error text (a timeout, `page.goto: net::ERR_...`, or `page.goto: Download is starting` for a PDF or an attachment, which is a download, not a page), `redirected to another origin (<origin>)` with the baseURL hint, `redirected outside the base path <path>`, or `redirected to the excluded path <path>` (a page that a redirect lands on an excluded path is never drafted); a JSON link or another file the browser shows inline gets none. A `?token=` or similar value in the path or the text is printed as `REDACTED`. When `baseURL` has a path (`https://host/app`), `--all` starts at `https://host/app/`, a route is read under it as a run reads it (`/about` and `/app/about` are both `https://host/app/about`), a page outside the path (a link to `/other`, or a redirect out) is not drafted, and a draft keeps the browser route (`route: /app/about/`) with `url: /about/`, so the run loads the page where it was drafted (D230). `crawl.exclude` globs match a link with or without its trailing slash, and they match the full path of the page, base path included: under `https://host/app` write `/app/admin` or `**/admin`, not `/admin` (D230). A route that matches an exclude (or the `--all` start path) is refused before it is visited, exit 2: `cannot plan <path>: it matches the exclude glob <glob> ...`. A typed `javascript:`, `mailto:` or other scheme is a URL on another origin, not a path. A page that sends the visitor to another origin (`http` to `https`, or to `www.`) is not planned, and `plan` follows no redirect to another origin (`crawl` does, D145): it exits 2 with `cannot plan <page>: redirected to another origin (<origin>); set baseURL in the config (or pass --base-url) to that origin and plan again`. See [ai.md](ai.md).
 
 `--pack` and `--ingest` are the way to draft specs with the model of a coding agent (Claude Code, Codex) instead of the model of the config, so no API key is needed (D237). Neither makes a model call; `--pack` with `--no-model` is accepted and changes nothing.
+
+- `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) with `--pack` files the pack run under `<runsDir>/<name>/<id>/` (the pack is then `<runsDir>/<name>/<id>/plan/pack.md`). It needs `--pack`: `--run-id` without it exits 2, because `plan` writes specs and only a pack is a run. `SMOKEJUMPER_RUN_ID` without `--pack` is ignored, even when it is not a valid name. The name follows the rule of `run`.
 
 - `plan --pack [route] [--all]` selects pages, skips routes and fails exactly as `plan` does (a route a spec covers is skipped; a page on another origin is refused). Instead of drafting it creates a run directory and writes `<run dir>/plan/pack.md` (the brief an agent follows with no other file: the job, the planner's rules for flows and invariants, the answer format and the ingest command), `pack.json` (the same evidence as data, `schemaVersion: 1`), `drafts.schema.json` (the JSON Schema of the answer) and, per route `<n>` (1, 2, ...), `<n>.png` (the screenshot of the first viewport) and `<n>.yml` (the page text, an accessibility snapshot, redacted like a finding: a `?token=` or user info is `REDACTED`). It prints the absolute path of `pack.md` on stdout (also with `--quiet`) and a summary line on stderr, `plan --pack: packed <n> routes, skipped <m> that already have a spec`. When every selected page already has a spec it writes no pack, prints `plan --pack: no route to pack, <n> pages already have a spec` on stderr and exits 0 with nothing on stdout. The page text and screenshots go to the agent's model, which is why the pack says so. `pack.json` holds `runDir`, `configPath` and `specsDir` (absolute: the project the pack was built for), `baseURL`, `routes[]` (`route`, `url`, `title`, `links`, and `screenshot` and `snapshot` relative to `runDir`; `route`, `url`, `title` and `links` redacted, so a `;jsessionid=abc` path parameter is `;jsessionid=REDACTED` in the route the answer names and the spec gets; `links` are http(s) links to the origin of `baseURL` only, each clipped to 300 characters, at most 100; `screenshot` is absent when the page gave none), `answerPath` (`<run dir>/plan/answer.json`) and `ingestCommand` (`smokejumper plan --ingest '<answerPath>'`, the path in single quotes with `'` written `'\''`, as for `review`, D233 (6)).
 - `plan --ingest <file>` takes the answer an agent wrote to the path `pack.md` names (a relative path is read from the working directory, or `--cwd`): `{ "drafter": { "model"?, "harness"? }, "drafts": [{ "route", "purpose", "flows", "invariants" }] }`. Each draft is checked by the schema of the model path (`purpose` up to 300 characters, up to 5 flows of up to 12 steps, up to 8 invariants, flow ids of lowercase letters, digits and hyphens, no duplicate flow id), unknown keys are rejected (a key inside a flow is dropped, as on the model path), `route` must be a route of the pack (the redacted form `pack.md` shows; the raw form of a route is the same route) and each route has at most one draft. A `pack.json` whose `baseURL` or a route `url` is not an http(s) URL exits 2 with that named. A route the pack has and the answer leaves out is `not drafted`. It reads `pack.json` from the folder of the answer and resolves the config as `plan` does (`--cwd`, `--config`); when the config or the specs folder differs from the ones in the pack it exits 2 with `this pack was built for <config>; the current project is <config>` (or the same with the specs folders), so drafts never land in another project. Every problem is listed, one line each with its JSON path (`drafts[1].flows[0].id: ...`; at most 50 lines, then `and N more`; a wrong `route` adds one line, `routes of this pack: ...`), including a draft whose spec file would not parse with the spec parser, and the command exits 2 and writes nothing. Malformed JSON and an unreadable file exit 2 too (the message gives the line and column, never a snippet of the file). With no problem it writes each draft with `status: draft`, the url of a dynamic route and of a base path (as `plan` does, D230) and the note `Drafted by <harness, else model, else "an agent"> from smokejumper plan --pack. Review it, then set status to approved in a pull request.`, never over a file that exists (a name that is taken gets `-2`), and skips a route a spec now covers. It prints one line per route of the pack on stdout, in the pack's order: `drafted <file> (<route>)`, `skipped: a spec now covers <route>` or `not drafted: <route>`, and exits 0. `--ingest` with a route, `--all` or `--base-url` exits 2 (the pack holds them); `--pack` with `--ingest` exits 2.
@@ -246,6 +256,8 @@ Options:
   --dev-server      the target is a dev server: duplicate requests do not gate
   --prune           also drop the entries of routes this run did not visit (a
                     complete run only: not with --spec)
+  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
+                    (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
 ```
 
@@ -257,6 +269,7 @@ Records the current findings, so that later runs fail only on new ones.
 - `--prune` also drops the entries of routes the run did not visit (a deleted page or spec) and says `baseline: pruned N entries of routes this run did not visit`. It needs a complete run, so `--prune` with `--spec` exits 2. With `--crawl`, pages past `crawl.maxPages` count as not visited.
 - A run that did not complete never rewrites the file: when a page pass was skipped for the time budget, or a check did not finish on a page, or a page did not load or was sent to the login page or another origin (a gating `page` finding, named by route), stderr says `error: baseline not written: the run did not complete (...)`, the file stays as it was (or is not created) and the exit code is 3. A baseline run calls no model, so a flow that needs one does not count. A `page` finding is never written to the file, and a `page` entry in a file (from an older version or by hand) never gives a finding the `baseline` status: that finding still gates (D172).
 - A baseline file that is not a version 1 baseline exits 2 before any browser starts, and is not overwritten.
+- `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, as for `run` and `crawl`. The report says `run.command: baseline` (and `run.mode` `run` or `crawl`).
 - The run directory and its reports are written as for any run, but no verdict line is printed.
 - Exit 0 whatever was found; 3 when the run did not complete; 2 for a flag conflict, a config, spec, baseline-file or infrastructure error.
 
@@ -441,12 +454,15 @@ The verdict is PASS (exit 0), FAIL (exit 1) or INCOMPLETE (exit 3: the budget ra
 
 ## The run directory
 
-Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. The run id is the UTC start time plus 4 random hex characters, `YYYYMMDD-HHMMSS-xxxx`, and `<runsDir>/latest.txt` holds the latest one.
+Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. The run id is the UTC start time plus 4 random hex characters, `YYYYMMDD-HHMMSS-xxxx`. A run made with `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) gets `<runsDir>/<name>/<run id>/` instead: the runs of one task are kept together, and a second run with the same name adds to the group and keeps the first. `<runsDir>/latest.txt` holds the latest run, as a path relative to `<runsDir>` written with `/`: a bare run id for an unnamed run, `<name>/<run id>` for a named one. Each group has its own `latest.txt` with the bare run id of its latest run. `report.json` records the name in `run.runName` (`null` for an unnamed run).
 
 ```text
 .smokejumper/runs/
-  latest.txt                      the latest run id
-  20261203-153012-a1b2/
+  latest.txt                      the latest run: a run id, or <name>/<run id> for a named run
+  pr-42/                          a run group: --run-id pr-42
+    latest.txt                    the latest run id of this group
+    20261203-153545-c3d4/         a named run, with the files listed below
+  20261203-153012-a1b2/           an unnamed run (the 0.1.0 layout)
     report.json                   the report (schema: docs/report-schema.md)
     report.html                   the same report as one self-contained page
     screenshots/<key>.png         the viewport of each page pass
@@ -495,6 +511,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | `PREVIEW_URL` | the `init` config template | The app's URL; the template falls back to the framework's dev-server URL: `http://localhost:3000`, or port 4321 for `astro` and 5173 for `vite`. |
 | `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |
 | `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only; the exception is a crawl of another origin than the config's `baseURL`, which sends them to the origin it crawls (see [`crawl`](#crawl)). The planned Action's `headers` input would set it (not part of 0.1.0, D196). A bad line exits 2, naming its number. |
+| `SMOKEJUMPER_RUN_ID` | `run`, `crawl`, `baseline`, `plan --pack` | The same as `--run-id <name>`, which wins when both are given: file the run under `<runsDir>/<name>/`. Unset or empty means no name. A value that is not a valid name exits 2 with the rule. Other commands, and `plan` without `--pack`, ignore it. |
 | `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. |
 
 The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, holds the model API key (never a config value). `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.

@@ -7,6 +7,7 @@ import type { Crawled } from './page-data';
 import { planSetup, routeCovered, routeOf, visitPages, type PlanFlags } from './plan-pages';
 import { runPlanIngest } from './plan-ingest';
 import { runPlanPack } from './plan-pack';
+import { runNameFrom } from './run-name';
 import { writeDrafts } from './plan-write';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable } from './shared';
 
@@ -17,6 +18,8 @@ export interface PlanOptions extends PlanFlags {
   pack?: boolean;
   /** write the drafts an agent made from a pack (D237) */
   ingest?: string;
+  /** with --pack: file the pack run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
+  runId?: string;
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -33,13 +36,21 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       if (given.length > 0) return fail(`--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL`);
       return runPlanIngest(options.ingest, options, io);
     }
+    // only a pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack
+    if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack: plan writes specs, and only a pack is a run');
+    let runName: string | undefined;
+    if (options.pack === true) {
+      const named = runNameFrom(options, io.env);
+      if ('error' in named) return fail(named.error);
+      runName = named.name;
+    }
 
     const setup = await planSetup(io, options, routeArg);
     if ('error' in setup) return fail(setup.error);
     const { config, baseURL, specsDir, specs } = setup;
 
     await checkReachable(baseURL, config.http);
-    if (options.pack === true) return runPlanPack(io, setup, routeArg, options);
+    if (options.pack === true) return runPlanPack(io, setup, routeArg, options, runName);
     const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
     for (const w of warnings) io.err(`warning: ${w.replace('flows run from the action cache and rules only and the judge is skipped', 'specs are drafted as skeletons')}\n`);
@@ -99,6 +110,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--no-model', 'never call the model: write skeleton specs')
     .option('--pack', "write the evidence for an agent's own model to draft the specs from (no model call here), instead of drafting")
     .option('--ingest <file>', "validate the drafts an agent wrote for a pack and write them as status: draft specs")
+    .option('--run-id <name>', 'with --pack: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
     .action(async (route: string | undefined, _opts: PlanOptions, cmd: Command) => {
       setCode(await runPlan(route, cmd.optsWithGlobals<PlanOptions>(), io));
     });

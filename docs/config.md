@@ -202,7 +202,7 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `runsDir`
 
-Where runs are written: `<runsDir>/<run id>/` for each run and `<runsDir>/latest.txt` for the latest id. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
+Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>/<run id>/` with `--run-id <name>`, and `<runsDir>/latest.txt` for the latest run. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
 
 ### `concurrency`
 

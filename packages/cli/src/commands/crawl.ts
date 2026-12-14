@@ -3,6 +3,7 @@ import type { Command } from 'commander';
 import { applyEnvHeaders, loadConfig, loadSpecs, resolveConfig, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { redactTyped } from '../text';
+import { runNameFrom } from './run-name';
 import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface CrawlOptions extends GlobalOptions {
@@ -11,6 +12,8 @@ export interface CrawlOptions extends GlobalOptions {
   devServer?: boolean;
   json?: boolean;
   project?: boolean;
+  /** file the run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
+  runId?: string;
 }
 
 function usageError(io: Io, message: string): number {
@@ -27,6 +30,8 @@ export function parseViewports(raw: string): number[] | null {
 
 /** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
 export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): Promise<ExecuteArgs | number> {
+  const named = runNameFrom(options, io.env);
+  if ('error' in named) return usageError(io, named.error);
   let start: URL;
   try {
     start = new URL(url);
@@ -75,6 +80,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
     opts: options,
     config,
     mode: 'crawl',
+    ...(named.name !== undefined ? { runName: named.name } : {}),
     baseURL: start.origin,
     reachableURL: url,
     specs,
@@ -106,6 +112,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--dev-server', 'the target is a dev server: duplicate requests do not gate')
     .option('--json', 'print report.json on stdout')
     .option('--project', "use the project's specs, auth and baseline even when the URL is not the config baseURL")
+    .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .action(async (url: string, _opts: CrawlOptions, cmd: Command) => {
       setCode(await runCrawl(url, cmd.optsWithGlobals<CrawlOptions>(), io));
     });

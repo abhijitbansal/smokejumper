@@ -156,7 +156,7 @@ export function renderPlanPackMarkdown(pack: PlanPack): string {
  * screenshot (`<n>.png`) and the redacted page text (`<n>.yml`). It prints the absolute path of `pack.md`, makes no model
  * call and writes no spec (D237). A route a spec covers is skipped, as in `plan`.
  */
-export async function runPlanPack(io: Io, setup: PlanSetup, routeArg: string | undefined, options: PlanFlags): Promise<number> {
+export async function runPlanPack(io: Io, setup: PlanSetup, routeArg: string | undefined, options: PlanFlags, runName?: string): Promise<number> {
   const { config, baseURL, specsDir, specs } = setup;
   const browser = await launchBrowser(io);
   let crawled: Crawled[];
@@ -178,7 +178,7 @@ export async function runPlanPack(io: Io, setup: PlanSetup, routeArg: string | u
     return 0;
   }
 
-  const { runDir } = await createRunDir(resolve(config.root, config.runsDir));
+  const { runDir } = await createRunDir(resolve(config.root, config.runsDir), runName);
   // the pack names this path in lines of pack.md and in a shell block: a newline would break them
   if (CONTROL_CHARACTER.test(runDir)) {
     io.err(`error: the run directory ${plainLine(runDir)} holds a control character (a newline, a tab or similar); change runsDir or --cwd to a path that has none\n`);

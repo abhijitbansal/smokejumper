@@ -95,6 +95,10 @@ export interface ExecuteArgs {
   opts: GlobalOptions & { json?: boolean; devServer?: boolean; model?: boolean; judge?: boolean };
   config: ResolvedConfig;
   mode: 'crawl' | 'run';
+  /** the command that made the run, when it is not `mode`: `baseline` is a `run` or a `crawl` of its own */
+  command?: 'run' | 'crawl' | 'baseline';
+  /** files the run under `<runsDir>/<runName>/` (`--run-id`); checked by `runNameFrom` */
+  runName?: string;
   baseURL: string;
   reachableURL: string;
   specs: Spec[];
@@ -216,7 +220,7 @@ export async function buildRunReport(
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
   if (!nothingToRun) await checkReachable(args.reachableURL, config.http);
 
-  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir));
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
   const browser = nothingToRun ? null : await launchBrowser(io);
   const ai = args.mode === 'run' && !nothingToRun ? buildAi(args, runDir, log) : null;
   let outcome: RunOutcome;
@@ -290,7 +294,9 @@ export async function buildRunReport(
     {
       toolVersion: cliVersion(),
       runId,
+      runName: args.runName ?? null,
       mode: args.mode,
+      command: args.command ?? args.mode,
       baseURL: args.baseURL,
       devServer: cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
@@ -379,7 +385,7 @@ function incompleteReasons(report: Report): string[] {
  */
 export async function recordBaseline(args: ExecuteArgs, options: { prune?: boolean } = {}): Promise<number> {
   // recording a baseline never spends model budget: flows replay from the cache and rules only
-  args = { ...args, opts: { ...args.opts, model: false, judge: false } };
+  args = { ...args, command: 'baseline', opts: { ...args.opts, model: false, judge: false } };
   const file = resolve(args.config.root, args.config.baseline.file);
   // read first, so a file that is not a baseline stops the command before a browser starts
   const existing = await readBaseline(file);

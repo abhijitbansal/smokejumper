@@ -1,0 +1,103 @@
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { CLEAN_PAGE, runCli, tempProject } from './helpers';
+
+// `--run-id` and SMOKEJUMPER_RUN_ID (v0.2 P2): a named group of runs, `<runsDir>/<name>/<id>/`, next to the 0.1.0 layout.
+
+const ID = '\\d{8}-\\d{6}-[0-9a-f]{4}';
+
+describe('--run-id on the commands that make a run', () => {
+  let server: TestServer;
+  beforeAll(async () => {
+    server = await startServer({ routes: { '/clean': respond.html(CLEAN_PAGE), '/about': respond.html(CLEAN_PAGE) } });
+  });
+  afterAll(() => server.close());
+
+  const runsOf = (cwd: string) => join(cwd, '.smokejumper', 'runs');
+  const readRun = async (cwd: string, ref: string) => JSON.parse(await readFile(join(runsOf(cwd), ref, 'report.json'), 'utf8'));
+  const top = (cwd: string) => readFile(join(runsOf(cwd), 'latest.txt'), 'utf8');
+
+  const configTs = () => `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [1440] });\n`;
+  const SPEC = '---\nroute: /clean\npurpose: test\nstatus: approved\n---\n';
+  const project = () => tempProject({ 'smokejumper.config.ts': configTs(), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+
+  it('crawl --run-id files the run under the group and records the name in the report', async () => {
+    const cwd = await tempProject();
+    const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440', '--run-id', 'pr-42'], { cwd });
+    expect(r.code).toBe(0);
+    const ref = (await top(cwd)).match(new RegExp(`^(pr-42/(${ID}))\n$`));
+    expect(ref).not.toBeNull();
+    const [, runRef, id] = ref as RegExpMatchArray;
+    expect(await readFile(join(runsOf(cwd), 'pr-42', 'latest.txt'), 'utf8')).toBe(`${id}\n`);
+    expect((await readRun(cwd, runRef)).run).toMatchObject({ id, runName: 'pr-42', mode: 'crawl', command: 'crawl' });
+    expect(r.stderr.endsWith(`report: ${join(runsOf(cwd), 'pr-42', id, 'report.html')}\n`)).toBe(true);
+  });
+
+  it('a second run with the same name keeps the first one', async () => {
+    const cwd = await tempProject();
+    const args = ['crawl', `${server.url}/clean`, '--viewports', '1440', '--run-id', 'pr-42'];
+    expect((await runCli(args, { cwd })).code).toBe(0);
+    const first = (await top(cwd)).trim();
+    expect((await runCli(args, { cwd })).code).toBe(0);
+    const second = (await top(cwd)).trim();
+    expect(second).not.toBe(first);
+    const group = (await readdir(join(runsOf(cwd), 'pr-42'))).sort();
+    expect(group).toHaveLength(3);
+    expect(group).toContain('latest.txt');
+    expect(group).toContain(first.split('/')[1]);
+    expect(await readFile(join(runsOf(cwd), 'pr-42', 'latest.txt'), 'utf8')).toBe(`${second.split('/')[1]}\n`);
+    expect((await readRun(cwd, first)).run.runName).toBe('pr-42');
+  });
+
+  it('an unnamed crawl keeps the 0.1.0 layout (control)', async () => {
+    const cwd = await tempProject();
+    const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
+    expect(r.code).toBe(0);
+    const ref = await top(cwd);
+    expect(ref).toMatch(new RegExp(`^${ID}\n$`));
+    const id = ref.trim();
+    expect((await readdir(runsOf(cwd))).sort()).toEqual([id, 'latest.txt']);
+    expect((await readRun(cwd, id)).run).toMatchObject({ runName: null, command: 'crawl' });
+  });
+
+  it('run reads SMOKEJUMPER_RUN_ID, and --run-id wins over it', async () => {
+    const cwd = await project();
+    const env = { SMOKEJUMPER_RUN_ID: 'nightly' };
+    const a = await runCli(['run'], { cwd, env });
+    expect(a.code).toBe(0);
+    const firstRef = (await top(cwd)).trim();
+    expect(firstRef).toMatch(new RegExp(`^nightly/${ID}$`));
+    expect((await readRun(cwd, firstRef)).run).toMatchObject({ runName: 'nightly', mode: 'run', command: 'run' });
+
+    const b = await runCli(['run', '--run-id', 'pr-7'], { cwd, env });
+    expect(b.code).toBe(0);
+    const secondRef = (await top(cwd)).trim();
+    expect(secondRef).toMatch(new RegExp(`^pr-7/${ID}$`));
+    expect((await readRun(cwd, secondRef)).run).toMatchObject({ runName: 'pr-7', command: 'run' });
+    expect(await readdir(join(runsOf(cwd), 'nightly'))).toHaveLength(2); // the id and latest.txt
+  });
+
+  it('baseline --run-id records command baseline', async () => {
+    const cwd = await project();
+    const r = await runCli(['baseline', '--run-id', 'base'], { cwd });
+    expect(r.code).toBe(0);
+    const ref = (await top(cwd)).trim();
+    expect(ref).toMatch(new RegExp(`^base/${ID}$`));
+    expect((await readRun(cwd, ref)).run).toMatchObject({ runName: 'base', mode: 'run', command: 'baseline' });
+  });
+
+  it('plan --pack --run-id files the pack under the group', async () => {
+    const cwd = await tempProject({ 'smokejumper.config.ts': configTs(), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+    const r = await runCli(['plan', '/about', '--pack', '--run-id', 'plan-1'], { cwd });
+    expect(r.code).toBe(0);
+    const ref = (await top(cwd)).match(new RegExp(`^(plan-1/(${ID}))\n$`));
+    expect(ref).not.toBeNull();
+    const [, runRef, id] = ref as RegExpMatchArray;
+    const runDir = join(runsOf(cwd), 'plan-1', id);
+    expect(runRef).toBe(`plan-1/${id}`);
+    expect(r.stdout).toBe(`${join(runDir, 'plan', 'pack.md')}\n`);
+    expect(JSON.parse(await readFile(join(runDir, 'plan', 'pack.json'), 'utf8')).runDir).toBe(runDir);
+  });
+});

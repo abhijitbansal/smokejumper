@@ -79,7 +79,7 @@ status: approved
     review/                 the review pack, written by `smokejumper review`
 ```
 
-The run directory in full: [docs/cli.md](docs/cli.md#the-run-directory).
+Add `--run-id <name>` (or set `SMOKEJUMPER_RUN_ID`) to keep the runs of one task together in `.smokejumper/runs/<name>/`. The run directory in full: [docs/cli.md](docs/cli.md#the-run-directory).
 
 ## With a coding agent
 
