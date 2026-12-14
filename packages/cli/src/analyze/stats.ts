@@ -47,7 +47,8 @@ export function parseRequestLog(raw: unknown): { entries: RequestLogEntry[]; dro
     for (const k of BOOLEAN_KEYS) if (typeof item[k] === 'boolean') out[k] = item[k];
     const timing = parseTiming(item.timing);
     if (timing) out.timing = timing;
-    out.url = redactText(item.url as string);
+    // Free text that pack.md prints (the failure, the method) is redacted like the URL.
+    for (const k of ['url', 'method', 'failure'] as const) if (typeof out[k] === 'string') out[k] = redactText(out[k]);
     // `phase` is absent from an item that lacks it; nothing in `analyze` reads it.
     entries.push(out as unknown as RequestLogEntry);
   }

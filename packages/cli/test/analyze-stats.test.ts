@@ -335,6 +335,12 @@ describe('parseRequestLog', () => {
     expect(r!.entries[0].url).toBe('http://app.test/a?token=REDACTED');
   });
 
+  it('redacts a token that reached the file in the failure text or the method', () => {
+    const r = parseRequestLog([e({ failure: 'net::ERR at https://h/x?token=abc123', method: 'GET?token=abc123' })]);
+    expect(r!.entries[0].failure).toBe('net::ERR at https://h/x?token=REDACTED');
+    expect(JSON.stringify(r!.entries)).not.toContain('abc123');
+  });
+
   it('leaves out a field of the wrong type and keeps the entry', () => {
     const r = parseRequestLog([{ ...e({}), transferBytes: '12', timing: 'fast', fromCache: 'yes' }]);
     expect(r!.dropped).toBe(0);
