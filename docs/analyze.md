@@ -1,6 +1,6 @@
 # analyze: network and performance statistics for a run
 
-`smokejumper analyze` reads what a run already recorded (the request log and the vitals of each page pass), computes statistics from it, compares them with an earlier run, and flags what stands out. It reads files only: no browser, no network, no model call, no new dependency. The numbers come from code, so a person or an agent can recompute them from the files. The command never changes a run's verdict: `summary.exitCode`, `junit.xml` and every key of `report.json` stay as they were. Every flag is a place to look, not a defect.
+`smokejumper analyze` reads what a run already recorded (the request log and the vitals of each page pass), computes statistics from it, compares them with an earlier run, and flags what stands out. It reads files only: no browser, no network, no model call, no new dependency. The numbers come from code, so a person or an agent can recompute them from the files. The command never changes a run's verdict: `summary.exitCode`, `junit.xml` and every key of `report.json` stay as they were (`--ingest` adds the key `analysis` and no other). Every flag is a place to look, not a defect.
 
 The command line is in [cli.md](cli.md#analyze); the decisions behind the rules are in [DECISIONS.md D269](DECISIONS.md).
 
@@ -142,7 +142,7 @@ A wrong value of a field, such as a `kind` that is not one of the seven, is `ano
 Other refusals, each one line on stderr and exit 2:
 
 - `error: cannot read <file>: <cause>`: the answer file cannot be read (a relative path is read from `--cwd`).
-- `error: <file> is not valid JSON (line <l>, column <c>)`: the text of the file is never echoed.
+- `error: <file> is not valid JSON`, with ` (line <l>, column <c>)` when the parser gives a position: the text of the file is never echoed.
 - `error: run "smokejumper analyze" for this run first: <run dir>/analysis has no pack.json`: the pack of this run is missing.
 - `error: <run dir>/analysis/pack.json is not an analysis pack; run "smokejumper analyze" for this run again`.
 - `error: --ingest cannot be combined with <flag>: it attaches an answer, it does not compute statistics`: for `--print`, `--compare` and `--no-compare`.

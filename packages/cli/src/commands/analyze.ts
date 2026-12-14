@@ -205,7 +205,8 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
   const analysis = {
     reviewer: checked.answer.reviewer,
     ingestedAt: new Date().toISOString(),
-    compare: pack.compare,
+    // pack.json is input too (a downloaded artifact, a hand edit): its text is redacted like the answer's
+    compare: pack.compare === null ? null : redactText(pack.compare),
     anomalies: bySeverity(checked.answer.anomalies),
   };
   const next = { ...raw, analysis };
@@ -216,13 +217,14 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
     summary = await readFile(join(dir, 'summary.md'), 'utf8');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
-    io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
   }
   if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
   files.push(['report.html', renderHtml(ReportSchema.parse(next) as Report)]);
   // report.json last: it is the report, and the file that is replaced only after the others were
   files.push(['report.json', `${JSON.stringify(next, null, 2)}\n`]);
   await replaceFiles(dir, files);
+  // after the write: a failed write must not leave a claim of what was added
+  if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
 }

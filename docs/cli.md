@@ -482,7 +482,7 @@ Options:
   -h, --help       display help for command
 ```
 
-Computes network and performance statistics for a run from its request logs and vitals, compares them with an earlier run, and writes a pack an agent's own model reads to look for anomalies. It reads files only: no browser, no network, no model call. It never changes a run's verdict: `report.json`, `junit.xml` and the exit code of the run stay as they are. The statistics and flags are described in [analyze.md](analyze.md); the decisions are in [D269](DECISIONS.md).
+Computes network and performance statistics for a run from its request logs and vitals, compares them with an earlier run, and writes a pack an agent's own model reads to look for anomalies. It reads files only: no browser, no network, no model call. It never changes a run's verdict: `junit.xml`, the exit code of the run and every key of `report.json` stay as they are (only `--ingest` adds the key `analysis`). The statistics and flags are described in [analyze.md](analyze.md); the decisions are in [D269](DECISIONS.md).
 
 - `[run]`: a run reference, resolved like the one of `review` (see [Run references](#run-references)). It needs the run's `report.json`. A run directory is input: a request log path of the report that is absolute, leaves the run directory or leads out of it by a symbolic link is never read.
 - Order of work: flag conflicts (every one is named, one `error:` line each), the run, a run directory whose path holds a control character, `report.json`, the request logs, the compare run, the statistics, the files. Nothing is written when one of the steps before the files exits 2.

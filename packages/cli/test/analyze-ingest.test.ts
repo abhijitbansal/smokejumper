@@ -135,6 +135,16 @@ describe('analyze --ingest attaches an answer', () => {
     expect(await read(p.dir, 'report.json')).toContain('token=REDACTED');
   });
 
+  it('redacts the compare run the pack names, which is input too', async () => {
+    const p = await ingestProject();
+    const packFile = join(p.dir, 'analysis', 'pack.json');
+    const pack = JSON.parse(await readFile(packFile, 'utf8'));
+    await writeFile(packFile, JSON.stringify({ ...pack, compare: 'http://ci:hunter2@h/x?token=abc123' }));
+    expect((await ingest(p, GOOD)).code).toBe(0);
+    for (const name of ['report.json', 'report.html', 'summary.md']) expect(await read(p.dir, name), name).not.toMatch(/hunter2|abc123/);
+    expect((await reportOf(p.dir)).analysis.compare).toBe('http://REDACTED@h/x?token=REDACTED');
+  });
+
   it('ingests into the latest run when no run is named', async () => {
     const p = await ingestProject();
     const r = await analyze(p.cwd, ['--ingest', await writeAnswer(p.dir, answerOf(GOOD))]);
@@ -230,7 +240,13 @@ describe('analyze --ingest refuses', () => {
     expect(r.stderr.startsWith(`error: ${join(p.dir, 'analysis', 'pack.json')} is not an analysis pack`)).toBe(true);
   });
 
-  it('an answer that is not JSON names the line and never echoes the file', async () => {
+  it('an answer that ends too early names the line and column of its end', async () => {
+    const p = await ingestProject();
+    const r = await analyze(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, '{\n  "reviewer": {}')]);
+    expect(r).toMatchObject({ code: 2, stderr: `error: ${join(p.dir, 'analysis', 'answer.json')} is not valid JSON (line 2, column 17)\n` });
+  });
+
+  it('an answer that is not JSON never echoes the file', async () => {
     const p = await ingestProject();
     const r = await analyze(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, 'SECRET=hunter2\n')]);
     expect(r.code).toBe(2);
