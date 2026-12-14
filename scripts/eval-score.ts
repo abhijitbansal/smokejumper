@@ -149,10 +149,13 @@ function incompletePassesOf(pages: ScorePage[]): string[] {
 const isCompletedPass = (p: ScorePage): boolean => p.skipped === undefined && (p.incomplete?.length ?? 0) === 0 && p.status !== null;
 
 export function scoreRun(
-  report: { findings: EvalFinding[]; pages: ScorePage[]; summary: { exitCode: number; budgetExhausted?: boolean } },
-  manifest: ManifestItem[],
+  fullReport: { findings: EvalFinding[]; pages: ScorePage[]; summary: { exitCode: number; budgetExhausted?: boolean } },
+  fullManifest: ManifestItem[],
   opts: ScoreOptions,
 ): Score {
+  // perf findings are advisory and scored apart (`scorePerf`): the gate sees neither them nor their manifest items
+  const report = { ...fullReport, findings: fullReport.findings.filter((f) => f.source !== PERF_CHECK) };
+  const manifest = fullManifest.filter((i) => i.check !== PERF_CHECK);
   const planted = manifest.filter((i) => i.expected === 'finding' && applicable(i, opts));
   const counted = planted.filter((i) => !i.pending);
   const pendingBugs = planted.filter((i) => i.pending);
@@ -259,6 +262,9 @@ export function lintManifest(manifest: ManifestItem[]): string[] {
     } else if (i.check === '*') {
       errors.push(`manifest item ${i.id}: check "*" is only allowed on a clean item`);
     }
+    if (i.check === PERF_CHECK && i.expected !== 'clean' && hasMatch && !PERF_RULE_IDS.includes(String(i.match.rule))) {
+      errors.push(`manifest item ${i.id}: a perf item needs match.rule, one of ${PERF_RULE_IDS.join(', ')}`);
+    }
     if (hasMatch && i.expected === 'finding' && Object.values(i.match).every((v) => v === undefined)) {
       errors.push(`manifest item ${i.id}: a planted bug needs a non-empty match object (empty match accepts any finding on ${i.route})`);
     }
@@ -270,6 +276,79 @@ export function lintManifest(manifest: ManifestItem[]): string[] {
     }
   }
   return errors;
+}
+
+export const PERF_CHECK = 'perf';
+
+/** The rule ids of `packages/spec/src/perf.ts` (`PERF_RULES`; a test keeps them equal): nine audits, then four budgets. Scripts do not import from `packages/`. */
+export const PERF_RULE_IDS = [
+  'oversized-image',
+  'uncompressed-text',
+  'no-cache-static',
+  'large-js',
+  'heavy-page',
+  'slow-api',
+  'render-blocking',
+  'lazy-offscreen',
+  'unused-js',
+  'budget-lcp',
+  'budget-cls',
+  'budget-transfer',
+  'budget-requests',
+];
+
+export interface PerfScore {
+  applicable: number;
+  found: string[];
+  missed: string[];
+  recall: number;
+  falsePositives: EvalFinding[];
+  trapHits: string[];
+  unreached: string[];
+}
+
+/**
+ * Scores the advisory `perf` findings apart from the gate. A planted item is found by any non-suppressed perf
+ * finding that content-matches it: gating, status and viewports do not count, because a perf finding never gates.
+ * A false positive is a perf finding no planted item of the mode matches, on any route (clean controls included).
+ */
+export function scorePerf(report: { findings: EvalFinding[]; pages: ScorePage[] }, manifest: ManifestItem[], mode: EvalMode): PerfScore {
+  const items = manifest.filter((i) => i.check === PERF_CHECK && i.modes.includes(mode));
+  const planted = items.filter((i) => i.expected === 'finding');
+  const traps = items.filter((i) => i.expected === 'no-finding');
+  const live = report.findings.filter((f) => f.source === PERF_CHECK && f.status !== 'suppressed');
+  const found = planted.filter((b) => live.some((f) => contentMatches(f, b))).map((b) => b.id);
+  const falsePositives = live.filter((f) => !planted.some((b) => contentMatches(f, b)));
+  const trapHits = [...new Set(falsePositives.flatMap((f) => traps.filter((t) => contentMatches(f, t)).map((t) => t.id)))];
+  // a trap on a page the run never opened tests nothing (D193), the same rule `scoreRun` applies to traps and clean routes
+  const reached = new Set(report.pages.filter(isCompletedPass).map((p) => p.route));
+  return {
+    applicable: planted.length,
+    found,
+    missed: planted.filter((b) => !found.includes(b.id)).map((b) => b.id),
+    recall: planted.length === 0 ? 1 : found.length / planted.length,
+    falsePositives,
+    trapHits,
+    unreached: items.filter((i) => !reached.has(i.route)).map((i) => i.id),
+  };
+}
+
+/** The held-out app never scores perf (it is not changed for P4): a perf item in its manifest would be scored nowhere, so it is an error. */
+export function lintHeldOutPerf(manifest: ManifestItem[]): string[] {
+  return manifest.filter((i) => i.check === PERF_CHECK).map((i) => `held-out-vite does not score perf; remove ${i.id}`);
+}
+
+/** The pass bar of the perf section: 100 percent recall, no false positive, every perf item's route reached. */
+export function gatePerf(score: PerfScore): { pass: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  if (score.recall < 1) reasons.push(`perf recall ${(score.recall * 100).toFixed(0)}%, missed: ${score.missed.join(', ')}`);
+  if (score.falsePositives.length > 0) {
+    const hits = score.trapHits.length ? `, trap hits: ${score.trapHits.join(', ')}` : '';
+    const each = score.falsePositives.map((f) => `${String(f.details?.ruleId ?? '?')} ${f.route} ${f.message}`).join('; ');
+    reasons.push(`${score.falsePositives.length} perf false positive(s)${hits}: ${each}`);
+  }
+  if (score.unreached.length > 0) reasons.push(`perf item(s) not reached: ${score.unreached.join(', ')}`);
+  return { pass: reasons.length === 0, reasons };
 }
 
 export function gate(score: Score): { pass: boolean; reasons: string[] } {
