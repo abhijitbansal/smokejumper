@@ -238,6 +238,41 @@ describe('auditRequests: render-blocking', () => {
   });
 });
 
+describe('auditRequests: status, case and whitespace', () => {
+  const script = (status: number) => e({ resourceType: 'script', transferBytes: 400_000, status });
+
+  it.each<[number, string[]]>([
+    [199, []],
+    [200, ['large-js']],
+    [299, ['large-js']],
+    [300, []],
+  ])('a script answered %i gives %j for large-js', (status, expected) => {
+    expect(only('large-js', [script(status)])).toEqual(expected);
+  });
+
+  it('reads a content type and an encoding in any case, with spaces around them', () => {
+    const log = [e({ bodyBytes: 20000, contentType: ' Application/JSON ; charset=utf-8', contentEncoding: ' Identity ' })];
+    expect(only('uncompressed-text', log)).toEqual(['uncompressed-text']);
+  });
+
+  it('reads a Cache-Control that is only spaces as missing, and no-store in any case with spaces around it', () => {
+    const issues = auditRequests(
+      [e({ url: 'http://app.test/a.js', resourceType: 'script', cacheControl: '   ' }), e({ url: 'http://app.test/b.js', resourceType: 'script', cacheControl: 'max-age=1,  NO-STORE ' })],
+      opts,
+    );
+    expect(issues.map((i) => i.message)).toEqual(['/a.js has no Cache-Control header', '/b.js is served with Cache-Control: no-store']);
+  });
+
+  it.each<[string, Partial<RequestLogEntry>, number]>([
+    ['the transfer size', { transferBytes: 900, bodyBytes: 700 }, 900],
+    ['the body size when there is no transfer size', { bodyBytes: 700 }, 700],
+    ['0 when neither is known', {}, 0],
+  ])('no-cache-static measures %s', (_name, over, actual) => {
+    const [issue] = auditRequests([e({ resourceType: 'script', ...over })], opts);
+    expect(issue?.actual).toBe(actual);
+  });
+});
+
 describe('auditRequests: shape, order and dev server', () => {
   it('names another origin by host in the target and the path', () => {
     expect(auditRequests([e({ url: 'https://cdn.test/v.js', resourceType: 'script', transferBytes: 400000 })], opts)[0]).toMatchObject({
@@ -260,6 +295,21 @@ describe('auditRequests: shape, order and dev server', () => {
       opts,
     );
     expect(issues.map((i) => [i.ruleId, i.target, i.actual])).toEqual([['large-js', 'large-js /b.js', 500000]]);
+  });
+
+  it('keeps the larger actual when it comes first', () => {
+    const issues = auditRequests(
+      [e({ url: 'http://app.test/b.js', resourceType: 'script', transferBytes: 500000, cacheControl: 'x' }), e({ url: 'http://app.test/b.js', resourceType: 'script', transferBytes: 400000, cacheControl: 'x' })],
+      opts,
+    );
+    expect(issues.map((i) => i.actual)).toEqual([500000]);
+  });
+
+  it('sorts the targets of one rule, however the requests came', () => {
+    const script = (name: string) => e({ url: `http://app.test/${name}.js`, resourceType: 'script', transferBytes: 400000, cacheControl: 'x' });
+    const targets = (names: string[]) => auditRequests(names.map(script), opts).map((i) => i.target);
+    const sorted = ['large-js /a.js', 'large-js /b.js', 'large-js /c.js'];
+    expect([targets(['c', 'a', 'b']), targets(['b', 'c', 'a']), targets(['a', 'b', 'c']), targets(['c', 'b', 'a'])]).toEqual([sorted, sorted, sorted, sorted]);
   });
 
   it('orders by PERF_AUDITS, then by target', () => {

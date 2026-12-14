@@ -59,7 +59,7 @@ export interface PagePassInput {
   crawl?: boolean;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
-  /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check reports nothing. */
+  /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check uses `DEFAULT_PERF`. */
   perf?: PerfContext;
   devServer: boolean;
   links: LinkStatusCache;
