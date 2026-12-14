@@ -1,12 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesExcludeGlobs,type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
 import { captureAriaSnapshot } from './aria';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import { redactText } from './redact';
+import { recordRequests, type RequestRecorder } from './request-log';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -67,16 +68,6 @@ export interface PagePassResult {
   warnings: string[];
 }
 
-export interface RequestLogEntry {
-  method: string;
-  url: string;
-  status?: number;
-  resourceType: string;
-  failure?: string;
-  phase: string;
-  ms?: number;
-}
-
 export function suppressionsFor(config: ChecksConfig | undefined, id: string): Suppression[] {
   if (!config || !(id in CHECK_KEYS)) return [];
   const entry = (config as Record<string, Record<string, Suppression[]> | undefined>)[id];
@@ -87,38 +78,6 @@ export function suppressionsFor(config: ChecksConfig | undefined, id: string): S
 /** `checks.duplicate-requests.crossOrigin` of a spec: count requests to other origins too (default: no). */
 export function duplicateCrossOriginFor(config: ChecksConfig | undefined): boolean {
   return config?.['duplicate-requests']?.crossOrigin === true;
-}
-
-export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestLogEntry[] {
-  const log: RequestLogEntry[] = [];
-  const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number }>();
-  page.on('request', (req) => {
-    const entry: RequestLogEntry = {
-      method: req.method(),
-      // the request log is a run artifact people upload: a credential in a URL must not reach it (D178)
-      url: redactText(req.url()),
-      resourceType: req.resourceType(),
-      phase: phase(),
-    };
-    entries.set(req, { entry, t0: Date.now() });
-    log.push(entry);
-  });
-  page.on('response', (res) => {
-    const e = entries.get(res.request());
-    if (e) e.entry.status = res.status();
-  });
-  page.on('requestfinished', (req) => {
-    const e = entries.get(req);
-    if (e) e.entry.ms = Date.now() - e.t0;
-  });
-  page.on('requestfailed', (req) => {
-    const e = entries.get(req);
-    if (e) {
-      e.entry.failure = req.failure()?.errorText ?? 'failed';
-      e.entry.ms = Date.now() - e.t0;
-    }
-  });
-  return log;
 }
 
 export async function cropFinding(page: Page, selector: string, file: string): Promise<boolean> {
@@ -173,7 +132,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     // discarded attempt never reaches a check's findings or the request log (D139).
     const startAttempt = async (): Promise<{
       page: Page;
-      requestLog: RequestLogEntry[];
+      recorder: RequestRecorder;
       sessions: Array<{ plugin: CheckPlugin; session: CheckSession }>;
     }> => {
       const attemptPage = await context.newPage();
@@ -193,7 +152,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
         }),
       }));
-      const attemptLog = recordRequests(attemptPage);
+      const attemptRecorder = recordRequests(attemptPage);
       // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)
       const ready: Array<{ plugin: CheckPlugin; session: CheckSession }> = [];
       for (const entry of attemptSessions) {
@@ -204,7 +163,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           noteThrown(entry.plugin.id, 'setup', e);
         }
       }
-      return { page: attemptPage, requestLog: attemptLog, sessions: ready };
+      return { page: attemptPage, recorder: attemptRecorder, sessions: ready };
     };
 
     /** Checks that threw: the page may not be called clean for them (D140). */
@@ -214,7 +173,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       incomplete.add(checkId);
     };
 
-    let { page, requestLog, sessions } = await startAttempt();
+    let { page, recorder, sessions } = await startAttempt();
     let status: number | null = null;
     let navigated = false;
     let navigationError: string | null = null;
@@ -234,7 +193,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           await page.close().catch((closeError: unknown) => {
             warnings.push(`could not close the page before the navigation retry: ${(closeError as Error).message.split('\n')[0]}`);
           });
-          ({ page, requestLog, sessions } = await startAttempt());
+          ({ page, recorder, sessions } = await startAttempt());
         }
       }
     }
@@ -268,6 +227,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     if (navigated && landing === null) {
+      // every request that finished by now has its sizes, headers and timing, and Resource Timing is joined on
+      // before a check reads the log (it never rejects)
+      await recorder.settle();
+      await recorder.attachResourceTiming(page);
       for (const { plugin, session } of sessions) {
         try {
           await session.collect(page);
@@ -385,7 +348,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       findings.push({ ...finding, route: input.route, url: input.url, viewport: input.width, evidence });
     }
 
-    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(requestLog, null, 2) + '\n');
+    await recorder.settle();
+    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(recorder.entries, null, 2) + '\n');
     if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
     else await context.tracing.stop();
 

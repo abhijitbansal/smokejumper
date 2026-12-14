@@ -23,6 +23,13 @@ export {
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
 export { runPagePass, DEFAULT_EXCLUDES, type PagePassInput, type PagePassResult } from './page-pass';
+export {
+  KEPT_RESPONSE_HEADERS,
+  recordRequests,
+  REQUEST_LOG_KEYS,
+  type RequestLogEntry,
+  type RequestTiming,
+} from './request-log';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';

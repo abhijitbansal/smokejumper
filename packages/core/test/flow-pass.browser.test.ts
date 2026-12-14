@@ -108,6 +108,26 @@ describe('flow pass', () => {
     ]);
   });
 
+  it('a flows pass writes transferBytes and contentType and no initiatorType', async () => {
+    const flows: FlowExecutor = {
+      async run(page, input) {
+        await page.evaluate(() => fetch('/api/ping').then((r) => r.text()));
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const { outcome, runDir } = await run(spec(FLOWS), flows, { viewports: [1440] });
+    const log = JSON.parse(await readFile(join(runDir, 'requests/shop@1440-flows.json'), 'utf8')) as Array<Record<string, unknown>>;
+    const document = log.find((e) => e['resourceType'] === 'document');
+    expect(document?.['transferBytes']).toBeGreaterThan(0);
+    expect(document?.['contentType']).toMatch(/^text\/html/);
+    // Resource Timing is joined on page passes only: not even the fetch a flow made carries it (positive control: it was logged and sized)
+    const pings = log.filter((e) => String(e['url']).endsWith('/api/ping'));
+    expect(pings).toHaveLength(2);
+    for (const ping of pings) expect(ping['transferBytes']).toBeGreaterThan(0);
+    expect(log.filter((e) => 'initiatorType' in e || 'renderBlocking' in e || 'fromCache' in e)).toEqual([]);
+    expect(outcome.pages.filter((p) => p.kind === 'flows').map((p) => p.incomplete)).toEqual([undefined]);
+  });
+
   it('a flows page that was redirected to another origin runs no flow and no check there', async () => {
     const foreign = await startServer({ routes: { '/landing': respond.html('<!doctype html><title>f</title><h1>Foreign</h1>') } });
     const sender = await startServer({ routes: { '/shop': (req, res) => respond.redirect(`${foreign.url}/landing`)(req, res) } });

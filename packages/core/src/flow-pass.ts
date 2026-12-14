@@ -11,11 +11,10 @@ import {
   DEFAULT_EXCLUDES,
   MAX_CROPS,
   NAVIGATION_ATTEMPTS,
-  recordRequests,
   duplicateCrossOriginFor,
   suppressionsFor,
-  type RequestLogEntry,
 } from './page-pass';
+import { recordRequests, type RequestRecorder } from './request-log';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -108,11 +107,11 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     // discarded attempt never reaches a check's findings or the request log (D139, as in the page pass).
     const startAttempt = async (): Promise<{
       page: Page;
-      requestLog: RequestLogEntry[];
+      recorder: RequestRecorder;
       sessions: Array<{ plugin: CheckPlugin; session: CheckSession }>;
     }> => {
       const attemptPage = await context.newPage();
-      const attemptLog = recordRequests(attemptPage, () => phase);
+      const attemptRecorder = recordRequests(attemptPage, () => phase);
       const attemptSessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks
         .filter((c) => c.listener)
         .map((plugin) => ({
@@ -141,7 +140,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
           noteThrown(entry.plugin.id, 'setup', e);
         }
       }
-      return { page: attemptPage, requestLog: attemptLog, sessions: ready };
+      return { page: attemptPage, recorder: attemptRecorder, sessions: ready };
     };
 
     /** Listener checks that threw: the flows page may not be called clean for them (D140). */
@@ -151,7 +150,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       incomplete.add(checkId);
     };
 
-    let { page, requestLog, sessions } = await startAttempt();
+    let { page, recorder, sessions } = await startAttempt();
     let status: number | null = null;
     let navigated = false;
     let navigationError = '';
@@ -168,7 +167,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
           await page.close().catch((closeError: unknown) => {
             warnings.push(`could not close the page before the navigation retry: ${(closeError as Error).message.split('\n')[0]}`);
           });
-          ({ page, requestLog, sessions } = await startAttempt());
+          ({ page, recorder, sessions } = await startAttempt());
         }
       }
     }
@@ -350,7 +349,8 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       findings.push({ ...f, evidence });
     }
 
-    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(requestLog, null, 2) + '\n');
+    await recorder.settle();
+    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(recorder.entries, null, 2) + '\n');
     if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
     else await context.tracing.stop();
 
