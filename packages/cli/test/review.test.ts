@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { entry } from './analyze-fixture';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 
@@ -401,6 +402,52 @@ describe('review --ingest', () => {
     expect(await readFile(join(dir, 'junit.xml'), 'utf8')).toBe(JUNIT);
   });
 
+  /** The text of one tab section of a page: from its opening tag to the next section. */
+  const tabOf = (html: string, id: string): string => {
+    const start = html.indexOf(`<section id="${id}" class="tab"`);
+    expect(start).toBeGreaterThan(-1);
+    const next = html.indexOf('<section id="', start + 1);
+    return html.slice(start, next === -1 ? undefined : next);
+  };
+  const LOG_PATH = 'requests/pricing@375.json';
+  /** `ingestProject()` whose first page pass names a request log of 7 entries; `logged: false` leaves the file out. */
+  async function ingestProjectWithLog(logged = true) {
+    const rep = TWO_ROUTES();
+    rep.pages[0] = { ...(rep.pages[0] as PageResult), requestLog: LOG_PATH };
+    const p = await project(rep);
+    await writeFile(join(p.dir, 'report.json'), `${JSON.stringify(rep, null, 2)}\n`);
+    await writeFile(join(p.dir, 'summary.md'), SUMMARY_MD);
+    await writeFile(join(p.dir, 'junit.xml'), JUNIT);
+    if (logged) {
+      await mkdir(join(p.dir, 'requests'), { recursive: true });
+      await writeFile(join(p.dir, LOG_PATH), JSON.stringify(Array.from({ length: 7 }, () => entry())));
+    }
+    return p;
+  }
+
+  it('--ingest writes the page again with the network summary of the run', async () => {
+    const { cwd, dir } = await ingestProjectWithLog();
+    const withLog = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(withLog.code).toBe(0);
+    const network = tabOf(await readFile(join(dir, 'report.html'), 'utf8'), 'network');
+    const row = /<tr data-w="375"><th scope="row"><code>\/pricing<\/code><\/th>[\s\S]*?<\/tr>/.exec(network)?.[0];
+    expect(row).toContain('<td class="n">7</td>');
+    // control: the same ingest after the log is gone prints the same and the row is not there
+    await rm(join(dir, LOG_PATH));
+    const without = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect({ stdout: without.stdout, stderr: without.stderr }).toEqual({ stdout: withLog.stdout, stderr: withLog.stderr });
+    expect(tabOf(await readFile(join(dir, 'report.html'), 'utf8'), 'network')).not.toContain('<td class="n">7</td>');
+  });
+
+  it('--ingest still writes the page when the request logs are gone', async () => {
+    const { cwd, dir } = await ingestProjectWithLog(false);
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'report.html')}\n` });
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(html).toContain('request log not found');
+    expect(html).toContain('>AI review (advisory)</h2>');
+  });
+
   it('replaces the previous review when a second answer is ingested', async () => {
     const { cwd, dir } = await ingestProject();
     await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
@@ -747,6 +794,25 @@ describe('review never writes through a symbolic link in the run folder (D270)',
       expect(r.stderr).toBe(`error: cannot read ${join(dir, name)}: it is a symbolic link; smokejumper does not read through links in a run folder\n`);
       expect(await readFile(outside, 'utf8')).toBe(bytes);
       expect((await lstat(join(dir, name))).isSymbolicLink()).toBe(true);
+    });
+
+    it('a request log that is a link out of the run does not reach the page', async () => {
+      const rep = TWO_ROUTES();
+      rep.pages[0] = { ...(rep.pages[0] as PageResult), requestLog: 'requests/pricing@375.json' };
+      const { cwd, dir } = await project(rep);
+      const { folder } = await outsideFolder();
+      const outside = join(folder, 'log.json');
+      await writeFile(outside, JSON.stringify([entry({ url: 'http://localhost:3000/api/leak' })]));
+      await mkdir(join(dir, 'requests'));
+      await symlink(outside, join(dir, 'requests', 'pricing@375.json'));
+      const answer = join(dir, 'answer.json');
+      await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings: [] }));
+      expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+      const html = await readFile(join(dir, 'report.html'), 'utf8');
+      expect(html).not.toContain('/api/leak');
+      // control: the page was written again, with the review section and the reason the log was left out
+      expect(html).toContain('>AI review (advisory)</h2>');
+      expect(html).toContain('request log path outside the run directory');
     });
 
     it('report.html a link to a file: the file is not written and the run gets a regular report.html', async () => {

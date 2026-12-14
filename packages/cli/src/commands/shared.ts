@@ -35,8 +35,9 @@ import {
   type RunOutcome,
   type SpecTarget,
 } from '@smokejumper/core';
-import { renderHtml, renderJson, renderJunit, renderMarkdown } from '@smokejumper/report';
+import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
 import { draftNewRoutes } from './drafts';
+import { buildReportExtras } from './report-extras';
 import { ConfigError, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
@@ -416,16 +417,18 @@ export async function buildRunReport(
     },
     { baseline, specs: args.specs },
   );
+  // the request logs are on disk by now; building the extras never throws and prints nothing, so the run's output is as it was
+  const extras = await buildReportExtras(runDir, report, { specs: args.specs, perf: config.perf });
   // the caller reports the original error and exits 2
-  if (crash) return failWithPartialReport(io, runDir, report, draftTexts, config.specsDir, crash.reason);
-  await writeReportFiles(runDir, report, draftTexts, config.specsDir);
+  if (crash) return failWithPartialReport(io, runDir, report, draftTexts, config.specsDir, crash.reason, extras);
+  await writeReportFiles(runDir, report, draftTexts, config.specsDir, extras);
   return { report, runDir };
 }
 
-/** The four files of a run directory: `report.json`, `report.html`, `junit.xml` and `summary.md`. */
-export async function writeReportFiles(runDir: string, report: Report, draftTexts: Record<string, string>, specsDir: string): Promise<void> {
+/** The four files of a run directory: `report.json`, `report.html` (with the request-log summary of `extras`), `junit.xml` and `summary.md`. */
+export async function writeReportFiles(runDir: string, report: Report, draftTexts: Record<string, string>, specsDir: string, extras?: ReportExtras): Promise<void> {
   await writeFile(join(runDir, 'report.json'), renderJson(report));
-  await writeFile(join(runDir, 'report.html'), renderHtml(report));
+  await writeFile(join(runDir, 'report.html'), renderHtml(report, extras));
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
   await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));
 }
@@ -441,9 +444,10 @@ export async function failWithPartialReport(
   draftTexts: Record<string, string>,
   specsDir: string,
   reason: unknown,
+  extras?: ReportExtras,
 ): Promise<never> {
   try {
-    await writeReportFiles(runDir, report, draftTexts, specsDir);
+    await writeReportFiles(runDir, report, draftTexts, specsDir, extras);
     io.err(`partial report (${report.summary.pages} page passes before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {
     io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);

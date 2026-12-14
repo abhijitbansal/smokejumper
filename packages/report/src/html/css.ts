@@ -106,6 +106,10 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .r .pass .flag{width:22px;height:22px;line-height:18px;font-size:13px;vertical-align:middle}
 .thumb{display:inline-block;margin:0 6px 4px 0;line-height:0;vertical-align:top}
 .thumb img{display:block;width:120px;height:80px;object-fit:cover;object-position:top;border:1px solid var(--hair);background:var(--track)}
+/* Network: a line per page pass; the lists of calls sit tight in their cells */
+.net{min-width:62rem}
+.net td ol,.net td ul{margin:0;padding-left:1.3em}
+.net details summary{cursor:pointer}
 .by-check{margin:8px 0}
 .totals{margin:8px 0}
 @media (min-width:900px){

@@ -146,8 +146,8 @@ describe('the shell of report.html', () => {
     expect(review.indexOf('>Judgments</h2>')).toBeLessThan(review.indexOf('>AI review (advisory)</h2>'));
   });
 
-  it('the network tab says there is no request-log summary until the data is wired', () => {
-    expect(tab(renderHtml(report()), 'network')).toContain('<p class="muted">No request-log summary in this report.</p>');
+  it('the network tab of a render with no extras says there is no request-log summary', () => {
+    expect(tab(renderHtml(report()), 'network')).toContain('<p>No request-log summary is available for this report.</p>');
   });
 
   it('tab reads the last section up to the end of main (helper control)', () => {

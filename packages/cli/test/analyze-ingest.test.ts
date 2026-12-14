@@ -89,6 +89,40 @@ describe('analyze --ingest attaches an answer', () => {
     expect(html).toContain('One request per plan');
   });
 
+  /** The Network tab of a page: from its opening tag to the next section. */
+  const networkTab = (html: string): string => {
+    const start = html.indexOf('<section id="network" class="tab"');
+    expect(start).toBeGreaterThan(-1);
+    const next = html.indexOf('<section id="', start + 1);
+    return html.slice(start, next === -1 ? undefined : next);
+  };
+
+  it('--ingest writes the page again with the network summary of the run', async () => {
+    const p = await ingestProject();
+    const r = await ingest(p, GOOD);
+    expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(p.dir, 'report.html')}\n` });
+    const network = networkTab(await read(p.dir, 'report.html'));
+    expect(network).toContain('<tr data-w="1440"><th scope="row"><code>/a</code></th>');
+    // /a calls twice in the newer run (its fixture), /b once: the counts are the logs'
+    expect(network).toMatch(/<code>\/a<\/code><\/th><td>1440<\/td><td class="n">2<\/td>/);
+    expect(network).toMatch(/<code>\/b<\/code><\/th><td>1440<\/td><td class="n">1<\/td>/);
+  });
+
+  it('a config that cannot be loaded does not stop or change the ingest', async () => {
+    const p = await ingestProject();
+    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), "throw new Error('the config is broken');\n");
+    const withConfig = await ingest(p, GOOD);
+    expect(withConfig.code).toBe(0);
+    // the page still has the network summary: only the spec and perf facts are left out
+    expect(networkTab(await read(p.dir, 'report.html'))).toContain('<tr data-w="1440">');
+    // control: the same ingest with no config file prints the same
+    await rm(join(p.cwd, 'smokejumper.config.mjs'));
+    const without = await ingest(p, GOOD);
+    expect(without.code).toBe(0);
+    expect({ stdout: withConfig.stdout, stderr: withConfig.stderr }).toEqual({ stdout: without.stdout, stderr: without.stderr });
+    expect(withConfig.stderr).toBe('');
+  });
+
   it('splices the block into summary.md and keeps the draft text of the run', async () => {
     const p = await ingestProject();
     await ingest(p, GOOD);

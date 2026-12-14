@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+import type { Report } from '@smokejumper/core';
+import { renderHtml } from '../src/index';
+import type { NetworkCall, NetworkPage, ReportExtras } from '../src/html/extras';
+import { report, tab } from './helpers';
+import { crawlExtras, crawlReport, tabKb, TAB_BUDGET_KB } from './size-fixture';
+
+const call = (over: Partial<NetworkCall> = {}): NetworkCall => ({ method: 'GET', path: '/api/plans?currency=eur', status: 200, ms: 900, transferBytes: 4096, ...over });
+
+/** One page pass of `/products` at 375: 31 requests, 1,153,434 bytes, no failure, 4 third-party requests, one slowest call. */
+const net = (over: Partial<NetworkPage> = {}): NetworkPage => ({
+  route: '/products',
+  viewport: 375,
+  requestLog: 'requests/products@375.json',
+  requests: 31,
+  transferBytes: 1_153_434,
+  failedCount: 0,
+  failed: [],
+  slowest: [call()],
+  thirdParty: { requests: 4, transferBytes: 153_600, share: 0.1332 },
+  ...over,
+});
+
+const withNetwork = (pages: NetworkPage[], notAnalyzed: Array<{ route: string; viewport: number; reason: string }> = []): ReportExtras => ({ network: { pages, notAnalyzed } });
+const networkOf = (extras?: ReportExtras, r: Report = report()): string => tab(renderHtml(r, extras), 'network');
+const rowsOf = (html: string): string[] => html.match(/<tr data-w="[^"]*">[\s\S]*?<\/tr>/g) ?? [];
+const onlyRow = (extras: ReportExtras): string => {
+  const rows = rowsOf(networkOf(extras));
+  expect(rows).toHaveLength(1);
+  return rows[0] as string;
+};
+
+describe('the Network tab', () => {
+  it('a page row shows its counts, its third-party share and its slowest call', () => {
+    const html = networkOf(withNetwork([net()]));
+    const row = onlyRow(withNetwork([net()]));
+    expect(row).toContain('<tr data-w="375">');
+    expect(row).toContain('<th scope="row"><code>/products</code></th>');
+    expect(row).toContain('<td>375</td>');
+    expect(row).toContain('<td class="n">31</td>');
+    expect(row).toContain('<td class="n">1.1 MB</td>');
+    expect(row).toContain('13 % of bytes, 4 requests');
+    expect(row).toContain('<ol><li><code>GET /api/plans?currency=eur</code> 900 ms</li></ol>');
+    expect(row).toContain('<a href="requests/products@375.json">requests</a>');
+    // the panel says how many page passes it holds, and the table names its columns in the order of the row
+    expect(html).toContain('>Requests by page <span>1 page pass</span></h2>');
+    const heads = [...html.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+    expect(heads).toEqual(['Route', 'Width', 'Requests', 'Transfer', 'Failed', 'Third party', 'Slowest calls', 'Log']);
+  });
+
+  it('the rows keep the order of the summary, one per page pass, and each carries its width', () => {
+    const pages = [net({ route: '/b', viewport: 1440 }), net({ route: '/a', viewport: 375 }), net({ route: '/a', viewport: 1440 })];
+    const rows = rowsOf(networkOf(withNetwork(pages)));
+    expect(rows.map((r) => /<tr data-w="(\d+)">/.exec(r)?.[1])).toEqual(['1440', '375', '1440']);
+    expect(rows.map((r) => /<code>([^<]*)<\/code><\/th>/.exec(r)?.[1])).toEqual(['/b', '/a', '/a']);
+    expect(networkOf(withNetwork(pages))).toContain('<span>3 page passes</span>');
+  });
+
+  it('a page whose sizes were not recorded says so', () => {
+    const row = onlyRow(withNetwork([net({ transferBytes: null, thirdParty: { requests: 4, transferBytes: null, share: null } })]));
+    expect(row).toContain('<td class="n muted">not recorded</td>');
+    expect(row).toContain('4 requests, share not recorded');
+    expect(row).not.toContain('0 KB');
+    expect(row).not.toContain('% of bytes');
+    // control: the same page with sizes shows the size and the share
+    const sized = onlyRow(withNetwork([net()]));
+    expect(sized).not.toContain('not recorded');
+  });
+
+  it('a page with no third-party request says none', () => {
+    const row = onlyRow(withNetwork([net({ thirdParty: { requests: 0, transferBytes: 0, share: 0 } })]));
+    expect(row).toContain('<td>none</td>');
+    expect(row).not.toContain('% of bytes');
+  });
+
+  it('a page with a single third-party request says so in the singular', () => {
+    expect(onlyRow(withNetwork([net({ thirdParty: { requests: 1, transferBytes: 10, share: 0.004 } })]))).toContain('0 % of bytes, 1 request<');
+  });
+
+  it('a page with no slow call says there are no timings', () => {
+    const row = onlyRow(withNetwork([net({ slowest: [] })]));
+    expect(row).toContain('<span class="muted">no timings</span>');
+    expect(row).not.toContain('<ol>');
+  });
+
+  it('failed calls fold into a list that says how many more there are', () => {
+    const failed = [call({ method: 'GET', path: '/api/x', status: 500 }), call({ method: 'POST', path: '/api/y', status: undefined, failure: 'net::ERR_FAILED' }), call({ path: '/api/z', status: 404 })];
+    const row = onlyRow(withNetwork([net({ failedCount: 5, failed })]));
+    expect(row).toContain('<details><summary>5 failed</summary>');
+    expect(row.match(/<details>[\s\S]*<\/details>/)?.[0].match(/<li><code>/g)).toHaveLength(3);
+    expect(row).toContain('<li><code>GET /api/x</code> 500</li>');
+    expect(row).toContain('<li><code>POST /api/y</code> net::ERR_FAILED</li>');
+    expect(row).toContain('<li>and 2 more in the request log</li>');
+    // control: every failed call listed, and the count equals the list, so there is no "and more" line
+    const all = onlyRow(withNetwork([net({ failedCount: 3, failed })]));
+    expect(all).toContain('<summary>3 failed</summary>');
+    expect(all).not.toContain('more in the request log');
+  });
+
+  it('no failed call: the cell is 0 and has no details', () => {
+    const row = onlyRow(withNetwork([net({ failedCount: 0, failed: [] })]));
+    expect(row).toContain('<td>0</td>');
+    expect(row).not.toContain('<details>');
+  });
+
+  it('a request count over the route\'s budget is flagged', () => {
+    const over = onlyRow({ ...withNetwork([net()]), specs: [{ route: '/products', budgets: { requests: 30 } }] });
+    expect(over).toContain('flag-h');
+    // boundary: the count equals the budget, and no flag is drawn
+    const equal = onlyRow({ ...withNetwork([net()]), specs: [{ route: '/products', budgets: { requests: 31 } }] });
+    expect(equal).not.toContain('flag-');
+    // a route with no budget has no range, so no flag
+    expect(onlyRow(withNetwork([net()]))).not.toContain('flag-');
+  });
+
+  it('a report without a summary says so and draws no table', () => {
+    const html = networkOf();
+    expect(html).toContain('<h2 id="h-network">Network</h2>');
+    expect(html).toContain('<p>No request-log summary is available for this report.</p>');
+    expect(html).toContain('<p class="muted">The summary is computed from the files in <code>requests/</code> when the report is written; this report was written without them.</p>');
+    expect(html).not.toContain('<table');
+    // control: with a summary the table is there and the text is not
+    const summarised = networkOf(withNetwork([net()]));
+    expect(summarised).toContain('<table');
+    expect(summarised).not.toContain('No request-log summary');
+  });
+
+  it('pages that could not be analyzed are listed with the reason', () => {
+    const html = networkOf(withNetwork([net()], [{ route: '/b', viewport: 1440, reason: 'request log not found' }]));
+    expect(html).toContain('<h2 id="h-not-analyzed">Not analyzed</h2>');
+    expect(html).toContain('<ul><li><code>/b</code> at 1440 px: request log not found</li></ul>');
+    // control: nothing to list, no panel
+    expect(networkOf(withNetwork([net()]))).not.toContain('Not analyzed');
+  });
+
+  it('a run where no log could be read lists the reasons and draws no table', () => {
+    const html = networkOf(withNetwork([], [{ route: '/b', viewport: 1440, reason: 'no request log' }]));
+    expect(html).toContain('<li><code>/b</code> at 1440 px: no request log</li>');
+    expect(html).not.toContain('<table');
+  });
+
+  it('text of a request log is escaped', () => {
+    const hostile = net({
+      route: '/<img src=x onerror=1>',
+      failedCount: 1,
+      failed: [call({ path: '/<img src=x onerror=1>', status: undefined, failure: '"><b>' })],
+      slowest: [call({ path: '/<img src=x onerror=1>' })],
+    });
+    const html = networkOf(withNetwork([hostile], [{ route: '/<img src=x onerror=1>', viewport: 375, reason: '"><b>' }]));
+    expect(html).toContain('&lt;img src=x onerror=1&gt;');
+    expect(html).not.toContain('<img src=x');
+    expect(html).not.toContain('<b>');
+    expect(html).toContain('&quot;&gt;&lt;b&gt;');
+  });
+
+  it('a log path that leaves the run is not linked', () => {
+    const outside = networkOf(withNetwork([net({ requestLog: '../x.json' })]));
+    expect(outside).not.toContain('href="../x.json"');
+    expect(outside).not.toContain('href="x.json"');
+    expect(outside).not.toContain('>requests</a>');
+    // control: a path inside the run is linked
+    expect(networkOf(withNetwork([net({ requestLog: 'requests/x.json' })]))).toContain('<a href="requests/x.json">requests</a>');
+  });
+
+  it('the Network tab of a 300-route crawl stays within its share', () => {
+    const html = renderHtml(crawlReport(), crawlExtras());
+    expect(tabKb(html, 'network')).toBeLessThan(TAB_BUDGET_KB.network);
+    expect(tab(html, 'network').match(/<tr data-w="/g)).toHaveLength(900); // control: every page pass has its row
+  });
+});

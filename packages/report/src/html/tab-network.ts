@@ -1,0 +1,71 @@
+/**
+ * The Network tab: one row per page pass with the numbers of its request log (calls, transfer, failures, third-party weight
+ * and the slowest calls), and the page passes that had no usable log. The summary is computed by the CLI when the page is
+ * written (`extras.network`); without it the tab says so and draws nothing.
+ */
+import { escapeHtml as e, relativeHref } from '../escape';
+import type { PageCtx } from './context';
+import type { NetworkCall, NetworkPage } from './extras';
+import { fmtMs, isRunPath, panel, scrollTable } from './parts';
+import { referenceFor, valueCells } from './references';
+
+const NOT_RECORDED = 'not recorded';
+const PERCENT = 100;
+const NO_SUMMARY = '<p>No request-log summary is available for this report.</p><p class="muted">The summary is computed from the files in <code>requests/</code> when the report is written; this report was written without them.</p>';
+
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** `GET /api/x` in a code element, then the status, else the failure, as text. */
+function callItem(call: NetworkCall, tail: string): string {
+  return `<li><code>${e(call.method)} ${e(call.path)}</code>${tail === '' ? '' : ` ${e(tail)}`}</li>`;
+}
+
+/** `0`, or a folded list of the failed calls (at most the ones the summary keeps) that says how many more the request log holds. */
+function failedCell(page: NetworkPage): string {
+  if (page.failedCount === 0) return '<td>0</td>';
+  const items = page.failed.map((call) => callItem(call, call.status !== undefined ? String(call.status) : (call.failure ?? ''))).join('');
+  const more = page.failedCount - page.failed.length;
+  const rest = more > 0 ? `<li>and ${more} more in the request log</li>` : '';
+  return `<td><details><summary>${page.failedCount} failed</summary><ul>${items}${rest}</ul></details></td>`;
+}
+
+function thirdPartyCell(page: NetworkPage): string {
+  const { requests, share } = page.thirdParty;
+  if (requests === 0) return '<td>none</td>';
+  const count = plural(requests, 'request', 'requests');
+  return `<td>${share === null ? `${count}, share not recorded` : `${Math.round(share * PERCENT)} % of bytes, ${count}`}</td>`;
+}
+
+function slowestCell(page: NetworkPage): string {
+  if (page.slowest.length === 0) return '<td><span class="muted">no timings</span></td>';
+  const items = page.slowest.map((call) => callItem(call, call.ms === undefined ? '' : fmtMs(call.ms))).join('');
+  return `<td><ol>${items}</ol></td>`;
+}
+
+const logCell = (page: NetworkPage): string => `<td>${isRunPath(page.requestLog) ? `<a href="${relativeHref(page.requestLog)}">requests</a>` : '<span class="muted">none</span>'}</td>`;
+
+/** One row per page pass: no band cell, as a row is one pass and not a route. */
+function pageRow(ctx: PageCtx, page: NetworkPage): string {
+  const requests = valueCells('requests', page.requests, referenceFor(ctx, page.route, 'requests'), NOT_RECORDED);
+  const transfer = valueCells('transferBytes', page.transferBytes, referenceFor(ctx, page.route, 'transferBytes'), NOT_RECORDED);
+  return `<tr data-w="${e(page.viewport)}"><th scope="row"><code>${e(page.route)}</code></th><td>${e(page.viewport)}</td>${requests}${transfer}${failedCell(page)}${thirdPartyCell(page)}${slowestCell(page)}${logCell(page)}</tr>`;
+}
+
+function pagesPanel(ctx: PageCtx, pages: readonly NetworkPage[]): string {
+  const head = '<thead><tr><th scope="col">Route</th><th scope="col">Width</th><th scope="col" colspan="2">Requests</th><th scope="col" colspan="2">Transfer</th><th scope="col">Failed</th><th scope="col">Third party</th><th scope="col">Slowest calls</th><th scope="col">Log</th></tr></thead>';
+  const passes = plural(pages.length, 'page pass', 'page passes');
+  const table = `<table class="m net"><caption>Request log summary, one row per page pass</caption>${head}<tbody>${pages.map((page) => pageRow(ctx, page)).join('')}</tbody></table>`;
+  return panel('Requests by page', scrollTable('Requests by page table', table), passes);
+}
+
+function notAnalyzedPanel(items: ReadonlyArray<{ route: string; viewport: number; reason: string }>): string {
+  const list = items.map((n) => `<li><code>${e(n.route)}</code> at ${e(n.viewport)} px: ${e(n.reason)}</li>`).join('');
+  return panel('Not analyzed', `<ul>${list}</ul>`);
+}
+
+export function renderNetwork(ctx: PageCtx): string {
+  const summary = ctx.extras.network;
+  if (summary === undefined || (summary.pages.length === 0 && summary.notAnalyzed.length === 0)) return panel('Network', NO_SUMMARY);
+  const parts = [summary.pages.length > 0 ? pagesPanel(ctx, summary.pages) : '', summary.notAnalyzed.length > 0 ? notAnalyzedPanel(summary.notAnalyzed) : ''];
+  return parts.filter((part) => part !== '').join('\n');
+}

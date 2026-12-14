@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser, Page } from 'playwright';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
-import { startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
 import { passReport, writeReportFixture } from './report-fixture';
 
 const INK = 'rgb(31, 51, 80)';
@@ -790,6 +791,54 @@ describe('the shell of report.html in a browser', () => {
       await page.evaluate(() => 0); // let any report of a refused script arrive
       expect(problems).toEqual([]);
       expect(await visibleTabs(page)).toEqual(['routes']); // control: the script ran, so the CSP allowed it
+    } finally {
+      await context.close();
+    }
+  });
+});
+
+describe('the report of a real crawl in a browser', () => {
+  let browser: Browser;
+  let site: TestServer;
+  let reportServer: TestServer;
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    site = await startServer({ routes: { '/': respond.html(cleanPage('<a href="/a">A</a>')), '/a': respond.html(cleanPage('<p>Nothing wrong here.</p>')) } });
+    const cwd = await tempProject();
+    const crawled = await runCli(['crawl', `${site.url}/`, '--viewports', '1440'], { cwd });
+    expect(crawled.code, crawled.stderr).toBe(0);
+    reportServer = await startServer({ dir: (await latestRun(cwd)).dir });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await site?.close();
+    await reportServer?.close();
+  });
+
+  it('a real crawl writes a page with its network numbers', async () => {
+    const context = await browser.newContext({ viewport: { width: WIDE, height: HEIGHT }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    try {
+      await page.goto(`${reportServer.url}/report.html`);
+      // the Overview metrics panel shows a size for each route, not the "not recorded" of a page written without the logs
+      const metrics = page.locator('section[aria-labelledby="h-page-metrics"] tbody tr');
+      expect(await metrics.count()).toBe(2);
+      for (const text of await metrics.allTextContents()) {
+        expect(text).toMatch(/\d+(\.\d)? (KB|MB)/);
+        expect(text).not.toContain('not recorded');
+      }
+      await page.getByRole('tab', { name: /^Network/ }).click();
+      expect(await page.evaluate(() => [...document.querySelectorAll('section.tab')].filter((s) => !(s as HTMLElement).hidden).map((s) => s.id))).toEqual(['network']);
+      const rows = page.locator('#network tbody tr');
+      expect(await rows.count()).toBe(2);
+      for (const row of await rows.all()) {
+        const requests = await row.locator('td.n').nth(0).innerText();
+        const transfer = await row.locator('td.n').nth(1).innerText();
+        expect(Number(requests)).toBeGreaterThanOrEqual(1);
+        expect(transfer).not.toBe('not recorded');
+        expect(transfer).toMatch(/^\d+(\.\d)? (KB|MB)$/);
+      }
     } finally {
       await context.close();
     }

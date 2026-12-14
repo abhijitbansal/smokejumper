@@ -12,6 +12,7 @@ import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
 import { notJson, readReport, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { guarded, type GlobalOptions } from './shared';
 
 export interface ReviewOptions extends GlobalOptions {
@@ -105,7 +106,9 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
     ...(packed !== undefined && packed.entries.length > 0 ? { judgments: storedJudgments(checked.answer.judgments ?? [], packed) } : {}),
   };
   const next = { ...raw, review };
-  const html = renderHtml(ReportSchema.parse(next) as Report);
+  // the page keeps its Network tab and its reference bands: the extras are read again from the run folder and the project as they are now
+  const parsed = ReportSchema.parse(next) as Report;
+  const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
   // report.json last: it is the report, and the file that is replaced only after the other one was
   const written = await writeRunFiles(dir, '', [
     ['report.html', html],

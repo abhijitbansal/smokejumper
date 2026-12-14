@@ -4,19 +4,18 @@ import type { ReportExtras } from './extras';
 import { legacyAnomalies, legacyReview } from './legacy';
 import { renderShell, tabCounts } from './shell';
 import { renderFindings } from './tab-findings';
+import { renderNetwork } from './tab-network';
 import { renderOverview } from './tab-overview';
 import { renderPerformance } from './tab-performance';
 import { renderRoutes } from './tab-routes';
 
-const NO_NETWORK_SUMMARY = '<p class="muted">No request-log summary in this report.</p>';
-
-// `extras` reaches `ctx`; the Overview reads it so far, and the other tab tasks of the redesign (v0.2 P6) take it from here
+// `extras` reaches `ctx`; the tabs read what they need from it
 const BODIES: Record<TabId, (ctx: PageCtx) => string> = {
   overview: renderOverview,
   findings: renderFindings,
   routes: renderRoutes,
   performance: renderPerformance,
-  network: () => NO_NETWORK_SUMMARY,
+  network: renderNetwork,
   anomalies: legacyAnomalies,
   review: legacyReview,
 };

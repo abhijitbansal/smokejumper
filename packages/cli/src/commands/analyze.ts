@@ -12,6 +12,7 @@ import type { AnalysisStats, CompareHow, CompareResult, PageStats } from '../ana
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
+import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { runRoutes, runWidths } from './review-pack';
 import { notJson, readReport, readRunFile, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
@@ -219,7 +220,9 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
   }
   if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
-  files.push(['report.html', renderHtml(ReportSchema.parse(next) as Report)]);
+  // the page keeps its Network tab and its reference bands: the extras are read again from the run folder and the project as they are now
+  const parsed = ReportSchema.parse(next) as Report;
+  files.push(['report.html', renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)))]);
   // report.json last: it is the report, and the file that is replaced only after the others were
   files.push(['report.json', `${JSON.stringify(next, null, 2)}\n`]);
   const written = await writeRunFiles(dir, '', files);
