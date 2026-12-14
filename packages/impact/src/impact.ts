@@ -477,13 +477,13 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
 
   const results = new Map<string, FileResult>();
 
-  // Merge base of `base` and `head`, resolved once; refs go through rev-parse so git never reads one as an option.
+  // Refs go through rev-parse so git never reads one as an option.
+  const commitOf = async (ref: string) => (await runGit(gitRoot, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])).trim();
+  const headSha = (): Promise<string> => commitOf(opts.head ?? 'HEAD');
+  // Merge base of `base` and `head`, resolved once.
   let mergeBase: Promise<string> | undefined;
   const mergeBaseSha = (): Promise<string> =>
-    (mergeBase ??= (async () => {
-      const commitOf = async (ref: string) => (await runGit(gitRoot, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])).trim();
-      return (await runGit(gitRoot, ['merge-base', await commitOf(opts.base), await commitOf(opts.head ?? 'HEAD')])).trim();
-    })());
+    (mergeBase ??= (async () => (await runGit(gitRoot, ['merge-base', await commitOf(opts.base), await headSha()])).trim())());
 
   /**
    * What a changed YAML spec file selects: every spec loaded from it when it is new (or not in the merge base), else the
@@ -497,21 +497,26 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     const added = (): FileResult => (loadedIds.length > 0 ? everyLoaded : unloaded());
     if (change.status === 'A') return added();
 
+    // The change list leaves the working tree out when it is off (the default for a head other than HEAD): read the head version from git then.
+    const readsWorkingTree = opts.workingTree ?? (opts.head === undefined || opts.head === 'HEAD');
     let baseText: string;
+    let headText: string | undefined;
     try {
       const sha = await mergeBaseSha();
       // A file committed on the branch and then edited arrives as modified, but the merge base does not have it.
       if ((await runGit(gitRoot, ['ls-tree', '--name-only', sha, '--', change.path])).trim() === '') return added();
       baseText = await runGit(gitRoot, ['show', `${sha}:${change.path}`]);
+      if (!readsWorkingTree) headText = await runGit(gitRoot, ['show', `${await headSha()}:${change.path}`]);
     } catch (error) {
       if (!(error instanceof GitError)) throw error;
       return failOpen(error.message);
     }
-    let headText: string;
-    try {
-      headText = readFileSync(join(gitRoot, change.path), 'utf8');
-    } catch {
-      return failOpen('the file cannot be read');
+    if (headText === undefined) {
+      try {
+        headText = readFileSync(join(gitRoot, change.path), 'utf8');
+      } catch {
+        return failOpen('the file cannot be read');
+      }
     }
     const changed = changedYamlSpecIds(baseText, headText);
     if (changed === null) return failOpen('it is not a valid specs file');

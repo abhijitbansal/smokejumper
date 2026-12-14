@@ -67,6 +67,24 @@ describe('computeImpact with a YAML spec file', () => {
     expect((await run()).affected).toEqual(['a', 'b']);
   });
 
+  it('compares the head ref version of specs.yaml, not the checkout, when --head is another branch', async () => {
+    git(repo, 'checkout', '-q', '-B', 'feature', 'base');
+    writeFile(repo, YAML, SPECS_YAML.replace('purpose: B', 'purpose: B2'));
+    commitAll(repo, 'edit b on feature');
+    git(repo, 'checkout', '-q', '-f', 'work'); // the checkout is back on the base: its specs.yaml still holds the old entry b
+    const loaded = await loadSpecs(join(repo, SPECS_DIR), repo);
+    const result = await computeImpact({ projectRoot: repo, base: 'base', head: 'feature', framework: 'generic', specs: loaded.specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    expect(result.changedFiles).toEqual([{ path: YAML, status: 'M' }]);
+    expect([result.affected, result.escalated]).toEqual([['b'], false]);
+    // Positive control: a head ref that changes no entry selects nothing.
+    git(repo, 'checkout', '-q', '-B', 'quiet', 'base');
+    writeFile(repo, YAML, `# a note\n${SPECS_YAML}`);
+    commitAll(repo, 'comment only on quiet');
+    git(repo, 'checkout', '-q', '-f', 'work');
+    const quiet = await computeImpact({ projectRoot: repo, base: 'base', head: 'quiet', framework: 'generic', specs: loaded.specs, specsDir: SPECS_DIR, cacheDir: CACHE_DIR });
+    expect([quiet.affected, quiet.escalated]).toEqual([[], false]);
+  });
+
   it('selects every id of a YAML spec file the change adds', async () => {
     writeFile(repo, MORE, MORE_YML);
     expect(await run()).toMatchObject({ affected: ['d', 'e'], escalated: false, reason: { d: [MORE], e: [MORE] }, warnings: [] });
