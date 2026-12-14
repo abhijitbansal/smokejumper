@@ -161,5 +161,165 @@
     "expected": "clean",
     "modes": ["crawl", "run"],
     "match": {}
+  },
+  {
+    "id": "bug-perf-oversized-image",
+    "route": "/perf/oversized-image",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "oversized-image" }
+  },
+  {
+    "id": "bug-perf-uncompressed-text",
+    "route": "/perf/uncompressed-text",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "uncompressed-text" }
+  },
+  {
+    "id": "bug-perf-no-cache-static",
+    "route": "/perf/no-cache-static",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "no-cache-static" }
+  },
+  {
+    "id": "bug-perf-large-js",
+    "route": "/perf/large-js",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "large-js" }
+  },
+  {
+    "id": "bug-perf-heavy-page",
+    "route": "/perf/heavy-page",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "heavy-page" }
+  },
+  {
+    "id": "bug-perf-budget-transfer",
+    "route": "/perf/heavy-page",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "budget-transfer" }
+  },
+  {
+    "id": "bug-perf-slow-api",
+    "route": "/perf/slow-api",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-api" }
+  },
+  {
+    "id": "bug-perf-render-blocking",
+    "route": "/perf/render-blocking",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "render-blocking" }
+  },
+  {
+    "id": "bug-perf-lazy-offscreen",
+    "route": "/perf/lazy-offscreen",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "lazy-offscreen" }
+  },
+  {
+    "id": "bug-perf-unused-js",
+    "route": "/perf/unused-js",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unused-js" }
+  },
+  {
+    "id": "trap-perf-oversized-image",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "oversized-image" }
+  },
+  {
+    "id": "trap-perf-uncompressed-text",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "uncompressed-text" }
+  },
+  {
+    "id": "trap-perf-no-cache-static",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "no-cache-static" }
+  },
+  {
+    "id": "trap-perf-large-js",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "large-js" }
+  },
+  {
+    "id": "trap-perf-heavy-page",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "heavy-page" }
+  },
+  {
+    "id": "trap-perf-slow-api",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-api" }
+  },
+  {
+    "id": "trap-perf-render-blocking",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "render-blocking" }
+  },
+  {
+    "id": "trap-perf-lazy-offscreen",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "lazy-offscreen" }
+  },
+  {
+    "id": "trap-perf-unused-js",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unused-js" }
+  },
+  {
+    "id": "trap-perf-budget-transfer",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "budget-transfer" }
   }
 ]
