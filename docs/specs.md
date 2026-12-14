@@ -76,7 +76,7 @@ error: 1 spec file(s) are invalid:
 ```
 
 - Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression), and the message lists the accepted keys at that level.
-- A missing required key: `missing required key "purpose"`.
+- A missing required key: `missing required key "purpose"`. In an entry of a YAML file the message names the spec and points at the line of its id (`smokejumper/specs/specs.yaml:4: missing required key "purpose" in spec "b"`).
 - A wrong type or value names the key path: `viewports.0: Too small: expected number to be >=200`, `status: Invalid option: expected one of "draft"|"approved"`.
 - A dynamic route without `url`: `route "/products/[id]" is dynamic: add a "url" key with a concrete path to visit`.
 - A repeated flow id: `duplicate flow id "a"`.

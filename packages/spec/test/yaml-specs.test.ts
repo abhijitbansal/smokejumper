@@ -38,6 +38,16 @@ describe('parseSpecsYaml', () => {
       'specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status, notes',
     );
   });
+  it('reports a missing required key on the key line of its entry, naming the spec', () => {
+    const r = parse('a:\n  route: /a\n  purpose: A\nb:\n  route: /b\n');
+    expect(r.specs.map((s) => s.id)).toEqual(['a']);
+    expect(r.errors.map((e) => [e.line, e.message])).toEqual([[4, 'specs/specs.yaml:4: missing required key "purpose" in spec "b"']]);
+  });
+  it('reports a missing required key of the first entry on its own line when a comment comes first', () => {
+    const r = parse('# note\na:\n  route: /a\nb:\n  route: /b\n  purpose: B\n');
+    expect(r.errors.map((e) => e.message)).toEqual(['specs/specs.yaml:2: missing required key "purpose" in spec "a"']);
+    expect(r.specs.map((s) => s.id)).toEqual(['b']);
+  });
   it('reports a dynamic route without url on the route line of its entry', () => {
     const r = parse('a:\n  route: /a\n  purpose: P\nb:\n  route: /b/[id]\n  purpose: P\n');
     expect([r.specs.map((s) => s.id), r.errors[0]?.line, r.errors[0]?.message]).toEqual([

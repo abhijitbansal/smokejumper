@@ -80,13 +80,13 @@ export function collectLines(
   }
 }
 
-function lineFor(lines: Record<string, number>, path: string): number {
+function lineFor(lines: Record<string, number>, path: string, fallback = 1): number {
   let p = path;
   for (;;) {
     const line = lines[p];
     if (line !== undefined) return line;
     const cut = p.lastIndexOf('.');
-    if (cut === -1) return 1;
+    if (cut === -1) return fallback;
     p = p.slice(0, cut);
   }
 }
@@ -178,6 +178,8 @@ export interface SpecDataContext {
   acceptedKeys: readonly string[];
   /** What an unknown key is "in": `the spec frontmatter`, or `spec "about"`. */
   where: string;
+  /** For one entry of a YAML file: its id and key line. A problem with no line of its own (a missing key) is reported there, naming the spec. */
+  entry?: { id: string; line: number };
 }
 
 /**
@@ -190,7 +192,7 @@ export function validateSpecData(
 ): { frontmatter: SpecFrontmatter; warnings: SpecWarning[] } {
   const { display, lines } = ctx;
   const failAt = (message: string, path: string): never => {
-    throw new SpecError(message, { file: display, line: lineFor(lines, path), path });
+    throw new SpecError(message, { file: display, line: lineFor(lines, path, ctx.entry?.line), path });
   };
   checkUnknownKeys(data, ctx.acceptedKeys, ctx.where, failAt);
 
@@ -205,7 +207,8 @@ export function validateSpecData(
         cursor = isPlainObject(cursor) || Array.isArray(cursor) ? (cursor as Record<string, unknown>)[String(seg)] : undefined;
       }
       missing = cursor === undefined;
-      failAt(missing ? `missing required key "${path}"` : `${path}: ${issue.message}`, path);
+      const inEntry = ctx.entry === undefined ? '' : ` in spec "${ctx.entry.id}"`;
+      failAt(missing ? `missing required key "${path}"${inEntry}` : `${path}: ${issue.message}`, path);
     }
   }
   const frontmatter: SpecFrontmatter = result.data!;

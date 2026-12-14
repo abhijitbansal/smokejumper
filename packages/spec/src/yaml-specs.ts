@@ -79,6 +79,7 @@ export function parseSpecsYaml(
         lines,
         acceptedKeys: YAML_SPEC_KEYS,
         where: `spec "${id}"`,
+        entry: { id, line: keyLine },
       });
       const notes = isPlainObject(data) ? data.notes : undefined;
       if (notes !== undefined && typeof notes !== 'string') {
