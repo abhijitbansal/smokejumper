@@ -1,14 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { a11y } from '@smokejumper/checks';
 import { createLinkStatusCache, runPagePass, type CheckPlugin, type CheckSession } from '@smokejumper/core';
-import { renderHtml } from '@smokejumper/report';
 import { request as pwRequest, type APIRequestContext, type Browser, type Page } from 'playwright';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { BUGGY_PAGE, latestRun, runCli, tempProject } from './helpers';
-import { richReport } from './report-fixture';
+import { writeReportFixture } from './report-fixture';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const PHONE_HEIGHT = 667;
@@ -23,9 +20,7 @@ describe('rendered HTML report', () => {
     browser = await connectBrowser();
     api = await pwRequest.newContext();
     site = await startServer({ routes: { '/buggy': respond.html(BUGGY_PAGE) } });
-    const dir = await makeTempDir('sj-rep-fixture-');
-    await writeFile(join(dir, 'report.html'), renderHtml(richReport()));
-    fixtureServer = await startServer({ dir });
+    fixtureServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-fixture-')) });
   });
   afterAll(async () => {
     await api.dispose();

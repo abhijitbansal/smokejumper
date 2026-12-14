@@ -1,0 +1,80 @@
+/**
+ * The page's stylesheet: the lab-sheet world of `packages/report/.impeccable/surfaces/src-html-ts.md` (white ground, ink
+ * rules, reference band, one critical red). No radius, shadow, gradient or motion; `border-radius:0` and `box-shadow:none`
+ * appear only on native controls. The dark scheme swaps the tokens on `:root` and nothing else.
+ */
+export const CSS = `
+:root{color-scheme:light dark;--ground:#fff;--ink:#1f3350;--muted:#5b6675;--hair:#dfe6ec;--track:#f3f5f7;--band:#e3f1ee;--band-edge:#8fbfb4;--crit:#b3261e;--on-crit:#fff}
+@media (prefers-color-scheme:dark){:root{--ground:#0e1826;--ink:#dfe8f2;--muted:#a3b2c4;--hair:#2a3a4f;--track:#18263a;--band:#17403a;--band-edge:#5fa797;--crit:#ff9388;--on-crit:#0e1826}}
+*{box-sizing:border-box}
+body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+a{color:var(--ink)}
+code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
+.muted{color:var(--muted)}
+/* .vh is absolute: a scroll box that holds one (.tabs, .scroll) is positioned, or the hidden text widens the page */
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+button,input,select{border-radius:0;box-shadow:none;font:inherit;color:inherit}
+.top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px 36px;padding:30px 0 18px;border-bottom:3px solid var(--ink)}
+.ident{min-width:0}
+.mark{margin:0;font-size:22px;font-weight:700;letter-spacing:.02em}
+h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-height:1.1}
+.specimen{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;gap:6px 36px;margin:14px 0 0;font-size:16px}
+.specimen div{min-width:0}
+.specimen dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.specimen dd{margin:0}
+.specimen code{font:inherit;word-break:normal;overflow-wrap:anywhere}
+.verdict{display:flex;align-items:center;gap:14px;margin:0;padding:10px 20px;border:3px solid var(--ink);color:var(--ink);font-weight:700}
+.verdict strong{font-size:46px;line-height:1;letter-spacing:.04em}
+.verdict span{font-size:15px;font-weight:600;line-height:1.3}
+.verdict-fail{border-color:var(--crit);color:var(--crit)}
+.tabs{position:relative;border-bottom:1px solid var(--hair);margin-top:14px}
+.tabs ul{display:flex;gap:4px;list-style:none;margin:0;padding:0}
+.tabs a{display:block;padding:12px 20px;font-size:17px;color:var(--muted);text-decoration:none}
+.tabs a b{margin-left:6px;font-size:14px;font-weight:600}
+main{margin-top:8px}
+.tab-title{margin:30px 0 4px;font-size:22px;font-weight:300;letter-spacing:-.01em;line-height:1.2}
+h2{display:flex;justify-content:space-between;gap:12px;margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--ink);font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+h2 span{font-size:14px;font-weight:500;letter-spacing:.04em;text-transform:none;color:var(--muted)}
+.scroll{position:relative;overflow-x:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%;min-width:44rem}
+caption{text-align:left;font-weight:600;padding:4px 0}
+th,td{padding:8px 6px;text-align:left;vertical-align:top;font-size:.9rem;border-bottom:1px solid var(--hair)}
+th{font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px}
+dt{font-weight:600}
+dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.flag{display:inline-block;width:30px;height:30px;line-height:26px;text-align:center;font-size:17px;font-weight:700;border:2px solid var(--ink);color:var(--ink);background:var(--ground)}
+.flag-c{background:var(--crit);border-color:var(--crit);color:var(--on-crit)}
+.nowrap{white-space:nowrap}
+.review-text{min-width:11rem;overflow-wrap:break-word}
+/* the 0.1.0 count line and gating cards: the legacy Overview body keeps them until Task 4 replaces it */
+.counts{list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0;padding:0}
+.cards{list-style:none;display:grid;gap:10px;margin:8px 0;padding:0}
+.card{border:1px solid var(--hair);border-left:6px solid var(--ink);padding:6px 12px;overflow-wrap:anywhere}
+.card h3{margin:0;font-size:1rem}
+.card p{margin:2px 0}
+footer{margin-top:40px;padding:12px 0;border-top:1px solid var(--hair)}
+footer p{margin:0}
+@media (max-width:899px){
+body{padding:0 16px}
+.top{padding:14px 0 12px;gap:10px}
+.mark{font-size:18px}
+h1{font-size:28px}
+.specimen{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin-top:8px;font-size:14px}
+.specimen dt{font-size:11px}
+.verdict{padding:4px 12px;gap:10px}
+.verdict strong{font-size:28px}
+.verdict span{font-size:14px}
+.tabs{overflow-x:auto;margin-top:10px}
+.tabs ul{flex-wrap:nowrap}
+.tabs a{padding:8px 12px;font-size:15px;white-space:nowrap}
+.tab-title{margin:14px 0 0;font-size:18px}
+h2{margin-top:12px}
+}
+@media print{
+.tab[hidden]{display:block!important}
+.tools{display:none}
+}
+`;

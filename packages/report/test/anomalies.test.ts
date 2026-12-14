@@ -48,19 +48,6 @@ describe('the Anomalies (advisory) section of report.html', () => {
     expect(sectionOf(html(analysis([A], { reviewer: { harness: 'h1' } })))).toContain('by h1, attached');
   });
 
-  it('puts the section after the AI review and before the impact', () => {
-    const page = html(analysis(), {
-      review: { reviewer: {}, ingestedAt: '2026-12-10T09:00:00.000Z', findings: [] },
-      impact: { affected: [], reason: {}, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: [], warnings: [] },
-    });
-    const review = page.indexOf('>AI review (advisory)</h2>');
-    const anomalies = page.indexOf('>Anomalies (advisory)</h2>');
-    const impact = page.indexOf('>Impact</h2>');
-    expect(review).toBeGreaterThan(-1);
-    expect(anomalies).toBeGreaterThan(review);
-    expect(impact).toBeGreaterThan(anomalies);
-  });
-
   it('renders one row per anomaly with its kind, evidence, suggestion and cites', () => {
     expect(sectionOf(html(analysis()))).toContain(
       `<td class="nowrap"><code>/pricing</code></td><td class="nowrap">n-plus-one · medium · high conf · 1440 px</td><td class="review-text">One request per plan</td><td class="review-text">GET /api/plans is called 3 times<p>Suggestion: Fetch all plans in one request.</p></td>${CITES_ROW}`,
