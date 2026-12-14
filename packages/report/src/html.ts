@@ -1,6 +1,7 @@
 import type { Evidence, Finding, Report } from '@smokejumper/core';
 import { crashMessage } from './crash';
 import { escapeHtml as e, relativeHref } from './escape';
+import type { ReportExtras } from './html/extras';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
 import { incompleteCauses, joinCauses } from './incomplete';
 
@@ -224,7 +225,8 @@ function lighthouseSection(pages: Report['pages']): string {
   return section('Lighthouse (advisory)', `<p class="muted">One Lighthouse run per route, not a median: scores vary between runs. Never gating.</p>${scrollTable('Lighthouse table', table)}`);
 }
 
-export function renderHtml(report: Report): string {
+// `extras` is not read yet: the tab renderers of the redesign take it (v0.2 P6)
+export function renderHtml(report: Report, _extras: ReportExtras = {}): string {
   const v = verdict(report);
   const s = report.summary;
   const parts: string[] = [];

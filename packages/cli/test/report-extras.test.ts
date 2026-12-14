@@ -1,0 +1,266 @@
+import { mkdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { Report, RequestLogEntry } from '@smokejumper/core';
+import { DEFAULT_PERF, parseSpec, type Spec } from '@smokejumper/spec';
+import { buildPageStats } from '../src/analyze/stats';
+import {
+  buildReportExtras,
+  loadExtrasSources,
+  NETWORK_PATH_MAX,
+  NETWORK_TOP_CALLS,
+  networkSummary,
+  perfFacts,
+  specFacts,
+} from '../src/commands/report-extras';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { entry, pageOf, reportOf, writeRun } from './analyze-fixture';
+import { fakeIo } from './fake-io';
+
+const RUN_ID = '20261214-101500-a1b2';
+const ORIGIN = 'http://localhost:3000';
+
+const specOf = (id: string, frontmatter: string): Spec => parseSpec(`---\n${frontmatter}\n---\n`, `/proj/smokejumper/specs/${id}.md`, '/proj').spec;
+
+const statsOf = (log: RequestLogEntry[], route = '/a') => buildPageStats(pageOf(route, 1440), log, []);
+
+const twoPageRun = async (): Promise<{ dir: string; report: Report; runs: string }> => {
+  const runs = await makeTempDir('sj-extras-');
+  const report = reportOf(RUN_ID, [pageOf('/a', 1440), pageOf('/b', 1440)]);
+  const dir = await writeRun(runs, RUN_ID, report, {
+    'requests/a@1440.json': [
+      entry({ url: `${ORIGIN}/a`, resourceType: 'document' }),
+      entry({ url: `${ORIGIN}/api/x`, ms: 900 }),
+      entry({ url: 'http://cdn.test/f.woff2', resourceType: 'font', transferBytes: 2048 }),
+    ],
+    'requests/b@1440.json': [entry({ url: `${ORIGIN}/b`, resourceType: 'document' })],
+  });
+  return { dir, report, runs };
+};
+
+describe('buildReportExtras', () => {
+  it('summarises the request logs of a run folder', async () => {
+    const { dir, report } = await twoPageRun();
+    const extras = await buildReportExtras(dir, report);
+    expect(extras.network?.pages.map((p) => [p.route, p.viewport, p.requests, p.transferBytes])).toEqual([
+      ['/a', 1440, 3, 4096],
+      ['/b', 1440, 1, 1024],
+    ]);
+    expect(extras.network?.pages[0]?.requestLog).toBe('requests/a@1440.json');
+    expect(extras.network?.pages[0]?.slowest[0]).toEqual({ method: 'GET', path: '/api/x', status: 200, ms: 900, transferBytes: 1024 });
+    expect(extras.network?.pages[0]?.thirdParty).toEqual({ requests: 1, transferBytes: 2048, share: 0.5 });
+    expect(extras.network?.notAnalyzed).toEqual([]);
+  });
+
+  it('lists a page whose log is missing, with the reason', async () => {
+    const { dir, report } = await twoPageRun();
+    await rm(join(dir, 'requests', 'b@1440.json'));
+    const extras = await buildReportExtras(dir, report);
+    expect(extras.network?.notAnalyzed).toEqual([{ route: '/b', viewport: 1440, reason: 'request log not found' }]);
+    expect(extras.network?.pages.map((p) => p.route)).toEqual(['/a']);
+  });
+
+  it('never reads a log through a link out of the run', async () => {
+    const { dir, report } = await twoPageRun();
+    const outside = await makeTempDir('sj-extras-outside-');
+    await writeFile(join(outside, 'leak.json'), JSON.stringify([entry({ url: `${ORIGIN}/api/leak`, ms: 5000 })]));
+    await rm(join(dir, 'requests', 'b@1440.json'));
+    await symlink(join(outside, 'leak.json'), join(dir, 'requests', 'b@1440.json'));
+    const extras = await buildReportExtras(dir, report);
+    expect(JSON.stringify(extras)).not.toContain('/api/leak');
+    expect(extras.network?.pages.map((p) => p.route)).toEqual(['/a']);
+    expect(extras.network?.notAnalyzed).toEqual([{ route: '/b', viewport: 1440, reason: 'request log path outside the run directory' }]);
+  });
+
+  it('leaves network out for a run with no page pass', async () => {
+    const runs = await makeTempDir('sj-extras-');
+    const report = reportOf(RUN_ID, []);
+    const dir = await writeRun(runs, RUN_ID, report, {});
+    const extras = await buildReportExtras(dir, report);
+    expect('network' in extras).toBe(false);
+  });
+
+  it('keeps network for a run whose only page has no log, so the page can say why', async () => {
+    const runs = await makeTempDir('sj-extras-');
+    const { requestLog: _omitted, ...bare } = pageOf('/a', 1440);
+    const report = reportOf(RUN_ID, [bare]);
+    const dir = await writeRun(runs, RUN_ID, report, {});
+    const extras = await buildReportExtras(dir, report);
+    expect(extras.network).toEqual({ pages: [], notAnalyzed: [{ route: '/a', viewport: 1440, reason: 'no request log' }] });
+  });
+
+  it('does not throw when the run folder is gone', async () => {
+    const runs = await makeTempDir('sj-extras-');
+    const report = reportOf(RUN_ID, [pageOf('/a', 1440)]);
+    const extras = await buildReportExtras(join(runs, 'no-such-run'), report);
+    expect(extras.network?.pages).toEqual([]);
+    expect(extras.network?.notAnalyzed[0]?.reason).toBe('request log not found');
+  });
+
+  it('leaves network out, and does not throw, when the report cannot be read as a run', async () => {
+    const { dir } = await twoPageRun();
+    // a report whose page list is missing makes readRunPages throw
+    const broken = { ...reportOf(RUN_ID, []), pages: undefined } as unknown as Report;
+    const extras = await buildReportExtras(dir, broken);
+    expect('network' in extras).toBe(false);
+  });
+
+  it('adds the spec and perf facts it is given, and neither key without them', async () => {
+    const { dir, report } = await twoPageRun();
+    const spec = specOf('a', 'route: /a\npurpose: Show A.\nbudgets:\n  lcpMs: 2000');
+    const perf = { ...DEFAULT_PERF, gateBudgets: true };
+    const given = await buildReportExtras(dir, report, { specs: [spec], perf });
+    expect(given.specs).toEqual([{ route: '/a', purpose: 'Show A.', budgets: { lcpMs: 2000 } }]);
+    expect(given.perf).toEqual({ heavyPageKb: 3072, gateBudgets: true });
+    const none = await buildReportExtras(dir, report);
+    expect('specs' in none).toBe(false);
+    expect('perf' in none).toBe(false);
+  });
+
+  it('gives specs for an empty list, which is not the same as none', async () => {
+    const { dir, report } = await twoPageRun();
+    const extras = await buildReportExtras(dir, report, { specs: [] });
+    expect(extras.specs).toEqual([]);
+    expect('perf' in extras).toBe(false);
+  });
+});
+
+describe('networkSummary', () => {
+  const slow = (n: number): RequestLogEntry[] => Array.from({ length: n }, (_, i) => entry({ url: `${ORIGIN}/s${i + 1}`, ms: 100 * (i + 1) }));
+  const bad = (n: number): RequestLogEntry[] => Array.from({ length: n }, (_, i) => entry({ url: `${ORIGIN}/f${i + 1}`, status: 500, ms: undefined }));
+
+  it.each([
+    { calls: 5, kept: 3 },
+    { calls: 3, kept: 3 },
+    { calls: 2, kept: 2 },
+  ])('keeps at most three slowest and three failed calls ($calls of each gives $kept)', ({ calls, kept }) => {
+    const stats = statsOf([...slow(calls), ...bad(calls)]);
+    const [page] = networkSummary([stats], []).pages;
+    expect(NETWORK_TOP_CALLS).toBe(3);
+    expect(page?.slowest).toHaveLength(kept);
+    expect(page?.failed).toHaveLength(kept);
+    expect(page?.failedCount).toBe(calls);
+  });
+
+  it('lists the slowest first and the failed calls as the stats have them', () => {
+    const stats = statsOf([...slow(5), ...bad(5)]);
+    const [page] = networkSummary([stats], []).pages;
+    expect(page?.slowest.map((c) => c.path)).toEqual(['/s5', '/s4', '/s3']);
+    expect(page?.failed.map((c) => c.path)).toEqual(['/f1', '/f2', '/f3']);
+  });
+
+  it('copies only the six fields of a call', () => {
+    const stats = statsOf([entry({ url: `${ORIGIN}/api/x`, ms: 50, cacheControl: 'no-store', contentType: 'text/json', fromCache: true, contentEncoding: 'gzip' })]);
+    const call = networkSummary([stats], []).pages[0]?.slowest[0] as object;
+    expect(Object.keys(call).sort()).toEqual(['method', 'ms', 'path', 'status', 'transferBytes']);
+  });
+
+  it('keeps a key only when the stats have it', () => {
+    const stats = statsOf([{ method: 'POST', url: `${ORIGIN}/api/t`, resourceType: 'xhr', phase: 'load', failure: 'net::ERR_FAILED' }]);
+    const failed = networkSummary([stats], []).pages[0]?.failed[0];
+    expect(failed).toEqual({ method: 'POST', path: '/api/t', failure: 'net::ERR_FAILED' });
+  });
+
+  it('cuts a path at 120 characters', () => {
+    const exact = `/${'p'.repeat(NETWORK_PATH_MAX - 1)}`;
+    const over = `/${'p'.repeat(NETWORK_PATH_MAX)}`;
+    const stats = statsOf([entry({ url: `${ORIGIN}${exact}`, ms: 200 }), entry({ url: `${ORIGIN}${over}`, ms: 100 })]);
+    const paths = networkSummary([stats], []).pages[0]?.slowest.map((c) => c.path);
+    expect(paths?.[0]).toBe(exact);
+    expect(paths?.[0]).toHaveLength(120);
+    expect(paths?.[1]).toBe(`${over.slice(0, 119)}…`);
+    expect(paths?.[1]).toHaveLength(120);
+  });
+
+  it('copies the third-party counts and not the host list', () => {
+    const stats = statsOf([entry({ url: `${ORIGIN}/a`, transferBytes: 3000 }), entry({ url: 'http://cdn.test/x.js', transferBytes: 1000 })]);
+    const thirdParty = networkSummary([stats], []).pages[0]?.thirdParty;
+    expect(thirdParty).toEqual({ requests: 1, transferBytes: 1000, share: 0.25 });
+  });
+
+  it('gives one page per stats, in the given order, and passes notAnalyzed on', () => {
+    const notAnalyzed = [{ route: '/z', viewport: 375, reason: 'no request log' }];
+    const summary = networkSummary([statsOf([entry()], '/b'), statsOf([entry()], '/a')], notAnalyzed);
+    expect(summary.pages.map((p) => p.route)).toEqual(['/b', '/a']);
+    expect(summary.notAnalyzed).toEqual(notAnalyzed);
+  });
+
+  it('a log with no sizes gives a null transfer and a null share, not zero', () => {
+    const sized = networkSummary([statsOf([entry({ url: `${ORIGIN}/a`, transferBytes: 10 }), entry({ url: 'http://cdn.test/x', transferBytes: 10 })])], []).pages[0];
+    expect(sized?.requests).toBeGreaterThan(0);
+    expect(sized?.thirdParty.share).toBe(0.5);
+    const unsized = networkSummary([statsOf([entry({ transferBytes: undefined }), entry({ url: 'http://cdn.test/x', transferBytes: undefined })])], []).pages[0];
+    expect(unsized?.requests).toBe(2);
+    expect(unsized?.transferBytes).toBeNull();
+    expect(unsized?.thirdParty).toEqual({ requests: 1, transferBytes: null, share: null });
+  });
+});
+
+describe('specFacts', () => {
+  it('takes purpose and budgets by route, the first spec id winning', () => {
+    const b = specOf('b', 'route: /x\npurpose: Show B.\nbudgets:\n  cls: 0.2');
+    const a = specOf('a', 'route: /x\npurpose: See http://h/?token=abc123\nbudgets:\n  lcpMs: 2000');
+    expect(specFacts([b, a])).toEqual([{ route: '/x', purpose: 'See http://h/?token=REDACTED', budgets: { lcpMs: 2000 } }]);
+  });
+
+  it('gives a spec without budgets no budgets key, and lists routes in spec id order', () => {
+    const z = specOf('z', 'route: /z\npurpose: Show Z.');
+    const y = specOf('y', 'route: /y\npurpose: Show Y.\nbudgets:\n  transferKb: 500\n  requests: 40');
+    const facts = specFacts([z, y]);
+    expect(facts).toEqual([
+      { route: '/y', purpose: 'Show Y.', budgets: { transferKb: 500, requests: 40 } },
+      { route: '/z', purpose: 'Show Z.' },
+    ]);
+    expect('budgets' in (facts[1] as object)).toBe(false);
+  });
+
+  it('gives nothing for no specs', () => {
+    expect(specFacts([])).toEqual([]);
+  });
+});
+
+describe('perfFacts', () => {
+  it('reads the page-weight threshold and the gate switch', () => {
+    expect(perfFacts({ ...DEFAULT_PERF, gateBudgets: false })).toEqual({ heavyPageKb: 3072, gateBudgets: false });
+    expect(perfFacts({ ...DEFAULT_PERF, heavyPageKb: 500, gateBudgets: true })).toEqual({ heavyPageKb: 500, gateBudgets: true });
+  });
+});
+
+describe('loadExtrasSources', () => {
+  it('gives {} with no config, and prints nothing', async () => {
+    const cwd = await makeTempDir('sj-extras-proj-');
+    const out = fakeIo(cwd);
+    expect(await loadExtrasSources(out.io, {})).toEqual({});
+    expect([out.stdout(), out.stderr()]).toEqual(['', '']);
+  });
+
+  it('gives {} with a config that throws, and prints nothing', async () => {
+    const cwd = await makeTempDir('sj-extras-proj-');
+    await writeFile(join(cwd, 'smokejumper.config.mjs'), "throw new Error('cannot reach https://ci:hunter2@internal.example/x');\n");
+    const out = fakeIo(cwd);
+    expect(await loadExtrasSources(out.io, {})).toEqual({});
+    expect([out.stdout(), out.stderr()]).toEqual(['', '']);
+  });
+
+  it('gives the specs and the perf settings of a project', async () => {
+    const cwd = await makeTempDir('sj-extras-proj-');
+    await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic', perf: { heavyPageKb: 900, gateBudgets: true } };\n");
+    await mkdir(join(cwd, 'smokejumper', 'specs'), { recursive: true });
+    await writeFile(join(cwd, 'smokejumper', 'specs', 'a.md'), '---\nroute: /a\npurpose: Show A.\n---\n');
+    const out = fakeIo(cwd);
+    const sources = await loadExtrasSources(out.io, {});
+    expect(sources.specs?.map((s) => [s.id, s.frontmatter.route])).toEqual([['a', '/a']]);
+    expect(sources.perf).toMatchObject({ heavyPageKb: 900, gateBudgets: true });
+    expect([out.stdout(), out.stderr()]).toEqual(['', '']);
+  });
+
+  it('follows --cwd', async () => {
+    const parent = await makeTempDir('sj-extras-proj-');
+    const project = join(parent, 'app');
+    await mkdir(project);
+    await writeFile(join(project, 'smokejumper.config.mjs'), "export default { baseURL: 'http://localhost:3000', framework: 'generic' };\n");
+    const sources = await loadExtrasSources(fakeIo(parent).io, { cwd: 'app' });
+    expect(sources.specs).toEqual([]);
+    expect(sources.perf?.heavyPageKb).toBe(3072);
+  });
+});

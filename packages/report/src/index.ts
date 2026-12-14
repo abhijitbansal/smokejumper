@@ -1,5 +1,6 @@
 export { renderJson } from './json';
 export { renderHtml } from './html';
+export type { NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras } from './html/extras';
 export { escapeHtml } from './escape';
 export { COMMENT_MARKER, GitHubError, upsertPrComment, readPullRequestContext, type UpsertPrCommentOptions } from './github';
 export { renderJunit } from './junit';
