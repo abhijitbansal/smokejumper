@@ -8,7 +8,7 @@ import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
 import type { RouteSpecFacts } from './extras';
 import { flagBox, fmtMs, fmtUnit, isRunPath, panel, scrollTable } from './parts';
-import { bandCell, fmtMetric, metricCells, referenceFor, routesOf, valueAt, valueCells, type MetricKey, type Reference } from './references';
+import { bandCell, fmtMetric, metricCells, referenceFor, routesOf, valueCells, worstOf, type MetricKey, type Reference } from './references';
 
 const BYTES_PER_KB = 1024;
 const AUDIT_NONE = '<p>No performance advice in this run.</p>';
@@ -93,12 +93,6 @@ function specLimit(budgets: NonNullable<RouteSpecFacts['budgets']>, key: MetricK
   return isNumber(found) ? found : null;
 }
 
-/** The widest `kind: 'page'` width of a route: the one a budget is checked at. */
-function widestWidth(report: Report, route: string): number | null {
-  const widths = report.pages.filter((p) => p.kind === 'page' && p.route === route).map((p) => p.viewport);
-  return widths.length === 0 ? null : Math.max(...widths);
-}
-
 /** The budget findings of one route and rule, the largest `actual` first. A suppressed finding still states what was measured. */
 function budgetFindings(report: Report, route: string, rule: string): Finding[] {
   return perfFindings(report)
@@ -108,7 +102,8 @@ function budgetFindings(report: Report, route: string, rule: string): Finding[] 
 
 /**
  * One row per route of the run and budget its spec sets (the extras hold every spec of the project, and a `--changed` run
- * visits few routes). The value is the finding's `actual` when the check made one, else what the widest page pass measured.
+ * visits few routes). The value is the finding's `actual` when the check made one, else the worst value over the widths of
+ * the route (a budget is checked at every width, so no width is over it, and the worst shows how close the route is).
  */
 function rowsFromSpecs(ctx: PageCtx, specs: readonly RouteSpecFacts[]): BudgetRow[] {
   const rows: BudgetRow[] = [];
@@ -116,14 +111,13 @@ function rowsFromSpecs(ctx: PageCtx, specs: readonly RouteSpecFacts[]): BudgetRo
   const visited = new Set(routesOf(ctx));
   for (const spec of specs) {
     if (spec.budgets === undefined || !visited.has(spec.route)) continue;
-    const width = widestWidth(ctx.report, spec.route);
     for (const kind of BUDGETS) {
       const limit = specLimit(spec.budgets, kind.key);
       const id = `${spec.route}\n${kind.key}`;
       if (limit === null || seen.has(id)) continue;
       seen.add(id);
       const found = budgetFindings(ctx.report, spec.route, kind.rule)[0];
-      const value = found !== undefined ? detail(found, 'actual') : width === null ? null : valueAt(ctx, spec.route, width, kind.key);
+      const value = found !== undefined ? detail(found, 'actual') : worstOf(ctx, spec.route, kind.key);
       rows.push({ route: spec.route, kind, limit, value, gating: found?.gating === true });
     }
   }
@@ -153,12 +147,16 @@ function budgetRow(row: BudgetRow): string {
   return `<tr><th scope="row"><code>${e(row.route)}</code></th><td>${e(row.kind.title)}</td>${cells}<td class="n">${e(fmtMetric(row.kind.key, row.limit))}</td></tr>`;
 }
 
-/** Whether budgets gate: the config when the extras carry it, else whether a budget finding gates; unknown and nothing gating says nothing. */
+/**
+ * Whether budgets gate: the config when the extras carry it, else whether a budget finding gates; unknown and nothing gating
+ * says nothing. A budget gates only for an approved spec and never on a `--dev-server` run, so the line says no more than that.
+ */
 function gateLine(ctx: PageCtx): string {
   const configured = ctx.extras.perf?.gateBudgets;
   const gates = configured ?? perfFindings(ctx.report).some((f) => ruleOf(f).startsWith('budget-') && f.gating);
   if (configured === undefined && !gates) return '';
-  return `<p class="muted">${gates ? 'Budgets gate this run (perf.gateBudgets is on).' : 'Budgets are advisory (perf.gateBudgets is off).'}</p>`;
+  if (gates && ctx.report.run.devServer) return '<p class="muted">Budgets do not gate a --dev-server run.</p>';
+  return `<p class="muted">${gates ? 'Budgets gate the approved specs (perf.gateBudgets is on); the budgets of a draft spec never gate.' : 'Budgets are advisory (perf.gateBudgets is off).'}</p>`;
 }
 
 function budgetsPanel(ctx: PageCtx): string {

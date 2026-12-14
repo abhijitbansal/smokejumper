@@ -42,8 +42,9 @@ const networkPage = (route: string, viewport: number, over: Partial<NetworkPage>
   thirdParty: { requests: 0, transferBytes: 0, share: 0 }, ...over,
 });
 
-const GATE_LINE = 'Budgets gate this run (perf.gateBudgets is on).';
+const GATE_LINE = 'Budgets gate the approved specs (perf.gateBudgets is on); the budgets of a draft spec never gate.';
 const ADVISORY_LINE = 'Budgets are advisory (perf.gateBudgets is off).';
+const DEV_SERVER_LINE = 'Budgets do not gate a --dev-server run.';
 
 describe('the Performance tab, the Audits panel', () => {
   it('audits are grouped by rule, in the order they first appear, without suppressed findings', () => {
@@ -200,24 +201,35 @@ describe('the Performance tab, the Budgets panel', () => {
     expect(budgetsOf(run, { specs: [{ route: '/elsewhere', budgets: { lcpMs: 500 } }] })).toContain('<p>No budgets are set for the routes of this run.</p>');
   });
 
-  it('the value is the finding of that route, else the widest page width', () => {
-    const run = withPages([pass('/a', 375, { lcpMs: 5000 }), pass('/a', 1440, { lcpMs: 90 }), pass('/a', 1920, { lcpMs: 2, cls: 0 }, { kind: 'flows' })]);
+  it('the value is the finding of that route, else the worst page width', () => {
+    // a budget is checked at every width (checks.md): with no finding, no width is over, and the row shows the closest one
+    const run = withPages([pass('/a', 375, { lcpMs: 95 }), pass('/a', 1440, { lcpMs: 90 }), pass('/a', 1920, { lcpMs: 2, cls: 0 }, { kind: 'flows' })]);
     const extras: ReportExtras = { specs: [{ route: '/a', budgets: { lcpMs: 100 } }] };
-    // the widest page pass is the one the budget is checked at: 90 ms, within the limit, though 375 is worse
-    expect(cellsOf(rowsOf(budgetsOf(run, extras))[0] ?? '')[3]).toBe('90 ms');
+    expect(cellsOf(rowsOf(budgetsOf(run, extras))[0] ?? '')[3]).toBe('95 ms');
     expect(rowsOf(budgetsOf(run, extras)).join('')).not.toContain('flag-');
+    // the widest alone is not what is shown: with the widths the other way round the worst is the wide one
+    const wider = withPages([pass('/a', 375, { lcpMs: 90 }), pass('/a', 1440, { lcpMs: 95 })]);
+    expect(cellsOf(rowsOf(budgetsOf(wider, extras))[0] ?? '')[3]).toBe('95 ms');
     // a finding of the route names the value the check saw
     const found = perfFinding('budget-lcp', 120, 100, 'ms', { route: '/a', severity: 'medium' });
     const withFinding = withPages(run.pages, [found]);
     expect(cellsOf(rowsOf(budgetsOf(withFinding, extras))[0] ?? '')[3]).toBe('120 ms');
     // a finding of another route does not
     const other = withPages(run.pages, [perfFinding('budget-lcp', 120, 100, 'ms', { route: '/other', severity: 'medium' })]);
-    expect(cellsOf(rowsOf(budgetsOf(other, extras))[0] ?? '')[3]).toBe('90 ms');
+    expect(cellsOf(rowsOf(budgetsOf(other, extras))[0] ?? '')[3]).toBe('95 ms');
+  });
+
+  it('the request budget shows the worst width of the request-log summary, not the first or the widest', () => {
+    const run = withPages([pass('/a', 375, { lcpMs: 1 }), pass('/a', 1440, { lcpMs: 1 })]);
+    const extras: ReportExtras = {
+      specs: [{ route: '/a', budgets: { requests: 40 } }],
+      network: { pages: [networkPage('/a', 375, { requests: 38 }), networkPage('/a', 1440, { requests: 12 })], notAnalyzed: [] },
+    };
+    expect(cellsOf(rowsOf(budgetsOf(run, extras))[0] ?? '')[3]).toBe('38');
   });
 
   it('the budget table says whether budgets gate', () => {
     const gating = perfFinding('budget-lcp', 120, 100, 'ms', { gating: true, severity: 'medium' });
-    const advisory = perfFinding('budget-lcp', 120, 100, 'ms', { severity: 'medium' });
     const text = (r: Report, extras?: ReportExtras): string => budgetsOf(r, extras);
     expect(text(report([]), { perf: { heavyPageKb: 3072, gateBudgets: true } })).toContain(GATE_LINE);
     expect(text(report([]), { perf: { heavyPageKb: 3072, gateBudgets: false } })).toContain(ADVISORY_LINE);
@@ -226,6 +238,16 @@ describe('the Performance tab, the Budgets panel', () => {
     expect(text(report([gating]), { perf: { heavyPageKb: 3072, gateBudgets: false } })).not.toContain(GATE_LINE);
     // unknown: a budget finding that gates says it
     expect(text(report([gating]))).toContain(GATE_LINE);
+  });
+
+  it('a --dev-server run says that budgets do not gate, whatever the config says', () => {
+    const devRun = (): Report => ({ ...report([]), run: { ...report([]).run, devServer: true } });
+    const on = { perf: { heavyPageKb: 3072, gateBudgets: true } };
+    expect(budgetsOf(devRun(), on)).toContain(DEV_SERVER_LINE);
+    expect(budgetsOf(devRun(), on)).not.toContain(GATE_LINE);
+    // control: the same config on a run that is not a dev-server run says that budgets gate
+    expect(budgetsOf(report([]), on)).toContain(GATE_LINE);
+    expect(budgetsOf(report([]), on)).not.toContain(DEV_SERVER_LINE);
   });
 
   it.each([
