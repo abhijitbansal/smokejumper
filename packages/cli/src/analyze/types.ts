@@ -107,3 +107,68 @@ export interface EndpointSpread {
   fastestRoute: string;
   slowestRoute: string;
 }
+
+export interface NumberDelta {
+  current: number;
+  previous: number;
+  delta: number;
+}
+
+export type CompareFlag = 'regression-transfer' | 'regression-lcp' | 'endpoint-new' | 'endpoint-gone' | 'status-mix';
+
+/** One page seen in both runs. */
+export interface PageDelta {
+  /** the key of the current run's page */
+  page: string;
+  route: string;
+  path: string;
+  viewport: number;
+  requests: NumberDelta;
+  transferBytes: NumberDelta | null;
+  lcpMs: NumberDelta | null;
+  endpointsNew: string[];
+  endpointsGone: string[];
+  statusMix: { current: StatusMix; previous: StatusMix };
+  /** the rules that fired, in the order of CompareFlag */
+  flags: CompareFlag[];
+}
+
+export type CompareHow = 'flag' | 'group' | 'command-and-base-url';
+
+export interface CompareResult {
+  run: { id: string; ref: string | null; command: string; baseURL: string; startedAt: string };
+  how: CompareHow;
+  pages: PageDelta[];
+  /** `<path>@<viewport>` */
+  onlyInCurrent: string[];
+  onlyInCompare: string[];
+}
+
+export type FlagKind = 'outlier-transfer' | 'outlier-requests' | 'outlier-lcp' | 'outlier-latency' | CompareFlag;
+
+export interface Flag {
+  /** `F1`, `F2`, ... in list order */
+  id: string;
+  kind: FlagKind;
+  route: string;
+  viewport: number;
+  /** PageStats.key */
+  page: string;
+  endpoint?: string;
+  message: string;
+}
+
+/** The shape of `stats.json`. */
+export interface AnalysisStats {
+  schemaVersion: 1;
+  run: { id: string; name: string | null; ref: string | null; command: string; baseURL: string; startedAt: string };
+  thresholds: typeof ANALYZE;
+  pages: PageStats[];
+  notAnalyzed: Array<{ route: string; viewport: number; reason: string }>;
+  outliers: Outlier[];
+  endpointSpread: EndpointSpread[];
+  compare: CompareResult | null;
+  /** why there is no compare run; absent when there is one */
+  compareNote?: string;
+  flags: Flag[];
+}

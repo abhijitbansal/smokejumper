@@ -133,6 +133,14 @@ describe('buildPageStats', () => {
     expect(s.statusMix).toEqual({ '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 0, other: 0, [cls]: 1 });
   });
 
+  it.each([
+    [399, 0],
+    [400, 1],
+  ])('counts status %i in failedCount: %i', (status, count) => {
+    const s = buildPageStats(PAGE, [e({ status })], []);
+    expect([s.failedCount, s.failed.length]).toEqual([count, count]);
+  });
+
   it('counts a call with a failure as failed even when it has a status, and one with no status as other', () => {
     const s = buildPageStats(PAGE, [e({ status: 200, failure: 'net::ERR_ABORTED' }), e({ status: undefined, url: 'http://app.test/y' })], []);
     expect(s.statusMix).toEqual({ '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, failed: 1, other: 1 });

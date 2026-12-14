@@ -10,7 +10,8 @@
     "packages/checks/src/duplicate-requests.ts",
     "packages/checks/src/perf-audits.ts",
     "packages/impact/src/**/*.ts",
-    "packages/ai/src/{budget,pricing,json,cache,rules,schemas,model-client,draft-spec}.ts"
+    "packages/ai/src/{budget,pricing,json,cache,rules,schemas,model-client,draft-spec}.ts",
+    "packages/cli/src/analyze/{stats,outliers,compare,flags}.ts"
   ],
   "incremental": true,
   "incrementalFile": ".stryker-tmp/incremental.json",

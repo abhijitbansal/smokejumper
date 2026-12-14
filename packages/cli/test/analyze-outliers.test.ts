@@ -159,6 +159,21 @@ describe('findOutliers', () => {
     ]);
   });
 
+  it.each([
+    ['a then b', ['GET /api/a', 'GET /api/b']],
+    ['b then a', ['GET /api/b', 'GET /api/a']],
+  ])('lists two latency outliers of one page by endpoint, whichever the page lists first (%s)', (_order, names) => {
+    const slow = (index: number) => names.map((endpoint) => ({ endpoint, calls: 1, maxMs: index === 4 ? 900 : 100 + index }));
+    const list = [0, 1, 2, 3, 4].map((i) => page(i, 1440, { endpoints: slow(i) }));
+    expect(findOutliers(list).map((o) => [o.page, o.endpoint])).toEqual([['p4@1440', 'GET /api/a'], ['p4@1440', 'GET /api/b']]);
+  });
+
+  it('gives an outlier of a page metric no endpoint key', () => {
+    const [found] = findOutliers(pages(1440, 'requests', [30, 30, 30, 30, 90]));
+    expect(found).toBeDefined();
+    expect(Object.keys(found!)).not.toContain('endpoint');
+  });
+
   it('lists outliers of one metric by page', () => {
     const list = [...pages(1440, 'requests', [200, 30, 30, 30, 30, 30, 200])];
     expect(findOutliers(list).map((o) => o.page)).toEqual(['p0@1440', 'p6@1440']);
@@ -203,6 +218,18 @@ describe('endpointSpread', () => {
       calls('/b', 'GET /api/b', 400, 3),
     ];
     expect(endpointSpread(list).map((s) => s.endpoint)).toEqual(['GET /api/b', 'GET /api/z']);
+  });
+
+  it('picks the fastest and the slowest route of three, whatever order they come in', () => {
+    const list = [calls('/x', 'GET /api/e', 300, 0), calls('/y', 'GET /api/e', 100, 1), calls('/z', 'GET /api/e', 200, 2)];
+    expect(endpointSpread(list)).toEqual([{ endpoint: 'GET /api/e', routes: 3, minMs: 100, maxMs: 300, spreadMs: 200, fastestRoute: '/y', slowestRoute: '/x' }]);
+  });
+
+  it('gives a tie for the fastest route to the name that sorts first, and for the slowest to the one that sorts last', () => {
+    const fastest = [calls('/c', 'GET /api/e', 100, 0), calls('/b', 'GET /api/e', 100, 1), calls('/a', 'GET /api/e', 100, 2), calls('/d', 'GET /api/e', 400, 3)];
+    expect(endpointSpread(fastest)[0]).toMatchObject({ fastestRoute: '/a', slowestRoute: '/d' });
+    const slowest = [calls('/a', 'GET /api/e', 100, 0), calls('/b', 'GET /api/e', 400, 1), calls('/d', 'GET /api/e', 400, 2), calls('/c', 'GET /api/e', 400, 3)];
+    expect(endpointSpread(slowest)[0]).toMatchObject({ fastestRoute: '/a', slowestRoute: '/d' });
   });
 
   it('ignores a page where the endpoint has no maxMs', () => {
