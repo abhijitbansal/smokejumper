@@ -675,6 +675,61 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
+    describe('a route with no finding (D271 part 16)', () => {
+      const CLEAN = '/shop/clean';
+      let cleanServer: TestServer;
+      beforeAll(async () => {
+        const base = sheetReport();
+        const report: Report = {
+          ...base,
+          pages: [
+            ...base.pages,
+            { route: CLEAN, url: `http://localhost:3100${CLEAN}`, viewport: 1440, kind: 'page', status: 200, durationMs: 300, metrics: { lcpMs: 900, cls: 0, inpMs: null, ttfbMs: 20 }, screenshot: 'screenshots/clean@1440.png' },
+          ],
+        };
+        cleanServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-clean-'), report) });
+      });
+      afterAll(async () => {
+        await cleanServer?.close();
+      });
+
+      const selectedRoute = (page: Page): Promise<string> =>
+        page.locator('#f-route').evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.value ?? 'none');
+
+      it('a click on it in the Routes tab shows no row, with the route chosen and a sentence that says why', async () => {
+        const { page, close } = await open(cleanServer, WIDE, { hash: '#routes' });
+        try {
+          await page.locator(`#routes a[data-route="${CLEAN}"]`).click();
+          await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
+          expect(await shownIds(page)).toEqual([]);
+          expect(await selectedRoute(page)).toBe(CLEAN);
+          expect(await status(page)).toBe(`Showing 0 of 10 rows. No finding is on ${CLEAN}.`);
+          expect(await hashOf(page)).toBe('#findings?route=%2Fshop%2Fclean');
+          // control: a route that has findings still shows its rows from the same page
+          await page.locator('#f-route').selectOption('/shop/route-1');
+          expect((await shownIds(page)).length).toBeGreaterThan(0);
+          expect(await status(page)).not.toContain('No finding is on');
+        } finally {
+          await close();
+        }
+      });
+
+      it('the address keeps the view: the same hash opens the same empty table, and Clear filters brings the rows back', async () => {
+        const { page, close } = await open(cleanServer, WIDE, { hash: '#findings?route=%2Fshop%2Fclean' });
+        try {
+          expect(await shownIds(page)).toEqual([]);
+          expect(await selectedRoute(page)).toBe(CLEAN);
+          await page.locator('#f-clear').click();
+          expect(await shownIds(page)).toHaveLength(ROWS - 1);
+          expect(await selectedRoute(page)).toBe('');
+          // the option made for the clean route is gone with the filter
+          expect(await page.locator('#f-route option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).not.toContain(CLEAN);
+        } finally {
+          await close();
+        }
+      });
+    });
+
     it('the filters are reachable by keyboard and show focus', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {

@@ -142,6 +142,28 @@ export const SCRIPT = `(function () {
     });
   }
 
+  // The route select lists the routes that have a finding row. A route a link or the address names that has none (a clean
+  // route) gets an option of its own while it is chosen, so the filter shows no row, and not all of them. Any other
+  // option the script made is removed when the choice moves on.
+  function routeOption(select) {
+    var wanted = state.route;
+    var have = false;
+    Array.prototype.slice.call(select.options).forEach(function (option) {
+      if (option.getAttribute('data-clean') !== null) {
+        if (option.value === wanted) have = true;
+        else select.removeChild(option);
+      } else if (option.value === wanted) {
+        have = true;
+      }
+    });
+    if (wanted === '' || have) return;
+    var made = document.createElement('option');
+    made.value = wanted;
+    made.textContent = wanted + ' (no findings)';
+    made.setAttribute('data-clean', '1');
+    select.appendChild(made);
+  }
+
   function applyControls() {
     if (qBox && qBox.value !== state.q) qBox.value = state.q;
     if (wBox) {
@@ -154,6 +176,7 @@ export const SCRIPT = `(function () {
     SELECTS.forEach(function (pair) {
       var el = fControls[pair[0]];
       if (!el) return;
+      if (pair[0] === 'route') routeOption(el);
       if (el.value !== state[pair[0]]) el.value = state[pair[0]];
       if (el.selectedIndex < 0) el.selectedIndex = 0;
       state[pair[0]] = el.value;
@@ -219,7 +242,8 @@ export const SCRIPT = `(function () {
       row.el.hidden = !on;
       if (on) shown++;
     });
-    if (fStatus) fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows';
+    var clean = state.route !== '' && !fRows.some(function (row) { return row.d.routes.indexOf(state.route) >= 0; });
+    if (fStatus) fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows' + (clean ? '. No finding is on ' + state.route + '.' : '');
   }
 
   function render() {
