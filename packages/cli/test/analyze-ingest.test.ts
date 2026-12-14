@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
@@ -106,6 +106,18 @@ describe('analyze --ingest attaches an answer', () => {
     // /a calls twice in the newer run (its fixture), /b once: the counts are the logs'
     expect(network).toMatch(/<code>\/a<\/code><\/th><td>1440<\/td><td class="n">2<\/td>/);
     expect(network).toMatch(/<code>\/b<\/code><\/th><td>1440<\/td><td class="n">1<\/td>/);
+  });
+
+  // The trust model of D271 part 15, kept honest: a run reference needs `runsDir`, which the config gives, so every command that
+  // takes one imports the config, an --ingest included. The docs say so (cli.md, Run references); this fails if that changes.
+  it('--ingest imports the project config, as every command that takes a run reference does', async () => {
+    const p = await ingestProject();
+    const marker = join(p.cwd, 'config-ran.txt');
+    await writeFile(join(p.cwd, 'smokejumper.config.mjs'), `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(marker)}, 'ran');\nexport default { baseURL: 'http://localhost:3000', framework: 'generic' };\n`);
+    expect(await access(marker).then(() => true, () => false)).toBe(false);
+    const r = await ingest(p, GOOD);
+    expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(p.dir, 'report.html')}\n` });
+    expect(await access(marker).then(() => true, () => false)).toBe(true);
   });
 
   it('a config that cannot be loaded does not stop or change the ingest', async () => {
