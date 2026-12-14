@@ -13,7 +13,7 @@ export const CSS = `
 @media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
-.m .n,.specimen dd,.verdict span,.g td,.g small,.tabs a b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+.fig,.adv b,.m .n,.specimen dd,.verdict span,.tabs a b,.g th small,.totals dd,#findings td:nth-child(3),.r .pass b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
@@ -64,7 +64,9 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .g{min-width:0}
 .g th,.g td{padding:14px 6px}
 .g th:first-child,.g td:first-child{width:56px;white-space:nowrap}
-.g code,.m code{word-break:normal;overflow-wrap:break-word}
+.g code{word-break:normal;overflow-wrap:break-word}
+/* anywhere, so a long route can shrink to what the values leave it instead of widening the table */
+.m code{word-break:normal;overflow-wrap:anywhere}
 .g small{display:block;margin-top:2px;font-size:14px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
 .g code{font-size:15px}
 .g small code{font-size:13px;color:var(--muted)}
@@ -138,10 +140,8 @@ h1{font-size:28px}
 .verdict strong{font-size:28px}
 .verdict span{font-size:14px}
 .tabs{overflow-x:auto;margin-top:10px}
-.tabs ul{flex-wrap:nowrap;width:max-content;min-width:100%}
+.tabs ul{flex-wrap:nowrap}
 .tabs a{padding:8px 12px;font-size:15px;white-space:nowrap}
-/* the strip scrolls sideways, and a cut-off "Performan" alone gave no sign of it: a solid arrow stays at the right edge of the visible strip (static, no gradient or motion) */
-.tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;flex:none;margin-left:auto;padding:4px 10px;border-left:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:22px;line-height:1.2}
 .tab-title{margin:14px 0 0;font-size:18px}
 h2{margin-top:12px}
 /* the head of the gating table is read by a screen reader and not drawn: three narrow columns would wrap it letter by letter */
@@ -149,13 +149,23 @@ h2{margin-top:12px}
 .g th:first-child,.g td:first-child{width:40px;padding-right:0}
 .g th,.g td{padding:8px 6px}
 .g tbody th{min-width:7rem}
-/* the figure face is wider than Gill Sans: a point less keeps the first gating row on the first screen */
-.g small{font-size:13px}
-/* the metrics keep their values and flags and drop the bands, so the table fits 358 px; the Routes tab keeps the bands */
+}
+/* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
+@media screen and (max-width:899px){
+/* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion) */
+.tabs ul{width:max-content;min-width:100%}
+.tabs.more ul::after{content:"›";content:"›" / "";position:sticky;right:0;flex:none;margin-left:auto;padding:4px 10px;border-left:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:22px;line-height:1.2}
+/* the metrics keep their grid, so every heading stays over its values; the band cells shrink to nothing and draw nothing, and the table fits 358 px */
 #overview .m{min-width:0}
-#overview .m .b{display:none}
-#overview .m tbody th{min-width:0}
-#overview .m .n{white-space:normal}
+#overview .m .b{width:0;min-width:0}
+#overview .m .b::before,#overview .m .b i,#overview .m .b b{display:none}
+#overview .m tbody th{min-width:6.5rem}
+#overview .m .n.muted{white-space:normal;font-size:12px;font-weight:400}
+/* a column with no flag in it takes no width, so the route keeps room to read */
+#overview .m .f:empty{width:0;padding:0}
+/* a word of a heading, a note or "not recorded" is never split (the page allows a break anywhere, which cut "REQUESTS" and "recorded" into pieces); only the route may break */
+#overview .m thead th,#overview .m .n{overflow-wrap:normal}
+#overview .m thead th{padding-left:2px;padding-right:2px;font-size:11px;letter-spacing:.04em}
 }
 @media print{
 .tab[hidden]{display:block!important}

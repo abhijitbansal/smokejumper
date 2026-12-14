@@ -5,7 +5,8 @@ import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser'
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
-import { passReport, sheetReport, writeReportFixture } from './report-fixture';
+import type { ReportExtras } from '@smokejumper/report';
+import { passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
 
 const INK = 'rgb(31, 51, 80)';
 const WHITE = 'rgb(255, 255, 255)';
@@ -835,20 +836,22 @@ describe('the Overview of report.html after the finish review', () => {
   const MARKER = 20;
   const PHONE = 390;
   const ONE_LINE_ROW = 45;
+  const PHONE_ROUTE_MIN = 100; // px: about 12 characters of the route a line
   let browser: Browser;
   let server: TestServer;
   beforeAll(async () => {
     browser = await connectBrowser();
-    // sheetReport() has one route with bands; /r4 adds a second with a short row (no note, a short name) beside its tall one
+    // sheetReport() has one route with bands. /r4 adds a short row (no note, a short name, a requests value with no range) beside its tall one,
+    // and /checkout/confirmation the long route and the numbers of a real capture (24 ms, 173 KB, 37 requests)
     const base = sheetReport();
-    const report: Report = {
-      ...base,
-      pages: [
-        ...base.pages,
-        { route: '/r4', url: 'http://localhost:3100/r4', viewport: 1440, kind: 'page', status: 200, durationMs: 800, metrics: { lcpMs: 1000, cls: 0, inpMs: null, ttfbMs: 20 } },
-      ],
-    };
-    server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-finish-'), report) });
+    const page = (route: string, lcpMs: number) => ({ route, url: `http://localhost:3100${route}`, viewport: 1440, kind: 'page' as const, status: 200, durationMs: 800, metrics: { lcpMs, cls: 0, inpMs: null, ttfbMs: 20 } });
+    const report: Report = { ...base, pages: [...base.pages, page('/r4', 1000), page('/checkout/confirmation', 24)] };
+    const network = (route: string, requests: number, transferBytes: number) => ({
+      route, viewport: 1440, requestLog: 'requests/x@1440.json', requests, transferBytes, failedCount: 0, failed: [], slowest: [], thirdParty: { requests: 0, transferBytes: 0, share: 0 },
+    });
+    const extras = sheetExtras();
+    const withNetwork: ReportExtras = { ...extras, network: { pages: [...(extras.network?.pages ?? []), network('/r4', 12, 500_000), network('/checkout/confirmation', 37, 177_000)], notAnalyzed: extras.network?.notAnalyzed ?? [] } };
+    server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-finish-'), report, withNetwork) });
   });
   afterAll(async () => {
     await browser.close();
@@ -896,8 +899,9 @@ describe('the Overview of report.html after the finish review', () => {
     try {
       const style = (selector: string) =>
         page.locator(selector).first().evaluate((td) => ({ background: getComputedStyle(td).backgroundColor, before: getComputedStyle(td, '::before').content }));
-      // the Transfer of /r4 has no value (no request log), so its cell draws nothing
+      // the Requests of /r4 has a value (12) and no range: no spec budget and no limit, so its cell draws nothing
       const empty = await style('#overview .m tr:has(a[data-route="/r4"]) td.b:empty');
+      expect(await page.locator('#overview .m tr:has(a[data-route="/r4"]) td.b:empty').first().evaluate((td) => td.nextElementSibling?.textContent)).toBe('12');
       expect(empty.background).toBe('rgba(0, 0, 0, 0)');
       expect(empty.before).not.toBe('""');
       // control: a cell that has a range draws its track
@@ -942,6 +946,78 @@ describe('the Overview of report.html after the finish review', () => {
     }
   });
 
+  /** The three headings of the metrics table and, for each body row, the value cells (`td.n`) in column order. */
+  const metricsGrid = (page: Page) =>
+    page.locator('#overview .m').evaluate((table) => {
+      const heads = [...table.querySelectorAll('thead th[colspan]')].map((th) => ({ text: th.textContent ?? '', ...th.getBoundingClientRect().toJSON() }));
+      const rows = [...table.querySelectorAll('tbody tr')].map((tr) => ({
+        route: tr.querySelector('th')?.textContent ?? '',
+        routeBox: tr.querySelector('th')!.getBoundingClientRect().toJSON(),
+        values: [...tr.querySelectorAll('td.n')].map((td) => {
+          const text = td.firstChild;
+          const range = document.createRange();
+          if (text) range.selectNodeContents(text);
+          return { text: td.firstChild?.textContent ?? '', box: td.getBoundingClientRect().toJSON(), lines: text ? new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size : 0 };
+        }),
+      }));
+      return { heads, rows, table: table.getBoundingClientRect().toJSON() };
+    });
+
+  it.each([
+    ['at 390', PHONE, 844],
+    ['at 1440', WIDE, HEIGHT],
+  ])('%s every heading of the metrics table lies over its own values', async (_label, width, height) => {
+    const { page, close } = await open(width, height);
+    try {
+      const grid = await metricsGrid(page);
+      expect(grid.heads).toHaveLength(3);
+      expect(grid.rows.length).toBeGreaterThanOrEqual(5);
+      for (const row of grid.rows) {
+        expect(row.values, row.route).toHaveLength(3);
+        row.values.forEach((value, i) => {
+          const head = grid.heads[i]!;
+          const centre = value.box.x + value.box.width / 2;
+          expect(centre, `${row.route}: ${head.text}`).toBeGreaterThan(head.x);
+          expect(centre, `${row.route}: ${head.text}`).toBeLessThan(head.x + head.width);
+        });
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it('at 390 no number wraps and the long route does not crush the value columns', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      const grid = await metricsGrid(page);
+      const long = grid.rows.find((r) => r.route.includes('/checkout/confirmation'));
+      expect(long?.values.map((v) => v.text)).toEqual(['24 ms', '173 KB', '37']);
+      for (const row of grid.rows) {
+        for (const value of row.values) if (/^\d/.test(value.text)) expect(value.lines, `${row.route}: ${value.text}`).toBe(1);
+      }
+      // the route takes what is left: it wraps in a few lines (not a few letters a line), and leaves the table most of its width to the values
+      expect(long!.routeBox.width).toBeGreaterThanOrEqual(PHONE_ROUTE_MIN);
+      expect(long!.routeBox.width).toBeLessThan(grid.table.width * 0.6);
+    } finally {
+      await close();
+    }
+  });
+
+  it('under print the phone rules do not apply: the bands stay and there is no arrow', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      await page.emulateMedia({ media: 'print' });
+      const seen = await page.evaluate(() => ({
+        band: getComputedStyle(document.querySelector('#overview .m td.b i')!).display,
+        arrow: getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content,
+      }));
+      expect(seen.band).toBe('block');
+      expect(seen.arrow).toBe('none');
+    } finally {
+      await close();
+    }
+  });
+
   it('at 390 the tab strip scrolls and a fixed arrow at its right edge says so; at 1440 it does not scroll and has no arrow', async () => {
     /** What the strip holds, and what is under a point 10 px inside its right edge on the row of the tabs. */
     const strip = async (width: number, height: number) => {
@@ -969,14 +1045,43 @@ describe('the Overview of report.html after the finish review', () => {
     expect(wide.arrow).not.toContain('›');
   });
 
+  it('under 900 the arrow shows only while the strip overflows, and goes when it is scrolled to its end', async () => {
+    const arrowShown = (page: Page) => page.locator('nav.tabs').evaluate((nav) => ({ scrolls: nav.scrollWidth > nav.clientWidth, arrow: getComputedStyle(nav.querySelector('ul')!, '::after').content.includes('›') }));
+    for (const width of [PHONE, 600, 899]) {
+      const { page, close } = await open(width, 844);
+      try {
+        const seen = await arrowShown(page);
+        // the arrow is there exactly when there is more to scroll to
+        expect(seen.arrow, `${width} px`).toBe(seen.scrolls);
+        if (width === PHONE) expect(seen.scrolls).toBe(true);
+        if (width === 899) expect(seen).toEqual({ scrolls: false, arrow: false }); // the 7 tabs fit just under the desktop layout
+      } finally {
+        await close();
+      }
+    }
+    const { page, close } = await open(PHONE, 844);
+    try {
+      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
+      // the script answers the scroll event; poll the style, no timer
+      await page.waitForFunction(() => !getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content.includes('›'));
+      const end = await page.locator('nav.tabs').evaluate((nav) => ({ atEnd: nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 1 }));
+      expect(end.atEnd).toBe(true);
+      // control: back at the start the arrow returns
+      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = 0; });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content.includes('›'));
+    } finally {
+      await close();
+    }
+  });
+
   it('figures and check ids are set in a face whose 1 is distinct from I and l, and words keep Gill Sans', async () => {
     const { page, close } = await open(WIDE);
     try {
       const face = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).fontFamily);
-      const figures = ['#overview .m td.n', '.specimen dd', '.verdict span', '#overview .g tbody td:last-child', '#overview .g tbody th small', '.tabs a b'];
+      const figures = ['#overview .m td.n', '.specimen dd', '.verdict span', '#overview .g tbody td .fig', '#overview .g tbody th small', '.tabs a b', '.by-check .fig', '.totals dd', '#findings td:nth-child(3)'];
       for (const selector of figures) expect(await face(selector), selector).not.toContain('Gill Sans');
-      // control: headings and body words keep the lab-sheet face
-      for (const selector of ['body', 'h1', '#overview h2']) expect(await face(selector), selector).toContain('Gill Sans');
+      // control: headings, the result sentence and the other words keep the lab-sheet face
+      for (const selector of ['body', 'h1', '#overview h2', '#overview .g tbody td small', '#overview .adv > span', '.by-check']) expect(await face(selector), selector).toContain('Gill Sans');
     } finally {
       await close();
     }

@@ -92,6 +92,8 @@ describe('valueCells and metricCells', () => {
     expect(valueCells('requests', 900, null, 'not recorded')).toBe('<td class="n">900</td><td class="f"></td>');
     expect(valueCells('requests', null, { max: 40, source: 'budget' }, 'not recorded')).toBe('<td class="n muted">not recorded</td><td class="f"></td>');
     expect(valueCells('lcpMs', null, cwv, 'not measured')).toBe('<td class="n muted">not measured</td><td class="f"></td>');
+    // a note is kept after the missing text
+    expect(valueCells('lcpMs', null, cwv, 'not measured', 'H', '<small>x</small>')).toBe('<td class="n muted">not measured<small>x</small></td><td class="f"></td>');
   });
 
   it('metricCells put the band cell first: the range and the value on one scale', () => {
@@ -223,7 +225,7 @@ describe('the gating results panel', () => {
     expect(body).toContain('<table class="g">');
     expect(body).toContain('<th scope="col">Flag</th><th scope="col">Route / width</th><th scope="col">Check and result</th>');
     expect(body).toContain(
-      `<tr><td>${GATING_FLAG}</td><th scope="row"><a href="#finding-abc123def456"><code>/products</code></a><small>375 px</small></th><td>overflow<small>Text is clipped horizontally</small><small><a href="screenshots/abc123def456@375.png">screenshot</a> · <a href="traces/products@375.zip">trace</a> · <a href="requests/products@375.json">requests</a> · <code>smokejumper/specs/products.md:2</code></small></td></tr>`,
+      `<tr><td>${GATING_FLAG}</td><th scope="row"><a href="#finding-abc123def456"><code>/products</code></a><small>375 px</small></th><td><span class="fig">overflow</span><small>Text is clipped horizontally</small><small><a href="screenshots/abc123def456@375.png">screenshot</a> · <a href="traces/products@375.zip">trace</a> · <a href="requests/products@375.json">requests</a> · <code>smokejumper/specs/products.md:2</code></small></td></tr>`,
     );
     expect(body.match(/<tr><td>/g)).toHaveLength(1);
     expect(body).not.toContain('baseline message two');
@@ -238,8 +240,8 @@ describe('the gating results panel', () => {
 
   it('adds the rule id to the check, when the finding has a string one', () => {
     const body = panelBody(overviewOf(report([finding({ source: 'a11y', details: { ruleId: 'image-alt' } })])), 'gating-results');
-    expect(body).toContain('<td>a11y image-alt<small>');
-    expect(panelBody(overviewOf(report([finding({ source: 'a11y', details: { ruleId: 7 } })])), 'gating-results')).toContain('<td>a11y<small>');
+    expect(body).toContain('<td><span class="fig">a11y image-alt</span><small>');
+    expect(panelBody(overviewOf(report([finding({ source: 'a11y', details: { ruleId: 7 } })])), 'gating-results')).toContain('<td><span class="fig">a11y</span><small>');
   });
 
   it('a group on three widths says so, a group on two routes says so', () => {
@@ -326,10 +328,10 @@ describe('the borderline line', () => {
 
   it('names the value as the metrics table does, ahead of the message, which stays verbatim', () => {
     const heavy = advisory('/perf/heavy-page', 'The page transfers 3774.0 KB in 41 requests (over 3072 KB)', { details: { ruleId: 'heavy-page', actual: 3_864_576, threshold: 3_145_728, unit: 'bytes' } });
-    expect(line(overviewOf(report([heavy])))).toContain('Largest: <code>/perf/heavy-page</code>: 3.7 MB · The page transfers 3774.0 KB in 41 requests (over 3072 KB).</span>');
+    expect(line(overviewOf(report([heavy])))).toContain('Largest: <code>/perf/heavy-page</code>: <span class="fig">3.7 MB</span> · The page transfers 3774.0 KB in 41 requests (over 3072 KB).</span>');
     // a time reads as the table's LCP does
     const slow = advisory('/b', 'Slow API', { details: { ruleId: 'slow-api', actual: 1400, threshold: 1000, unit: 'ms' } });
-    expect(line(overviewOf(report([slow])))).toContain('<code>/b</code>: 1.4 s · Slow API.</span>');
+    expect(line(overviewOf(report([slow])))).toContain('<code>/b</code>: <span class="fig">1.4 s</span> · Slow API.</span>');
   });
 
   it('leaves the value out when the finding has no usable actual', () => {
@@ -449,6 +451,26 @@ describe('the page metrics panel', () => {
       expect(html).toContain('<th scope="col" colspan="3">Requests</th>');
     });
 
+    it('says "no range" on a row with a value and no range under a heading that has one', () => {
+      const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(900))]);
+      const html = overviewOf(r, { specs: [{ route: '/a', budgets: { requests: 40 } }, { route: '/b', budgets: { requests: 40 } }], network: { pages: [networkPage('/a', 375), networkPage('/b', 375), networkPage('/c', 375, { requests: 60 })], notAnalyzed: [] } });
+      expect(html).toContain('<th scope="col" colspan="3">Requests (ref 0-40, budget)</th>');
+      expect(metricsRow(html, '/c')).toContain('<td class="n">60<small>no range</small></td>');
+      // control: the rows on the heading's range carry no note
+      expect(metricsRow(html, '/a')).toContain('<td class="n">31</td>');
+      expect(metricsRow(html, '/b')).toContain('<td class="n">31</td>');
+      // control: a row with no value says what is missing, not "no range"
+      const missing = overviewOf(r, { specs: [{ route: '/a', budgets: { requests: 40 } }, { route: '/b', budgets: { requests: 40 } }], network: { pages: [networkPage('/a', 375), networkPage('/b', 375)], notAnalyzed: [] } });
+      expect(metricsRow(missing, '/c')).not.toContain('no range');
+    });
+
+    it('keeps a row\'s own range after "not measured" when it differs from the heading', () => {
+      const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(null))]);
+      const html = overviewOf(r, { specs: [{ route: '/c', budgets: { lcpMs: 1000 } }] });
+      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-2.5 s, cwv)</th>');
+      expect(metricsRow(html, '/c')).toContain('<td class="n muted">not measured<small>ref 0-1.0 s (budget)</small></td>');
+    });
+
     it('keeps a plain heading when most rows have no range, and the one row with a range names it', () => {
       const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(900))]);
       const html = overviewOf(r, { specs: [{ route: '/a', budgets: { requests: 40 } }], network: { pages: ['/a', '/b', '/c'].map((route) => networkPage(route, 375)), notAnalyzed: [] } });
@@ -511,7 +533,7 @@ describe('the layout and the run totals', () => {
       findings: 7, gating: 5, new: 5, baseline: 1, suppressed: 1, pages: 3,
     });
     const body = panelBody(overviewOf(r), 'run-totals');
-    expect(body).toContain('<p class="by-check">By check: overflow 1</p>');
+    expect(body).toContain('<p class="by-check">By check: <span class="fig">overflow 1</span></p>');
     expect(body).toContain('<dt>Mode</dt><dd>crawl</dd>');
     expect(body).toContain('<dt>Pages</dt><dd>3</dd>');
     expect(body).toContain('<dt>Findings</dt><dd>7 (5 gating, 5 new, 1 baseline, 1 suppressed)</dd>');
@@ -527,7 +549,7 @@ describe('the layout and the run totals', () => {
   it('counts the findings by check, largest count first, then by name, and never a suppressed one', () => {
     const at = (i: number, source: Finding['source'], over: Partial<Finding> = {}): Finding => finding({ id: `c${i}`, groupKey: `k${i}`, source, ...over });
     const r = report([at(0, 'perf'), at(1, 'console'), at(2, 'console'), at(3, 'a11y'), at(4, 'overflow', { status: 'suppressed', gating: false })]);
-    expect(panelBody(overviewOf(r), 'run-totals')).toContain('<p class="by-check">By check: console 2 · a11y 1 · perf 1</p>');
+    expect(panelBody(overviewOf(r), 'run-totals')).toContain('<p class="by-check">By check: <span class="fig">console 2 · a11y 1 · perf 1</span></p>');
     expect(panelBody(overviewOf(report([])), 'run-totals')).toContain('<p class="by-check">No findings.</p>');
   });
 

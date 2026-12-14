@@ -91,7 +91,7 @@ const FLAG_MEANING = { H: 'above the reference range', C: 'over a gating budget'
  * a budget that gates); `note` is markup after the value (the row's own range, when the heading cannot carry it).
  */
 export function valueCells(metric: MetricKey, value: number | null, ref: Reference | null, missing: string, over: 'H' | 'C' = 'H', note = ''): string {
-  if (value === null) return `<td class="n muted">${e(missing)}</td><td class="f"></td>`;
+  if (value === null) return `<td class="n muted">${e(missing)}${note}</td><td class="f"></td>`;
   const flag = ref !== null && value > ref.max ? flagBox(over, FLAG_MEANING[over]) : '';
   return `<td class="n">${e(fmtMetric(metric, value))}${note}</td><td class="f">${flag}</td>`;
 }

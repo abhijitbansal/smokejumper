@@ -26,7 +26,7 @@ function gatingRow(g: FindingGroup): string {
   const extent = seenOn(g) ?? (g.viewports.length > 1 ? `${g.viewports.length} widths` : null);
   const message = extent === null ? f.message : `${f.message} · ${extent}, 1 fix`;
   const widths = g.viewports.length === 0 ? '' : `<small>${e(g.viewports.join(', '))} px</small>`;
-  return `<tr><td>${flagBox('C', 'gating')}</td><th scope="row"><a href="#finding-${e(f.id)}"><code>${e(f.route)}</code></a>${widths}</th><td>${e(check)}<small>${e(message)}</small><small>${evidenceLinks(f.evidence, false)}</small></td></tr>`;
+  return `<tr><td>${flagBox('C', 'gating')}</td><th scope="row"><a href="#finding-${e(f.id)}"><code>${e(f.route)}</code></a>${widths}</th><td><span class="fig">${e(check)}</span><small>${e(message)}</small><small>${evidenceLinks(f.evidence, false)}</small></td></tr>`;
 }
 
 /** What the gating panel says before (or instead of) its rows: the crash of an exit 2 run, the causes of an exit 3 run, or that nothing gates. */
@@ -62,7 +62,7 @@ function cut(text: string): string {
 function valueLead(f: Finding): string {
   const actual = f.details?.actual;
   const unit = f.details?.unit;
-  return typeof actual === 'number' && Number.isFinite(actual) && typeof unit === 'string' ? `${fmtUnit(unit, actual)} · ` : '';
+  return typeof actual === 'number' && Number.isFinite(actual) && typeof unit === 'string' ? `<span class="fig">${e(fmtUnit(unit, actual))}</span> · ` : '';
 }
 
 /** The advisory groups under the gating results: how many, how many are suppressed, and the first. Empty without an advisory group. */
@@ -72,7 +72,7 @@ function borderlineLine(ctx: PageCtx): string {
   if (largest === undefined) return '';
   const lead = groups.length === 1 ? '<b>1 borderline</b> result is advisory and does not fail the run.' : `<b>${groups.length} borderline</b> results are advisory and do not fail the run.`;
   const suppressed = ctx.report.summary.suppressed > 0 ? ` ${ctx.report.summary.suppressed} suppressed.` : '';
-  return `<p class="adv">${flagBox('B', 'advisory')}<span>${lead}${suppressed} Largest: <code>${e(largest.first.route)}</code>: ${e(valueLead(largest.first))}${e(cut(largest.first.message))}.</span> <a href="#findings" data-gate="advisory">Show them</a></p>`;
+  return `<p class="adv">${flagBox('B', 'advisory')}<span>${lead}${suppressed} Largest: <code>${e(largest.first.route)}</code>: ${valueLead(largest.first)}${e(cut(largest.first.message))}.</span> <a href="#findings" data-gate="advisory">Show them</a></p>`;
 }
 
 /** The letters are plain ink text: nothing here is a flag, so a green run shows a legend with nothing red in it. */
@@ -132,6 +132,12 @@ function commonRef(rows: readonly MetricRow[], i: number): Reference | null {
   return best;
 }
 
+/** What a row says about its range when it is not the heading's: its own range and source, or "no range" for a value the heading's range would otherwise seem to cover. */
+function rowNote(key: MetricKey, cell: MetricRow['cells'][number], heading: Reference | null): string {
+  if (cell.ref !== null) return sameRef(cell.ref, heading) ? '' : `<small>${e(refLabel(key, cell.ref))} (${e(cell.ref.source)})</small>`;
+  return heading !== null && cell.value !== null ? '<small>no range</small>' : '';
+}
+
 function metricsTable(rows: readonly MetricRow[]): string {
   // a heading carries the range most rows have, and where it comes from; a row says its own only when it differs
   const common = COLUMNS.map((_, i) => commonRef(rows, i));
@@ -143,7 +149,7 @@ function metricsTable(rows: readonly MetricRow[]): string {
     .map((r) => {
       const cells = COLUMNS.map((c, i) => {
         const cell = r.cells[i] as MetricRow['cells'][number];
-        const own = cell.ref !== null && !sameRef(cell.ref, common[i] ?? null) ? `<small>${e(refLabel(c.key, cell.ref))} (${e(cell.ref.source)})</small>` : '';
+        const own = rowNote(c.key, cell, common[i] ?? null);
         return metricCells(c.key, cell.value, cell.ref, c.missing, 'H', own);
       }).join('');
       return `<tr><th scope="row"><a href="#findings" data-route="${e(r.route)}"><code>${e(r.route)}</code></a></th>${cells}</tr>`;
@@ -166,7 +172,7 @@ function byCheck(report: Report): string {
   const counts = new Map<string, number>();
   for (const f of report.findings) if (f.status !== 'suppressed') counts.set(f.source, (counts.get(f.source) ?? 0) + 1);
   const entries = [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  return entries.length === 0 ? 'No findings.' : `By check: ${entries.map(([source, n]) => `${e(source)} ${n}`).join(' · ')}`;
+  return entries.length === 0 ? 'No findings.' : `By check: <span class="fig">${entries.map(([source, n]) => `${e(source)} ${n}`).join(' · ')}</span>`;
 }
 
 function totalsPanel(report: Report): string {

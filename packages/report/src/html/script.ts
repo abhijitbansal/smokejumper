@@ -344,6 +344,14 @@ export const SCRIPT = `(function () {
     write();
   });
 
+  // Under 900 px the tab strip scrolls sideways: the class "more" (an arrow at its right edge, in the stylesheet) is set while there is more to scroll to.
+  function strip() {
+    nav.classList.toggle('more', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1);
+  }
+  nav.addEventListener('scroll', strip);
+  window.addEventListener('resize', strip);
+  strip();
+
   window.addEventListener('hashchange', fromAddress);
   render();
   if (state.target) state.target.scrollIntoView();
