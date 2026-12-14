@@ -27,6 +27,8 @@ Commands:
                               checks; no specs needed
   impact [options]            print the specs a git diff affects and why (no
                               browser, never fails a change)
+  routes [options]            list every route the CLI can find, with its
+                              sources and the spec that covers it
   run [options]               run code checks, flows and the advisory judge for
                               the specs in the config
   baseline [options]          record the current findings so that later runs
@@ -105,6 +107,23 @@ Options:
                      default with --head)
   --json             print the result as JSON
   -h, --help         display help for command
+```
+
+## routes
+
+Lists every route the CLI can find and the spec that covers each; no browser unless `--crawl`. When `adapterCoverage` is `none`, read the router source and pass the routes to `plan --pack --routes-file`.
+
+```text
+Usage: smokejumper routes [options]
+
+list every route the CLI can find, with its sources and the spec that covers it
+
+Options:
+  --json            print the result as JSON
+  --crawl           also crawl from the base URL for linked pages (starts the
+                    browser)
+  --base-url <url>  with --crawl: override baseURL from the config
+  -h, --help        display help for command
 ```
 
 ## run

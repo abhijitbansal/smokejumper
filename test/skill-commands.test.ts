@@ -59,11 +59,12 @@ describe('renderSkillCommands', () => {
 });
 
 describe('SKILL_COMMAND_GUIDANCE', () => {
-  it('has one line of at most 240 characters for each of the 12 leaf commands, in the order of the CLI', () => {
+  it('has one line of at most 240 characters for each of the 13 leaf commands, in the order of the CLI', () => {
     expect(Object.keys(SKILL_COMMAND_GUIDANCE)).toEqual([
       'init',
       'crawl',
       'impact',
+      'routes',
       'run',
       'baseline',
       'report',
@@ -82,12 +83,24 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
 
   it('writes only flags that its own command accepts', () => {
     const cli = cliSurface();
+    const flagsIn = (text: string) => [...text.matchAll(/(?<![\w-])--[a-z][\w-]*/g)].map((m) => m[0]);
     for (const [path, line] of Object.entries(SKILL_COMMAND_GUIDANCE)) {
       const accepted = cli.commands.get(path);
       expect(accepted, `${path} is a registered command`).toBeDefined();
-      const written = [...line.matchAll(/(?<![\w-])--[a-z][\w-]*/g)].map((m) => m[0]);
-      expect(written.filter((flag) => !accepted?.has(flag)), `${path}: flags it does not have`).toEqual([]);
+      // a code span that starts with another command (`plan --pack`) is checked against that command, not this one
+      const spans = [...line.matchAll(/`([^`]*)`/g)].map((m) => m[1] as string);
+      const named = spans.filter((s) => cli.commands.has(s.split(' ')[0] as string) && s.split(' ')[0] !== path);
+      const own = flagsIn(named.reduce((rest, s) => rest.replace(`\`${s}\``, ' '), line));
+      expect(own.filter((flag) => !accepted?.has(flag)), `${path}: flags it does not have`).toEqual([]);
+      for (const span of named) {
+        const other = cli.commands.get(span.split(' ')[0] as string);
+        expect(flagsIn(span).filter((flag) => !other?.has(flag)), `${path}: flags of \`${span}\` that ${span.split(' ')[0]} does not have`).toEqual([]);
+      }
     }
+    // positive control: the routes line points at plan's flags, and plan has them
+    expect(flagsIn(SKILL_COMMAND_GUIDANCE.routes ?? '')).toEqual(['--crawl', '--pack', '--routes-file']);
+    expect(cli.commands.get('plan')?.has('--routes-file')).toBe(true);
+    expect(cli.commands.get('routes')?.has('--routes-file')).toBe(false);
     // positive control: the check reads flags from a line that has some
     expect([...(SKILL_COMMAND_GUIDANCE.run ?? '').matchAll(/--[a-z][\w-]*/g)].map((m) => m[0])).toEqual(['--changed', '--base', '--spec', '--json']);
   });

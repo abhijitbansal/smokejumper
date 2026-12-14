@@ -7,6 +7,7 @@ import { register as registerInit } from './commands/init';
 import { register as registerPlan } from './commands/plan';
 import { register as registerReport } from './commands/report';
 import { register as registerReview } from './commands/review';
+import { register as registerRoutes } from './commands/routes';
 import { register as registerRun } from './commands/run';
 import { register as registerRuns } from './commands/runs';
 import { register as registerSkills } from './commands/skills';
@@ -26,6 +27,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerInit(program, io, setCode);
   registerCrawl(program, io, setCode);
   registerImpact(program, io, setCode);
+  registerRoutes(program, io, setCode);
   registerRun(program, io, setCode);
   registerBaseline(program, io, setCode);
   registerReport(program, io, setCode);

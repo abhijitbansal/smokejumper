@@ -33,6 +33,8 @@ Commands:
                               checks; no specs needed
   impact [options]            print the specs a git diff affects and why (no
                               browser, never fails a change)
+  routes [options]            list every route the CLI can find, with its
+                              sources and the spec that covers it
   run [options]               run code checks, flows and the advisory judge for
                               the specs in the config
   baseline [options]          record the current findings so that later runs
@@ -161,6 +163,54 @@ new routes without a spec: 1
 ```
 
 - Needs a config (for `framework`, `specsDir`, `cache.dir` and `impact`) and valid specs: a missing config, an invalid spec, a missing `--base` or an empty `--head` exits 2.
+
+## routes
+
+```text
+Usage: smokejumper routes [options]
+
+list every route the CLI can find, with its sources and the spec that covers it
+
+Options:
+  --json            print the result as JSON
+  --crawl           also crawl from the base URL for linked pages (starts the
+                    browser)
+  --base-url <url>  with --crawl: override baseURL from the config
+  -h, --help        display help for command
+```
+
+Lists the routes of the app, merged from three sources, and the spec that covers each. It lists and never gates: exit 0 whatever it finds. Without `--crawl` it starts no browser and makes no request.
+
+- Sources, in each row: `adapter` (a page file the framework adapter maps to a route, as `impact` does), `crawl` (a page the crawl reached) and `spec` (a spec whose `route` is this row, or whose pattern covers it). A spec for a route nothing else found is a row of its own, with `spec` as its only source.
+- `--crawl` checks that the base URL answers (a failure exits 2, `cannot reach <url>`), starts the one browser and runs the crawl of `plan --all` from the base URL: the same pages, the same excludes and `crawl.maxPages`. A page it cannot read is a `warning: skipped <path>: <why>` line on stderr. A page that nothing links to is not found, so a crawl does not replace the adapter or a route list. `--base-url <url>` overrides the config's `baseURL` for the crawl and needs `--crawl` (exit 2 otherwise); it must be an http(s) URL.
+- `--json` prints the listing on stdout and nothing else:
+
+```json
+{
+  "framework": "nextjs-app",
+  "adapterCoverage": "full",
+  "routes": [
+    { "route": "/", "sources": ["adapter"], "specId": null, "dynamic": false },
+    { "route": "/about", "sources": ["adapter", "spec"], "specId": "about", "dynamic": false },
+    { "route": "/products/[id]", "sources": ["adapter"], "specId": null, "dynamic": true }
+  ],
+  "warnings": []
+}
+```
+
+  `specId` is the id of the first spec (in id order) that covers the route, or `null`. `dynamic` is true for a route with a `[param]` segment. A route under a base path (`basePath` in `next.config`, `base` in the Astro config) is listed with it.
+- `adapterCoverage` says how much of the app the adapter listed: `full` (every page file is mapped), `partial` (some pages or the base path could not be read: Pages Router files, a `basePath` that is not a string literal; a warning says which) and `none` (the adapter cannot map pages: `vite` and `generic`).
+- Without `--json`, the first stdout line is `routes: <n> (<m> without a spec); framework <framework>; adapter coverage <coverage>`, then one aligned row per route: the route, its sources joined with `, `, the spec id or `(no spec)`, and `dynamic` when it is. Warnings go to stderr as `warning: <text>`.
+
+```text
+routes: 3 (2 without a spec); framework nextjs-app; adapter coverage full
+  /               adapter        (no spec)
+  /about          adapter, spec  about
+  /products/[id]  adapter        (no spec)  dynamic
+```
+
+- When `adapterCoverage` is `none`, the last stdout line is `the <framework> adapter cannot list routes: read the router source and pass the routes to plan --pack --routes-file <file>`. An agent does that: it reads the router (route files, the router config) and writes one route per line, `<route>=<path>` for a dynamic one, then runs `plan --pack --routes-file <file>` (see [plan](#plan)). `--crawl` finds the linked pages without reading the source and is a fallback, not a substitute.
+- Needs a config and valid specs: a missing config, an invalid spec (listed, as `impact` lists it), `--base-url` without `--crawl` or a `--base-url` that is not an http(s) URL exits 2.
 
 ## run
 

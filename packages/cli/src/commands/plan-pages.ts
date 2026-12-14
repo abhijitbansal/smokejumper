@@ -87,7 +87,7 @@ export const routeOf = (page: Crawled): string => new URL(page.url).pathname;
 
 const trimSlash = (pathname: string): string => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname);
 
-async function crawlAll(
+export async function crawlAll(
   browser: Browser,
   start: URL,
   config: ResolvedConfig,

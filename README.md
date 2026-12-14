@@ -37,6 +37,7 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. |
 | `smokejumper run` | Run the code checks, flows and judge for the page specs; `--changed` runs only what a diff touches. |
 | `smokejumper impact` | Print the specs a git diff affects and why; no browser. |
+| `smokejumper routes` | List every route the CLI can find and the spec that covers it; `--crawl` adds linked pages. |
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |
 | `smokejumper report` | Open the HTML report of a run, or print its path. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
@@ -84,9 +85,8 @@ Add `--run-id <name>` (or set `SMOKEJUMPER_RUN_ID`) to keep the runs of one task
 
 ## With a coding agent
 
-- `npx smokejumper skills install` puts the skill in `.claude/skills/` and `.agents/skills/`.
+- `npx smokejumper skills install` puts the skill in `.claude/skills/` and `.agents/skills/`. This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`).
 - Ask your agent "QA my change" or "review the site like a manual tester". With no API key, its own model judges the invariants and drafts specs.
-- This repository is also a Claude Code plugin (`.claude-plugin/plugin.json`).
 - Where each agent loads the skill from, the answer format, cost: [docs/review.md](docs/review.md).
 
 ## Exit codes
