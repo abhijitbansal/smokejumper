@@ -68,6 +68,27 @@ describe('parseSpecsYaml', () => {
     expect([r.specs, r.errors[0]?.line]).toEqual([[], line]);
     expect(r.errors[0]?.message).toContain(part);
   });
+  it('keeps a byte-order mark that is inside a value, and drops only one at the start', () => {
+    const r = parse('a:\n  route: /a\n  purpose: "x\uFEFFy"\n');
+    expect([r.errors, r.specs[0]?.frontmatter.purpose]).toEqual([[], 'x\uFEFFy']);
+  });
+  it('reads a file whose lines end in a lone CR', () => {
+    const r = parse('a:\r  route: /a\r  purpose: P\r');
+    expect([r.errors, r.specs.map((s) => [s.id, s.frontmatter.route])]).toEqual([[], [['a', '/a']]]);
+  });
+  it('words a YAML error without the position the library appends to its message', () => {
+    expect(parse('a:\n  route: [/a\n').errors[0]?.message).toBe(
+      'specs/specs.yaml:3: invalid YAML: Flow sequence in block collection must be sufficiently indented and end with a ]',
+    );
+  });
+  it('lists every accepted key in the error of an entry that is not a mapping', () => {
+    expect(parse('a: 5\n').errors[0]?.message).toBe(
+      'specs/specs.yaml:1: spec "a" must be a mapping with at least route and purpose; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status, notes',
+    );
+  });
+  it('names the notes key as the path of a notes error', () => {
+    expect(parse('a:\n  route: /a\n  purpose: P\n  notes: [x]\n').errors[0]?.path).toBe('notes');
+  });
   it('returns both entries of an id written twice, for loadSpecs to report', () => {
     expect(parse('a:\n  route: /a\n  purpose: P\na:\n  route: /b\n  purpose: P\n').specs.map((s) => [s.id, s.line])).toEqual([
       ['a', 1],
@@ -97,6 +118,14 @@ describe('changedYamlSpecIds', () => {
     expect(changedYamlSpecIds('01:\n  route: /a\n  purpose: A\n', '01:\n  route: /a\n  purpose: B\n')).toEqual(['01']));
   it('reads a CRLF file with a BOM as the same file as its LF form', () =>
     expect(changedYamlSpecIds(BASE, `\uFEFF${BASE.replace(/\n/g, '\r\n')}`)).toEqual([]));
+  it('counts a byte-order mark inside a value as part of the value', () =>
+    expect(changedYamlSpecIds('a:\n  route: /a\n  purpose: "x\uFEFFy"\n', 'a:\n  route: /a\n  purpose: "xy"\n')).toEqual(['a']));
+  it('reads a file with lone CR line endings as the same file as its LF form', () =>
+    expect(changedYamlSpecIds(BASE, BASE.replace(/\n/g, '\r'))).toEqual([]));
+  it('returns null when an id is written twice, in the base or in the head', () => {
+    const twice = `${BASE}a:\n  route: /x\n  purpose: X\n`;
+    expect([changedYamlSpecIds(twice, BASE), changedYamlSpecIds(BASE, twice)]).toEqual([null, null]);
+  });
   it('counts a changed nested value (a list item) as a change of that entry only', () => {
     const base = 'a:\n  route: /a\n  purpose: A\n  sources:\n    - src/a/**\nb:\n  route: /b\n  purpose: B\n';
     expect(changedYamlSpecIds(base, base.replace('src/a/**', 'src/b/**'))).toEqual(['a']);
@@ -192,6 +221,50 @@ describe('appendSpecEntries', () => {
     ['', 'A b', 'spec id "A b" must match /^[a-z0-9][a-z0-9-]*$/'],
   ])('refuses to add to %j the id %j', (text, id, message) =>
     expect(() => appendSpecEntries(text, [{ id, entry: ENTRY }], 'specs.yaml')).toThrow(message));
+  it('words a YAML error without the position the library appends, and with only its first line', () => {
+    // toThrow(string) only checks that the message contains it, so compare the whole message
+    const message = (() => {
+      try {
+        appendSpecEntries('a: [\n', [{ id: 'b', entry: ENTRY }], 'specs.yaml');
+      } catch (e) {
+        return (e as Error).message;
+      }
+      return undefined;
+    })();
+    expect(message).toBe('specs.yaml: not a valid specs file: Flow sequence in block collection must be sufficiently indented and end with a ]');
+  });
+  it.each([
+    ['a key written twice inside an entry', 'a:\n  route: /a\n  route: /b\n'],
+    ['an id written twice', 'a:\n  route: /a\n  purpose: A\na:\n  route: /b\n  purpose: B\n'],
+  ])('refuses a file with %s', (_what, text) =>
+    expect(() => appendSpecEntries(text, [{ id: 'b', entry: ENTRY }], 'specs.yaml')).toThrow(
+      'specs.yaml: not a valid specs file: Map keys must be unique',
+    ));
+  it('keeps the keys of the existing entries as ids when they are quoted', () => {
+    const after = appendSpecEntries('"a":\n  route: /a\n  purpose: A\n\'b\':\n  route: /b\n  purpose: B\n', [{ id: 'c', entry: ENTRY }], 'specs.yaml');
+    const parsed = parseSpecsYaml(after, '/r/specs.yaml', '/r');
+    expect([parsed.errors, parsed.specs.map((s) => s.id)]).toEqual([[], ['a', 'b', 'c']]);
+  });
+  it('adds an id that only a complex key of the file would have collided with', () => {
+    const after = appendSpecEntries('[x, y]: 1\n', [{ id: 'undefined', entry: ENTRY }], 'specs.yaml');
+    expect(after).toContain('undefined:\n  route: /contact\n');
+  });
+  it('returns the text itself, byte for byte, when there is nothing to add', () => {
+    const text = '# shop\r\nabout:\r\n    route: /about   # keep\r\n    purpose: Who.\r\n';
+    expect(appendSpecEntries(text, [], 'specs.yaml')).toBe(text);
+  });
+  it('writes a long value on one line', () => {
+    const purpose = Array.from({ length: 40 }, (_v, i) => `word${i}`).join(' ');
+    expect(appendSpecEntries('', [{ id: 'a', entry: { route: '/a', purpose } }], 'specs.yaml')).toBe(`a:\n  route: /a\n  purpose: ${purpose}\n`);
+  });
+  it('keeps a byte-order mark inside a value of the file', () => {
+    const after = appendSpecEntries('a:\n  route: /a\n  purpose: "x\uFEFFy"\n', [{ id: 'b', entry: ENTRY }], 'specs.yaml');
+    expect(parseSpecsYaml(after, '/r/specs.yaml', '/r').specs[0]?.frontmatter.purpose).toBe('x\uFEFFy');
+  });
+  it('reads a file whose lines end in a lone CR and keeps every entry', () => {
+    const after = appendSpecEntries('a:\r  route: /a\r  purpose: A\r', [{ id: 'b', entry: ENTRY }], 'specs.yaml');
+    expect(parseSpecsYaml(after, '/r/specs.yaml', '/r').specs.map((s) => s.id)).toEqual(['a', 'b']);
+  });
   it('names the file in the error', () => {
     try {
       appendSpecEntries('- a\n', [{ id: 'b', entry: ENTRY }], 'specs/specs.yaml');

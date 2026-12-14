@@ -180,6 +180,85 @@ describe('listRoutes', () => {
     expect(routes).toHaveLength(4);
   });
 
+  it.each([
+    [['/z', '/m', '/a']],
+    [['/z', '/a', '/m']],
+    [['/m', '/z', '/a']],
+    [['/m', '/a', '/z']],
+    [['/a', '/z', '/m']],
+    [['/a', '/m', '/z']],
+  ])('lists the rows sorted by route whatever order they were found in (%j)', (crawled) => {
+    const projectRoot = project({ 'src/main.ts': 'export {};\n' });
+
+    const { routes } = listRoutes({ projectRoot, framework: 'vite', specs: [], crawled });
+
+    expect(routes.map((r) => r.route)).toEqual(['/a', '/m', '/z']);
+  });
+
+  it.each([
+    [['c-about', 'a-about', 'b-about']],
+    [['c-about', 'b-about', 'a-about']],
+    [['b-about', 'c-about', 'a-about']],
+    [['b-about', 'a-about', 'c-about']],
+    [['a-about', 'c-about', 'b-about']],
+    [['a-about', 'b-about', 'c-about']],
+  ])('takes the lowest id of three specs for one route whatever order they are given in (%j)', (ids) => {
+    const projectRoot = project(NEXT);
+
+    const { routes } = listRoutes({ projectRoot, framework: 'nextjs-app', specs: ids.map((id) => spec(id, '/about')) });
+
+    expect(routes.find((r) => r.route === '/about')?.specId).toBe('a-about');
+  });
+
+  it('keeps the warnings of the adapter lookup, such as astro listed as a dependency of a vite project', () => {
+    const projectRoot = project({ 'package.json': '{"dependencies":{"astro":"5.0.0"}}\n' });
+
+    const { warnings } = listRoutes({ projectRoot, framework: 'vite', specs: [] });
+
+    expect(warnings).toEqual([
+      'package.json lists astro but the framework is "vite": src/content Markdown and Astro pages are not mapped; set framework: \'astro\' in the smokejumper config',
+    ]);
+  });
+
+  it.each([['vite'], ['generic']])('ignores the next.config and astro.config of a %s project, so coverage stays none and nothing warns', (framework) => {
+    const projectRoot = project({
+      'src/main.ts': 'export {};\n',
+      'next.config.mjs': 'export default { basePath: process.env.BASE_PATH };\n',
+      'astro.config.mjs': 'export default { base: process.env.BASE };\n',
+    });
+
+    const r = listRoutes({ projectRoot, framework, specs: [], crawled: ['/a'] });
+
+    expect([r.adapterCoverage, r.warnings, r.routes.map((x) => x.route)]).toEqual(['none', [], ['/a']]);
+  });
+
+  it('prefixes the routes of an Astro site with its base', () => {
+    const projectRoot = project({
+      'src/pages/index.astro': '---\n---\n<h1>Home</h1>\n',
+      'src/pages/blog/[slug].astro': '---\n---\n<h1>Post</h1>\n',
+      'astro.config.mjs': "export default { base: '/docs' };\n",
+    });
+
+    const r = listRoutes({ projectRoot, framework: 'astro', specs: [] });
+
+    expect(r.routes.map((x) => x.route)).toEqual(['/docs', '/docs/blog/[slug]']);
+  });
+
+  it('does not join a spec with a route pattern to a row that only another spec made', () => {
+    const projectRoot = project({ 'src/main.ts': 'export {};\n' });
+
+    const { routes } = listRoutes({
+      projectRoot,
+      framework: 'vite',
+      specs: [spec('a-one', '/p/1'), spec('b-pattern', '/p/[id]', '/p/2')],
+    });
+
+    expect(routes).toEqual([
+      { route: '/p/1', sources: ['spec'], specId: 'a-one', dynamic: false },
+      { route: '/p/[id]', sources: ['spec'], specId: 'b-pattern', dynamic: true },
+    ]);
+  });
+
   it('returns no route for an empty project with no spec', () => {
     const projectRoot = project({});
 
