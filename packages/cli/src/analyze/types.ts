@@ -80,3 +80,30 @@ export interface PageStats {
   perfAudits: Record<string, number>;
   lighthouse?: LighthouseSummary['scores'] & { formFactor: LighthouseSummary['formFactor'] };
 }
+
+/** One page whose value lies more than 3 MADs from the median of its pool, and more than the metric's floor. */
+export interface Outlier {
+  metric: 'transfer' | 'requests' | 'lcp' | 'latency';
+  /** PageStats.key */
+  page: string;
+  route: string;
+  viewport: number;
+  value: number;
+  median: number;
+  mad: number;
+  samples: number;
+  direction: 'high' | 'low';
+  /** latency only */
+  endpoint?: string;
+}
+
+/** One endpoint that is much slower on one route than on another. */
+export interface EndpointSpread {
+  endpoint: string;
+  routes: number;
+  minMs: number;
+  maxMs: number;
+  spreadMs: number;
+  fastestRoute: string;
+  slowestRoute: string;
+}
