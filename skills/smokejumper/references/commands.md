@@ -12,38 +12,37 @@ Usage: smokejumper [options] [command]
 QA agent for web apps: crawl or spec-run an app and gate on code checks
 
 Options:
-  -V, --version              output the version number
-  --config <file>            path to the config file (default:
-                             smokejumper.config.* in --cwd)
-  --cwd <dir>                working directory (default: the current directory)
-  --quiet                    print only the verdict and the report path
-  --verbose                  print warnings and stack traces
-  -h, --help                 display help for command
+  -V, --version           output the version number
+  --config <file>         path to the config file (default: smokejumper.config.*
+                          in --cwd)
+  --cwd <dir>             working directory (default: the current directory)
+  --quiet                 print only the verdict and the report path
+  --verbose               print warnings and stack traces
+  -h, --help              display help for command
 
 Commands:
-  init [options]             write a starter config, the specs folder, an auth
-                             setup stub and .gitignore lines (never overwrites)
-  crawl [options] <url>      crawl a site (same origin) and run the code checks;
-                             no specs needed
-  impact [options]           print the specs a git diff affects and why (no
-                             browser, never fails a change)
-  run [options]              run code checks, flows and the advisory judge for
-                             the specs in the config
-  baseline [options]         record the current findings so that later runs fail
-                             only on new ones
-  report [options] [run-id]  open the HTML report of a run (prints its path with
-                             --print, in CI, or when stdout is not a terminal)
-  review [options] [run]     write a review pack for a run: screenshots, page
-                             text and what the code checks found, for an agent
-                             to review like a manual tester
-  plan [options] [route]     draft a spec (status: draft) for each route that
-                             has none; never overwrites an existing spec
-  comment [options]          create or update the smokejumper comment on a pull
-                             request from a report.json (token from
-                             GITHUB_TOKEN)
-  skills                     install the bundled agent skills into a project, or
-                             check the installed copies
-  help [command]             display help for command
+  init [options]          write a starter config, the specs folder, an auth
+                          setup stub and .gitignore lines (never overwrites)
+  crawl [options] <url>   crawl a site (same origin) and run the code checks; no
+                          specs needed
+  impact [options]        print the specs a git diff affects and why (no
+                          browser, never fails a change)
+  run [options]           run code checks, flows and the advisory judge for the
+                          specs in the config
+  baseline [options]      record the current findings so that later runs fail
+                          only on new ones
+  report [options] [run]  open the HTML report of a run (prints its path with
+                          --print, in CI, or when stdout is not a terminal)
+  review [options] [run]  write a review pack for a run: screenshots, page text
+                          and what the code checks found, for an agent to review
+                          like a manual tester
+  plan [options] [route]  draft a spec (status: draft) for each route that has
+                          none; never overwrites an existing spec
+  comment [options]       create or update the smokejumper comment on a pull
+                          request from a report.json (token from GITHUB_TOKEN)
+  skills                  install the bundled agent skills into a project, or
+                          check the installed copies
+  help [command]          display help for command
 ```
 
 ## init
@@ -163,13 +162,14 @@ Options:
 Opens `report.html` for the user; `--print` prints its path and opens nothing.
 
 ```text
-Usage: smokejumper report [options] [run-id]
+Usage: smokejumper report [options] [run]
 
 open the HTML report of a run (prints its path with --print, in CI, or when
 stdout is not a terminal)
 
 Arguments:
-  run-id      a run id, or "latest" (default)
+  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
+              (default)
 
 Options:
   --print     print the report path instead of opening it
@@ -187,7 +187,8 @@ write a review pack for a run: screenshots, page text and what the code checks
 found, for an agent to review like a manual tester
 
 Arguments:
-  run              a run directory, a run id, or "latest" (default)
+  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
+                   (default)
 
 Options:
   --max-pages <n>  review at most this many routes (default 25)

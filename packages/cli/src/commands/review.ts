@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewJudgment, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml } from '@smokejumper/report';
@@ -8,7 +8,7 @@ import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { parseViewports } from './crawl';
-import { findRun } from './report';
+import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
 import { guarded, type GlobalOptions } from './shared';
@@ -29,11 +29,6 @@ const usageError = (io: Io, message: string): number => {
   io.err(`error: ${message}\n`);
   return 2;
 };
-
-/** A run argument that names a directory (`./runs/x`, `/abs/x`, `.`), as opposed to a run id or `latest`. */
-function isDirectoryArg(arg: string): boolean {
-  return arg === '.' || arg === '..' || arg.includes('/') || arg.includes(sep);
-}
 
 // C0 controls (newline and ESC included) and DEL: a run directory that holds one breaks the commands pack.md prints
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
@@ -237,18 +232,13 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       return 2;
     }
 
-    let dir: string;
-    if (runArg !== undefined && isDirectoryArg(runArg)) {
-      dir = resolve(io.cwd, options.cwd ?? '.', runArg);
-    } else {
-      const run = await findRun(io, options, runArg, 'report.json');
-      if (!run.ok) return usageError(io, run.message);
-      dir = join(run.runsDir, run.id);
-    }
+    const run = await resolveRunArg(io, options, runArg, 'report.json');
+    if (!run.ok) return usageError(io, run.message);
+    const dir = run.dir;
 
     // the pack and the ingest command name this path in a shell block and in lines of pack.md: a newline would break them
     if (CONTROL_CHARACTER.test(dir)) {
-      return usageError(io, `the run directory ${plainLine(dir)} holds a control character (a newline, a tab or similar); rename it, or copy the run to a folder whose path has none`);
+      return usageError(io, `the run directory ${plainLine(dir)} holds a control character (a newline, a tab or similar); rename it, or change runsDir or --cwd to a path that has none`);
     }
 
     const read = await readReport(dir);
@@ -290,7 +280,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   program
     .command('review')
     .description('write a review pack for a run: screenshots, page text and what the code checks found, for an agent to review like a manual tester')
-    .argument('[run]', 'a run directory, a run id, or "latest" (default)')
+    .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
     .option('--max-pages <n>', `review at most this many routes (default ${DEFAULT_MAX_PAGES})`)
     .option('--widths <w,w>', 'viewport widths to review, comma-separated (default: the smallest and the largest of the run)')
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')

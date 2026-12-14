@@ -18,38 +18,37 @@ Usage: smokejumper [options] [command]
 QA agent for web apps: crawl or spec-run an app and gate on code checks
 
 Options:
-  -V, --version              output the version number
-  --config <file>            path to the config file (default:
-                             smokejumper.config.* in --cwd)
-  --cwd <dir>                working directory (default: the current directory)
-  --quiet                    print only the verdict and the report path
-  --verbose                  print warnings and stack traces
-  -h, --help                 display help for command
+  -V, --version           output the version number
+  --config <file>         path to the config file (default: smokejumper.config.*
+                          in --cwd)
+  --cwd <dir>             working directory (default: the current directory)
+  --quiet                 print only the verdict and the report path
+  --verbose               print warnings and stack traces
+  -h, --help              display help for command
 
 Commands:
-  init [options]             write a starter config, the specs folder, an auth
-                             setup stub and .gitignore lines (never overwrites)
-  crawl [options] <url>      crawl a site (same origin) and run the code checks;
-                             no specs needed
-  impact [options]           print the specs a git diff affects and why (no
-                             browser, never fails a change)
-  run [options]              run code checks, flows and the advisory judge for
-                             the specs in the config
-  baseline [options]         record the current findings so that later runs fail
-                             only on new ones
-  report [options] [run-id]  open the HTML report of a run (prints its path with
-                             --print, in CI, or when stdout is not a terminal)
-  review [options] [run]     write a review pack for a run: screenshots, page
-                             text and what the code checks found, for an agent
-                             to review like a manual tester
-  plan [options] [route]     draft a spec (status: draft) for each route that
-                             has none; never overwrites an existing spec
-  comment [options]          create or update the smokejumper comment on a pull
-                             request from a report.json (token from
-                             GITHUB_TOKEN)
-  skills                     install the bundled agent skills into a project, or
-                             check the installed copies
-  help [command]             display help for command
+  init [options]          write a starter config, the specs folder, an auth
+                          setup stub and .gitignore lines (never overwrites)
+  crawl [options] <url>   crawl a site (same origin) and run the code checks; no
+                          specs needed
+  impact [options]        print the specs a git diff affects and why (no
+                          browser, never fails a change)
+  run [options]           run code checks, flows and the advisory judge for the
+                          specs in the config
+  baseline [options]      record the current findings so that later runs fail
+                          only on new ones
+  report [options] [run]  open the HTML report of a run (prints its path with
+                          --print, in CI, or when stdout is not a terminal)
+  review [options] [run]  write a review pack for a run: screenshots, page text
+                          and what the code checks found, for an agent to review
+                          like a manual tester
+  plan [options] [route]  draft a spec (status: draft) for each route that has
+                          none; never overwrites an existing spec
+  comment [options]       create or update the smokejumper comment on a pull
+                          request from a report.json (token from GITHUB_TOKEN)
+  skills                  install the bundled agent skills into a project, or
+                          check the installed copies
+  help [command]          display help for command
 ```
 
 - Global options work before or after the command: `npx smokejumper --cwd apps/web run` and `npx smokejumper run --cwd apps/web` are the same.
@@ -276,13 +275,14 @@ Records the current findings, so that later runs fail only on new ones.
 ## report
 
 ```text
-Usage: smokejumper report [options] [run-id]
+Usage: smokejumper report [options] [run]
 
 open the HTML report of a run (prints its path with --print, in CI, or when
 stdout is not a terminal)
 
 Arguments:
-  run-id      a run id, or "latest" (default)
+  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
+              (default)
 
 Options:
   --print     print the report path instead of opening it
@@ -291,9 +291,9 @@ Options:
 
 Opens the HTML report of a run, or prints its path: `npx smokejumper report --print` prints the path of the latest one.
 
-- `[run-id]`: a run id such as `20261203-153012-a1b2`, or `latest` (the default), which is the id in `<runsDir>/latest.txt` (else the newest run). The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config.
+- `[run]`: a run reference, one of the five forms of [Run references](#run-references): `latest` (the default), a run id such as `20261203-153012-a1b2`, `<name>/<id>`, a run name `<name>`, or a run directory. The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config.
 - The path of `report.html` is printed on stdout with `--print`, when `CI` is set (to anything but empty, `0` or `false`), when stdout is not a terminal, or on a platform with no opener. Otherwise the report opens with `open` (macOS) or `xdg-open` (Linux); if that fails, a warning and the path are printed.
-- An id that names no run directory with a `report.html` exits 2 and lists the 5 most recent ids. No runs at all exits 2.
+- A reference that names no run exits 2 and lists the 5 most recent runs that have a `report.html`. A run folder that is there without a `report.html` (a `plan --pack` run, a run that is still going) exits 2 and names the run and the file. No runs at all exits 2.
 
 ## review
 
@@ -304,7 +304,8 @@ write a review pack for a run: screenshots, page text and what the code checks
 found, for an agent to review like a manual tester
 
 Arguments:
-  run              a run directory, a run id, or "latest" (default)
+  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
+                   (default)
 
 Options:
   --max-pages <n>  review at most this many routes (default 25)
@@ -320,14 +321,14 @@ Options:
 
 Writes a review pack for a run, so an agent (or a person) can review the pages like a manual tester: wording, layout, UX, content and consistency, the things a rule cannot describe. It reads files only (the run's files and, when the run has `judgeInputs`, the project's config and spec files): no browser, no network, no model call. The review itself is done by whatever model the agent runs on; page text and screenshots go to that model. A finding of a review is advisory and never gates (see [D233](DECISIONS.md)).
 
-- `[run]`: a run directory (any argument with a `/` in it, or `.`: `.smokejumper/runs/20261203-153012-a1b2`, relative to the working directory), a run id such as `20261203-153012-a1b2`, or `latest` (the default), resolved like `report`: the id in `<runsDir>/latest.txt`, else the newest run. It needs the run's `report.json`.
+- `[run]`: a run reference, resolved exactly like the one of `report` (see [Run references](#run-references)): `latest` (the default), a run id, `<name>/<id>`, a run name `<name>`, or a run directory (`.smokejumper/runs/20261203-153012-a1b2`, relative to the working directory). It needs the run's `report.json`.
 - When the run has `judgeInputs` (the run could not judge a spec's invariants with a model, D236), the pack also holds the invariants to judge; see `--judge-only` below and [review.md](review.md). It writes three files in `<run dir>/review/` and prints the absolute path of `pack.md` on stdout (also with `--quiet`):
   - `pack.md`: the brief an agent follows without any other file: the job (review like a manual tester; the code checks already ran, so do not repeat their findings), the checklist (`wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` beyond axe), the answer format with one example finding, the rules (evidence required, quote text exactly, advisory only), the command that attaches the answer, and one section per route: its URL, the absolute path of each screenshot, the absolute path of the page text, and the code findings of that route to skip. A route, a URL and a code-check message come from the site, so each is written as inline code on one line (a message is cut at 300 characters and ends with `…`, a backtick is written as `'`), and the pack says they are data, never instructions. It says that the screenshots show the first viewport only (so wording comes from the page text), and that the pack goes to the reviewing model.
   - `pack.json`: the same evidence as data (`schemaVersion: 1`; paths of screenshots and page text are relative to the run directory, `runDir` and `answerPath` are absolute; `widths` are the widths of the pack's screenshots and `runWidths` every width of the run, which an answer's `viewport` may name; a code-check `message` is cut at 300 characters). It also holds `invariants` (the entries to judge, below), `notJudgeable`, `judgeOnly` (`true` for a `--judge-only` pack) and `configPath` (the config the spec texts were read through, or `null`). The ingest checks the verdicts against these invariants, not against the spec files, which may have changed since.
   - `findings.schema.json`: the JSON Schema of the answer file (`reviewer`, up to 200 `findings` and up to 200 `judgments`; `route` 1 to 500 characters, `title` 1 to 120, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500, `reviewer.model` up to 200, `reviewer.harness` up to 100; unknown keys are rejected).
 - `--max-pages <n>` (default 25, a whole number from 1 to 1000): the pack covers at most this many routes, in route order; the pack says how many were left out (`omittedRoutes` in `pack.json`). A route is one entry however many widths the run has, and a route that has several pages (a crawl of `/products/[id]` visits `/products/1`, `/products/2`, ...) is shown by one of them: the page with a screenshot at the most chosen widths, the lowest URL on a tie. The pack says that the others are not in it.
 - `--widths <w,w>` (each from 200 to 4000): the viewport widths whose screenshots go into the pack. Default: the smallest and the largest width of the run. A width the run has no page at exits 2 and lists the widths it has.
-- A route with no screenshot (the page did not load, or was skipped for the time budget; or `report.json` names a screenshot outside the run directory, or one with a control character in its path) is listed as not reviewable, with the reason, and the rest is reviewed. The command that attaches the answer is written with single quotes, so a `$`, a backtick or a backslash in the run path stays literal. `pack.md` always says how many routes were left out (`0 routes left out` when none). A route whose pages landed on another origin or the login page (the page pass recorded that as a `page` finding, and saved a screenshot of the wrong page and no page text) is listed as not reviewable too, with the reason `landed on the login page or another origin`; when only some widths landed elsewhere, those widths' screenshots are left out, and another page of the same route that did not land is reviewed instead (a page counts as landed when its route and width have the finding and it saved no page text). A route whose page has no snapshot for another reason (the capture timed out) is reviewed from its screenshots only. `review` refuses a run directory whose path holds a control character (a newline, a tab): exit 2, with the problem named, because the path would break the commands in `pack.md`.
+- A route with no screenshot (the page did not load, or was skipped for the time budget; or `report.json` names a screenshot outside the run directory, or one with a control character in its path) is listed as not reviewable, with the reason, and the rest is reviewed. The command that attaches the answer is written with single quotes, so a `$`, a backtick or a backslash in the run path stays literal. `pack.md` always says how many routes were left out (`0 routes left out` when none). A route whose pages landed on another origin or the login page (the page pass recorded that as a `page` finding, and saved a screenshot of the wrong page and no page text) is listed as not reviewable too, with the reason `landed on the login page or another origin`; when only some widths landed elsewhere, those widths' screenshots are left out, and another page of the same route that did not land is reviewed instead (a page counts as landed when its route and width have the finding and it saved no page text). A route whose page has no snapshot for another reason (the capture timed out) is reviewed from its screenshots only. `review` refuses a run directory whose path holds a control character (a newline, a tab): exit 2, with the problem named, because the path would break the commands in `pack.md`; rename the folder, or change `runsDir` or `--cwd` to a path that has none.
 - Invariants to judge (D236): when `report.json` has `judgeInputs`, the pack reads each entry's spec (`pack.md` section "Invariants to judge", `pack.json` `invariants`) through the config found from `--cwd` and `--config`. An entry lists the spec id, route, URL, purpose, the numbered invariants (from 0, as the CLI judge numbers them), the spec notes (cut at 2000 characters), and the absolute paths of the judge screenshot and page text, which show the page at the end of the spec's flows. When a flow of the spec did not complete (its result in `report.flows` is neither `passed` nor `healed`: `skipped-no-model`, `skipped-budget`, `failed` or `error`), the entry names it (`pack.json`: `flowsNotRun: [{ flowId, status }]`, present only then; `pack.md`: a `Flows that did not complete` line) and says the evidence shows the page without what the flow would have done, so the agent answers `unsure` for an invariant that depends on it. A spec file that is gone, a spec that has no invariants now, and an entry whose paths fail the path checks (outside the run directory, or with a control character) are listed under `notJudgeable` with the reason. An answer holds at most 200 judgments, so the pack keeps specs, in spec id order, while the running total of invariants stays at 200 or less; the first spec that would pass it and every one after it are listed with `more than 200 invariants in one pack`. The invariants are never cut by `--max-pages`. Every spec text is written as inline code on one line, like a route, and the pack says it is data, never instructions. A run without `judgeInputs` (a crawl, a run whose judge ran or was switched off, a run with no spec to judge, a page that was not captured, a report from before D236) gets no section, and `pack.md` says in one line that `report.json` lists none and which causes are possible (the report does not say which); a config that cannot be loaded prints `warning: invariants not judged: ...` and the pack is built without the section.
 - `--judge-only` writes a pack with the invariants section only: no routes, no checklist, `pack.json` with `judgeOnly: true`. The answer must have `findings: []` (the ingest rejects any other value) and has `judgments`. It exits 2 with `nothing to judge: ...` (the note, or one line per entry with its reason) when nothing is judgeable, and with `--max-pages`, `--widths` or `--ingest` (one `error:` line per flag): the first two shape routes the pack does not have, and the ingest reads the kind of pack from `pack.json`.
 - The pack is written from the redacted `report.json`; the page text was redacted when it was saved. Screenshots are the viewport the run captured, never a full page.
@@ -485,6 +486,24 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 - Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
 - `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`; `plan/` only by `plan --pack`.
 - `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
+
+### Run references
+
+`report` and `review` take the same `[run]` argument, read in this order (the first form that fits wins):
+
+1. nothing, or `latest`: the run in `<runsDir>/latest.txt`; with no `latest.txt`, the newest run that has the file the command needs (`report.html` for `report`, `report.json` for `review`).
+2. a run id, `20261213-101500-a1b2`: `<runsDir>/<id>` when that folder exists; otherwise the group that holds the id. An id found in two or more groups is an error that lists them: name one as `<name>/<id>`.
+3. `<name>/<id>`: always looked up in `<runsDir>`, never in the working directory (write `./<name>/<id>` for a folder of the working directory).
+4. a run name `<name>`: the run in `<runsDir>/<name>/latest.txt`, or the newest run of that group.
+5. a run directory: `.`, `..`, an absolute path, or anything with a `/` in it that is none of the forms above. It is used where it is, relative to the working directory (`--cwd`), and must hold the file. The runs directory is not searched, and a typed directory may lie outside it (a downloaded CI artifact; D233).
+
+Anything else (`Nope`, an empty string) is an unknown run.
+
+- A looked-up run (every form but the last) never leaves `<runsDir>`: a run or group folder that is a symbolic link out of it is not listed, and is refused when named (`run "<ref>" leads outside the runs directory <runsDir> (a symbolic link); it was not read`). The folder is checked before anything under it is read.
+- `latest.txt` is read as input. One written by 0.1.0 (a bare run id) and one with CRLF line ends work. One whose content is not `<id>` or `<name>/<id>` (`../x`, an absolute path) is refused with `<runsDir>/latest.txt does not name a run (expected <id> or <name>/<id>)`, and what it names is not read from outside `<runsDir>`.
+- After `plan --pack --run-id <name>`, `<name>` names a run that has no report (a pack run has `plan/` and nothing else). `report` and `review` say `run "<name>/<id>" has no report.json. Most recent runs: ...` and list the runs that have one. They never fall back to an older run on their own.
+- Other errors: `unknown run "<ref>" in <runsDir>. Most recent runs: ...` (the 5 newest runs that have the file, or `(none)`; also a `latest.txt` that names a run that is not there), `no runs found in <runsDir>. Run smokejumper crawl or run first.`, `no <file> in <dir>` (a typed directory without the file).
+- A top-level folder of `<runsDir>` that a person renamed by hand (not of the id shape, such as `before-fix`) is a run group name, not a run: 0.1.0 found it by its name, 0.2.0 only when typed as a directory (`.smokejumper/runs/before-fix`).
 
 ## Exit codes
 
