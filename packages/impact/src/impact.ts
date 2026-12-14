@@ -161,7 +161,7 @@ function listsDependency(projectRoot: string, name: string): boolean {
   }
 }
 
-function adapterFor(framework: string, projectRoot: string): { adapter: FrameworkAdapter; warnings: string[] } {
+export function adapterFor(framework: string, projectRoot: string): { adapter: FrameworkAdapter; warnings: string[] } {
   if (!(FRAMEWORKS as readonly string[]).includes(framework)) {
     throw new Error(`unknown framework "${framework}"; accepted: ${FRAMEWORKS.join(', ')}`);
   }
