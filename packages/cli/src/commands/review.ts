@@ -11,7 +11,7 @@ import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
-import { notJson, readReport, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { notJson, readReport, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -214,12 +214,19 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     }
 
     // a run folder is input: the files go through temporary files and renames, never through a link (D270)
-    const written = await writeRunFiles(pack.runDir, 'review', [
-      ['pack.md', renderPackMarkdown(pack, note)],
-      ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
-      ['findings.schema.json', JSON.stringify(reviewAnswerJsonSchema(), null, 2)],
-    ]);
+    // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)
+    const written = await writeRunFiles(
+      pack.runDir,
+      'review',
+      [
+        ['pack.md', renderPackMarkdown(pack, note)],
+        ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
+        ['findings.schema.json', JSON.stringify(reviewAnswerJsonSchema(), null, 2)],
+      ],
+      ['answer.json'],
+    );
     if (!written.ok) return usageError(io, written.message);
+    for (const path of written.removed) io.err(removedAnswerWarning(path));
     io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
     return 0;
   });

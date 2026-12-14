@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ReportSchema, type Report } from '@smokejumper/core';
 import type { Io } from '../io';
@@ -88,7 +88,12 @@ export async function replaceFiles(dir: string, files: ReadonlyArray<readonly [n
   }
 }
 
-export type RunFilesWrite = { ok: true } | { ok: false; message: string };
+/** The stderr line for each answer file `writeRunFiles` removed. */
+export const removedAnswerWarning = (path: string): string =>
+  `warning: ${plainLine(path)} was a symbolic link, a pipe or a hard link, not a plain file of this run; it was removed, so an answer written there stays in the run folder\n`;
+
+/** `removed`: the paths of the answer files (`writeRunFiles`' last argument) that were not plain files and were taken away. */
+export type RunFilesWrite = { ok: true; removed: string[] } | { ok: false; message: string };
 
 /** The folder `subdir` of a run, made when it is missing, or why it cannot be written to: a link, not a folder, or a real path outside the run. */
 async function runSubdir(runDir: string, realRun: string, subdir: string): Promise<{ ok: true; dir: string } | { ok: false; message: string }> {
@@ -113,8 +118,8 @@ async function runSubdir(runDir: string, realRun: string, subdir: string): Promi
 }
 
 /** A name of `files` that is a folder: a rename over it fails half way, so it is refused before anything is written. */
-async function folderAmong(dir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<string | null> {
-  for (const [name] of files) {
+async function folderAmong(dir: string, names: readonly string[]): Promise<string | null> {
+  for (const name of names) {
     const info = await lstat(join(dir, name)).catch(() => null);
     if (info?.isDirectory() === true) return name;
   }
@@ -128,14 +133,32 @@ async function folderAmong(dir: string, files: ReadonlyArray<readonly [name: str
  * refused too; then nothing is written. Each file is written to a temporary file and renamed over its name (`replaceFiles`),
  * so a file that is a link is replaced by a regular file and what it pointed at is not written. A `runDir` that is itself a
  * link is followed: the user named it, and every check is against its real path.
+ *
+ * `answerFiles` are names in the folder that smokejumper does not write but tells an agent to write (`answer.json`, D272). An
+ * entry there that is a symbolic link, a pipe or another special file, or a regular file with a second hard link, is removed
+ * (removing it touches nothing outside the run), so the agent's `writeFile` makes a new file of the run and never follows a
+ * planted link out of it; a plain file stays (it may be the agent's earlier answer) and a folder is refused like a file name
+ * that is a folder.
  */
-export async function writeRunFiles(runDir: string, subdir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<RunFilesWrite> {
+export async function writeRunFiles(
+  runDir: string,
+  subdir: string,
+  files: ReadonlyArray<readonly [name: string, text: string]>,
+  answerFiles: readonly string[] = [],
+): Promise<RunFilesWrite> {
   const target = await runSubdir(runDir, await realpath(runDir), subdir);
   if (!target.ok) return target;
-  const folder = await folderAmong(target.dir, files);
+  const folder = await folderAmong(target.dir, [...files.map(([name]) => name), ...answerFiles]);
   if (folder !== null) return { ok: false, message: `${plainLine(join(runDir, subdir, folder))} is a folder; smokejumper cannot replace it with a file` };
   await replaceFiles(target.dir, files);
-  return { ok: true };
+  const removed: string[] = [];
+  for (const name of answerFiles) {
+    const info = await lstat(join(target.dir, name)).catch(() => null);
+    if (info === null || (info.isFile() && info.nlink === 1)) continue;
+    await unlink(join(target.dir, name));
+    removed.push(join(runDir, subdir, name));
+  }
+  return { ok: true, removed };
 }
 
 /**

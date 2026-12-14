@@ -14,7 +14,7 @@ import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { runRoutes, runWidths } from './review-pack';
-import { notJson, readReport, readRunFile, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -306,8 +306,10 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
       );
     }
     // a run folder is input: the files go through temporary files and renames, never through a link (D270)
-    const written = await writeRunFiles(run.dir, 'analysis', files);
+    // the pack tells the agent to write analysis/answer.json: a link planted there would make that write leave the run (D272)
+    const written = await writeRunFiles(run.dir, 'analysis', files, print ? [] : ['answer.json']);
     if (!written.ok) return usageError(io, written.message);
+    for (const path of written.removed) io.err(removedAnswerWarning(path));
     if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));
     if (options.quiet !== true) io.err(`${comparedLine(compared, stats)}\n`);
     io.out(`${join(analysisDir, print ? 'stats.json' : 'pack.md')}\n`);

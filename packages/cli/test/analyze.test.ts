@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { cp, lstat, mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { cp, link, lstat, mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PageResult } from '@smokejumper/core';
@@ -577,6 +577,84 @@ describe('analyze never writes through a symbolic link in the run folder (D270)'
     const r = await analyze(cwd, []);
     expect(r).toMatchObject({ code: 2, stdout: '', stderr: `error: ${join(newer, 'analysis', 'pack.md')} is a folder; smokejumper cannot replace it with a file\n` });
     expect(await readdir(join(newer, 'analysis'))).toEqual(['pack.md']);
+  });
+
+  describe('the answer file the pack tells the agent to write is never a way out of the run (D272)', () => {
+    const planted = (dir: string): string => join(dir, 'analysis', 'answer.json');
+    const removedWarning = (dir: string): string =>
+      `warning: ${planted(dir)} was a symbolic link, a pipe or a hard link, not a plain file of this run; it was removed, so an answer written there stays in the run folder\n`;
+
+    it('analysis/answer.json that is a link to a file: it is removed, the file is untouched and a warning says so', async () => {
+      const { cwd, newer } = await twoRuns();
+      const { file } = await outsideFolder();
+      await mkdir(join(newer, 'analysis'));
+      await symlink(file, planted(newer));
+      const r = await analyze(cwd, []);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain(removedWarning(newer));
+      expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+      expect((await readdir(join(newer, 'analysis'))).sort()).toEqual(FILES);
+      // what the agent now writes at the path the pack names is a new file of the run
+      await writeFile(planted(newer), '{}');
+      expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+    });
+
+    it('analysis/answer.json that is a dangling link: it is removed too', async () => {
+      const { cwd, newer } = await twoRuns();
+      const { folder } = await outsideFolder();
+      await mkdir(join(newer, 'analysis'));
+      await symlink(join(folder, 'not-there-yet'), planted(newer));
+      expect((await analyze(cwd, [])).stderr).toContain(removedWarning(newer));
+      await writeFile(planted(newer), '{}');
+      expect(await readdir(folder)).toEqual(['precious.txt']);
+    });
+
+    it('analysis/answer.json that is a pipe: it is removed', async () => {
+      const { cwd, newer } = await twoRuns();
+      await mkdir(join(newer, 'analysis'));
+      execFileSync('mkfifo', [planted(newer)]);
+      const r = await analyze(cwd, []);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain(removedWarning(newer));
+      expect((await readdir(join(newer, 'analysis'))).sort()).toEqual(FILES);
+    });
+
+    it('analysis/answer.json that is a hard link to a file outside the run: it is removed and the file keeps its bytes', async () => {
+      const { cwd, newer } = await twoRuns();
+      const { file } = await outsideFolder();
+      await mkdir(join(newer, 'analysis'));
+      await link(file, planted(newer));
+      expect((await analyze(cwd, [])).stderr).toContain(removedWarning(newer));
+      await writeFile(planted(newer), '{}');
+      expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+    });
+
+    it('analysis/answer.json that is a plain file of the run stays, with no warning (positive control)', async () => {
+      const { cwd, newer } = await twoRuns();
+      await mkdir(join(newer, 'analysis'));
+      await writeFile(planted(newer), '{"mine":true}');
+      const r = await analyze(cwd, []);
+      expect(r.code).toBe(0);
+      expect(r.stderr).not.toContain('warning:');
+      expect(await readFile(planted(newer), 'utf8')).toBe('{"mine":true}');
+    });
+
+    it('analysis/answer.json that is a folder: exit 2, and nothing is written', async () => {
+      const { cwd, newer } = await twoRuns();
+      await mkdir(planted(newer), { recursive: true });
+      const r = await analyze(cwd, []);
+      expect(r).toMatchObject({ code: 2, stdout: '', stderr: `error: ${planted(newer)} is a folder; smokejumper cannot replace it with a file\n` });
+      expect(await readdir(join(newer, 'analysis'))).toEqual(['answer.json']);
+    });
+
+    it('--print does not touch it', async () => {
+      const { cwd, newer } = await twoRuns();
+      const { file } = await outsideFolder();
+      await mkdir(join(newer, 'analysis'));
+      await symlink(file, planted(newer));
+      expect((await analyze(cwd, ['--print'])).code).toBe(0);
+      expect((await lstat(planted(newer))).isSymbolicLink()).toBe(true);
+    });
   });
 
   describe('--ingest reads no run file through a link', () => {

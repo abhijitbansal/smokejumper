@@ -765,6 +765,29 @@ describe('review never writes through a symbolic link in the run folder (D270)',
     expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
   });
 
+  it('review/answer.json that is a link to a file: it is removed with a warning and the file is untouched (D272)', async () => {
+    const { cwd, dir } = await project();
+    const { file } = await outsideFolder();
+    await mkdir(join(dir, 'review'));
+    await symlink(file, join(dir, 'review', 'answer.json'));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(`warning: ${join(dir, 'review', 'answer.json')} was a symbolic link, a pipe or a hard link, not a plain file of this run; it was removed, so an answer written there stays in the run folder\n`);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
+    await writeFile(join(dir, 'review', 'answer.json'), '{}');
+    expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+  });
+
+  it('review/answer.json that is a plain file of the run stays, with no warning (positive control)', async () => {
+    const { cwd, dir } = await project();
+    await mkdir(join(dir, 'review'));
+    await writeFile(join(dir, 'review', 'answer.json'), '{"mine":true}');
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).not.toContain('warning:');
+    expect(await readFile(join(dir, 'review', 'answer.json'), 'utf8')).toBe('{"mine":true}');
+  });
+
   describe('--ingest reads no run file through a link', () => {
     /** A run with a pack (so `review/` exists) and an empty answer. */
     async function ingestable() {
