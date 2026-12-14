@@ -666,7 +666,7 @@ One self-contained file: one inline stylesheet, one inline script, no network at
 
 Red marks a gating finding and a FAIL verdict, nothing else: advisory items are never red.
 
-- **Without script** every tab shows, one after the other, and the tab bar is a list of links to them. With script one tab shows at a time, the tabs are keyboard operable, and a search box and filters narrow the Findings and Routes rows.
+- **Without script** every tab shows, one after the other, and the tab bar is a list of links to them. With script one tab shows at a time, the tabs are keyboard operable, a search box, filters and sortable column heads narrow and order the Findings rows, and a width select shows one width everywhere on the page. A click on a route in the Routes tab opens Findings filtered to it.
 - **The address hash keeps the view**, so a link can be shared: `#findings` opens a tab, and `#findings?route=/checkout` opens it filtered. The keys are `q`, `w`, `route`, `sev`, `check`, `gate`, `sup`, `sort` and `dir`. A hash that names an element inside a tab opens that tab and scrolls to the element.
 - **Reference ranges** are drawn from three sources only: a spec's `budgets`, `perf.heavyPageKb` of the config, and the Core Web Vitals "good" limits (LCP 2500 ms, CLS 0.1). A value above its range gets an `H` flag. A metric with no source has no range and no flag; a vital the page never reported reads `not measured`.
 - **Content security policy.** A `<meta>` policy allows only the page's own images and its one inline script (by its hash) and style. The page loads nothing from the network and runs nothing but its own script.
