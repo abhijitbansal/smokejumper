@@ -16,8 +16,8 @@ export function tabCounts(ctx: PageCtx): Record<TabId, { count: number | null; c
     // a perf budget finding can gate, so this is not "advisory"
     performance: { count: groups.filter((g) => g.first.source === 'perf' && g.status !== 'suppressed').length, countLabel: 'findings' },
     network: { count: null },
-    anomalies: report.analysis ? { count: report.analysis.anomalies.length, countLabel: 'anomalies' } : { count: null },
-    review: report.review ? { count: report.review.findings.length + (report.review.judgments?.length ?? 0), countLabel: 'items' } : { count: null },
+    anomalies: { count: report.analysis ? report.analysis.anomalies.length : null },
+    review: { count: report.review ? report.review.findings.length + (report.review.judgments?.length ?? 0) : null },
   };
 }
 

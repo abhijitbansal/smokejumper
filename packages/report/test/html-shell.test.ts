@@ -74,7 +74,7 @@ describe('the shell of report.html', () => {
       anomalies: Array.from({ length: n }, (_, i) => ({ route: '/a', kind: 'n-plus-one' as const, severity: 'medium' as const, confidence: 'high' as const, title: `t${i}`, evidence: 'e', suggestion: 's', cites: ['F1'] })),
     });
     expect(html).toContain('<a href="#anomalies">Anomalies</a>');
-    expect(renderHtml(report([], { analysis: analysis(2) }))).toContain('<a href="#anomalies">Anomalies <b>2</b>');
+    expect(renderHtml(report([], { analysis: analysis(2) }))).toContain('<a href="#anomalies">Anomalies <b>2</b></a>');
     expect(renderHtml(report([], { analysis: analysis(0) }))).toContain('<a href="#anomalies">Anomalies <b>0</b>');
     expect(html).toContain('<a href="#network">Network</a>');
     expect(renderHtml(report([], { analysis: analysis(2) }))).toContain('<a href="#network">Network</a>');
@@ -99,7 +99,7 @@ describe('the shell of report.html', () => {
       reviewer: {}, ingestedAt: '2026-12-10T09:00:00.000Z', findings: [],
       judgments: [{ specId: 'a', route: '/a', invariant: 'i', verdict: 'pass', reason: 'r' }],
     };
-    expect(renderHtml(report([], { review }))).toContain('<a href="#review">Review <b>1</b>');
+    expect(renderHtml(report([], { review }))).toContain('<a href="#review">Review <b>1</b></a>');
     expect(renderHtml(report([]))).toContain('<a href="#review">Review</a>');
   });
 
