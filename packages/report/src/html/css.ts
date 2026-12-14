@@ -65,8 +65,12 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .g th,.g td{padding:14px 6px}
 .g th:first-child,.g td:first-child{width:56px;white-space:nowrap}
 .g code{word-break:normal;overflow-wrap:break-word}
-/* anywhere, so a long route can shrink to what the values leave it instead of widening the table */
-.m code{word-break:normal;overflow-wrap:anywhere}
+/* A word in a table is never split by the page's overflow-wrap:anywhere or the break-all of code: a cell takes the width of its longest word and the table scrolls in its box.
+   Only the message cells of Findings and the other free-text cells keep breaking anywhere, for their long selectors and URLs. */
+th,.m td,.net td,#findings td:not(:nth-child(5)){overflow-wrap:normal}
+.m code,.net code,#findings td:not(:nth-child(5)) code{word-break:normal;overflow-wrap:normal}
+/* the Overview alone lets a long route break anywhere, to shrink to what its values leave it */
+#overview .m code{overflow-wrap:anywhere}
 .g small{display:block;margin-top:2px;font-size:14px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
 .g code{font-size:15px}
 .g small code{font-size:13px;color:var(--muted)}
@@ -109,7 +113,7 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 /* Routes: a line per page pass, and thumbnails that hold their box (120 by 80) before the lazy image loads, so the row keeps its height */
 .r{min-width:60rem}
 .r tbody th small{display:block;margin-top:2px;font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
-.r .pass{display:block;margin-bottom:6px;font-size:14px}
+.r .pass{display:block;margin-bottom:6px;font-size:14px;white-space:nowrap}
 .r .pass b{display:inline-block;min-width:3.2ch;font-weight:700}
 .r .pass .flag{width:22px;height:22px;line-height:18px;font-size:13px;vertical-align:middle}
 .thumb{display:inline-block;margin:0 6px 4px 0;line-height:0;vertical-align:top}
@@ -152,14 +156,15 @@ h2{margin-top:12px}
 }
 /* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
 @media screen and (max-width:899px){
-/* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion) */
+/* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion).
+   Its box is always there and only its glyph and rule are hidden, so the strip is the same width with or without .more and the tabs do not jump at the end of a scroll */
 .tabs ul{width:max-content;min-width:100%}
-.tabs.more ul::after{content:"›";content:"›" / "";position:sticky;right:0;flex:none;margin-left:auto;padding:4px 10px;border-left:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:22px;line-height:1.2}
+.tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;flex:none;margin-left:auto;padding:4px 10px;border-left:1px solid transparent;background:var(--ground);color:transparent;font-size:22px;line-height:1.2}
+.tabs.more ul::after{border-left-color:var(--ink);color:var(--ink)}
 /* the metrics keep their grid, so every heading stays over its values; the band cells shrink to nothing and draw nothing, and the table fits 358 px */
 #overview .m{min-width:0}
 #overview .m .b{width:0;min-width:0}
 #overview .m .b::before,#overview .m .b i,#overview .m .b b{display:none}
-#overview .m tbody th{min-width:6.5rem}
 #overview .m .n.muted{white-space:normal;font-size:12px;font-weight:400}
 /* a column with no flag in it takes no width, so the route keeps room to read */
 #overview .m .f:empty{width:0;padding:0}

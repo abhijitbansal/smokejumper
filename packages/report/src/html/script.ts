@@ -227,6 +227,7 @@ export const SCRIPT = `(function () {
     applyControls();
     applyWidth();
     applyFindings();
+    strip();
   }
 
   function show(id, focus) {

@@ -35,9 +35,11 @@ function cutTo(text: string, max: number): string {
 }
 
 /** `GET /api/x` in a code element, then the status, else the failure, as text. */
-function callItem(call: NetworkCall, tail: string): string {
-  return `<li><code>${e(call.method)} ${e(cutTo(call.path, SHOWN_PATH_MAX))}</code>${tail === '' ? '' : ` ${e(tail)}`}</li>`;
+function callText(call: NetworkCall, tail: string): string {
+  return `<code>${e(call.method)} ${e(cutTo(call.path, SHOWN_PATH_MAX))}</code>${tail === '' ? '' : ` ${e(tail)}`}`;
 }
+
+const callItem = (call: NetworkCall, tail: string): string => `<li>${callText(call, tail)}</li>`;
 
 /** `0`, or a folded list of the failed calls (at most the ones the summary keeps) that says how many more the request log holds. */
 function failedCell(page: NetworkPage): string {
@@ -58,8 +60,9 @@ function thirdPartyCell(page: NetworkPage): string {
 
 function slowestCell(page: NetworkPage): string {
   if (page.slowest.length === 0) return '<td><span class="muted">no timings</span></td>';
-  const items = page.slowest.slice(0, SHOWN_SLOWEST).map((call) =>callItem(call, call.ms === undefined ? '' : fmtMs(call.ms))).join('');
-  return `<td><ol>${items}</ol></td>`;
+  // one call is a plain line: a list of one is numbered "1." and reads as "I."
+  const lines = page.slowest.slice(0, SHOWN_SLOWEST).map((call) => callText(call, call.ms === undefined ? '' : fmtMs(call.ms)));
+  return `<td>${lines.join('<br>')}</td>`;
 }
 
 const logCell = (page: NetworkPage): string => `<td>${isRunPath(page.requestLog) ? `<a href="${relativeHref(page.requestLog)}">requests</a>` : '<span class="muted">none</span>'}</td>`;

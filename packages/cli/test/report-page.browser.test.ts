@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser, Page } from 'playwright';
-import type { Report } from '@smokejumper/core';
+import type { Finding, Report } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -836,6 +836,7 @@ describe('the Overview of report.html after the finish review', () => {
   const MARKER = 20;
   const PHONE = 390;
   const ONE_LINE_ROW = 45;
+  const PASS_LINE_MAX = 32;
   const PHONE_ROUTE_MIN = 100; // px: about 12 characters of the route a line
   let browser: Browser;
   let server: TestServer;
@@ -845,12 +846,21 @@ describe('the Overview of report.html after the finish review', () => {
     // and /checkout/confirmation the long route and the numbers of a real capture (24 ms, 173 KB, 37 requests)
     const base = sheetReport();
     const page = (route: string, lcpMs: number) => ({ route, url: `http://localhost:3100${route}`, viewport: 1440, kind: 'page' as const, status: 200, durationMs: 800, metrics: { lcpMs, cls: 0, inpMs: null, ttfbMs: 20 } });
-    const report: Report = { ...base, pages: [...base.pages, page('/r4', 1000), page('/checkout/confirmation', 24)] };
+    // /perf/heavy-page is the long route of a real run, with the check ids that split in its capture ("duplicate-requests", "perf heavy-page")
+    const heavy = (i: number, over: Partial<Finding>): Finding => ({
+      ...base.findings[1]!, id: `h${String(i).padStart(11, '0')}`, fingerprint: `h${i}`.padEnd(64, 'e'), groupKey: `h${i}`.padEnd(64, 'f'), route: '/perf/heavy-page', url: 'http://localhost:3100/perf/heavy-page', ...over,
+    });
+    const findings = [
+      ...base.findings,
+      heavy(1, { source: 'duplicate-requests', message: 'GET /api/cart was requested 2 times within 0 ms' }),
+      heavy(2, { source: 'perf', gating: false, severity: 'low', viewports: [1440], message: 'The page transfers 3774.0 KB', details: { ruleId: 'heavy-page', actual: 3_864_576, threshold: 3_145_728, unit: 'bytes' } }),
+    ];
+    const report: Report = { ...base, findings, pages: [...base.pages, page('/r4', 1000), page('/checkout/confirmation', 24), page('/perf/heavy-page', 900)] };
     const network = (route: string, requests: number, transferBytes: number) => ({
       route, viewport: 1440, requestLog: 'requests/x@1440.json', requests, transferBytes, failedCount: 0, failed: [], slowest: [], thirdParty: { requests: 0, transferBytes: 0, share: 0 },
     });
     const extras = sheetExtras();
-    const withNetwork: ReportExtras = { ...extras, network: { pages: [...(extras.network?.pages ?? []), network('/r4', 12, 500_000), network('/checkout/confirmation', 37, 177_000)], notAnalyzed: extras.network?.notAnalyzed ?? [] } };
+    const withNetwork: ReportExtras = { ...extras, network: { pages: [...(extras.network?.pages ?? []), network('/r4', 12, 500_000), network('/checkout/confirmation', 37, 177_000), network('/perf/heavy-page', 41, 3_864_576)], notAnalyzed: extras.network?.notAnalyzed ?? [] } };
     server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-finish-'), report, withNetwork) });
   });
   afterAll(async () => {
@@ -858,11 +868,11 @@ describe('the Overview of report.html after the finish review', () => {
     await server?.close();
   });
 
-  async function open(width: number, height = HEIGHT): Promise<{ page: Page; close(): Promise<void> }> {
+  async function open(width: number, height = HEIGHT, hash = ''): Promise<{ page: Page; close(): Promise<void> }> {
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
     await blockNonLoopback(context);
     const page = await context.newPage();
-    await page.goto(`${server.url}/report.html`);
+    await page.goto(`${server.url}/report.html${hash}`);
     return { page, close: () => context.close() };
   }
 
@@ -1007,68 +1017,147 @@ describe('the Overview of report.html after the finish review', () => {
     const { page, close } = await open(PHONE, 844);
     try {
       await page.emulateMedia({ media: 'print' });
-      const seen = await page.evaluate(() => ({
-        band: getComputedStyle(document.querySelector('#overview .m td.b i')!).display,
-        arrow: getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content,
-      }));
-      expect(seen.band).toBe('block');
+      const seen = await page.evaluate(() => {
+        const fill = document.querySelector('#overview .m td.b i')!.getBoundingClientRect();
+        return { fill: { width: fill.width, height: fill.height }, arrow: getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content };
+      });
+      // the band is drawn (a 12 px strip with a width), where the phone rule would give it no box at all
+      expect(seen.fill.height).toBe(STRIP);
+      expect(seen.fill.width).toBeGreaterThan(0);
       expect(seen.arrow).toBe('none');
     } finally {
       await close();
     }
   });
 
-  it('at 390 the tab strip scrolls and a fixed arrow at its right edge says so; at 1440 it does not scroll and has no arrow', async () => {
-    /** What the strip holds, and what is under a point 10 px inside its right edge on the row of the tabs. */
-    const strip = async (width: number, height: number) => {
-      const { page, close } = await open(width, height);
-      try {
-        return await page.locator('nav.tabs').evaluate((nav) => {
-          const list = nav.querySelector('ul')!;
-          const bar = nav.getBoundingClientRect();
-          const row = list.getBoundingClientRect();
-          const under = document.elementFromPoint(bar.right - 10, row.top + row.height / 2);
-          return { scrolls: nav.scrollWidth > nav.clientWidth, arrow: getComputedStyle(list, '::after').content, underPoint: under?.tagName ?? null };
-        });
-      } finally {
-        await close();
-      }
-    };
-    const narrow = await strip(PHONE, 844);
-    expect(narrow.scrolls).toBe(true);
-    expect(narrow.arrow).toContain('›');
-    // the point is over the arrow (it belongs to the list), not over the cut-off tab beneath
-    expect(narrow.underPoint).toBe('UL');
-    // control: with room the tabs fit, so there is nothing to point at
-    const wide = await strip(WIDE, HEIGHT);
-    expect(wide.scrolls).toBe(false);
-    expect(wide.arrow).not.toContain('›');
+  /** The strip of tabs: whether the last tab is beyond its edge, and whether the arrow is drawn (its glyph is transparent until there is more to scroll to). */
+  const stripState = (page: Page) =>
+    page.locator('nav.tabs').evaluate((nav) => {
+      const list = nav.querySelector('ul')!;
+      const last = nav.querySelector('li:last-child a')!.getBoundingClientRect();
+      const after = getComputedStyle(list, '::after');
+      return { lastTabBeyondEdge: last.right > nav.getBoundingClientRect().right + 0.5, arrowContent: after.content, arrowDrawn: after.content !== 'none' && after.color !== 'rgba(0, 0, 0, 0)', scrollWidth: nav.scrollWidth };
+    });
+
+  it.each([
+    ['390', PHONE, true],
+    ['600', 600, null], // the seven tabs are about this wide: the arrow must agree with the strip, whichever way it falls
+    ['899', 899, false],
+  ])('at %s px the arrow is drawn exactly when the last tab is out of reach', async (_label, width, overflows) => {
+    const { page, close } = await open(width, 844);
+    try {
+      const seen = await stripState(page);
+      if (overflows !== null) expect(seen.lastTabBeyondEdge).toBe(overflows);
+      expect(seen.arrowDrawn).toBe(seen.lastTabBeyondEdge);
+    } finally {
+      await close();
+    }
   });
 
-  it('under 900 the arrow shows only while the strip overflows, and goes when it is scrolled to its end', async () => {
-    const arrowShown = (page: Page) => page.locator('nav.tabs').evaluate((nav) => ({ scrolls: nav.scrollWidth > nav.clientWidth, arrow: getComputedStyle(nav.querySelector('ul')!, '::after').content.includes('›') }));
-    for (const width of [PHONE, 600, 899]) {
-      const { page, close } = await open(width, 844);
+  it('at 1440 the strip has no arrow', async () => {
+    const { page, close } = await open(WIDE);
+    try {
+      expect((await stripState(page)).arrowContent).toBe('none');
+    } finally {
+      await close();
+    }
+  });
+
+  it('the arrow goes at the end of the scroll without moving the tabs, and returns at the start', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      const start = await stripState(page);
+      expect(start.arrowDrawn).toBe(true);
+      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
+      // the script answers the scroll event; poll the style, no timer
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').color === 'rgba(0, 0, 0, 0)');
+      const end = await page.locator('nav.tabs').evaluate((nav) => ({ atEnd: nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 1, scrollWidth: nav.scrollWidth }));
+      expect(end.atEnd).toBe(true);
+      // the arrow's box stays, so the strip is as wide as it was and the tabs do not jump
+      expect(end.scrollWidth).toBe(start.scrollWidth);
+      // control: back at the start the arrow returns
+      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = 0; });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').color !== 'rgba(0, 0, 0, 0)');
+    } finally {
+      await close();
+    }
+  });
+
+  it('a click on the last tab leaves the strip at its end, with no arrow', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      await page.getByRole('tab', { name: /^Review/ }).click();
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').color === 'rgba(0, 0, 0, 0)');
+      expect((await stripState(page)).lastTabBeyondEdge).toBe(false);
+    } finally {
+      await close();
+    }
+  });
+
+  /** The words, split after a space, a slash or a hyphen, whose letters a text node of `selector` shows on more than one line. */
+  const brokenWords = (page: Page, selector: string) =>
+    page.evaluate((sel) => {
+      const broken: string[] = [];
+      for (const el of document.querySelectorAll(sel)) {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const word of (node.textContent ?? '').matchAll(/[^\s/-]+[\s/-]?/g)) {
+            const range = document.createRange();
+            range.setStart(node, word.index);
+            range.setEnd(node, word.index + word[0].length);
+            if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) broken.push(word[0]);
+          }
+        }
+      }
+      return broken;
+    }, selector);
+
+  it.each([
+    ['1440', WIDE, HEIGHT],
+    ['390', PHONE, 844],
+  ])('at %s the Findings table breaks no word in its route, width, check and evidence cells or its headings', async (_label, width, height) => {
+    const { page, close } = await open(width, height, '#findings');
+    try {
+      const cells = '#findings tbody td:nth-child(2), #findings tbody td:nth-child(3), #findings tbody td:nth-child(4), #findings tbody td:nth-child(6), #findings thead th';
+      // a positive control: the table has the long route of the fixture, and the check ids that split in the capture
+      const text = await page.locator('#findings tbody').innerText();
+      for (const word of ['/perf/heavy-page', 'duplicate-requests']) expect(text).toContain(word);
+      expect(await brokenWords(page, cells)).toEqual([]);
+      if (width === PHONE) {
+        // the table scrolls inside its box instead of crushing its columns
+        const box = await page.locator('#findings .scroll').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+        expect(box.scroll).toBeGreaterThan(box.client);
+        const route = await page.locator('#findings tbody tr', { hasText: '/perf/heavy-page' }).first().locator('td:nth-child(2)').evaluate((td) => ({ cell: td.getBoundingClientRect().width, text: td.querySelector('code')!.getBoundingClientRect().width }));
+        expect(route.cell).toBeGreaterThanOrEqual(route.text);
+      }
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    ['1440', WIDE, HEIGHT],
+    ['390', PHONE, 844],
+  ])('at %s the route of a row of the Routes, Performance and Network tabs is not broken inside a word', async (_label, width, height) => {
+    for (const tab of ['routes', 'performance', 'network']) {
+      const { page, close } = await open(width, height, `#${tab}`);
       try {
-        const seen = await arrowShown(page);
-        // the arrow is there exactly when there is more to scroll to
-        expect(seen.arrow, `${width} px`).toBe(seen.scrolls);
-        if (width === PHONE) expect(seen.scrolls).toBe(true);
-        if (width === 899) expect(seen).toEqual({ scrolls: false, arrow: false }); // the 7 tabs fit just under the desktop layout
+        // a positive control: the long route is in the tab's rows, so the check below has something to see
+        expect(await page.locator(`#${tab} tbody th`).allInnerTexts()).toContain('/perf/heavy-page');
+        expect(await brokenWords(page, `#${tab} tbody th`), tab).toEqual([]);
       } finally {
         await close();
       }
     }
-    const { page, close } = await open(PHONE, 844);
+  });
+
+  it('at 1440 a page pass of the Routes tab is on one line', async () => {
+    const { page, close } = await open(WIDE, HEIGHT, '#routes');
     try {
-      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
-      // the script answers the scroll event; poll the style, no timer
-      await page.waitForFunction(() => !getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content.includes('›'));
-      const end = await page.locator('nav.tabs').evaluate((nav) => ({ atEnd: nav.scrollLeft + nav.clientWidth >= nav.scrollWidth - 1 }));
-      expect(end.atEnd).toBe(true);
-      // control: back at the start the arrow returns
-      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = 0; });
-      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content.includes('›'));
+      const passes = await page.locator('#routes .pass').evaluateAll((els) => els.map((el) => ({ text: el.textContent, height: el.getBoundingClientRect().height })));
+      expect(passes.length).toBeGreaterThanOrEqual(3);
+      // a line is 14 px of text at 1.4 and a 22 px flag; a wrapped pass is twice that
+      for (const p of passes) expect(p.height, p.text ?? '').toBeLessThan(PASS_LINE_MAX);
     } finally {
       await close();
     }

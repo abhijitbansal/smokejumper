@@ -40,7 +40,9 @@ describe('the Network tab', () => {
     expect(row).toContain('<td class="n">31</td>');
     expect(row).toContain('<td class="n">1.1 MB</td>');
     expect(row).toContain('13 % of bytes, 4 requests');
-    expect(row).toContain('<ol><li><code>GET /api/plans?currency=eur</code> 900 ms</li></ol>');
+    // one call is a plain line: a list of one would be numbered "1." and read as "I."
+    expect(row).toContain('<td><code>GET /api/plans?currency=eur</code> 900 ms</td>');
+    expect(row).not.toContain('<ol>');
     expect(row).toContain('<a href="requests/products@375.json">requests</a>');
     // the panel says how many page passes it holds, and the table names its columns in the order of the row
     expect(html).toContain('>Requests by page <span>1 page pass</span></h2>');
@@ -53,7 +55,7 @@ describe('the Network tab', () => {
     const long = '/api/' + 'b'.repeat(115); // 120 characters
     expect(exact).toHaveLength(36);
     const row = onlyRow(withNetwork([net({ failedCount: 1, failed: [call({ path: long, status: 500 })], slowest: [call({ path: exact })] })]));
-    expect(row).toContain(`<li><code>GET ${exact}</code> 900 ms</li>`);
+    expect(row).toContain(`<td><code>GET ${exact}</code> 900 ms</td>`);
     expect(row).toContain(`<li><code>GET /api/${'b'.repeat(30)}…</code> 500</li>`);
     expect(row).not.toContain('b'.repeat(31));
     // boundary: one character more is cut
@@ -70,7 +72,7 @@ describe('the Network tab', () => {
   it('a pass row shows its slowest call only; the others stay in the request log', () => {
     const slowest = [call({ path: '/api/first', ms: 900 }), call({ path: '/api/second', ms: 800 }), call({ path: '/api/third', ms: 700 })];
     const row = onlyRow(withNetwork([net({ slowest })]));
-    expect(row).toContain('<ol><li><code>GET /api/first</code> 900 ms</li></ol>');
+    expect(row).toContain('<td><code>GET /api/first</code> 900 ms</td>');
     expect(row).not.toContain('/api/second');
     expect(row).not.toContain('/api/third');
     expect(row).toContain('<a href="requests/products@375.json">requests</a>');
