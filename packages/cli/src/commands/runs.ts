@@ -1,9 +1,9 @@
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Command } from 'commander';
 import type { Io } from '../io';
 import { plainLine } from '../text';
 import { runsDirOf, scanRuns, type RunLocation } from './run-ref';
+import { readRunFile } from './run-files';
 import { guarded, type GlobalOptions } from './shared';
 
 export interface RunEntry extends RunLocation {
@@ -34,11 +34,15 @@ const RUN_ID_TIME = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-/;
 
 type Read = { state: 'missing' } | { state: 'unreadable' } | { state: 'ok'; value: unknown };
 
-/** A JSON file, told apart as absent (`ENOENT`) or unreadable (not JSON, a directory, a permission). */
-async function readJson(path: string): Promise<Read> {
+/**
+ * A JSON file of a run, told apart as absent (`ENOENT`) or unreadable (not JSON, a directory, a permission, and what
+ * `readRunFile` refuses: a link, a pipe or other file that is not a regular file, one over 20 MB, one that resolves outside
+ * the run). A run folder may be a downloaded artifact: a pipe must not hang the listing (D270).
+ */
+async function readJson(dir: string, rel: string): Promise<Read> {
   let text: string;
   try {
-    text = await readFile(path, 'utf8');
+    text = await readRunFile(dir, rel);
   } catch (e) {
     return (e as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'missing' } : { state: 'unreadable' };
   }
@@ -81,12 +85,12 @@ type Found = { kind: 'entry'; entry: RunEntry } | { kind: 'warning'; text: strin
 
 /** One run directory: its report.json, else its plan pack, else nothing (a run in progress, or the model log of a plain `plan`). */
 async function readRun(location: RunLocation): Promise<Found> {
-  const report = await readJson(join(location.dir, 'report.json'));
+  const report = await readJson(location.dir, 'report.json');
   if (report.state !== 'missing') {
     const entry = report.state === 'ok' ? entryFromReport(location, report.value) : null;
     return entry === null ? { kind: 'warning', text: `${location.ref}: report.json could not be read` } : { kind: 'entry', entry };
   }
-  const pack = await readJson(join(location.dir, 'plan', 'pack.json'));
+  const pack = await readJson(location.dir, join('plan', 'pack.json'));
   if (pack.state === 'missing') return { kind: 'skip' };
   const entry = pack.state === 'ok' ? entryFromPack(location, pack.value) : null;
   return entry === null ? { kind: 'warning', text: `${location.ref}: plan/pack.json could not be read` } : { kind: 'entry', entry };

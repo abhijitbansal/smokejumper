@@ -770,6 +770,16 @@ describe('review never writes through a symbolic link in the run folder (D270)',
     expect(await readdir(join(dir, 'review'))).toEqual(['pack.md']);
   });
 
+  it('a page text that is a link to a file that does not exist (yet) is not named in the pack', async () => {
+    const { cwd, dir } = await project();
+    await rm(join(dir, 'snapshots', 'pricing@1440.yml'));
+    await symlink('/nonexistent-smokejumper-target/secret.yml', join(dir, 'snapshots', 'pricing@1440.yml'));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('warning: /pricing at 1440: snapshots/pricing@1440.yml: resolves outside the run folder and is left out of the pack\n');
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('pricing@1440.yml');
+  });
+
   it('a screenshot and a page text that are links to files outside the run are not named in the pack', async () => {
     const { cwd, dir } = await project();
     const { file } = await outsideFolder();

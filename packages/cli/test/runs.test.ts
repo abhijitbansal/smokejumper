@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -252,6 +253,46 @@ describe('smokejumper runs', () => {
     const { runs, warnings } = await listRuns(runsDir);
     expect(runs.map((r) => r.ref)).toEqual(['20261212-090000-0001']);
     expect(warnings).toEqual(['20261213-101500-a1b2: report.json could not be read']);
+  });
+
+  describe('a run file that is not a regular file of the run is skipped with a warning and never opened (D270)', () => {
+    const OLDER = '20261212-090000-0001';
+    const NEWER = '20261213-101500-a1b2';
+
+    it.skipIf(process.platform === 'win32')('a report.json that is a named pipe (a read of it would wait for ever)', async () => {
+      const cwd = await makeTempDir('sj-runs-');
+      const runsDir = join(cwd, '.smokejumper', 'runs');
+      await writeReport(runsDir, OLDER, {});
+      await mkdir(join(runsDir, NEWER), { recursive: true });
+      execFileSync('mkfifo', [join(runsDir, NEWER, 'report.json')]);
+      const { runs, warnings } = await listRuns(runsDir);
+      expect(runs.map((r) => r.ref)).toEqual([OLDER]);
+      expect(warnings).toEqual([`${NEWER}: report.json could not be read`]);
+    }, 20_000);
+
+    it.skipIf(process.platform === 'win32')('a plan/pack.json that is a named pipe', async () => {
+      const cwd = await makeTempDir('sj-runs-');
+      const runsDir = join(cwd, '.smokejumper', 'runs');
+      await writeReport(runsDir, OLDER, {});
+      await mkdir(join(runsDir, NEWER, 'plan'), { recursive: true });
+      execFileSync('mkfifo', [join(runsDir, NEWER, 'plan', 'pack.json')]);
+      const { runs, warnings } = await listRuns(runsDir);
+      expect(runs.map((r) => r.ref)).toEqual([OLDER]);
+      expect(warnings).toEqual([`${NEWER}: plan/pack.json could not be read`]);
+    }, 20_000);
+
+    it('a report.json that is a link to a valid report outside the run', async () => {
+      const cwd = await makeTempDir('sj-runs-');
+      const runsDir = join(cwd, '.smokejumper', 'runs');
+      await writeReport(runsDir, OLDER, {});
+      // the report that the link points at would list as a run of its own if it were read
+      await writeReport(join(cwd, 'elsewhere'), 'x', {});
+      await mkdir(join(runsDir, NEWER), { recursive: true });
+      await symlink(join(cwd, 'elsewhere', 'x', 'report.json'), join(runsDir, NEWER, 'report.json'));
+      const { runs, warnings } = await listRuns(runsDir);
+      expect(runs.map((r) => r.ref)).toEqual([OLDER]);
+      expect(warnings).toEqual([`${NEWER}: report.json could not be read`]);
+    });
   });
 
   it('a plan pack that cannot be read is skipped with a warning, and a run with no report or pack without one', async () => {

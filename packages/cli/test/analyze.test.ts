@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { cp, lstat, mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -642,6 +643,14 @@ describe('analyze never writes through a symbolic link in the run folder (D270)'
       expect(r).toMatchObject({ code: 2, stderr: `error: cannot read ${join(newer, 'summary.md')}: it is not a regular file\n` });
     });
 
+    it.skipIf(process.platform === 'win32')('summary.md that is a named pipe: exit 2 at once, it is never opened', async () => {
+      const { newer, run } = await ingestable();
+      await rm(join(newer, 'summary.md'));
+      execFileSync('mkfifo', [join(newer, 'summary.md')]);
+      const r = await run();
+      expect(r).toMatchObject({ code: 2, stderr: `error: cannot read ${join(newer, 'summary.md')}: it is not a regular file\n` });
+    }, 20_000);
+
     it('summary.md over 20 MB: exit 2, it is not read', async () => {
       const { newer, run } = await ingestable();
       await truncate(join(newer, 'summary.md'), TWENTY_MB + 1);
@@ -664,6 +673,34 @@ describe('analyze never writes through a symbolic link in the run folder (D270)'
       expect((await lstat(join(newer, 'report.html'))).isFile()).toBe(true);
       expect(await readFile(join(newer, 'report.html'), 'utf8')).not.toBe(outside.bytes);
     });
+  });
+
+  it('the default compare run skips a sibling whose report.json is a link and takes the older valid run', async () => {
+    const { cwd, runsDir, newer } = await twoRuns();
+    const middle = '20261213-101000-a1b9';
+    const { file } = await outsideFolder();
+    await writeFile(file, await readFile(join(newer, 'report.json'), 'utf8'));
+    const dir = await writeRun(runsDir, `pr-42/${middle}`, reportOf(middle, [pageOf('/a', 1440)]), {});
+    await rm(join(dir, 'report.json'));
+    await symlink(file, join(dir, 'report.json'));
+    const r = await analyze(cwd, []);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`warning: pr-42/${middle}: report.json could not be read\ncompared with ${OLDER_REF} (the previous run of group pr-42)\n`);
+    expect((await statsOf(newer)).compare).toMatchObject({ how: 'group', run: { ref: OLDER_REF } });
+  });
+
+  it('a screenshot that is a link to a file that does not exist (yet) is not named in the pack', async () => {
+    const target = '/nonexistent-smokejumper-target/secret.png';
+    const cwd = await makeTempDir('sj-analyze-');
+    const runsDir = join(cwd, '.smokejumper', 'runs');
+    const id = '20261213-100000-a1b1';
+    const dir = await writeRun(runsDir, id, reportOf(id, [pageOf('/a', 1440, { screenshot: 'screenshots/a@1440.png' })]), { 'requests/a@1440.json': [entry()] });
+    await mkdir(join(dir, 'screenshots'));
+    await symlink(target, join(dir, 'screenshots', 'a@1440.png'));
+    const r = await analyze(cwd, []);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('warning: /a at 1440: screenshots/a@1440.png: resolves outside the run folder and is left out of the pack\n');
+    expect(await readFile(join(dir, 'analysis', 'pack.md'), 'utf8')).not.toContain('a@1440.png');
   });
 
   it('a screenshot that is a link to a file outside the run is not named in the pack', async () => {

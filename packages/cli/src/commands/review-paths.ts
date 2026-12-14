@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises';
+import { lstat, realpath } from 'node:fs/promises';
 import { isAbsolute, normalize, relative, resolve, sep } from 'node:path';
 import type { Report } from '@smokejumper/core';
 import { plainLine } from '../text';
@@ -33,15 +33,20 @@ export function isInside(root: string, path: string): boolean {
 
 /**
  * The files of the run that a pack names are checked by their path alone (`checkRunPath`); this says whether the real path of
- * one that exists lies outside the run, which is what a symbolic link out of the run does (D270). A file that is missing, or
- * whose real path cannot be read, is not "outside": the pack names it as before and the reader finds it missing.
- * `realRunDir` is `realpath(runDir)`; `rel` has passed `checkRunPath`.
+ * one lies outside the run, which is what a symbolic link out of the run does (D270). A file that is not there at all is not
+ * "outside": the pack names it as before and the reader finds it missing. An entry that is there but whose real path cannot be
+ * resolved (a link to a target that does not exist yet, or one in a folder this process may not read) counts as outside: the
+ * reader of the pack may resolve it later or with other rights. `realRunDir` is `realpath(runDir)`; `rel` has passed `checkRunPath`.
  */
 export async function resolvesOutsideRun(realRunDir: string, runDir: string, rel: string): Promise<boolean> {
+  const path = resolve(runDir, rel);
   try {
-    return !isInside(realRunDir, await realpath(resolve(runDir, rel)));
+    return !isInside(realRunDir, await realpath(path));
   } catch {
-    return false;
+    return lstat(path).then(
+      () => true,
+      () => false,
+    );
   }
 }
 
