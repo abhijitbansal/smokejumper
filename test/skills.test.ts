@@ -1,10 +1,11 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 // The root has no `yaml` dependency of its own (D10 gave it to @smokejumper/spec), so take that copy.
 import { parse } from '../packages/spec/node_modules/yaml';
 import { REVIEW_CATEGORIES, REVIEW_VERDICTS, reviewAnswerSchema } from '../packages/core/src/review-schema';
 import { root } from './helpers/cli-docs';
+import { brokenLinks } from './helpers/links';
 
 /**
  * Every folder of `skills/` is an Agent Skill that Claude Code, Codex, GitHub Copilot and others load
@@ -79,20 +80,6 @@ function harnessToolProblems(text: string): string[] {
     if (hit) problems.push(`line ${at}: names a harness tool (${hit[0]})`);
   });
   return problems;
-}
-
-const LINK = /\[[^\]\n]*\]\(([^)\s]+)\)/g;
-
-/** Relative Markdown links of `text` (read from `file`) whose target does not exist. */
-function brokenLinks(text: string, file: string): string[] {
-  const broken: string[] = [];
-  for (const match of text.matchAll(LINK)) {
-    const target = match[1] as string;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('#')) continue;
-    const path = decodeURI(target.split('#')[0] as string);
-    if (!existsSync(resolve(dirname(file), path))) broken.push(target);
-  }
-  return broken;
 }
 
 const skills = loadSkills();
@@ -424,6 +411,9 @@ describe('the install offer of the skill (D235)', () => {
     expect(review).toContain(`smokejumper@${version}`); // positive control
     expect(stalePins(review)).toEqual([]);
     expect(stalePins(readFileSync(join(root, 'README.md'), 'utf8'))).toEqual([]);
+    const quickstart = readFileSync(join(root, 'docs', 'quickstart.md'), 'utf8');
+    expect(quickstart).toContain(`playwright@${playwright}`); // positive control
+    expect(stalePins(quickstart)).toEqual([]);
   });
 
   it('the install guards fire on made-up lines', () => {

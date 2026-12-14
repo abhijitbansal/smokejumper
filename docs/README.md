@@ -7,6 +7,7 @@
 | [Branch review](branch-review-GPT-6.2-Astra-Medium-Thinking.md) | Companion review of PR gating, security and milestone readiness. |
 | [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run (planned, not in 0.1.0); design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
+| [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, exit codes, environment variables. |
 | [specs.md](specs.md) | The spec file format, suppressions, flows and invariants, drafts and approval. |
 | [config.md](config.md) | Every config key and default, auth setup scripts, `.ts` versus `.mts`. |
@@ -23,4 +24,4 @@
 | [superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](superpowers/specs/2026-12-03-smokejumper-v0.1-design.md) | Historical design record for v0.1. |
 | [superpowers/plans/2026-12-03-smokejumper-v0.1.md](superpowers/plans/2026-12-03-smokejumper-v0.1.md) | Historical task plan for v0.1. |
 
-Outside `docs/`: [../README.md](../README.md) (quickstart), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) and [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md).
+Outside `docs/`: [../README.md](../README.md) (overview), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) and [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md).
