@@ -171,6 +171,39 @@ describe('listRoutes', () => {
     expect(routes).toEqual([{ route: '/products/1', sources: ['crawl', 'spec'], specId: 'product', dynamic: false }]);
   });
 
+  it.each([['vite'], ['generic']])('joins a spec with a route pattern to every crawl-only row it matches in a %s project, and to no other', (framework) => {
+    const projectRoot = project({ 'src/main.ts': 'export {};\n' });
+
+    const { routes } = listRoutes({
+      projectRoot,
+      framework,
+      specs: [spec('product', '/products/[id]', '/products/1')],
+      crawled: ['/products/1', '/products/2', '/about'],
+    });
+
+    expect(routes).toEqual([
+      { route: '/about', sources: ['crawl'], specId: null, dynamic: false },
+      { route: '/products/1', sources: ['crawl', 'spec'], specId: 'product', dynamic: false },
+      { route: '/products/2', sources: ['crawl', 'spec'], specId: 'product', dynamic: false },
+    ]);
+  });
+
+  it('gives a crawl-only row matched by two patterns the first spec in id order', () => {
+    const projectRoot = project({ 'src/main.ts': 'export {};\n' });
+
+    const { routes } = listRoutes({
+      projectRoot,
+      framework: 'vite',
+      specs: [spec('b-wide', '/p/[id]', '/p/1'), spec('a-wide', '/p/[slug]', '/p/1')],
+      crawled: ['/p/1', '/p/2'],
+    });
+
+    expect(routes.map((r) => [r.route, r.specId])).toEqual([
+      ['/p/1', 'a-wide'],
+      ['/p/2', 'a-wide'],
+    ]);
+  });
+
   it('keeps the first spec in id order as the row spec and ignores a trailing slash', () => {
     const projectRoot = project(NEXT);
 

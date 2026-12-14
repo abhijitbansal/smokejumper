@@ -93,18 +93,22 @@ export function listRoutes(opts: {
     rowFor(serving === null ? path : prefixBasePath(serving, basePath)).crawl = true;
   }
 
-  // 3. Specs in id order: the first row with the spec's route, an adapter row the matcher selects it for, or a crawl-only row its pattern matches.
+  // 3. Specs in id order: the first row with the spec's route, an adapter row the matcher selects it for, or a new row for its route;
+  // and every crawl-only row its pattern matches, so each crawled path a dynamic spec covers shows the spec.
   const matcher = createSpecMatcher(opts.specs, pageRoutes, basePath);
   for (const spec of [...opts.specs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
     const specRoute = trimSlash(spec.frontmatter.route);
     const candidates = ordered();
+    const crawlOnly = candidates.filter((r) => r.pageRoute === null && r.crawl && routeMatches(specRoute, r.route));
     const row =
       candidates.find((r) => r.route === specRoute) ??
       candidates.find((r) => r.pageRoute !== null && matcher(r.pageRoute).includes(spec.id)) ??
-      candidates.find((r) => r.pageRoute === null && r.crawl && routeMatches(specRoute, r.route)) ??
+      crawlOnly[0] ??
       rowFor(specRoute);
-    row.spec = true;
-    row.specId ??= spec.id;
+    for (const covered of new Set([row, ...crawlOnly])) {
+      covered.spec = true;
+      covered.specId ??= spec.id;
+    }
   }
 
   const hasPageRouterFiles = unroutable > 0;
