@@ -54,7 +54,7 @@ Then follow the [README quickstart](README.md#2-install-chromium) from step 2. R
 
 - Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
 - The version is `0.0.0` until a release.
-- The tarball holds `dist/`, the two skills (`skills/smokejumper/SKILL.md` and `skills/smokejumper-review/`, with its `references/`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
+- The tarball holds `dist/`, the skill (`skills/smokejumper/SKILL.md` and its `references/`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
 - Its type declarations (`dist/index.d.ts`) import no module, so `defineConfig` is typed with no `@smokejumper/*` package installed (D55; `packages/cli/test/packaging.test.ts` runs `tsc` on a config to prove it).
 
 ## Layout and the package graph
@@ -71,7 +71,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | `packages/report` | `@smokejumper/report`: the JSON, HTML, JUnit and Markdown renderers and the GitHub comment upsert. |
 | `packages/cli` | `smokejumper`: the commands; the only built and published package. |
 | `action/` | The composite GitHub Action: unreleased, never run on a real runner, not part of 0.1.0 (D196). |
-| `skills/smokejumper/`, `skills/smokejumper-review/` | The two skills (the QA run, and the AI review that works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries both. |
+| `skills/smokejumper/` | The skill (QA run, AI review and the command reference; works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries it. |
 | `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
 | `fixtures/held-out-vite/` | The Vite and React held-out fixture: other bugs and traps, scored separately (D165). |
 | `scripts/` | The eval and fixture scripts. |

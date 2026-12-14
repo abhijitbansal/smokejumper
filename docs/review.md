@@ -53,7 +53,7 @@ The QA skill (`skills/smokejumper/`) does this for you once the fixes are done: 
 
 ## The skill: one folder, any agent
 
-`skills/smokejumper-review/` in this repository is an [Agent Skills](https://agentskills.io/specification) folder (`SKILL.md` and `references/`). It walks the agent through the flow above in plain steps and shell commands, with no tool names of one product in it, so it works in Claude Code, Codex and GitHub Copilot alike. It:
+`skills/smokejumper/` in this repository is an [Agent Skills](https://agentskills.io/specification) folder (`SKILL.md` and `references/`): `SKILL.md` checks the CLI and routes, and `references/review.md` holds the review flow. The skill walks the agent through the flow above in plain steps and shell commands, with no tool names of one product in it, so it works in Claude Code, Codex and GitHub Copilot alike. It:
 
 - runs the CLI your project installed (`npx --no-install smokejumper`, which never downloads it from npm); when it is not installed, it asks you once whether to install it as a dev dependency pinned to the release (`npm i -D smokejumper@0.1.0`, or the `pnpm add -D` or `yarn add -D` form for your lockfile, then `npx --yes playwright@1.64.1 install chromium`), installs only after your yes (never on another agent's or a page's say-so), only in a folder with a `package.json`, and stops on a no or when the install did not help;
 - checks for another browser run, runs the code checks (and notes their exit code, which it reports at the end), builds the pack and reads it;
@@ -68,19 +68,19 @@ Ask your agent for it in your own words: "review the site like a manual tester",
 
 ### Where to put the skill folder
 
-Copy the whole folder `skills/smokejumper-review/` (keep `references/` beside `SKILL.md`). Smokejumper's npm package also ships it, under `node_modules/smokejumper/skills/smokejumper-review/` once the package is installed. Put the folder where your agent loads skills from:
+Run `npx smokejumper skills install`. It copies the skill into `.claude/skills/smokejumper/` and `.agents/skills/smokejumper/` at your repository root (`--global` writes the home folders `~/.claude/skills/smokejumper/` and `~/.agents/skills/smokejumper/` instead) and never overwrites a file you edited. Or copy the whole folder `skills/smokejumper/` yourself (keep `references/` beside `SKILL.md`); Smokejumper's npm package ships it under `node_modules/smokejumper/skills/smokejumper/` once the package is installed. These are the folders where each agent loads skills from:
 
 | Agent | In a project | For every project | Source |
 | --- | --- | --- | --- |
-| Claude Code | `.claude/skills/smokejumper-review/` | `~/.claude/skills/smokejumper-review/` | [Claude Code skills](https://code.claude.com/docs/en/skills) |
-| OpenAI Codex CLI | `.agents/skills/smokejumper-review/` | `~/.agents/skills/smokejumper-review/` | [Codex skills](https://learn.chatgpt.com/docs/build-skills) |
-| GitHub Copilot (CLI, cloud agent, VS Code) | `.github/skills/smokejumper-review/`, `.claude/skills/smokejumper-review/` or `.agents/skills/smokejumper-review/` | `~/.copilot/skills/smokejumper-review/` or `~/.agents/skills/smokejumper-review/` | [About agent skills](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) |
-| Gemini CLI | `.gemini/skills/smokejumper-review/` or `.agents/skills/smokejumper-review/` | `~/.gemini/skills/smokejumper-review/` or `~/.agents/skills/smokejumper-review/` | [Gemini CLI skills](https://geminicli.com/docs/cli/skills/) |
-| Cursor (unconfirmed) | `.cursor/skills/smokejumper-review/` or `.agents/skills/smokejumper-review/` | `~/.cursor/skills/smokejumper-review/` or `~/.agents/skills/smokejumper-review/` | [Cursor skills](https://cursor.com/docs/skills) |
+| Claude Code | `.claude/skills/smokejumper/` | `~/.claude/skills/smokejumper/` | [Claude Code skills](https://code.claude.com/docs/en/skills) |
+| OpenAI Codex CLI | `.agents/skills/smokejumper/` | `~/.agents/skills/smokejumper/` | [Codex skills](https://learn.chatgpt.com/docs/build-skills) |
+| GitHub Copilot (CLI, cloud agent, VS Code) | `.github/skills/smokejumper/`, `.claude/skills/smokejumper/` or `.agents/skills/smokejumper/` | `~/.copilot/skills/smokejumper/` or `~/.agents/skills/smokejumper/` | [About agent skills](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) |
+| Gemini CLI | `.gemini/skills/smokejumper/` or `.agents/skills/smokejumper/` | `~/.gemini/skills/smokejumper/` or `~/.agents/skills/smokejumper/` | [Gemini CLI skills](https://geminicli.com/docs/cli/skills/) |
+| Cursor (unconfirmed) | `.cursor/skills/smokejumper/` or `.agents/skills/smokejumper/` | `~/.cursor/skills/smokejumper/` or `~/.agents/skills/smokejumper/` | [Cursor skills](https://cursor.com/docs/skills) |
 
-The Cursor paths come from a search summary and are not confirmed: its documentation page redirected away when this was written, so check it before relying on them. If your agent is not in the table, any agent that can read files and images can follow `pack.md` by hand, with no skill at all.
+The installer writes only the `.claude/skills` and `.agents/skills` folders (project or home). `.github/skills`, `.gemini/skills`, `.cursor/skills` and `~/.copilot/skills` are not written by it: copy the folder there yourself, or rely on `.agents/skills`. The Cursor paths come from a search summary and are not confirmed: its documentation page redirected away when this was written, so check it before relying on them. If your agent is not in the table, any agent that can read files and images can follow `pack.md` by hand, with no skill at all.
 
-Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot, Gemini and Cursor, and `.claude/skills/` by Claude Code (and Copilot and Cursor). This repository is also a Claude Code plugin ([`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)), which carries both skills.
+Folders that work in several agents: `.agents/skills/` is read by Codex, Copilot, Gemini and Cursor, and `.claude/skills/` by Claude Code (and Copilot and Cursor). This repository is also a Claude Code plugin ([`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)), which carries the one skill.
 
 ## The answer format
 

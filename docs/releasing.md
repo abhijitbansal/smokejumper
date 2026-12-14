@@ -20,8 +20,8 @@ Publishing needs the owner, and nothing is registered yet (`docs/decisions-pendi
 | `dist/main-*.js` | the CLI proper: `dist/cli.js` checks the Node version, then imports it |
 | `dist/index.js`, `dist/chunk-*.js` | `defineConfig` and the code the two entry points share |
 | `dist/index.d.ts` | the config types, inlined: the file imports no `@smokejumper/*` package (D55) |
-| `skills/smokejumper/SKILL.md` | the QA skill, copied from `skills/` by the build |
-| `skills/smokejumper-review/SKILL.md`, `skills/smokejumper-review/references/*.md` | the review skill and its two reference files (D234), copied the same way |
+| `skills/smokejumper/SKILL.md` | the skill, copied from `skills/` by the build |
+| `skills/smokejumper/references/*.md` | the four reference files of the skill (D234), copied the same way |
 | `LICENSE` | Apache-2.0, copied from the repo root by the build |
 | `README.md` | the repository README, copied from the repo root by the build |
 | `package.json` | the manifest as pnpm packs it |
@@ -52,14 +52,14 @@ On the branch `release/v0.1.0` steps 2 and 3 are already done: its release commi
 
 2. **Check the release plan.** `npx -y pnpm@12.23.0 changeset status --verbose` must print `smokejumper -> 0.1.0` from `.changeset/v0-1-0.md`. Read the changeset again: it lists flows, the judge and `plan`, so edit it if any of them did not land.
 
-3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match, and change the pinned version in the install step of both skills (`skills/smokejumper/SKILL.md` step 0, `skills/smokejumper-review/SKILL.md` step 1, and `docs/review.md`). The tests fail until all of them name the new version (D235). Review the changelog, then commit the four paths (no attribution trailer):
+3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match, and change the pinned versions of the skill (in `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/qa-change.md` and `docs/review.md`). The tests fail until all of them name the new version (D235). Review the changelog, then commit the four paths (no attribution trailer):
 
    ```sh
    git add packages/cli/package.json packages/cli/CHANGELOG.md .changeset/v0-1-0.md packages/cli/test/packaging.test.ts
    git commit
    ```
 
-   Use the message `chore(release): smokejumper 0.1.0`. In a later release, also stage `.claude-plugin/plugin.json`, both `skills/*/SKILL.md` and `docs/review.md` with their new pins, and name the new `.changeset/*.md` files instead.
+   Use the message `chore(release): smokejumper 0.1.0`. In a later release, also stage `.claude-plugin/plugin.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/qa-change.md` and `docs/review.md` with their new pins, and name the new `.changeset/*.md` files instead.
 
 4. **Build.** `npx -y pnpm@12.23.0 build`, then `node packages/cli/dist/cli.js --version` must print `0.1.0`.
 
@@ -78,7 +78,7 @@ On the branch `release/v0.1.0` steps 2 and 3 are already done: its release commi
 
      Note the directory `echo` prints: the optional install below uses `smokejumper-0.1.0.tgz` from it.
 
-     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper-review/SKILL.md`, `skills/smokejumper-review/references/answer.md` and `skills/smokejumper-review/references/checklist.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
+     The tarball holds exactly `dist/chunk-*.js`, `dist/main-*.js`, `dist/cli.js`, `dist/index.d.ts`, `dist/index.js`, `LICENSE`, `README.md`, `package.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/answer.md`, `skills/smokejumper/references/checklist.md`, `skills/smokejumper/references/qa-change.md` and `skills/smokejumper/references/review.md`. In its `package.json`, `version` is `0.1.0`, `exports["."].types` is `./dist/index.d.ts`, there is no `publishConfig`, and no `dependencies` entry uses `workspace:`.
    - Optional, and it needs the network: install the tarball in an empty directory and try it. `npm init -y` writes `"type": "commonjs"`, so `init` writes `smokejumper.config.mts`.
 
      ```sh
