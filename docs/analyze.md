@@ -15,7 +15,7 @@ npx smokejumper analyze
 1. `run` (or `crawl`) records the request log of each page pass. A run from 0.1.0 has no sizes; see "Missing data" below.
 2. `analyze --print` writes `analysis/stats.json` and prints the flagged items as a table, so you see what stands out without a pack.
 3. `analyze` writes the pack too: `pack.md` is the brief for a coding agent, which opens the request logs the pack names and writes its findings to `analysis/answer.json`. The pack tells the agent where to look; the request logs stay the evidence.
-4. `analyze --ingest analysis/answer.json` checks the answer and attaches it to the run's report as an advisory "Anomalies" section (see "The answer format" below).
+4. `analyze <run dir> --ingest <run dir>/analysis/answer.json` checks the answer and attaches it to the run's report as an advisory "Anomalies" section (see "The answer format" below). Name the run directory, as `pack.md` does: a bare `--ingest` reads `latest`, which a run that started meanwhile may have replaced, and a relative answer path is read from the working directory or `--cwd`, not from the run folder. For a run in `.smokejumper/runs`, from the project root: `npx smokejumper analyze .smokejumper/runs/<run id> --ingest .smokejumper/runs/<run id>/analysis/answer.json`.
 
 ## With a coding agent
 
@@ -163,3 +163,4 @@ Missing data is `null`, never 0. A run from 0.1.0 has no sizes and no `run.comma
 - A file the report names is read only when its path is relative and stays inside the run directory, and so does its real path (a symbolic link out of the run is not followed). A request log over 20 MB is not read.
 - The statistics and the pack hold files and numbers only: a path, a URL without its secrets, a call's status and size. Text that comes from the site, a spec or a model is data: `pack.md` writes it as inline code on one line, and stderr as plain text.
 - `stats.json` and `pack.json` are redacted again before they are written, and a second run on the same input writes the same bytes.
+- Nothing is written through a symbolic link ([D270](DECISIONS.md)). Each file is written to a temporary file and renamed over its name, so a file of the run that is a link (`analysis/stats.json -> ~/.zshrc`) is replaced by a regular file and its target is never written. An `analysis` that is a link, or is not a folder, is refused with `error: <path> is a symbolic link; ...` (or `error: <path> is not a folder; ...`), exit 2, and nothing is written. `review` does the same for `review/`.
