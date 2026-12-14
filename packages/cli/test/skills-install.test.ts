@@ -88,6 +88,23 @@ describe('tree', () => {
     expect([...installed!.keys()]).toEqual(['SKILL.md', 'references/a.md']);
   });
 
+  it('readSkillTree follows a link to a file, and ends on a link back to a folder it is reading', async () => {
+    const root = await freshRoot();
+    const dir = join(root, 'skill');
+    await write(join(dir, 'SKILL.md'), '# s\n');
+    await write(join(root, 'shared.md'), 'shared\n');
+    await symlink(join(root, 'shared.md'), join(dir, 'linked.md'));
+    await symlink('.', join(dir, 'loop'), 'dir');
+    await symlink('missing.md', join(dir, 'dangling.md'));
+
+    const found = await readSkillTree(dir);
+
+    expect([...found!].map(([path, bytes]) => [path, bytes.toString()])).toEqual([
+      ['SKILL.md', '# s\n'],
+      ['linked.md', 'shared\n'],
+    ]);
+  });
+
   it('readMarker returns null for a missing file, text that is not JSON, and an object without both strings', async () => {
     const root = await freshRoot();
     const dir = join(root, 'skill');
@@ -288,6 +305,23 @@ describe('installSkills', () => {
     expect(existsSync(join(outside, 'references'))).toBe(false);
   });
 
+  it('installSkills skips a dangling link as linked and a plain file at the folder path as modified, even with force', async () => {
+    const root = await freshRoot();
+    await mkdir(join(root, '.claude/skills'), { recursive: true });
+    await mkdir(join(root, '.agents/skills'), { recursive: true });
+    await symlink(join(root, 'nowhere'), skillDir(root, 'claude'), 'dir');
+    await writeFile(skillDir(root, 'agents'), 'a file, not a folder\n');
+
+    const results = await installSkills(NEW, optionsFor(root, { force: true }));
+
+    expect(results.map((r) => [r.agent, r.outcome, r.reason])).toEqual([
+      ['agents', 'skipped', 'modified'],
+      ['claude', 'skipped', 'linked'],
+    ]);
+    expect(await text(skillDir(root, 'agents'))).toBe('a file, not a folder\n');
+    expect(existsSync(join(root, 'nowhere'))).toBe(false);
+  });
+
   it('installSkills reports a link whose folder already holds the bundled content as unchanged', async () => {
     const root = await freshRoot();
     const outside = join(await makeTempDir('sj-outside-'), 'skill');
@@ -480,6 +514,21 @@ describe('skillStatus', () => {
 
     expect(statuses).toEqual([
       { skill: 'smokejumper', agent: 'claude', dir: skillDir(root, 'claude'), state, installedVersion },
+    ]);
+  });
+
+  it('skillStatus calls a dangling link missing and a plain file at the folder path modified', async () => {
+    const root = await freshRoot();
+    await mkdir(join(root, '.claude/skills'), { recursive: true });
+    await mkdir(join(root, '.agents/skills'), { recursive: true });
+    await symlink(join(root, 'nowhere'), skillDir(root, 'claude'), 'dir');
+    await writeFile(skillDir(root, 'agents'), 'a file, not a folder\n');
+
+    const statuses = await skillStatus(NEW, { root, agents: SKILL_AGENTS });
+
+    expect(statuses.map((s) => [s.agent, s.state, s.installedVersion])).toEqual([
+      ['agents', 'modified', null],
+      ['claude', 'missing', null],
     ]);
   });
 
