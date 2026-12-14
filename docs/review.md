@@ -37,6 +37,8 @@ The commands below, and the ones in the skill and in `pack.md`, are for a POSIX 
    Name the run directory: a bare `review --ingest` reads `latest`, which a run that started meanwhile may have replaced. The command in `pack.md` already carries it.
    The answer is checked against `findings.schema.json` and against the run (a `route` must be a route of the run, a `viewport` a width of the run). Every problem is listed with its JSON path and the command exits 2 without writing anything. On success `report.json` gets a `review` key ([report-schema.md](report-schema.md)), `report.html` gets an "AI review (advisory)" section after the judgments, and the verdict, the counts and the exit code of the run do not change. Attaching again replaces the earlier review.
 
+For network and performance anomalies, see [analyze.md](analyze.md).
+
 ## Judging invariants with your agent (no API key)
 
 A spec's `invariants` are judged by a model at the end of a `run` (the judge, [ai.md](ai.md)). With no `SMOKEJUMPER_API_KEY`, or with `--no-model`, no model judges them. Then `run` saves what the judge would have looked at, and the same review pack lets your agent do the judging (D236):

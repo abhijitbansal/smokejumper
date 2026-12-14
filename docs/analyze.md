@@ -17,6 +17,10 @@ npx smokejumper analyze
 3. `analyze` writes the pack too: `pack.md` is the brief for a coding agent, which opens the request logs the pack names and writes its findings to `analysis/answer.json`. The pack tells the agent where to look; the request logs stay the evidence.
 4. `analyze --ingest analysis/answer.json` checks the answer and attaches it to the run's report as an advisory "Anomalies" section (see "The answer format" below).
 
+## With a coding agent
+
+The Smokejumper skill has a reference for this flow, `skills/smokejumper/references/analyze.md` (installed with `npx smokejumper skills install`). It has the agent run `analyze <run> --print` first, so a user who only wants the numbers pays for no model, and read the pack only after the user's yes for a site that is not public: the pack names request paths and page purposes, and the screenshots of the site, which go to the agent's model. It then has the agent open the request logs the pack names, write `analysis/answer.json` with a cite on every anomaly, run the ingest command of `pack.md`, and tell the user the anomalies by severity with their evidence and that they are advisory.
+
 ## stats.json
 
 `<run dir>/analysis/stats.json` (`schemaVersion: 1`) holds, field by field:

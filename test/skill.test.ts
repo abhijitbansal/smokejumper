@@ -48,6 +48,7 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(router).toContain('(references/review.md)');
     expect(router).toContain('(references/commands.md)');
     expect(router).toContain('(references/bootstrap-specs.md)');
+    expect(router).toContain('(references/analyze.md)');
   });
 
   it('SKILL.md holds the three shared rules', () => {

@@ -160,7 +160,7 @@ describe('skills/smokejumper/references/review.md', () => {
   });
 
   it('ships the checklist and the answer format it points to, one file each', () => {
-    expect(review?.files).toEqual(['SKILL.md', 'references/answer.md', 'references/bootstrap-specs.md', 'references/checklist.md', 'references/commands.md', 'references/qa-change.md', 'references/review.md']);
+    expect(review?.files).toEqual(['SKILL.md', 'references/analyze.md', 'references/answer.md','references/bootstrap-specs.md', 'references/checklist.md', 'references/commands.md', 'references/qa-change.md', 'references/review.md']);
     expect(body).toContain('(checklist.md)');
     expect(body).toContain('(answer.md)');
   });
@@ -319,6 +319,30 @@ describe('skills/smokejumper/references/review.md', () => {
   it('is pointed to from SKILL.md and from the QA steps', () => {
     expect(review?.body).toContain('(references/review.md)');
     expect(read('references/qa-change.md')).toContain('(review.md)');
+  });
+});
+
+describe('skills/smokejumper/references/analyze.md', () => {
+  const body = readFileSync(join(SKILLS_DIR, 'smokejumper', 'references', 'analyze.md'), 'utf8');
+  const lines = body.split('\n');
+
+  it("gets the user's yes before the pack is read by a model", () => {
+    const consent = lines.findIndex((line) => line.includes('Page data and your model'));
+    const numbers = lines.findIndex((line) => line.includes('analyze <run> --print'));
+    expect(numbers, 'the line of the numbers-only command').toBeGreaterThanOrEqual(0);
+    expect(consent, 'the line that names the consent').toBeGreaterThanOrEqual(0);
+    // the first command reads no model, so it comes before the consent; the pack command comes after it
+    expect(numbers).toBeLessThan(consent);
+    const pack = lines.findIndex((line) => /smokejumper analyze <run>`/.test(line));
+    expect(pack, 'the line of the pack command').toBeGreaterThan(consent);
+    expect(body).toContain('(../SKILL.md)');
+  });
+
+  it('never lets npx fetch a package from npm', () => {
+    // positive control: the reference runs the CLI at least 4 times
+    expect([...body.matchAll(/\bnpx --no-install smokejumper\b/g)].length).toBeGreaterThanOrEqual(4);
+    // every `npx` is followed by --no-install
+    expect([...body.matchAll(/\bnpx\b(?! --no-install )[^\n]*/g)].map((m) => m[0])).toEqual([]);
   });
 });
 

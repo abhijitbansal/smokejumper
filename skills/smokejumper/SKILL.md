@@ -30,6 +30,7 @@ Every run starts its own Chromium, and two at once can wedge a machine. Run `pgr
 | To test a change or a page, fix what the code checks found, judge invariants, draft a spec for a new route | [references/qa-change.md](references/qa-change.md) |
 | A review like a manual tester: wording, layout, UX | [references/review.md](references/review.md) |
 | Specs for every route of the app; routes the CLI cannot list | [references/bootstrap-specs.md](references/bootstrap-specs.md) |
+| To find performance or network anomalies in a run, or what got slower since the last run | [references/analyze.md](references/analyze.md) |
 | Any command or flag; installing or updating this skill | [references/commands.md](references/commands.md) |
 
 ## Rules

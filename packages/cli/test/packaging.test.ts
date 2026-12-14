@@ -277,6 +277,7 @@ describe('npm pack --dry-run --json', () => {
       'dist/index.js',
       'package.json',
       'skills/smokejumper/SKILL.md',
+      'skills/smokejumper/references/analyze.md',
       'skills/smokejumper/references/answer.md',
       'skills/smokejumper/references/bootstrap-specs.md',
       'skills/smokejumper/references/checklist.md',
