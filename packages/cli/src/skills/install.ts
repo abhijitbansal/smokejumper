@@ -1,0 +1,232 @@
+import { lstat, mkdir, readlink, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import {
+  SKILL_MARKER_FILE,
+  readMarker,
+  readSkillTree,
+  sameContent,
+  treeSha256,
+  type SkillMarker,
+  type SkillTree,
+} from './tree';
+
+/** Install order: `agents` first, so a `.claude/skills/<x>` link to `.agents/skills/<x>` reads as unchanged. */
+export const SKILL_AGENTS = ['agents', 'claude'] as const;
+export type SkillAgent = (typeof SKILL_AGENTS)[number];
+export const AGENT_SKILL_DIRS: Record<SkillAgent, string> = { agents: '.agents/skills', claude: '.claude/skills' };
+/** Skill folders an older release installed under another name. Reported, never deleted. */
+export const OBSOLETE_SKILLS: readonly string[] = ['smokejumper-review'];
+
+export type InstallOutcome = 'installed' | 'updated' | 'unchanged' | 'skipped';
+export interface InstallResult {
+  skill: string;
+  agent: SkillAgent;
+  dir: string;
+  outcome: InstallOutcome;
+  reason?: 'modified' | 'linked';
+  modified: string[];
+}
+export interface InstallOptions {
+  root: string;
+  agents: readonly SkillAgent[];
+  force: boolean;
+  dryRun: boolean;
+  version: string;
+}
+export type SkillState = 'current' | 'outdated' | 'modified' | 'missing';
+export interface SkillStatus {
+  skill: string;
+  agent: SkillAgent;
+  dir: string;
+  state: SkillState;
+  installedVersion: string | null;
+}
+
+type Bundle = ReadonlyMap<string, SkillTree>;
+
+interface Target {
+  skill: string;
+  agent: SkillAgent;
+  dir: string;
+}
+
+/** Skill names in code-unit order, then agents in install order. */
+function targetsFor(bundle: Bundle, root: string, agents: readonly SkillAgent[]): Target[] {
+  const ordered = SKILL_AGENTS.filter((agent) => agents.includes(agent));
+  return [...bundle.keys()].sort().flatMap((skill) =>
+    ordered.map((agent) => ({ skill, agent, dir: join(root, AGENT_SKILL_DIRS[agent], skill) })),
+  );
+}
+
+type PathKind = 'none' | 'link' | 'directory' | 'other';
+
+async function pathKind(path: string): Promise<PathKind> {
+  try {
+    const info = await lstat(path);
+    if (info.isSymbolicLink()) return 'link';
+    return info.isDirectory() ? 'directory' : 'other';
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return 'none';
+    throw error;
+  }
+}
+
+type Comparison =
+  | { kind: 'equal' }
+  | { kind: 'pristine' }
+  | { kind: 'superset' }
+  | { kind: 'incomplete'; missing: string[] }
+  | { kind: 'edited'; modified: string[]; missing: string[] };
+
+/** How an installed tree relates to the bundled one; the first match decides, in the order the rules are written. */
+function compare(bundled: SkillTree, installed: SkillTree, marker: SkillMarker | null): Comparison {
+  const modified: string[] = [];
+  const missing: string[] = [];
+  for (const [path, bytes] of bundled) {
+    const have = installed.get(path);
+    if (have === undefined) missing.push(path);
+    else if (!sameContent(have, bytes)) modified.push(path);
+  }
+  modified.sort();
+  missing.sort();
+  const allBundledEqual = modified.length === 0 && missing.length === 0;
+  if (allBundledEqual && installed.size === bundled.size) return { kind: 'equal' };
+  if (marker !== null && treeSha256(installed) === marker.sha256) return { kind: 'pristine' };
+  if (allBundledEqual) return { kind: 'superset' };
+  if (modified.length === 0) return { kind: 'incomplete', missing };
+  return { kind: 'edited', modified, missing };
+}
+
+function failure(verb: string, path: string, error: unknown): Error {
+  return new Error(`cannot ${verb} ${path}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`);
+}
+
+async function writeBytes(path: string, bytes: Buffer | string): Promise<void> {
+  try {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, bytes);
+  } catch (error) {
+    throw failure('write', path, error);
+  }
+}
+
+/** Removes a file and then each parent folder it leaves empty, up to but not including `stop`. */
+async function removeFile(path: string, stop: string): Promise<void> {
+  try {
+    await unlink(path);
+    for (let parent = dirname(path); parent !== stop && parent.startsWith(stop); parent = dirname(parent)) {
+      await rmdir(parent);
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOTEMPTY' || code === 'EEXIST') return; // the folder still holds other files
+    throw failure('remove', path, error);
+  }
+}
+
+async function writeSkill(
+  dir: string,
+  bundled: SkillTree,
+  paths: Iterable<string>,
+  obsolete: Iterable<string>,
+  marker: SkillMarker,
+): Promise<void> {
+  for (const path of [...paths].sort()) await writeBytes(join(dir, path), bundled.get(path)!);
+  for (const path of [...obsolete].sort()) await removeFile(join(dir, path), dir);
+  await writeBytes(join(dir, SKILL_MARKER_FILE), JSON.stringify(marker, null, 2) + '\n');
+}
+
+function result(target: Target, outcome: InstallOutcome, extra: Partial<InstallResult> = {}): InstallResult {
+  return { skill: target.skill, agent: target.agent, dir: target.dir, outcome, modified: [], ...extra };
+}
+
+async function installTarget(
+  target: Target,
+  bundled: SkillTree,
+  runDirs: ReadonlySet<string>,
+  options: InstallOptions,
+): Promise<InstallResult> {
+  const marker: SkillMarker = { version: options.version, sha256: treeSha256(bundled) };
+  const apply = async (paths: Iterable<string>, obsolete: Iterable<string> = []): Promise<void> => {
+    if (!options.dryRun) await writeSkill(target.dir, bundled, paths, obsolete, marker);
+  };
+
+  const kind = await pathKind(target.dir);
+  if (kind === 'none') {
+    await apply(bundled.keys());
+    return result(target, 'installed');
+  }
+  if (kind === 'link') {
+    const linkedTo = resolve(dirname(target.dir), await readlink(target.dir));
+    if (linkedTo !== resolve(target.dir) && runDirs.has(linkedTo)) return result(target, 'unchanged');
+    const through = await readSkillTree(target.dir);
+    if (through !== null && compare(bundled, through, null).kind === 'equal') return result(target, 'unchanged');
+    return result(target, 'skipped', { reason: 'linked' });
+  }
+  if (kind === 'other') return result(target, 'skipped', { reason: 'modified' });
+
+  const installed = (await readSkillTree(target.dir))!;
+  const found = compare(bundled, installed, await readMarker(target.dir));
+  switch (found.kind) {
+    case 'equal':
+    case 'superset':
+      return result(target, 'unchanged');
+    case 'pristine':
+      await apply(bundled.keys(), [...installed.keys()].filter((path) => !bundled.has(path)));
+      return result(target, 'updated');
+    case 'incomplete':
+      await apply(found.missing);
+      return result(target, 'updated');
+    case 'edited':
+      if (!options.force) return result(target, 'skipped', { reason: 'modified', modified: found.modified });
+      await apply(bundled.keys());
+      return result(target, 'updated');
+  }
+}
+
+/**
+ * Copies each bundled skill into each agent folder under `options.root`. Never overwrites an edited file unless
+ * `force`, never writes through a link, and writes nothing when `dryRun`. Sorted by skill, then `agents` before `claude`.
+ */
+export async function installSkills(bundle: Bundle, options: InstallOptions): Promise<InstallResult[]> {
+  const targets = targetsFor(bundle, options.root, options.agents);
+  const runDirs = new Set(targets.map((target) => resolve(target.dir)));
+  const results: InstallResult[] = [];
+  for (const target of targets) results.push(await installTarget(target, bundle.get(target.skill)!, runDirs, options));
+  return results;
+}
+
+/** Where each skill stands: `missing`, `current`, `outdated` (pristine older copy) or `modified`. A link is read through. */
+export async function skillStatus(
+  bundle: Bundle,
+  options: { root: string; agents: readonly SkillAgent[] },
+): Promise<SkillStatus[]> {
+  const statuses: SkillStatus[] = [];
+  for (const target of targetsFor(bundle, options.root, options.agents)) {
+    const installed = await readSkillTree(target.dir);
+    if (installed === null) {
+      const state = (await pathKind(target.dir)) === 'other' ? 'modified' : 'missing';
+      statuses.push({ ...target, state, installedVersion: null });
+      continue;
+    }
+    const marker = await readMarker(target.dir);
+    const found = compare(bundle.get(target.skill)!, installed, marker);
+    const state: SkillState =
+      found.kind === 'equal' || found.kind === 'superset' ? 'current' : found.kind === 'pristine' ? 'outdated' : 'modified';
+    statuses.push({ ...target, state, installedVersion: marker?.version ?? null });
+  }
+  return statuses;
+}
+
+/** Absolute paths of `<root>/<agent dir>/<name>` that exist, for each OBSOLETE_SKILLS name the bundle does not hold. Deletes nothing. */
+export async function obsoleteSkillDirs(bundle: Bundle, root: string, agents: readonly SkillAgent[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const name of OBSOLETE_SKILLS.filter((skill) => !bundle.has(skill))) {
+    for (const agent of SKILL_AGENTS.filter((candidate) => agents.includes(candidate))) {
+      const dir = join(root, AGENT_SKILL_DIRS[agent], name);
+      if ((await pathKind(dir)) !== 'none') found.push(dir);
+    }
+  }
+  return found;
+}
