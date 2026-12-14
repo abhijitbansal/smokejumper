@@ -330,6 +330,23 @@ describe('runLighthouse', () => {
     expect(out.byKey.size).toBe(0);
   });
 
+  it('skips a route whose sign-in state file is not valid JSON, with a reason that quotes none of the file', async () => {
+    const dir = await makeTempDir('sj-lh-state-');
+    const state = join(dir, 'state.json');
+    // a corrupt file that starts with a cookie value: Node quotes the first characters of the input in the JSON.parse error
+    await writeFile(state, 'SECRET9f3a-cookie-value; Path=/');
+    const ran: string[] = [];
+    const run: LighthouseRun = (url) => (ran.push(url), Promise.resolve(lhr(url)));
+    const input = await base({
+      run,
+      targets: [{ ...targets[0], specId: 's' }, targets[1]],
+      storageStateFor: (id: string | undefined) => Promise.resolve(id === 's' ? state : undefined),
+    });
+    const out = await runLighthouse(input as never);
+    expect(out.warnings).toEqual(['lighthouse: skipped /a: its sign-in state could not be passed to Lighthouse (the storage state file is not valid JSON)']);
+    expect(ran).toEqual(['http://x.test/b']);
+  });
+
   it('skips a route whose storageStateFor rejects, and runs the next', async () => {
     const run: LighthouseRun = (url) => Promise.resolve(lhr(url));
     const input = await base({

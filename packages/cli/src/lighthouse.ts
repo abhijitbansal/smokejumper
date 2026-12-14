@@ -125,7 +125,15 @@ interface StoredCookie {
  * state cannot be passed: it holds localStorage, which a default-context tab cannot be given from outside.
  */
 async function readSignIn(statePath: string): Promise<{ cookies: object[] } | { reason: string }> {
-  const state = asRecord(JSON.parse(await readFile(statePath, 'utf8')));
+  const text = await readFile(statePath, 'utf8');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // JSON.parse errors quote a fragment of the input, which can be a cookie value: the reason names none of it
+    return { reason: 'the storage state file is not valid JSON' };
+  }
+  const state = asRecord(parsed);
   const origins = Array.isArray(state.origins) ? state.origins : [];
   if (origins.some((o) => Array.isArray(asRecord(o).localStorage) && (asRecord(o).localStorage as unknown[]).length > 0)) {
     return { reason: 'it holds localStorage' };
