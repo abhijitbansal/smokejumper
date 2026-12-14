@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { ConfigError } from './errors';
+import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
@@ -70,6 +71,8 @@ export interface SmokejumperConfig {
   impact?: { ignore?: string[]; global?: string[] };
   /** What each page pass saves besides the viewport screenshot. */
   capture?: { fullPage?: boolean };
+  /** Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). */
+  perf?: Partial<PerfThresholds>;
   runsDir?: string;
   concurrency?: number;
 }
@@ -96,6 +99,7 @@ export interface ResolvedConfig {
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
+  perf: PerfThresholds;
   runsDir: string;
   concurrency: number;
   root: string;
@@ -127,6 +131,7 @@ const TOP_KEYS = [
   'baseline',
   'impact',
   'capture',
+  'perf',
   'runsDir',
   'concurrency',
 ] as const;
@@ -139,6 +144,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
+  perf: PERF_THRESHOLD_KEYS,
 };
 
 const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
@@ -323,6 +329,20 @@ const ConfigSchema = z.object({
     .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
     .prefault({}),
   capture: z.object({ fullPage: z.boolean().default(true) }).prefault({}),
+  perf: z
+    .object({
+      oversizedImageRatio: z.number().positive().default(DEFAULT_PERF.oversizedImageRatio),
+      oversizedImageMinKb: z.number().positive().default(DEFAULT_PERF.oversizedImageMinKb),
+      uncompressedTextMinKb: z.number().positive().default(DEFAULT_PERF.uncompressedTextMinKb),
+      largeJsKb: z.number().positive().default(DEFAULT_PERF.largeJsKb),
+      heavyPageKb: z.number().positive().default(DEFAULT_PERF.heavyPageKb),
+      slowApiMs: z.number().positive().default(DEFAULT_PERF.slowApiMs),
+      renderBlockingCssKb: z.number().positive().default(DEFAULT_PERF.renderBlockingCssKb),
+      lazyImageMinKb: z.number().positive().default(DEFAULT_PERF.lazyImageMinKb),
+      unusedJsPercent: z.number().positive().max(100).default(DEFAULT_PERF.unusedJsPercent),
+      unusedJsMinKb: z.number().positive().default(DEFAULT_PERF.unusedJsMinKb),
+    })
+    .prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),
   concurrency: z.number().int().min(1).max(16).optional(),
 });

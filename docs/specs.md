@@ -145,6 +145,7 @@ A spec without `status`, or with `status: draft`, runs like any other and its fi
 | `failed-requests` | `allow` | request patterns |
 | `a11y` | `ignore` | axe rule ids, each optionally followed by a selector |
 | `broken-links` | `ignore` | path globs |
+| `perf` | `ignore` | a perf rule id, optionally followed by a path glob |
 
 `vitals` takes no suppressions: it never makes findings.
 
@@ -165,10 +166,11 @@ A suppression must name a selector, request or message. These are rejected (D28)
 | `overflow` | `*`, `html`, `body`, `:root` (any case) |
 | `a11y` | the rule id `*`; `*`, `html`, `body` or `:root` as the selector after a rule id |
 | `broken-links` | `*`, `**`, `/*`, `/**` |
+| `perf` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
 | `duplicate-requests`, `failed-requests` | a path glob of `*`, `**`, `/*` or `/**`, with any method or status |
 | `console` | an empty pattern; a `/regex/` that matches the empty string, such as `/.*/` |
 
-The error reads `"<pattern>": blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off` (for `console`, without the pattern in front), at the entry's line. A bare a11y rule id such as `color-contrast` is allowed: it is narrow to one rule.
+The error reads `"<pattern>": blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off` (for `console`, without the pattern in front), at the entry's line. A bare a11y rule id such as `color-contrast` is allowed: it is narrow to one rule, and so is a bare perf rule id such as `heavy-page`.
 
 ### `overflow.ignore`: CSS selectors
 
@@ -247,6 +249,20 @@ checks:
     ignore:
       - pattern: /legacy/**
         reason: Old links redirect at the CDN, which preview deploys do not have.
+```
+
+### `perf.ignore`: audit ids
+
+The grammar is `<rule>` or `<rule> <path glob>`, split at the first run of whitespace (D259). A rule alone suppresses that rule for the route; with a glob it suppresses only the findings whose subject path matches (a script, an image or an API request, matched against its URL path, with and without its leading slash, dot files included). `<rule>` is one of the nine audits `oversized-image`, `uncompressed-text`, `no-cache-static`, `large-js`, `heavy-page`, `slow-api`, `render-blocking`, `lazy-offscreen`, `unused-js`, or one of the four budget rules `budget-lcp`, `budget-cls`, `budget-transfer`, `budget-requests`. The rule id is shown in each perf finding's message. Blanket entries (`*` as the rule, or `*`, `**`, `/*`, `/**` as the glob) are rejected (D28), and an unknown rule is an error that lists the accepted ones: `"big-js /a": unknown perf rule "big-js"; accepted: oversized-image, ...`.
+
+```yaml
+checks:
+  perf:
+    ignore:
+      - pattern: large-js /vendor/**
+        reason: The vendored map library is lazy-loaded behind a click.
+      - pattern: heavy-page
+        reason: This is the photo gallery; it is heavy on purpose.
 ```
 
 ## Examples

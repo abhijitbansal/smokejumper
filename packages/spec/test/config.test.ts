@@ -18,6 +18,35 @@ describe('resolveConfig', () => {
     expect(() => resolve({ capture: { fullPage: 'yes' } })).toThrow(/invalid config key "capture\.fullPage"/);
   });
 
+  it('perf thresholds default to DEFAULT_PERF and take overrides one by one', () => {
+    expect(resolve({}).perf).toEqual({
+      oversizedImageRatio: 4,
+      oversizedImageMinKb: 50,
+      uncompressedTextMinKb: 10,
+      largeJsKb: 300,
+      heavyPageKb: 3072,
+      slowApiMs: 1000,
+      renderBlockingCssKb: 20,
+      lazyImageMinKb: 10,
+      unusedJsPercent: 60,
+      unusedJsMinKb: 250,
+    });
+    const over = resolve({ perf: { slowApiMs: 2500 } }).perf;
+    expect(over.slowApiMs).toBe(2500);
+    expect(over.largeJsKb).toBe(300);
+  });
+
+  it('rejects an unknown perf key, a zero, a negative and a percent above 100; accepts 100', () => {
+    expect(() => resolve({ perf: { largeJsKB: 1 } })).toThrow(
+      /unknown config key "perf\.largeJsKB"; accepted keys: oversizedImageRatio, oversizedImageMinKb, uncompressedTextMinKb, largeJsKb, heavyPageKb, slowApiMs, renderBlockingCssKb, lazyImageMinKb, unusedJsPercent, unusedJsMinKb/,
+    );
+    expect(() => resolve({ perf: { slowApiMs: 0 } })).toThrow(/invalid config key "perf\.slowApiMs"/);
+    expect(() => resolve({ perf: { largeJsKb: -5 } })).toThrow(/invalid config key "perf\.largeJsKb"/);
+    expect(() => resolve({ perf: { heavyPageKb: 'big' } })).toThrow(/invalid config key "perf\.heavyPageKb"/);
+    expect(() => resolve({ perf: { unusedJsPercent: 101 } })).toThrow(/invalid config key "perf\.unusedJsPercent"/);
+    expect(resolve({ perf: { unusedJsPercent: 100 } }).perf.unusedJsPercent).toBe(100);
+  });
+
   it('fills defaults', () => {
     const c = resolveConfig({ baseURL: 'http://localhost:3100' }, '/r', null);
     expect(c.viewports).toEqual([375, 768, 1440]);

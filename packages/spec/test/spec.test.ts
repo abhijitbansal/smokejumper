@@ -49,7 +49,7 @@ describe('parseSpec', () => {
     const err = failure(minimal('checks: { overflw: {} }\n'));
     expect(err.message).toContain('overflw');
     expect(err.message).toContain(
-      'overflow, duplicate-requests, console, failed-requests, a11y, broken-links',
+      'overflow, duplicate-requests, console, failed-requests, a11y, broken-links, perf',
     );
     expect(err.line).toBe(4);
     const top = failure(minimal('bogus: 1\n'));
@@ -75,6 +75,35 @@ describe('parseSpec', () => {
     expect(elsewhere.message).toContain('unknown key "crossOrigin" in checks.console; accepted keys: ignore');
     const typo = failure(minimal('checks:\n  duplicate-requests:\n    crossorigin: true\n'));
     expect(typo.message).toContain('unknown key "crossorigin" in checks.duplicate-requests; accepted keys: allow, crossOrigin');
+  });
+
+  it('accepts checks.perf.ignore entries and keeps them through serializeSpec', () => {
+    const text = minimal('checks:\n  perf:\n    ignore:\n      - { pattern: "large-js /vendor/**", reason: "vendored" }\n');
+    const { spec, warnings } = parse(text);
+    expect(spec.frontmatter.checks.perf).toEqual({ ignore: [{ pattern: 'large-js /vendor/**', reason: 'vendored' }] });
+    expect(warnings).toEqual([]);
+    expect(parse(serializeSpec(spec.frontmatter, spec.body)).spec.frontmatter.checks.perf).toEqual(spec.frontmatter.checks.perf);
+  });
+
+  it('rejects an unknown perf rule at the line of the entry, listing the accepted rules', () => {
+    const err = failure(minimal('checks:\n  perf:\n    ignore:\n      - big-js /a\n'));
+    expect(err.message).toContain('unknown perf rule "big-js"');
+    expect(err.message).toContain('accepted: oversized-image,');
+    expect(err.line).toBe(7);
+  });
+
+  it('rejects blanket perf suppressions with the D28 reason', () => {
+    for (const entry of ['"*"', '"* /a"', '"large-js **"']) {
+      const err = failure(minimal(`checks:\n  perf:\n    ignore: [${entry}]\n`));
+      expect(err.message, entry).toContain('D28');
+      expect(err.line, entry).toBe(6);
+    }
+  });
+
+  it('rejects checks.perf.allow, listing the accepted key', () => {
+    const err = failure(minimal('checks:\n  perf:\n    allow: ["large-js /a"]\n'));
+    expect(err.message).toContain('unknown key "allow" in checks.perf; accepted keys: ignore');
+    expect(err.line).toBe(6);
   });
 
   it('rejects blanket suppressions with the D28 reason', () => {

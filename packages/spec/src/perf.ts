@@ -1,0 +1,63 @@
+/** The performance audits of the `perf` check; each one is a rule id in findings and in `checks.perf.ignore`. */
+export const PERF_AUDITS = [
+  'oversized-image',
+  'uncompressed-text',
+  'no-cache-static',
+  'large-js',
+  'heavy-page',
+  'slow-api',
+  'render-blocking',
+  'lazy-offscreen',
+  'unused-js',
+] as const;
+export type PerfAuditId = (typeof PERF_AUDITS)[number];
+
+/** The rules a `perf.budgets` entry can raise; they gate only under `perf.gateBudgets: true`. */
+export const PERF_BUDGET_RULES = ['budget-lcp', 'budget-cls', 'budget-transfer', 'budget-requests'] as const;
+export type PerfRuleId = PerfAuditId | (typeof PERF_BUDGET_RULES)[number];
+
+/** Every rule id: the nine audits, then the four budget rules. */
+export const PERF_RULES: readonly PerfRuleId[] = [...PERF_AUDITS, ...PERF_BUDGET_RULES];
+
+/** Skipped with `--dev-server`: these measure the build, and a dev server serves unminified, uncompressed, uncached files. */
+export const DEV_SERVER_SKIPPED: readonly PerfAuditId[] = [
+  'uncompressed-text',
+  'no-cache-static',
+  'large-js',
+  'unused-js',
+  'render-blocking',
+  'heavy-page',
+];
+
+/** Config `perf.*`: the thresholds of the audits. 1 KB is 1,024 bytes. */
+export interface PerfThresholds {
+  /** An image whose natural width is more than this many times its rendered width. */
+  oversizedImageRatio: number;
+  oversizedImageMinKb: number;
+  uncompressedTextMinKb: number;
+  largeJsKb: number;
+  heavyPageKb: number;
+  slowApiMs: number;
+  /** A blocking stylesheet counts only above this size; a blocking script always counts. */
+  renderBlockingCssKb: number;
+  lazyImageMinKb: number;
+  unusedJsPercent: number;
+  /** The unused bytes, not the file size, must exceed this. */
+  unusedJsMinKb: number;
+}
+
+export const DEFAULT_PERF: PerfThresholds = {
+  oversizedImageRatio: 4,
+  oversizedImageMinKb: 50,
+  uncompressedTextMinKb: 10,
+  largeJsKb: 300,
+  heavyPageKb: 3072,
+  slowApiMs: 1000,
+  renderBlockingCssKb: 20,
+  lazyImageMinKb: 10,
+  unusedJsPercent: 60,
+  unusedJsMinKb: 250,
+};
+
+/** The names of `PerfThresholds`, in declaration order (the order config errors list them). */
+export const PERF_THRESHOLD_KEYS = Object.keys(DEFAULT_PERF) as Array<keyof PerfThresholds>;

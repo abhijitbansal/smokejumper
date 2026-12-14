@@ -1,4 +1,5 @@
 import picomatch from 'picomatch';
+import { PERF_RULES } from './perf';
 
 export const BLANKET_REASON =
   'blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off';
@@ -93,6 +94,24 @@ export function textPatternProblem(pattern: string): string | null {
     return `invalid regular expression: ${(e as Error).message}`;
   }
   if (re.test('')) return BLANKET_REASON;
+  return null;
+}
+
+/** A `checks.perf.ignore` pattern: `<rule>` or `<rule> <path glob>`, split at the first run of whitespace. */
+export function parsePerfPattern(pattern: string): { rule: string; glob?: string } {
+  const trimmed = pattern.trim();
+  const split = /\s+/.exec(trimmed);
+  if (split === null) return { rule: trimmed };
+  const glob = trimmed.slice(split.index + split[0].length).trim();
+  return { rule: trimmed.slice(0, split.index), glob };
+}
+
+export function perfPatternProblem(pattern: string): string | null {
+  const { rule, glob } = parsePerfPattern(pattern);
+  if (rule === '*' || (glob !== undefined && isBlanketGlob(glob))) return `"${pattern}": ${BLANKET_REASON}`;
+  if (!(PERF_RULES as readonly string[]).includes(rule)) {
+    return `"${pattern}": unknown perf rule "${rule}"; accepted: ${PERF_RULES.join(', ')}`;
+  }
   return null;
 }
 

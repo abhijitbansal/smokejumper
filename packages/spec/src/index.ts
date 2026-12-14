@@ -7,6 +7,8 @@ export { serializeSpec, specEntry } from './serialize';
 export { routeMatches, specFileName, specIdForRoute, isDynamicRoute } from './routes';
 export {
   parseRequestPattern,
+  parsePerfPattern,
+  perfPatternProblem,
   matchesRequestPattern,
   matchesTextPattern,
   matchesPathGlobs,
@@ -14,5 +16,6 @@ export {
   BLANKET_REASON,
   type ParsedRequestPattern,
 } from './patterns';
+export * from './perf';
 export * from './config';
 export { resolveSpecUrl } from './url';

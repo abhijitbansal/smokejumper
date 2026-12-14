@@ -13,6 +13,8 @@ export interface ChecksConfig {
   'failed-requests'?: { allow: Suppression[] };
   a11y?: { ignore: Suppression[] };
   'broken-links'?: { ignore: Suppression[] };
+  /** Each entry is `<rule>` or `<rule> <path glob>`; see `parsePerfPattern`. */
+  perf?: { ignore: Suppression[] };
 }
 export interface Flow {
   id: string;
@@ -50,6 +52,7 @@ export const CHECK_KEYS: Record<keyof ChecksConfig, SuppressionKind> = {
   'failed-requests': 'allow',
   a11y: 'ignore',
   'broken-links': 'ignore',
+  perf: 'ignore',
 };
 export const CHECK_ID_LIST = Object.keys(CHECK_KEYS) as Array<keyof ChecksConfig>;
 
@@ -96,6 +99,7 @@ export const ChecksSchema = z.object({
   'failed-requests': suppressionList('allow').optional(),
   a11y: suppressionList('ignore').optional(),
   'broken-links': suppressionList('ignore').optional(),
+  perf: suppressionList('ignore').optional(),
 });
 
 /** A route or url stays on the base origin: no leading "//", no backslash, no control character (as goto paths do). */

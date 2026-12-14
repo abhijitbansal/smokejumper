@@ -36,6 +36,7 @@ const checksArb = fc.record(
     'failed-requests': fc.record({ allow: fc.array(withReason(word.map((w) => `GET /api/${w} 401`)), { maxLength: 2 }) }),
     a11y: fc.record({ ignore: fc.array(withReason(word.map((w) => `label .f-${w}`)), { maxLength: 2 }) }),
     'broken-links': fc.record({ ignore: fc.array(withReason(word.map((w) => `/${w}/*`)), { maxLength: 2 }) }),
+    perf: fc.record({ ignore: fc.array(withReason(word.map((w) => `large-js /${w}/*`)), { maxLength: 2 }) }),
   },
   { requiredKeys: [] },
 );

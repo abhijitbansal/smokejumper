@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { matchesExcludeGlobs, matchesPathGlobs,matchesRequestPattern, matchesTextPattern, parseRequestPattern } from '../src/index';
+import {
+  BLANKET_REASON,
+  matchesExcludeGlobs,
+  matchesPathGlobs,
+  matchesRequestPattern,
+  matchesTextPattern,
+  parsePerfPattern,
+  parseRequestPattern,
+  perfPatternProblem,
+} from '../src/index';
 
 describe('request patterns', () => {
   it('matches method, path and status', () => {
@@ -146,4 +155,24 @@ describe('blanket pattern guards (D28)', () => {
     expect(() => parseSpec(spec('"/(/"'), '/r/x.md', '/r')).toThrow(/invalid regular expression/);
     expect(() => parseSpec(spec('"/abc/"'), '/r/x.md', '/r')).not.toThrow();
   });
+});
+
+describe('checks.perf.ignore patterns', () => {
+  it.each([
+    ['large-js /vendor/**', { rule: 'large-js', glob: '/vendor/**' }],
+    ['  heavy-page  ', { rule: 'heavy-page' }],
+    ['slow-api   /api/report', { rule: 'slow-api', glob: '/api/report' }],
+  ])('parsePerfPattern(%j)', (pattern, expected) => expect(parsePerfPattern(pattern)).toEqual(expected));
+
+  it.each([
+    ['large-js /vendor/**', null],
+    ['budget-lcp', null],
+    ['*', `"*": ${BLANKET_REASON}`],
+    ['* /a', `"* /a": ${BLANKET_REASON}`],
+    ['large-js **', `"large-js **": ${BLANKET_REASON}`],
+    [
+      'big-js /a',
+      '"big-js /a": unknown perf rule "big-js"; accepted: oversized-image, uncompressed-text, no-cache-static, large-js, heavy-page, slow-api, render-blocking, lazy-offscreen, unused-js, budget-lcp, budget-cls, budget-transfer, budget-requests',
+    ],
+  ])('perfPatternProblem(%j)', (pattern, expected) => expect(perfPatternProblem(pattern)).toBe(expected));
 });

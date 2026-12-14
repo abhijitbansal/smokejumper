@@ -30,10 +30,10 @@ export default defineConfig({
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact` and `capture`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture` and `perf`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, perf, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -71,6 +71,16 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
 | `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
+| `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural width is more than this many times its rendered width |
+| `perf.oversizedImageMinKb` | number above 0, KB | `50` | `perf` check: an oversized image must also transfer more than this |
+| `perf.uncompressedTextMinKb` | number above 0, KB | `10` | `perf` check: a text response (HTML, CSS, JS, JSON, SVG) sent with no `content-encoding` must be larger than this |
+| `perf.largeJsKb` | number above 0, KB | `300` | `perf` check: one script that transfers more than this |
+| `perf.heavyPageKb` | number above 0, KB | `3072` | `perf` check: the whole page transfers more than this |
+| `perf.slowApiMs` | number above 0, ms | `1000` | `perf` check: a `fetch` or XHR response that took longer than this |
+| `perf.renderBlockingCssKb` | number above 0, KB | `20` | `perf` check: a blocking stylesheet counts only above this size (a blocking script always counts) |
+| `perf.lazyImageMinKb` | number above 0, KB | `10` | `perf` check: an image below the fold, not lazy-loaded, must transfer more than this |
+| `perf.unusedJsPercent` | number above 0 and at most 100 | `60` | `perf` check: a script of which at least this share of the bytes never ran |
+| `perf.unusedJsMinKb` | number above 0, KB | `250` | `perf` check: the unused bytes of such a script must also exceed this |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
@@ -205,6 +215,16 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 `capture.fullPage` (boolean, default `true`) saves a second screenshot with each page pass: `screenshots/<key>-full.png`, the whole page from the top, named by `pages[].screenshotFull` in `report.json` and linked as `full page` in `report.html`. The width is the page's scroll width and the height is its scroll height, at least the viewport height and at most 12,000 px (a longer page is cut there). It is saved only for a page that loaded and did not land on another origin or the login page, never for a flow pass, and a capture that fails is a warning (`full-page screenshot failed: ...`), not a failure. The request log is written as it stood before the capture, so a lazy image the capture would load is not in it. Set `capture: { fullPage: false }` to save only the viewport screenshot.
 
+### `perf`
+
+The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the ten accepted names. 1 KB is 1,024 bytes.
+
+Three defaults are floors that keep an ordinary production framework page quiet; the first two were set from a measurement of the `buggy-shop` fixture served by `next start` (D259):
+
+- `renderBlockingCssKb: 20`. A blocking script always counts, but the one 907-byte stylesheet in the head of every route is how Next.js ships its CSS, and a page cannot avoid it.
+- `unusedJsMinKb: 250`. The largest script of the fixture is 229,281 bytes with 66 to 67 percent of it unused (about 152,000 bytes), on every route; a share alone would flag every page. The unused bytes, not the file size, must exceed this.
+- `lazyImageMinKb: 10`. An icon or a small image below the fold gains almost nothing from `loading="lazy"`. This one is a floor, not a measured value.
+
 ### `runsDir`
 
 Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>/<run id>/` with `--run-id <name>`, and `<runsDir>/latest.txt` for the latest run. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
@@ -243,6 +263,18 @@ export default defineConfig({
   baseline: { file: 'smokejumper/baseline.json' },
   impact: { ignore: ['storybook/**'], global: ['src/styles/tokens.ts'] },
   capture: { fullPage: true },
+  perf: {
+    oversizedImageRatio: 4,
+    oversizedImageMinKb: 50,
+    uncompressedTextMinKb: 10,
+    largeJsKb: 300,
+    heavyPageKb: 3072,
+    slowApiMs: 1000,
+    renderBlockingCssKb: 20,
+    lazyImageMinKb: 10,
+    unusedJsPercent: 60,
+    unusedJsMinKb: 250,
+  },
   runsDir: '.smokejumper/runs',
   concurrency: 4,
 });
