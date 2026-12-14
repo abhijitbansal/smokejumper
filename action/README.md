@@ -85,7 +85,7 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 | Output | What it holds |
 | --- | --- |
 | `exit-code` | smokejumper's exit code (0, 1, 2 or 3, see below). Empty when the run step never ran. |
-| `run-id` | Id of the run directory this job wrote, the artifact is `smokejumper-<run-id>`. Empty when it wrote none. |
+| `run-id` | Id of the run directory this job wrote, relative to `runs-dir`: `<id>`, or `<name>/<id>` when the job names its run (`SMOKEJUMPER_RUN_ID`). The artifact is `smokejumper-<run-id>`, with `/` written as `-`. Empty when it wrote none. |
 | `report` | Path of the `report.json` this job wrote. Empty when it wrote none. |
 
 Read them in a later step with `steps.<id>.outputs.<name>`, giving the action step an `id`. The job still fails on a non-zero exit code; use `if: always()` on a later step to read the outputs after a failure.
