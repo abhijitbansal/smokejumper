@@ -33,6 +33,7 @@ Commands:
                           only on new ones
   report [options] [run]  open the HTML report of a run (prints its path with
                           --print, in CI, or when stdout is not a terminal)
+  runs [options]          list the runs in the runs directory, newest first
   review [options] [run]  write a review pack for a run: screenshots, page text
                           and what the code checks found, for an agent to review
                           like a manual tester
@@ -174,6 +175,21 @@ Arguments:
 Options:
   --print     print the report path instead of opening it
   -h, --help  display help for command
+```
+
+## runs
+
+Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.
+
+```text
+Usage: smokejumper runs [options]
+
+list the runs in the runs directory, newest first
+
+Options:
+  --json       print the list as JSON on stdout
+  --limit <n>  list at most this many runs (default 20)
+  -h, --help   display help for command
 ```
 
 ## review

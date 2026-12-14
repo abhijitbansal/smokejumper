@@ -39,6 +39,7 @@ Commands:
                           only on new ones
   report [options] [run]  open the HTML report of a run (prints its path with
                           --print, in CI, or when stdout is not a terminal)
+  runs [options]          list the runs in the runs directory, newest first
   review [options] [run]  write a review pack for a run: screenshots, page text
                           and what the code checks found, for an agent to review
                           like a manual tester
@@ -295,6 +296,51 @@ Opens the HTML report of a run, or prints its path: `npx smokejumper report --pr
 - The path of `report.html` is printed on stdout with `--print`, when `CI` is set (to anything but empty, `0` or `false`), when stdout is not a terminal, or on a platform with no opener. Otherwise the report opens with `open` (macOS) or `xdg-open` (Linux); if that fails, a warning and the path are printed.
 - A reference that names no run exits 2 and lists the 5 most recent runs that have a `report.html`. A run folder that is there without a `report.html` (a `plan --pack` run, a run that is still going) exits 2 and names the run and the file. No runs at all exits 2.
 
+## runs
+
+```text
+Usage: smokejumper runs [options]
+
+list the runs in the runs directory, newest first
+
+Options:
+  --json       print the list as JSON on stdout
+  --limit <n>  list at most this many runs (default 20)
+  -h, --help   display help for command
+```
+
+Lists the runs on disk, newest first: `npx smokejumper runs` for a person, `npx smokejumper runs --json` for an agent. The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config. A run is read from the folder it is in, so a run filed with `--run-id pr-42` is `pr-42/<id>` in the list, and its `name` is `pr-42`; `<ref>` (or the bare id) is what `report` and `review` take.
+
+```text
+ID                    NAME   COMMAND   VERDICT  EXIT  PAGES  FINDINGS  STARTED
+20261213-101500-a1b2  pr-42  baseline  FAIL     1     12     3         2026-12-13T10:15:00.000Z
+20261212-090000-0002  -      plan      -        -     2      -         2026-12-12T09:00:00.000Z
+20261211-080000-0001  -      crawl     PASS     0     4      0         2026-12-11T08:00:00.000Z
+```
+
+- Columns are padded to their widest cell with two spaces between; the last is not padded. `-` is a missing value (a plan pack has no verdict, exit code or findings; an unnamed run has no name). Every value is printed as one line of plain text: a newline or an escape in a report value becomes a space.
+- `VERDICT` is `PASS` for exit 0, `FAIL` for 1 and `INCOMPLETE` for 2 and 3, as `report.html` shows it. `COMMAND` is `run.command` of the report (`run`, `crawl` or `baseline`), `run.mode` for a report from 0.1.0 (which has no `run.command`), and `plan` for a `plan --pack` run. `PAGES` is `summary.pages` (page passes), or the number of routes of a pack. `STARTED` is `run.startedAt`, or for a pack the UTC time in the run id.
+- `--limit <n>` lists at most `n` runs (default 20; a whole number from 1 to 1000, else exit 2 with `error: --limit must be a whole number from 1 to 1000 (got "<value>")`). Runs are read newest first and the read stops at `n`, so only the newest reports are opened. A run that is skipped does not count towards `n`.
+- `--json` prints `{ "runsDir": <absolute path>, "runs": [...] }` with 2-space indent and a final newline. Each run has these fields:
+
+  | Field | Value |
+  | --- | --- |
+  | `id` | the run id, `YYYYMMDD-HHMMSS-xxxx` |
+  | `name` | the group folder (`--run-id <name>`), or `null` for an unnamed run |
+  | `ref` | `<id>`, or `<name>/<id>` for a named run |
+  | `dir` | the absolute path of the run directory |
+  | `command` | `run`, `crawl`, `baseline` or `plan` |
+  | `verdict` | `PASS`, `FAIL` or `INCOMPLETE`; `null` for a plan pack |
+  | `exitCode` | `0`, `1`, `2` or `3` (`summary.exitCode`); `null` for a plan pack |
+  | `pages` | `summary.pages`; the number of routes for a plan pack |
+  | `findings` | `summary.findings`; `null` for a plan pack |
+  | `startedAt` | `run.startedAt`; for a plan pack the time in the run id, as ISO 8601 |
+  | `baseURL` | `run.baseURL`; the pack's `baseURL` for a plan pack |
+
+- A report is read for the fields above only, without the report schema, so a report from an older version still lists. A `report.json` that is not JSON, or whose fields have the wrong type, is skipped with `warning: <ref>: report.json could not be read` on stderr. A run with no `report.json` and a `plan/pack.json` is listed as `plan`; a pack that cannot be read is skipped with `warning: <ref>: plan/pack.json could not be read`. A run folder with neither (a run still going, or the model log of a plain `plan`) is skipped without a warning, and so is a folder that is not a run.
+- No runs is not an error: exit 0, stdout empty, and stderr says `no runs found in <runsDir>`. With `--json`, `"runs"` is `[]` and stderr holds only the warnings.
+- Exit 0 whatever it finds; 2 for a bad `--limit`, a config that cannot be loaded or an unknown flag.
+
 ## review
 
 ```text
@@ -509,7 +555,7 @@ Anything else (`Nope`, an empty string) is an unknown run.
 
 | Code | Meaning | Typical causes |
 | --- | --- | --- |
-| 0 | Pass | No gating findings. `impact`, `init`, `report`, `review`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
+| 0 | Pass | No gating findings. `impact`, `init`, `report`, `runs`, `review`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
 | 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
 | 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. |

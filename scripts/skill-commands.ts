@@ -16,6 +16,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec. Do not add `--json`: read `report.json` in the run directory instead.',
   baseline: "Only when the user asks: it records today's findings as known, so later runs fail only on new ones.",
   report: 'Opens `report.html` for the user; `--print` prints its path and opens nothing.',
+  runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',
   review:
     'No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer.',
   plan: 'Drafts specs for routes that have none. With no model API key: `--pack <route>`, draft from the pack, then `--ingest <answer>`.',

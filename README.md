@@ -39,6 +39,7 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | `smokejumper impact` | Print the specs a git diff affects and why; no browser. |
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |
 | `smokejumper report` | Open the HTML report of a run, or print its path. |
+| `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
 | `smokejumper plan` | Draft specs for routes that have none. |
 | `smokejumper comment` | Post the run summary as a pull request comment. |
@@ -111,8 +112,7 @@ A gating finding outranks a budget stop: a run with both exits 1.
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema.
 - [docs/ai.md](docs/ai.md): flows, the action cache, the judge, `plan`, providers and budget.
 - [docs/review.md](docs/review.md): AI review of the pages, judging invariants with your agent (no API key), the review skill and the answer format.
-- [docs/architecture.md](docs/architecture.md): architecture diagrams; [docs/README.md](docs/README.md): index of every doc.
-- [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and the fixture eval.
+- [docs/architecture.md](docs/architecture.md): architecture diagrams; [docs/README.md](docs/README.md): index of every doc; [CONTRIBUTING.md](CONTRIBUTING.md): building, testing and the fixture eval.
 
 ## License
 

@@ -8,6 +8,7 @@ import { register as registerPlan } from './commands/plan';
 import { register as registerReport } from './commands/report';
 import { register as registerReview } from './commands/review';
 import { register as registerRun } from './commands/run';
+import { register as registerRuns } from './commands/runs';
 import { register as registerSkills } from './commands/skills';
 import type { Io } from './io';
 import { cliVersion } from './version';
@@ -28,6 +29,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerRun(program, io, setCode);
   registerBaseline(program, io, setCode);
   registerReport(program, io, setCode);
+  registerRuns(program, io, setCode);
   registerReview(program, io, setCode);
   registerPlan(program, io, setCode);
   registerComment(program, io, setCode);

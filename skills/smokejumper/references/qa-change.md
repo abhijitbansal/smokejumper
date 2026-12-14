@@ -46,6 +46,7 @@ Each entry in `findings[]` has:
 Look at the screenshot and the request log first. To step through the page state, open the trace (it opens a window, so suggest it to the user instead of waiting on it):
 `npx playwright show-trace "<run directory>/<evidence.trace>"`
 `npx --no-install smokejumper report latest` opens `report.html` for the user (`--print` prints its path).
+`npx --no-install smokejumper runs --json` lists the runs on disk; a run filed with `--run-id <name>` is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.
 
 The report also has `flows[]` (each `passed`, `healed`, `failed`, `skipped-budget`, `skipped-no-model` or `error`: the flow never ran because its page did not load or landed elsewhere, see the `page` finding), `judgments[]` (advisory model verdicts on the spec's invariants), `summary` and `warnings`. A `healed` step means a cached action was resolved again: its file under `.smokejumper/cache/` changed, so commit it with the fix. `skipped-no-model` means a flow step had no cached action and no model API key was set (`SMOKEJUMPER_API_KEY` by default); it never gates, but an approved spec's skipped flow makes the run exit 3 (INCOMPLETE), since the flow did not run. A flow with `flaky: true` passed only on its second attempt.
 
