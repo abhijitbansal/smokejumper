@@ -277,6 +277,14 @@ describe('buildReport', () => {
     expect(ReportSchema.safeParse(build([raw()])).success).toBe(true);
     expect(ReportSchema.safeParse(build([])).success).toBe(true);
   });
+
+  it('buildReport accepts a perf finding and keeps details.ruleId', () => {
+    const details = { ruleId: 'large-js', actual: 400_000, threshold: 307_200, unit: 'bytes', url: 'http://localhost:3100/big.js', devServer: false };
+    const r = build([raw({ checkId: 'perf', severity: 'low', gating: false, target: 'large-js /big.js', details })]);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ source: 'perf', severity: 'low', gating: false, details });
+    expect(ReportSchema.safeParse(r).success).toBe(true);
+  });
 });
 
 // D174 (final review A3, A10): the 10-node cap per a11y rule is applied here, after the baseline status is known,

@@ -30,6 +30,7 @@ export {
   type RequestLogEntry,
   type RequestTiming,
 } from './request-log';
+export type { PerfContext, PerfFindingDetails } from './perf';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';

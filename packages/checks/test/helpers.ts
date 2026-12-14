@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import type { ChecksConfig } from '@smokejumper/spec';
-import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult } from '@smokejumper/core';
+import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type ServerOptions, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -17,6 +17,8 @@ export interface RunOptions {
   devServer?: boolean;
   excludes?: string[];
   apiOrigins?: string[];
+  /** Thresholds and viewport role handed to the `perf` check; absent means the check gets none. */
+  perf?: PerfContext;
   server?: TestServer;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
 }
@@ -24,7 +26,8 @@ export interface RunOptions {
 export interface Env {
   browser: Browser;
   server: TestServer;
-  run(opts: RunOptions): Promise<PagePassResult>;
+  /** `runDir` is where the pass wrote `requests/<key>.json`, for a test that reads the request log back. */
+  run(opts: RunOptions): Promise<PagePassResult & { runDir: string }>;
   close(): Promise<void>;
 }
 
@@ -40,7 +43,7 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
       const width = opts.width ?? 1440;
       const target = opts.server ?? server;
       const runDir = await makeTempDir('sj-check-');
-      return runPagePass({
+      const result = await runPagePass({
         browser,
         route: opts.path.split('?')[0] as string,
         url: `${target.url}${opts.path}`,
@@ -51,11 +54,13 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         links,
         excludes: opts.excludes ?? [],
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
+        ...(opts.perf ? { perf: opts.perf } : {}),
         runDir,
         key: `test@${width}`,
         timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },
         onContext: blockNonLoopback,
       });
+      return { ...result, runDir };
     },
     async close() {
       await api.dispose();

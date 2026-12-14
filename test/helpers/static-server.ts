@@ -88,13 +88,14 @@ export async function startServer(opts: ServerOptions = {}): Promise<TestServer>
       let file = join(opts.dir, safe);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (existsSync(file) && statSync(file).isFile()) {
-        res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+        // `no-cache`: a request always reaches the server, and the `perf` check sees a cache policy on every static file
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
         createReadStream(file).pipe(res);
         return;
       }
     }
     if (pathname === '/favicon.ico') {
-      res.writeHead(200, { 'content-type': 'image/svg+xml' });
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-cache' });
       res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
       return;
     }

@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 import { chromium, request as pwRequest, type Browser, type BrowserContext } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
-import { parseSpec, resolveConfig, ConfigError, type Spec } from '@smokejumper/spec';
+import { parseSpec, resolveConfig, ConfigError, DEFAULT_PERF, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { startWsCutter } from '../../../test/helpers/ws-cutter';
@@ -19,6 +19,7 @@ import {
   type FlowExecutor,
   type FlowResult,
   type Logger,
+  type PerfContext,
   type RawFinding,
   type ReportMeta,
   type RunPlan,
@@ -997,6 +998,56 @@ describe('executeRun', () => {
     expect(outcome.pages.filter((p) => p.url === `${server.url}/a`).map((p) => p.viewport).sort((x, y) => x - y)).toEqual([375, 1440]);
     expect(outcome.pages.find((p) => p.url === `${server.url}/a`)).toMatchObject({ route: '/a', specId: 'a' });
     expect(outcome.findings[0]).toMatchObject({ specId: 'a', evidence: { specFile: 'specs/a.md' } });
+  });
+
+  describe('what the page pass hands the perf check', () => {
+    /** A `perf` check that only records the context it is given at collect time. */
+    const perfSpy = () => {
+      const seen: Array<{ viewport: number; perf: PerfContext | undefined; urls: string[] }> = [];
+      const check: CheckPlugin = {
+        id: 'perf',
+        listener: false,
+        create: (ctx) => ({
+          async setup() {},
+          async collect() {
+            seen.push({ viewport: ctx.viewport.width, perf: ctx.perf, urls: (ctx.requests?.() ?? []).map((e) => e.url) });
+          },
+          async evaluate(): Promise<RawFinding[]> {
+            return [];
+          },
+        }),
+      };
+      return { check, seen: () => [...seen].sort((x, y) => x.viewport - y.viewport) };
+    };
+
+    it('run mode: the default thresholds, widest only at the widest viewport, and the pass request log', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const { check, seen } = perfSpy();
+      await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [375, 768, 1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+      expect(seen().map((s) => [s.viewport, s.perf?.widest])).toEqual([[375, false], [768, false], [1440, true]]);
+      expect(seen().map((s) => s.perf?.thresholds)).toEqual([DEFAULT_PERF, DEFAULT_PERF, DEFAULT_PERF]);
+      expect(seen().map((s) => s.urls.includes(`${server.url}/a`))).toEqual([true, true, true]);
+    });
+
+    it('run mode: the plan thresholds reach the check', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const { check, seen } = perfSpy();
+      const thresholds = { ...DEFAULT_PERF, largeJsKb: 123, slowApiMs: 456 };
+      await executeRun(basePlan({ perf: { thresholds }, targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+      expect(seen().map((s) => s.perf)).toEqual([{ thresholds, widest: true }]);
+    });
+
+    it('crawl mode: widest only at the widest crawl viewport', async () => {
+      await fresh();
+      const { check, seen } = perfSpy();
+      await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/b`, maxPages: 1, excludes: [], viewports: [375, 1440] } }),
+        { checks: [check], log: silentLogger, browser },
+      );
+      expect(seen().map((s) => [s.viewport, s.perf?.widest])).toEqual([[375, false], [1440, true]]);
+    });
   });
 
   it('crawl: an unreachable start URL is an InfraError', async () => {

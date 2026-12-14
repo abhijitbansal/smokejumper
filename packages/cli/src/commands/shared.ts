@@ -242,6 +242,7 @@ export async function buildRunReport(
         http: config.http,
         apiOrigins: config.apiOrigins,
         capture: config.capture,
+        perf: { thresholds: config.perf },
         devServer: cli.devServer === true,
         runDir,
         deadline: Date.now() + config.budget.maxMinutes * 60_000,

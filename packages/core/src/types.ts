@@ -1,5 +1,7 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
-import type { Flow, HttpOptions, Spec, Suppression } from '@smokejumper/spec';
+import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
+import type { PerfContext } from './perf';
+import type { RequestLogEntry } from './request-log';
 import type { ReviewFinding, StoredReviewJudgment } from './review-schema';
 
 export type CheckId =
@@ -9,7 +11,8 @@ export type CheckId =
   | 'failed-requests'
   | 'a11y'
   | 'broken-links'
-  | 'vitals';
+  | 'vitals'
+  | 'perf';
 export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -54,6 +57,10 @@ export interface CheckContext {
   readonly apiOrigins?: readonly string[];
   /** `checks.duplicate-requests.crossOrigin: true`: duplicate-requests also counts requests to any other origin. */
   readonly duplicateCrossOrigin?: boolean;
+  /** This attempt's request log; valid from `collect()` on, once the recorder has settled and joined Resource Timing. */
+  readonly requests?: () => readonly RequestLogEntry[];
+  /** Thresholds and the viewport role of this pass, for the `perf` check. */
+  readonly perf?: PerfContext;
 }
 export interface RawFinding {
   checkId: FindingSource;
@@ -214,6 +221,8 @@ export interface RunPlan {
   apiOrigins?: string[];
   /** Config `capture`: `fullPage` saves a full-page screenshot with each page pass. Absent means off. */
   capture?: { fullPage: boolean };
+  /** Config `perf`: the thresholds of the `perf` check's audits. Absent means `DEFAULT_PERF`. */
+  perf?: { thresholds: PerfThresholds };
 }
 export interface RunDeps {
   checks: CheckPlugin[];

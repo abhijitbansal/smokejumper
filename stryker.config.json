@@ -8,6 +8,7 @@
     "packages/spec/src/**/*.ts",
     "packages/core/src/{findings,report-builder,baseline,page-key}.ts",
     "packages/checks/src/duplicate-requests.ts",
+    "packages/checks/src/perf-audits.ts",
     "packages/impact/src/**/*.ts",
     "packages/ai/src/{budget,pricing,json,cache,rules,schemas,model-client,draft-spec}.ts"
   ],

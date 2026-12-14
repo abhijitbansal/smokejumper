@@ -26,6 +26,7 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
+| `perf` | info or low | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
 
@@ -156,6 +157,29 @@ Records page metrics and never makes a finding, so it never gates. Each page pas
 | `ttfbMs` | Time to first byte: the navigation's `responseStart`, in ms. |
 
 The metrics cover the time from navigation to the moment the checks measure the page (after network idle plus 500 ms). v0.1 has no thresholds.
+
+## perf
+
+Advisory performance audits. Every `perf` finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The check is built and exported (`@smokejumper/checks`, `perf`) but is not part of the default checks yet; it is switched on later in v0.2 with the rest of the performance capture.
+
+Six audits read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)). "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
+
+| Rule | Severity | Fires when | Message |
+| --- | --- | --- | --- |
+| `uncompressed-text` | low | An own response over `uncompressedTextMinKb` (default 10) of a text type (`text/*` except `text/event-stream`, JavaScript, JSON, XML, SVG, a web manifest, or any `+json` or `+xml` type) has no `content-encoding` (or `identity`) and did not come from the cache. | `<path> (<type>, <n> KB) was sent without compression` |
+| `no-cache-static` | info | An own GET of a script, stylesheet, image, font or media file has no `Cache-Control` header, or one with the `no-store` directive. | `<path> has no Cache-Control header` or `<path> is served with Cache-Control: no-store` |
+| `large-js` | low | A script, from any origin, transfers more than `largeJsKb` (default 300). | `<path> transfers <n> KB of JavaScript (over <largeJsKb> KB)` |
+| `heavy-page` | low | The page's requests, of every origin and every status, transfer more than `heavyPageKb` (default 3072) in all. One finding, target `heavy-page`. | `The page transfers <n> KB in <count> requests (over <heavyPageKb> KB)` |
+| `slow-api` | low | An own fetch or XHR that got a response (any status) takes more than `slowApiMs` (default 1000). One finding per method and path, the slowest. | `<METHOD> <path> took <ms> ms (over <slowApiMs> ms)` |
+| `render-blocking` | info | A script, from any origin, that blocks rendering from the head; or such a stylesheet above `renderBlockingCssKb` (default 20). A `defer`, `async` or module script does not block. | `<path> is a render-blocking script in the head` or `<path> is a render-blocking stylesheet of <n> KB (over <renderBlockingCssKb> KB)` |
+
+A static asset is a resource type, not a file-name pattern (build chunk names are not always hex). `no-cache-static` and `uncompressed-text` look only at the app's own responses: a third party's files are not the app's defect. A request to another origin names its host in the target and the message (`large-js cdn.example.com/v.js`).
+
+With `--dev-server` six audits are skipped, because a dev server serves unminified, uncompressed, uncached files by design: `uncompressed-text`, `no-cache-static`, `large-js`, `render-blocking` and `heavy-page` (and the coverage audit `unused-js` of a later task). `slow-api` still runs. `details.devServer` says which.
+
+`details` is `{ ruleId, actual, threshold, unit, url?, devServer }`: the measured value and the limit it went over, in `unit` (`bytes` or `ms` for these six audits). The target is `<ruleId> <path>` (`<path>` is `pathname` and query, with the host in front for another origin). Chunk URLs change with each build, so a baseline entry for one does not survive a rebuild: suppress with a glob instead.
+
+Suppress with `checks.perf.ignore`: `<rule>` or `<rule> <path glob>`, for example `large-js /_next/static/chunks/*.js` ([specs.md](specs.md#perfignore-audit-ids)). A pattern with no glob suppresses every finding of that rule; a page-level finding (`heavy-page`) has no path, so only a bare rule id suppresses it.
 
 ## Known limitations
 

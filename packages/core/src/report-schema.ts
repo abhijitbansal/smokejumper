@@ -11,6 +11,7 @@ const source = z.enum([
   'a11y',
   'broken-links',
   'vitals',
+  'perf',
   'flow',
   'page',
 ]);

@@ -6,6 +6,7 @@ import { captureAriaSnapshot } from './aria';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import type { PerfContext } from './perf';
 import { redactText } from './redact';
 import { recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
 import { viewportFor } from './viewport';
@@ -58,6 +59,8 @@ export interface PagePassInput {
   crawl?: boolean;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
+  /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check reports nothing. */
+  perf?: PerfContext;
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -142,6 +145,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       sessions: Array<{ plugin: CheckPlugin; session: CheckSession }>;
     }> => {
       const attemptPage = await context.newPage();
+      // the recorder comes first: a check reads this attempt's log through `requests` once collect() runs
+      const attemptRecorder = recordRequests(attemptPage);
       const attemptSessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks.map((plugin) => ({
         plugin,
         session: plugin.create({
@@ -156,9 +161,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           excludes,
           ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
           ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
+          requests: () => attemptRecorder.entries,
+          ...(input.perf ? { perf: input.perf } : {}),
         }),
       }));
-      const attemptRecorder = recordRequests(attemptPage);
       // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)
       const ready: Array<{ plugin: CheckPlugin; session: CheckSession }> = [];
       for (const entry of attemptSessions) {

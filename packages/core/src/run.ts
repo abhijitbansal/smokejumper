@@ -7,6 +7,7 @@ import {
   routeMatches,
   CHECK_KEYS,
   DEFAULT_LOGIN_PATHS,
+  DEFAULT_PERF,
   type ChecksConfig,
   type HttpOptions,
   type Spec,
@@ -31,6 +32,8 @@ interface Job {
   width: number;
   spec?: Spec;
   discover: boolean;
+  /** the widest viewport of this page: audits and budgets that measure the page once run only there */
+  widest: boolean;
   key: string;
 }
 
@@ -239,6 +242,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
         crawl: plan.mode === 'crawl',
         fullPage: plan.capture?.fullPage === true,
+        perf: { thresholds: plan.perf?.thresholds ?? DEFAULT_PERF, widest: job.widest },
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,
@@ -353,6 +357,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           width,
           spec: t.spec,
           discover: false,
+          widest: width === Math.max(...t.viewports),
           key: keyFor(t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width),
         })),
       );
@@ -547,6 +552,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             width,
             ...(spec ? { spec } : {}),
             discover: width === widest,
+            widest: width === widest,
             key: keyFor(spec ? spec.frontmatter.route : pathname, url, width),
           }));
         });
