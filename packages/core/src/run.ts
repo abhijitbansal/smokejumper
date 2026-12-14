@@ -51,11 +51,11 @@ function specForPath(specs: Spec[], pathname: string): Spec | undefined {
 
 const BUDGET_TARGET = /^budget:(.+)$/;
 
+/**
+ * The spec line a finding's evidence points at: the suppression that matched it, else (a budget finding, target
+ * `budget:<key>`) the line of that budget, else the route.
+ */
 function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefined, target: string): number | undefined {
-  // a budget finding names the budget it went over (`budget:requests`): point at that line of the spec, when it has one
-  const budgetKey = checkId === 'perf' ? BUDGET_TARGET.exec(target)?.[1] : undefined;
-  const budgetLine = budgetKey === undefined ? undefined : spec.lines[`budgets.${budgetKey}`];
-  if (budgetLine !== undefined) return budgetLine;
   if (patternUsed !== undefined && checkId in CHECK_KEYS) {
     const kind = CHECK_KEYS[checkId as keyof ChecksConfig];
     const list = (spec.frontmatter.checks as Record<string, Record<string, Array<{ pattern: string }>> | undefined>)[checkId]?.[kind] ?? [];
@@ -63,7 +63,9 @@ function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefine
     const line = i >= 0 ? spec.lines[`checks.${checkId}.${kind}.${i}`] : undefined;
     if (line !== undefined) return line;
   }
-  return spec.lines.route;
+  const budgetKey = checkId === 'perf' ? BUDGET_TARGET.exec(target)?.[1] : undefined;
+  const budgetLine = budgetKey === undefined ? undefined : spec.lines[`budgets.${budgetKey}`];
+  return budgetLine ?? spec.lines.route;
 }
 
 export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutcome> {

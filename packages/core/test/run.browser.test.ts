@@ -1051,7 +1051,7 @@ describe('executeRun', () => {
 
     describe('budgets', () => {
       /** A `perf` check that records the context it gets, by page path, and raises one finding per entry of `raise`. */
-      const budgetSpy = (raise: Array<{ checkId?: 'perf' | 'overflow'; target: string }> = []) => {
+      const budgetSpy = (raise: Array<{ checkId?: 'perf' | 'overflow'; target: string; suppressedBy?: { pattern: string } }> = []) => {
         const seen = new Map<string, PerfContext | undefined>();
         const check: CheckPlugin = {
           id: 'perf',
@@ -1069,6 +1069,7 @@ describe('executeRun', () => {
                 message: 'stub',
                 target: r.target,
                 details: { ruleId: 'budget-requests' },
+                ...(r.suppressedBy ? { suppressedBy: r.suppressedBy } : {}),
               }));
             },
           }),
@@ -1099,6 +1100,16 @@ describe('executeRun', () => {
         ]);
       });
 
+      it('a budget finding that checks.perf.ignore suppresses points at the suppression line, not the budget line', async () => {
+        await fresh();
+        const a = mkSpec('a', 'route: /a\npurpose: p\nbudgets:\n  requests: 5\nchecks:\n  perf:\n    ignore:\n      - { pattern: budget-requests, reason: r }\nstatus: approved');
+        const { check } = budgetSpy([{ target: 'budget:requests', suppressedBy: { pattern: 'budget-requests' } }]);
+        const outcome = await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+        expect(a.lines['checks.perf.ignore.0']).toBe(9);
+        expect(a.lines['budgets.requests']).toBe(5);
+        expect(outcome.findings.map((f) => [f.target, f.evidence.specLine])).toEqual([['budget:requests', 9]]);
+      });
+
       it('executeRun hands a spec\'s budgets and plan.perf.gateBudgets to the check context, and a spec without budgets gets none', async () => {
         await fresh();
         const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
@@ -1124,7 +1135,7 @@ describe('executeRun', () => {
         const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
         const { check, seen } = budgetSpy();
         await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
-        expect(seen.get('/a')?.gateBudgets).not.toBe(true);
+        expect(seen.get('/a')?.gateBudgets).toBeUndefined();
         expect(seen.get('/a')?.budgets).toEqual({ lcpMs: 2500, requests: 5 });
         expect(seen.get('/a')?.thresholds).toEqual(DEFAULT_PERF);
       });

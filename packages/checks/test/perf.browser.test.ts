@@ -446,11 +446,44 @@ describe('perf check', () => {
       expect(quiet.warnings).toEqual([]);
     });
 
-    it('with no budgets the check installs no vitals probe and reports nothing for a shifting page', async () => {
-      const r = await env.run({ path: '/vitals/layout-shift.html', checks: [perf], perf: { thresholds: DEFAULT_PERF, widest: false } });
+    /** A check that records, at collect time, whether the page has the vitals probe's variable and what is tagged on it. */
+    const probeSpy = (seen: { present?: boolean; tag?: unknown }, tagBeforePerf = false): CheckPlugin => ({
+      id: 'console',
+      listener: false,
+      create: () => ({
+        setup: async (page) => {
+          if (tagBeforePerf) await page.addInitScript({ content: 'if (window.__sjVitals) window.__sjVitals.tag = "kept";' });
+        },
+        collect: async (page) => {
+          const read = await page.evaluate(() => ({ present: '__sjVitals' in window, tag: (window as unknown as { __sjVitals?: { tag?: unknown } }).__sjVitals?.tag }));
+          seen.present = read.present;
+          seen.tag = read.tag;
+        },
+        evaluate: async () => [],
+      }),
+    });
+
+    it.each<[string, PerfBudgets | undefined, boolean]>([
+      ['no budgets', undefined, false],
+      ['a requests budget', { requests: 500 }, false],
+      ['a transferKb budget', { transferKb: 5000 }, false],
+      ['an lcpMs budget', { lcpMs: 60_000 }, true],
+      ['a cls budget', { cls: 100 }, true],
+    ])('the vitals probe is installed for %s: %s', async (_name, budgets, installed) => {
+      const seen: { present?: boolean } = {};
+      const ctx: PerfContext = budgets ? budgeted(budgets) : { thresholds: DEFAULT_PERF, widest: false };
+      const r = await env.run({ path: '/vitals/layout-shift.html', checks: [perf, probeSpy(seen)], perf: ctx });
+      expect(seen.present).toBe(installed);
       expect(r.findings).toEqual([]);
       expect(r.warnings).toEqual([]);
-      expect(r.page.metrics).toEqual({});
+      expect(r.page.incomplete).toBeUndefined();
+    });
+
+    it('a second install of the probe leaves the first one in place (the guard in the init script)', async () => {
+      // the order of the init scripts is the order of the checks: vitals installs, the spy tags the object, perf installs again
+      const seen: { tag?: unknown } = {};
+      await env.run({ path: '/vitals/page.html', checks: [vitals, probeSpy(seen, true), perf], perf: budgeted({ cls: 1 }) });
+      expect(seen.tag).toBe('kept');
     });
 
     it('a failed vitals read is a warning and does not make the check incomplete', async () => {
