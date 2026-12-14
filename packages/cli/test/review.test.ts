@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
@@ -796,23 +796,31 @@ describe('review never writes through a symbolic link in the run folder (D270)',
       expect((await lstat(join(dir, name))).isSymbolicLink()).toBe(true);
     });
 
-    it('a request log that is a link out of the run does not reach the page', async () => {
+    /** A run whose first page pass names `requests/pricing@375.json`, a log with one same-origin call to `/api/leak`; ingested, and the page it wrote. */
+    async function pageWithLeakyLog(place: (log: string, outside: string) => Promise<void>): Promise<string> {
       const rep = TWO_ROUTES();
       rep.pages[0] = { ...(rep.pages[0] as PageResult), requestLog: 'requests/pricing@375.json' };
       const { cwd, dir } = await project(rep);
       const { folder } = await outsideFolder();
       const outside = join(folder, 'log.json');
-      await writeFile(outside, JSON.stringify([entry({ url: 'http://localhost:3000/api/leak' })]));
+      await writeFile(outside, JSON.stringify([entry({ url: 'http://localhost:3100/api/leak' })]));
       await mkdir(join(dir, 'requests'));
-      await symlink(outside, join(dir, 'requests', 'pricing@375.json'));
+      await place(join(dir, 'requests', 'pricing@375.json'), outside);
       const answer = join(dir, 'answer.json');
       await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings: [] }));
       expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
-      const html = await readFile(join(dir, 'report.html'), 'utf8');
+      return readFile(join(dir, 'report.html'), 'utf8');
+    }
+
+    it('a request log that is a link out of the run does not reach the page', async () => {
+      const html = await pageWithLeakyLog((log, outside) => symlink(outside, log));
       expect(html).not.toContain('/api/leak');
-      // control: the page was written again, with the review section and the reason the log was left out
+      // the page was written again, with the review section and the reason the log was left out
       expect(html).toContain('>AI review (advisory)</h2>');
       expect(html).toContain('request log path outside the run directory');
+      // control: the same log as a regular file of the run reaches the page, so the absence above is the link and not the call being hidden
+      const plain = await pageWithLeakyLog((log, outside) => copyFile(outside, log));
+      expect(plain).toContain('GET /api/leak');
     });
 
     it('report.html a link to a file: the file is not written and the run gets a regular report.html', async () => {
