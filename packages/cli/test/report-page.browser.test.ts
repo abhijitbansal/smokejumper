@@ -308,12 +308,21 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('a width the select does not have is ignored', async () => {
-    const { page, close } = await open(failServer, WIDE, { hash: '#overview?w=999' });
+  it('a width the select does not have is ignored, and one it has is selected', async () => {
+    const selected = (page: Page) => page.locator('#w').evaluate((el) => { const s = el as HTMLSelectElement; return { value: s.value, text: s.selectedOptions[0]?.textContent ?? null }; });
+    const unknown = await open(failServer, WIDE, { hash: '#overview?w=999' });
     try {
-      expect(await page.locator('#w').inputValue()).toBe('');
+      // an empty box would also read '': the oracle is that "All widths" is the option shown
+      expect(await selected(unknown.page)).toEqual({ value: '', text: 'All widths' });
     } finally {
-      await close();
+      await unknown.close();
+    }
+    // control: a width the select has is selected, so the script read the address
+    const known = await open(failServer, WIDE, { hash: '#overview?w=375' });
+    try {
+      expect(await selected(known.page)).toEqual({ value: '375', text: '375 px' });
+    } finally {
+      await known.close();
     }
   });
 
@@ -354,9 +363,11 @@ describe('the shell of report.html in a browser', () => {
     page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
     try {
       await page.goto(`${failServer.url}/report.html`);
-      await tabLink(page, 'Routes').click();
-      expect(await visibleTabs(page)).toEqual(['routes']); // control: the script ran, so the CSP allowed it
+      // a plain locator: the tab roles exist only when the script ran, and a refused script must fail on its console error
+      await page.locator('nav.tabs a[href="#routes"]').click();
+      await page.evaluate(() => 0); // let any report of a refused script arrive
       expect(problems).toEqual([]);
+      expect(await visibleTabs(page)).toEqual(['routes']); // control: the script ran, so the CSP allowed it
     } finally {
       await context.close();
     }

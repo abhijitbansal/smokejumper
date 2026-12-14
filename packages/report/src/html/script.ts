@@ -115,6 +115,8 @@ export const SCRIPT = `(function () {
     if (qBox && qBox.value !== state.q) qBox.value = state.q;
     if (wBox) {
       if (wBox.value !== state.w) wBox.value = state.w;
+      // a value with no option leaves the select with nothing chosen: show the first option, All widths
+      if (wBox.selectedIndex < 0) wBox.selectedIndex = 0;
       state.w = wBox.value;
     }
   }
@@ -191,9 +193,11 @@ export const SCRIPT = `(function () {
   if (state.target) state.target.scrollIntoView();
 })();`;
 
+const SCRIPT_HASH = createHash('sha256').update(SCRIPT).digest('base64');
+
 /** base64 of the sha256 of `SCRIPT`: the value the page's CSP allows. */
 export function scriptHash(): string {
-  return createHash('sha256').update(SCRIPT).digest('base64');
+  return SCRIPT_HASH;
 }
 
 /**

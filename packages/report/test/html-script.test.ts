@@ -81,6 +81,7 @@ describe('the content security policy and the inline script', () => {
   it('the script holds no text the HTML parser reads as the start of a comment or a script', () => {
     expect(SCRIPT).not.toContain('<!--');
     expect(SCRIPT).not.toMatch(/<script/i);
+    expect(SCRIPT).toContain('replaceState'); // control: the checks above read the script of the page, not an empty text
   });
 
   it('the script is a constant: no report text reaches it', () => {
