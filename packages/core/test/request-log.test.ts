@@ -1,6 +1,6 @@
 import type { Page, Request as PwRequest } from 'playwright';
-import { describe, expect, it } from 'vitest';
-import { pairResourceTiming, recordRequests, REQUEST_LOG_KEYS, timingFrom, type ResourceTimingSample } from '../src/request-log';
+import { describe, expect, it, vi } from 'vitest';
+import { pairResourceTiming, READ_SETTLE_MS, recordRequests, REQUEST_LOG_KEYS, timingFrom, type ResourceTimingSample } from '../src/request-log';
 
 describe('timingFrom', () => {
   it('rounds each phase and gives null for a phase Chromium did not measure', () => {
@@ -109,6 +109,46 @@ describe('recordRequests with a request that cannot be sized', () => {
     fire('request', fakeRequest({ sizes: () => new Promise(() => {}) }));
     await recorder.settle();
     expect(recorder.entries.map((e) => Object.keys(e))).toEqual([['method', 'url', 'resourceType', 'phase']]);
+  });
+
+  it('settle gives up on a read that never answers after the read timeout, and keeps what landed before it', async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, fire } = fakePage();
+      const recorder = recordRequests(page);
+      const hung = fakeRequest({ sizes: () => new Promise(() => {}), headers: { 'content-type': 'text/css' } });
+      const sized = fakeRequest({ sizes: async () => ({ responseHeadersSize: 200, responseBodySize: 75 }) });
+      for (const req of [hung, sized]) {
+        fire('request', req);
+        fire('requestfinished', req);
+      }
+      let settled = false;
+      const done = recorder.settle().then(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(READ_SETTLE_MS - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(settled).toBe(true);
+      expect(recorder.entries.map((e) => [e.transferBytes, e.bodyBytes])).toEqual([[undefined, undefined], [275, 75]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('settle does not wait the read timeout when every read answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const { page, fire } = fakePage();
+      const recorder = recordRequests(page);
+      const req = fakeRequest({ sizes: async () => ({ responseHeadersSize: 1, responseBodySize: 2 }) });
+      fire('request', req);
+      fire('requestfinished', req);
+      await recorder.settle(); // resolves with no timer advanced: it does not sit out the timeout
+      expect(recorder.entries[0]?.bodyBytes).toBe(2);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('writes both size fields when sizes() answers, and neither when a size is unmeasured (-1)', async () => {

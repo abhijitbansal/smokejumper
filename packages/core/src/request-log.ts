@@ -73,6 +73,9 @@ export interface ResourceTimingSample {
 /** Longest the page may take to answer the Resource Timing read before the join is skipped. */
 const RESOURCE_TIMING_READ_MS = 5000;
 
+/** Longest `settle` waits for the size and header reads: a read that never answers (Playwright can hang `sizes()`) is abandoned. */
+export const READ_SETTLE_MS = 5000;
+
 function phaseMs(start: number, end: number): number | null {
   if (start < 0 || end < 0 || end - start < 0) return null;
   return Math.round(end - start);
@@ -126,7 +129,7 @@ export function pairResourceTiming(
 
 export interface RequestRecorder {
   readonly entries: RequestLogEntry[];
-  /** Waits for every pending read of sizes, timing and headers; never rejects. */
+  /** Waits up to `READ_SETTLE_MS` for every pending read of sizes, timing and headers, then abandons the rest; never rejects. */
   settle(): Promise<void>;
   /** Joins Resource Timing onto the entries (page passes only); never rejects, and leaves the fields out when the page cannot be read. */
   attachResourceTiming(page: Page): Promise<void>;
@@ -229,7 +232,18 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
   return {
     entries: log,
     async settle() {
-      while (pending.size > 0) await Promise.allSettled([...pending]);
+      let timer: NodeJS.Timeout | undefined;
+      const drained = (async () => {
+        while (pending.size > 0) await Promise.allSettled([...pending]);
+        return true;
+      })();
+      const expired = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), READ_SETTLE_MS);
+      });
+      const finished = await Promise.race([drained, expired]);
+      clearTimeout(timer);
+      // a read that never answered must not make the next settle wait again; its fields stay out
+      if (!finished) pending.clear();
     },
     async attachResourceTiming(target) {
       try {
