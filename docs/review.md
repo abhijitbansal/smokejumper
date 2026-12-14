@@ -37,6 +37,8 @@ The commands below, and the ones in the skill and in `pack.md`, are for a POSIX 
    Name the run directory: a bare `review --ingest` reads `latest`, which a run that started meanwhile may have replaced. The command in `pack.md` already carries it.
    The answer is checked against `findings.schema.json` and against the run (a `route` must be a route of the run, a `viewport` a width of the run). Every problem is listed with its JSON path and the command exits 2 without writing anything. On success `report.json` gets a `review` key ([report-schema.md](report-schema.md)), `report.html` gets an "AI review (advisory)" section after the judgments, and the verdict, the counts and the exit code of the run do not change. Attaching again replaces the earlier review.
 
+A run directory is input (a downloaded artifact, a hand edit), so `review` never writes or reads through a symbolic link in it: a linked `review/` (or one that is a plain file), or a file name that is a folder, exits 2 and writes nothing; a linked file it writes is replaced by a regular file; `report.json`, `review/pack.json` and the files the pack names are checked as in [the data rules of analyze.md](analyze.md#data-rules). A screenshot or page text that is a link out of the run is left out of the pack with a warning, and its route is listed as `screenshot path outside the run directory` when no screenshot is left.
+
 For network and performance anomalies, see [analyze.md](analyze.md).
 
 ## Judging invariants with your agent (no API key)
