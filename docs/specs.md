@@ -1,13 +1,14 @@
 # Page specs
 
-A spec is one Markdown file per route. Its YAML frontmatter says what to load and which findings are expected; its Markdown body is notes for reviewers. Specs live in git, so every change to them, suppressions included, goes through review.
+A spec is a Markdown file for one route, or one entry of a `.yaml` file that holds many. Its YAML keys (the frontmatter of a `.md` file, the entry of a `.yaml` file) say what to load and which findings are expected; its Markdown body, or the entry's `notes`, is notes for reviewers. Specs live in git, so every change to them, suppressions included, goes through review.
 
 ## Files
 
 - Specs live in the config's `specsDir`, `smokejumper/specs/` by default, relative to the directory that holds the config.
-- Only `.md` files directly in that folder are read, in file-name order. Subfolders are not read.
-- The spec id is the file name without `.md`: `checkout.md` has the id `checkout`. `--spec` matches ids, the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
-- Any file name works. The convention, which generated drafts follow, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped.
+- Only `.md`, `.yaml` and `.yml` files directly in that folder are read, in file-name order; the entries of a YAML file keep their order in the file. Subfolders are not read.
+- The id of a `.md` spec is the file name without `.md`: `checkout.md` has the id `checkout`. The id of a YAML entry is its key (see [Compact file](#compact-file)). `--spec` matches ids or files (the path of a YAML file selects every entry in it), the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
+- An id defined twice, in any files of either kind, stops every command that reads specs with exit 2: `spec id "about" is defined twice: smokejumper/specs/about.md and smokejumper/specs/specs.yaml:4; rename one of them`. A location is the file, plus `:<line>` of the id key for a YAML entry.
+- Any file name works for a `.md` spec. The convention, which generated drafts follow, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped.
 - A spec starts with a `---` line, then the YAML frontmatter, then a closing `---` line, then an optional Markdown body. A byte order mark and CRLF line endings are accepted.
 
 ## Frontmatter keys
@@ -57,7 +58,7 @@ A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, st
 
 ### The body
 
-The Markdown after the closing `---` is notes for reviewers. The advisory judge also reads it, as context for the invariants (see [ai.md](ai.md)). The code checks do not read it.
+The Markdown after the closing `---` is notes for reviewers. In a YAML entry, the `notes` key (a string) is the body. The advisory judge also reads it, as context for the invariants (see [ai.md](ai.md)). The code checks do not read it.
 
 ## Validation and errors
 
@@ -81,12 +82,36 @@ error: 1 spec file(s) are invalid:
 - A repeated flow id: `duplicate flow id "a"`.
 - YAML errors, duplicate keys included: `invalid YAML: Map keys must be unique`.
 - A file that does not start with `---`, or whose frontmatter is not closed, is an error on line 1.
+- A YAML spec file with a problem in the file as a whole (bad YAML, several `---` documents, a root that is not a mapping) is one error and none of its entries load. A problem in one entry is an error for that entry only; the file's other entries still load, though `run`, `baseline` and `impact` stop for the error as they do for any invalid spec.
 
 A suppression with no reason is valid, but `run`, `baseline` and `impact` print a warning naming its line:
 
 ```text
 warning: smokejumper/specs/checkout.md:21: suppression ".order-summary-table" in checks.overflow.ignore has no reason; use { pattern, reason }
 ```
+
+## Compact file
+
+A `.yaml` or `.yml` file directly in `specsDir` is a mapping of spec id to spec, so a site of many small pages needs one file, not one per route. Each entry takes the keys of the frontmatter table above, with the same rules, and one more, `notes`.
+
+```yaml
+# smokejumper/specs/specs.yaml
+about:
+  route: /about
+  purpose: Tell visitors who runs the shop.
+  status: approved
+products-id:
+  route: /products/[id]
+  url: /products/1
+  purpose: Show one product with price and add-to-cart.
+  notes: Check that the price matches the catalogue.
+```
+
+- **Ids.** The id is the key as written, so `404:` and `01:` stay `404` and `01`. A YAML id matches `/^[a-z0-9][a-z0-9-]*$/` (it is also a file name in the action cache): `spec id "About_Us" must match /^[a-z0-9][a-z0-9-]*$/`. The rule applies to YAML ids only; a `.md` id is still any file name. A bad id is an error for that entry, and the other entries load.
+- **`notes`** is a string and is the spec's body, as the Markdown after `---` is for a `.md` spec. `notes` in `.md` frontmatter is still an unknown key.
+- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
+- **Duplicates.** An id written twice in one file is the same error as an id defined in two files, naming both lines (`smokejumper/specs/specs.yaml:1 and smokejumper/specs/specs.yaml:4`); two entries that target the same page name their lines too.
+- **Evidence.** A finding's `evidence.specFile` is the YAML file and `evidence.specLine` the line of its suppression, else of the entry's `route`.
 
 ## Draft and approved
 

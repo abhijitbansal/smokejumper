@@ -49,19 +49,19 @@ Every command and flag: [docs/cli.md](docs/cli.md).
 
 ## Specs
 
-One Markdown file per route in `smokejumper/specs/`, for example `smokejumper/specs/checkout.md`:
+Many routes in one `.yaml` file in `smokejumper/specs/` (or one Markdown file per route, such as `checkout.md`):
 
-```markdown
----
-route: /checkout
-purpose: Let a shopper review the cart and place an order.
-status: approved
----
+```yaml
+about:
+  route: /about
+  purpose: Tell visitors who runs the shop.
+products-id:
+  route: /products/[id]
+  url: /products/1
+  purpose: Show one product with price and add-to-cart.
 ```
 
-- A spec without `status: approved` is a draft: it runs and reports, but never fails the build.
-- A dynamic route adds a concrete `url`, for example `route: /products/[id]` with `url: /products/1`.
-- Every key, suppression grammar and validation rule: [docs/specs.md](docs/specs.md).
+- A spec without `status: approved` is a draft: it runs and reports, but never fails the build. A dynamic route needs a concrete `url`. Every key and rule: [docs/specs.md](docs/specs.md).
 
 ## Output
 

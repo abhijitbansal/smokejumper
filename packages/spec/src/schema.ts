@@ -38,6 +38,8 @@ export interface Spec {
   frontmatter: SpecFrontmatter;
   body: string;
   lines: Record<string, number>;
+  /** YAML entries only: the 1-based line of the id key in `file`. */
+  line?: number;
 }
 
 export type SuppressionKind = 'ignore' | 'allow';
@@ -63,6 +65,8 @@ export const FRONTMATTER_KEYS = [
   'checks',
   'status',
 ] as const;
+/** The keys of an entry of a YAML spec file: the frontmatter keys and `notes`, which becomes the spec body. */
+export const YAML_SPEC_KEYS = [...FRONTMATTER_KEYS, 'notes'] as const;
 export const FLOW_KEYS = ['id', 'steps', 'expect'] as const;
 export const SUPPRESSION_KEYS = ['pattern', 'reason'] as const;
 /** Keys a check's config accepts besides its suppression list. */

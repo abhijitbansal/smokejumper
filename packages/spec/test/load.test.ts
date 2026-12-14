@@ -119,6 +119,88 @@ describe('loadSpecs', () => {
     });
   });
 
+  describe('YAML spec files', () => {
+    const write = async (files: Record<string, string>) => {
+      const root = await makeTempDir('sj-specs-yaml-');
+      const dir = join(root, 'specs');
+      await mkdir(dir);
+      for (const [name, body] of Object.entries(files)) await writeFile(join(dir, name), body);
+      return { root, dir };
+    };
+    const entry = (id: string, route = `/${id}`) => `${id}:\n  route: ${route}\n  purpose: P\n`;
+    const fail = (dir: string, root: string) =>
+      loadSpecs(dir, root).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+
+    it('reads .md, .yaml and .yml files in file-name order, YAML entries in document order', async () => {
+      const { root, dir } = await write({
+        'a.md': '---\nroute: /a\npurpose: A\n---\n',
+        'b.yaml': entry('y') + entry('x'),
+        'c.yml': entry('z'),
+        'd.txt': 'ignored',
+      });
+      const r = await loadSpecs(dir, root);
+      expect(r.errors).toEqual([]);
+      expect(r.specs.map((s) => [s.id, s.relFile])).toEqual([
+        ['a', 'specs/a.md'],
+        ['y', 'specs/b.yaml'],
+        ['x', 'specs/b.yaml'],
+        ['z', 'specs/c.yml'],
+      ]);
+    });
+
+    it('throws a ConfigError naming both places of an id defined in a .md file and a YAML file', async () => {
+      const { root, dir } = await write({
+        'about.md': '---\nroute: /about\npurpose: A\n---\n',
+        'specs.yaml': entry('other') + 'x:\n  route: /x\n  purpose: P\n' + entry('about', '/about-us'),
+      });
+      const err = await fail(dir, root);
+      expect(err).toBeInstanceOf(ConfigError);
+      expect((err as ConfigError).message).toBe(
+        'spec id "about" is defined twice: specs/about.md and specs/specs.yaml:7; rename one of them',
+      );
+    });
+
+    it('throws a ConfigError naming both lines of an id written twice in one YAML file', async () => {
+      const { root, dir } = await write({ 'specs.yaml': entry('a') + entry('a', '/b') });
+      const err = await fail(dir, root);
+      expect(err).toBeInstanceOf(ConfigError);
+      expect((err as ConfigError).message).toBe(
+        'spec id "a" is defined twice: specs/specs.yaml:1 and specs/specs.yaml:4; rename one of them',
+      );
+    });
+
+    it('reports the id twice before it reports the same target twice', async () => {
+      const { root, dir } = await write({ 'specs.yaml': entry('a') + entry('a') });
+      expect(((await fail(dir, root)) as ConfigError).message).toContain('is defined twice');
+    });
+
+    it('names the lines of two YAML entries that target the same page', async () => {
+      const { root, dir } = await write({ 'specs.yaml': entry('a') + entry('b', '/a') });
+      const err = await fail(dir, root);
+      expect(err).toBeInstanceOf(ConfigError);
+      expect((err as ConfigError).message).toBe(
+        'specs/specs.yaml:1 and specs/specs.yaml:4 both target route /a at /a; give one of them a different url or remove it',
+      );
+    });
+
+    it('keeps a .md file whose stem is not a YAML id (About_Us.md)', async () => {
+      const { root, dir } = await write({ 'About_Us.md': '---\nroute: /about\npurpose: A\n---\n' });
+      const r = await loadSpecs(dir, root);
+      expect(r.specs.map((s) => s.id)).toEqual(['About_Us']);
+      expect(r.errors).toEqual([]);
+    });
+
+    it('collects the errors and warnings of a YAML file and loads its other entries', async () => {
+      const { root, dir } = await write({ 'specs.yaml': 'Bad:\n  route: /x\n  purpose: P\n' + entry('ok') });
+      const r = await loadSpecs(dir, root);
+      expect(r.specs.map((s) => s.id)).toEqual(['ok']);
+      expect(r.errors.map((e) => [e.file, e.line])).toEqual([['specs/specs.yaml', 1]]);
+    });
+  });
+
   it('returns nothing for a missing directory', async () => {
     const r = await loadSpecs(join(tmpdir(), 'sj-does-not-exist'), tmpdir());
     expect(r).toEqual({ specs: [], errors: [], warnings: [] });
