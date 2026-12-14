@@ -17,7 +17,7 @@ const NO_SUMMARY = '<p>No request-log summary is available for this report.</p><
  * What a pass row shows of its calls. The summary keeps 3 failed and 3 slowest calls of up to 120 characters each, and a
  * failure text of any length; at 900 page passes that is over 1 MiB, so the row shows a shorter path, a failure text cut to
  * `SHOWN_FAILURE_MAX`, the first failed call and the one slowest call, and the request log (linked in the row) holds the
- * rest. See D271 parts 5 and 8.
+ * rest. See D271 parts 8 and 11.
  */
 const SHOWN_PATH_MAX = 36;
 const SHOWN_SLOWEST = 1;

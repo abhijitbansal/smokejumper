@@ -910,7 +910,17 @@ describe('the Overview of report.html after the finish review', () => {
       heavy(1, { source: 'duplicate-requests', message: 'GET /api/cart was requested 2 times within 0 ms' }),
       heavy(2, { source: 'perf', gating: false, severity: 'low', viewports: [1440], message: 'The page transfers 3774.0 KB', details: { ruleId: 'heavy-page', actual: 3_864_576, threshold: 3_145_728, unit: 'bytes' } }),
     ];
-    const report: Report = { ...base, findings, pages: [...base.pages, page('/r4', 1000), page('/checkout/confirmation', 24), page('/perf/heavy-page', 900)] };
+    // the same long route in the three tables that list it in a cell of their own: Lighthouse (Performance), Flows (Routes) and Judgments (Review)
+    const lighthouse = { formFactor: 'mobile' as const, scores: { performance: 0.5, accessibility: 0.9, bestPractices: 0.8, seo: 1 }, opportunities: [], report: 'lighthouse/heavy.json' };
+    const flow = { specId: 's', route: '/perf/heavy-page', flowId: 'open-the-page', viewport: 1440, status: 'passed' as const, attempts: 1, steps: [], modelCalls: 0, durationMs: 10 };
+    const judgment = { specId: 's', route: '/perf/heavy-page', invariant: 'the page is not heavy', verdict: 'pass' as const, reason: 'It is light.', evidence: {} };
+    const report: Report = {
+      ...base,
+      findings,
+      pages: [...base.pages, page('/r4', 1000), page('/checkout/confirmation', 24), { ...page('/perf/heavy-page', 900), lighthouse }],
+      flows: [flow],
+      judgments: [judgment],
+    };
     const network = (route: string, requests: number, transferBytes: number) => ({
       route, viewport: 1440, requestLog: 'requests/x@1440.json', requests, transferBytes, failedCount: 0, failed: [], slowest: [], thirdParty: { requests: 0, transferBytes: 0, share: 0 },
     });
@@ -1085,14 +1095,51 @@ describe('the Overview of report.html after the finish review', () => {
     }
   });
 
-  /** The strip of tabs: whether the last tab is beyond its edge, and whether the arrow is drawn (its glyph is transparent until there is more to scroll to). */
+  /**
+   * The strip of tabs: whether the last tab is beyond the nav's right edge (as scrolled now), and whether the arrow is drawn:
+   * its box exists (content) only when the tabs do not fit, and its glyph is transparent once there is no more to scroll to.
+   */
   const stripState = (page: Page) =>
     page.locator('nav.tabs').evaluate((nav) => {
       const list = nav.querySelector('ul')!;
       const last = nav.querySelector('li:last-child a')!.getBoundingClientRect();
       const after = getComputedStyle(list, '::after');
-      return { lastTabBeyondEdge: last.right > nav.getBoundingClientRect().right + 0.5, arrowContent: after.content, arrowDrawn: after.content !== 'none' && after.color !== 'rgba(0, 0, 0, 0)', scrollWidth: nav.scrollWidth };
+      return {
+        lastTabBeyondEdge: last.right > nav.getBoundingClientRect().right + 0.5,
+        arrowContent: after.content,
+        arrowDrawn: after.content !== 'none' && after.color !== 'rgba(0, 0, 0, 0)',
+        scrollWidth: nav.scrollWidth,
+        clientWidth: nav.clientWidth,
+      };
     });
+
+  it('when the tabs fit, the strip does not scroll and has no arrow, even where the arrow box alone would not fit (D271 part 17)', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      // the width of the seven tabs, from the left edge of the strip to the right edge of the last tab; it does not depend on the viewport
+      const tabsWidth = await page.locator('nav.tabs').evaluate((nav) => {
+        const last = nav.querySelector('li:last-child') as HTMLElement;
+        return last.offsetLeft + last.offsetWidth;
+      });
+      const BODY_PADDING = 32; // 16 px each side under 900 px
+      // 5 px more than the tabs need: they fit, but the arrow box (padding, glyph and rule) would not
+      await page.setViewportSize({ width: tabsWidth + BODY_PADDING + 5, height: 844 });
+      await page.waitForFunction((want) => document.querySelector('nav.tabs')!.clientWidth === want && !document.querySelector('nav.tabs')!.classList.contains('more'), tabsWidth + 5);
+      const seen = await stripState(page);
+      expect(seen.lastTabBeyondEdge).toBe(false);
+      expect(seen.scrollWidth).toBeLessThanOrEqual(seen.clientWidth);
+      expect(seen.arrowDrawn).toBe(false);
+      // control: 5 px less than the tabs need, and the same page scrolls and draws the arrow
+      await page.setViewportSize({ width: tabsWidth + BODY_PADDING - 5, height: 844 });
+      await page.waitForFunction((want) => document.querySelector('nav.tabs')!.clientWidth === want && document.querySelector('nav.tabs')!.classList.contains('more'), tabsWidth - 5);
+      const tight = await stripState(page);
+      expect(tight.lastTabBeyondEdge).toBe(true);
+      expect(tight.scrollWidth).toBeGreaterThan(tight.clientWidth);
+      expect(tight.arrowDrawn).toBe(true);
+    } finally {
+      await close();
+    }
+  });
 
   it.each([
     ['390', PHONE, true],
@@ -1200,6 +1247,23 @@ describe('the Overview of report.html after the finish review', () => {
         // a positive control: the long route is in the tab's rows, so the check below has something to see
         expect(await page.locator(`#${tab} tbody th`).allInnerTexts()).toContain('/perf/heavy-page');
         expect(await brokenWords(page, `#${tab} tbody th`), tab).toEqual([]);
+      } finally {
+        await close();
+      }
+    }
+  });
+
+  it.each([
+    ['1440', WIDE, HEIGHT],
+    ['390', PHONE, 844],
+  ])('at %s the route cell of the Lighthouse, Flows and Judgments tables is not broken inside a word (D271 part 17)', async (_label, width, height) => {
+    for (const [tab, table] of [['performance', 'Lighthouse table'], ['routes', 'Flows table'], ['review', 'Judgments table']] as const) {
+      const { page, close } = await open(width, height, `#${tab}`);
+      try {
+        const cell = `#${tab} [aria-label="${table}"] tbody td:first-child code`;
+        // a positive control: the long route is in the cell, so the check below has something to see
+        expect(await page.locator(cell).allInnerTexts(), table).toEqual(['/perf/heavy-page']);
+        expect(await brokenWords(page, cell), table).toEqual([]);
       } finally {
         await close();
       }

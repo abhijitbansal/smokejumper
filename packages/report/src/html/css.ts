@@ -67,8 +67,8 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .g code{word-break:normal;overflow-wrap:break-word}
 /* A word in a table is never split by the page's overflow-wrap:anywhere or the break-all of code: a cell takes the width of its longest word and the table scrolls in its box.
    Only the message cells of Findings and the other free-text cells keep breaking anywhere, for their long selectors and URLs. */
-th,.m td,.net td,#findings td:not(:nth-child(5)){overflow-wrap:normal}
-.m code,.net code,#findings td:not(:nth-child(5)) code{word-break:normal;overflow-wrap:normal}
+th,.m td,.net td,#findings td:not(:nth-child(5)),#performance td:first-child,#routes td:first-child,#review td:first-child{overflow-wrap:normal}
+.m code,.net code,#findings td:not(:nth-child(5)) code,#performance td:first-child code,#routes td:first-child code,#review td:first-child code{word-break:normal;overflow-wrap:normal}
 /* the Overview alone lets a long route break anywhere, to shrink to what its values leave it */
 #overview .m code{overflow-wrap:anywhere}
 .g small{display:block;margin-top:2px;font-size:14px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
@@ -120,7 +120,7 @@ th,.m td,.net td,#findings td:not(:nth-child(5)){overflow-wrap:normal}
 .thumb img{display:block;width:120px;height:80px;object-fit:cover;object-position:top;border:1px solid var(--hair);background:var(--track)}
 /* Network: a line per page pass; the lists of calls sit tight in their cells */
 .net{min-width:62rem}
-.net td ol,.net td ul{margin:0;padding-left:1.3em}
+.net td ul{margin:0;padding-left:1.3em}
 .net details summary{cursor:pointer}
 .by-check{margin:8px 0}
 .totals{margin:8px 0}
@@ -157,10 +157,11 @@ h2{margin-top:12px}
 /* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
 @media screen and (max-width:899px){
 /* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion).
-   Its box is always there and only its glyph and rule are hidden, so the strip is the same width with or without .more and the tabs do not jump at the end of a scroll */
+   The arrow takes no room in the strip: its negative margin (its width plus the 4 px gap) cancels its box, so the strip is as wide as its tabs, scrolls only when the tabs do not fit,
+   and the arrow lies over the end of the last tab only while there is more to scroll to; at the end of the scroll it is transparent and covers nothing */
 .tabs ul{width:max-content;min-width:100%}
-.tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;flex:none;margin-left:auto;padding:4px 10px;border-left:1px solid transparent;background:var(--ground);color:transparent;font-size:22px;line-height:1.2}
-.tabs.more ul::after{border-left-color:var(--ink);color:var(--ink)}
+.tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;flex:none;display:flex;align-items:center;justify-content:center;width:28px;margin-left:-32px;border-left:1px solid transparent;background:transparent;color:transparent;font-size:22px;line-height:1}
+.tabs.more ul::after{border-left-color:var(--ink);background:var(--ground);color:var(--ink)}
 /* the metrics keep their grid, so every heading stays over its values; the band cells shrink to nothing and draw nothing, and the table fits 358 px */
 #overview .m{min-width:0}
 #overview .m .b{width:0;min-width:0}

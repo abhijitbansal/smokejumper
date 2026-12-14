@@ -375,7 +375,6 @@ export const SCRIPT = `(function () {
   }
   nav.addEventListener('scroll', strip);
   window.addEventListener('resize', strip);
-  strip();
 
   window.addEventListener('hashchange', fromAddress);
   render();
