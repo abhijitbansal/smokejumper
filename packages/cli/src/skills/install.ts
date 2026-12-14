@@ -59,7 +59,24 @@ function targetsFor(bundle: Bundle, root: string, agents: readonly SkillAgent[])
   );
 }
 
-type PathKind = 'none' | 'link' | 'directory' | 'other';
+/**
+ * Skill trees an earlier release told users to copy by hand, so those copies carry no marker. Hash and paths are of
+ * `git show v0.1.0:skills/smokejumper/SKILL.md` (D272). A copy that hashes to one is an old pristine copy, not an edit.
+ */
+const HAND_COPY_RELEASES: Record<string, readonly SkillMarker[]> = {
+  smokejumper: [
+    { version: '0.1.0', sha256: '44961478745730aa0f9c5d9442fe267c324176914cf9e50ef238fc42cc363265', files: ['SKILL.md'] },
+  ],
+};
+
+/** The marker of the copy, or, when it has none, the release whose files it holds byte for byte (null when none). */
+function vouchingMarker(skill: string, installed: SkillTree, marker: SkillMarker | null): SkillMarker | null {
+  if (marker !== null) return marker;
+  const known = HAND_COPY_RELEASES[skill] ?? [];
+  return known.find((release) => treeSha256(subTree(installed, release.files!)) === release.sha256) ?? null;
+}
+
+type PathKind ='none' | 'link' | 'directory' | 'other';
 
 async function pathKind(path: string): Promise<PathKind> {
   try {
@@ -190,7 +207,7 @@ async function installTarget(
   if (kind === 'other') return result(target, 'skipped', { reason: 'modified' });
 
   const installed = (await readSkillTree(target.dir))!;
-  const found = compare(bundled, installed, await readMarker(target.dir));
+  const found = compare(bundled, installed, vouchingMarker(target.skill, installed, await readMarker(target.dir)));
   switch (found.kind) {
     case 'equal':
     case 'superset':
@@ -233,7 +250,7 @@ export async function skillStatus(
       statuses.push({ ...target, state, installedVersion: null });
       continue;
     }
-    const marker = await readMarker(target.dir);
+    const marker = vouchingMarker(target.skill, installed, await readMarker(target.dir));
     const found = compare(bundle.get(target.skill)!, installed, marker);
     const state: SkillState =
       found.kind === 'equal' || found.kind === 'superset' ? 'current' : found.kind === 'pristine' ? 'outdated' : 'modified';

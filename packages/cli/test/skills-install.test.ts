@@ -43,6 +43,9 @@ const TREE_HASH = '027c33335d07dc3d659c904a16e40ab6245e5a974fa7a2450531a0551b957
 // What install writes for NEW: the tree hash plus the bundled paths the hash covers.
 const NEW_MARKER = { version: '0.2.0', sha256: TREE_HASH, files: ['SKILL.md', 'references/a.md'] };
 
+// The skills/smokejumper/SKILL.md that the 0.1.0 README told users to copy by hand (git show v0.1.0:skills/smokejumper/SKILL.md).
+const RELEASE_010 = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'skill-0.1.0', 'SKILL.md');
+
 async function freshRoot(): Promise<string> {
   const root = join(await makeTempDir('sj-skills-'), 'my app é');
   await mkdir(root);
@@ -253,6 +256,33 @@ describe('installSkills', () => {
     expect(results[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['SKILL.md'] });
     expect(await text(join(dir, 'SKILL.md'))).toBe('# old\n');
     expect(existsSync(join(dir, SKILL_MARKER_FILE))).toBe(false);
+  });
+
+  it('installSkills updates an unmarked hand copy of the 0.1.0 skill and never calls it modified', async () => {
+    const root = await freshRoot();
+    const dir = skillDir(root, 'claude');
+    await write(join(dir, 'SKILL.md'), await text(RELEASE_010));
+    await write(join(dir, 'notes.md'), 'mine\n');
+
+    const results = await installSkills(NEW, optionsFor(root, { agents: ['claude'] }));
+
+    expect(results[0]).toMatchObject({ outcome: 'updated', modified: [] });
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# s\n');
+    expect(await text(join(dir, 'references/a.md'))).toBe('a\n');
+    expect(await text(join(dir, 'notes.md'))).toBe('mine\n');
+    expect(JSON.parse(await markerText(root, 'claude'))).toEqual(NEW_MARKER);
+  });
+
+  it('installSkills still skips a hand copy of 0.1.0 whose SKILL.md was edited by one character', async () => {
+    const root = await freshRoot();
+    const dir = skillDir(root, 'claude');
+    const edited = (await text(RELEASE_010)) + ' ';
+    await write(join(dir, 'SKILL.md'), edited);
+
+    const results = await installSkills(NEW, optionsFor(root, { agents: ['claude'] }));
+
+    expect(results[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['SKILL.md'] });
+    expect(await text(join(dir, 'SKILL.md'))).toBe(edited);
   });
 
   it('installSkills adds the missing files to a copy with no marker whose files are all identical', async () => {
@@ -560,6 +590,15 @@ describe('skillStatus', () => {
       },
       bundle: NEW,
       state: 'modified',
+      installedVersion: '0.1.0',
+    },
+    {
+      name: 'an unmarked hand copy of the 0.1.0 skill',
+      prepare: async (root) => {
+        await write(join(skillDir(root, 'claude'), 'SKILL.md'), await text(RELEASE_010));
+      },
+      bundle: NEW,
+      state: 'outdated',
       installedVersion: '0.1.0',
     },
     {
