@@ -2,6 +2,7 @@ import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
+import type { StoredAnomaly } from './analysis-schema';
 import type { ReviewFinding, StoredReviewJudgment } from './review-schema';
 
 export type CheckId =
@@ -385,6 +386,17 @@ export interface Report {
     findings: ReviewFinding[];
     /** an agent's verdicts on invariants no model judged (D236); advisory, apart from the top-level `judgments` of the CLI judge */
     judgments?: StoredReviewJudgment[];
+  };
+  /**
+   * an agent's advisory analysis of the run statistics, attached by `smokejumper analyze --ingest`; never gates (D269).
+   * `compare` is the run the statistics were compared with (a run reference or a run id), null when there was none.
+   */
+  analysis?: {
+    reviewer: { model?: string; harness?: string };
+    /** ISO time */
+    ingestedAt: string;
+    compare: string | null;
+    anomalies: StoredAnomaly[];
   };
 }
 

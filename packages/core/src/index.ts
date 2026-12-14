@@ -2,6 +2,21 @@ export * from './types';
 export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey } from './findings';
 export { ReportSchema } from './report-schema';
 export {
+  ANOMALY_KINDS,
+  analysisAnswerJsonSchema,
+  analysisAnswerSchema,
+  anomalySchema,
+  MAX_ANOMALIES,
+  MAX_ANOMALY_CITES,
+  storedAnomalySchema,
+  validateAnalysisAnswer,
+  type AnalysisAnswer,
+  type AnalysisAnswerContext,
+  type AnalysisAnswerResult,
+  type Anomaly,
+  type StoredAnomaly,
+} from './analysis-schema';
+export {
   MAX_REVIEW_FINDINGS,
   MAX_REVIEW_JUDGMENTS,
   REVIEW_CATEGORIES,

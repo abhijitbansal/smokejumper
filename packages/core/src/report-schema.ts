@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { storedAnomalySchema } from './analysis-schema';
 import { storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
 import type { Report } from './types';
 
@@ -192,6 +193,14 @@ export const ReportSchema = z.object({
       ingestedAt: z.string(),
       findings: z.array(storedReviewFindingSchema),
       judgments: z.array(storedReviewJudgmentSchema).optional(),
+    })
+    .optional(),
+  analysis: z
+    .object({
+      reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
+      ingestedAt: z.string(),
+      compare: z.string().nullable(),
+      anomalies: z.array(storedAnomalySchema),
     })
     .optional(),
 }) satisfies z.ZodType<Report>;
