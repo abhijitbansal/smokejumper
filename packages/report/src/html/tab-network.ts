@@ -25,15 +25,15 @@ function failedCell(page: NetworkPage): string {
   if (page.failedCount === 0) return '<td>0</td>';
   const items = page.failed.map((call) => callItem(call, call.status !== undefined ? String(call.status) : (call.failure ?? ''))).join('');
   const more = page.failedCount - page.failed.length;
-  const rest = more > 0 ? `<li>and ${more} more in the request log</li>` : '';
-  return `<td><details><summary>${page.failedCount} failed</summary><ul>${items}${rest}</ul></details></td>`;
+  const rest = more > 0 ? `<li>and ${e(more)} more in the request log</li>` : '';
+  return `<td><details><summary>${e(page.failedCount)} failed</summary><ul>${items}${rest}</ul></details></td>`;
 }
 
 function thirdPartyCell(page: NetworkPage): string {
   const { requests, share } = page.thirdParty;
   if (requests === 0) return '<td>none</td>';
-  const count = plural(requests, 'request', 'requests');
-  return `<td>${share === null ? `${count}, share not recorded` : `${Math.round(share * PERCENT)} % of bytes, ${count}`}</td>`;
+  const count = e(plural(requests, 'request', 'requests'));
+  return `<td>${share === null ? `${count}, share not recorded` : `${e(Math.round(share * PERCENT))} % of bytes, ${count}`}</td>`;
 }
 
 function slowestCell(page: NetworkPage): string {
