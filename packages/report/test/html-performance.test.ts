@@ -177,7 +177,6 @@ describe('the Performance tab, the Budgets panel', () => {
       specs: [
         { route: '/a', budgets: { requests: 40, cls: 0.1, lcpMs: 1000, transferKb: 2000 } },
         { route: '/b', purpose: 'a spec without a budget' },
-        { route: '/c', budgets: { lcpMs: 500 } },
       ],
       network: { pages: [networkPage('/a', 1440, { requests: 52, transferBytes: 1_153_434 })], notAnalyzed: [] },
     };
@@ -187,10 +186,18 @@ describe('the Performance tab, the Budgets panel', () => {
       ['<code>/a</code>', 'CLS', '0.2', '0.1'],
       ['<code>/a</code>', 'Transfer', '1.1 MB', '2.0 MB'],
       ['<code>/a</code>', 'Requests', '52', '40'],
-      ['<code>/c</code>', 'LCP', 'not measured', '500 ms'],
     ]);
     // within the limit: no flag. Over it: the flag is in that row only
-    expect(rows.map((c) => c[4] !== '')).toEqual([false, true, false, true, false]);
+    expect(rows.map((c) => c[4] !== '')).toEqual([false, true, false, true]);
+  });
+
+  it('a spec of a route the run did not visit has no budget row', () => {
+    // the extras hold every spec of the project; a run that changed one route has a page pass for that route only
+    const run = withPages([pass('/visited', 1440, { lcpMs: 900, cls: 0 })]);
+    const specs = [{ route: '/elsewhere', budgets: { lcpMs: 500 } }, { route: '/visited', budgets: { lcpMs: 1000 } }];
+    expect(rowsOf(budgetsOf(run, { specs })).map((r) => cellsOf(r)[0])).toEqual(['<code>/visited</code>']);
+    // with no visited route among the specs, the table is empty and says so
+    expect(budgetsOf(run, { specs: [{ route: '/elsewhere', budgets: { lcpMs: 500 } }] })).toContain('<p>No budgets are set for the routes of this run.</p>');
   });
 
   it('the value is the finding of that route, else the widest page width', () => {
@@ -219,11 +226,16 @@ describe('the Performance tab, the Budgets panel', () => {
     expect(text(report([gating]), { perf: { heavyPageKb: 3072, gateBudgets: false } })).not.toContain(GATE_LINE);
     // unknown: a budget finding that gates says it
     expect(text(report([gating]))).toContain(GATE_LINE);
-    // unknown and nothing gates: neither sentence
-    for (const html of [text(report([])), text(report([advisory])), text(report([advisory]), { specs: [] })]) {
-      expect(html).not.toContain(GATE_LINE);
-      expect(html).not.toContain(ADVISORY_LINE);
-    }
+  });
+
+  it.each([
+    ['no finding and no extras', report([]), undefined],
+    ['an advisory budget finding and no extras', report([perfFinding('budget-lcp', 120, 100, 'ms', { severity: 'medium' })]), undefined],
+    ['an advisory budget finding and specs but no perf settings', report([perfFinding('budget-lcp', 120, 100, 'ms', { severity: 'medium' })]), { specs: [] }],
+  ])('the budget table says neither sentence when it is unknown and nothing gates (%s)', (_label, run, extras) => {
+    const html = budgetsOf(run, extras);
+    expect(html).not.toContain(GATE_LINE);
+    expect(html).not.toContain(ADVISORY_LINE);
   });
 
   it('without spec facts the budget rows come from the budget findings', () => {
@@ -282,10 +294,9 @@ describe('the Performance tab, the Vitals panel', () => {
     const run = withPages([pass('/a', 375, { lcpMs: null, cls: null, inpMs: null, ttfbMs: null }), pass('/b', 375, {})]);
     const rows = rowsOf(vitalsOf(run));
     expect(rows).toHaveLength(2);
-    for (const row of rows) {
-      expect(row.match(/<td class="n muted">not measured<\/td>/g)).toHaveLength(4);
-      expect(row).not.toMatch(/<td class="n">/);
-    }
+    // each row: LCP, CLS, INP and TTFB all read not measured, and no cell holds a number
+    expect(rows.map((row) => row.match(/<td class="n muted">not measured<\/td>/g)?.length)).toEqual([4, 4]);
+    expect(rows.map((row) => /<td class="n">/.test(row))).toEqual([false, false]);
   });
 
   it('the vitals have no band, and the panel names the reference ranges of the other tabs', () => {
@@ -358,14 +369,16 @@ describe('the Performance tab, the Lighthouse panel and the page of four panels'
     expect(html).toContain('One Lighthouse run per route, not a median: scores vary between runs. Never gating.');
     // control: the same report without a Lighthouse entry has no such panel
     expect(performanceOf(base)).not.toContain('Lighthouse');
-    // a path outside the run is no link, as an evidence link of any other table
-    for (const outside of ['../x.json', '/etc/x.json', 'https://example.test/x.json']) {
-      const hostile = performanceOf({ ...base, pages: [{ ...base.pages[0]!, route: '/shop', lighthouse: { ...lighthouse, report: outside } }] });
-      expect(hostile, outside).not.toContain('>report</a>');
-      expect(hostile, outside).not.toContain('href="x.json"');
-      expect(hostile, outside).not.toContain(`href="${outside}"`);
-      expect(hostile, outside).toContain('Lighthouse (advisory)');
-    }
+  });
+
+  it.each(['../x.json', '/etc/x.json', 'https://example.test/x.json', 'a\\b.json'])('a Lighthouse report outside the run (%s) is no link', (outside) => {
+    const base = report([]);
+    const html = performanceOf({ ...base, pages: [{ ...base.pages[0]!, route: '/shop', lighthouse: { ...lighthouse, report: outside } }] });
+    expect(html).toContain('Lighthouse (advisory)'); // control: the panel is drawn, only the link is not
+    expect(html).not.toContain('>report</a>');
+    expect(html).not.toContain('href="x.json"');
+    expect(html).not.toContain('href="etc/x.json"');
+    expect(html).not.toContain('href="https:');
   });
 
   it('the four panels come in order, with one table label and one id each', () => {

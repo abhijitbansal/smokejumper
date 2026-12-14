@@ -8,7 +8,7 @@ import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
 import type { RouteSpecFacts } from './extras';
 import { flagBox, fmtBytes, fmtMs, isRunPath, panel, scrollTable } from './parts';
-import { bandCell, fmtMetric, metricCells, referenceFor, valueAt, valueCells, type MetricKey, type Reference } from './references';
+import { bandCell, fmtMetric, metricCells, referenceFor, routesOf, valueAt, valueCells, type MetricKey, type Reference } from './references';
 
 const BYTES_PER_KB = 1024;
 const DECIMALS = 2;
@@ -128,12 +128,16 @@ function budgetFindings(report: Report, route: string, rule: string): Finding[] 
     .sort((a, b) => (detail(b, 'actual') ?? 0) - (detail(a, 'actual') ?? 0));
 }
 
-/** One row per route and budget a spec sets. The value is the finding's `actual` when the check made one, else what the widest page pass measured. */
+/**
+ * One row per route of the run and budget its spec sets (the extras hold every spec of the project, and a `--changed` run
+ * visits few routes). The value is the finding's `actual` when the check made one, else what the widest page pass measured.
+ */
 function rowsFromSpecs(ctx: PageCtx, specs: readonly RouteSpecFacts[]): BudgetRow[] {
   const rows: BudgetRow[] = [];
   const seen = new Set<string>();
+  const visited = new Set(routesOf(ctx));
   for (const spec of specs) {
-    if (spec.budgets === undefined) continue;
+    if (spec.budgets === undefined || !visited.has(spec.route)) continue;
     const width = widestWidth(ctx.report, spec.route);
     for (const kind of BUDGETS) {
       const limit = specLimit(spec.budgets, kind.key);
