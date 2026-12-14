@@ -126,21 +126,6 @@ describe('rendered HTML report', () => {
     }
   });
 
-  it('the first gating finding is visible without scrolling at 375 px', async () => {
-    const { page, close } = await openFixture(375);
-    try {
-      // a real report sorts gating first, then by severity, so the critical a11y finding is the first card
-      const card = page.locator('.card').first();
-      expect(await card.textContent()).toContain('image-alt');
-      const box = await card.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.y).toBeGreaterThanOrEqual(0);
-      expect(box!.y + box!.height).toBeLessThanOrEqual(PHONE_HEIGHT);
-    } finally {
-      await close();
-    }
-  });
-
   it('follows prefers-color-scheme: a dark page background in dark mode, a light one otherwise', async () => {
     const brightness = async (scheme: 'light' | 'dark'): Promise<number> => {
       const { page, close } = await openFixture(375, scheme);

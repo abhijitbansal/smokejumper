@@ -1,14 +1,15 @@
 import type { Report } from '@smokejumper/core';
 import { buildCtx, TAB_IDS, TAB_LABELS, type PageCtx, type Tab, type TabId } from './context';
 import type { ReportExtras } from './extras';
-import { legacyAnomalies, legacyFindings, legacyOverview, legacyPerformance, legacyReview, legacyRoutes } from './legacy';
+import { legacyAnomalies, legacyFindings, legacyPerformance, legacyReview, legacyRoutes } from './legacy';
 import { renderShell, tabCounts } from './shell';
+import { renderOverview } from './tab-overview';
 
 const NO_NETWORK_SUMMARY = '<p class="muted">No request-log summary in this report.</p>';
 
-// `extras` reaches `ctx` and no body reads it yet: the tab tasks of the redesign (v0.2 P6) take it from here
+// `extras` reaches `ctx`; the Overview reads it so far, and the other tab tasks of the redesign (v0.2 P6) take it from here
 const BODIES: Record<TabId, (ctx: PageCtx) => string> = {
-  overview: legacyOverview,
+  overview: renderOverview,
   findings: legacyFindings,
   routes: legacyRoutes,
   performance: legacyPerformance,

@@ -1,14 +1,12 @@
 /**
  * The section bodies of the 0.1.0 report page, moved here unchanged so the split into modules and the tabbed shell
  * (v0.2 P6 Task 2) change no byte of any section. Each tab task of the redesign replaces one of these bodies
- * (Overview and Findings by Tasks 4 and 5, Performance and Routes by Tasks 6 and 7, Anomalies and Review by Task 9);
+ * (Findings by Task 5, Performance and Routes by Tasks 6 and 7, Anomalies and Review by Task 9; the Overview left in Task 4);
  * the old tests of `render.test.ts`, `grouping.test.ts` and `anomalies.test.ts` prove the move kept every section.
  */
 import type { Finding, Report } from '@smokejumper/core';
-import { crashMessage } from '../crash';
 import { escapeHtml as e, relativeHref } from '../escape';
 import { seenOn, type FindingGroup } from '../groups';
-import { incompleteCauses, joinCauses } from '../incomplete';
 import type { PageCtx } from './context';
 import { evidenceLinks, isRunPath, panel, scrollTable } from './parts';
 
@@ -56,30 +54,6 @@ function findingRow(g: FindingGroup): string {
   // the note belongs to the first member; on a row whose status is not `suppressed` it would contradict the status
   const note = f.suppression && g.status === 'suppressed' ? `<br><span class="muted">suppressed: ${e(f.suppression.reason ?? f.suppression.pattern)}</span>` : '';
   return `<tr id="finding-${e(f.id)}"><td>${e(g.severity)}</td><td>${g.gating ? 'gates' : e(g.status)}</td><td>${e(f.source)}</td><td>${routeCell(g)}</td><td>${e(g.viewports.join(', '))}</td><td>${e(f.message)}${helpLink(f)}${note}</td><td>${target}</td><td>${evidenceLinks(f.evidence)}</td><td><code>${e(f.id)}</code></td></tr>`;
-}
-
-/** A gating row as a card: what failed, where, and the way to the evidence. */
-function findingCard(g: FindingGroup): string {
-  const f = g.first;
-  const seen = seenOn(g);
-  return `<li class="card"><h3>${e(f.source)} <span class="muted">${e(g.severity)}</span></h3><p>${e(f.message)}${helpLink(f)}</p><p><code>${e(f.route)}</code> <span class="muted">${seen ? `${e(seen)}, ` : ''}${e(g.viewports.join(', '))} px</span></p><p>${evidenceLinks(f.evidence, false)}</p></li>`;
-}
-
-/**
- * The first screen: why the run is INCOMPLETE (a crashed run names its error before any gating
- * card; an exit 3 run names its causes in place of "No gating findings."), then the gating cards.
- */
-function attention(report: Report, gatingGroups: readonly FindingGroup[]): string {
-  const cards = gatingGroups.length === 0 ? '' : `<ul class="cards">${gatingGroups.map(findingCard).join('')}</ul>`;
-  const none = '<p>No gating findings.</p>';
-  switch (report.summary.exitCode) {
-    case 2:
-      return `<p>The run stopped early after an error: ${e(crashMessage(report) ?? 'see the warnings')}.</p>${cards === '' ? none : cards}`;
-    case 3:
-      return `<p>No gating findings, but ${e(joinCauses(incompleteCauses(report)))}.</p>${cards}`;
-    default:
-      return cards === '' ? none : cards;
-  }
 }
 
 type Review = NonNullable<Report['review']>;
@@ -160,48 +134,6 @@ function lighthouseSection(pages: Report['pages']): string {
   if (rows === '') return '';
   const table = `<table><caption>Lighthouse scores, 0 to 100, one row per route</caption><thead><tr><th scope="col">Route</th><th scope="col">Form factor</th><th scope="col">Performance</th><th scope="col">Accessibility</th><th scope="col">Best practices</th><th scope="col">SEO</th><th scope="col">Opportunities</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
   return panel('Lighthouse (advisory)', `<p class="muted">One Lighthouse run per route, not a median: scores vary between runs. Never gating.</p>${scrollTable('Lighthouse table', table)}`);
-}
-
-/** Overview: Needs attention, the header counts of 0.1.0 (they sat in the header), Summary, Warnings, New routes, Impact. */
-export function legacyOverview(ctx: PageCtx): string {
-  const { report } = ctx;
-  const s = report.summary;
-  const parts: string[] = [];
-
-  parts.push(panel('Needs attention', attention(report, ctx.groups.filter((g) => g.gating))));
-
-  parts.push(
-    `<ul class="counts" aria-label="Counts"><li><strong>${e(s.gating)}</strong> gating</li><li><strong>${e(s.new)}</strong> new</li><li><strong>${e(s.baseline)}</strong> baseline</li><li><strong>${e(s.suppressed)}</strong> suppressed</li><li><strong>${e(s.pages)}</strong> pages</li><li><strong>${e(s.flows.failed)}</strong> flows failed</li><li><strong>${e(s.judgments.fail)}</strong> judgments failed (advisory)</li></ul>`,
-  );
-
-  parts.push(
-    panel(
-      'Summary',
-      `<dl><dt>Mode</dt><dd>${e(report.run.mode)}</dd><dt>Base URL</dt><dd><code>${e(report.run.baseURL)}</code></dd><dt>Started</dt><dd>${e(report.run.startedAt)}</dd><dt>Duration</dt><dd>${e(report.run.durationMs)} ms</dd><dt>Pages</dt><dd>${e(s.pages)}</dd><dt>Findings</dt><dd>${e(s.findings)} (${e(s.gating)} gating, ${e(s.new)} new, ${e(s.baseline)} baseline, ${e(s.suppressed)} suppressed)</dd><dt>Flows</dt><dd>${e(s.flows.passed)} passed, ${e(s.flows.healed)} healed, ${e(s.flows.failed)} failed, ${e(s.flows.skipped)} skipped</dd><dt>Model</dt><dd>${e(s.modelCalls)} calls, $${e(s.costUsd.toFixed(4))}</dd><dt>Exit code</dt><dd>${e(s.exitCode)}</dd></dl>`,
-    ),
-  );
-
-  if (report.warnings.length > 0) {
-    parts.push(panel('Warnings', `<ul>${report.warnings.map((w) => `<li>${e(w)}</li>`).join('')}</ul>`));
-  }
-
-  if (report.newRoutes.length > 0) {
-    parts.push(panel('New routes', `<ul>${report.newRoutes.map((r) => `<li><code>${e(r)}</code></li>`).join('')}</ul>`));
-  }
-
-  if (report.impact) {
-    const i = report.impact;
-    parts.push(
-      panel(
-        'Impact',
-        `<p>${i.escalated ? 'Escalated: all specs run.' : `${e(i.affected.length)} spec(s) affected.`}</p><ul>${Object.entries(i.reason)
-          .map(([spec, files]) => `<li>${e(spec)}: ${files.map((f) => `<code>${e(f)}</code>`).join(', ')}</li>`)
-          .join('')}</ul>${i.escalations.length ? `<ul>${i.escalations.map((x) => `<li>${e(x.rule)}: <code>${e(x.file)}</code> ${e(x.detail)}</li>`).join('')}</ul>` : ''}`,
-      ),
-    );
-  }
-
-  return parts.join('\n');
 }
 
 /** Findings: the table of every finding, one row per group. */

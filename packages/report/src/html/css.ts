@@ -57,12 +57,39 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .flag-c{background:var(--crit);border-color:var(--crit);color:var(--on-crit)}
 .nowrap{white-space:nowrap}
 .review-text{min-width:11rem;overflow-wrap:break-word}
-/* the 0.1.0 count line and gating cards: the legacy Overview body keeps them until Task 4 replaces it */
-.counts{list-style:none;display:flex;flex-wrap:wrap;gap:4px 16px;margin:8px 0 0;padding:0}
-.cards{list-style:none;display:grid;gap:10px;margin:8px 0;padding:0}
-.card{border:1px solid var(--hair);border-left:6px solid var(--ink);padding:6px 12px;overflow-wrap:anywhere}
-.card h3{margin:0;font-size:1rem}
-.card p{margin:2px 0}
+/* Overview: the gating results beside the page metrics. min-width:0 lets a scroll box shrink to its column instead of widening the page */
+.cols>div{min-width:0}
+.g{min-width:0}
+.g th,.g td{padding:14px 6px}
+.g th:first-child,.g td:first-child{width:56px;white-space:nowrap}
+.g code,.m code{word-break:normal;overflow-wrap:break-word}
+.g small{display:block;margin-top:2px;font-size:14px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
+.g code{font-size:15px}
+.g tbody th{min-width:9rem;font-size:15px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
+.m{min-width:38rem}
+.m th,.m td{padding:7px 4px}
+.m tbody th{min-width:6.5rem;font-size:15px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
+.m thead th[colspan]{padding-left:10px}
+.m .b{position:relative;width:84px;min-width:84px;padding:0;background:var(--track)}
+.m .b i{position:absolute;left:0;top:10px;bottom:10px;background:var(--band);border-right:1px solid var(--band-edge)}
+.m .b b{position:absolute;top:6px;bottom:6px;width:4px;margin-left:-2px;background:var(--ink)}
+.m .b b.h{width:6px;margin-left:-3px;outline:2px solid var(--ground)}
+.m .n{text-align:right;white-space:nowrap;font-weight:600}
+.m .n small{display:block;white-space:normal;font-size:12px;font-weight:400;color:var(--muted)}
+.m .f{width:30px;padding:7px 2px;text-align:center}
+.m .flag{width:24px;height:24px;line-height:20px;font-size:14px}
+.adv{display:flex;gap:14px;align-items:baseline;margin:26px 0 0;padding-top:10px;border-top:1px solid var(--ink)}
+.adv>a{flex:none;white-space:nowrap}
+.adv .flag{flex:none;width:26px;height:26px;line-height:22px;font-size:15px}
+.legend{margin:16px 0 0;font-size:14px;color:var(--muted)}
+.legend .sw{display:inline-block;width:30px;height:10px;background:var(--band);border-right:1px solid var(--band-edge)}
+.legend .mk{display:inline-block;width:4px;height:14px;vertical-align:middle;background:var(--ink)}
+.legend b{font-weight:700}
+.by-check{margin:8px 0}
+.totals{margin:8px 0}
+@media (min-width:900px){
+.cols{display:grid;grid-template-columns:600px 1fr;gap:48px}
+}
 footer{margin-top:40px;padding:12px 0;border-top:1px solid var(--hair)}
 footer p{margin:0}
 @media (max-width:899px){
@@ -80,6 +107,11 @@ h1{font-size:28px}
 .tabs a{padding:8px 12px;font-size:15px;white-space:nowrap}
 .tab-title{margin:14px 0 0;font-size:18px}
 h2{margin-top:12px}
+/* the head of the gating table is read by a screen reader and not drawn: three narrow columns would wrap it letter by letter */
+.g thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+.g th:first-child,.g td:first-child{width:40px;padding-right:0}
+.g th,.g td{padding:8px 6px}
+.g tbody th{min-width:7rem}
 }
 @media print{
 .tab[hidden]{display:block!important}

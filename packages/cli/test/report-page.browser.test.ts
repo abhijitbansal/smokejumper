@@ -8,7 +8,12 @@ import { passReport, writeReportFixture } from './report-fixture';
 const INK = 'rgb(31, 51, 80)';
 const WHITE = 'rgb(255, 255, 255)';
 const CRITICAL_RED = 'rgb(179, 38, 30)';
+const BAND = 'rgb(227, 241, 238)';
+const BAND_EDGE = 'rgb(143, 191, 180)';
 const WIDE = 1440;
+const HEIGHT = 900;
+const PHONE_HEIGHT = 667;
+const GATING_COLUMN = 600;
 const RIGHT_MARGIN_MAX = 60;
 const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
@@ -27,9 +32,9 @@ describe('the shell of report.html in a browser', () => {
     await passServer?.close();
   });
 
-  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; hash?: string } = {}): Promise<{ page: Page; close(): Promise<void> }> {
-    const { hash = '', ...contextOptions } = options;
-    const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'light', ...contextOptions });
+  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; hash?: string; height?: number } = {}): Promise<{ page: Page; close(): Promise<void> }> {
+    const { hash = '', height = 900, ...contextOptions } = options;
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', ...contextOptions });
     await blockNonLoopback(context);
     const page = await context.newPage();
     await page.goto(`${server.url}/report.html${hash}`);
@@ -349,6 +354,99 @@ describe('the shell of report.html in a browser', () => {
       expect(await visibleTabs(page)).toEqual([id]);
       const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
       expect(widths.scroll).toBeLessThanOrEqual(widths.client);
+    } finally {
+      await close();
+    }
+  });
+
+  it('the first viewport holds the gating results beside the page metrics', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      const gating = await box(page, '#overview section[aria-labelledby="h-gating-results"]');
+      const metrics = await box(page, '#overview section[aria-labelledby="h-page-metrics"]');
+      expect(Math.abs(gating.width - GATING_COLUMN)).toBeLessThanOrEqual(1);
+      expect(metrics.x).toBeGreaterThanOrEqual(gating.x + gating.width);
+      expect(metrics.y).toBeLessThanOrEqual(gating.y + 1);
+      const firstGating = await box(page, '#overview table.g tbody tr');
+      const firstMetrics = await box(page, '#overview table.m tbody tr');
+      expect(firstGating.y + firstGating.height).toBeLessThanOrEqual(HEIGHT);
+      expect(firstMetrics.y + firstMetrics.height).toBeLessThanOrEqual(HEIGHT);
+      // the metrics fit their column: the table does not scroll inside its box at the width the design is drawn for
+      const sizes = await page.getByRole('region', { name: 'Page metrics table' }).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
+    } finally {
+      await close();
+    }
+  });
+
+  it('flags and bands have the colours of the world', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      const style = (selector: string, property: 'backgroundColor' | 'borderRightColor' | 'borderTopColor') =>
+        page.locator(selector).first().evaluate((el, p) => getComputedStyle(el)[p], property);
+      expect(await style('#overview .flag-c', 'backgroundColor')).toBe(CRITICAL_RED);
+      expect(await style('#overview td.b i', 'backgroundColor')).toBe(BAND);
+      expect(await style('#overview td.b i', 'borderRightColor')).toBe(BAND_EDGE);
+      expect(await style('#overview .flag-b', 'borderTopColor')).toBe(INK);
+      // LCP 2600 ms at 1440 is over the 2000 ms budget of the spec of this route: the row holds the H flag (control: a row inside its range holds none)
+      const flagged = await page.locator('#overview table.m tbody tr', { has: page.locator('a[data-route="/shop/route-1"]') }).locator('.flag-h').count();
+      expect(flagged).toBeGreaterThanOrEqual(1);
+      const calm = await page.locator('#overview table.m tbody tr', { has: page.locator('a[data-route="/shop/route-2"]') }).locator('.flag-h').count();
+      expect(calm).toBe(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a green run with advisory findings shows nothing red', async () => {
+    const redElements = async (server: TestServer, tab: string): Promise<string[]> => {
+      const { page, close } = await open(server, WIDE, { hash: `#${tab}` });
+      try {
+        return await page.evaluate((red) => {
+          const found: string[] = [];
+          for (const el of document.querySelectorAll('body, body *')) {
+            const s = getComputedStyle(el);
+            const colours = [s.color, s.backgroundColor, s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor, s.outlineColor];
+            if (colours.includes(red)) found.push(`${el.tagName.toLowerCase()}.${String(el.className)}`);
+          }
+          return found;
+        }, CRITICAL_RED);
+      } finally {
+        await close();
+      }
+    };
+    for (const tab of TABS) expect(await redElements(passServer, tab), `PASS fixture, ${tab}`).toEqual([]);
+    // control: the failing fixture has red on its Overview, so the scan above can see it
+    expect((await redElements(failServer, 'overview')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('at 375 the first gating result is on the first screen', async () => {
+    const { page, close } = await open(failServer, 375, { height: PHONE_HEIGHT });
+    try {
+      const row = page.locator('#overview table.g tbody tr').first();
+      expect(await row.textContent()).toContain('image-alt');
+      const found = await row.boundingBox();
+      expect(found).not.toBeNull();
+      expect(found!.y).toBeGreaterThanOrEqual(0);
+      expect(found!.y + found!.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+    } finally {
+      await close();
+    }
+  });
+
+  it('Show them opens Findings', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      expect(await visibleTabs(page)).toEqual(['overview']);
+      await page.locator('#overview a[data-gate="advisory"]').click();
+      // the script reads the address on hashchange, after the click returns
+      await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
+      expect(await visibleTabs(page)).toEqual(['findings']);
+      // a link to a route does the same
+      await page.goto(`${failServer.url}/report.html`);
+      await page.locator('#overview a[data-route="/shop/route-1"]').click();
+      await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
+      expect(await visibleTabs(page)).toEqual(['findings']);
     } finally {
       await close();
     }
