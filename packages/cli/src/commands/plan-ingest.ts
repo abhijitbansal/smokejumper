@@ -9,7 +9,7 @@ import { parsePlanPack, PlanAnswerSchema, type PlanPack, type PlanPackRoute } fr
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
 import { draftEntry, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, writeDrafts, type DraftFormat } from './plan-write';
-import { notJson } from './review';
+import { notJson } from './run-files';
 
 const MAX_ERRORS_SHOWN = 50;
 const MAX_ROUTES_LISTED = 20;

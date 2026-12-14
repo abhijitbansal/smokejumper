@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewJudgment, type StoredReviewJudgment } from '@smokejumper/core';
@@ -11,6 +10,7 @@ import { parseViewports } from './crawl';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
+import { notJson, readReport, replaceFiles, runDirProblem, usageError } from './run-files';
 import { guarded, type GlobalOptions } from './shared';
 
 export interface ReviewOptions extends GlobalOptions {
@@ -22,52 +22,7 @@ export interface ReviewOptions extends GlobalOptions {
 
 const DEFAULT_MAX_PAGES = 25;
 const MAX_MAX_PAGES = 1000;
-const SCHEMA_ISSUES_SHOWN = 5;
 const MAX_ERRORS_SHOWN = 50;
-
-const usageError = (io: Io, message: string): number => {
-  io.err(`error: ${message}\n`);
-  return 2;
-};
-
-// C0 controls (newline and ESC included) and DEL: a run directory that holds one breaks the commands pack.md prints
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
-
-/**
- * `is not valid JSON`, with the line and column of the first problem when the parser says where it is. Never the parser's
- * own message: it quotes a snippet of the file, and a file given by mistake (a `.env`) must not be echoed to a log (D233).
- */
-export function notJson(text: string, error: unknown): string {
-  const message = error instanceof Error ? error.message : '';
-  // anchored to the end: the snippet form of the message quotes the file, which may itself say "JSON at position 2"
-  const at = /JSON at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(message);
-  const position = at !== null ? Number(at[1]) : /^Unexpected end of JSON input$/.test(message) ? text.length : undefined;
-  if (position === undefined || position > text.length) return 'is not valid JSON';
-  const before = text.slice(0, position);
-  return `is not valid JSON (line ${before.split('\n').length}, column ${position - before.lastIndexOf('\n')})`;
-}
-
-async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {
-  const file = join(dir, 'report.json');
-  let text: string;
-  try {
-    text = await readFile(file, 'utf8');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { error: `no report.json in ${dir}` };
-    return { error: `cannot read ${file}: ${firstLine((e as Error).message)}` };
-  }
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch (e) {
-    return { error: `${plainLine(file)} ${notJson(text, e)}` };
-  }
-  const parsed = ReportSchema.safeParse(raw);
-  if (parsed.success) return { report: parsed.data, raw: raw as Record<string, unknown> };
-  const issues = parsed.error.issues.slice(0, SCHEMA_ISSUES_SHOWN).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
-  const more = parsed.error.issues.length - issues.length;
-  return { error: `${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}` };
-}
 
 /** An answer that names verdicts: a non-empty `judgments` array. Any other value is left to the answer schema, which says what is wrong with it. */
 const hasJudgments = (answer: unknown): boolean => {
@@ -160,21 +115,6 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
 }
 
 /**
- * Writes every text to a temporary file in `dir`, then renames each over its file, so a failed write (a full disk)
- * never leaves a half-written `report.json`; a temporary file that is left over is removed. The renames are one after
- * the other: a failure at the second leaves the first replaced, and the same `--ingest` again repairs it.
- */
-async function replaceFiles(dir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<void> {
-  const temps = files.map(([name]) => join(dir, `.${name}.${randomUUID()}.tmp`));
-  try {
-    await Promise.all(files.map(([, text], i) => writeFile(temps[i] as string, text)));
-    for (const [i, [name]] of files.entries()) await rename(temps[i] as string, join(dir, name));
-  } finally {
-    await Promise.all(temps.map((temp) => rm(temp, { force: true })));
-  }
-}
-
-/**
  * The specs the pack reads the invariant texts from, through the config found from `--cwd` and `--config`. A config or a spec
  * folder that cannot be read is a warning and `specs: null`: the pack is still built, without the invariants section.
  */
@@ -237,9 +177,8 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const dir = run.dir;
 
     // the pack and the ingest command name this path in a shell block and in lines of pack.md: a newline would break them
-    if (CONTROL_CHARACTER.test(dir)) {
-      return usageError(io, `the run directory ${plainLine(dir)} holds a control character (a newline, a tab or similar); rename it, or change runsDir or --cwd to a path that has none`);
-    }
+    const dirProblem = runDirProblem(dir);
+    if (dirProblem !== null) return usageError(io, dirProblem);
 
     const read = await readReport(dir);
     if ('error' in read) return usageError(io, read.error);
