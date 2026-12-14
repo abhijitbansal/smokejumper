@@ -2,8 +2,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { redactText } from '../packages/core/src/redact';
-import { buildProgram, runCli } from '../packages/cli/src/program';
-import { checkMarkdown, cliSurface, describeProblems, root, silentIo, type DocCheck } from './helpers/cli-docs';
+import { runCli } from '../packages/cli/src/program';
+import { checkMarkdown, cliSurface, commandHelps, describeProblems, root, silentIo, type DocCheck } from './helpers/cli-docs';
 
 /** The decision logs and the product spec record history and plans, so they may name commands that do not exist yet. */
 const EXCLUDED_DOCS = ['docs/DECISIONS.md', 'docs/decisions-pending.md', 'docs/PLAN.md'];
@@ -96,6 +96,33 @@ describe('the docs checker', () => {
     expect(describeProblems(problems)).toBe('');
     expect(invocations.map((i) => i.command)).toEqual(['run', 'run', 'crawl', 'impact', 'report', 'help', 'init', 'baseline']);
   });
+
+  it('reads nested commands with the flags of the subcommand', () => {
+    expect([...(cli.groups.get('skills') ?? [])]).toEqual(['install', 'status']);
+    expect(cli.groups.has('run')).toBe(false);
+    expect([...(cli.commands.get('skills install') ?? [])]).toEqual(expect.arrayContaining(['--agent', '--global', '--force', '--dry-run', '--cwd']));
+    expect(cli.commands.get('skills status')?.has('--json')).toBe(true);
+    expect(cli.commands.get('skills status')?.has('--force')).toBe(false);
+  });
+
+  it("checks a subcommand's flags against that subcommand, and reports an unknown subcommand", () => {
+    const sample = [
+      '```sh',
+      'npx smokejumper skills install --agent claude --force',
+      'npx smokejumper skills install --json',
+      'npx smokejumper skills frob',
+      'npx smokejumper skills status --json',
+      '```',
+      '`smokejumper skills <command>`',
+    ].join('\n');
+    const { problems, invocations } = checkMarkdown(sample, 'sample.md', cli);
+    expect(problems.map(({ line, kind, command, name }) => ({ line, kind, command, name }))).toEqual([
+      { line: 3, kind: 'flag', command: 'skills install', name: '--json' },
+      { line: 4, kind: 'command', command: undefined, name: 'skills frob' },
+    ]);
+    expect(problems[1]?.message).toContain('install, status');
+    expect(invocations.map((i) => i.command)).toEqual(['skills install', 'skills install', 'skills status', 'skills']);
+  });
 });
 
 describe('README.md, CONTRIBUTING.md and docs/*.md', () => {
@@ -131,10 +158,10 @@ describe('README.md, CONTRIBUTING.md and docs/*.md', () => {
   it('invoke every command, with flags, so the checks above are not vacuous', () => {
     const invocations = scanUserDocs().checks.flatMap((c) => c.invocations);
     expect([...new Set(invocations.map((i) => i.command))]).toEqual(
-      expect.arrayContaining(['init', 'crawl', 'impact', 'run', 'baseline', 'report', 'comment']),
+      expect.arrayContaining(['init', 'crawl', 'impact', 'run', 'baseline', 'report', 'comment', 'skills install']),
     );
     const withFlags = new Set(invocations.filter((i) => i.flags.length > 0).map((i) => i.command));
-    expect([...withFlags]).toEqual(expect.arrayContaining(['crawl', 'impact', 'run', 'baseline', 'report', 'comment']));
+    expect([...withFlags]).toEqual(expect.arrayContaining(['crawl', 'impact', 'run', 'baseline', 'report', 'comment', 'skills install']));
   });
 });
 
@@ -250,25 +277,26 @@ describe('docs/cli.md copies of the CLI output', () => {
   const cliDoc = readFileSync(join(root, 'docs/cli.md'), 'utf8');
   const textBlocks = [...cliDoc.matchAll(/```text\n([\s\S]*?)\n```/g)].map((m) => m[1] as string);
 
-  /** What `--help` prints at the 80 columns the page promises, for the program (`undefined`) or one command. */
-  function helpText(command?: string): string {
-    const program = buildProgram(silentIo, () => {});
-    const target = command === undefined ? program : program.commands.find((c) => c.name() === command);
-    if (target === undefined) throw new Error(`no command ${command}`);
-    return target.configureHelp({ helpWidth: 80 }).helpInformation().trimEnd();
+  /** The command path a help block is for: `''` is the program, `skills install` a subcommand. */
+  const USAGE = /^Usage: smokejumper ((?:[a-z][\w-]* )*)\[options\]/;
+  const pathOf = (block: string): string | undefined => USAGE.exec(block)?.[1]?.trim();
+
+  /** What `--help` prints at the 80 columns the page promises, for the program (`''`) or one command path. */
+  function helpText(path: string): string {
+    const found = commandHelps(80).find((h) => h.path === path);
+    if (found === undefined) throw new Error(`no command ${path}`);
+    return found.help;
   }
 
   const helpBlocks = textBlocks.filter((block) => block.startsWith('Usage: smokejumper'));
 
-  it('has one help block for the program and one for each command but help', () => {
-    const named = helpBlocks.map((block) => /^Usage: smokejumper (?:([a-z][\w-]*) )?\[options\]/.exec(block)?.[1] ?? '(program)');
-    const registered = buildProgram(silentIo, () => {}).commands.map((c) => c.name()).filter((name) => name !== 'help');
-    expect(named.sort()).toEqual(['(program)', ...registered].sort());
+  it('has one help block for the program and one for each command and subcommand but help', () => {
+    const named = helpBlocks.map((block) => pathOf(block) || '(program)');
+    expect(named.sort()).toEqual(commandHelps().map((h) => h.path || '(program)').sort());
   });
 
   it.each(helpBlocks.map((block) => [block.split('\n')[0] as string, block] as const))('the block "%s" is what --help prints', (usage, block) => {
-    const command = /^Usage: smokejumper (?:([a-z][\w-]*) )?\[options\]/.exec(usage)?.[1];
-    expect(block).toBe(helpText(command));
+    expect(block).toBe(helpText(pathOf(usage) as string));
   });
 
   it('shows the error that a mistyped flag really prints, with every option the command accepts', async () => {

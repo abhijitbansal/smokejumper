@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -182,6 +182,43 @@ describe('files the build copies into the package', () => {
     // positive control: the same command on this Node answers
     const current = await run(process.execPath, [join(cliDir, 'dist', 'cli.js'), '--version'], { cwd: dir });
     expect(current).toMatchObject({ code: 0, stderr: '' });
+  });
+
+  it('the built CLI installs the bundled skills into a project and reports them current', async () => {
+    const MARKER = '.smokejumper-skill.json';
+    const names = (await readdir(SKILLS_DIR, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    expect(names).toContain('smokejumper');
+    const manifest = JSON.parse(await readFile(join(cliDir, 'package.json'), 'utf8')) as { version: string };
+    const project = await makeTempDir('sj-skills-pkg-');
+    await mkdir(join(project, '.git'));
+    // HOME is an empty temp dir, so `status` has no home copy to list and the real home is never touched.
+    const env = { ...process.env, HOME: await makeTempDir('sj-skills-home-') };
+    const cli = join(cliDir, 'dist', 'cli.js');
+
+    const first = await run(process.execPath, [cli, 'skills', 'install'], { cwd: project, env });
+    expect({ code: first.code, stderr: first.stderr }).toEqual({ code: 0, stderr: '' });
+    // positive control: one `installed` line per skill and agent folder, so the comparisons below ran against real copies
+    expect(first.stdout.split('\n').filter((l) => l.startsWith('installed '))).toHaveLength(names.length * 2);
+
+    for (const name of names) {
+      const bundled = await treeHashes(join(SKILLS_DIR, name));
+      for (const agentDir of ['.agents/skills', '.claude/skills']) {
+        const installed = join(project, agentDir, name);
+        const { [MARKER]: markerHash, ...files } = await treeHashes(installed);
+        expect(markerHash, `${agentDir}/${name} has a marker file`).toEqual(expect.any(String));
+        expect(files, `${agentDir}/${name}`).toEqual(bundled);
+        expect(JSON.parse(await readFile(join(installed, MARKER), 'utf8'))).toEqual({
+          version: manifest.version,
+          sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+        });
+      }
+    }
+
+    const status = await run(process.execPath, [cli, 'skills', 'status', '--json'], { cwd: project, env });
+    expect({ code: status.code, stderr: status.stderr }).toEqual({ code: 0, stderr: '' });
+    const doc = JSON.parse(status.stdout) as { skills: Array<{ state: string }> };
+    expect(doc.skills).toHaveLength(names.length * 2);
+    expect(doc.skills.map((s) => s.state)).toEqual(doc.skills.map(() => 'current'));
   });
 
   it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {

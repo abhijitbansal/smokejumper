@@ -235,6 +235,7 @@ export async function runInit(options: InitOptions, io: Io): Promise<number> {
       const url = defaultBaseUrl(createdFramework);
       say(`next: start your app, then run npx smokejumper crawl ${url}`);
       say(`next: or draft a spec for a page with npx smokejumper plan ${url}`);
+      say('next: install the agent skills: npx smokejumper skills install');
     }
     return 0;
   } catch (e) {

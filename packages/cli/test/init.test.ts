@@ -111,6 +111,7 @@ describe('smokejumper init', () => {
         'created .gitignore (added **/.smokejumper/runs/, .auth/)',
         'next: start your app, then run npx smokejumper crawl http://localhost:3000',
         'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
+        'next: install the agent skills: npx smokejumper skills install',
         '',
       ].join('\n'),
     );
@@ -392,6 +393,7 @@ describe('smokejumper init', () => {
     expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
       'next: start your app, then run npx smokejumper crawl http://localhost:3000',
       'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
+      'next: install the agent skills: npx smokejumper skills install',
     ]);
   });
 
@@ -413,6 +415,7 @@ describe('smokejumper init', () => {
     expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
       `next: start your app, then run npx smokejumper crawl ${url}`,
       `next: or draft a spec for a page with npx smokejumper plan ${url}`,
+      'next: install the agent skills: npx smokejumper skills install',
     ]);
   });
 

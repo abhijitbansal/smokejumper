@@ -47,6 +47,8 @@ Commands:
   comment [options]          create or update the smokejumper comment on a pull
                              request from a report.json (token from
                              GITHUB_TOKEN)
+  skills                     install the bundled agent skills into a project, or
+                             check the installed copies
   help [command]             display help for command
 ```
 
@@ -82,7 +84,7 @@ Writes these files into the working directory, and never overwrites one:
 | `.gitignore` | Gets `**/.smokejumper/runs/` and `.auth/` under a `# smokejumper` header, unless they are already listed (or negated). |
 
 - The framework is `nextjs-app` when `package.json` lists `next` (in `dependencies` or `devDependencies`) and `app/` or `src/app/` is a directory. Without `next`, it is `astro` when `package.json` lists `astro`, else `vite` when it lists `vite`; otherwise `generic` (a Next.js project with no `app/` stays `generic`, even if it lists `vite`). `--framework nextjs-app`, `astro`, `vite` or `generic` overrides the detection. The first stdout line names the framework written and why, for example `created smokejumper.config.mts (framework astro: astro is a dependency)`. When a config already exists, `init` does not rewrite it and instead prints `framework <name> (from <file>)` after the `skipped` line, so you can see which adapter `run --changed` will use; if the existing config cannot be loaded, it prints no such line, writes `warning: could not read the existing config to name its framework: <message>` to stderr and carries on.
-- stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then two `next:` lines when the config was created (not with `--quiet`): `next: start your app, then run npx smokejumper crawl http://localhost:3000` and `next: or draft a spec for a page with npx smokejumper plan http://localhost:3000`. The URL is the one written into the config: port 4321 for `astro` and 5173 for `vite`.
+- stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then three `next:` lines when the config was created (not with `--quiet`): `next: start your app, then run npx smokejumper crawl http://localhost:3000`, `next: or draft a spec for a page with npx smokejumper plan http://localhost:3000` and `next: install the agent skills: npx smokejumper skills install`. The URL is the one written into the config: port 4321 for `astro` and 5173 for `vite`.
 - `init` writes no CI workflow: CI support (a GitHub Action) is not part of 0.1.0 (D196). A workflow the project already has is left alone and not mentioned.
 - Exit 0, or 2 for a bad `--framework`, a `--config` flag, a missing directory or a file that cannot be written.
 
@@ -351,6 +353,80 @@ Creates or updates the one smokejumper comment on a pull request, from a `report
 - A 429, 502, 503 or 504 answer is retried twice (after 1 s and 2 s, or the `Retry-After` it sends, up to 30 s) before it counts as a GitHub error.
 - Exit 0; 2 for bad input, a report that does not match the schema, a missing repository, pull request number or token, or a GitHub error. A 401, 403 or 404 answer comes with a hint (on a pull request from a fork, the token is read-only).
 
+## skills
+
+```text
+Usage: smokejumper skills [options] [command]
+
+install the bundled agent skills into a project, or check the installed copies
+
+Options:
+  -h, --help         display help for command
+
+Commands:
+  install [options]  copy the bundled skills into .claude/skills and
+                     .agents/skills (never overwrites a file you edited)
+  status [options]   compare each installed skill with the bundled one: current,
+                     outdated, modified or missing
+  help [command]     display help for command
+```
+
+```text
+Usage: smokejumper skills install [options]
+
+copy the bundled skills into .claude/skills and .agents/skills (never overwrites
+a file you edited)
+
+Options:
+  --agent <name>  the agents to install for: claude, agents or all (default:
+                  "all")
+  --global        install into the home directory (~/.claude/skills,
+                  ~/.agents/skills), not the project
+  --force         replace installed files that differ from the bundled ones
+  --dry-run       print what would be written and write nothing
+  -h, --help      display help for command
+```
+
+```text
+Usage: smokejumper skills status [options]
+
+compare each installed skill with the bundled one: current, outdated, modified
+or missing
+
+Options:
+  --json      print the result as JSON on stdout
+  -h, --help  display help for command
+```
+
+Puts the agent skills that ship in the package into your project, or reports whether the installed copies are the bundled ones. It reads and writes files only: no browser, no network, no model call. `install` and `status` are subcommands; `npx smokejumper skills` alone prints the group help and exits 0.
+
+- **Source.** The `skills/` folder of the installed package (`<package>/skills`): every folder in it that holds a `SKILL.md` is one skill, and its whole tree is copied, so `references/` comes along. A package with no skill folder exits 2 (`error: no bundled skills at <folder>`).
+- **Targets.** `--agent all` (the default) writes each skill into `.agents/skills/<skill>` (the folder Codex, Cursor and other agents read) and `.claude/skills/<skill>` (Claude Code), in that order. `--agent agents` or `--agent claude` writes one of them; any other value exits 2 and lists the three. With `--global` the folders are `~/.agents/skills` and `~/.claude/skills` under the home directory (`HOME`, or `USERPROFILE` on Windows; the environment only, so a missing variable exits 2 with `error: --global needs the home directory, and HOME is not set`).
+- **Project root.** Without `--global`, the root is the nearest folder at or above the working directory (`--cwd`, else the current directory) that holds a `.git` entry, found by walking up with no git process. Outside any repository it is the working directory itself. So running from `apps/web` still installs at the repository root. `--config` is ignored.
+- **One line per skill and agent folder** on stdout, with the path relative to the root and `/` separators (absolute with `--global`):
+
+  ```text
+  installed .agents/skills/smokejumper
+  updated .claude/skills/smokejumper
+  unchanged .claude/skills/smokejumper
+  skipped .claude/skills/smokejumper (modified; --force to replace): SKILL.md, references/review.md
+  skipped .claude/skills/smokejumper (a link to another folder; not written)
+  obsolete .claude/skills/smokejumper-review (merged into smokejumper; delete it yourself)
+  ```
+
+  `installed`: the folder did not exist. `updated`: it held an older copy that you had not edited, or missing files, and now matches. `unchanged`: it already holds the bundled files (a Windows checkout with CRLF line endings counts as the same). `skipped (modified)`: a file differs from the bundled one, and the folder is not an untouched copy that `install` wrote earlier; nothing is written, and the differing files are listed. `--force` replaces them. `skipped (a link ...)`: the folder is a link to another folder (pnpm links skills this way); it is never written through, `--force` included, and a link whose target already holds the bundled files reads `unchanged`. A plain file where the folder belongs reads `skipped ... (not a folder; not written)`. `obsolete` lines come last: the folder `smokejumper-review` of 0.1.0 is now part of `smokejumper`; it is named and never deleted. Every line above exits 0.
+- `npx smokejumper skills install --dry-run` prints the same lines, with `would install` for `installed` and `would update` for `updated`, and writes nothing.
+- **The marker file.** Each installed skill folder gets `.smokejumper-skill.json`, `{ "version": "<package version>", "sha256": "<hash>" }`, where the hash covers the bundled files of that version. `install` and `status` compare the installed files with the bundled ones; when they differ, an installed folder whose files still hash to the marker's value is an untouched older copy and is updated, and any other difference is your edit and is kept. A folder without a marker (a 0.1.0 hand copy, or a copy made by hand) that differs from the bundled files is `modified`: `npx smokejumper skills install --force` is how you replace it. A marker that is not valid JSON counts as no marker.
+- **`status`** lists, for each skill and agent folder of the project root, `current`, `outdated`, `modified` or `missing`, then the `obsolete` lines. `outdated` is an untouched older copy and carries a detail: `outdated .claude/skills/smokejumper (0.1.0 < 0.2.0)` (the installed version is lower), `(0.2.0, another build)` (the same version, other files) or `(0.3.0 != 0.2.0)` (the installed version is higher or not a version number). A skill folder in the home directory is listed too, with its absolute path, only when it exists. `status` exits 0 for every state; read the lines, or `--json`.
+- `status --json` prints one JSON document and nothing else on stdout: `version` is the bundled version, `skills` has one entry per row, `obsolete` lists the paths:
+
+  ```json
+  { "version": "0.2.0", "skills": [{ "skill": "smokejumper", "agent": "agents", "scope": "project", "path": ".agents/skills/smokejumper", "state": "missing", "installedVersion": null }], "obsolete": [] }
+  ```
+
+  `scope` is `project` or `home` (a `home` path is absolute), `agent` is `agents` or `claude`, `installedVersion` is the version in the marker file or `null`.
+- Exit 0 whatever the states, 2 for an unknown `--agent`, a working directory that does not exist or is not a directory, a package with no skills, `--global` with no home directory, or a file that cannot be written (`error: <cause>`). A skill that was skipped is not an error.
+
 ## Outputs
 
 `run` and `crawl` write a run directory and print a verdict line on stderr (`baseline` writes the run directory and prints its own one line):
@@ -398,7 +474,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 
 | Code | Meaning | Typical causes |
 | --- | --- | --- |
-| 0 | Pass | No gating findings. `impact`, `init`, `report`, `review`, `comment` and `baseline` exit 0 when they did their job. |
+| 0 | Pass | No gating findings. `impact`, `init`, `report`, `review`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
 | 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
 | 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. |
@@ -410,6 +486,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | Variable | Read by | Effect |
 | --- | --- | --- |
 | `CI` | `report` | Set to anything but empty, `0` or `false`: print the report path instead of opening it. |
+| `HOME` (`USERPROFILE` on Windows) | `skills install --global`, `skills status` | The home directory: `install --global` writes under it (unset or empty exits 2), and `status` lists a skill folder found there. Read from the environment, never from the operating system. |
 | `GITHUB_TOKEN` | `comment` | The token for the GitHub API; needs `pull-requests: write`. |
 | `GITHUB_REPOSITORY` | `comment` | `owner/name` when `--repo` is not given; part of the workflow run link. |
 | `GITHUB_EVENT_PATH` | `comment` | The event file the pull request number is read from when `--pr` is not given. |
