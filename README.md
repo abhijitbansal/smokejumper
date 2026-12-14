@@ -42,7 +42,7 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | `smokejumper report` | Open the HTML report of a run, or print its path. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
-| `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies. |
+| `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies; `--ingest` attaches its answer to the report. |
 | `smokejumper plan` | Draft specs for routes that have none. |
 | `smokejumper comment` | Post the run summary as a pull request comment. |
 | `smokejumper skills` | Install the bundled agent skill, or check the installed copies. |

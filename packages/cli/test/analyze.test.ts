@@ -503,6 +503,6 @@ describe('analyze flags', () => {
     const { cwd } = await twoRuns();
     const r = await analyze(cwd, ['--bogus']);
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain('accepted options for analyze: --compare <run>, --no-compare, --print');
+    expect(r.stderr).toContain('accepted options for analyze: --compare <run>, --no-compare, --print, --ingest <file>');
   });
 });

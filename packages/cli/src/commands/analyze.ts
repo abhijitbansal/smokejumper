@@ -1,17 +1,19 @@
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { analysisAnswerJsonSchema, redactDeep, redactText, type Report } from '@smokejumper/core';
+import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Report, type StoredAnomaly } from '@smokejumper/core';
+import { renderAnomaliesMarkdown, renderHtml, spliceAnomalies } from '@smokejumper/report';
 import { loadConfig, loadSpecs } from '@smokejumper/spec';
 import { pickCompareRun } from '../analyze/compare';
 import { buildStats, renderFlagTable } from '../analyze/flags';
-import { buildAnalysisPack, renderAnalysisPackMarkdown } from '../analyze/pack';
+import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
 import { readRunPages } from '../analyze/read-run';
 import type { AnalysisStats, CompareHow, CompareResult, PageStats } from '../analyze/types';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
-import { readReport, runDirProblem, usageError } from './run-files';
+import { runRoutes, runWidths } from './review-pack';
+import { notJson, readReport, replaceFiles, runDirProblem, usageError } from './run-files';
 import { listRuns } from './runs';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -26,11 +28,19 @@ export interface AnalyzeOptions extends GlobalOptions {
   ingest?: string;
   /** both --compare and --no-compare were typed */
   compareConflict?: boolean;
+  /** `--compare` was typed (Commander keeps only the last of the two flags that share a key) */
+  compareTyped?: boolean;
+  /** `--no-compare` was typed */
+  noCompareTyped?: boolean;
 }
 
-/** Commander keeps the last of `--compare <run>` and `--no-compare` (they share a key), so the raw arguments say whether both were typed. */
+/** Commander keeps the last of `--compare <run>` and `--no-compare` (they share a key), so the raw arguments say what was typed. */
+const compareTyped = (rawArgs: readonly string[]): boolean => rawArgs.some((arg) => arg === '--compare' || arg.startsWith('--compare='));
+const noCompareTyped = (rawArgs: readonly string[]): boolean => rawArgs.includes('--no-compare');
+
+/** Both were typed. */
 export function compareFlagConflict(rawArgs: readonly string[]): boolean {
-  return rawArgs.includes('--no-compare') && rawArgs.some((arg) => arg === '--compare' || arg.startsWith('--compare='));
+  return noCompareTyped(rawArgs) && compareTyped(rawArgs);
 }
 
 interface CompareInput {
@@ -141,17 +151,104 @@ async function loadPurposes(io: Io, options: AnalyzeOptions, warn: (text: string
 
 const json = (value: unknown): string => `${JSON.stringify(redactDeep(value), null, 2)}\n`;
 
+const MAX_ERRORS_SHOWN = 50;
+const SEVERITY_RANK: Record<StoredAnomaly['severity'], number> = { high: 0, medium: 1, low: 2 };
+
+/** The anomalies by severity, high first, then in the order of the answer (`sort` is stable). */
+const bySeverity = (anomalies: readonly StoredAnomaly[]): StoredAnomaly[] => [...anomalies].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+
+/**
+ * `analyze --ingest <file>`: redacts the answer an agent wrote, then checks it against the answer schema, the run (its routes
+ * and widths) and the cite list that `analysis/pack.json` froze (not the statistics, which may have changed since), and adds
+ * it to `report.json` as `analysis`, in place of any earlier one. Every other key is written back as it was read. `summary.md`
+ * gets the block spliced in when the run has one, `report.html` is rendered again, and `junit.xml` and the exit code of the run
+ * are never touched: the analysis never gates (D269). Nothing is written when the answer is not accepted.
+ */
+async function ingestAnalysis(dir: string, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: AnalyzeOptions): Promise<number> {
+  const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
+  let text: string;
+  try {
+    text = await readFile(answerFile, 'utf8');
+  } catch (e) {
+    return usageError(io, `cannot read ${plainLine(answerFile)}: ${plainLine(firstLine((e as Error).message))}`);
+  }
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch (e) {
+    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}`);
+  }
+  const packFile = join(dir, 'analysis', 'pack.json');
+  let pack: PackRead;
+  try {
+    pack = await readAnalysisPack(dir);
+  } catch (e) {
+    // a pack.json that exists and cannot be read (a permission, a directory): "run analyze first" would not cure it
+    return usageError(io, `cannot read ${plainLine(packFile)}: ${plainLine(firstLine((e as Error).message))}`);
+  }
+  if (!pack.ok) {
+    return usageError(
+      io,
+      pack.reason === 'missing'
+        ? `run "smokejumper analyze" for this run first: ${plainLine(join(dir, 'analysis'))} has no pack.json`
+        : `${plainLine(packFile)} is not an analysis pack; run "smokejumper analyze" for this run again`,
+    );
+  }
+  // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
+  // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
+  const checked = validateAnalysisAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), citable: pack.citable });
+  if (!checked.ok) {
+    const shown = checked.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
+    const more = checked.errors.length - MAX_ERRORS_SHOWN;
+    return usageError(io, `${plainLine(answerFile)} is not a valid analysis answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
+  }
+  const analysis = {
+    reviewer: checked.answer.reviewer,
+    ingestedAt: new Date().toISOString(),
+    compare: pack.compare,
+    anomalies: bySeverity(checked.answer.anomalies),
+  };
+  const next = { ...raw, analysis };
+  const files: Array<readonly [string, string]> = [];
+  // summary.md is read before anything is written, so a summary that cannot be read stops the ingest with nothing changed
+  let summary: string | null = null;
+  try {
+    summary = await readFile(join(dir, 'summary.md'), 'utf8');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
+    io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
+  }
+  if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
+  files.push(['report.html', renderHtml(ReportSchema.parse(next) as Report)]);
+  // report.json last: it is the report, and the file that is replaced only after the others were
+  files.push(['report.json', `${JSON.stringify(next, null, 2)}\n`]);
+  await replaceFiles(dir, files);
+  io.out(`${join(dir, 'report.html')}\n`);
+  return 0;
+}
+
 /**
  * `smokejumper analyze [run]`: reads the request logs of a run (files only: no browser, no network, no model, D269), computes
  * the statistics, compares them with an earlier run and writes `<run>/analysis/stats.json`, and, without `--print`, the pack an
- * agent's model reads (`pack.md`, `pack.json`, `anomalies.schema.json`). It never changes `report.json` or the exit code of the run.
- * Exit 0, or 2 for a bad flag, a run that cannot be read or one with no page to analyze.
+ * agent's model reads (`pack.md`, `pack.json`, `anomalies.schema.json`). It never changes the exit code of the run.
+ * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnalysis`).
+ * Exit 0, or 2 for a bad flag, a run that cannot be read, one with no page to analyze or an answer that is not accepted.
  */
 export async function runAnalyze(runArg: string | undefined, options: AnalyzeOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
     // every flag problem is named in one run, so an agent that passed two wrong flags fixes both at once
     const flagProblems: string[] = [];
     if (options.compareConflict === true) flagProblems.push('--compare cannot be combined with --no-compare');
+    if (options.ingest !== undefined) {
+      const typed = [
+        ['--print', options.print === true],
+        ['--compare', options.compareTyped === true || typeof options.compare === 'string'],
+        ['--no-compare', options.noCompareTyped === true || options.compare === false],
+      ] as const;
+      for (const [flag, isTyped] of typed) {
+        if (isTyped) flagProblems.push(`--ingest cannot be combined with ${flag}: it attaches an answer, it does not compute statistics`);
+      }
+    }
     if (flagProblems.length > 0) {
       for (const problem of flagProblems) io.err(`error: ${problem}\n`);
       return 2;
@@ -166,6 +263,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
     if ('error' in read) return usageError(io, read.error);
     // a report is input: what reaches the statistics and the pack is redacted again
     const report = redactDeep(read.report);
+    if (options.ingest !== undefined) return ingestAnalysis(run.dir, report, read.raw, options.ingest, io, options);
 
     const warn = (text: string): void => io.err(`warning: ${plainLine(text)}\n`);
     const analyzed = await readRunPages(run.dir, report);
@@ -216,9 +314,11 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--compare <run>', 'the run to compare with (default: the previous run of the same group, else of the same command and base URL)')
     .option('--no-compare', 'do not compare with another run')
     .option('--print', 'print the flagged items and write stats.json only, with no pack')
+    .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory anomalies section (replaces an earlier one), instead of computing statistics")
     .action(async (run: string | undefined, _opts: AnalyzeOptions, cmd: Command) => {
       // `rawArgs` is set by every parse and is missing from Commander's typings
       const typed = (program as Command & { rawArgs: string[] }).rawArgs;
-      setCode(await runAnalyze(run, { ...cmd.optsWithGlobals<AnalyzeOptions>(), compareConflict: compareFlagConflict(typed) }, io));
+      const flags = { compareConflict: compareFlagConflict(typed), compareTyped: compareTyped(typed), noCompareTyped: noCompareTyped(typed) };
+      setCode(await runAnalyze(run, { ...cmd.optsWithGlobals<AnalyzeOptions>(), ...flags }, io));
     });
 }

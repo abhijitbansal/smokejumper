@@ -251,7 +251,7 @@ Options:
 
 ## analyze
 
-No browser and no model call: it computes network and performance statistics for a run and compares them with the previous run. `--print` shows the flagged items; without it, it also writes a pack for your own model.
+No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.
 
 ```text
 Usage: smokejumper analyze [options] [run]
@@ -269,6 +269,9 @@ Options:
   --no-compare     do not compare with another run
   --print          print the flagged items and write stats.json only, with no
                    pack
+  --ingest <file>  attach an agent's answer file to the run's report as an
+                   advisory anomalies section (replaces an earlier one), instead
+                   of computing statistics
   -h, --help       display help for command
 ```
 

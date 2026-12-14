@@ -15,6 +15,7 @@ npx smokejumper analyze
 1. `run` (or `crawl`) records the request log of each page pass. A run from 0.1.0 has no sizes; see "Missing data" below.
 2. `analyze --print` writes `analysis/stats.json` and prints the flagged items as a table, so you see what stands out without a pack.
 3. `analyze` writes the pack too: `pack.md` is the brief for a coding agent, which opens the request logs the pack names and writes its findings to `analysis/answer.json`. The pack tells the agent where to look; the request logs stay the evidence.
+4. `analyze --ingest analysis/answer.json` checks the answer and attaches it to the run's report as an advisory "Anomalies" section (see "The answer format" below).
 
 ## stats.json
 
@@ -69,6 +70,84 @@ The same numbers are in `thresholds` of `stats.json`.
 | `status-mix` | The count of `4xx`, `5xx` or failed calls differs from the compare run's. |
 
 A run with fewer than 5 pages at a width has no outlier for that width, and pages so alike that the MAD is 0 flag a page only when it also differs by more than the floor, so a one-request difference is not flagged.
+
+## The answer format
+
+The agent that reads `pack.md` writes one JSON file, `<run dir>/analysis/answer.json`, and `smokejumper analyze --ingest <file>` attaches it to the run's `report.json` as `analysis`, to `report.html` as the section "Anomalies (advisory)" and to `summary.md` as a block between `<!-- smokejumper:anomalies -->` and `<!-- /smokejumper:anomalies -->`. The anomalies are advisory: they never change `summary`, `junit.xml` or the exit code of the run. `anomalies.schema.json` in the same folder is the JSON Schema of the file.
+
+```json
+{
+  "reviewer": { "model": "claude-haiku-5-5", "harness": "claude-code" },
+  "anomalies": [
+    {
+      "route": "/products",
+      "viewport": 1440,
+      "kind": "n-plus-one",
+      "severity": "medium",
+      "confidence": "high",
+      "title": "One price call per product",
+      "evidence": "GET /api/price is called 24 times with 24 different ids (see the near-duplicates of /products at 1440 px).",
+      "suggestion": "Return the prices with the product list, or add one endpoint that takes the ids of the page.",
+      "cites": ["F3", "requests/products@1440.json"]
+    }
+  ]
+}
+```
+
+Every object is closed: a key the schema does not name is an error, so a misspelt key is found at once. `anomalies: []` is a valid answer and says nothing was found.
+
+| Field | Required | Limit |
+| --- | --- | --- |
+| `reviewer` | yes (`{}` is valid) | `model` up to 200 characters, `harness` up to 100, both optional. |
+| `anomalies` | yes | At most 100. |
+| `route` | yes | 1 to 500 characters; a route of a page pass of the run. |
+| `viewport` | no | A whole number of 1 or more; a width of the run. |
+| `kind` | yes | One of the seven kinds below. |
+| `severity` | yes | `high`, `medium` or `low`. |
+| `confidence` | yes | `high`, `medium` or `low`. |
+| `title` | yes | 1 to 120 characters. |
+| `evidence` | yes | 1 to 1000 characters. |
+| `suggestion` | yes | 1 to 500 characters. |
+| `cites` | yes | 1 to 10 entries of 1 to 500 characters each. |
+
+The limits apply to the text after it was redacted (user info in a URL and the value of a sensitive query parameter are replaced before the answer is checked and stored).
+
+The seven kinds:
+
+| Kind | An anomaly of this kind is |
+| --- | --- |
+| `regression` | A page that got heavier or slower than in the compare run, or a call that is new, gone or fails now. |
+| `n-plus-one` | One path called once per item of a list. |
+| `waterfall` | Calls that wait for each other and could run together. |
+| `over-fetch` | A response far larger than the page shows. |
+| `purpose-mismatch` | A page whose traffic does not fit its purpose: calls it has no use for, or a purpose its traffic cannot serve. |
+| `cache-miss` | The same call made again with nothing to say the first answer could be kept. |
+| `other` | Anything that stands out and fits none of the above. |
+
+**The cite rule.** Every anomaly names what it stands on. A cite is a flag id of the pack (`F1`, `F2`, ...) or a file the pack lists (`analysis/stats.json`, or the request log or a screenshot of a page, written relative to the run directory, such as `requests/products@1440.json`). The ingest compares each cite, as text, with the `citable` list of `analysis/pack.json`: the list the agent was shown, frozen when the pack was written. A path is never opened or resolved, so `../../etc/passwd` is refused like any other cite that is not in the list. Run `analyze` again and the flag ids may change; ingest an answer only against the pack it was written for.
+
+**The error lines.** An answer that is not accepted exits 2, writes nothing, and lists every problem, one line each, so all can be fixed in one pass (at most 50 lines, then `  and <n> more`):
+
+```text
+error: <run dir>/analysis/answer.json is not a valid analysis answer:
+  routes of this run: /a, /b
+  cites: use a flag id of pack.md (F1 to F2) or a file path it names, relative to the run directory
+  anomalies[0].route: "/nope" is not a route of this run
+  anomalies[1].cites[0]: "requests/zzz.json" is not a flag id or a file of this pack
+  anomalies[2].bogus: unknown key
+```
+
+A wrong value of a field, such as a `kind` that is not one of the seven, is `anomalies[<i>].kind: <what is wrong>`.
+
+Other refusals, each one line on stderr and exit 2:
+
+- `error: cannot read <file>: <cause>`: the answer file cannot be read (a relative path is read from `--cwd`).
+- `error: <file> is not valid JSON (line <l>, column <c>)`: the text of the file is never echoed.
+- `error: run "smokejumper analyze" for this run first: <run dir>/analysis has no pack.json`: the pack of this run is missing.
+- `error: <run dir>/analysis/pack.json is not an analysis pack; run "smokejumper analyze" for this run again`.
+- `error: --ingest cannot be combined with <flag>: it attaches an answer, it does not compute statistics`: for `--print`, `--compare` and `--no-compare`.
+
+An accepted answer replaces an earlier one. The anomalies are stored by severity (`high`, `medium`, `low`), then in the order of the answer. An earlier `review` section of the report is kept, and `review --ingest` after `analyze --ingest` keeps the anomalies. A run with no `summary.md` gets the anomalies in `report.json` and `report.html` only, with `warning: no summary.md in <run dir>: ...`.
 
 ## Missing data
 
