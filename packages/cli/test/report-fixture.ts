@@ -76,5 +76,20 @@ export function richReport(): Report {
     newRoutes: ['/pricing', '/about/team-with-a-long-route-segment-that-never-breaks-anywhere-at-all'],
     drafts: [{ route: '/pricing', file: 'drafts/pricing.md', drafted: 'skeleton' }],
     warnings: [`network did not go idle on ${LONG_URL}`],
+    analysis: {
+      reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' },
+      ingestedAt: '2026-12-13T10:20:00.000Z',
+      compare: 'pr-42/20261213-100000-a1b1',
+      anomalies: [
+        {
+          route: '/shop/route-1', viewport: 375, kind: 'regression', severity: 'high', confidence: 'medium', title: 'Catalogue request grew with the page',
+          evidence: `GET ${LONG_URL} transfers 4x what it did in the compared run`, suggestion: 'Page the catalogue request.', cites: ['F1', 'requests/route-1@375.json'],
+        },
+        {
+          route: '/shop/route-2', kind: 'n-plus-one', severity: 'medium', confidence: 'high', title: 'One request per product',
+          evidence: 'GET /api/product is called 12 times', suggestion: 'Fetch the products in one request.', cites: ['F2'],
+        },
+      ],
+    },
   };
 }

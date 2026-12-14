@@ -176,6 +176,37 @@ function reviewSection(review: Review): string {
   return section('AI review (advisory)', `${intro}${scrollTable('AI review table', table)}${judgments}`);
 }
 
+type Analysis = NonNullable<Report['analysis']>;
+
+/**
+ * A cite is a flag id of the pack (`F3`) or a file of the run, relative to it. A stored report is input, so only a plain
+ * relative path becomes a link: no scheme or drive (`:`), no root (`/`), no backslash, no `..` segment.
+ */
+function isRunFileCite(cite: string): boolean {
+  if (cite === '' || /^F\d+$/.test(cite) || cite.includes(':') || cite.startsWith('/') || cite.includes('\\')) return false;
+  return !cite.split('/').includes('..');
+}
+
+const citeLink = (cite: string): string => (isRunFileCite(cite) ? `<a href="${relativeHref(cite)}">${e(cite)}</a>` : e(cite));
+
+/** The advisory analysis an agent attached with `analyze --ingest` (D269): one row per anomaly, never counted in the verdict. Same cell classes as the review table. */
+function anomaliesSection(analysis: Analysis): string {
+  const { model, harness } = analysis.reviewer;
+  const who = model !== undefined && harness !== undefined ? `${e(model)} (${e(harness)})` : e(model ?? harness ?? 'an agent');
+  const against = analysis.compare === null ? 'not compared with an earlier run' : `compared with <code>${e(analysis.compare)}</code>`;
+  const intro = `<p class="muted">Advisory only; never gating.</p><p class="muted">Analysis of the network and performance statistics of this run by ${who}, attached ${e(analysis.ingestedAt)}; ${against}.</p>`;
+  const found = analysis.anomalies;
+  if (found.length === 0) return section('Anomalies (advisory)', `${intro}<p>The analysis found no anomalies.</p>`);
+  const rows = found
+    .map((a) => {
+      const kind = `${e(a.kind)} · ${e(a.severity)} · ${e(a.confidence)} conf · ${a.viewport === undefined ? 'all widths' : `${e(a.viewport)} px`}`;
+      return `<tr><td class="nowrap"><code>${e(a.route)}</code></td><td class="nowrap">${kind}</td><td class="review-text">${e(a.title)}</td><td class="review-text">${e(a.evidence)}<p>Suggestion: ${e(a.suggestion)}</p></td><td class="review-text">${a.cites.map(citeLink).join(' · ')}</td></tr>`;
+    })
+    .join('');
+  const table = `<table><caption>${found.length === 1 ? '1 anomaly' : `${e(found.length)} anomalies`}</caption><thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Evidence</th><th scope="col">Cites</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return section('Anomalies (advisory)', `${intro}${scrollTable('Anomalies table', table)}`);
+}
+
 const scoreCell = (score: number | null): string => `<td>${score === null ? 'n/a' : e(Math.round(score * 100))}</td>`;
 
 /** One row per route that has a Lighthouse run (`--lighthouse`): the four scores as 0 to 100 and the largest savings. Empty when none has. */
@@ -266,6 +297,8 @@ export function renderHtml(report: Report): string {
   }
 
   if (report.review) parts.push(reviewSection(report.review));
+
+  if (report.analysis) parts.push(anomaliesSection(report.analysis));
 
   if (report.impact) {
     const i = report.impact;
