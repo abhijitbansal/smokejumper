@@ -10,6 +10,7 @@ const WHITE = 'rgb(255, 255, 255)';
 const CRITICAL_RED = 'rgb(179, 38, 30)';
 const WIDE = 1440;
 const RIGHT_MARGIN_MAX = 60;
+const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
 describe('the shell of report.html in a browser', () => {
   let browser: Browser;
@@ -26,13 +27,20 @@ describe('the shell of report.html in a browser', () => {
     await passServer?.close();
   });
 
-  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean } = {}): Promise<{ page: Page; close(): Promise<void> }> {
-    const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'light', ...options });
+  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; hash?: string } = {}): Promise<{ page: Page; close(): Promise<void> }> {
+    const { hash = '', ...contextOptions } = options;
+    const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme: 'light', ...contextOptions });
     await blockNonLoopback(context);
     const page = await context.newPage();
-    await page.goto(`${server.url}/report.html`);
+    await page.goto(`${server.url}/report.html${hash}`);
     return { page, close: () => context.close() };
   }
+
+  /** The ids of the tab sections the page shows: the oracle for "this tab is open". */
+  const visibleTabs = (page: Page): Promise<string[]> =>
+    page.evaluate(() => [...document.querySelectorAll('section.tab')].filter((s) => !(s as HTMLElement).hidden).map((s) => s.id));
+  const tabLink = (page: Page, label: string) => page.getByRole('tab', { name: new RegExp(`^${label}`) });
+  const activeTabId = (page: Page): Promise<string> => page.evaluate(() => document.activeElement?.id ?? '');
 
   async function box(page: Page, selector: string): Promise<{ x: number; y: number; width: number; height: number }> {
     const found = await page.locator(selector).first().boundingBox();
@@ -115,8 +123,242 @@ describe('the shell of report.html in a browser', () => {
       }
       await page.getByRole('link', { name: /^Routes/ }).click();
       expect(new URL(page.url()).hash).toBe('#routes');
+      // the search and width controls need the script, so they are not shown
+      expect(await page.locator('#q').isVisible()).toBe(false);
+      expect(await page.locator('#w').isVisible()).toBe(false);
     } finally {
       await close();
+    }
+  });
+
+  it('with scripts on the tools are shown and the tab bar is a tab list', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      expect(await page.locator('#q').isVisible()).toBe(true);
+      expect(await page.locator('#w').isVisible()).toBe(true);
+      expect(await page.locator('html.js').count()).toBe(1);
+      expect(await page.getByRole('tablist').count()).toBe(1);
+      expect(await page.getByRole('tab').count()).toBe(7);
+      expect(await page.getByRole('tabpanel').count()).toBe(1); // hidden panels are not in the accessibility tree
+      expect(await page.locator('.tab-title').first().isVisible()).toBe(false);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a click on a tab shows its section and hides the others', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      expect(await visibleTabs(page)).toEqual(['overview']); // control: the first tab is the one open on load
+      const scrollBefore = await page.evaluate(() => window.scrollY);
+      await tabLink(page, 'Findings').click();
+      expect(await visibleTabs(page)).toEqual(['findings']);
+      expect(await page.locator('#findings').isVisible()).toBe(true);
+      expect(await page.locator('#overview').isVisible()).toBe(false);
+      expect(await tabLink(page, 'Findings').getAttribute('aria-selected')).toBe('true');
+      expect(await tabLink(page, 'Overview').getAttribute('aria-selected')).toBe('false');
+      expect(await page.evaluate(() => location.hash)).toBe('#findings');
+      expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+    } finally {
+      await close();
+    }
+  });
+
+  it('the arrow keys, Home and End move between tabs', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      await tabLink(page, 'Overview').focus();
+      await page.keyboard.press('ArrowRight');
+      expect(await activeTabId(page)).toBe('tab-findings');
+      expect(await visibleTabs(page)).toEqual(['findings']);
+      await page.keyboard.press('Home');
+      expect(await visibleTabs(page)).toEqual(['overview']);
+      await page.keyboard.press('ArrowLeft');
+      expect(await visibleTabs(page)).toEqual(['review']);
+      expect(await activeTabId(page)).toBe('tab-review');
+      await page.keyboard.press('End');
+      expect(await visibleTabs(page)).toEqual(['review']);
+      await page.keyboard.press('ArrowRight');
+      expect(await visibleTabs(page)).toEqual(['overview']);
+      expect(await activeTabId(page)).toBe('tab-overview');
+      // roving tabindex: only the selected tab is in the tab order
+      expect(await page.evaluate(() => [...document.querySelectorAll('[role="tab"]')].map((t) => (t as HTMLElement).tabIndex))).toEqual([0, -1, -1, -1, -1, -1, -1]);
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    ['#routes', ['routes']],
+    ['', ['overview']],
+    ['#nope', ['overview']],
+    ['#__proto__', ['overview']],
+    ['#findings?sev=bogus&dir=sideways', ['findings']],
+  ])('a hash in the address (%s) shows %j on load', async (hash, shown) => {
+    const { page, close } = await open(failServer, WIDE, { hash });
+    try {
+      expect(await visibleTabs(page)).toEqual(shown);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a hash that names an element opens the tab that holds it and scrolls to it', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      const target = await page.evaluate(() => document.querySelector('#findings tr[id]')?.id ?? '');
+      expect(target).not.toBe('');
+      await page.evaluate((id) => { location.hash = id; }, target);
+      await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
+      expect(await visibleTabs(page)).toEqual(['findings']);
+      const inView = await page.evaluate((id) => {
+        const box = document.getElementById(id)!.getBoundingClientRect();
+        return box.bottom > 0 && box.top < window.innerHeight;
+      }, target);
+      expect(inView).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it.each([
+    ['an attribute break', '#"><img src=x onerror=alert(1)>', false],
+    ['a script end in a search', '#findings?q=</script><script>alert(1)</script>', true],
+  ])('a hostile hash changes nothing (%s)', async (_label, hash, searched) => {
+    const baseline = await open(failServer, WIDE);
+    const counts = await baseline.page.evaluate(() => ({ images: document.images.length, scripts: document.scripts.length }));
+    await baseline.close();
+    const survey = (page: Page) => page.evaluate(() => ({ images: document.images.length, scripts: document.scripts.length }));
+    const expectInert = async (page: Page, dialogs: string[]): Promise<void> => {
+      expect(dialogs).toEqual([]);
+      expect(await survey(page)).toEqual(counts);
+      if (searched) {
+        expect(await page.locator('#q').inputValue()).toBe('</script><script>alert(1)</script>');
+        expect(await visibleTabs(page)).toEqual(['findings']);
+      } else {
+        expect(await visibleTabs(page)).toEqual(['overview']);
+      }
+    };
+    const context = await browser.newContext({ viewport: { width: WIDE, height: 900 }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    try {
+      // typed into the address before the page loads
+      const loaded = await context.newPage();
+      const loadedDialogs: string[] = [];
+      loaded.on('dialog', (d) => { loadedDialogs.push(d.message()); void d.dismiss(); });
+      await loaded.goto(`${failServer.url}/report.html${hash}`);
+      await expectInert(loaded, loadedDialogs);
+      // set after the page has loaded, as a link or the address bar does (a hashchange)
+      const changed = await context.newPage();
+      const changedDialogs: string[] = [];
+      changed.on('dialog', (d) => { changedDialogs.push(d.message()); void d.dismiss(); });
+      await changed.goto(`${failServer.url}/report.html`);
+      // the page's own listener was added first, so it has run when this one resolves
+      await changed.evaluate((h) => new Promise<void>((resolve) => {
+        window.addEventListener('hashchange', () => resolve(), { once: true });
+        location.hash = h;
+      }), hash);
+      await expectInert(changed, changedDialogs);
+    } finally {
+      await context.close();
+    }
+  });
+
+  it('typing in the search selects Findings and writes the search to the hash', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      await page.locator('#q').fill('image-alt');
+      expect(await visibleTabs(page)).toEqual(['findings']);
+      expect(await page.evaluate(() => location.hash)).toBe('#findings?q=image-alt');
+      // a reload restores the search box from the address
+      await page.reload();
+      expect(await page.locator('#q').inputValue()).toBe('image-alt');
+      // control: a page with a plain hash has an empty box
+      await page.goto(`${failServer.url}/report.html#findings`);
+      expect(await page.locator('#q').inputValue()).toBe('');
+    } finally {
+      await close();
+    }
+  });
+
+  it('the width select hides the elements of other widths', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      await page.evaluate(() => {
+        for (const width of ['375', '1440']) {
+          const el = document.createElement('p');
+          el.setAttribute('data-w', width);
+          el.id = `probe-${width}`;
+          el.textContent = `a row at ${width}`;
+          document.getElementById('overview')!.append(el);
+        }
+      });
+      expect(await page.locator('#probe-375').isVisible()).toBe(true);
+      expect(await page.locator('#probe-1440').isVisible()).toBe(true);
+      await page.locator('#w').selectOption('375');
+      expect(await page.locator('#probe-375').isVisible()).toBe(true);
+      expect(await page.locator('#probe-1440').isVisible()).toBe(false);
+      expect(await page.evaluate(() => location.hash)).toBe('#overview?w=375');
+      await page.locator('#w').selectOption('');
+      expect(await page.locator('#probe-375').isVisible()).toBe(true);
+      expect(await page.locator('#probe-1440').isVisible()).toBe(true);
+      expect(await page.evaluate(() => location.hash)).toBe('#overview');
+    } finally {
+      await close();
+    }
+  });
+
+  it('a width the select does not have is ignored', async () => {
+    const { page, close } = await open(failServer, WIDE, { hash: '#overview?w=999' });
+    try {
+      expect(await page.locator('#w').inputValue()).toBe('');
+    } finally {
+      await close();
+    }
+  });
+
+  it('print shows every section', async () => {
+    const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+    try {
+      expect(await visibleTabs(page)).toEqual(['findings']); // control: on screen one section is open
+      await page.emulateMedia({ media: 'print' });
+      const heights = await page.evaluate(() => [...document.querySelectorAll('section.tab')].map((s) => s.getBoundingClientRect().height));
+      expect(heights).toHaveLength(7);
+      for (const [i, height] of heights.entries()) expect(height, `section ${i}`).toBeGreaterThan(0);
+      // each stacked section keeps its title, which tells them apart on paper (the screen hides it: the tab bar names it)
+      const titles = await page.evaluate(() => [...document.querySelectorAll('.tab-title')].map((t) => t.getBoundingClientRect().height));
+      expect(titles).toHaveLength(7);
+      for (const height of titles) expect(height).toBeGreaterThan(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it.each(TABS)('at 375 the tab %s does not make the document scroll sideways', async (id) => {
+    const { page, close } = await open(failServer, 375, { hash: `#${id}` });
+    try {
+      expect(await visibleTabs(page)).toEqual([id]);
+      const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+      expect(widths.scroll).toBeLessThanOrEqual(widths.client);
+    } finally {
+      await close();
+    }
+  });
+
+  it('the page logs no error', async () => {
+    const context = await browser.newContext({ viewport: { width: WIDE, height: 900 }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    const problems: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+    page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+    try {
+      await page.goto(`${failServer.url}/report.html`);
+      await tabLink(page, 'Routes').click();
+      expect(await visibleTabs(page)).toEqual(['routes']); // control: the script ran, so the CSP allowed it
+      expect(problems).toEqual([]);
+    } finally {
+      await context.close();
     }
   });
 });

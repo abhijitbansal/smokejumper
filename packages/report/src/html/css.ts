@@ -7,6 +7,10 @@ export const CSS = `
 :root{color-scheme:light dark;--ground:#fff;--ink:#1f3350;--muted:#5b6675;--hair:#dfe6ec;--track:#f3f5f7;--band:#e3f1ee;--band-edge:#8fbfb4;--crit:#b3261e;--on-crit:#fff}
 @media (prefers-color-scheme:dark){:root{--ground:#0e1826;--ink:#dfe8f2;--muted:#a3b2c4;--hair:#2a3a4f;--track:#18263a;--band:#17403a;--band-edge:#5fa797;--crit:#ff9388;--on-crit:#0e1826}}
 *{box-sizing:border-box}
+/* an author rule such as .tools{display:flex} would beat the browser's [hidden]; the print rule below shows the sections again */
+[hidden]{display:none!important}
+/* with the script the tab bar names the section on screen, so the title is not read twice; print stacks every section and needs it */
+@media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 a{color:var(--ink)}
@@ -31,8 +35,12 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .verdict-fail{border-color:var(--crit);color:var(--crit)}
 .tabs{position:relative;border-bottom:1px solid var(--hair);margin-top:14px}
 .tabs ul{display:flex;gap:4px;list-style:none;margin:0;padding:0}
-.tabs a{display:block;padding:12px 20px;font-size:17px;color:var(--muted);text-decoration:none}
+.tabs a{display:block;padding:12px 20px 9px;font-size:17px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
+.tabs a[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
 .tabs a b{margin-left:6px;font-size:14px;font-weight:600}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 0}
+.tools input,.tools select{min-width:0;padding:6px 8px;border:1px solid var(--ink);background:var(--ground)}
+.tools input{flex:1 1 14rem;max-width:26rem}
 main{margin-top:8px}
 .tab-title{margin:30px 0 4px;font-size:22px;font-weight:300;letter-spacing:-.01em;line-height:1.2}
 h2{display:flex;justify-content:space-between;gap:12px;margin:26px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--ink);font-size:13px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}

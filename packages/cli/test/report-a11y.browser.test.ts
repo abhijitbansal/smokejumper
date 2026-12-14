@@ -9,6 +9,7 @@ import { writeReportFixture } from './report-fixture';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const PHONE_HEIGHT = 667;
+const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
 describe('rendered HTML report', () => {
   let browser: Browser;
@@ -30,11 +31,11 @@ describe('rendered HTML report', () => {
     await fixtureServer?.close();
   });
 
-  async function openFixture(width: number, colorScheme: 'light' | 'dark' = 'light'): Promise<{ page: Page; close(): Promise<void> }> {
+  async function openFixture(width: number, colorScheme: 'light' | 'dark' = 'light', hash = ''): Promise<{ page: Page; close(): Promise<void> }> {
     const context = await browser.newContext({ viewport: { width, height: PHONE_HEIGHT }, colorScheme });
     await blockNonLoopback(context);
     const page = await context.newPage();
-    await page.goto(`${fixtureServer.url}/report.html`);
+    await page.goto(`${fixtureServer.url}/report.html${hash}`);
     return { page, close: () => context.close() };
   }
 
@@ -57,41 +58,49 @@ describe('rendered HTML report', () => {
     }
   });
 
+  /** What the page was when the checks collected: the scheme it matched, its address hash and the tab sections it showed. */
+  interface Seen { dark: boolean; hash: string; open: string[] }
+
   /**
-   * A check that only records whether the page matched `prefers-color-scheme: dark` when the checks collected, so a
-   * test can tell that the scheme it asked for was in force while axe ran (it reports nothing, so it never gates).
+   * A check that only records the state of the page when the checks collected, so a test can tell that the scheme and
+   * the tab it asked for were in force while axe ran (it reports nothing, so it never gates). Axe sees only the
+   * panel that is shown, so each tab is its own visit.
    */
-  function colorSchemeProbe(): { check: CheckPlugin; seen: boolean[] } {
-    const seen: boolean[] = [];
+  function pageProbe(): { check: CheckPlugin; seen: Seen[] } {
+    const seen: Seen[] = [];
     const session: CheckSession = {
       setup: async () => {},
       collect: async (page) => {
-        seen.push(await page.evaluate(() => window.matchMedia('(prefers-color-scheme: dark)').matches));
+        seen.push(await page.evaluate(() => ({
+          dark: window.matchMedia('(prefers-color-scheme: dark)').matches,
+          hash: location.hash,
+          open: [...document.querySelectorAll('section.tab')].filter((s) => !(s as HTMLElement).hidden).map((s) => s.id),
+        })));
       },
       evaluate: async () => [],
     };
     return { check: { id: 'vitals', listener: false, create: () => session }, seen };
   }
 
-  it('the report with every section has no serious or critical accessibility violations, light and dark, at 375 and 1440', async () => {
-    for (const scheme of ['light', 'dark'] as const) {
-      for (const width of [375, 1440]) {
-        const probe = colorSchemeProbe();
-        const pass = await runPagePass({
-          browser, route: '/report', url: `${fixtureServer.url}/report.html`, width, checks: [probe.check, a11y], devServer: false,
-          links: createLinkStatusCache(api), excludes: [], runDir: await makeTempDir('sj-rep-'), key: `rich@${scheme}@${width}`,
-          timeouts: { networkIdleMs: 2000, settleMs: 100 },
-          onContext: async (context) => {
-            await blockNonLoopback(context);
-            context.on('page', (p) => void p.emulateMedia({ colorScheme: scheme }));
-          },
-        });
-        // the oracle for the axe assertions below: the page was in the scheme this case names when the checks ran
-        expect(probe.seen, `${scheme} ${width}: the scheme the page matched when the checks collected`).toEqual([scheme === 'dark']);
-        const bad = pass.findings.filter((f) => f.severity === 'critical' || f.severity === 'high');
-        expect(bad.map((f) => `${f.target}: ${f.message}`), `${scheme} ${width}`).toEqual([]);
-        expect(pass.warnings).toEqual([]);
-      }
+  it.each([
+    ['light', 375], ['light', 1440], ['dark', 375], ['dark', 1440],
+  ] as const)('every tab of the report has no serious or critical accessibility violations, %s at %i', async (scheme, width) => {
+    for (const tab of TABS) {
+      const probe = pageProbe();
+      const pass = await runPagePass({
+        browser, route: '/report', url: `${fixtureServer.url}/report.html#${tab}`, width, checks: [probe.check, a11y], devServer: false,
+        links: createLinkStatusCache(api), excludes: [], runDir: await makeTempDir('sj-rep-'), key: `rich@${scheme}@${width}@${tab}`,
+        timeouts: { networkIdleMs: 2000, settleMs: 100 },
+        onContext: async (context) => {
+          await blockNonLoopback(context);
+          context.on('page', (p) => void p.emulateMedia({ colorScheme: scheme }));
+        },
+      });
+      // the oracle for the axe assertions below: the page was in the scheme and on the tab this case names when the checks ran
+      expect(probe.seen, `${scheme} ${width} ${tab}: the page when the checks collected`).toEqual([{ dark: scheme === 'dark', hash: `#${tab}`, open: [tab] }]);
+      const bad = pass.findings.filter((f) => f.severity === 'critical' || f.severity === 'high');
+      expect(bad.map((f) => `${f.target}: ${f.message}`), `${scheme} ${width} ${tab}`).toEqual([]);
+      expect(pass.warnings).toEqual([]);
     }
   });
 
@@ -106,7 +115,7 @@ describe('rendered HTML report', () => {
   });
 
   it('the wide findings table scrolls inside its own container at 375 px', async () => {
-    const { page, close } = await openFixture(375);
+    const { page, close } = await openFixture(375, 'light', '#findings');
     try {
       const region = page.getByRole('region', { name: 'Findings table' });
       const sizes = await region.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));

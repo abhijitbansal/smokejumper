@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ReportSchema, type Finding, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderJson } from '../src/index';
-import { finding, report } from './helpers';
+import { finding, pageScripts, report } from './helpers';
 
 describe('renderJson', () => {
   it('produces 2-space JSON with a trailing newline that parses with ReportSchema', () => {
@@ -28,7 +28,7 @@ describe('renderHtml', () => {
         }),
       ]),
     );
-    expect(html).not.toContain('<script');
+    expect(pageScripts(html).rest).not.toContain('<script');
     expect(html).not.toContain('<img');
     expect(html).not.toContain('<svg');
     expect(html).not.toContain('<b>bold');
@@ -42,7 +42,7 @@ describe('renderHtml', () => {
     expect(html).not.toMatch(/url\(\s*["']?(?:https?:)?\/\//i);
     expect(html).not.toMatch(/@import/i);
     expect(html).not.toMatch(/<link\b/i);
-    expect(html).not.toMatch(/<script\b/i);
+    expect(html).not.toMatch(/<script\b[^>]*\bsrc\s*=/i);
   }
 
   it('loads no remote resource: no src, stylesheet, script, import or form target', () => {
@@ -163,8 +163,9 @@ describe('renderHtml', () => {
     expect(html).toContain('CLS 0');
     expect(html).toContain('INP not measured');
     expect(html).toContain('TTFB 5 ms');
-    expect(html).not.toContain('n/a');
-    expect(html).not.toContain('null');
+    const { rest } = pageScripts(html);
+    expect(rest).not.toContain('n/a');
+    expect(rest).not.toContain('null');
   });
 
   it('lists new routes and the drafts written for them, linked relative to the run directory', () => {
