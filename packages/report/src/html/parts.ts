@@ -58,6 +58,29 @@ export function fmtBytes(bytes: number): string {
   return bytes < BYTES_PER_MB ? `${Math.round(bytes / BYTES_PER_KB)} KB` : `${(bytes / BYTES_PER_MB).toFixed(1)} MB`;
 }
 
+const DECIMALS = 2;
+
+/** A number with at most two decimals and no trailing zeros. */
+const plain = (n: number): string => String(Number(n.toFixed(DECIMALS)));
+
+/** A value in the unit its finding names: `bytes` and `ms` as everywhere on the page, `percent` `61 %`, `ratio` `2.6x`, `px` `1200 px`, `count` and `score` bare. */
+export function fmtUnit(unit: unknown, n: number): string {
+  switch (unit) {
+    case 'bytes':
+      return fmtBytes(n);
+    case 'ms':
+      return fmtMs(n);
+    case 'percent':
+      return `${plain(n)} %`;
+    case 'ratio':
+      return `${plain(n)}x`;
+    case 'px':
+      return `${plain(n)} px`;
+    default:
+      return plain(n);
+  }
+}
+
 /** `900 ms`, `48 s`, `1m 48s`: whole seconds, rounded down. */
 export function fmtDuration(ms: number): string {
   if (ms < MS_PER_SECOND) return `${Math.round(ms)} ms`;

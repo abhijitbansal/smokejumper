@@ -3,13 +3,13 @@
  * line and the legend under the results, then the run totals, warnings, new routes and impact. A PASS run leads with
  * "No gating results" and the same metrics panel.
  */
-import type { Report } from '@smokejumper/core';
+import type { Finding, Report } from '@smokejumper/core';
 import { crashMessage } from '../crash';
 import { escapeHtml as e } from '../escape';
 import { seenOn, type FindingGroup } from '../groups';
 import { incompleteCauses, joinCauses } from '../incomplete';
 import type { PageCtx } from './context';
-import { evidenceLinks, flagBox, panel, scrollTable } from './parts';
+import { evidenceLinks, flagBox, fmtUnit, panel, scrollTable } from './parts';
 import { metricCells, referenceFor, refLabel, routesOf, worstOf, type MetricKey, type Reference } from './references';
 
 /** The routes the metrics panel lists; the rest are counted and left to the Routes tab. */
@@ -58,6 +58,13 @@ function cut(text: string): string {
   return chars.length <= BORDERLINE_MESSAGE_MAX ? text : `${chars.slice(0, BORDERLINE_MESSAGE_MAX - 1).join('')}…`;
 }
 
+/** The measured value of a finding as the tables write it (`3.7 MB`, `1.4 s`) and a separator; empty when the finding carries no number or no unit. */
+function valueLead(f: Finding): string {
+  const actual = f.details?.actual;
+  const unit = f.details?.unit;
+  return typeof actual === 'number' && Number.isFinite(actual) && typeof unit === 'string' ? `${fmtUnit(unit, actual)} · ` : '';
+}
+
 /** The advisory groups under the gating results: how many, how many are suppressed, and the first. Empty without an advisory group. */
 function borderlineLine(ctx: PageCtx): string {
   const groups = ctx.groups.filter((g) => !g.gating && g.status !== 'suppressed');
@@ -65,11 +72,12 @@ function borderlineLine(ctx: PageCtx): string {
   if (largest === undefined) return '';
   const lead = groups.length === 1 ? '<b>1 borderline</b> result is advisory and does not fail the run.' : `<b>${groups.length} borderline</b> results are advisory and do not fail the run.`;
   const suppressed = ctx.report.summary.suppressed > 0 ? ` ${ctx.report.summary.suppressed} suppressed.` : '';
-  return `<p class="adv">${flagBox('B', 'advisory')}<span>${lead}${suppressed} Largest: <code>${e(largest.first.route)}</code> ${e(cut(largest.first.message))}.</span> <a href="#findings" data-gate="advisory">Show them</a></p>`;
+  return `<p class="adv">${flagBox('B', 'advisory')}<span>${lead}${suppressed} Largest: <code>${e(largest.first.route)}</code>: ${e(valueLead(largest.first))}${e(cut(largest.first.message))}.</span> <a href="#findings" data-gate="advisory">Show them</a></p>`;
 }
 
 /** The letters are plain ink text: nothing here is a flag, so a green run shows a legend with nothing red in it. */
-const LEGEND = '<p class="legend"><i class="sw"></i> reference range · <b class="mk"></b> value · <b>H</b> above range · <b>C</b> gating · <b>B</b> advisory</p>';
+const LEGEND =
+  '<p class="legend"><span><i class="sw"></i> reference range</span> · <span><b class="mk"></b> value</span> · <span><b>H</b> above range</span> · <span><b>C</b> gating</span> · <span><b>B</b> advisory</span></p>';
 
 interface MetricColumn {
   key: MetricKey;
@@ -106,21 +114,36 @@ function listedRows(ctx: PageCtx, routes: readonly string[]): MetricRow[] {
     .map((x) => x.row);
 }
 
+/**
+ * The range most listed rows have for column `i`, with its source; the first row's wins a tie. No range counts as a candidate
+ * too, so a metric that most routes have no source for keeps a plain heading (null).
+ */
+function commonRef(rows: readonly MetricRow[], i: number): Reference | null {
+  const refs = rows.map((r) => r.cells[i]?.ref ?? null);
+  let best: Reference | null = null;
+  let bestCount = 0;
+  for (const candidate of refs) {
+    const count = refs.filter((ref) => sameRef(ref, candidate)).length;
+    if (count > bestCount) {
+      best = candidate;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
 function metricsTable(rows: readonly MetricRow[]): string {
-  // a heading carries a range only when every listed route shares it; otherwise each row says its own, and where it comes from
-  const shared: Array<Reference | null> = COLUMNS.map((_, i) => {
-    const first = rows[0]?.cells[i]?.ref ?? null;
-    return first !== null && rows.every((r) => sameRef(r.cells[i]?.ref ?? null, first)) ? first : null;
-  });
+  // a heading carries the range most rows have, and where it comes from; a row says its own only when it differs
+  const common = COLUMNS.map((_, i) => commonRef(rows, i));
   const heads = COLUMNS.map((c, i) => {
-    const ref = shared[i] ?? null;
-    return `<th scope="col" colspan="3">${e(c.title)}${ref === null ? '' : ` (${e(refLabel(c.key, ref))})`}</th>`;
+    const ref = common[i] ?? null;
+    return `<th scope="col" colspan="3">${e(c.title)}${ref === null ? '' : ` (${e(refLabel(c.key, ref))}, ${e(ref.source)})`}</th>`;
   }).join('');
   const body = rows
     .map((r) => {
       const cells = COLUMNS.map((c, i) => {
         const cell = r.cells[i] as MetricRow['cells'][number];
-        const own = shared[i] === null && cell.ref !== null ? `<small>${e(refLabel(c.key, cell.ref))} (${e(cell.ref.source)})</small>` : '';
+        const own = cell.ref !== null && !sameRef(cell.ref, common[i] ?? null) ? `<small>${e(refLabel(c.key, cell.ref))} (${e(cell.ref.source)})</small>` : '';
         return metricCells(c.key, cell.value, cell.ref, c.missing, 'H', own);
       }).join('');
       return `<tr><th scope="row"><a href="#findings" data-route="${e(r.route)}"><code>${e(r.route)}</code></a></th>${cells}</tr>`;

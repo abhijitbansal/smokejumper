@@ -298,13 +298,13 @@ describe('the borderline line', () => {
   it('counts advisory groups, names the first and links to them', () => {
     const r = report([finding(), advisory('/a', 'Large JavaScript chunk'), advisory('/b', 'Another advice')], { summary: { ...report().summary, suppressed: 2 } });
     expect(line(overviewOf(r))).toBe(
-      `<p class="adv">${BOX}<span><b>2 borderline</b> results are advisory and do not fail the run. 2 suppressed. Largest: <code>/a</code> Large JavaScript chunk.</span> <a href="#findings" data-gate="advisory">Show them</a></p>`,
+      `<p class="adv">${BOX}<span><b>2 borderline</b> results are advisory and do not fail the run. 2 suppressed. Largest: <code>/a</code>: Large JavaScript chunk.</span> <a href="#findings" data-gate="advisory">Show them</a></p>`,
     );
   });
 
   it('counts a group of several findings once', () => {
     const r = report([advisory('/a', 'one', { groupKey: 'k'.repeat(64) }), advisory('/b', 'two', { groupKey: 'k'.repeat(64) })]);
-    expect(line(overviewOf(r))).toContain('<b>1 borderline</b> result is advisory and does not fail the run. Largest: <code>/a</code> one.</span>');
+    expect(line(overviewOf(r))).toContain('<b>1 borderline</b> result is advisory and does not fail the run. Largest: <code>/a</code>: one.</span>');
   });
 
   it('leaves the suppressed count out at 0, and the line out without an advisory group', () => {
@@ -318,10 +318,27 @@ describe('the borderline line', () => {
 
   it('cuts the largest message at 140 characters', () => {
     const exact = line(overviewOf(report([advisory('/a', 'x'.repeat(140))])));
-    expect(exact).toContain(`<code>/a</code> ${'x'.repeat(140)}.</span>`);
+    expect(exact).toContain(`<code>/a</code>: ${'x'.repeat(140)}.</span>`);
     const over = line(overviewOf(report([advisory('/a', 'x'.repeat(141))])));
-    expect(over).toContain(`<code>/a</code> ${'x'.repeat(139)}….</span>`);
+    expect(over).toContain(`<code>/a</code>: ${'x'.repeat(139)}….</span>`);
     expect(over).not.toContain('x'.repeat(140));
+  });
+
+  it('names the value as the metrics table does, ahead of the message, which stays verbatim', () => {
+    const heavy = advisory('/perf/heavy-page', 'The page transfers 3774.0 KB in 41 requests (over 3072 KB)', { details: { ruleId: 'heavy-page', actual: 3_864_576, threshold: 3_145_728, unit: 'bytes' } });
+    expect(line(overviewOf(report([heavy])))).toContain('Largest: <code>/perf/heavy-page</code>: 3.7 MB · The page transfers 3774.0 KB in 41 requests (over 3072 KB).</span>');
+    // a time reads as the table's LCP does
+    const slow = advisory('/b', 'Slow API', { details: { ruleId: 'slow-api', actual: 1400, threshold: 1000, unit: 'ms' } });
+    expect(line(overviewOf(report([slow])))).toContain('<code>/b</code>: 1.4 s · Slow API.</span>');
+  });
+
+  it('leaves the value out when the finding has no usable actual', () => {
+    const noActual = advisory('/a', 'one', { details: { ruleId: 'large-js', unit: 'bytes' } });
+    expect(line(overviewOf(report([noActual])))).toContain('<code>/a</code>: one.</span>');
+    const notANumber = advisory('/a', 'one', { details: { ruleId: 'large-js', actual: 'big', unit: 'bytes' } });
+    expect(line(overviewOf(report([notANumber])))).toContain('<code>/a</code>: one.</span>');
+    const noUnit = advisory('/a', 'one', { details: { ruleId: 'large-js', actual: 12 } });
+    expect(line(overviewOf(report([noUnit])))).toContain('<code>/a</code>: one.</span>');
   });
 
   it('escapes the route and the message', () => {
@@ -332,7 +349,9 @@ describe('the borderline line', () => {
 });
 
 describe('the legend', () => {
-  const LEGEND = '<p class="legend"><i class="sw"></i> reference range · <b class="mk"></b> value · <b>H</b> above range · <b>C</b> gating · <b>B</b> advisory</p>';
+  // each entry is one nowrap unit, so a narrow screen never leaves a letter alone at the end of a line
+  const LEGEND =
+    '<p class="legend"><span><i class="sw"></i> reference range</span> · <span><b class="mk"></b> value</span> · <span><b>H</b> above range</span> · <span><b>C</b> gating</span> · <span><b>B</b> advisory</span></p>';
 
   it.each([
     ['a failing run', report()],
@@ -394,27 +413,49 @@ describe('the page metrics panel', () => {
       extras: budget === undefined ? {} : { specs: [{ route: '/a', budgets: { lcpMs: budget } }] },
     });
 
-    it('carries the range that every row shares', () => {
+    it('carries the range that every row shares, and where it comes from', () => {
       const { r, extras } = two();
       const html = overviewOf(r, extras);
-      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-2.5 s)</th>');
+      // successor of `LCP (ref 0-2.5 s)`: the source moved from the rows into the heading
+      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-2.5 s, cwv)</th>');
       expect(panelBody(html, 'page-metrics')).not.toContain('<small>ref');
       const both = overviewOf(r, { specs: [{ route: '/a', budgets: { lcpMs: 1000 } }, { route: '/b', budgets: { lcpMs: 1000 } }] });
-      expect(both).toContain('<th scope="col" colspan="3">LCP (ref 0-1.0 s)</th>');
+      expect(both).toContain('<th scope="col" colspan="3">LCP (ref 0-1.0 s, budget)</th>');
       expect(panelBody(both, 'page-metrics')).not.toContain('<small>ref');
     });
 
-    it('leaves the heading plain when the rows differ, and each row names its own range and where it comes from', () => {
+    it('puts the most common range in the heading and a note only on the rows that differ', () => {
+      const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(900))]);
+      const html = overviewOf(r, { specs: [{ route: '/b', budgets: { lcpMs: 1000 } }] });
+      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-2.5 s, cwv)</th>');
+      expect(metricsRow(html, '/b')).toContain('<td class="n">900 ms<small>ref 0-1.0 s (budget)</small></td>');
+      // control: the rows on the heading's range carry no note
+      expect(metricsRow(html, '/a')).toContain('<td class="n">900 ms</td>');
+      expect(metricsRow(html, '/c')).toContain('<td class="n">900 ms</td>');
+      expect(panelBody(html, 'page-metrics').match(/<small>ref/g)).toHaveLength(1);
+    });
+
+    it('breaks a tie by the first row in the listed order', () => {
+      // successor of `leaves the heading plain when the rows differ`: one row cannot outvote the other, so the first one names the heading
       const { r, extras } = two(1000);
       const html = overviewOf(r, extras);
-      expect(html).toContain('<th scope="col" colspan="3">LCP</th>');
-      expect(metricsRow(html, '/a')).toContain('<td class="n">900 ms<small>ref 0-1.0 s (budget)</small></td>');
+      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-1.0 s, budget)</th>');
+      expect(metricsRow(html, '/a')).toContain('<td class="n">900 ms</td>');
       expect(metricsRow(html, '/b')).toContain('<td class="n">900 ms<small>ref 0-2.5 s (cwv)</small></td>');
     });
 
     it('has a plain heading for a metric no row has a source for', () => {
       const html = overviewOf(report());
       expect(html).toContain('<th scope="col" colspan="3">Requests</th>');
+    });
+
+    it('keeps a plain heading when most rows have no range, and the one row with a range names it', () => {
+      const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(900))]);
+      const html = overviewOf(r, { specs: [{ route: '/a', budgets: { requests: 40 } }], network: { pages: ['/a', '/b', '/c'].map((route) => networkPage(route, 375)), notAnalyzed: [] } });
+      expect(html).toContain('<th scope="col" colspan="3">Requests</th>');
+      expect(metricsRow(html, '/a')).toContain('<td class="n">31<small>ref 0-40 (budget)</small></td>');
+      // control: a row with no range keeps its value and has no note
+      expect(metricsRow(html, '/b')).toContain('<td class="b"></td><td class="n">31</td><td class="f"></td>');
     });
   });
 

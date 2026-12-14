@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Browser, Page } from 'playwright';
+import type { Report } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
-import { passReport, writeReportFixture } from './report-fixture';
+import { passReport, sheetReport, writeReportFixture } from './report-fixture';
 
 const INK = 'rgb(31, 51, 80)';
 const WHITE = 'rgb(255, 255, 255)';
@@ -822,6 +823,195 @@ describe('the shell of report.html in a browser', () => {
       expect(await visibleTabs(page)).toEqual(['routes']); // control: the script ran, so the CSP allowed it
     } finally {
       await context.close();
+    }
+  });
+});
+
+/** The finish review of the Overview (2026-12-14): the shape of the bands, the quiet rows, the phone layout and the faces. */
+describe('the Overview of report.html after the finish review', () => {
+  const MUTED = 'rgb(91, 102, 117)'; // --muted
+  const TRACK = 'rgb(243, 245, 247)'; // --track
+  const STRIP = 12;
+  const MARKER = 20;
+  const PHONE = 390;
+  const ONE_LINE_ROW = 45;
+  let browser: Browser;
+  let server: TestServer;
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    // sheetReport() has one route with bands; /r4 adds a second with a short row (no note, a short name) beside its tall one
+    const base = sheetReport();
+    const report: Report = {
+      ...base,
+      pages: [
+        ...base.pages,
+        { route: '/r4', url: 'http://localhost:3100/r4', viewport: 1440, kind: 'page', status: 200, durationMs: 800, metrics: { lcpMs: 1000, cls: 0, inpMs: null, ttfbMs: 20 } },
+      ],
+    };
+    server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-finish-'), report) });
+  });
+  afterAll(async () => {
+    await browser.close();
+    await server?.close();
+  });
+
+  async function open(width: number, height = HEIGHT): Promise<{ page: Page; close(): Promise<void> }> {
+    const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light' });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    await page.goto(`${server.url}/report.html`);
+    return { page, close: () => context.close() };
+  }
+
+  it('a band is a 12 px strip with a 20 px marker, centred in its cell whatever the height of the row', async () => {
+    const { page, close } = await open(WIDE);
+    try {
+      const cells = await page.locator('#overview .m td.b:not(:empty)').evaluateAll((tds) =>
+        tds.map((td) => {
+          const cell = td.getBoundingClientRect();
+          const fill = td.querySelector('i')!.getBoundingClientRect();
+          const mark = td.querySelector('b')!.getBoundingClientRect();
+          const track = getComputedStyle(td, '::before');
+          return { cell: cell.height, fill: fill.height, mark: mark.height, fillMid: fill.top + fill.height / 2 - (cell.top + cell.height / 2), markMid: mark.top + mark.height / 2 - (cell.top + cell.height / 2), track: track.height, trackFill: track.backgroundColor };
+        }),
+      );
+      expect(cells.length).toBeGreaterThanOrEqual(4); // two routes with an LCP band, one with a transfer band and one with a requests band
+      for (const c of cells) {
+        expect(c.fill).toBe(STRIP);
+        expect(c.mark).toBe(MARKER);
+        expect(Math.abs(c.fillMid)).toBeLessThanOrEqual(1);
+        expect(Math.abs(c.markMid)).toBeLessThanOrEqual(1);
+        expect(c.track).toBe(`${STRIP}px`);
+        expect(c.trackFill).toBe(TRACK);
+      }
+      // control: the rows differ in height, so the strip is not just the height of one row
+      expect(new Set(cells.map((c) => Math.round(c.cell))).size).toBeGreaterThanOrEqual(2);
+    } finally {
+      await close();
+    }
+  });
+
+  it('a cell with no range has no track', async () => {
+    const { page, close } = await open(WIDE);
+    try {
+      const style = (selector: string) =>
+        page.locator(selector).first().evaluate((td) => ({ background: getComputedStyle(td).backgroundColor, before: getComputedStyle(td, '::before').content }));
+      // the Transfer of /r4 has no value (no request log), so its cell draws nothing
+      const empty = await style('#overview .m tr:has(a[data-route="/r4"]) td.b:empty');
+      expect(empty.background).toBe('rgba(0, 0, 0, 0)');
+      expect(empty.before).not.toBe('""');
+      // control: a cell that has a range draws its track
+      const drawn = await style('#overview .m td.b:not(:empty)');
+      expect(drawn.before).toBe('""');
+    } finally {
+      await close();
+    }
+  });
+
+  it('a row with no note of its own is one line high', async () => {
+    const { page, close } = await open(WIDE);
+    try {
+      const heights = async (route: string): Promise<number> => (await box(page, `#overview .m tbody tr:has(a[data-route="${route}"])`)).height;
+      // a short route name keeps the first cell on one line, so the height is the cells' own
+      expect(await heights('/r4')).toBeLessThan(ONE_LINE_ROW);
+      // control: the row whose LCP budget differs from the heading's carries its own range and is taller
+      expect(await heights('/shop/route-1')).toBeGreaterThanOrEqual(ONE_LINE_ROW);
+    } finally {
+      await close();
+    }
+  });
+
+  async function box(page: Page, selector: string): Promise<{ x: number; y: number; width: number; height: number }> {
+    const found = await page.locator(selector).first().boundingBox();
+    if (found === null) throw new Error(`${selector} has no box`);
+    return found;
+  }
+
+  it('at 390 the metrics table fits its box', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      const sizes = await page.getByRole('region', { name: 'Page metrics table' }).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
+      // control: the table still names every route and every column
+      const text = await page.locator('#overview .m').innerText();
+      expect(text).toContain('/r4');
+      // the headings are drawn in capitals, which is what innerText gives back
+      for (const column of ['LCP', 'TRANSFER', 'REQUESTS']) expect(text).toContain(column);
+    } finally {
+      await close();
+    }
+  });
+
+  it('at 390 the tab strip scrolls and a fixed arrow at its right edge says so; at 1440 it does not scroll and has no arrow', async () => {
+    /** What the strip holds, and what is under a point 10 px inside its right edge on the row of the tabs. */
+    const strip = async (width: number, height: number) => {
+      const { page, close } = await open(width, height);
+      try {
+        return await page.locator('nav.tabs').evaluate((nav) => {
+          const list = nav.querySelector('ul')!;
+          const bar = nav.getBoundingClientRect();
+          const row = list.getBoundingClientRect();
+          const under = document.elementFromPoint(bar.right - 10, row.top + row.height / 2);
+          return { scrolls: nav.scrollWidth > nav.clientWidth, arrow: getComputedStyle(list, '::after').content, underPoint: under?.tagName ?? null };
+        });
+      } finally {
+        await close();
+      }
+    };
+    const narrow = await strip(PHONE, 844);
+    expect(narrow.scrolls).toBe(true);
+    expect(narrow.arrow).toContain('›');
+    // the point is over the arrow (it belongs to the list), not over the cut-off tab beneath
+    expect(narrow.underPoint).toBe('UL');
+    // control: with room the tabs fit, so there is nothing to point at
+    const wide = await strip(WIDE, HEIGHT);
+    expect(wide.scrolls).toBe(false);
+    expect(wide.arrow).not.toContain('›');
+  });
+
+  it('figures and check ids are set in a face whose 1 is distinct from I and l, and words keep Gill Sans', async () => {
+    const { page, close } = await open(WIDE);
+    try {
+      const face = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).fontFamily);
+      const figures = ['#overview .m td.n', '.specimen dd', '.verdict span', '#overview .g tbody td:last-child', '#overview .g tbody th small', '.tabs a b'];
+      for (const selector of figures) expect(await face(selector), selector).not.toContain('Gill Sans');
+      // control: headings and body words keep the lab-sheet face
+      for (const selector of ['body', 'h1', '#overview h2']) expect(await face(selector), selector).toContain('Gill Sans');
+    } finally {
+      await close();
+    }
+  });
+
+  it('the spec path of a gating result is small and muted, below the result text', async () => {
+    const { page, close } = await open(WIDE);
+    try {
+      const spec = await page.locator('#overview .g tbody small code').first().evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), colour: getComputedStyle(el).color, text: el.textContent }));
+      expect(spec.text).toContain('smokejumper/specs/');
+      expect(spec.size).toBeGreaterThanOrEqual(12);
+      expect(spec.size).toBeLessThanOrEqual(13);
+      expect(spec.colour).toBe(MUTED);
+      // control: the route of a result stays at 15 px and ink
+      const route = await page.locator('#overview .g tbody th code').first().evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), colour: getComputedStyle(el).color }));
+      expect(route).toEqual({ size: 15, colour: INK });
+    } finally {
+      await close();
+    }
+  });
+
+  it('at 390 no legend entry breaks across lines', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      const legend = await page.locator('#overview .legend').evaluate((p) => ({
+        entries: [...p.querySelectorAll(':scope > span')].map((s) => ({ text: s.textContent, lines: new Set([...s.getClientRects()].map((r) => Math.round(r.top))).size })),
+        height: p.getBoundingClientRect().height,
+        line: parseFloat(getComputedStyle(p).lineHeight),
+      }));
+      expect(legend.entries.map((x) => x.text)).toEqual([' reference range', ' value', 'H above range', 'C gating', 'B advisory']);
+      for (const entry of legend.entries) expect(entry.lines, entry.text ?? '').toBe(1);
+      // control: the legend itself wraps at this width, so a split would have been possible
+      expect(legend.height).toBeGreaterThan(legend.line * 1.5);
+    } finally {
+      await close();
     }
   });
 });

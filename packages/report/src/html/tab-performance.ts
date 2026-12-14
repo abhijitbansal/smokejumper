@@ -7,11 +7,10 @@ import type { Finding, PageResult, Report } from '@smokejumper/core';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
 import type { RouteSpecFacts } from './extras';
-import { flagBox, fmtBytes, fmtMs, isRunPath, panel, scrollTable } from './parts';
+import { flagBox, fmtMs, fmtUnit, isRunPath, panel, scrollTable } from './parts';
 import { bandCell, fmtMetric, metricCells, referenceFor, routesOf, valueAt, valueCells, type MetricKey, type Reference } from './references';
 
 const BYTES_PER_KB = 1024;
-const DECIMALS = 2;
 const AUDIT_NONE = '<p>No performance advice in this run.</p>';
 const NOT_MEASURED = 'not measured';
 const NOT_RECORDED = 'not recorded';
@@ -24,27 +23,6 @@ const detail = (f: Finding, key: string): number | null => {
 const ruleOf = (f: Finding): string => (typeof f.details?.ruleId === 'string' ? f.details.ruleId : '');
 const perfFindings = (report: Report): Finding[] => report.findings.filter((f) => f.source === 'perf');
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
-
-/** A number with at most two decimals and no trailing zeros. */
-const plain = (n: number): string => String(Number(n.toFixed(DECIMALS)));
-
-/** A value in the unit its finding names: `bytes` and `ms` as everywhere on the page, `percent` `61 %`, `ratio` `2.6x`, `px` `1200 px`, `count` and `score` bare. */
-function fmtUnit(unit: unknown, n: number): string {
-  switch (unit) {
-    case 'bytes':
-      return fmtBytes(n);
-    case 'ms':
-      return fmtMs(n);
-    case 'percent':
-      return `${plain(n)} %`;
-    case 'ratio':
-      return `${plain(n)}x`;
-    case 'px':
-      return `${plain(n)} px`;
-    default:
-      return plain(n);
-  }
-}
 
 interface Reading {
   actual: number;
