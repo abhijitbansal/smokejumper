@@ -12,7 +12,7 @@ npx playwright install chromium
 npx smokejumper skills install
 ```
 
-- Needs Node.js 22.18 or later, Chromium (the second command), and git (for `impact` and `run --changed`).
+- Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium (the second command), and git (for `impact` and `run --changed`).
 - The third command copies the agent skill into `.claude/skills/` and `.agents/skills/`; it never overwrites a file you edited.
 - pnpm, Yarn or a project with its own Playwright: see [step 2 of the quickstart](docs/quickstart.md#2-install-chromium).
 - What is supported: [docs/quickstart.md](docs/quickstart.md#what-it-supports). Optional: `npm i -D lighthouse@13.8.0`, then `--lighthouse` ([docs](docs/checks.md#lighthouse-opt-in)).
@@ -69,7 +69,7 @@ products-id:
 
 ```text
 .smokejumper/runs/
-  latest.txt                the latest run id
+  latest.txt                the latest run: an id, or <name>/<id>
   <run id>/
     report.json             the report
     report.html             the report as one page: verdict, tabs, search, evidence

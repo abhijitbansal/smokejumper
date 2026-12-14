@@ -34,6 +34,10 @@ Three things to know before you publish:
 
 pnpm 12.11 and later lists a dependency that ships `skills/` as awaiting approval. After `pnpm approve smokejumper`, pnpm links the skill into the project's agent skill directories, such as `.claude/skills`. In this workspace the fixture depends on `smokejumper`, so after a build `pnpm install` lists it too. The notice never fails an install.
 
+## Merge and release together
+
+The skill pins the CLI version (D235), and the pins move only at release (step 3). The skill of a 0.2 branch routes to commands that 0.1.0 does not have (`skills status`, `skills install`, `routes`, `analyze`, `runs`, `--run-id`, YAML specs). Between the merge to `main` and the publish of 0.2.0, a user who installs the skill from git (the Claude Code plugin, a copy from GitHub) gets this skill, and when the CLI is missing it installs `smokejumper@0.1.0`, where those commands fail with exit 2. So merge the release pull request to `main` and publish within the same sitting: do not leave the merged `main` unreleased, and do not merge a skill change that needs a newer CLI before that CLI is on npm.
+
 ## Steps
 
 Run these from the repo root, with a clean tree, on a release branch off `origin/main` (for example `release/v0.1.0`). Nobody pushes to `main`: steps 1 to 5 land through a pull request that step 6 opens, and the rest of step 6 and steps 7 to 9 run on `main` after it is merged.
@@ -52,14 +56,14 @@ On the branch `release/v0.1.0` steps 2 and 3 are already done: its release commi
 
 2. **Check the release plan.** `npx -y pnpm@12.23.0 changeset status --verbose` must print `smokejumper -> 0.1.0` from `.changeset/v0-1-0.md`. Read the changeset again: it lists flows, the judge and `plan`, so edit it if any of them did not land.
 
-3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match, and change the pinned versions of the skill (in `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/qa-change.md` and `docs/review.md`). The tests fail until all of them name the new version (D235). Review the changelog, then commit the four paths (no attribution trailer):
+3. **Set the version.** `npx -y pnpm@12.23.0 changeset version` sets `packages/cli/package.json` to `0.1.0`, writes `packages/cli/CHANGELOG.md` and deletes the changeset. `.claude-plugin/plugin.json` already says `0.1.0`; in later releases, bump it by hand to match, and change the pinned versions of the skill (in `skills/smokejumper/SKILL.md` and `docs/review.md`). The tests fail until all of them name the new version (D235). Review the changelog, then commit the four paths (no attribution trailer):
 
    ```sh
    git add packages/cli/package.json packages/cli/CHANGELOG.md .changeset/v0-1-0.md packages/cli/test/packaging.test.ts
    git commit
    ```
 
-   Use the message `chore(release): smokejumper 0.1.0`. In a later release, also stage `.claude-plugin/plugin.json`, `skills/smokejumper/SKILL.md`, `skills/smokejumper/references/qa-change.md` and `docs/review.md` with their new pins, and name the new `.changeset/*.md` files instead.
+   Use the message `chore(release): smokejumper 0.1.0`. In a later release, also stage `.claude-plugin/plugin.json`, `skills/smokejumper/SKILL.md` and `docs/review.md` with their new pins, and name the new `.changeset/*.md` files instead.
 
 4. **Build.** `npx -y pnpm@12.23.0 build`, then `node packages/cli/dist/cli.js --version` must print `0.1.0`.
 
