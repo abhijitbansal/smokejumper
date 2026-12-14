@@ -452,6 +452,222 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
+  describe('the Findings tab', () => {
+    const ROWS = 7; // the failing fixture: 5 gating, 1 baseline, 1 suppressed; every finding at 375, 768 and 1440
+    /** The ids of the rows the page shows, in the order it shows them. */
+    const shownIds = (page: Page): Promise<string[]> =>
+      page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.id));
+    /** The route of each shown row: the text of its second cell. */
+    const shownRoutes = (page: Page): Promise<string[]> =>
+      page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.children[1]?.textContent ?? ''));
+    const status = (page: Page): Promise<string> => page.locator('#f-status').innerText();
+    const hashOf = (page: Page): Promise<string> => page.evaluate(() => location.hash);
+    const paramOf = async (page: Page, key: string): Promise<string | null> => new URLSearchParams((await hashOf(page)).split('?')[1] ?? '').get(key);
+
+    it('suppressed rows are hidden until the toggle', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        expect(await shownIds(page)).toHaveLength(ROWS - 1);
+        expect(await status(page)).toBe('Showing 6 of 7 rows');
+        await page.locator('#f-sup').check();
+        expect(await shownIds(page)).toHaveLength(ROWS);
+        expect(await status(page)).toBe('Showing 7 of 7 rows');
+        expect(await paramOf(page, 'sup')).toBe('1');
+        await page.locator('#f-sup').uncheck();
+        expect(await shownIds(page)).toHaveLength(ROWS - 1);
+        expect(await hashOf(page)).toBe('#findings');
+      } finally {
+        await close();
+      }
+    });
+
+    it('with scripts off every row is shown, the suppressed one too, and the controls are not', async () => {
+      const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false, hash: '#findings' });
+      try {
+        const rows = page.locator('#findings tbody tr');
+        expect(await rows.count()).toBe(ROWS);
+        for (let i = 0; i < ROWS; i++) expect(await rows.nth(i).isVisible(), `row ${i}`).toBe(true);
+        expect(await page.locator('#f-route').isVisible()).toBe(false);
+      } finally {
+        await close();
+      }
+    });
+
+    it('the search narrows the rows and the count', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        await page.locator('#q').fill('image-alt');
+        const lower = await shownIds(page);
+        expect(lower).toHaveLength(1);
+        expect(await status(page)).toBe('Showing 1 of 7 rows');
+        expect(await hashOf(page)).toBe('#findings?q=image-alt');
+        await page.locator('#q').fill('IMAGE-ALT');
+        expect(await shownIds(page)).toEqual(lower);
+        await page.locator('#q').fill('zzz');
+        expect(await shownIds(page)).toHaveLength(0);
+        expect(await status(page)).toBe('Showing 0 of 7 rows');
+      } finally {
+        await close();
+      }
+    });
+
+    it.each([
+      ['#f-route', '/shop/route-3', 'route', 1],
+      ['#f-sev', 'medium', 'sev', 2],
+      ['#f-check', 'console', 'check', 1],
+      ['#f-gate', 'advisory', 'gate', 1],
+      ['#w', '768', 'w', 6],
+    ] as const)('the select %s set to %s narrows the rows', async (selector, value, key, rows) => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        await page.locator(selector).selectOption(value);
+        expect(await shownIds(page)).toHaveLength(rows);
+        expect(await status(page)).toBe(`Showing ${rows} of 7 rows`);
+        expect(await paramOf(page, key)).toBe(value);
+      } finally {
+        await close();
+      }
+    });
+
+    it('filters combine', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        await page.locator('#f-sev').selectOption('high');
+        expect(await shownIds(page)).toHaveLength(2); // control: severity alone
+        await page.locator('#f-gate').selectOption('gating');
+        expect(await shownRoutes(page)).toEqual(['/shop/route-1', '/shop/route-3']);
+        await page.locator('#f-clear').click();
+        expect(await shownIds(page)).toHaveLength(ROWS - 1);
+        expect(await hashOf(page)).toBe('#findings');
+        expect(await page.locator('#f-sev').inputValue()).toBe('');
+      } finally {
+        await close();
+      }
+    });
+
+    it('a click on the Route head sorts by route, a second click reverses', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        const head = page.locator('#findings th[data-sort="route"]');
+        const ascending = ['/shop/route-1', '/shop/route-2', '/shop/route-3', '/shop/route-4', '/shop/route-5', '/shop/route-6'];
+        // control: the report order is not route order, so the sort below moved the rows
+        expect(await shownRoutes(page)).not.toEqual(ascending);
+        await head.getByRole('button', { name: 'Route' }).click();
+        expect(await shownRoutes(page)).toEqual(ascending);
+        expect(await head.getAttribute('aria-sort')).toBe('ascending');
+        await head.getByRole('button', { name: 'Route' }).click();
+        expect(await shownRoutes(page)).toEqual([...ascending].reverse());
+        expect(await head.getAttribute('aria-sort')).toBe('descending');
+        expect(await hashOf(page)).toBe('#findings?sort=route&dir=desc');
+        // the other heads carry no aria-sort
+        expect(await page.locator('#findings th[aria-sort]').count()).toBe(1);
+      } finally {
+        await close();
+      }
+    });
+
+    it('a hash restores the filters and the controls', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?sev=medium&sort=route&dir=desc' });
+      try {
+        expect(await shownRoutes(page)).toEqual(['/shop/route-5', '/shop/route-4']);
+        expect(await page.locator('#f-sev').inputValue()).toBe('medium');
+        expect(await page.locator('#findings th[data-sort="route"]').getAttribute('aria-sort')).toBe('descending');
+      } finally {
+        await close();
+      }
+    });
+
+    it('a value the select does not have is ignored', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?sev=bogus' });
+      try {
+        expect(await shownIds(page)).toHaveLength(ROWS - 1);
+        expect(await page.locator('#f-sev').evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.textContent ?? null)).toBe('All severities');
+        // control: a value it has is applied, so the script read the address
+        await page.goto(`${failServer.url}/report.html#findings?sev=medium`);
+        expect(await shownIds(page)).toHaveLength(2);
+      } finally {
+        await close();
+      }
+    });
+
+    it('a hostile search is only text', async () => {
+      const baseline = await open(failServer, WIDE, { hash: '#findings' });
+      const images = await baseline.page.evaluate(() => document.images.length);
+      await baseline.close();
+      const { page, close } = await open(failServer, WIDE);
+      const dialogs: string[] = [];
+      page.on('dialog', (d) => { dialogs.push(d.message()); void d.dismiss(); });
+      try {
+        await page.goto(`${failServer.url}/report.html#findings?q=<img src=x onerror=alert(1)>`);
+        expect(await shownIds(page)).toHaveLength(0);
+        expect(await page.locator('#q').inputValue()).toBe('<img src=x onerror=alert(1)>');
+        expect(await page.evaluate(() => document.images.length)).toBe(images);
+        expect(dialogs).toEqual([]);
+      } finally {
+        await close();
+      }
+    });
+
+    it('Show them on the Overview opens the advisory rows', async () => {
+      const { page, close } = await open(failServer, WIDE);
+      try {
+        await page.locator('#overview a[data-gate="advisory"]').click();
+        await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
+        expect(await visibleTabs(page)).toEqual(['findings']);
+        expect(await page.locator('#f-gate').inputValue()).toBe('advisory');
+        expect(await shownIds(page)).toHaveLength(1);
+      } finally {
+        await close();
+      }
+    });
+
+    it('a route on the Overview opens the rows of that route only, and clears the other filters', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#overview?sev=high' });
+      try {
+        await page.locator('#overview a[data-route="/shop/route-1"]').click();
+        await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
+        expect(await page.locator('#f-route').inputValue()).toBe('/shop/route-1');
+        expect(await page.locator('#f-sev').inputValue()).toBe('');
+        expect(await shownRoutes(page)).toEqual(['/shop/route-1']);
+      } finally {
+        await close();
+      }
+    });
+
+    it('the filters are reachable by keyboard and show focus', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        await page.locator('#q').focus();
+        const reached: string[] = [];
+        const outlines: string[] = [];
+        for (let i = 0; i < 7; i++) {
+          await page.keyboard.press('Tab');
+          reached.push(await activeTabId(page));
+          outlines.push(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle));
+        }
+        expect(reached).toEqual(['w', 'f-route', 'f-sev', 'f-check', 'f-gate', 'f-sup', 'f-clear']);
+        for (const [i, style] of outlines.entries()) expect(style, reached[i]).not.toBe('none');
+      } finally {
+        await close();
+      }
+    });
+
+    it('a preview opens the screenshot of the run', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        await page.locator('#findings details.shot summary').first().click();
+        await page.waitForFunction(() => {
+          const img = document.querySelector<HTMLImageElement>('#findings details.shot[open] img');
+          return img !== null && img.complete && img.naturalWidth > 0;
+        });
+        const src = await page.locator('#findings details.shot[open] img').first().evaluate((img) => (img as HTMLImageElement).currentSrc);
+        expect(src.startsWith(`${failServer.url}/screenshots/`)).toBe(true);
+      } finally {
+        await close();
+      }
+    });
+  });
+
   it('the page logs no error', async () => {
     const context = await browser.newContext({ viewport: { width: WIDE, height: 900 }, colorScheme: 'light' });
     await blockNonLoopback(context);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReportSchema, type Finding, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
+import { ReportSchema, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderJson } from '../src/index';
 import { finding, pageScripts, report } from './helpers';
 
@@ -29,7 +29,8 @@ describe('renderHtml', () => {
       ]),
     );
     expect(pageScripts(html).rest).not.toContain('<script');
-    expect(html).not.toContain('<img');
+    // the page has its own preview image whose `src` is the escaped path, so only the injected element is named
+    expect(html).not.toContain('<img src=x');
     expect(html).not.toContain('<svg');
     expect(html).not.toContain('<b>bold');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
@@ -249,34 +250,6 @@ describe('renderHtml', () => {
       const row = flowRow(renderHtml(report([], { flows: [passedFlow(flaky)] })));
       expect(row).toContain('<td>passed</td>');
       expect(row).not.toContain('flaky');
-    });
-  });
-
-  describe('a finding group whose members differ in status', () => {
-    const group = (over: Partial<Finding>) => finding({ groupKey: 'g'.repeat(64), gating: false, ...over });
-    const reason = { pattern: '.legal', reason: 'accepted by the design team' };
-
-    it('does not show the first member suppression note on a row whose status is new', () => {
-      const html = renderHtml(
-        report([
-          group({ id: 'sup000000001', route: '/a', status: 'suppressed', suppression: reason }),
-          group({ id: 'new000000002', route: '/b', status: 'new' }),
-        ]),
-      );
-      expect(html).toContain('<tr id="finding-sup000000001"><td>high</td><td>new</td>');
-      expect(html).not.toContain('suppressed:');
-      expect(html).not.toContain('accepted by the design team');
-    });
-
-    it('still shows the note when every member of the group is suppressed (control)', () => {
-      const html = renderHtml(
-        report([
-          group({ id: 'sup000000001', route: '/a', status: 'suppressed', suppression: reason }),
-          group({ id: 'sup000000002', route: '/b', status: 'suppressed', suppression: reason }),
-        ]),
-      );
-      expect(html).toContain('<td>suppressed</td>');
-      expect(html).toContain('<span class="muted">suppressed: accepted by the design team</span>');
     });
   });
 

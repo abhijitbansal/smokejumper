@@ -1,12 +1,11 @@
 /**
  * The section bodies of the 0.1.0 report page, moved here unchanged so the split into modules and the tabbed shell
  * (v0.2 P6 Task 2) change no byte of any section. Each tab task of the redesign replaces one of these bodies
- * (Findings by Task 5, Performance and Routes by Tasks 6 and 7, Anomalies and Review by Task 9; the Overview left in Task 4);
+ * (Performance and Routes by Tasks 6 and 7, Anomalies and Review by Task 9; the Overview left in Task 4, the Findings in Task 5);
  * the old tests of `render.test.ts`, `grouping.test.ts` and `anomalies.test.ts` prove the move kept every section.
  */
-import type { Finding, Report } from '@smokejumper/core';
+import type { Report } from '@smokejumper/core';
 import { escapeHtml as e, relativeHref } from '../escape';
-import { seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
 import { evidenceLinks, isRunPath, panel, scrollTable } from './parts';
 
@@ -26,34 +25,6 @@ function vitalsCell(metrics: Record<string, number | null>): string {
       return e(`${known?.label ?? key} ${reading}`);
     })
     .join('<br>');
-}
-
-/** A link to the axe rule's documentation, only for an https URL. */
-function helpLink(f: Finding): string {
-  const url = f.details?.helpUrl;
-  if (typeof url !== 'string' || !/^https:\/\//i.test(url)) return '';
-  return ` <a href="${e(url)}" rel="noopener noreferrer">rule help</a>`;
-}
-
-function routeCell(g: FindingGroup): string {
-  const seen = seenOn(g);
-  if (seen === null) return `<code>${e(g.first.route)}</code>`;
-  const items = g.members
-    .map((m) => `<li><code>${e(m.route)}</code> <span class="muted">${e(m.viewports.join(', '))} px, id <code>${e(m.id)}</code></span></li>`)
-    .join('');
-  return `<details><summary>${e(seen)}</summary><ul>${items}</ul></details>`;
-}
-
-function findingRow(g: FindingGroup): string {
-  const f = g.first;
-  const target = f.selector
-    ? `<code title="${e(f.selector)}">${e(f.selector)}</code>`
-    : f.request
-      ? `<code>${e(f.request.method)} ${e(f.request.url)}${f.request.status ? ` ${e(f.request.status)}` : ''}</code>`
-      : '';
-  // the note belongs to the first member; on a row whose status is not `suppressed` it would contradict the status
-  const note = f.suppression && g.status === 'suppressed' ? `<br><span class="muted">suppressed: ${e(f.suppression.reason ?? f.suppression.pattern)}</span>` : '';
-  return `<tr id="finding-${e(f.id)}"><td>${e(g.severity)}</td><td>${g.gating ? 'gates' : e(g.status)}</td><td>${e(f.source)}</td><td>${routeCell(g)}</td><td>${e(g.viewports.join(', '))}</td><td>${e(f.message)}${helpLink(f)}${note}</td><td>${target}</td><td>${evidenceLinks(f.evidence)}</td><td><code>${e(f.id)}</code></td></tr>`;
 }
 
 type Review = NonNullable<Report['review']>;
@@ -134,20 +105,6 @@ function lighthouseSection(pages: Report['pages']): string {
   if (rows === '') return '';
   const table = `<table><caption>Lighthouse scores, 0 to 100, one row per route</caption><thead><tr><th scope="col">Route</th><th scope="col">Form factor</th><th scope="col">Performance</th><th scope="col">Accessibility</th><th scope="col">Best practices</th><th scope="col">SEO</th><th scope="col">Opportunities</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
   return panel('Lighthouse (advisory)', `<p class="muted">One Lighthouse run per route, not a median: scores vary between runs. Never gating.</p>${scrollTable('Lighthouse table', table)}`);
-}
-
-/** Findings: the table of every finding, one row per group. */
-export function legacyFindings(ctx: PageCtx): string {
-  const { report, groups } = ctx;
-  return panel(
-    'Findings',
-    report.findings.length === 0
-      ? '<p>No findings.</p>'
-      : scrollTable(
-          'Findings table',
-          `<table><caption>${e(report.findings.length)} findings in ${e(groups.length)} ${groups.length === 1 ? 'row' : 'rows'}, gating first (a defect that repeats on several routes is one row; report.json lists every finding)</caption><thead><tr><th scope="col">Severity</th><th scope="col">Status</th><th scope="col">Check</th><th scope="col">Route</th><th scope="col">Viewports</th><th scope="col">Message</th><th scope="col">Element or request</th><th scope="col">Evidence</th><th scope="col">Id</th></tr></thead><tbody>${groups.map(findingRow).join('')}</tbody></table>`,
-        ),
-  );
 }
 
 /** Routes: the page passes, then the flows. */

@@ -85,6 +85,20 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .legend .sw{display:inline-block;width:30px;height:10px;background:var(--band);border-right:1px solid var(--band-edge)}
 .legend .mk{display:inline-block;width:4px;height:14px;vertical-align:middle;background:var(--ink)}
 .legend b{font-weight:700}
+/* Findings: the controls the script shows, the sortable head and the row cells */
+.filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 0}
+.filters select{min-width:0;max-width:100%;padding:6px 8px;border:1px solid var(--ink);background:var(--ground)}
+.filters button{padding:6px 12px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
+.filters .check{display:flex;align-items:center;gap:6px}
+#f-status{flex:1 1 12rem;margin:0;color:var(--muted)}
+#findings th button{padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;cursor:pointer}
+#findings th[aria-sort="ascending"] button::after{content:" \\2191"}
+#findings th[aria-sort="descending"] button::after{content:" \\2193"}
+#findings td:first-child{white-space:nowrap}
+#findings td small{display:block;margin-top:2px;font-size:14px;color:var(--muted)}
+.shot{margin-top:6px}
+.shot summary{cursor:pointer}
+.shot img{display:block;width:240px;max-width:100%;height:auto;margin-top:6px;border:1px solid var(--hair)}
 .by-check{margin:8px 0}
 .totals{margin:8px 0}
 @media (min-width:900px){

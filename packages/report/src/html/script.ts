@@ -14,6 +14,10 @@ import { createHash } from 'node:crypto';
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
  * writes `#<tab>` only) and read on load and on hashchange.
  *
+ * Findings: the rows of the table are hidden, never removed, by the filters; each row is paired by position with the
+ * same row of the `sj-findings` data block. A link anywhere with data-route, data-gate, data-check or data-sev sets
+ * exactly those filters and opens Findings. A sorted head moves the rows in the DOM and never rebuilds them.
+ *
  * It must hold no `</script` text, no `<!--` and no `<script`: the HTML parser would read them in script data.
  */
 export const SCRIPT = `(function () {
@@ -38,6 +42,33 @@ export const SCRIPT = `(function () {
   var qBox = document.getElementById('q');
   var wBox = document.getElementById('w');
   if (tools) tools.hidden = false;
+
+  // Findings: the rows of the table paired by position with the rows of its data block (report order). A page with no
+  // findings has neither, and a block that does not fit the table is ignored: the rows then all show and nothing filters.
+  var SELECTS = [['route', 'f-route'], ['sev', 'f-sev'], ['check', 'f-check'], ['gate', 'f-gate']];
+  var filters = document.querySelector('#findings .filters');
+  var fBody = document.querySelector('#findings tbody');
+  var fBlock = document.getElementById('sj-findings');
+  var fStatus = document.getElementById('f-status');
+  var fSupBox = document.getElementById('f-sup');
+  var fClear = document.getElementById('f-clear');
+  var fControls = {};
+  var fHeads = [];
+  var fRows = [];
+  var fData = null;
+
+  function validRow(d) {
+    return d !== null && typeof d === 'object' && typeof d.text === 'string' && typeof d.rule === 'string' && typeof d.check === 'string'
+      && typeof d.sev === 'string' && typeof d.gate === 'string' && typeof d.sup === 'boolean' && Array.isArray(d.routes) && Array.isArray(d.widths);
+  }
+
+  if (fBody && fBlock) {
+    try { fData = JSON.parse(fBlock.textContent); } catch (err) { fData = null; }
+  }
+  if (Array.isArray(fData) && fData.length > 0 && fData.length === fBody.rows.length && fData.every(validRow)) {
+    fData.forEach(function (d, i) { fRows.push({ el: fBody.rows[i], d: d, i: i }); });
+  }
+  if (filters && fRows.length > 0) filters.hidden = false;
 
   list.setAttribute('role', 'tablist');
   tabs.forEach(function (t) {
@@ -119,6 +150,15 @@ export const SCRIPT = `(function () {
       if (wBox.selectedIndex < 0) wBox.selectedIndex = 0;
       state.w = wBox.value;
     }
+    // the same for each select of the Findings tab: a value it has no option for shows the first option, All ...
+    SELECTS.forEach(function (pair) {
+      var el = fControls[pair[0]];
+      if (!el) return;
+      if (el.value !== state[pair[0]]) el.value = state[pair[0]];
+      if (el.selectedIndex < 0) el.selectedIndex = 0;
+      state[pair[0]] = el.value;
+    });
+    if (fSupBox) fSupBox.checked = state.sup === '1';
   }
 
   // An element with a data-w attribute is hidden exactly when a width is chosen and its data-w differs.
@@ -130,10 +170,63 @@ export const SCRIPT = `(function () {
     });
   }
 
+  function compare(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  // The order of two rows by the column that is sorted; flag is report order. Ties fall back to report order.
+  function byColumn(a, b, key) {
+    if (key === 'route') return compare(String(a.d.routes[0]), String(b.d.routes[0]));
+    if (key === 'width') return compare(Math.min.apply(null, a.d.widths), Math.min.apply(null, b.d.widths));
+    if (key === 'check') return compare(a.d.check, b.d.check) || compare(a.d.rule, b.d.rule);
+    return compare(a.i, b.i);
+  }
+
+  var appliedSort = '';
+
+  function applySort() {
+    var key = state.sort;
+    var sign = key !== '' && state.dir === 'desc' ? -1 : 1;
+    var id = key === '' ? '' : key + '/' + sign;
+    if (appliedSort === id) return;
+    appliedSort = id;
+    var order = fRows.slice().sort(function (a, b) {
+      return (key === '' ? 0 : sign * byColumn(a, b, key)) || compare(a.i, b.i);
+    });
+    order.forEach(function (row) { fBody.appendChild(row.el); });
+    fHeads.forEach(function (head) {
+      if (head.key === key) head.th.setAttribute('aria-sort', sign === 1 ? 'ascending' : 'descending');
+      else head.th.removeAttribute('aria-sort');
+    });
+  }
+
+  // A row is shown exactly when it passes every filter; a filter that is empty passes everything.
+  function applyFindings() {
+    if (fRows.length === 0) return;
+    applySort();
+    var q = state.q.toLowerCase();
+    var width = Number(state.w);
+    var shown = 0;
+    fRows.forEach(function (row) {
+      var d = row.d;
+      var on = (state.sup === '1' || !d.sup)
+        && (q === '' || d.text.indexOf(q) >= 0)
+        && (state.w === '' || d.widths.indexOf(width) >= 0)
+        && (state.route === '' || d.routes.indexOf(state.route) >= 0)
+        && (state.sev === '' || d.sev === state.sev)
+        && (state.check === '' || d.check === state.check)
+        && (state.gate === '' || d.gate === state.gate);
+      row.el.hidden = !on;
+      if (on) shown++;
+    });
+    if (fStatus) fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows';
+  }
+
   function render() {
     applyTabs();
     applyControls();
     applyWidth();
+    applyFindings();
   }
 
   function show(id, focus) {
@@ -187,6 +280,69 @@ export const SCRIPT = `(function () {
       write();
     });
   }
+
+  if (fRows.length > 0) {
+    SELECTS.forEach(function (pair) {
+      var el = document.getElementById(pair[1]);
+      if (!el) return;
+      fControls[pair[0]] = el;
+      el.addEventListener('change', function () {
+        state[pair[0]] = el.value;
+        render();
+        write();
+      });
+    });
+    if (fSupBox) {
+      fSupBox.addEventListener('change', function () {
+        state.sup = fSupBox.checked ? '1' : '';
+        render();
+        write();
+      });
+    }
+    if (fClear) {
+      fClear.addEventListener('click', function () {
+        KEYS.forEach(function (k) { state[k] = ''; });
+        render();
+        write();
+      });
+    }
+    // the head cells that sort: their text moves into a button, so the column is reachable by keyboard
+    Array.prototype.forEach.call(document.querySelectorAll('#findings th[data-sort]'), function (th) {
+      var key = th.getAttribute('data-sort');
+      if (ENUMS.sort.indexOf(key) < 0) return;
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = th.textContent;
+      th.textContent = '';
+      th.appendChild(button);
+      fHeads.push({ key: key, th: th });
+      button.addEventListener('click', function () {
+        state.dir = state.sort === key && state.dir !== 'desc' ? 'desc' : 'asc';
+        state.sort = key;
+        render();
+        write();
+      });
+    });
+  }
+
+  // A link with a data-route, data-gate, data-check or data-sev sets exactly those filters and opens Findings.
+  document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    var source = event.target;
+    var link = source && source.closest ? source.closest('a[data-route], a[data-gate], a[data-check], a[data-sev]') : null;
+    if (!link || fRows.length === 0 || tabIndexOf('findings') < 0) return;
+    var next = blank();
+    next.tab = 'findings';
+    ['route', 'gate', 'check', 'sev'].forEach(function (k) {
+      var v = link.getAttribute('data-' + k);
+      if (v === null || (ENUMS[k] && ENUMS[k].indexOf(v) < 0)) return;
+      next[k] = v;
+    });
+    event.preventDefault();
+    state = next;
+    render();
+    write();
+  });
 
   window.addEventListener('hashchange', fromAddress);
   render();
