@@ -71,8 +71,11 @@ export interface SmokejumperConfig {
   impact?: { ignore?: string[]; global?: string[] };
   /** What each page pass saves besides the viewport screenshot. */
   capture?: { fullPage?: boolean };
-  /** Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). */
-  perf?: Partial<PerfThresholds>;
+  /**
+   * Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). `gateBudgets`
+   * (default false) makes a budget finding of an approved spec gate; timing budgets are noisy, so it is opt-in.
+   */
+  perf?: Partial<PerfThresholds> & { gateBudgets?: boolean };
   runsDir?: string;
   concurrency?: number;
 }
@@ -99,7 +102,7 @@ export interface ResolvedConfig {
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
-  perf: PerfThresholds;
+  perf: PerfThresholds & { gateBudgets: boolean };
   runsDir: string;
   concurrency: number;
   root: string;
@@ -144,7 +147,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
-  perf: PERF_THRESHOLD_KEYS,
+  perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets'],
 };
 
 const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
@@ -341,6 +344,7 @@ const ConfigSchema = z.object({
       lazyImageMinKb: z.number().positive().default(DEFAULT_PERF.lazyImageMinKb),
       unusedJsPercent: z.number().positive().max(100).default(DEFAULT_PERF.unusedJsPercent),
       unusedJsMinKb: z.number().positive().default(DEFAULT_PERF.unusedJsMinKb),
+      gateBudgets: z.boolean().default(false),
     })
     .prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),

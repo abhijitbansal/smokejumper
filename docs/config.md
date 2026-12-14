@@ -81,6 +81,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `perf.lazyImageMinKb` | number above 0, KB | `10` | `perf` check: an image below the fold, not lazy-loaded, must transfer more than this |
 | `perf.unusedJsPercent` | number above 0 and at most 100 | `60` | `perf` check: a script of which at least this share of the bytes never ran |
 | `perf.unusedJsMinKb` | number above 0, KB | `250` | `perf` check: the unused bytes of such a script must also exceed this |
+| `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
@@ -217,7 +218,9 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 ### `perf`
 
-The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the ten accepted names. 1 KB is 1,024 bytes.
+The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the eleven accepted names. 1 KB is 1,024 bytes.
+
+`gateBudgets` (boolean, default `false`) is not a threshold: it decides whether the findings of a spec's [`budgets`](specs.md#budgets) can fail a run. Off, a budget finding is `medium` and never gates. On, the budget findings of an `approved` spec gate (a draft spec's never do, and nothing gates with `--dev-server`). Turn it on knowing that the timing budgets (`lcpMs` and `cls`) are noisy: they depend on the machine and the network of the run and can fail a build that changed nothing. `transferKb` and `requests` are stable between runs of the same build.
 
 Three defaults are floors that keep an ordinary production framework page quiet; the first two were set from a measurement of the `buggy-shop` fixture served by `next start` (D259):
 
@@ -274,6 +277,7 @@ export default defineConfig({
     lazyImageMinKb: 10,
     unusedJsPercent: 60,
     unusedJsMinKb: 250,
+    gateBudgets: false,
   },
   runsDir: '.smokejumper/runs',
   concurrency: 4,

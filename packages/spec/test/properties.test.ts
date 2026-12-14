@@ -41,6 +41,19 @@ const checksArb = fc.record(
   { requiredKeys: [] },
 );
 
+/** At least one key: an empty `budgets: {}` is accepted but a YAML entry leaves it out, so it does not round-trip there. */
+const budgetsArb = fc
+  .record(
+    {
+      lcpMs: fc.integer({ min: 1, max: 60_000 }),
+      cls: fc.constantFrom(0, 0.05, 0.1, 0.25),
+      transferKb: fc.integer({ min: 1, max: 20_000 }),
+      requests: fc.integer({ min: 1, max: 500 }),
+    },
+    { requiredKeys: [] },
+  )
+  .filter((b) => Object.keys(b).length > 0);
+
 const frontmatterArb: fc.Arbitrary<SpecFrontmatter> = fc.record(
   {
     route: fc.array(word, { minLength: 0, maxLength: 3 }).map((segs) => `/${segs.join('/')}`),
@@ -52,6 +65,7 @@ const frontmatterArb: fc.Arbitrary<SpecFrontmatter> = fc.record(
     flows: flowArb,
     invariants: fc.array(text, { maxLength: 3 }),
     checks: checksArb,
+    budgets: budgetsArb,
     status: fc.constantFrom('draft' as const, 'approved' as const),
   },
   { requiredKeys: ['route', 'purpose', 'sources', 'flows', 'invariants', 'checks', 'status'] },

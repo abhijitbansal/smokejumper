@@ -16,6 +16,7 @@ import {
   textPatternProblem,
   BLANKET_REASON,
 } from './patterns';
+import { BUDGET_KEYS } from './perf';
 import { isDynamicRoute } from './routes';
 import {
   CHECK_ID_LIST,
@@ -126,6 +127,7 @@ function checkUnknownKeys(
       if (isPlainObject(flow)) rejectUnknownKeys(flow, FLOW_KEYS, `flows.${i}`, 'a flow', fail);
     });
   }
+  if (isPlainObject(data.budgets)) rejectUnknownKeys(data.budgets, BUDGET_KEYS, 'budgets', 'budgets', fail);
   if (isPlainObject(data.checks)) {
     rejectUnknownKeys(data.checks, CHECK_ID_LIST, 'checks', 'checks', fail);
     for (const id of CHECK_ID_LIST) {

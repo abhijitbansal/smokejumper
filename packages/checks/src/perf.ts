@@ -1,8 +1,9 @@
 import type { Page } from 'playwright';
-import { DEFAULT_PERF, matchesPathGlobs, parsePerfPattern, PERF_RULES, type Suppression } from '@smokejumper/spec';
+import { DEFAULT_PERF, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
 import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
-import { auditImages, auditRequests, auditUnusedJs, unusedBytes, type ImageSample, type PerfIssue } from './perf-audits';
+import { auditBudgets, auditImages, auditRequests, auditUnusedJs, unusedBytes, type ImageSample, type PerfIssue } from './perf-audits';
+import { readVitals, VITALS_INIT_SCRIPT, type VitalsReading } from './vitals-probe';
 
 /** The first `checks.perf.ignore` entry that names the issue's rule and, when it has a glob, matches the resource path. */
 function suppressionFor(issue: PerfIssue, suppressions: readonly Suppression[]): Suppression | undefined {
@@ -22,10 +23,12 @@ function toFinding(issue: PerfIssue, ctx: CheckContext): RawFinding {
     ...(issue.url !== undefined ? { url: issue.url } : {}),
     devServer: ctx.devServer,
   };
+  // an audit is advisory; a budget finding gates only when the run asks for it, and never on a dev server (D262)
+  const isBudget = (PERF_BUDGET_RULES as readonly string[]).includes(issue.ruleId);
   const finding: RawFinding = {
     checkId: 'perf',
     severity: issue.severity,
-    gating: false,
+    gating: isBudget && ctx.perf?.gateBudgets === true && !ctx.devServer,
     message: issue.message,
     target: issue.target,
     ...(issue.selector !== undefined ? { selector: issue.selector } : {}),
@@ -67,20 +70,38 @@ const firstLine = (e: unknown): string => (e instanceof Error ? e.message : Stri
 const ruleOrder = (issue: PerfIssue): number => PERF_RULES.indexOf(issue.ruleId);
 
 /**
- * Advisory performance audits (never gating). This session reads the page pass's request log, the images of the page
- * and, at the widest viewport of a production build, the JavaScript coverage. With no log it reports nothing and does
- * not throw. A capability that fails (coverage already running, the page unreadable) is a warning: an advisory check
- * must not turn a run into exit 3 (D140).
+ * Performance audits, advisory (never gating), and the budgets of the spec. This session reads the page pass's request
+ * log, the images of the page and, at the widest viewport of a production build, the JavaScript coverage; with an
+ * `lcpMs` or `cls` budget it also installs the vitals probe. A budget finding is `medium` and gates only under
+ * `perf.gateBudgets` and not on a dev server. With no log it reports nothing and does not throw. A capability that
+ * fails (coverage already running, the page unreadable) is a warning: an advisory check must not turn a run into exit
+ * 3 (D140).
  */
 class PerfSession implements CheckSession {
   private readonly notes: string[] = [];
   private coverageRunning = false;
+  private probeInstalled = false;
+  private vitals: VitalsReading | null = null;
   private imageRead: ImageRead | null = null;
   private scripts: Array<{ url: string; sourceLength: number; unused: number }> = [];
 
   constructor(private readonly ctx: CheckContext) {}
 
+  /** Only an `lcpMs` or `cls` budget needs the vitals observers; the other budgets read the request log. */
+  private get needsVitals(): boolean {
+    const budgets = this.ctx.perf?.budgets;
+    return budgets?.lcpMs !== undefined || budgets?.cls !== undefined;
+  }
+
   async setup(page: Page): Promise<void> {
+    if (this.needsVitals) {
+      try {
+        await page.addInitScript({ content: VITALS_INIT_SCRIPT });
+        this.probeInstalled = true;
+      } catch (e) {
+        this.notes.push(`perf: page metrics could not be read: ${firstLine(e)}`);
+      }
+    }
     if (this.ctx.perf?.widest !== true || this.ctx.devServer) return;
     try {
       await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousScripts: false });
@@ -96,6 +117,20 @@ class PerfSession implements CheckSession {
       this.imageRead = await evalInPage(page, readImages, null);
     } catch (e) {
       this.notes.push(`perf: images could not be read: ${firstLine(e)}`);
+    }
+    if (this.probeInstalled) await this.collectVitals(page);
+  }
+
+  /** The LCP and CLS of the page; an `lcpMs` budget with no LCP measured is a warning, not a finding. */
+  private async collectVitals(page: Page): Promise<void> {
+    try {
+      this.vitals = await readVitals(page);
+    } catch (e) {
+      this.notes.push(`perf: page metrics could not be read: ${firstLine(e)}`);
+      return;
+    }
+    if (this.ctx.perf?.budgets?.lcpMs !== undefined && this.vitals.lcp === null) {
+      this.notes.push('perf: no LCP was measured, so the lcpMs budget was not checked');
     }
   }
 
@@ -131,6 +166,17 @@ class PerfSession implements CheckSession {
     });
     if (this.imageRead) issues.push(...auditImages(this.imageRead.images, log, { origin: this.ctx.origin, ...this.imageRead, thresholds }));
     issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, thresholds }));
+    const budgets = this.ctx.perf?.budgets;
+    if (budgets) {
+      issues.push(
+        ...auditBudgets(budgets, {
+          lcpMs: this.vitals?.lcp ?? null,
+          cls: this.vitals?.cls ?? 0,
+          transferBytes: log.reduce((sum, e) => sum + (e.transferBytes ?? 0), 0),
+          requests: log.length,
+        }),
+      );
+    }
     // the order of `PERF_RULES`, then each audit's own order (the sort is stable)
     return issues.sort((a, b) => ruleOrder(a) - ruleOrder(b)).map((issue) => toFinding(issue, this.ctx));
   }

@@ -49,7 +49,13 @@ function specForPath(specs: Spec[], pathname: string): Spec | undefined {
   );
 }
 
-function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefined): number | undefined {
+const BUDGET_TARGET = /^budget:(.+)$/;
+
+function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefined, target: string): number | undefined {
+  // a budget finding names the budget it went over (`budget:requests`): point at that line of the spec, when it has one
+  const budgetKey = checkId === 'perf' ? BUDGET_TARGET.exec(target)?.[1] : undefined;
+  const budgetLine = budgetKey === undefined ? undefined : spec.lines[`budgets.${budgetKey}`];
+  if (budgetLine !== undefined) return budgetLine;
   if (patternUsed !== undefined && checkId in CHECK_KEYS) {
     const kind = CHECK_KEYS[checkId as keyof ChecksConfig];
     const list = (spec.frontmatter.checks as Record<string, Record<string, Array<{ pattern: string }>> | undefined>)[checkId]?.[kind] ?? [];
@@ -242,7 +248,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
         crawl: plan.mode === 'crawl',
         fullPage: plan.capture?.fullPage === true,
-        perf: { thresholds: plan.perf?.thresholds ?? DEFAULT_PERF, widest: job.widest },
+        perf: {
+          thresholds: plan.perf?.thresholds ?? DEFAULT_PERF,
+          widest: job.widest,
+          ...(job.spec?.frontmatter.budgets ? { budgets: job.spec.frontmatter.budgets } : {}),
+          ...(plan.perf?.gateBudgets === true ? { gateBudgets: true } : {}),
+        },
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,
@@ -263,7 +274,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (job.spec) {
         out.specId = job.spec.id;
         evidence.specFile = job.spec.relFile;
-        const line = specLineFor(job.spec, f.checkId, f.suppressedBy?.pattern);
+        const line = specLineFor(job.spec, f.checkId, f.suppressedBy?.pattern, f.target);
         if (line !== undefined) evidence.specLine = line;
       }
       findings.push(out);
@@ -319,7 +330,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     for (const message of result.warnings) passWarnings.push({ route, kind: 'flows', width, message });
     for (const f of result.findings) {
       const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
-      const line = specLineFor(spec, f.checkId, f.suppressedBy?.pattern);
+      const line = specLineFor(spec, f.checkId, f.suppressedBy?.pattern, f.target);
       if (line !== undefined) evidence.specLine = line;
       findings.push({ ...f, evidence });
     }

@@ -1048,6 +1048,108 @@ describe('executeRun', () => {
       );
       expect(seen().map((s) => [s.viewport, s.perf?.widest])).toEqual([[375, false], [1440, true]]);
     });
+
+    describe('budgets', () => {
+      /** A `perf` check that records the context it gets, by page path, and raises one finding per entry of `raise`. */
+      const budgetSpy = (raise: Array<{ checkId?: 'perf' | 'overflow'; target: string }> = []) => {
+        const seen = new Map<string, PerfContext | undefined>();
+        const check: CheckPlugin = {
+          id: 'perf',
+          listener: false,
+          create: (ctx) => ({
+            async setup() {},
+            async collect() {
+              seen.set(new URL(ctx.url).pathname, ctx.perf);
+            },
+            async evaluate(): Promise<RawFinding[]> {
+              return raise.map((r) => ({
+                checkId: r.checkId ?? 'perf',
+                severity: 'medium' as const,
+                gating: false,
+                message: 'stub',
+                target: r.target,
+                details: { ruleId: 'budget-requests' },
+              }));
+            },
+          }),
+        };
+        return { check, seen };
+      };
+      const BUDGETS = 'budgets:\n  lcpMs: 2500\n  requests: 5';
+
+      it('a budget finding points at the budgets line of the spec, and any other finding at the route line (controls)', async () => {
+        await fresh();
+        const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
+        const { check } = budgetSpy([
+          { target: 'budget:requests' },
+          { target: 'budget:lcpMs' },
+          { target: 'budget:cls' }, // the spec sets no cls budget, so there is no line for it
+          { target: 'large-js /a.js' },
+          { checkId: 'overflow', target: 'budget:requests' }, // another check never maps onto the budgets
+        ]);
+        const outcome = await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+        expect(a.lines['budgets.requests']).toBe(6);
+        expect(a.lines['budgets.lcpMs']).toBe(5);
+        expect(outcome.findings.map((f) => [f.checkId, f.target, f.evidence.specLine])).toEqual([
+          ['perf', 'budget:requests', a.lines['budgets.requests']],
+          ['perf', 'budget:lcpMs', a.lines['budgets.lcpMs']],
+          ['perf', 'budget:cls', a.lines.route],
+          ['perf', 'large-js /a.js', a.lines.route],
+          ['overflow', 'budget:requests', a.lines.route],
+        ]);
+      });
+
+      it('executeRun hands a spec\'s budgets and plan.perf.gateBudgets to the check context, and a spec without budgets gets none', async () => {
+        await fresh();
+        const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
+        const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
+        const { check, seen } = budgetSpy();
+        await executeRun(
+          basePlan({
+            perf: { thresholds: DEFAULT_PERF, gateBudgets: true },
+            targets: [
+              { spec: a, url: '/a', viewports: [1440], flowViewport: null },
+              { spec: b, url: '/b', viewports: [1440], flowViewport: null },
+            ],
+          }),
+          { checks: [check], log: silentLogger, browser },
+        );
+        expect(seen.get('/a')).toEqual({ thresholds: DEFAULT_PERF, widest: true, budgets: { lcpMs: 2500, requests: 5 }, gateBudgets: true });
+        expect(seen.get('/b')?.budgets).toBeUndefined();
+        expect(seen.get('/b')?.gateBudgets).toBe(true);
+      });
+
+      it('gateBudgets is false when the plan does not say so, and a plan with no perf at all gives the default thresholds', async () => {
+        await fresh();
+        const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
+        const { check, seen } = budgetSpy();
+        await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+        expect(seen.get('/a')?.gateBudgets).not.toBe(true);
+        expect(seen.get('/a')?.budgets).toEqual({ lcpMs: 2500, requests: 5 });
+        expect(seen.get('/a')?.thresholds).toEqual(DEFAULT_PERF);
+      });
+
+      it('crawl mode: a crawled page that a spec covers gets its budgets, and a page with no spec gets none', async () => {
+        await fresh();
+        const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
+        const { check, seen } = budgetSpy();
+        await executeRun(
+          basePlan({
+            mode: 'crawl',
+            specs: [a],
+            perf: { thresholds: DEFAULT_PERF, gateBudgets: true },
+            crawl: { startURL: `${server.url}/a`, maxPages: 2, excludes: [], viewports: [1440] },
+          }),
+          { checks: [check], log: silentLogger, browser },
+        );
+        // the start page and the one page it links to that the crawl reaches within maxPages
+        expect([...seen.keys()].sort()).toEqual(['/', '/a']);
+        expect(seen.get('/a')?.budgets).toEqual({ lcpMs: 2500, requests: 5 });
+        expect(seen.get('/a')?.gateBudgets).toBe(true);
+        expect(seen.get('/')?.budgets).toBeUndefined();
+        expect(seen.get('/')?.gateBudgets).toBe(true);
+      });
+    });
   });
 
   it('crawl: an unreachable start URL is an InfraError', async () => {

@@ -4,10 +4,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { viewportFor, type CheckPlugin, type PerfContext, type RequestLogEntry } from '@smokejumper/core';
-import { DEFAULT_PERF } from '@smokejumper/spec';
+import { DEFAULT_PERF, type PerfBudgets } from '@smokejumper/spec';
 import { blockNonLoopback } from '../../../test/helpers/browser';
 import { respond, type RouteHandler } from '../../../test/helpers/static-server';
-import { perf } from '../src/index';
+import { perf, vitals } from '../src/index';
 import { createEnv, type Env } from './helpers';
 
 /** A small seeded generator (mulberry32): the payloads are the same on every run and nothing large is committed. */
@@ -103,6 +103,8 @@ const routes: Record<string, RouteHandler> = {
   '/perf/photo.bmp': send({ 'content-type': 'image/bmp', 'cache-control': CACHED }, bmp(400, 300, 5)),
   '/perf/unused.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(UNUSED_JS)),
   '/perf/used.js': send({ ...js, 'content-encoding': 'gzip', 'cache-control': CACHED }, gzipSync(USED_JS)),
+  // no text, no image: the browser has no element to report as the largest contentful paint
+  '/perf/no-lcp.html': send({ 'content-type': 'text/html; charset=utf-8' }, '<!doctype html><html><head><meta charset="utf-8"><title>t</title></head><body></body></html>'),
 };
 
 type Result = Awaited<ReturnType<Env['run']>>;
@@ -367,6 +369,108 @@ describe('perf check', () => {
       expect(rules(r)).toEqual([]);
       // positive control: without the other profiler the same page reports the script
       expect(rules(await run('trigger-unused-js', { perf: widest }))).toEqual(['unused-js']);
+    });
+  });
+
+  describe('budgets', () => {
+    const budgeted = (budgets: PerfBudgets, gateBudgets = false): PerfContext => ({ thresholds: DEFAULT_PERF, widest: false, budgets, gateBudgets });
+    const OVER = { transferKb: 100, requests: 2 };
+
+    it('a page over its transfer and request budgets gets two medium findings that do not gate', async () => {
+      const r = await run('trigger-heavy-page', { perf: budgeted(OVER) });
+      expect(r.warnings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+      expect(rules(r)).toEqual(['budget-transfer', 'budget-requests']);
+      expect(r.findings.map((f) => [f.checkId, f.severity, f.gating, f.target])).toEqual([
+        ['perf', 'medium', false, 'budget:transferKb'],
+        ['perf', 'medium', false, 'budget:requests'],
+      ]);
+      expect(r.findings[0]?.details).toMatchObject({ ruleId: 'budget-transfer', threshold: 102_400, unit: 'bytes', devServer: false });
+      expect(Number(r.findings[0]?.details?.actual)).toBeGreaterThan(180_000);
+      expect(r.findings[1]?.details).toMatchObject({ ruleId: 'budget-requests', threshold: 2, unit: 'count', devServer: false });
+      expect(Number(r.findings[1]?.details?.actual)).toBeGreaterThanOrEqual(4);
+      expect(r.findings[1]?.message).toMatch(/^The page makes \d+ requests, over the budget of 2$/);
+    });
+
+    it('with gateBudgets the same findings gate, and not on a dev server', async () => {
+      const gating = await run('trigger-heavy-page', { perf: budgeted(OVER, true) });
+      expect(rules(gating)).toEqual(['budget-transfer', 'budget-requests']);
+      expect(gating.findings.map((f) => f.gating)).toEqual([true, true]);
+
+      const dev = await run('trigger-heavy-page', { perf: budgeted(OVER, true), devServer: true });
+      expect(rules(dev)).toEqual(['budget-transfer', 'budget-requests']);
+      expect(dev.findings.map((f) => f.gating)).toEqual([false, false]);
+      expect(dev.findings[0]?.details).toMatchObject({ devServer: true });
+    });
+
+    it('a layout shift over a cls budget is reported', async () => {
+      const r = await env.run({ path: '/vitals/layout-shift.html', checks: [perf], perf: budgeted({ cls: 0 }) });
+      expect(r.warnings).toEqual([]);
+      expect(rules(r)).toEqual(['budget-cls']);
+      expect(r.findings[0]).toMatchObject({ severity: 'medium', gating: false, target: 'budget:cls' });
+      expect(r.findings[0]?.details).toMatchObject({ threshold: 0, unit: 'score' });
+      expect(Number(r.findings[0]?.details?.actual)).toBeGreaterThan(0);
+    });
+
+    it('a page inside every budget reports nothing, and the same page is over a budget of 1 ms (positive control)', async () => {
+      const inside = { lcpMs: 60_000, cls: 1, transferKb: 5000, requests: 500 };
+      const r = await env.run({ path: '/vitals/page.html', checks: [perf], perf: budgeted(inside, true) });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+
+      const tight = await env.run({ path: '/vitals/page.html', checks: [perf], perf: budgeted({ lcpMs: 1 }) });
+      expect(rules(tight)).toEqual(['budget-lcp']);
+      expect(tight.findings[0]?.details).toMatchObject({ threshold: 1, unit: 'ms' });
+      expect(Number(tight.findings[0]?.details?.actual)).toBeGreaterThan(1);
+    });
+
+    it('the vitals check still reports its metrics next to perf with budgets (the probe installed twice measures once)', async () => {
+      const r = await env.run({ path: '/vitals/layout-shift.html', checks: [vitals, perf], perf: budgeted({ cls: 0 }) });
+      expect(r.warnings).toEqual([]);
+      expect(Number(r.page.metrics.cls)).toBeGreaterThan(0);
+      expect(r.page.metrics.lcpMs).toBeGreaterThan(0);
+      expect(rules(r)).toEqual(['budget-cls']);
+      // the shift is counted once: the finding and the metric agree (the metric is rounded to four decimals)
+      expect(Math.round(Number(r.findings[0]?.details?.actual) * 10_000) / 10_000).toBe(r.page.metrics.cls);
+    });
+
+    it('a page that paints no content has no LCP: the lcpMs budget warns and gives no finding', async () => {
+      const r = await run('no-lcp', { perf: budgeted({ lcpMs: 1 }) });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual(['perf: no LCP was measured, so the lcpMs budget was not checked']);
+      expect(r.page.incomplete).toBeUndefined();
+
+      // without an lcpMs budget the same page says nothing about LCP
+      const quiet = await run('no-lcp', { perf: budgeted({ requests: 500 }) });
+      expect(quiet.warnings).toEqual([]);
+    });
+
+    it('with no budgets the check installs no vitals probe and reports nothing for a shifting page', async () => {
+      const r = await env.run({ path: '/vitals/layout-shift.html', checks: [perf], perf: { thresholds: DEFAULT_PERF, widest: false } });
+      expect(r.findings).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(r.page.metrics).toEqual({});
+    });
+
+    it('a failed vitals read is a warning and does not make the check incomplete', async () => {
+      // the probe's variable is replaced by a getter that throws, so reading it in the page fails
+      const breaker: CheckPlugin = {
+        id: 'console',
+        listener: false,
+        create: () => ({
+          setup: async (page) => {
+            await page.addInitScript({ content: 'Object.defineProperty(window, "__sjVitals", { get() { throw new Error("blocked"); }, configurable: false });' });
+          },
+          collect: async () => {},
+          evaluate: async () => [],
+        }),
+      };
+      const r = await env.run({ path: '/vitals/page.html', checks: [breaker, perf], perf: budgeted({ cls: 0 }) });
+      expect(r.warnings).toHaveLength(1);
+      expect(r.warnings[0]).toMatch(/^perf: page metrics could not be read: /);
+      expect(r.page.incomplete).toBeUndefined();
+      expect(r.findings).toEqual([]);
     });
   });
 

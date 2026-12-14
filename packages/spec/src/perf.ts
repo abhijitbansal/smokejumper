@@ -59,5 +59,19 @@ export const DEFAULT_PERF: PerfThresholds = {
   unusedJsMinKb: 250,
 };
 
+/** A spec's `budgets` key: a limit per route. Each is checked as "strictly greater than"; a key left out is not checked. */
+export interface PerfBudgets {
+  /** Largest Contentful Paint, in ms; above 0. */
+  lcpMs?: number;
+  /** Cumulative Layout Shift; at least 0. */
+  cls?: number;
+  /** Transferred bytes of the page, in KB (1 KB is 1,024 bytes); above 0. */
+  transferKb?: number;
+  /** Number of requests of the page; an integer of at least 1. */
+  requests?: number;
+}
+/** The keys of `budgets`, in the order errors list them. */
+export const BUDGET_KEYS = ['lcpMs', 'cls', 'transferKb', 'requests'] as const;
+
 /** The names of `PerfThresholds`, in declaration order (the order config errors list them). */
 export const PERF_THRESHOLD_KEYS = Object.keys(DEFAULT_PERF) as Array<keyof PerfThresholds>;

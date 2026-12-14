@@ -106,6 +106,44 @@ describe('parseSpec', () => {
     expect(err.line).toBe(6);
   });
 
+  describe('budgets', () => {
+    const ALL = '  lcpMs: 2500\n  cls: 0.1\n  transferKb: 1500\n  requests: 80\n';
+
+    it('parses all four keys to exactly that object, keeps them through serializeSpec and maps each key to its line', () => {
+      const { spec } = parse(minimal(`budgets:\n${ALL}`));
+      expect(spec.frontmatter.budgets).toEqual({ lcpMs: 2500, cls: 0.1, transferKb: 1500, requests: 80 });
+      expect(spec.lines['budgets.requests']).toBe(8);
+      expect(parse(serializeSpec(spec.frontmatter, spec.body)).spec.frontmatter.budgets).toEqual(spec.frontmatter.budgets);
+    });
+
+    it('is undefined when the spec has no budgets key', () => {
+      expect(parse(minimal()).spec.frontmatter.budgets).toBeUndefined();
+    });
+
+    it('accepts the lowest value of each key: cls 0, requests 1, and a fraction of a millisecond', () => {
+      const { spec } = parse(minimal('budgets:\n  lcpMs: 0.5\n  cls: 0\n  transferKb: 0.5\n  requests: 1\n'));
+      expect(spec.frontmatter.budgets).toEqual({ lcpMs: 0.5, cls: 0, transferKb: 0.5, requests: 1 });
+    });
+
+    it('rejects an unknown key at the line of that key, listing the accepted ones', () => {
+      const err = failure(minimal('budgets:\n  lcpMs: 1\n  lcp: 1\n'));
+      expect(err.message).toContain('unknown key "lcp" in budgets; accepted keys: lcpMs, cls, transferKb, requests');
+      expect(err.line).toBe(6);
+    });
+
+    it('rejects requests of 0 and of 2.5, and a non-positive lcpMs and transferKb, and a negative cls', () => {
+      for (const [key, value] of [['requests', 0], ['requests', 2.5], ['lcpMs', 0], ['transferKb', 0], ['transferKb', -1], ['cls', -0.1]] as const) {
+        const err = failure(minimal(`budgets:\n  ${key}: ${value}\n`));
+        expect(err.message, `${key}: ${value}`).toContain(`x.md:5: budgets.${key}: `);
+        expect(err.path, `${key}: ${value}`).toBe(`budgets.${key}`);
+      }
+    });
+
+    it('rejects a string value', () => {
+      expect(failure(minimal('budgets:\n  lcpMs: fast\n')).message).toContain('x.md:5: budgets.lcpMs: ');
+    });
+  });
+
   it('rejects blanket suppressions with the D28 reason', () => {
     const cases = [
       'checks:\n  overflow:\n    ignore: ["*"]\n',

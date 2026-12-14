@@ -32,6 +32,7 @@ function orderedKeys(frontmatter: SpecFrontmatter): Record<string, unknown> {
     flows: frontmatter.flows,
     invariants: frontmatter.invariants,
     checks: plainChecks(frontmatter),
+    budgets: frontmatter.budgets,
     status: frontmatter.status,
   };
 }

@@ -30,15 +30,24 @@ describe('resolveConfig', () => {
       lazyImageMinKb: 10,
       unusedJsPercent: 60,
       unusedJsMinKb: 250,
+      gateBudgets: false,
     });
     const over = resolve({ perf: { slowApiMs: 2500 } }).perf;
     expect(over.slowApiMs).toBe(2500);
     expect(over.largeJsKb).toBe(300);
   });
 
+  it('perf.gateBudgets defaults to false, takes true and false, and rejects a non-boolean', () => {
+    expect(resolve({}).perf.gateBudgets).toBe(false);
+    expect(resolve({ perf: { gateBudgets: true } }).perf.gateBudgets).toBe(true);
+    expect(resolve({ perf: { gateBudgets: false } }).perf.gateBudgets).toBe(false);
+    expect(resolve({ perf: { gateBudgets: true } }).perf.slowApiMs).toBe(1000);
+    expect(() => resolve({ perf: { gateBudgets: 'yes' } })).toThrow(/invalid config key "perf\.gateBudgets"/);
+  });
+
   it('rejects an unknown perf key, a zero, a negative and a percent above 100; accepts 100', () => {
     expect(() => resolve({ perf: { largeJsKB: 1 } })).toThrow(
-      /unknown config key "perf\.largeJsKB"; accepted keys: oversizedImageRatio, oversizedImageMinKb, uncompressedTextMinKb, largeJsKb, heavyPageKb, slowApiMs, renderBlockingCssKb, lazyImageMinKb, unusedJsPercent, unusedJsMinKb/,
+      /unknown config key "perf\.largeJsKB"; accepted keys: oversizedImageRatio, oversizedImageMinKb, uncompressedTextMinKb, largeJsKb, heavyPageKb, slowApiMs, renderBlockingCssKb, lazyImageMinKb, unusedJsPercent, unusedJsMinKb, gateBudgets/,
     );
     expect(() => resolve({ perf: { slowApiMs: 0 } })).toThrow(/invalid config key "perf\.slowApiMs"/);
     expect(() => resolve({ perf: { largeJsKb: -5 } })).toThrow(/invalid config key "perf\.largeJsKb"/);

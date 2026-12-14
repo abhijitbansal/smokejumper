@@ -1,5 +1,5 @@
 import { redactText, type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
-import { DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfAuditId, type PerfRuleId, type PerfThresholds } from '@smokejumper/spec';
+import { DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfAuditId, type PerfBudgets, type PerfRuleId, type PerfThresholds } from '@smokejumper/spec';
 
 export interface PerfIssue {
   ruleId: PerfRuleId;
@@ -13,6 +13,14 @@ export interface PerfIssue {
   /** pathname and search of the resource, for `checks.perf.ignore` globs */
   path?: string;
   selector?: string;
+}
+
+/** What one page pass measured, for the budgets. `lcpMs` is null when the browser reported no Largest Contentful Paint. */
+export interface BudgetMeasured {
+  lcpMs: number | null;
+  cls: number;
+  transferBytes: number;
+  requests: number;
 }
 
 export interface AuditOptions {
@@ -359,6 +367,65 @@ export function auditUnusedJs(
     });
   }
   return uniqueByTarget(issues);
+}
+
+/** At most four decimals, with no trailing zeros: `0.1235`, `0.5`, `0`. */
+const fourDecimals = (n: number): number => Math.round(n * 10_000) / 10_000;
+
+/**
+ * The budget findings of one page pass, in the order LCP, CLS, transfer, requests. A budget counts only when it is set
+ * and the measured value is strictly over it; an LCP the browser did not report is never over. The LCP is compared
+ * rounded to a whole millisecond, as the report shows it. Pure. A budget finding is `medium`; whether it gates is the
+ * check's decision, not this function's.
+ */
+export function auditBudgets(budgets: PerfBudgets, measured: BudgetMeasured): PerfIssue[] {
+  const issues: PerfIssue[] = [];
+  if (budgets.lcpMs !== undefined && measured.lcpMs !== null && Math.round(measured.lcpMs) > budgets.lcpMs) {
+    const actual = Math.round(measured.lcpMs);
+    issues.push({
+      ruleId: 'budget-lcp',
+      severity: 'medium',
+      target: 'budget:lcpMs',
+      message: `LCP ${actual} ms is over the budget of ${budgets.lcpMs} ms`,
+      actual,
+      threshold: budgets.lcpMs,
+      unit: 'ms',
+    });
+  }
+  if (budgets.cls !== undefined && measured.cls > budgets.cls) {
+    issues.push({
+      ruleId: 'budget-cls',
+      severity: 'medium',
+      target: 'budget:cls',
+      message: `CLS ${fourDecimals(measured.cls)} is over the budget of ${budgets.cls}`,
+      actual: measured.cls,
+      threshold: budgets.cls,
+      unit: 'score',
+    });
+  }
+  if (budgets.transferKb !== undefined && measured.transferBytes > budgets.transferKb * BYTES_PER_KB) {
+    issues.push({
+      ruleId: 'budget-transfer',
+      severity: 'medium',
+      target: 'budget:transferKb',
+      message: `The page transfers ${kb(measured.transferBytes)} KB, over the budget of ${budgets.transferKb} KB`,
+      actual: measured.transferBytes,
+      threshold: budgets.transferKb * BYTES_PER_KB,
+      unit: 'bytes',
+    });
+  }
+  if (budgets.requests !== undefined && measured.requests > budgets.requests) {
+    issues.push({
+      ruleId: 'budget-requests',
+      severity: 'medium',
+      target: 'budget:requests',
+      message: `The page makes ${measured.requests} requests, over the budget of ${budgets.requests}`,
+      actual: measured.requests,
+      threshold: budgets.requests,
+      unit: 'count',
+    });
+  }
+  return issues;
 }
 
 /**

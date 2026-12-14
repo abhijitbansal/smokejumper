@@ -2,7 +2,7 @@ import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { redactText, type RequestLogEntry } from '@smokejumper/core';
 import { DEFAULT_PERF, DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfRuleId } from '@smokejumper/spec';
-import { auditImages, auditRequests, auditUnusedJs, unusedBytes, type ImageSample } from '../src/perf-audits';
+import { auditBudgets, auditImages, auditRequests, auditUnusedJs, unusedBytes, type ImageSample } from '../src/perf-audits';
 
 const e = (over: Partial<RequestLogEntry> = {}): RequestLogEntry => ({
   method: 'GET',
@@ -587,6 +587,63 @@ describe('auditImages', () => {
     { numRuns: 300 },
   )('an image with no log entry never gives an issue', (image) => {
     expect(auditImages([image], [], imageOpts)).toEqual([]);
+  });
+});
+
+describe('auditBudgets', () => {
+  const m = { lcpMs: 2500, cls: 0.1, transferBytes: 1500 * 1024, requests: 80 };
+  const b = { lcpMs: 2500, cls: 0.1, transferKb: 1500, requests: 80 };
+
+  it('is silent at each budget and fires just over it', () => {
+    expect(auditBudgets(b, m)).toEqual([]);
+    expect(
+      auditBudgets(b, { lcpMs: 2500.6, cls: 0.1001, transferBytes: 1500 * 1024 + 1, requests: 81 }).map((i) => [i.ruleId, i.target, i.severity, i.threshold]),
+    ).toEqual([
+      ['budget-lcp', 'budget:lcpMs', 'medium', 2500],
+      ['budget-cls', 'budget:cls', 'medium', 0.1],
+      ['budget-transfer', 'budget:transferKb', 'medium', 1500 * 1024],
+      ['budget-requests', 'budget:requests', 'medium', 80],
+    ]);
+  });
+
+  it('checks only the budgets that are set, and never a null LCP', () => {
+    expect(auditBudgets({ requests: 1 }, { ...m, lcpMs: 99999 }).map((i) => i.ruleId)).toEqual(['budget-requests']);
+    expect(auditBudgets({ lcpMs: 1 }, { ...m, lcpMs: null })).toEqual([]);
+    expect(auditBudgets({}, m)).toEqual([]);
+  });
+
+  it('compares the LCP rounded to a whole millisecond, as the report shows it', () => {
+    expect(auditBudgets({ lcpMs: 2500 }, { ...m, lcpMs: 2500.4 })).toEqual([]);
+    expect(auditBudgets({ lcpMs: 2500 }, { ...m, lcpMs: 2500.5 }).map((i) => i.ruleId)).toEqual(['budget-lcp']);
+  });
+
+  it('cls: 0 fires on any shift, and requests: 1 fires at 2 and not at 1', () => {
+    expect(auditBudgets({ cls: 0 }, { ...m, cls: 0 })).toEqual([]);
+    expect(auditBudgets({ cls: 0 }, { ...m, cls: 0.0001 }).map((i) => i.ruleId)).toEqual(['budget-cls']);
+    expect(auditBudgets({ requests: 1 }, { ...m, requests: 1 })).toEqual([]);
+    expect(auditBudgets({ requests: 1 }, { ...m, requests: 2 }).map((i) => i.ruleId)).toEqual(['budget-requests']);
+  });
+
+  it('words each message with the measured value, the budget and the unit, and records actual, threshold and unit', () => {
+    const issues = auditBudgets(b, { lcpMs: 3120.4, cls: 0.123456, transferBytes: 2048 * 1024 + 512, requests: 95 });
+    expect(issues.map((i) => i.message)).toEqual([
+      'LCP 3120 ms is over the budget of 2500 ms',
+      'CLS 0.1235 is over the budget of 0.1',
+      'The page transfers 2048.5 KB, over the budget of 1500 KB',
+      'The page makes 95 requests, over the budget of 80',
+    ]);
+    expect(issues.map((i) => [i.actual, i.unit])).toEqual([
+      [3120, 'ms'],
+      [0.123456, 'score'],
+      [2048 * 1024 + 512, 'bytes'],
+      [95, 'count'],
+    ]);
+    // a budget finding has no resource, so no url, path or selector
+    expect(issues.map((i) => [i.url, i.path, i.selector])).toEqual([[undefined, undefined, undefined], [undefined, undefined, undefined], [undefined, undefined, undefined], [undefined, undefined, undefined]]);
+  });
+
+  it('trims a whole CLS to no trailing decimals', () => {
+    expect(auditBudgets({ cls: 0.1 }, { ...m, cls: 0.5 })[0]?.message).toBe('CLS 0.5 is over the budget of 0.1');
   });
 });
 

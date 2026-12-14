@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PerfBudgets } from './perf';
 
 export type SpecStatus = 'draft' | 'approved';
 export interface Suppression {
@@ -31,6 +32,8 @@ export interface SpecFrontmatter {
   flows: Flow[];
   invariants: string[];
   checks: ChecksConfig;
+  /** Per-route performance limits; a finding is raised when a measured value is over one (see `PerfBudgets`). */
+  budgets?: PerfBudgets;
   status: SpecStatus;
 }
 export interface Spec {
@@ -66,6 +69,7 @@ export const FRONTMATTER_KEYS = [
   'flows',
   'invariants',
   'checks',
+  'budgets',
   'status',
 ] as const;
 /** The keys of an entry of a YAML spec file: the frontmatter keys and `notes`, which becomes the spec body. */
@@ -102,6 +106,13 @@ export const ChecksSchema = z.object({
   perf: suppressionList('ignore').optional(),
 });
 
+export const BudgetsSchema = z.object({
+  lcpMs: z.number().positive().optional(),
+  cls: z.number().min(0).optional(),
+  transferKb: z.number().positive().optional(),
+  requests: z.number().int().min(1).optional(),
+});
+
 /** A route or url stays on the base origin: no leading "//", no backslash, no control character (as goto paths do). */
 function pathString(name: string) {
   return z
@@ -121,5 +132,6 @@ export const FrontmatterSchema = z.object({
   flows: z.array(FlowSchema).default([]),
   invariants: z.array(z.string().min(1)).default([]),
   checks: ChecksSchema.default({}),
+  budgets: BudgetsSchema.optional(),
   status: z.enum(['draft', 'approved']).default('draft'),
 });

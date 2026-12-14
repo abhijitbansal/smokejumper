@@ -26,7 +26,7 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
-| `perf` | info or low | never |
+| `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never; a budget only with `perf.gateBudgets: true`, and not with `--dev-server` |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
 
@@ -147,7 +147,7 @@ Limits: links to other origins are not checked, a link that redirects to another
 
 ## vitals
 
-Records page metrics and never makes a finding, so it never gates. Each page pass gets `pages[].metrics` in `report.json`, also shown in the Pages table of `report.html`:
+Records page metrics and makes no finding itself, so it never gates. A spec's [`budgets`](specs.md#budgets) on `lcpMs` or `cls` are the exception to "metrics only": the `perf` check reads the same measurements and raises a finding when one is over its budget ([perf](#perf)). Each page pass gets `pages[].metrics` in `report.json`, also shown in the Pages table of `report.html`:
 
 | Metric | What it is |
 | --- | --- |
@@ -156,11 +156,11 @@ Records page metrics and never makes a finding, so it never gates. Each page pas
 | `inpMs` | Interaction to Next Paint: the slowest interaction, in ms; `null` without interactions. Page passes never interact, so it is `null` today. |
 | `ttfbMs` | Time to first byte: the navigation's `responseStart`, in ms. |
 
-The metrics cover the time from navigation to the moment the checks measure the page (after network idle plus 500 ms). v0.1 has no thresholds.
+The metrics cover the time from navigation to the moment the checks measure the page (after network idle plus 500 ms). There is no default threshold: only a spec's `budgets` give one.
 
 ## perf
 
-Advisory performance audits. Every `perf` finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The check is built and exported (`@smokejumper/checks`, `perf`) but is not part of the default checks yet; it is switched on later in v0.2 with the rest of the performance capture.
+Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. A budget finding has severity `medium` (see [Budgets](#budgets)). The check is built and exported (`@smokejumper/checks`, `perf`) but is not part of the default checks yet; it is switched on later in v0.2 with the rest of the performance capture.
 
 Nine audits: six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
 
@@ -187,6 +187,10 @@ With `--dev-server` six audits are skipped, because a dev server serves unminifi
 `details` is `{ ruleId, actual, threshold, unit, url?, devServer }`: the measured value and the limit it went over, in `unit` (`bytes`, `ms`, `ratio` for `oversized-image`, `px` for `lazy-offscreen`, `percent` for `unused-js`). The finding's fingerprint is made from `<ruleId> <path>` (`<path>` is `pathname` and query, with the host in front for another origin); the report shows the rule in `details.ruleId`. Chunk URLs change with each build, so a baseline entry for one does not survive a rebuild: suppress with a glob instead.
 
 Suppress with `checks.perf.ignore`: `<rule>` or `<rule> <path glob>`, for example `large-js /_next/static/chunks/*.js` ([specs.md](specs.md#perfignore-audit-ids)). A pattern with no glob suppresses every finding of that rule; a page-level finding (`heavy-page`) has no path, so only a bare rule id suppresses it.
+
+### Budgets
+
+A spec's [`budgets`](specs.md#budgets) add up to four rules, checked at every viewport of the page and strictly "over": `budget-lcp` (`LCP <n> ms is over the budget of <b> ms`), `budget-cls` (`CLS <n> is over the budget of <b>`), `budget-transfer` (`The page transfers <n> KB, over the budget of <b> KB`) and `budget-requests` (`The page makes <n> requests, over the budget of <b>`). The target is `budget:<key>`, the severity `medium`, `details.unit` `ms`, `score`, `bytes` or `count`. Transfer and requests come from the page's request log, so they count every origin and every status, as `heavy-page` does. LCP and CLS come from the same page observers as `vitals`; the `perf` check installs them only when a budget names `lcpMs` or `cls`, and sharing them with `vitals` changes neither metric. A budget finding gates only when the config sets `perf.gateBudgets: true`, the spec is `approved` and the run is not `--dev-server` ([config.md](config.md#perf)): timing budgets are noisy and can fail a build that changed nothing. A page with no LCP (nothing to paint) cannot be over an `lcpMs` budget: the run gets `perf: no LCP was measured, so the lcpMs budget was not checked` and no finding. If the page metrics cannot be read, the run gets `perf: page metrics could not be read: <reason>` and the page is not marked incomplete.
 
 ## Known limitations
 

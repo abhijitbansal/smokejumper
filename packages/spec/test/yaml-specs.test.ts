@@ -35,8 +35,16 @@ describe('parseSpecsYaml', () => {
   it('names the line and the accepted keys of an unknown key', () => {
     const r = parse('about:\n  route: /about\n  purpos: X\n');
     expect(r.errors[0]?.message).toBe(
-      'specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status, notes',
+      'specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status, notes',
     );
+  });
+  it('accepts budgets with the same keys and checks as frontmatter, and maps a budget key to its line', () => {
+    const r = parse('a:\n  route: /a\n  purpose: P\n  budgets:\n    lcpMs: 2500\n    requests: 80\n');
+    expect(r.errors).toEqual([]);
+    expect(r.specs[0]?.frontmatter.budgets).toEqual({ lcpMs: 2500, requests: 80 });
+    expect(r.specs[0]?.lines['budgets.requests']).toBe(6);
+    const bad = parse('a:\n  route: /a\n  purpose: P\n  budgets:\n    lcp: 1\n');
+    expect(bad.errors[0]?.message).toBe('specs/specs.yaml:5: unknown key "lcp" in budgets; accepted keys: lcpMs, cls, transferKb, requests');
   });
   it('reports a missing required key on the key line of its entry, naming the spec', () => {
     const r = parse('a:\n  route: /a\n  purpose: A\nb:\n  route: /b\n');
@@ -93,7 +101,7 @@ describe('parseSpecsYaml', () => {
   });
   it('lists every accepted key in the error of an entry that is not a mapping', () => {
     expect(parse('a: 5\n').errors[0]?.message).toBe(
-      'specs/specs.yaml:1: spec "a" must be a mapping with at least route and purpose; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status, notes',
+      'specs/specs.yaml:1: spec "a" must be a mapping with at least route and purpose; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status, notes',
     );
   });
   it('names the notes key as the path of a notes error', () => {

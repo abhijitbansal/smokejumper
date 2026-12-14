@@ -218,6 +218,8 @@ export async function buildRunReport(
   const log = cli.quiet ? silentLogger : logger(io, cli);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
+  // `gateBudgets` is a run option, not a threshold of an audit: the plan keeps the two apart
+  const { gateBudgets, ...thresholds } = config.perf;
   if (!nothingToRun) await checkReachable(args.reachableURL, config.http);
 
   const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
@@ -242,7 +244,7 @@ export async function buildRunReport(
         http: config.http,
         apiOrigins: config.apiOrigins,
         capture: config.capture,
-        perf: { thresholds: config.perf },
+        perf: { thresholds, gateBudgets },
         devServer: cli.devServer === true,
         runDir,
         deadline: Date.now() + config.budget.maxMinutes * 60_000,

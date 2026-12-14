@@ -222,7 +222,7 @@ export interface RunPlan {
   /** Config `capture`: `fullPage` saves a full-page screenshot with each page pass. Absent means off. */
   capture?: { fullPage: boolean };
   /** Config `perf`: the thresholds of the `perf` check's audits. Absent means `DEFAULT_PERF`. */
-  perf?: { thresholds: PerfThresholds };
+  perf?: { thresholds: PerfThresholds; gateBudgets?: boolean };
 }
 export interface RunDeps {
   checks: CheckPlugin[];

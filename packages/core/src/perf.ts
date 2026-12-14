@@ -1,4 +1,4 @@
-import type { PerfRuleId, PerfThresholds } from '@smokejumper/spec';
+import type { PerfBudgets, PerfRuleId, PerfThresholds } from '@smokejumper/spec';
 
 /** The `details` of a finding with `source: 'perf'`: what P5 reads to count audits (grouped by `ruleId`). */
 export interface PerfFindingDetails {
@@ -18,4 +18,8 @@ export interface PerfContext {
   thresholds: PerfThresholds;
   /** this pass is at the widest viewport of its page (audits and budgets that measure the page once run only there) */
   widest: boolean;
+  /** The `budgets` of the spec that covers this page; absent when no spec does or the spec sets none. */
+  budgets?: PerfBudgets;
+  /** Config `perf.gateBudgets`: a budget finding gates (still never on a dev server, and `buildReport` never gates a draft spec's). Absent means false. */
+  gateBudgets?: boolean;
 }

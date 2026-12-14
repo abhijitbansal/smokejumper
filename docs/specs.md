@@ -24,6 +24,7 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 | `flows` | list of flows | `[]` | Each `{ id, steps, expect }`. Run by `run` after the page passes. |
 | `invariants` | list of strings | `[]` | Not empty. Judged by the advisory judge after the flows (never gates). |
 | `checks` | mapping | `{}` | Per-route suppressions (below). |
+| `budgets` | mapping | none | Per-route performance limits: `lcpMs`, `cls`, `transferKb`, `requests` (see [`budgets`](#budgets)). |
 | `status` | `draft` or `approved` | `draft` | Only approved specs gate. |
 
 ### `route`
@@ -52,6 +53,23 @@ A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, st
 
 **Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
 
+### `budgets`
+
+Limits for one route. Each key is optional, and a key you leave out is not checked:
+
+```yaml
+budgets: { lcpMs: 2500, cls: 0.1, transferKb: 1500, requests: 80 }
+```
+
+| Key | Unit | Rule | Finding rule id |
+| --- | --- | --- | --- |
+| `lcpMs` | milliseconds | a number above 0; the Largest Contentful Paint, rounded to a whole millisecond | `budget-lcp` |
+| `cls` | score | a number of 0 or more; the Cumulative Layout Shift | `budget-cls` |
+| `transferKb` | KB (1 KB is 1,024 bytes) | a number above 0; the bytes the page transferred, of every request in its log | `budget-transfer` |
+| `requests` | count | an integer of 1 or more; the number of requests in the page's log | `budget-requests` |
+
+"Over" means strictly greater: a page at exactly its budget passes. A page over a budget gets a `perf` finding of severity `medium` (`details.ruleId` is the rule id above, `details.actual` the measured value and `details.threshold` the budget in the unit of `details.unit`). It does not gate: it appears in the report and the review like any `medium` finding, and fails a run only when the config sets [`perf.gateBudgets: true`](config.md#perf), the spec is `approved`, and the run is not `--dev-server`. A budget is checked at every viewport of the page. When the page reports no Largest Contentful Paint (a page with no text or image to paint), the `lcpMs` budget is not checked and the run gets the warning `perf: no LCP was measured, so the lcpMs budget was not checked`. An unknown key is an error at the line of the key: `unknown key "lcp" in budgets; accepted keys: lcpMs, cls, transferKb, requests`; an out-of-range value is `budgets.requests: <reason>`. A finding that the budget raised points at the budget's own line (`evidence.specLine`). Suppress one with `checks.perf.ignore` and the rule id (`budget-requests`). Budgets work the same in a YAML spec file. They are read by the `perf` check, which is not part of the default checks yet ([checks.md](checks.md#perf)): until it is switched on, a spec's `budgets` is validated and kept but raises nothing.
+
 ### `status`
 
 `draft` (the default) or `approved`; see [Draft and approved](#draft-and-approved).
@@ -72,10 +90,10 @@ Each error names the file (relative to the config's directory) and the line of t
 
 ```text
 error: 1 spec file(s) are invalid:
-  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status
+  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status
 ```
 
-- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression), and the message lists the accepted keys at that level.
+- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression, `budgets`), and the message lists the accepted keys at that level.
 - A missing required key: `missing required key "purpose"`. In an entry of a YAML file the message names the spec and points at the line of its id (`smokejumper/specs/specs.yaml:4: missing required key "purpose" in spec "b"`).
 - A wrong type or value names the key path: `viewports.0: Too small: expected number to be >=200`, `status: Invalid option: expected one of "draft"|"approved"`.
 - A dynamic route without `url`: `route "/products/[id]" is dynamic: add a "url" key with a concrete path to visit`.
@@ -109,7 +127,7 @@ products-id:
 
 - **Ids.** The id is the key as written, so `404:` and `01:` stay `404` and `01`. A YAML id matches `/^[a-z0-9][a-z0-9-]*$/` (it is also a file name in the action cache): `spec id "About_Us" must match /^[a-z0-9][a-z0-9-]*$/`. The rule applies to YAML ids only; a `.md` id is still any file name. A bad id is an error for that entry, and the other entries load.
 - **`notes`** is a string and is the spec's body, as the Markdown after `---` is for a `.md` spec. `notes` in `.md` frontmatter is still an unknown key.
-- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
+- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
 - **Duplicates.** An id written twice in one file is the same error as an id defined in two files, naming both lines (`smokejumper/specs/specs.yaml:1 and smokejumper/specs/specs.yaml:4`); two entries that target the same page name their lines too.
 - **Evidence.** A finding's `evidence.specFile` is the YAML file and `evidence.specLine` the line of its suppression, else of the entry's `route`.
 
@@ -147,7 +165,7 @@ A spec without `status`, or with `status: draft`, runs like any other and its fi
 | `broken-links` | `ignore` | path globs |
 | `perf` | `ignore` | a perf rule id, optionally followed by a path glob |
 
-`vitals` takes no suppressions: it never makes findings.
+`vitals` takes no suppressions: it records metrics and makes no finding of its own (a [`budgets`](#budgets) limit on `lcpMs` or `cls` raises a `perf` finding).
 
 Rules for every check:
 
