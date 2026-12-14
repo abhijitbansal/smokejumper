@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { readFile, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Report, type StoredAnomaly } from '@smokejumper/core';
@@ -13,7 +13,7 @@ import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
 import { runRoutes, runWidths } from './review-pack';
-import { notJson, readReport, replaceFiles, runDirProblem, usageError } from './run-files';
+import { notJson, readReport, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -222,7 +222,8 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
   files.push(['report.html', renderHtml(ReportSchema.parse(next) as Report)]);
   // report.json last: it is the report, and the file that is replaced only after the others were
   files.push(['report.json', `${JSON.stringify(next, null, 2)}\n`]);
-  await replaceFiles(dir, files);
+  const written = await writeRunFiles(dir, '', files);
+  if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
   io.out(`${join(dir, 'report.html')}\n`);
@@ -292,16 +293,19 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
     const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, warn);
 
     const analysisDir = join(run.dir, 'analysis');
-    await mkdir(analysisDir, { recursive: true });
-    await writeFile(join(analysisDir, 'stats.json'), json(stats));
-    if (print) {
-      io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));
-    } else {
+    const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];
+    if (!print) {
       const pack = buildAnalysisPack(stats, run.dir, purposes);
-      await writeFile(join(analysisDir, 'pack.md'), renderAnalysisPackMarkdown(pack, stats));
-      await writeFile(join(analysisDir, 'pack.json'), json(pack));
-      await writeFile(join(analysisDir, 'anomalies.schema.json'), JSON.stringify(analysisAnswerJsonSchema(), null, 2));
+      files.push(
+        ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
+        ['pack.json', json(pack)],
+        ['anomalies.schema.json', JSON.stringify(analysisAnswerJsonSchema(), null, 2)],
+      );
     }
+    // a run folder is input: the files go through temporary files and renames, never through a link (D270)
+    const written = await writeRunFiles(run.dir, 'analysis', files);
+    if (!written.ok) return usageError(io, written.message);
+    if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));
     if (options.quiet !== true) io.err(`${comparedLine(compared, stats)}\n`);
     io.out(`${join(analysisDir, print ? 'stats.json' : 'pack.md')}\n`);
     return 0;

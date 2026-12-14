@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewJudgment, type StoredReviewJudgment } from '@smokejumper/core';
@@ -10,7 +10,7 @@ import { parseViewports } from './crawl';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
-import { notJson, readReport, replaceFiles, runDirProblem, usageError } from './run-files';
+import { notJson, readReport, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { guarded, type GlobalOptions } from './shared';
 
 export interface ReviewOptions extends GlobalOptions {
@@ -106,10 +106,11 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   const next = { ...raw, review };
   const html = renderHtml(ReportSchema.parse(next) as Report);
   // report.json last: it is the report, and the file that is replaced only after the other one was
-  await replaceFiles(dir, [
+  const written = await writeRunFiles(dir, '', [
     ['report.html', html],
     ['report.json', `${JSON.stringify(next, null, 2)}\n`],
   ]);
+  if (!written.ok) return usageError(io, written.message);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
 }
@@ -205,12 +206,14 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       return usageError(io, `no page with a screenshot to review in ${dir}${why}`);
     }
 
-    const reviewDir = join(pack.runDir, 'review');
-    await mkdir(reviewDir, { recursive: true });
-    await writeFile(join(reviewDir, 'pack.md'), renderPackMarkdown(pack, note));
-    await writeFile(join(reviewDir, 'pack.json'), `${JSON.stringify(pack, null, 2)}\n`);
-    await writeFile(join(reviewDir, 'findings.schema.json'), JSON.stringify(reviewAnswerJsonSchema(), null, 2));
-    io.out(`${join(reviewDir, 'pack.md')}\n`);
+    // a run folder is input: the files go through temporary files and renames, never through a link (D270)
+    const written = await writeRunFiles(pack.runDir, 'review', [
+      ['pack.md', renderPackMarkdown(pack, note)],
+      ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
+      ['findings.schema.json', JSON.stringify(reviewAnswerJsonSchema(), null, 2)],
+    ]);
+    if (!written.ok) return usageError(io, written.message);
+    io.out(`${join(pack.runDir, 'review', 'pack.md')}\n`);
     return 0;
   });
 }

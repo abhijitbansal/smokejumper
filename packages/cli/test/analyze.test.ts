@@ -1,4 +1,4 @@
-import { cp, mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PageResult } from '@smokejumper/core';
@@ -495,6 +495,86 @@ describe('analyze takes the purposes from the specs', () => {
         '',
       ].join('\n'),
     );
+  });
+});
+
+describe('analyze never writes through a symbolic link in the run folder (D270)', () => {
+  const OUTSIDE_BYTES = 'not smokejumper\n';
+
+  /** A folder next to the project, outside the run, with one file in it. */
+  async function outsideFolder(): Promise<{ folder: string; file: string }> {
+    const folder = await makeTempDir('sj-analyze-outside-');
+    const file = join(folder, 'precious.txt');
+    await writeFile(file, OUTSIDE_BYTES);
+    return { folder, file };
+  }
+
+  it.each([[[]], [['--print']]])('analysis/ that is a link to a folder: exit 2 and the folder is not written (analyze %j)', async (args: string[]) => {
+    const { cwd, newer } = await twoRuns();
+    const { folder } = await outsideFolder();
+    await symlink(folder, join(newer, 'analysis'));
+    const r = await analyze(cwd, args);
+    expect(r).toMatchObject({ code: 2, stdout: '', stderr: `error: ${join(newer, 'analysis')} is a symbolic link; smokejumper does not write through links in a run folder\n` });
+    expect(await readdir(folder)).toEqual(['precious.txt']);
+    expect(await readFile(join(folder, 'precious.txt'), 'utf8')).toBe(OUTSIDE_BYTES);
+  });
+
+  it('analysis that is a plain file: exit 2 and the file is unchanged', async () => {
+    const { cwd, newer } = await twoRuns();
+    await writeFile(join(newer, 'analysis'), 'a file');
+    const r = await analyze(cwd, []);
+    expect(r).toMatchObject({ code: 2, stderr: `error: ${join(newer, 'analysis')} is not a folder; smokejumper cannot write its files there\n` });
+    expect(await readFile(join(newer, 'analysis'), 'utf8')).toBe('a file');
+  });
+
+  it('analysis/stats.json that is a link to a file: the file is not written and the run gets a regular stats.json', async () => {
+    const { cwd, newer } = await twoRuns();
+    const { file } = await outsideFolder();
+    await mkdir(join(newer, 'analysis'));
+    await symlink(file, join(newer, 'analysis', 'stats.json'));
+    const r = await analyze(cwd, []);
+    expect(r.code).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+    expect((await lstat(join(newer, 'analysis', 'stats.json'))).isFile()).toBe(true);
+    expect((await statsOf(newer)).pages.map((p) => p.route)).toEqual(['/a', '/b']);
+    // positive control: the other files are written, and no temporary file stays
+    expect((await readdir(join(newer, 'analysis'))).sort()).toEqual(['anomalies.schema.json', 'pack.json', 'pack.md', 'stats.json']);
+  });
+
+  it('analysis/pack.md that is a link to a file: the file is not written', async () => {
+    const { cwd, newer } = await twoRuns();
+    const { file } = await outsideFolder();
+    await mkdir(join(newer, 'analysis'));
+    await symlink(file, join(newer, 'analysis', 'pack.md'));
+    expect((await analyze(cwd, [])).code).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+    expect((await lstat(join(newer, 'analysis', 'pack.md'))).isFile()).toBe(true);
+    expect(await readFile(join(newer, 'analysis', 'pack.md'), 'utf8')).toContain('smokejumper analyze');
+  });
+
+  it('a normal run writes the four files and nothing else', async () => {
+    const { cwd, newer } = await twoRuns();
+    expect((await analyze(cwd, [])).code).toBe(0);
+    expect((await readdir(join(newer, 'analysis'))).sort()).toEqual(['anomalies.schema.json', 'pack.json', 'pack.md', 'stats.json']);
+    expect((await readdir(newer)).sort()).toEqual([...RUN_FILES, 'analysis'].sort());
+  });
+
+  it('--ingest with report.json a link to a file: the file is not written and the run gets a regular report.json', async () => {
+    const { cwd, newer } = await twoRuns();
+    expect((await analyze(cwd, [])).code).toBe(0);
+    const { folder } = await outsideFolder();
+    const outsideReport = join(folder, 'report.json');
+    await writeFile(outsideReport, await readFile(join(newer, 'report.json'), 'utf8'));
+    await rm(join(newer, 'report.json'));
+    await symlink(outsideReport, join(newer, 'report.json'));
+    const before = await readFile(outsideReport, 'utf8');
+    const answer = join(newer, 'analysis', 'answer.json');
+    await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, anomalies: [] }));
+    const r = await analyze(cwd, [newer, '--ingest', answer]);
+    expect(r.code).toBe(0);
+    expect(await readFile(outsideReport, 'utf8')).toBe(before);
+    expect((await lstat(join(newer, 'report.json'))).isFile()).toBe(true);
+    expect(JSON.parse(await readFile(join(newer, 'report.json'), 'utf8')).analysis.anomalies).toEqual([]);
   });
 });
 

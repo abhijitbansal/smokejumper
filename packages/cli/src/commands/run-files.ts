@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { ReportSchema, type Report } from '@smokejumper/core';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
@@ -64,6 +64,43 @@ export async function replaceFiles(dir: string, files: ReadonlyArray<readonly [n
   } finally {
     await Promise.all(temps.map((temp) => rm(temp, { force: true })));
   }
+}
+
+export type RunFilesWrite = { ok: true } | { ok: false; message: string };
+
+/** The folder `subdir` of a run, made when it is missing, or why it cannot be written to: a link, not a folder, or a real path outside the run. */
+async function runSubdir(runDir: string, realRun: string, subdir: string): Promise<{ ok: true; dir: string } | { ok: false; message: string }> {
+  if (subdir === '') return { ok: true, dir: realRun };
+  const target = join(runDir, subdir);
+  try {
+    await mkdir(target);
+  } catch (e) {
+    // an existing entry (a folder, a file or a link) is checked below; any other failure is a real one
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+  }
+  const info = await lstat(target);
+  if (info.isSymbolicLink()) return { ok: false, message: `${plainLine(target)} is a symbolic link; smokejumper does not write through links in a run folder` };
+  if (!info.isDirectory()) return { ok: false, message: `${plainLine(target)} is not a folder; smokejumper cannot write its files there` };
+  const real = await realpath(target);
+  const rel = relative(realRun, real);
+  if (rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    return { ok: false, message: `${plainLine(target)} is outside the run folder ${plainLine(runDir)}; smokejumper does not write there` };
+  }
+  return { ok: true, dir: real };
+}
+
+/**
+ * Writes `files` into the folder `subdir` of the run `runDir` (`''` for the run folder itself) without following a symbolic
+ * link (D270): the run folder may be a downloaded artifact or a hand edit. `subdir` is made when it is missing; it is refused
+ * when it is a link, is not a folder, or has a real path outside the real path of `runDir`, and then nothing is written. Each
+ * file is written to a temporary file and renamed over its name (`replaceFiles`), so a file that is a link is replaced by a
+ * regular file and what it pointed at is not written.
+ */
+export async function writeRunFiles(runDir: string, subdir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<RunFilesWrite> {
+  const target = await runSubdir(runDir, await realpath(runDir), subdir);
+  if (!target.ok) return target;
+  await replaceFiles(target.dir, files);
+  return { ok: true };
 }
 
 /**

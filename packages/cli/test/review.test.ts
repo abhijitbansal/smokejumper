@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
@@ -666,5 +666,72 @@ describe('review --ingest', () => {
     const { cwd, dir } = await ingestProject();
     await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
     expect((await review(cwd, [dir])).code).toBe(0);
+  });
+});
+
+describe('review never writes through a symbolic link in the run folder (D270)', () => {
+  const OUTSIDE_BYTES = 'not smokejumper\n';
+  const PACK_FILES = ['findings.schema.json', 'pack.json', 'pack.md'];
+
+  /** A folder outside the run, with one file in it. */
+  async function outsideFolder(): Promise<{ folder: string; file: string }> {
+    const folder = await makeTempDir('sj-review-outside-');
+    const file = join(folder, 'precious.txt');
+    await writeFile(file, OUTSIDE_BYTES);
+    return { folder, file };
+  }
+
+  it('review/ that is a link to a folder: exit 2 and the folder is not written', async () => {
+    const { cwd, dir } = await project();
+    const { folder } = await outsideFolder();
+    await symlink(folder, join(dir, 'review'));
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 2, stdout: '', stderr: `error: ${join(dir, 'review')} is a symbolic link; smokejumper does not write through links in a run folder\n` });
+    expect(await readdir(folder)).toEqual(['precious.txt']);
+    expect(await readFile(join(folder, 'precious.txt'), 'utf8')).toBe(OUTSIDE_BYTES);
+  });
+
+  it('review that is a plain file: exit 2 and the file is unchanged', async () => {
+    const { cwd, dir } = await project();
+    await writeFile(join(dir, 'review'), 'a file');
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 2, stderr: `error: ${join(dir, 'review')} is not a folder; smokejumper cannot write its files there\n` });
+    expect(await readFile(join(dir, 'review'), 'utf8')).toBe('a file');
+  });
+
+  it.each(PACK_FILES)('review/%s that is a link to a file: the file is not written and the run gets a regular file', async (name) => {
+    const { cwd, dir } = await project();
+    const { file } = await outsideFolder();
+    await mkdir(join(dir, 'review'));
+    await symlink(file, join(dir, 'review', name));
+    expect((await review(cwd, [dir])).code).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+    expect((await lstat(join(dir, 'review', name))).isFile()).toBe(true);
+    expect(await readFile(join(dir, 'review', name), 'utf8')).not.toBe(OUTSIDE_BYTES);
+    // positive control: the other files are written, and no temporary file stays
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
+  });
+
+  it('a normal run writes the three files and nothing else', async () => {
+    const { cwd, dir } = await project();
+    expect((await review(cwd, [dir])).code).toBe(0);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
+  });
+
+  it('--ingest with report.json a link to a file: the file is not written and the run gets a regular report.json', async () => {
+    const { cwd, dir } = await project();
+    const { folder } = await outsideFolder();
+    const outsideReport = join(folder, 'report.json');
+    await writeFile(outsideReport, await readFile(join(dir, 'report.json'), 'utf8'));
+    await rm(join(dir, 'report.json'));
+    await symlink(outsideReport, join(dir, 'report.json'));
+    const before = await readFile(outsideReport, 'utf8');
+    await mkdir(join(dir, 'review'));
+    const answer = join(dir, 'review', 'answer.json');
+    await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings: [] }));
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    expect(await readFile(outsideReport, 'utf8')).toBe(before);
+    expect((await lstat(join(dir, 'report.json'))).isFile()).toBe(true);
+    expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')).review.findings).toEqual([]);
   });
 });
