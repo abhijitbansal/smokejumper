@@ -1,6 +1,7 @@
 import { fc, test } from '@fast-check/vitest';
+import { posix } from 'node:path';
 import { describe, expect } from 'vitest';
-import { buildReport, fingerprint, normalizeTarget, type ReportMeta, type RunOutcome } from '../src/index';
+import { buildReport, fingerprint, normalizeTarget, runNameProblem, type ReportMeta, type RunOutcome } from '../src/index';
 
 const fragment = fc.oneof(
   fc.string({ maxLength: 12 }),
@@ -17,6 +18,16 @@ describe('core properties', () => {
     const once = normalizeTarget(t);
     expect(normalizeTarget(once)).toBe(once);
   });
+
+  test.prop([fc.oneof(fc.string(), fc.stringMatching(/^[a-z0-9._\/-]{1,70}$/))], { numRuns: 500 })(
+    'an accepted run name is always one folder directly under the runs directory',
+    (s) => {
+      if (runNameProblem(s) !== null) return;
+      expect(posix.dirname(posix.join('/runs', s))).toBe('/runs');
+      expect(posix.basename(posix.join('/runs', s))).toBe(s);
+      expect(s).not.toBe('latest.txt');
+    },
+  );
 
   const meta: ReportMeta = { toolVersion: '0', runId: 'r', mode: 'run', baseURL: 'http://x', devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 };
   const raw = (viewport: number): RunOutcome['findings'][number] => ({

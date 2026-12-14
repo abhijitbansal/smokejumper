@@ -205,7 +205,9 @@ export function buildReport(
     tool: { name: 'smokejumper', version: meta.toolVersion },
     run: {
       id: meta.runId,
+      runName: meta.runName ?? null,
       mode: meta.mode,
+      command: meta.command ?? meta.mode,
       startedAt: outcome.startedAt,
       durationMs: outcome.durationMs,
       baseURL: meta.baseURL,

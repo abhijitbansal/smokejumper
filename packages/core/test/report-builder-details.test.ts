@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseSpec, type Spec } from '@smokejumper/spec';
-import { buildReport, exitCodeFor, type FlowResult, type ImpactSummary, type Judgment, type ReportMeta, type RunOutcome } from '../src/index';
+import { buildReport, exitCodeFor, ReportSchema, type FlowResult, type ImpactSummary, type Judgment, type ReportMeta, type RunOutcome } from '../src/index';
 
 const meta: ReportMeta = { toolVersion: '1.2.3', runId: 'r1', mode: 'run', baseURL: 'http://x', devServer: true, judge: 'advisory', modelCalls: 4, costUsd: 0.25 };
 const spec = (id: string, status: 'draft' | 'approved'): Spec =>
@@ -21,9 +21,37 @@ describe('buildReport run and summary fields', () => {
   it('copies run metadata, tool version, warnings, cost and model calls', () => {
     const r = build(outcome());
     expect(r.tool).toEqual({ name: 'smokejumper', version: '1.2.3' });
-    expect(r.run).toEqual({ id: 'r1', mode: 'run', startedAt: '2026-12-03T12:00:00.000Z', durationMs: 77, baseURL: 'http://x', devServer: true, judge: 'advisory' });
+    expect(r.run).toEqual({ id: 'r1', mode: 'run', command: 'run', runName: null, startedAt: '2026-12-03T12:00:00.000Z', durationMs: 77, baseURL: 'http://x', devServer: true, judge: 'advisory' });
     expect(r.warnings).toEqual(['w1']);
     expect(r.summary).toMatchObject({ modelCalls: 4, costUsd: 0.25, pages: 0, budgetExhausted: false });
+  });
+
+  it('buildReport carries the run name and the command of the meta, and ReportSchema keeps both', () => {
+    const r = build(outcome(), [spec('a', 'approved')], { ...meta, mode: 'run', command: 'baseline', runName: 'pr-42' });
+    expect(r.run).toMatchObject({ mode: 'run', command: 'baseline', runName: 'pr-42' });
+    expect(ReportSchema.parse(r).run).toMatchObject({ command: 'baseline', runName: 'pr-42' });
+  });
+
+  it('buildReport defaults the command to the mode of a crawl and the run name to null', () => {
+    const r = build(outcome(), [], { ...meta, mode: 'crawl' });
+    expect(r.run).toMatchObject({ mode: 'crawl', command: 'crawl', runName: null });
+  });
+
+  it('ReportSchema reads a 0.1.0 report, which has no run.runName and no run.command', () => {
+    const { runName: _runName, command: _command, ...legacyRun } = build(outcome()).run;
+    const parsed = ReportSchema.safeParse({ ...build(outcome()), run: legacyRun });
+    expect(parsed.success).toBe(true);
+    if (!parsed.success) return;
+    expect('command' in parsed.data.run).toBe(false);
+    expect('runName' in parsed.data.run).toBe(false);
+  });
+
+  it('ReportSchema refuses a run.command it does not know, and accepts each it does', () => {
+    const r = build(outcome());
+    expect(ReportSchema.safeParse({ ...r, run: { ...r.run, command: 'plan' } }).success).toBe(false);
+    for (const command of ['run', 'crawl', 'baseline']) {
+      expect(ReportSchema.safeParse({ ...r, run: { ...r.run, command } }).success).toBe(true);
+    }
   });
 
   it('adds changed and impact only when given, and newRoutes come from meta, else from the impact, else empty', () => {

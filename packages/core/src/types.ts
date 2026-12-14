@@ -298,6 +298,10 @@ export interface ReportMeta {
   toolVersion: string;
   runId: string;
   mode: 'crawl' | 'run';
+  /** the group the run was filed under (`--run-id`), null for an unnamed run */
+  runName?: string | null;
+  /** the command that made the run; `mode` stays `run` for a `baseline` without `--crawl` */
+  command?: 'run' | 'crawl' | 'baseline';
   baseURL: string;
   devServer: boolean;
   judge: 'off' | 'advisory';
@@ -316,7 +320,11 @@ export interface Report {
   tool: { name: 'smokejumper'; version: string };
   run: {
     id: string;
+    /** absent in a report written before 0.2.0: read it as null */
+    runName?: string | null;
     mode: 'crawl' | 'run';
+    /** absent in a report written before 0.2.0: read it as `mode` */
+    command?: 'run' | 'crawl' | 'baseline';
     startedAt: string;
     durationMs: number;
     baseURL: string;

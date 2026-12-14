@@ -25,7 +25,7 @@ export { createLinkStatusCache } from './link-status';
 export { runPagePass, DEFAULT_EXCLUDES, type PagePassInput, type PagePassResult } from './page-pass';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
-export { createRunDir } from './run-dir';
+export { createRunDir, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
 export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';

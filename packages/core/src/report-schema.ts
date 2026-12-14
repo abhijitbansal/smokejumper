@@ -135,7 +135,9 @@ export const ReportSchema = z.object({
   tool: z.object({ name: z.literal('smokejumper'), version: z.string() }),
   run: z.object({
     id: z.string(),
+    runName: z.string().nullable().optional(),
     mode: z.enum(['crawl', 'run']),
+    command: z.enum(['run', 'crawl', 'baseline']).optional(),
     startedAt: z.string(),
     durationMs: z.number(),
     baseURL: z.string(),
