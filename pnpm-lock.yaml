@@ -311,7 +311,7 @@ importers:
         specifier: 15.1.0
         version: 15.1.0
       lighthouse:
-        specifier: 13.8.0
+        specifier: '>=13.8.0 <14'
         version: 13.8.0
       openai:
         specifier: 7.64.0

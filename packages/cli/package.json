@@ -64,7 +64,7 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "lighthouse": "13.8.0"
+    "lighthouse": ">=13.8.0 <14"
   },
   "peerDependenciesMeta": {
     "lighthouse": {

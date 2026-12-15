@@ -346,17 +346,31 @@ describe('the package manifest (packages/cli/package.json)', () => {
     expect(Object.entries(published).filter(([, v]) => v.startsWith('workspace:'))).toEqual([]);
   });
 
-  it('pins every runtime dependency and every peer dependency to an exact version (D6)', async () => {
+  // D266: the one documented non-exact entry. Everything else in dependencies, devDependencies and peerDependencies stays exact (D6).
+  const DOCUMENTED_PEER_RANGES: Record<string, string> = { lighthouse: '>=13.8.0 <14' };
+  const isExact = (v: string): boolean => /^\d+\.\d+\.\d+$/.test(v);
+  const nonExactPeers = (peers: Record<string, string> | undefined): [string, string][] =>
+    Object.entries(peers ?? {}).filter(([k, v]) => !isExact(v) && DOCUMENTED_PEER_RANGES[k] !== v);
+
+  it('pins every runtime and dev dependency to an exact version, and every peer to an exact version or its one documented range (D6, D266)', async () => {
     const m = await manifest();
     expect(Object.keys(m.dependencies ?? {})).toContain('playwright');
-    expect(Object.entries(m.dependencies ?? {}).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v))).toEqual([]);
+    expect(Object.entries(m.dependencies ?? {}).filter(([, v]) => !isExact(v))).toEqual([]);
+    expect(Object.entries(m.devDependencies ?? {}).filter(([, v]) => !isExact(v) && !v.startsWith('workspace:'))).toEqual([]);
     expect(Object.keys(m.peerDependencies ?? {})).toContain('lighthouse');
-    expect(Object.entries(m.peerDependencies ?? {}).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v))).toEqual([]);
+    expect(nonExactPeers(m.peerDependencies)).toEqual([]);
   });
 
-  it('declares lighthouse as an optional peer pinned to 13.8.0', async () => {
+  it('still rejects any other non-exact peer, and a different range for lighthouse', () => {
+    expect(nonExactPeers({ lighthouse: '>=13.8.0 <14' })).toEqual([]);
+    expect(nonExactPeers({ lighthouse: '^13.8.0' })).toEqual([['lighthouse', '^13.8.0']]);
+    expect(nonExactPeers({ lighthouse: '>=13.0.0' })).toEqual([['lighthouse', '>=13.0.0']]);
+    expect(nonExactPeers({ playwright: '>=1.0.0 <2' })).toEqual([['playwright', '>=1.0.0 <2']]);
+  });
+
+  it('declares lighthouse as an optional peer accepting 13.x from 13.8.0, the tested version', async () => {
     const m = await manifest();
-    expect(m.peerDependencies).toEqual({ lighthouse: '13.8.0' });
+    expect(m.peerDependencies).toEqual({ lighthouse: '>=13.8.0 <14' });
     expect(m.peerDependenciesMeta).toEqual({ lighthouse: { optional: true } });
     expect(Object.keys(m.dependencies ?? {})).not.toContain('lighthouse');
   });
