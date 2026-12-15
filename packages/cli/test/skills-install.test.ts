@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -283,6 +283,88 @@ describe('installSkills', () => {
 
     expect(results[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['SKILL.md'] });
     expect(await text(join(dir, 'SKILL.md'))).toBe(edited);
+  });
+
+  it('installSkills never calls a 0.1.0 hand copy pristine when its SKILL.md is a link, and never writes through the link (D272 part 4)', async () => {
+    const root = await freshRoot();
+    const dir = skillDir(root, 'claude');
+    const outside = join(await makeTempDir('sj-outside-'), 'clone', 'SKILL.md');
+    await write(outside, await text(RELEASE_010));
+    await mkdir(dir, { recursive: true });
+    await symlink(outside, join(dir, 'SKILL.md'), 'file');
+
+    const plain = await installSkills(NEW, optionsFor(root, { agents: ['claude'] }));
+
+    expect(plain[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['SKILL.md'] });
+    expect(await text(outside)).toBe(await text(RELEASE_010));
+    expect((await lstat(join(dir, 'SKILL.md'))).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(dir, SKILL_MARKER_FILE))).toBe(false);
+    expect(existsSync(join(dir, 'references'))).toBe(false);
+
+    const forced = await installSkills(NEW, optionsFor(root, { agents: ['claude'], force: true }));
+
+    expect(forced[0]).toMatchObject({ outcome: 'updated' });
+    // the link itself is now a regular file with the new bytes; its old target was never written
+    expect((await lstat(join(dir, 'SKILL.md'))).isSymbolicLink()).toBe(false);
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# s\n');
+    expect(await text(outside)).toBe(await text(RELEASE_010));
+    expect(JSON.parse(await markerText(root, 'claude'))).toEqual(NEW_MARKER);
+  });
+
+  it('installSkills with force replaces a link to a folder inside a marked copy and writes nothing into the folder it pointed to', async () => {
+    const root = await freshRoot();
+    const dir = skillDir(root, 'claude');
+    await installSkills(OLD_MINUS_GONE, optionsFor(root, { agents: ['claude'], version: '0.1.5' }));
+    const outsideDir = join(await makeTempDir('sj-outside-'), 'refs');
+    await write(join(outsideDir, 'a.md'), 'a\n');
+    await rm(join(dir, 'references'), { recursive: true });
+    await symlink(outsideDir, join(dir, 'references'), 'dir');
+
+    const plain = await installSkills(NEW, optionsFor(root, { agents: ['claude'] }));
+    expect(plain[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['SKILL.md', 'references/a.md'] });
+    expect(await text(join(outsideDir, 'a.md'))).toBe('a\n');
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# old\n');
+
+    await installSkills(NEW, optionsFor(root, { agents: ['claude'], force: true }));
+    expect(await text(join(outsideDir, 'a.md'))).toBe('a\n');
+    expect(await readdir(outsideDir)).toEqual(['a.md']);
+    expect((await lstat(join(dir, 'references'))).isSymbolicLink()).toBe(false);
+    expect(await text(join(dir, 'references/a.md'))).toBe('a\n');
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# s\n');
+  });
+
+  it('installSkills never deletes through a link when an update drops a file that lies under one', async () => {
+    const root = await freshRoot();
+    const dir = skillDir(root, 'claude');
+    const before = new Map([['smokejumper', tree({ 'SKILL.md': '# old\n', 'extra/gone.md': 'g\n' })]]);
+    const after = new Map([['smokejumper', tree({ 'SKILL.md': '# s\n' })]]);
+    await installSkills(before, optionsFor(root, { agents: ['claude'], version: '0.1.5' }));
+    const outsideDir = join(await makeTempDir('sj-outside-'), 'extra');
+    await write(join(outsideDir, 'gone.md'), 'g\n');
+    await rm(join(dir, 'extra'), { recursive: true });
+    await symlink(outsideDir, join(dir, 'extra'), 'dir');
+
+    const plain = await installSkills(after, optionsFor(root, { agents: ['claude'] }));
+    expect(plain[0]).toMatchObject({ outcome: 'skipped', reason: 'modified', modified: ['extra/gone.md'] });
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# old\n');
+
+    const forced = await installSkills(after, optionsFor(root, { agents: ['claude'], force: true }));
+    expect(forced[0]).toMatchObject({ outcome: 'updated' });
+    expect(await text(join(dir, 'SKILL.md'))).toBe('# s\n');
+    expect(await text(join(outsideDir, 'gone.md'))).toBe('g\n');
+  });
+
+  it('skillStatus calls a copy whose bundled file is a link modified, whatever the link holds', async () => {
+    const root = await freshRoot();
+    const dir = skillDir(root, 'claude');
+    const outside = join(await makeTempDir('sj-outside-'), 'SKILL.md');
+    await write(outside, await text(RELEASE_010));
+    await mkdir(dir, { recursive: true });
+    await symlink(outside, join(dir, 'SKILL.md'), 'file');
+
+    const statuses = await skillStatus(NEW, { root, agents: ['claude'] });
+
+    expect(statuses.map((s) => [s.state, s.installedVersion])).toEqual([['modified', null]]);
   });
 
   it('installSkills adds the missing files to a copy with no marker whose files are all identical', async () => {

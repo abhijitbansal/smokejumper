@@ -76,7 +76,7 @@ function vouchingMarker(skill: string, installed: SkillTree, marker: SkillMarker
   return known.find((release) => treeSha256(subTree(installed, release.files!)) === release.sha256) ?? null;
 }
 
-type PathKind ='none' | 'link' | 'directory' | 'other';
+type PathKind = 'none' | 'link' | 'directory' | 'other';
 
 async function pathKind(path: string): Promise<PathKind> {
   try {
@@ -88,6 +88,31 @@ async function pathKind(path: string): Promise<PathKind> {
     if (code === 'ENOENT' || code === 'ENOTDIR') return 'none';
     throw error;
   }
+}
+
+/**
+ * The `paths` (relative to `dir`) that are a link, or lie under a link, or are another kind of file than a regular one.
+ * `lstat` does not follow, so a link is seen as a link whatever it points to (D272). Sorted. A path that does not exist
+ * is not one of them.
+ */
+async function linkedPaths(dir: string, paths: Iterable<string>): Promise<string[]> {
+  const found: string[] = [];
+  for (const path of paths) {
+    const parts = path.split('/');
+    for (let depth = 1; depth <= parts.length; depth += 1) {
+      const info = await lstat(join(dir, ...parts.slice(0, depth))).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+        throw error;
+      });
+      if (info === null) break;
+      const isLast = depth === parts.length;
+      if (info.isSymbolicLink() || (isLast && !info.isFile() && !info.isDirectory())) {
+        found.push(path);
+        break;
+      }
+    }
+  }
+  return found.sort();
 }
 
 type Comparison =
@@ -142,12 +167,32 @@ function failure(verb: string, path: string, error: unknown): Error {
   return new Error(`cannot ${verb} ${path}: ${(error as NodeJS.ErrnoException).code ?? String(error)}`);
 }
 
-async function writeBytes(path: string, bytes: Buffer | string): Promise<void> {
+/** Removes the link entry (never its target) at each part of `dir/path` that is one, so the write that follows makes a real file. */
+async function unlinkLinksOnPath(dir: string, path: string): Promise<void> {
+  const parts = path.split('/');
+  for (let depth = 1; depth <= parts.length; depth += 1) {
+    const part = join(dir, ...parts.slice(0, depth));
+    const info = await lstat(part).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return null;
+      throw error;
+    });
+    if (info === null) return;
+    if (info.isSymbolicLink()) {
+      await unlink(part);
+      return;
+    }
+  }
+}
+
+/** Writes `dir/path`. A link at the path or above it is replaced, never written through. */
+async function writeBytes(dir: string, path: string, bytes: Buffer | string): Promise<void> {
+  const target = join(dir, path);
   try {
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, bytes);
+    await unlinkLinksOnPath(dir, path);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, bytes);
   } catch (error) {
-    throw failure('write', path, error);
+    throw failure('write', target, error);
   }
 }
 
@@ -172,9 +217,9 @@ async function writeSkill(
   obsolete: Iterable<string>,
   marker: SkillMarker,
 ): Promise<void> {
-  for (const path of [...paths].sort()) await writeBytes(join(dir, path), bundled.get(path)!);
+  for (const path of [...paths].sort()) await writeBytes(dir, path, bundled.get(path)!);
   for (const path of [...obsolete].sort()) await removeFile(join(dir, path), dir);
-  await writeBytes(join(dir, SKILL_MARKER_FILE), JSON.stringify(marker, null, 2) + '\n');
+  await writeBytes(dir, SKILL_MARKER_FILE, JSON.stringify(marker, null, 2) + '\n');
 }
 
 function result(target: Target, outcome: InstallOutcome, extra: Partial<InstallResult> = {}): InstallResult {
@@ -207,22 +252,30 @@ async function installTarget(
   if (kind === 'other') return result(target, 'skipped', { reason: 'modified' });
 
   const installed = (await readSkillTree(target.dir))!;
-  const found = compare(bundled, installed, vouchingMarker(target.skill, installed, await readMarker(target.dir)));
-  switch (found.kind) {
-    case 'equal':
-    case 'superset':
-      return result(target, 'unchanged');
-    case 'pristine':
+  // A file an install would write that is a link is never pristine and never written through: it counts as an edit (D272 part 4).
+  const linked = await linkedPaths(target.dir, [...bundled.keys(), SKILL_MARKER_FILE]);
+  const voucher = linked.length > 0 ? null : vouchingMarker(target.skill, installed, await readMarker(target.dir));
+  const found = compare(bundled, installed, voucher);
+  if (found.kind === 'equal' || found.kind === 'superset') return result(target, 'unchanged');
+  if (found.kind === 'pristine') {
+    const linkedObsolete = new Set(await linkedPaths(target.dir, found.obsolete));
+    if (linkedObsolete.size === 0) {
       await apply(bundled.keys(), found.obsolete);
       return result(target, 'updated');
-    case 'incomplete':
-      await apply(found.missing);
-      return result(target, 'updated');
-    case 'edited':
-      if (!options.force) return result(target, 'skipped', { reason: 'modified', modified: found.modified });
-      await apply(bundled.keys());
-      return result(target, 'updated');
+    }
+    // a bundled file the update would remove lies under a link: the link is left alone, the rest is updated
+    if (!options.force) return result(target, 'skipped', { reason: 'modified', modified: [...linkedObsolete].sort() });
+    await apply(bundled.keys(), found.obsolete.filter((path) => !linkedObsolete.has(path)));
+    return result(target, 'updated');
   }
+  if (linked.length === 0 && found.kind === 'incomplete') {
+    await apply(found.missing);
+    return result(target, 'updated');
+  }
+  const modified = [...new Set([...linked, ...(found.kind === 'edited' ? found.modified : [])])].sort();
+  if (!options.force) return result(target, 'skipped', { reason: 'modified', modified });
+  await apply(bundled.keys());
+  return result(target, 'updated');
 }
 
 /**
@@ -250,8 +303,10 @@ export async function skillStatus(
       statuses.push({ ...target, state, installedVersion: null });
       continue;
     }
-    const marker = vouchingMarker(target.skill, installed, await readMarker(target.dir));
-    const found = compare(bundle.get(target.skill)!, installed, marker);
+    const bundled = bundle.get(target.skill)!;
+    const linked = await linkedPaths(target.dir, [...bundled.keys(), SKILL_MARKER_FILE]);
+    const marker = linked.length > 0 ? null : vouchingMarker(target.skill, installed, await readMarker(target.dir));
+    const found = compare(bundled, installed, marker);
     const state: SkillState =
       found.kind === 'equal' || found.kind === 'superset' ? 'current' : found.kind === 'pristine' ? 'outdated' : 'modified';
     statuses.push({ ...target, state, installedVersion: marker?.version ?? null });
