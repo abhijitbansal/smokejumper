@@ -1,7 +1,7 @@
 # GitHub Action
 
 > [!NOTE]
-> **Status: unreleased, and not part of 0.1.0.** The Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). This page is the design reference for that work. The `v0.1.0` tag holds the untested `action/` folder, so the examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
+> **Status: unreleased.** The Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). This page is the design reference for that work. The `v0.1.0` tag holds the untested `action/` folder, so the examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
 
 The composite action in [action/](../action/README.md) runs the CLI on a pull request: it checks its inputs, restores the action cache, installs Chromium, waits for your app, runs the specs, saves the cache, uploads the run directory as an artifact, upserts one pull request comment, and exits with the CLI's exit code. [action/README.md](../action/README.md) is the reference for its inputs, its steps and its exit codes; this page adds a complete workflow and notes on preview URLs.
 
@@ -12,7 +12,7 @@ The run step calls `npx --no-install smokejumper run --base-url ... --json`, add
 
 ## A complete workflow
 
-A workflow like this one is the design for CI (`init` does not write it in 0.1.0). This version starts a production build in the job and tests it:
+A workflow like this one is the design for CI (`init` does not write it). This version starts a production build in the job and tests it:
 
 ```yaml
 name: smokejumper
@@ -123,6 +123,6 @@ A preview behind Vercel's Deployment Protection answers 401 until a request carr
 
 ## Results
 
-- The run directory this job wrote (`report.json`, `report.html`, screenshots, request logs) is uploaded as the artifact `smokejumper-<run id>`, even when the run fails, and kept for `retention-days` (default 7). Earlier runs in `runs-dir` are never uploaded. Traces hold cookies and authorization headers, so they are left out unless you set `upload-traces: 'true'`.
+- The run directory this job wrote (`report.json`, `report.html`, screenshots, request logs) is uploaded as the artifact `smokejumper-<run-id>` (`<id>`, or `<name>/<id>` for a named run, with `/` written as `-`; the `artifact-name` output has it), even when the run fails, and kept for `retention-days` (default 7). Earlier runs in `runs-dir` are never uploaded. Traces hold cookies and authorization headers, so they are left out unless you set `upload-traces: 'true'`.
 - On `pull_request` events the comment step creates or updates one comment, found by the marker `<!-- smokejumper:report -->` at the start of a comment the job's own token wrote (a comment that quotes the marker is ignored). On a pull request from a fork the token is read-only: the comment step fails without failing the job.
 - The job's result is the CLI's exit code: 0 passes; 1, 2 and 3 fail with an annotation that says which.

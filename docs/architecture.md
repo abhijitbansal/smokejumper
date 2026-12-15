@@ -26,7 +26,7 @@ flowchart LR
   ACT --> GH
 ```
 
-The CLI is the only built package (`packages/cli`); the Claude Code skill and the planned Action both run it, so there is one behaviour to test. The Action is unreleased and not part of 0.1.0 (D196); the diagrams below show its design. A run opens the app in one headless Chromium (`launchBrowser` in [packages/cli/src/commands/shared.ts](../packages/cli/src/commands/shared.ts)) whose contexts run in parallel. The model is optional and only used for flow steps missing from the action cache, the advisory judge and drafting specs ([ai.md](ai.md)). The repo supplies the diff (`computeImpact`), the spec files, the committed action cache and the baseline file. The comment is posted by the Action's `comment` step through `upsertPrComment` in [packages/report/src/github.ts](../packages/report/src/github.ts).
+The CLI is the only built package (`packages/cli`); the Claude Code skill and the planned Action both run it, so there is one behaviour to test. The Action is unreleased (D196); the diagrams below show its design. A run opens the app in one headless Chromium (`launchBrowser` in [packages/cli/src/commands/shared.ts](../packages/cli/src/commands/shared.ts)) whose contexts run in parallel. The model is optional and only used for flow steps missing from the action cache, the advisory judge and drafting specs ([ai.md](ai.md)). The repo supplies the diff (`computeImpact`), the spec files, the committed action cache and the baseline file. The comment is posted by the Action's `comment` step through `upsertPrComment` in [packages/report/src/github.ts](../packages/report/src/github.ts).
 
 ## 2. Package graph
 
@@ -144,9 +144,9 @@ flowchart TD
 
 The order is the numbered comments in `computeImpact` ([impact.ts](../packages/impact/src/impact.ts)): smokejumper's own files, ignore globs, global files, `sources` globs, the import graph ([graph.ts](../packages/impact/src/graph.ts), framework rules in [adapters.ts](../packages/impact/src/adapters.ts), route matching in [routes.ts](../packages/impact/src/routes.ts)), then "nothing selected it". Unsure always means every spec (fail open); a git failure is a `git-error` escalation ([git.ts](../packages/impact/src/git.ts)). See [impact.md](impact.md).
 
-## 7. CI run (planned, not part of 0.1.0, D196)
+## 7. CI run (planned, unreleased, D196)
 
-The Action has not run on a GitHub runner and 0.1.0 does not ship it, so this section is the design for a later release.
+The Action has not run on a GitHub runner and no release ships it, so this section is the design for a later release.
 
 ```mermaid
 sequenceDiagram

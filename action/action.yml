@@ -63,7 +63,7 @@ outputs:
     description: "smokejumper's exit code: 0 pass, 1 gating findings, 2 config or infrastructure error, 3 the run did not complete. Empty when the run step never ran."
     value: ${{ steps.run.outputs.exit-code }}
   run-id:
-    description: Id of the run directory this job wrote. Empty when it wrote none.
+    description: Id of the run directory this job wrote, relative to runs-dir, as `<id>` or `<name>/<id>` for a named run. Empty when it wrote none.
     value: ${{ steps.run.outputs.run-id }}
   artifact-name:
     description: Name of the artifact this job uploaded, `smokejumper-<run-id>` with `/` written as `-`. Use it to download the artifact in a later job. Empty when no run directory was written.

@@ -70,7 +70,7 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | `packages/impact` | `@smokejumper/impact`: git diff, import graph, framework adapters. |
 | `packages/report` | `@smokejumper/report`: the JSON, HTML, JUnit and Markdown renderers and the GitHub comment upsert. |
 | `packages/cli` | `smokejumper`: the commands; the only built and published package. |
-| `action/` | The composite GitHub Action: unreleased, never run on a real runner, not part of 0.1.0 (D196). |
+| `action/` | The composite GitHub Action: unreleased, never run on a real runner, not released (D196). |
 | `skills/smokejumper/` | The skill (QA run, AI review and the command reference; works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries it. |
 | `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
 | `fixtures/held-out-vite/` | The Vite and React held-out fixture: other bugs and traps, scored separately (D165). |

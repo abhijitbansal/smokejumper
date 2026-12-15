@@ -5,7 +5,7 @@
 | [PLAN.md](PLAN.md) | The product spec (the owner's; unchanged). |
 | [Feature audit](feature-audit-GPT-6.2-Astra-High-Thinking.md) | v0.1 feature inventory, observed behavior, user-facing gaps and recommended release criteria. |
 | [Branch review](branch-review-GPT-6.2-Astra-Medium-Thinking.md) | Companion review of PR gating, security and milestone readiness. |
-| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run (planned, not in 0.1.0); design principles and the code that enforces them. |
+| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run (planned, unreleased); design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, exit codes, environment variables. |
@@ -16,7 +16,7 @@
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |
 | [review.md](review.md) | AI review: the review pack and the `smokejumper` skill's review reference, which has any coding agent review the pages like a manual tester, the answer format, where each agent loads the skill from, cost notes. |
 | [analyze.md](analyze.md) | `analyze`: what `stats.json` holds, the thresholds, what each flag means, and the data rules; the pack an agent reads to find anomalies. |
-| [action.md](action.md) | The planned GitHub Action (unreleased, not part of 0.1.0): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
+| [action.md](action.md) | The planned GitHub Action (unreleased): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
 | [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package. |
 | [DECISIONS.md](DECISIONS.md) | Every judgment call made while building v0.1, numbered D1 onward (binding). |
