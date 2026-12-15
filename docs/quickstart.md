@@ -6,11 +6,12 @@ Code checks decide pass or fail and need no model or API key. An optional model 
 
 ## What it does
 
-- **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals.
+- **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals and advisory performance audits (heavy pages, slow API calls, oversized images and more; they never fail a run unless a spec's budget gates, see [docs/checks.md](checks.md#perf)).
 - **Crawl** any site with no setup (`crawl <url>`), or run **page specs** (`run`) with per-route suppressions, auth states and a baseline for an existing app.
 - **Impact map**: `impact` and `run --changed` run only the specs a git diff touches, failing open to every spec; new routes get a draft spec in the run directory.
 - **Flows** written in plain English, resolved once by a model into a committed action cache and replayed with no model; an **advisory judge** for spec invariants (with no API key, your coding agent's model judges them: `review --judge-only`).
 - **`plan`** drafts specs for routes that have none (with no API key, `plan --pack` and `plan --ingest` let your coding agent's model draft them).
+- **`routes`** lists every route the CLI can find and the spec that covers it; **`runs`** lists the runs on disk (`--run-id <name>` groups the runs of one task); **`analyze`** computes network statistics for a run, compares them with the previous run and writes a pack for your agent to find anomalies ([docs/analyze.md](analyze.md)).
 - **Reports**: `report.json`, a self-contained `report.html`, `junit.xml` and a pull request comment `summary.md`.
 - A **Claude Code skill** and an `init` command.
 
@@ -124,7 +125,7 @@ It maps the files your branch changed since it left `origin/main` (plus uncommit
 
 ### 9. Run it in CI
 
-CI support (a GitHub Action) is not part of 0.1.0 and will come in a later release; `init` writes no workflow. Until then, a CI job can run `npx smokejumper run --changed --base origin/main` itself (check out with full history so the base ref exists, and start your app or point `--base-url` at a preview deploy); any non-zero exit fails the job: 1 is a gating finding, 2 a config or setup error, 3 a run that did not complete. The unreleased Action's design is in [docs/action.md](action.md).
+CI support (a GitHub Action) is not released yet and will come in a later release; `init` writes no workflow. Until then, a CI job can run `npx smokejumper run --changed --base origin/main` itself (check out with full history so the base ref exists, and start your app or point `--base-url` at a preview deploy); any non-zero exit fails the job: 1 is a gating finding, 2 a config or setup error, 3 a run that did not complete. The unreleased Action's design is in [docs/action.md](action.md).
 
 ### 10. Use the skill
 

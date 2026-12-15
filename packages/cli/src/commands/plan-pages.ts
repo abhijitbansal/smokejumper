@@ -331,8 +331,10 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
 
 /**
  * The pages of the routes `plan --pack` was given, visited at most `CONCURRENCY` at a time, in the order of the requests.
- * One request that cannot be read is `{ error }` (exit 2, as a single route always was); with several, each one that cannot
- * be read is a `warning: skipped` line and the rest is packed, unless none can be (D251). More requests than
+ * A route listed alone that cannot be read is `{ error }` (exit 2, as a single route always was); with several listed, each
+ * one that cannot be read is a `warning: skipped` line and the rest is packed, unless none can be (D251). The caller
+ * (`runPlanPack`) then prints `no route to pack, <n> pages already have a spec` and exits 0 when covered routes were also
+ * listed, so that summary does not say that another route failed. More requests than
  * `crawl.maxPages`: the first `maxPages` are visited. `listed` is how many routes the user wrote, covered ones and ones over
  * `crawl.maxPages` included: one alone is an error, several are warnings, whatever is left to visit.
  */

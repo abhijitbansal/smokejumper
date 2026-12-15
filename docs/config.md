@@ -71,7 +71,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
 | `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
-| `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: `4` flags an image 2 times wider and 2 times taller than needed) |
+| `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
 | `perf.oversizedImageMinKb` | number above 0, KB | `50` | `perf` check: an oversized image must also transfer more than this |
 | `perf.uncompressedTextMinKb` | number above 0, KB | `10` | `perf` check: a text response (HTML, CSS, JS, JSON, SVG) sent with no `content-encoding` must be larger than this |
 | `perf.largeJsKb` | number above 0, KB | `300` | `perf` check: one script that transfers more than this |

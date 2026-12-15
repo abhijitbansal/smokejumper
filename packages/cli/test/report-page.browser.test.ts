@@ -1097,7 +1097,8 @@ describe('the Overview of report.html after the finish review', () => {
 
   /**
    * The strip of tabs: whether the last tab is beyond the nav's right edge (as scrolled now), and whether the arrow is drawn:
-   * its box exists (content) only when the tabs do not fit, and its glyph is transparent once there is no more to scroll to.
+   * its box (content `›`) exists at every width under 900 px and takes no room in the strip, and its glyph, rule and
+   * background are transparent unless more tabs lie beyond the edge (`.more`).
    */
   const stripState = (page: Page) =>
     page.locator('nav.tabs').evaluate((nav) => {

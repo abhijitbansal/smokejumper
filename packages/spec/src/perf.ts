@@ -33,7 +33,7 @@ export const DEV_SERVER_SKIPPED: readonly PerfAuditId[] = [
 export interface PerfThresholds {
   /**
    * An image whose natural pixels (width times height) are more than this many times the pixels it is shown at
-   * (rendered area times the device pixel ratio squared). An area ratio, not a width ratio: 4 flags 2 times wider and taller.
+   * (rendered area times the device pixel ratio squared). An area ratio, not a width ratio: with width and height in proportion, 4 is 2 times wider and taller. The comparison is strict, so an image at exactly the ratio is not flagged.
    */
   oversizedImageRatio: number;
   oversizedImageMinKb: number;
