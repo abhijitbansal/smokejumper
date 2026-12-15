@@ -218,7 +218,7 @@ Spacing observed: 4px (tab gap, text stacks), 8px (cell padding, control gaps), 
 
 Tables sit in a `.scroll` box that scrolls sideways inside itself, so the page never scrolls sideways. Table minimum widths: 38rem metrics, 44rem default, 60rem Routes, 62rem Network. A word in a table cell is never split, and a route is never split except in the Overview metrics table; only the Findings message and the free-text cells (a long selector or URL) break anywhere.
 
-**Phone (max-width 899px):** tab strip scrolls sideways with a sticky `›` cue at its right edge while more tabs lie beyond (the cue is a 28 px box that takes no width in the strip and no pointer events, so a tap on the last tab reaches the tab; it is transparent when nothing lies beyond). The gating table's head is kept for screen readers and not drawn. In the Overview the metric bands shrink to nothing and draw nothing, columns keep their grid, and a flag-less column takes no width.
+**Phone (max-width 899px):** tab strip scrolls sideways with a sticky `›` cue at its right edge while more tabs lie beyond (the cue is a 28 px box that takes no width in the strip and no pointer events, so a tap on the last tab reaches the tab; it is transparent when nothing lies beyond; while more lies beyond, a tap on the drawn `›` reaches the tab under it and does not scroll). The gating table's head is kept for screen readers and not drawn. In the Overview the metric bands shrink to nothing and draw nothing, columns keep their grid, and a flag-less column takes no width.
 
 **Print:** all seven sections show stacked with their titles, the search and width tools are hidden, bands stay.
 
@@ -254,13 +254,13 @@ A hairline-ruled row of links. Inactive tabs are muted 17px; the selected tab is
 A titled section: uppercase tracked heading over a 1px ink rule, optional right-hand note, then its body. The Overview's panels are Gating results, Page metrics and Run totals; the other tabs use the same panel.
 
 ### Tables
-Collapsed borders, hairline row rules, muted uppercase heads, vertical-align top. The gating table is wider-padded (14px rows) with a C flag column. The metrics table (`.m`) carries, per metric, a value cell, a band cell and a flag cell. Findings headers sort through a button the script adds; the sorted head shows a text arrow.
+Collapsed borders, hairline row rules, muted uppercase heads, vertical-align top. The gating table is wider-padded (14px rows) with a C flag column. The metrics table (`.m`) carries, per metric, a band cell, a value cell and a flag cell. Findings headers sort through a button the script adds; the sorted head shows a text arrow.
 
 ### Reference band
 A 76px cell holding a 12px track, a teal range from the left edge to the limit, and an ink marker at the value. The track is `max(value, limit) * 1.2`, so a value just over the limit still has room. A cell with no range draws nothing. The legend under the gating panel names range, value, H, C and B in plain ink text, never as live flags.
 
 ### Advisory line
-A single line under the gating results: B flag, the count of borderline results (advisory, they do not fail the run), the largest in code and a Show-them link into Findings.
+A single line under the gating results: B flag, the count of borderline results (advisory, they do not fail the run), the first advisory item in report order (the label says `Largest:`, and the item is the first group by severity, then route, not the largest) in code and a Show-them link into Findings.
 
 ### Controls
 Search input and selects: 1px ink border, ground fill, 6px 8px padding, square, inheriting the page font. Shown by the script only; hidden without it.
@@ -287,6 +287,6 @@ Screenshots are 120 by 80px, cropped from the top, 1px hairline border, on a tra
 - **Don't** invent a reference range, or show a band for a metric with no source.
 - **Don't** show a missing value as 0 or as empty.
 - **Don't** use equal-weight number tiles or decorative charts.
-- **Don't** fetch fonts, scripts or images, or add a second inline script or inline `style` attribute.
+- **Don't** fetch fonts, scripts or images, or add a second inline script. The one inline `style` attribute use is the band geometry (`width` and `left` in percent on a band, allowed by `style-src 'unsafe-inline'`); do not add another.
 - **Don't** split a word in a table cell; let the table scroll in its box instead.
 - **Don't** let a table or `.vh` text widen the page; the scroll box is positioned and owns its overflow.
