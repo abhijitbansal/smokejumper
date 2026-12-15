@@ -1221,7 +1221,7 @@ html[data-simple="on"] .simple-dot, .simple-toggle[aria-pressed="true"] .simple-
 </li>
 <li class="step">
 <div class="step-head"><strong class="step-title">Ask your agent for a review</strong></div>
-<p>Say &quot;review the site like a manual tester&quot;. The smokejumper-review skill reviews each route with a small vision model, writes <code>answer.json</code> and attaches it with <code>review --ingest</code>.</p>
+<p>Say &quot;review the site like a manual tester&quot;. The smokejumper skill's review reference reviews each route with a small vision model, writes <code>answer.json</code> and attaches it with <code>review --ingest</code>.</p>
 </li>
 </ol></div>
 <div data-text="simple" hidden><ol class="steps">
@@ -1336,7 +1336,7 @@ html[data-simple="on"] .simple-dot, .simple-toggle[aria-pressed="true"] .simple-
 <div data-text="normal"><ul class="cards">
 <li class="card tone-neutral">
 <div class="card-head"><svg class="card-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></svg><h3>Claude Code</h3></div>
-<p>Copy <code>skills/smokejumper-review</code> to <code>.claude/skills/</code> or <code>~/.claude/skills/</code>. The page-by-page pass uses Haiku 5.5, <code>claude-haiku-5-5</code>.</p>
+<p>Run <code>npx smokejumper skills install</code>, or copy <code>skills/smokejumper</code> to <code>.claude/skills/</code> or <code>~/.claude/skills/</code>. The page-by-page pass uses Haiku 5.5, <code>claude-haiku-5-5</code>.</p>
 </li>
 <li class="card tone-neutral">
 <div class="card-head"><svg class="card-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg><h3>Codex</h3></div>
