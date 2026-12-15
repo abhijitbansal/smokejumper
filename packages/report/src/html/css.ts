@@ -158,9 +158,9 @@ h2{margin-top:12px}
 @media screen and (max-width:899px){
 /* the strip scrolls sideways; the script sets .more while there is more to the right, and a solid arrow then stays at the right edge of the visible strip (no gradient, no motion).
    The arrow takes no room in the strip: its negative margin (its width plus the 4 px gap) cancels its box, so the strip is as wide as its tabs, scrolls only when the tabs do not fit,
-   and the arrow lies over the end of the last tab only while there is more to scroll to; at the end of the scroll it is transparent and covers nothing */
+   and the arrow lies over the end of the last tab only while there is more to scroll to; at the end of the scroll it is transparent. The box is 28 px wide and always there; it takes no pointer events, so a tap on the last tab reaches the tab */
 .tabs ul{width:max-content;min-width:100%}
-.tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;flex:none;display:flex;align-items:center;justify-content:center;width:28px;margin-left:-32px;border-left:1px solid transparent;background:transparent;color:transparent;font-size:22px;line-height:1}
+.tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;pointer-events:none;flex:none;display:flex;align-items:center;justify-content:center;width:28px;margin-left:-32px;border-left:1px solid transparent;background:transparent;color:transparent;font-size:22px;line-height:1}
 .tabs.more ul::after{border-left-color:var(--ink);background:var(--ground);color:var(--ink)}
 /* the metrics keep their grid, so every heading stays over its values; the band cells shrink to nothing and draw nothing, and the table fits 358 px */
 #overview .m{min-width:0}

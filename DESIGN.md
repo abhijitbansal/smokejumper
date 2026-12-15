@@ -218,7 +218,7 @@ Spacing observed: 4px (tab gap, text stacks), 8px (cell padding, control gaps), 
 
 Tables sit in a `.scroll` box that scrolls sideways inside itself, so the page never scrolls sideways. Table minimum widths: 38rem metrics, 44rem default, 60rem Routes, 62rem Network. A word in a table cell is never split, and a route is never split except in the Overview metrics table; only the Findings message and the free-text cells (a long selector or URL) break anywhere.
 
-**Phone (max-width 899px):** tab strip scrolls sideways with a sticky `›` cue at its right edge while more tabs lie beyond (the cue's box is always present so the strip does not jump). The gating table's head is kept for screen readers and not drawn. In the Overview the metric bands shrink to nothing and draw nothing, columns keep their grid, and a flag-less column takes no width.
+**Phone (max-width 899px):** tab strip scrolls sideways with a sticky `›` cue at its right edge while more tabs lie beyond (the cue is a 28 px box that takes no width in the strip and no pointer events, so a tap on the last tab reaches the tab; it is transparent when nothing lies beyond). The gating table's head is kept for screen readers and not drawn. In the Overview the metric bands shrink to nothing and draw nothing, columns keep their grid, and a flag-less column takes no width.
 
 **Print:** all seven sections show stacked with their titles, the search and width tools are hidden, bands stay.
 

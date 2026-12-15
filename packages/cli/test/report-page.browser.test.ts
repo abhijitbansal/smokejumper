@@ -1196,6 +1196,29 @@ describe('the Overview of report.html after the finish review', () => {
     }
   });
 
+  it('a tap on the right edge of the last tab reaches the tab: the arrow box takes no pointer events (D271 part 17)', async () => {
+    const { page, close } = await open(PHONE, 844);
+    try {
+      await page.locator('nav.tabs').evaluate((nav) => { nav.scrollLeft = nav.scrollWidth; });
+      await page.waitForFunction(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').color === 'rgba(0, 0, 0, 0)');
+      // a point 5 px inside the right edge of the last tab: under the arrow box, whose width is 28 px
+      const point = await page.locator('nav.tabs li:last-child a').evaluate((link) => {
+        const box = link.getBoundingClientRect();
+        const x = box.right - 5;
+        const y = box.top + box.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return { x, y, hitsLink: hit !== null && (hit === link || link.contains(hit)), hitTag: hit?.tagName ?? null };
+      });
+      expect(point.hitTag).not.toBeNull();
+      expect(point.hitsLink).toBe(true);
+      expect(await page.getByRole('tab', { name: /^Review/ }).getAttribute('aria-selected')).not.toBe('true');
+      await page.mouse.click(point.x, point.y);
+      await page.waitForFunction(() => document.querySelector('nav.tabs li:last-child a')!.getAttribute('aria-selected') === 'true');
+    } finally {
+      await close();
+    }
+  });
+
   /** The words, split after a space, a slash or a hyphen, whose letters a text node of `selector` shows on more than one line. */
   const brokenWords = (page: Page, selector: string) =>
     page.evaluate((sel) => {
