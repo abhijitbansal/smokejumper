@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -32,6 +32,40 @@ it('writeStorageState replaces an existing file that had a wider mode, and the n
 
   expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(STATE);
   expect((await stat(file)).mode & 0o777).toBe(0o600);
+});
+
+it('writeStorageState does not write through a symlink planted where a temp file named by the process id would be', async () => {
+  const root = await makeTempDir('sj-state-');
+  const file = join(root, 'user.json');
+  const elsewhere = join(root, 'elsewhere');
+  await writeFile(elsewhere, 'untouched');
+  await symlink(elsewhere, `${file}.${process.pid}.tmp`);
+
+  await writeStorageState(file, STATE);
+
+  expect(await readFile(elsewhere, 'utf8')).toBe('untouched');
+  expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(STATE);
+});
+
+it('writeStorageState is 0600 also when a leftover temp file of this process id had a wider mode', async () => {
+  const root = await makeTempDir('sj-state-');
+  const file = join(root, 'user.json');
+  await writeFile(`${file}.${process.pid}.tmp`, 'leftover', { mode: 0o644 });
+
+  await writeStorageState(file, STATE);
+
+  expect((await stat(file)).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(STATE);
+});
+
+it('writeStorageState run twice at once on one path leaves a whole file', async () => {
+  const root = await makeTempDir('sj-state-');
+  const file = join(root, 'user.json');
+
+  await Promise.all([writeStorageState(file, STATE), writeStorageState(file, STATE)]);
+
+  expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(STATE);
+  expect(await readdir(root)).toEqual(['user.json']);
 });
 
 it('writeStorageState twice with the same state leaves the same bytes', async () => {
