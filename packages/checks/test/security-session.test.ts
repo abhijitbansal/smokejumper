@@ -208,6 +208,9 @@ describe('security session', () => {
       ['no list of resources', { ...EMPTY_DOM, subresources: 'http://x.test/' }],
       ['a form action that is not a string', { ...EMPTY_DOM, formActions: [1] }],
       ['more resources than the read can return', { ...EMPTY_DOM, subresources: Array.from({ length: 501 }, (_, i) => `http://h${i}.test/a`) }],
+      // the read cuts both in the page, with a `slice` that the page can replace
+      ['more HTML than the read can return', { ...EMPTY_DOM, html: 'x'.repeat(2_000_001) }],
+      ['more ignored text than the read can return', { ...EMPTY_DOM, ignoredText: 'x'.repeat(2_000_001) }],
     ])('a DOM read that gives %s is a warning, and the rest is still reported', async (_name, read) => {
       expect(await run(read, (fake) => fake.respond(Promise.resolve(SERVER)))).toEqual({
         targets: ['server-disclosure x-powered-by'],

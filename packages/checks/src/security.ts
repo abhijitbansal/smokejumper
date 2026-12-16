@@ -192,7 +192,7 @@ class SecuritySession implements CheckSession {
     this.pageUrl = page.url();
     try {
       const read = await this.readDom(page);
-      if (isDomRead(read)) this.dom = read;
+      if (isDomRead(read, MAX_SCANNED_HTML_CHARS)) this.dom = read;
       else this.notes.push('security: the page could not be read: it gave an unexpected result');
     } catch (e) {
       this.notes.push(`security: the page could not be read: ${redactText(firstLine(e))}`);

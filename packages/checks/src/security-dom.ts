@@ -21,12 +21,15 @@ export const MAX_DOM_URLS = 500;
 
 const isTextList = (value: unknown): boolean => Array.isArray(value) && value.length <= MAX_DOM_URLS && value.every((item) => typeof item === 'string');
 
-/** The read runs in the page's own world, so a page can change what comes back: nothing is used unchecked. */
-export function isDomRead(value: unknown): value is SecurityDomRead {
+/**
+ * The read runs in the page's own world, so a page can change what comes back, `slice` included: nothing is used
+ * unchecked, and `maxChars` is the length each text was to be cut to.
+ */
+export function isDomRead(value: unknown, maxChars: number): value is SecurityDomRead {
   if (typeof value !== 'object' || value === null) return false;
   const read = value as Record<keyof SecurityDomRead, unknown>;
   return (
-    [read.html, read.ignoredText].every((text) => typeof text === 'string') &&
+    [read.html, read.ignoredText].every((text) => typeof text === 'string' && text.length <= maxChars) &&
     [read.truncated, read.metaCsp, read.metaUpgrades, read.metaReferrer].every((flag) => typeof flag === 'boolean') &&
     isTextList(read.subresources) &&
     isTextList(read.formActions)
