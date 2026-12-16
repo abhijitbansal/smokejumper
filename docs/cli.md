@@ -183,7 +183,7 @@ Exit 1, nothing saved, and an existing state file is left as it was:
 - `Chrome took too long to answer`, `Chrome did not open a tab for the page`, `Chrome could not be read`, `the page did not open in Chrome`, `the endpoint did not give a Chrome address on this computer`, `the endpoint named a Chrome on another port than the one asked`.
 - `no cookies or localStorage for <origins> in Chrome: sign in there, then run this again` (from `login`: `... when the window closed: sign in before you close it`).
 - `not signed in to <origin>: ... it still goes to its login page`, `... it goes to another origin, likely a sign-in there`, or `... it answers 401 or 403`.
-- `could not confirm the sign-in for <origin> (<why>), so <file> was left as it was: ...`: there was a state file and the check did not pass.
+- `could not confirm the sign-in for <origin> (<why>), so <file> was left as it was: ...`: there was a state file and the check did not pass. When `baseURL` is a login path the check is never run, so this same sentence ends the command with exit 2 before Chrome is asked or the window opens, not exit 1.
 - `the check of <origin> left no sign-in for <origins>`: the visit cleared the sign-in.
 - `could not check the sign-in for <origin>: the browser for the check did not accept the saved state`, or `... the browser for the check was closed before it finished`.
 - `login` only: `the page did not open`, `the window was not closed within 15 minutes`, `the browser was closed before the sign-in could be read`, `the sign-in window could not be read`.
