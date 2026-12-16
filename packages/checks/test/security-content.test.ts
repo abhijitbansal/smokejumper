@@ -132,6 +132,20 @@ describe('secret-in-url', () => {
     },
   );
 
+  // a host is cut at 260 characters, after it is masked: cut first, a token across the cut has no shape and prints
+  it('masks a secret in a host before it cuts the host', () => {
+    const token = 'gh' + 'p_' + 'a1b2'.repeat(9);
+    const [issue] = auditRequestUrls([`https://${'a'.repeat(250)}.${token}.test/p?x=${aws}`], scope);
+    expect(issue?.subject).toMatch(/^a{250}\.ghp_…REDA…\[\+9 characters #[0-9a-f]{8}\]$/);
+    for (const text of texts(issue as SecurityIssue)) expect(text).not.toContain('ghp_a1b2');
+  });
+
+  it('shows a host of 260 characters whole and cuts one of 261', () => {
+    const at = (length: number): SecurityIssue | undefined => auditRequestUrls([`https://${'a'.repeat(length - 5)}.test/p?x=${aws}`], scope)[0];
+    expect(at(260)?.subject).toBe(`${'a'.repeat(255)}.test`);
+    expect(at(261)?.subject).toMatch(/^a{256}\.tes…\[\+1 characters #[0-9a-f]{8}\]$/);
+  });
+
   it('reports a Google key sent to a host that is not Google', () => {
     expect(targets(auditRequestUrls([`https://third.example.test/p?data=${google}`], scope))).toEqual(['third.example.test data']);
   });

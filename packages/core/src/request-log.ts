@@ -1,9 +1,10 @@
 import type { Page, Request as PwRequest } from 'playwright';
-import { capText, redactText } from './redact';
+import { capText } from './redact';
 
 /** The most characters of a URL or a header value that the log keeps: a page chooses both, and the log is one string. */
 const MAX_LOGGED_CHARS = 10_000;
-const logged = (text: string): string => capText(redactText(text), MAX_LOGGED_CHARS);
+/** Redacted, then cut: `capText` does both, in that order. */
+const logged = (text: string): string => capText(text, MAX_LOGGED_CHARS);
 
 export interface RequestTiming {
   dnsMs: number | null;

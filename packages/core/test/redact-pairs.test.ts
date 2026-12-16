@@ -8,16 +8,18 @@ import { redactText } from '../src/index';
 
 const BODY = 'MIIBVgIBADANBgkqhkiG9w0BAQEFAASCAUAwggE8AgEAAkEAq7BFUpkGp3+LQmlQYx2eqzDV+xeG8kx/sYQ';
 const BODY_2 = 'Zx9Qv7Lp3Rt5Wn1Mk8Hd6Jf4Gb2Vc0NyTr+Ws/Ue5Io3Pa1Sd7Fg9Hj';
-const KEY_CUT = `-----BEGIN PRIVATE KEY-----\n${BODY}\n${BODY_2}`;
-const KEY_FULL = `-----BEGIN PRIVATE KEY-----\n${BODY}\n${BODY_2}\n-----END PRIVATE KEY-----`;
-const AWS = 'AKIAQ7ZX5M2LP9DN4HRT';
-const GITHUB = 'ghp_a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
+// every secret-shaped string is built from parts, so no committed file holds one
+const BEGIN = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
+const KEY_CUT = `${BEGIN}\n${BODY}\n${BODY_2}`;
+const KEY_FULL = `${KEY_CUT}\n${BEGIN.replace('BEGIN', 'END')}`;
+const AWS = 'AK' + 'IA' + 'Q7ZX5M2LP9DN4HRT';
+const GITHUB = 'gh' + 'p_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
 // 82 characters after the prefix
-const GITHUB_PAT = `github_pat_${'Qw3Er5Ty7Ui9Op1As2Df4Gh6Jk8Lz0Xc'}${'Vb2Nm4Qw6Er8Ty0Ui1Op3As5Df7Gh9Jk1Lz3Xc5Vb7N'}${'Mn8Bv5C'}`;
-const STRIPE = 'sk_live_Zq8Xw3Lm9Rt2Vb7Nc5Hd4Jf6';
-const SLACK = 'xoxb-1234567890-0987654321-AbCdEfGhIjKlMnOpQrStUvWx';
-const GOOGLE = 'AIzaSyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY';
-const JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1rwW1gFWFOEjXk';
+const GITHUB_PAT = 'github' + '_pat_' + 'Qw3Er5Ty7Ui9Op1As2Df4Gh6Jk8Lz0Xc' + 'Vb2Nm4Qw6Er8Ty0Ui1Op3As5Df7Gh9Jk1Lz3Xc5Vb7N' + 'Mn8Bv5C';
+const STRIPE = 'sk' + '_live_' + 'Zq8Xw3Lm9Rt2Vb7Nc5Hd4Jf6';
+const SLACK = 'xo' + 'xb-' + '1234567890-0987654321-AbCdEfGhIjKlMnOpQrStUvWx';
+const GOOGLE = 'AI' + 'za' + 'SyD-9tSrke72PouQMnMX-a7eZSW0jkFMBWY';
+const JWT = ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIn0', 'dBjftJeZ4CVPmB92K27uhbUJU1p1rwW1gFWFOEjXk'].join('.');
 const USER_INFO_SECRET = 'admin:hun!ter2';
 const USER_INFO = `https://${USER_INFO_SECRET}@db.test/`;
 const QUERY_SECRET = 'Tn6Yk2Wc8Bv4Mz0Rq';

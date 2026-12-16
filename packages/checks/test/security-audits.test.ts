@@ -137,6 +137,35 @@ describe('cookie-flags', () => {
   it('names the cookie and the flags, in order', () => {
     expect(auditCookies([cookie('sid')], true)[0]?.message).toBe('cookie-flags: the cookie "sid" is set without Secure, HttpOnly and SameSite');
   });
+
+  it('shows a name of 80 characters whole and cuts one of 81, saying how many it left out', () => {
+    expect(auditCookies([cookie('a'.repeat(80))], true).map((i) => i.target)).toEqual(['a'.repeat(80)]);
+    const [cut] = auditCookies([cookie('a'.repeat(100))], true);
+    expect(cut?.target).toMatch(/^a{80}…\[\+20 characters #[0-9a-f]{8}\]$/);
+    // a suppression that spells the whole name no longer matches the target
+    expect(cut?.target).not.toBe('a'.repeat(100));
+    expect(cut?.subject).toBe(cut?.target);
+  });
+
+  // a secret used as a name is cut after it is masked: cut first, its shape is gone and what is left prints
+  it('masks a fine-grained GitHub token that is the name of the cookie, whose cut would fall inside it', () => {
+    const name = 'github' + '_pat_' + 'A1b2C3d4'.repeat(10) + 'Xy'; // 11 + 82 characters
+    const [issue] = auditCookies([cookie(name)], true);
+    expect(issue?.message).toBe('cookie-flags: the cookie "gith…REDACTED" is set without Secure');
+    expect(issue?.target).toBe('gith…REDACTED');
+  });
+
+  it('masks a GitHub token that is the name of the cookie, though it is shorter than the cut', () => {
+    const [issue] = auditCookies([cookie('gh' + 'p_' + 'a1B2'.repeat(9))], true);
+    expect(issue?.message).toBe('cookie-flags: the cookie "ghp_…REDACTED" is set without Secure');
+  });
+
+  it('masks a JWT that is the name of the cookie, whose cut would fall in its payload', () => {
+    const jwt = ['eyJ' + 'hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9', 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ', 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c'].join('.');
+    expect(jwt.length).toBeGreaterThan(110);
+    const [issue] = auditCookies([cookie(jwt)], true);
+    expect(issue?.message).toBe('cookie-flags: the cookie "eyJh…REDACTED" is set without Secure');
+  });
 });
 
 describe('open-cors', () => {

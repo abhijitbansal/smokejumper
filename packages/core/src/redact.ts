@@ -228,13 +228,16 @@ export function redactAndCut(text: string, shown: number): string {
 }
 
 /**
- * `text` cut to its first `max` characters, saying how many were left out; the short hash of the whole text keeps two
- * cut values apart. Cut only what is already redacted: a secret across the cut has no shape any more.
+ * `text` cut to its first `max` characters, saying how many were left out; the short hash of what is cut keeps two cut
+ * values apart. The text is redacted first and cut second, here and nowhere else (D291): a secret across a cut has no
+ * shape any more, so every place that shortens a name, a host, a path or a preview calls this and never `slice`. A text
+ * within `max` is redacted too, so a name that is a secret is masked whether it is cut or not.
  */
 export function capText(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const mark = createHash('sha256').update(text).digest('hex').slice(0, 8);
-  return `${text.slice(0, max)}…[+${text.length - max} characters #${mark}]`;
+  const safe = redactText(text);
+  if (safe.length <= max) return safe;
+  const mark = createHash('sha256').update(safe).digest('hex').slice(0, 8);
+  return `${safe.slice(0, max)}…[+${safe.length - max} characters #${mark}]`;
 }
 
 /** A copy of `value` with `change` applied to every string in it (object keys are kept as they are). */
@@ -252,7 +255,7 @@ export function redactDeep<T>(value: T): T {
   return mapStrings(value, redactText);
 }
 
-/** A copy of `value` with `capText` applied to every string in it. */
+/** A copy of `value` with `capText` applied to every string over `max` characters (a shorter one is not cut, so it is left to its own redaction). */
 export function capDeep<T>(value: T, max: number): T {
-  return mapStrings(value, (text) => capText(text, max));
+  return mapStrings(value, (text) => (text.length <= max ? text : capText(text, max)));
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
-import { redactAndCut, redactDeep, redactText } from '../src/index';
+import { createHash } from 'node:crypto';
+import { capText, redactAndCut, redactDeep, redactText } from '../src/index';
 import { isSensitiveQueryName } from '../src/redact';
 
 // built from parts, so no committed file holds a secret-shaped string
@@ -158,6 +159,64 @@ describe('redactAndCut', () => {
 
   it('shows nothing of one token that is longer than what is searched', () => {
     expect(redactAndCut('k'.repeat(100_001), SHOWN)).toBe('...');
+  });
+});
+
+// Playwright quotes an element in an error with its attributes cut at 500 characters and its text at 50, each with `…`
+describe('redactText on a secret that a library cut with an ellipsis', () => {
+  const START = 'gh' + 'p_' + 'a1B2a1B2a1B2a1B2a1B2';
+
+  it('masks the prefix of a token cut at the start of an element preview', () => {
+    expect(redactText(`strict mode violation: <code>Your key: ${START}…</code> resolved to 2 elements`)).toBe(
+      'strict mode violation: <code>Your key: ghp_…REDACTED…</code> resolved to 2 elements',
+    );
+  });
+
+  it('masks the prefix of a JWT cut inside its payload', () => {
+    expect(redactText(`<a data-token="${JWT.slice(0, 25)}…" id="x">`)).toBe('<a data-token="eyJa…REDACTED…" id="x">');
+  });
+
+  it('masks a secret cut with three dots as well', () => {
+    expect(redactText(`<input value="${START}...">`)).toBe('<input value="ghp_…REDACTED...">');
+  });
+
+  it('is idempotent and leaves the ellipsis of a mask alone', () => {
+    const once = redactText(`<code>${START}…</code>`);
+    expect(redactText(once)).toBe(once);
+  });
+
+  it('leaves a prefix that is not cut, and an ellipsis that follows other text, as they are', () => {
+    expect(redactText('docs say a token starts with ghp_ and then a long run')).toBe('docs say a token starts with ghp_ and then a long run');
+    expect(redactText('loading… please wait')).toBe('loading… please wait');
+  });
+});
+
+describe('capText', () => {
+  const SHOWN = 40;
+
+  it('leaves a text within the limit whole', () => {
+    expect(capText('y'.repeat(SHOWN), SHOWN)).toBe('y'.repeat(SHOWN));
+  });
+
+  it('cuts a longer text and says how many characters it left out, with a hash of the whole', () => {
+    expect(capText('y'.repeat(SHOWN + 7), SHOWN)).toBe(`${'y'.repeat(SHOWN)}…[+7 characters #${createHash('sha256').update('y'.repeat(SHOWN + 7)).digest('hex').slice(0, 8)}]`);
+  });
+
+  it('masks a JWT that the cut would split, and shows what is left of the room', () => {
+    const out = capText(`${'x '.repeat(10)}${JWT} tail`, SHOWN);
+    expect(out).toBe(`${'x '.repeat(10)}eyJa…REDACTED tail`);
+  });
+
+  it('masks a token that the cut would split before its shape is whole', () => {
+    const token = 'gh' + 'p_' + 'a1B2'.repeat(9);
+    const out = capText(`${'x'.repeat(20)} ${token}`, SHOWN);
+    expect(out).toBe(`${'x'.repeat(20)} ghp_…REDACTED`);
+  });
+
+  it('masks a secret in a text that stays over the limit once it is masked, and cuts only what is masked', () => {
+    const out = capText(`${'x '.repeat(30)}${JWT}`, SHOWN);
+    expect(out.startsWith(`${'x '.repeat(20)}…[+`)).toBe(true);
+    expect(out).not.toContain('eyJ');
   });
 });
 
