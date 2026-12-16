@@ -57,6 +57,8 @@ export interface PagePassInput {
   linkOrigins?: string[];
   /** The pass belongs to a crawl: a landing hint names the start URL, not `baseURL` (D228). */
   crawl?: boolean;
+  /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
+  signInAgain?: string;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
   fullPage?: boolean;
   /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check uses `DEFAULT_PERF`. */
@@ -264,7 +266,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         },
       });
     }
-    if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url(), { crawl: input.crawl === true }) });
+    if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url(), { crawl: input.crawl === true, signInAgain: input.signInAgain }) });
     const metrics: Record<string, number | null> = {};
     for (const { plugin, session } of landing === null ? sessions : []) {
       try {

@@ -195,6 +195,8 @@ export interface AuthStates {
    * when the state has no setup script and cannot be refreshed.
    */
   refresh?(name: string): Promise<string | null>;
+  /** True when the state's entry names a `setup` script. */
+  hasSetup?(name: string): boolean;
 }
 
 export interface SpecTarget {

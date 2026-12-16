@@ -194,6 +194,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   }
   const sentToLogin = (found: RunOutcome['findings'] | PagePassResult['findings']): boolean =>
     found.some((f) => f.checkId === 'page' && f.target === 'redirected-to-login');
+  /**
+   * The spec's auth state when it has no `setup` script, so only `auth from-chrome` or `login` can renew it: a login
+   * redirect then names the command. Not told from `refresh()` returning null, which also means "this run made the state".
+   */
+  const byHandState = (authName: string | undefined): string | undefined =>
+    authName !== undefined && deps.auth?.hasSetup?.(authName) === false ? authName : undefined;
 
   // Progress: one `deps.log.info` line per finished pass, numbered out of the passes scheduled so far (a crawl adds
   // a round of passes at a time). A pass's warnings stream through `deps.log.debug`, so `--verbose` shows them as
@@ -234,9 +240,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     const authName = job.spec?.frontmatter.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+    const signInAgain = byHandState(authName);
     const key = job.key;
     const pass = (state: string | undefined) =>
       runPagePass({
+        ...(signInAgain !== undefined ? { signInAgain } : {}),
         browser,
         route: job.route,
         url: job.url,
@@ -299,8 +307,10 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     const authName = spec.frontmatter.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+    const signInAgain = byHandState(authName);
     const pass = (state: string | undefined) =>
       runFlowPass({
+        ...(signInAgain !== undefined ? { signInAgain } : {}),
         browser,
         spec,
         baseURL: plan.baseURL,

@@ -77,7 +77,7 @@ export function createAuthStates(
     }
     if (!entry.setup) {
       throw new ConfigError(
-        `auth state "${name}": ${entry.storageState} does not exist and no setup script is configured`,
+        `auth state "${name}": ${entry.storageState} does not exist and no setup script is configured. Run smokejumper auth from-chrome ${name} to save one, or add a setup script`,
       );
     }
     createdThisRun.add(name);
@@ -86,6 +86,7 @@ export function createAuthStates(
   }
 
   return {
+    hasSetup: (name: string): boolean => entryFor(name).setup !== undefined,
     storageStatePath(name: string): Promise<string> {
       let p = pending.get(name);
       if (!p) {

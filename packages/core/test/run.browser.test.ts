@@ -1349,6 +1349,41 @@ describe('executeRun', () => {
       expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating, f.specId])).toEqual([['page', 'redirected-to-login', true, 'members']]);
       expect(outcome.warnings).toContain('auth state "user" looked expired (/members was sent to the login page); setup ran again');
     });
+
+    const SIGN_IN_AGAIN = '. Run smokejumper auth from-chrome user to sign in again.';
+    const PLAIN_END = 'or refresh the saved one if it expired)';
+
+    /** The `page` messages of /members when the saved state is stale and its entry names no setup script. */
+    const staleWithoutSetup = async (frontmatter: string) => {
+      await fresh();
+      await mkdir(join(root, '.auth'), { recursive: true });
+      await writeFile(join(root, '.auth', 'user.json'), JSON.stringify({ cookies: [], origins: [] }));
+      const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+      const spec = mkSpec('members', frontmatter);
+      const outcome = await executeRun(basePlan({ targets: [{ spec, url: '/members', viewports: [375, 1440], flowViewport: null }] }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+        auth: createAuthStates(config, { browser, baseURL: server.url }),
+      });
+      expect(outcome.findings.map((f) => f.target)).toEqual(['redirected-to-login', 'redirected-to-login']);
+      return outcome.findings.map((f) => f.message);
+    };
+
+    it('a page of a spec whose state has no setup script and lands on the login page says how to sign in again', async () => {
+      const messages = await staleWithoutSetup('route: /members\npurpose: p\nauth: user\nstatus: approved');
+      expect(messages.map((m) => m.endsWith(`${PLAIN_END}${SIGN_IN_AGAIN}`))).toEqual([true, true]);
+    });
+
+    it('a spec without auth gets no such sentence', async () => {
+      const messages = await staleWithoutSetup('route: /members\npurpose: p\nstatus: approved');
+      expect(messages.map((m) => m.endsWith(PLAIN_END))).toEqual([true, true]);
+    });
+
+    it('a state with a setup script gets no such sentence (control)', async () => {
+      const { outcome } = await expiredLogin('/setup-stale');
+      expect(outcome.findings.map((f) => f.message.endsWith(PLAIN_END))).toEqual([true, true, true]);
+    });
   });
 
   describe('a spec without auth that is sent to the login page (Review Focus 1)', () => {
@@ -2379,6 +2414,37 @@ describe('createAuthStates', () => {
     );
     expect(error).toBeInstanceOf(ConfigError);
     expect((error as Error).message).toBe('auth state "user": setup script smokejumper/missing.setup.ts not found');
+  });
+
+  it('a missing state file with no setup script names the command that makes one', async () => {
+    const root = await makeTempDir('sj-auth-');
+    const config = resolveConfig({ baseURL: server.url, auth: { manual: { storageState: '.auth/manual.json' } } }, root, null);
+    const error = await createAuthStates(config, { browser, baseURL: server.url })
+      .storageStatePath('manual')
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toBe(
+      'auth state "manual": .auth/manual.json does not exist and no setup script is configured. Run smokejumper auth from-chrome manual to save one, or add a setup script',
+    );
+  });
+
+  it('hasSetup says whether an entry names a script', async () => {
+    const root = await makeTempDir('sj-auth-');
+    const config = resolveConfig(
+      {
+        baseURL: server.url,
+        auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' }, manual: { storageState: '.auth/manual.json' } },
+      },
+      root,
+      null,
+    );
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    expect([states.hasSetup?.('user'), states.hasSetup?.('manual')]).toEqual([true, false]);
+    expect(() => states.hasSetup?.('admin')).toThrow(ConfigError);
+    expect(() => states.hasSetup?.('admin')).toThrow(/unknown auth state "admin"/);
   });
 
   it('throws ConfigError for an unknown name (listing the keys) and for a missing file without setup', async () => {

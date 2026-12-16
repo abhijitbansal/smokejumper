@@ -39,6 +39,8 @@ export interface FlowPassInput {
   checks: CheckPlugin[];
   checksConfig?: ChecksConfig;
   storageState?: string;
+  /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
+  signInAgain?: string;
   /** Paths that count as the login page (landing on one gates the pass); default `DEFAULT_LOGIN_PATHS`. */
   loginPaths?: string[];
   /** Config `http` (D154): headers for the page's origin, basic-auth credentials, the TLS opt-out. */
@@ -282,7 +284,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${message}`)));
     }
     if (landing !== null) {
-      const finding = landingFinding(landing, url, page.url());
+      const finding = landingFinding(landing, url, page.url(), { signInAgain: input.signInAgain });
       raw.push({ ...finding, route, url, viewport: input.width, specId: spec.id, evidence: {} });
       unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${finding.message}`)));
     }
