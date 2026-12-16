@@ -263,7 +263,8 @@ async function orNothingSaved<T>(why: string, step: () => T | Promise<T>): Promi
 const EMPTY_ANSWER = {
   responseCode: 200,
   responseHeaders: [{ name: 'content-type', value: 'text/html' }],
-  body: Buffer.from('<!doctype html><title></title>').toString('base64'),
+  // with an icon of its own, so Chrome does not go to the site for /favicon.ico
+  body: Buffer.from('<!doctype html><link rel="icon" href="data:,"><title></title>').toString('base64'),
 };
 
 /**

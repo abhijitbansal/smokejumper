@@ -270,7 +270,8 @@ describe('importFromChrome', () => {
         requestId: 'r1',
         responseCode: 200,
         responseHeaders: [{ name: 'content-type', value: 'text/html' }],
-        body: Buffer.from('<!doctype html><title></title>').toString('base64'),
+        // the icon link keeps Chrome from asking the site for /favicon.ico, outside the tab's interception
+        body: Buffer.from('<!doctype html><link rel="icon" href="data:,"><title></title>').toString('base64'),
       },
     ]);
   });
