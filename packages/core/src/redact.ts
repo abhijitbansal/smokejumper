@@ -185,7 +185,9 @@ function encodedSecretSpans(text: string): Span[] {
  * fragment) or a `;` before a plain name (`;jsessionid=x`); a name may end in `[sub]` after `?` or `&`. Then every secret
  * known by its shape is masked (`maskSecrets`), and a path segment or value that is such a secret only once it is
  * percent-decoded (up to 3 times) is replaced whole. Other text is returned as it is, and the work is linear in the
- * text. Idempotent.
+ * text. Idempotent for almost every text, not for all: `?token=https://u:p&:@.#-9` gives `?token=REDACTED@.#-9`, and a
+ * second pass gives `?token=REDACTED#-9`. A caller that needs a fixed point (`capText`, `redactAndCut`) masks its result
+ * once more, which holds for the texts its tests sweep, not for every text.
  *
  * It never throws and never lets unsearched text through: a text past `MAX_SEARCH_CHARS` is cut and says so, and one
  * that still overruns the pattern engine is replaced whole.

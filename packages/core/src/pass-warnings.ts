@@ -6,7 +6,7 @@ export interface PassWarning {
   message: string;
 }
 
-/** How the warning of a page that stopped answering begins (D291): it is the cause of an exit code 3, so it is shown first. */
+/** How the warning of a page that stopped answering begins (D291): it is usually the cause of an exit code 3 (not when only the links, the page size or a crop were lost), so it is shown first. */
 export const STALL_WARNING_PREFIX = 'the page did not answer a read';
 
 /**
