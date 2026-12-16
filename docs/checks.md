@@ -46,7 +46,7 @@ No check measures a page that landed somewhere else (`collect` and `evaluate` ar
 
 ## One row per fix: a defect that a template repeats
 
-A footer with a contrast problem is one defect on every route, and it has one fix; so is a header that no route sends, which the `security` check reports as one row. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (the axe rule id for `a11y`, empty for other checks), without the route. The Overview and Findings tabs of `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
+A footer with a contrast problem is one defect on every route, and it has one fix; so is a header that no route sends, which the `security` check reports as one row. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (`details.ruleId`: the axe rule id of `a11y`, the rule of `perf` and `security`; empty for a check that sets none), without the route. The Overview and Findings tabs of `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
 
 ## One finding across viewports
 
@@ -215,10 +215,10 @@ Seven rules about what a page gives away or leaves open. Advisory: every finding
 
 | Rule | Severity | Fires when | Does not fire on |
 | --- | --- | --- | --- |
-| `secret-in-url` | high | A request URL, to any origin, holds a JWT in its path or in a parameter. Or a parameter with a credential name (it holds `token`, `key`, `secret`, `sig`, `code`, `auth`, `session`, `passw`, `pwd`, `credential`, `jwt`, `bearer`, `otp` or `nonce`) goes to an origin that is not the page's and not in `apiOrigins`, with a value that is one token of 16 characters or more. | A credential parameter sent to the app's own origin or an `apiOrigins` one; the parameters `code` and `state` of an OAuth redirect (their JWT is reported only when it goes to another origin). |
-| `secret-in-page` | high | The HTML of the loaded page, inline scripts included, or a console message holds a PEM private key with its body, an AWS access key id, a GitHub token, a Stripe live secret key, a Slack token or a Google API key. | A JWT; a publishable or test-mode key; a key id that also stands in a `code` or `pre` marked `data-smokejumper-ignore`; a private key header with no key after it. |
-| `mixed-content` | high | An `https` page loads an `http:` resource, or has a form that posts to one. | An `http` page; a loopback resource; a navigation of the page itself. |
-| `cookie-flags` | medium | A response of the page's origin sets a cookie with no `Secure` on `https`; or a cookie named like a session (`session`, `auth`, `token`, `jwt`, `sid`) with no `HttpOnly` or no `SameSite`. | `HttpOnly` and `SameSite` of other names, and of CSRF cookies (`csrf`, `xsrf`); a cookie being deleted; a cookie of another origin. |
+| `secret-in-url` | high | A request URL, to any origin, holds a secret of a known shape (the kinds of `secret-in-page`, or a JWT) in its path or in a parameter. Or a parameter with a credential name goes to an origin that is not the page's and not in `apiOrigins`, with a value that is one token of 16 characters or more. A credential name is a whole name such as `key`, `apikey`, `auth`, `sig` or `sessionid`, or has `token`, `secret`, `password`, `passwd`, `pwd`, `passcode`, `jwt`, `bearer`, `credential`, `apikey` or `signature` as a word (`access_token`, `clientSecret`). | A credential parameter sent to the app's own origin or an `apiOrigins` one; `code` and `state` of an OAuth redirect (their secret is reported only when it goes to another origin); values that are public by design (`code_challenge`, `nonce`, `sentry_key`, `id_token_hint`, a `pk_live_` or `pk_test_` key, a Google key sent to a Google host); the signature of a presigned URL (S3, Google Storage, CloudFront, Azure); page and idempotency tokens; names such as `author`, `design` or `keyword`. |
+| `secret-in-page` | high, medium for a Google API key | The HTML of the loaded page, inline scripts included, or a console message holds a PEM private key with its body, an AWS access key id, a GitHub token, a Stripe live secret key, a Slack token or a Google API key. | A JWT; a publishable or test-mode key; a key id that also stands in a `code` or `pre` marked `data-smokejumper-ignore`; a private key header with no key after it. |
+| `mixed-content` | high | An `https` page loads an `http:` URL (`src`, `srcset`, `poster`, `data`, a stylesheet, or a request it made), or has a form that posts to one (`action` or `formaction`). | An `http` page; a page whose CSP holds `upgrade-insecure-requests`, under which the browser asks over `https`; a loopback host (`localhost`, `*.localhost`, `127.x`, `[::1]`); a navigation of the page itself. |
+| `cookie-flags` | medium | A response of the page's origin sets a cookie with no `Secure` on `https`; or a cookie named like a session (`session`, `sid`, `token`, `auth`, `oauth`, `jwt`, `sso`) with no `HttpOnly` or no `SameSite` (`Lax`, `Strict` or `None`). | `HttpOnly` and `SameSite` of other names, and of CSRF cookies (`csrf`, `xsrf`); a cookie being deleted; a cookie a load balancer or CDN sets (`AWSALB*`, `AWSELB*`, `ARRAffinity*`, `ApplicationGatewayAffinity*`, `GCLB`, `__cf_bm`, `_cfuvid`, `cf_clearance`); a cookie of another origin. |
 | `missing-headers` | low | The document response lacks one of the five below. | See below. |
 | `open-cors` | medium | A response of the page's origin or an `apiOrigins` one sends `Access-Control-Allow-Origin: *` together with `Access-Control-Allow-Credentials: true`. | `*` with no credentials; an echoed request origin. |
 | `server-disclosure` | info | A response of the page's origin sends `X-Powered-By`, or a `Server` or `X-AspNet-Version` header with a version number. | `Server` with no version number. |
@@ -233,21 +233,27 @@ Seven rules about what a page gives away or leaves open. Advisory: every finding
 | `strict-transport-security` | No `Strict-Transport-Security`. | On `http`, or with `--dev-server`. |
 | `referrer-policy` | No `Referrer-Policy` header and no `referrer` `meta`. | |
 
-Every finding has a target, which makes its fingerprint and its row, and a subject, which a suppression glob matches. Neither holds the route, a header value or a cookie value.
+The header rules check that a header is there, not how strong it is: `Strict-Transport-Security: max-age=0`, `Referrer-Policy: unsafe-url`, `X-Frame-Options: ALLOWALL` and `frame-ancestors *` count as set. A browser refuses `*` together with credentials, so `open-cors` points at a setting that does not do what it says rather than at an open door.
 
-| Rule | Target | Subject |
+Every finding has a target, which makes its fingerprint and its row, and a subject, which a suppression glob matches. Neither holds the route, a header value or a cookie value. The target starts with the rule id, so two rules never share a row.
+
+| Rule | Target after the rule id | Subject |
 | --- | --- | --- |
-| `secret-in-url` | the host and the parameter name, or `jwt` for a path | the host |
+| `secret-in-url` | the host and the parameter name, or the kind of secret for one in the path | the host |
 | `secret-in-page` | the kind, for example `aws-access-key-id` | the same |
-| `mixed-content` | the host and path, after `form ` for a form | the host and path |
+| `mixed-content` | the host, after `form ` for forms | the host |
 | `cookie-flags` | the cookie name | the same |
 | `missing-headers` | the header id | the same |
-| `open-cors` | the path, or host and path for an `apiOrigins` response | the same |
+| `open-cors` | `same-origin`, or the host of an `apiOrigins` response | the same |
 | `server-disclosure` | the header name, in lower case | the same |
+
+`mixed-content` and `open-cors` make one row per host or origin, not per file or path: the message gives the count and the first path.
 
 A message starts with the rule id: `secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED`, `cookie-flags: the cookie "sid" is set without HttpOnly and SameSite`. `details` is `{ ruleId, subject, devServer }`, plus `kind` for a secret and `missing` for a cookie.
 
-**A secret is never printed.** The check keeps no header value and no cookie value. A URL in a message is its origin, its path and the one parameter at fault with the value removed. A secret known by its shape (the kinds above, and JWTs) is masked to its first 4 characters and `…REDACTED` in the reports, the request logs and the progress and warning lines of the CLI, whichever check quotes it; a part of a URL that holds one only when percent-decoded becomes `REDACTED`. Screenshots and traces show the page as it is.
+**What is printed.** The check keeps no header value and no cookie value. A URL in a message is its origin, its path and the one parameter at fault with the value removed; in the path, a run of 16 or more letters and digits becomes `REDACTED`, as does a segment of 20 or more characters with a `:`. A secret known by its shape (the kinds above, and JWTs) is masked to its first 4 characters and `…REDACTED` in the reports, the request logs and the progress and warning lines of the CLI, whichever check quotes it, also right after an escape such as `\n` and before a long message is cut short; a part of a URL that holds one only when percent-decoded becomes `REDACTED`. At most 8 MB of one string are searched, and the rest is not shown. Screenshots and traces show the page as it is, so a page whose only findings are `security` ones saves no trace. The forms that are not recognised are listed under [Known limitations](#known-limitations).
+
+The check cannot fail a run: what it cannot read, and a page that gets in its way, is a warning.
 
 Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<rule> <subject glob>`, for example `secret-in-page google-api-key` ([specs.md](specs.md#securityignore-rule-ids)). Switch the whole check, or one rule, off for every page with `checks.security` in the config ([config.md](config.md#checks)). With `--dev-server` the check does not ask for a CSP or HSTS; `details.devServer` says so.
 
@@ -255,8 +261,11 @@ Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<
 
 - `security` sees page passes only: the cookies and responses of a sign-in flow are not read.
 - `mixed-content`, the `Secure` half of `cookie-flags` and `strict-transport-security` fire on `https` only, so a run against `http://localhost` cannot report them.
-- A key that is public by design (a Google browser key, a Firebase web config) still fires `secret-in-page`; suppress it in the spec.
-- `secret-in-page` scans the loaded DOM, not the bytes the server sent: a shadow root is not scanned, only the first 2 MB of HTML and the first 500 console messages are, and an encoded secret in the page or the console (percent-encoded, base64) is not recognised.
+- A key that is public by design (a Google browser key, a Firebase web config) still fires `secret-in-page`, at `medium`; suppress it in the spec.
+- `secret-in-page` scans the loaded DOM, not the bytes the server sent: a shadow root is not scanned, only the first 2 MB of HTML and the first 500 console messages are (20,000 characters of each, 2 MB in all), and an encoded secret in the page or the console (percent-encoded, base64) is not recognised.
+- Secrets are not recognised, and so not masked either, when written as a PGP private key block, as a private key in a JSON array of lines or quoted with `> `, as a JWT wrapped over lines, with an empty signature or right after a `_`, or split by spaces.
+- WebSocket URLs (`ws:`, `wss:`) are not read by `secret-in-url` or `mixed-content`.
+- Chromium asks over `https` for an `http:` image, audio or video by itself; `mixed-content` reports the URL in the page all the same.
 - A server that echoes the request's origin back with credentials is not reported by `open-cors`: a passive reader cannot tell it from an allow list.
 - A baseline entry for `cookie-flags` is per cookie name, so it also covers a flag the cookie loses later.
 - A broken image preloaded by a `<Link>` prefetch can be reported on the linking route (D96, under failed-requests).

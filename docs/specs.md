@@ -293,10 +293,10 @@ The grammar is `<rule>` or `<rule> <glob>`, split at the first run of whitespace
 | --- | --- |
 | `secret-in-url` | the host the request went to, with its port |
 | `secret-in-page` | the secret kind, such as `aws-access-key-id` or `google-api-key` |
-| `mixed-content` | the host and path of the `http:` resource |
+| `mixed-content` | the host of the `http:` URLs, with its port |
 | `cookie-flags` | the cookie name |
 | `missing-headers` | `content-security-policy`, `frame-protection`, `x-content-type-options`, `strict-transport-security` or `referrer-policy` |
-| `open-cors` | the path, or host and path for an `apiOrigins` response |
+| `open-cors` | `same-origin`, or the host of an `apiOrigins` response |
 | `server-disclosure` | the header name, in lower case |
 
 ```yaml
