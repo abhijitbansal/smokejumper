@@ -35,8 +35,9 @@ const WRITTEN_BREAK = String.raw`\\{1,64}(?:[rn]|u000[aAdD])`;
 const PEM_GAP = String.raw`(?:\s|${WRITTEN_BREAK}|${BR}|(?:Proc-Type|DEK-Info):[A-Za-z0-9, -]{0,100}(?=[\r\n<\\]|$))*`;
 const PEM_KEY_STARTS = String.raw`(?=${PEM_GAP}(?:[A-Za-z0-9+/]|\\/){16})`;
 // the body stops at a run of five dashes, so the block is one match. Plain characters are one class loop and only a
-// dash or a `<br>` takes a step of its own, at most 20,000 of them: a key of any length fills no backtracking stack
-const PEM_CHARS = String.raw`[A-Za-z0-9+/=\\\s:,]*`;
+// dash or a `<br>` takes a step of its own, at most 20,000 of them: a key of any length fills no backtracking stack.
+// `%` is in the class so that a character written as `%2B` does not end the block with the rest of the key unmasked
+const PEM_CHARS = String.raw`[A-Za-z0-9+/=%\\\s:,]*`;
 const PEM_BODY = String.raw`${PEM_CHARS}(?:(?:-(?!----)|${BR})${PEM_CHARS}){0,20000}`;
 const PEM = new RegExp(`-----BEGIN ${PEM_KIND}-----${PEM_KEY_STARTS}${PEM_BODY}(?:-----END ${PEM_KIND}-----)?`, 'g');
 

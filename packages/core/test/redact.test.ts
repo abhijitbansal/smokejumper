@@ -74,6 +74,25 @@ describe('redactText on a percent-encoded secret', () => {
   it('keeps the masked form of a plain shape that sits beside an encoded character', () => {
     expect(redactText(`/a?q=${AWS}%20x`)).toBe('/a?q=AKIA…REDACTED%20x');
   });
+
+  // a token whose plain start already has its shape: masking it as written would leave the encoded rest
+  const SLACK = 'xo' + 'xb-' + '1234567890';
+  const STRIPE = 'sk' + '_live_' + 'a1B2'.repeat(6);
+
+  it.each([
+    ['a Slack token with encoded dashes', `/a?d=${SLACK}%2D9876543210%2DSECRETPART`, '/a?d=REDACTED'],
+    ['a JWT with one encoded letter in its signature', `/a?d=${JWT.slice(0, -3)}%63${JWT.slice(-2)}`, '/a?d=REDACTED'],
+    ['a Stripe key that goes on encoded', `/a?d=${STRIPE}%41TAILTAIL`, '/a?d=REDACTED'],
+    ['the same in prose', `failed for ${STRIPE}%41TAILTAIL today`, 'failed for REDACTED today'],
+  ])('leaves no tail of %s', (_name, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  it('masks a private key written as it is, with an encoded character in its body, to its end', () => {
+    const block = `${BEGIN}\nMIIEvQIBADANBgkqhkiG9w0B%2BQEFAASCBKcwggSj\nQmFzQmFzQmFz%2FQmFz\n`;
+    expect(redactText(block)).toBe('----…REDACTED');
+  });
 });
 
 describe('isSensitiveQueryName', () => {

@@ -106,7 +106,6 @@ const ENCODED_BYTE = /%([0-9a-f]{2})/gi;
 // Byte by byte, never throwing: every secret shape is ASCII, and one byte that is no UTF-8 must not hide the rest
 const percentDecoded = (text: string): string => text.replace(ENCODED_BYTE, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
 const formDecoded = (text: string): string => percentDecoded(text.replaceAll('+', ' '));
-const holdsShape = (text: string): boolean => maskShapes(text) !== text;
 const holdsKey = (text: string): boolean => findSecrets(text, { kinds: ['pem-private-key'] }).length > 0;
 
 /** Whether `holds` is true of `part` once it is decoded, 1 to `MAX_DECODES` times. */
@@ -116,6 +115,24 @@ function decodesTo(part: string, decode: (text: string) => string, holds: (text:
     const next = decode(text);
     if (next === text) return false;
     if (holds(next)) return true;
+    text = next;
+  }
+  return false;
+}
+
+/**
+ * Whether decoding `part` shows more of a secret than masking it as it is written would hide: a secret that only the
+ * decoded text holds, or one whose encoded tail the mask of its plain start would leave behind.
+ */
+function hidesShape(part: string): boolean {
+  let masked = maskShapes(part);
+  let text = part;
+  for (let round = 0; round < MAX_DECODES; round += 1) {
+    const next = formDecoded(text);
+    if (next === text) return false;
+    // what the mask of the written text would read as, once decoded
+    masked = formDecoded(masked);
+    if (maskShapes(next) !== masked) return true;
     text = next;
   }
   return false;
@@ -132,7 +149,7 @@ function redactEncodedSecrets(text: string): string {
       // a `+` is a space in a form body and a plus in a URL a browser wrote
       return decodesTo(value, percentDecoded, holdsKey) || decodesTo(value, formDecoded, holdsKey) ? `${name}${REDACTED}` : run;
     })
-    .replace(URL_PART, (part) => (part.includes('%') && decodesTo(part, formDecoded, holdsShape) ? REDACTED : part));
+    .replace(URL_PART, (part) => (part.includes('%') && hidesShape(part) ? REDACTED : part));
 }
 
 /**
@@ -150,7 +167,9 @@ function redactEncodedSecrets(text: string): string {
 export function redactText(text: string): string {
   const { head, note } = boundedText(text);
   try {
-    return `${redactEncodedSecrets(maskShapes(redactUrlParts(head)))}${note}`;
+    // the encoded pass reads the text before anything is masked: a mask of a secret's plain start would hide from it
+    // that the rest of the same token is that secret too
+    return `${maskShapes(redactEncodedSecrets(redactUrlParts(head)))}${note}`;
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     return notSearched(text.length);
