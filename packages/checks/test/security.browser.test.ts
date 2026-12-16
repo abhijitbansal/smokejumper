@@ -87,6 +87,9 @@ const routes: Record<string, RouteHandler> = {
   '/clean-secret-in-url': filled('clean-secret-in-url.html', urlValues, OPEN),
   '/trigger-mixed-content': served('trigger-mixed-content.html', HSTS),
   '/clean-mixed-content': served('clean-mixed-content.html', HSTS),
+  '/trigger-mixed-sources': served('trigger-mixed-sources.html', HSTS),
+  '/clean-mixed-upgraded-meta': served('clean-mixed-upgraded.html', HSTS),
+  '/clean-mixed-upgraded-header': served('trigger-mixed-content.html', { ...HSTS, 'content-security-policy': "frame-ancestors 'none'; upgrade-insecure-requests" }),
   '/https-plain-cookie': served('clean-cookie-flags.html', { ...SAFE, 'set-cookie': 'theme=dark; Path=/https-plain-cookie' }),
 };
 
@@ -288,6 +291,23 @@ describe('security: on an https page', () => {
       ['mixed-content form forms.example.test', 'high', false],
       ['mixed-content img.example.test', 'high', false],
     ]);
+  });
+
+  it('mixed-content reads srcset, poster, track, an image input and a button formaction', async () => {
+    expect(mixedRows(await env.run({ path: '/trigger-mixed-sources', checks: [security], https: true })).map(([target]) => target)).toEqual([
+      'mixed-content form action.example.test',
+      'mixed-content input.example.test',
+      'mixed-content poster.example.test',
+      'mixed-content set.example.test',
+      'mixed-content track.example.test',
+    ]);
+  });
+
+  // the browser asks over https for these, forms included; the header page is the trigger page above
+  it.each(['/clean-mixed-upgraded-header', '/clean-mixed-upgraded-meta'])('%s: upgrade-insecure-requests leaves no mixed content', async (path) => {
+    const result = await env.run({ path, checks: [security], https: true });
+    expect(mixedRows(result)).toEqual([]);
+    expect(result.warnings).toEqual([]);
   });
 
   it('finds no mixed content in a page whose only http URLs are anchors', async () => {

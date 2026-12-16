@@ -22,7 +22,7 @@ interface Fake {
   log(text: string): void;
 }
 
-const EMPTY_DOM = { html: '', truncated: false, ignoredText: '', metaCsp: false, metaReferrer: false, subresources: [], formActions: [] };
+const EMPTY_DOM = { html: '', truncated: false, ignoredText: '', metaCsp: false, metaUpgrades: false, metaReferrer: false, subresources: [], formActions: [] };
 
 /** `read`: what the DOM read gives back. The page controls that: it runs in the page's own world. */
 function fakePage(url = 'http://app.test/a', read: unknown = EMPTY_DOM): Fake {

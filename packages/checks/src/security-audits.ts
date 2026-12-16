@@ -52,7 +52,7 @@ export interface DocumentPage {
 }
 
 /** A directive of any policy: policies are separated by `,` and directives by `;`, the name ends at whitespace. */
-const hasFrameAncestors = (csp: string): boolean => csp.split(/[;,]/).some((d) => d.trim().split(/\s+/)[0]?.toLowerCase() === 'frame-ancestors');
+export const hasDirective = (csp: string, name: string): boolean => csp.split(/[;,]/).some((d) => d.trim().split(/\s+/)[0]?.toLowerCase() === name);
 
 /** A browser reads `nosniff` from the first item of the list, so a header sent twice still counts. */
 const isNosniff = (value: string | null): boolean => value?.split(',')[0]?.trim().toLowerCase() === 'nosniff';
@@ -74,7 +74,7 @@ const HEADER_RULES: readonly HeaderRule[] = [
   {
     id: 'frame-protection',
     lacks: 'clickjacking protection (frame-ancestors in the Content-Security-Policy, or X-Frame-Options)',
-    isMissing: (doc) => !hasFrameAncestors(doc.csp ?? '') && !doc.names.has('x-frame-options'),
+    isMissing: (doc) => !hasDirective(doc.csp ?? '', 'frame-ancestors') && !doc.names.has('x-frame-options'),
   },
   { id: 'x-content-type-options', lacks: 'X-Content-Type-Options: nosniff', isMissing: (doc) => !isNosniff(doc.contentTypeOptions) },
   {

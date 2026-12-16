@@ -198,7 +198,7 @@ describe('secret-in-page', () => {
   });
 });
 
-const mixed = (over: Partial<MixedFacts>): MixedFacts => ({ pageUrl: 'https://app.example.test/a', subresources: [], formActions: [], requests: [], ...over });
+const mixed = (over: Partial<MixedFacts>): MixedFacts => ({ pageUrl: 'https://app.example.test/a', upgradesInsecure: false, subresources: [], formActions: [], requests: [], ...over });
 
 describe('mixed-content', () => {
   it.each([
@@ -209,6 +209,9 @@ describe('mixed-content', () => {
     ['the page itself is http', mixed({ pageUrl: 'http://localhost:3000/a', subresources: ['http://cdn.example.test/app.js'] }), []],
     ['https resources', mixed({ subresources: ['https://cdn.example.test/app.js'], formActions: ['https://app.example.test/submit'] }), []],
     ['http loopback resources', mixed({ subresources: ['http://localhost:3000/a.js', 'http://127.0.0.1:3000/b.js', 'http://[::1]:3000/c.js'] }), []],
+    ['the other loopback names a browser trusts', mixed({ subresources: ['http://app.localhost:3000/a.js', 'http://127.0.0.2/b.js'] }), []],
+    ['a page whose policy upgrades insecure requests', mixed({ upgradesInsecure: true, subresources: ['http://cdn.example.test/a.js'], formActions: ['http://forms.example.test/submit'] }), []],
+    ['a host that only looks like loopback', mixed({ subresources: ['http://localhost.example.test/a.js'] }), ['localhost.example.test']],
     ['data and blob URLs', mixed({ subresources: ['data:image/png;base64,AAAA', 'blob:https://app.example.test/1'] }), []],
     ['a URL that does not parse', mixed({ subresources: ['http://[bad'] }), []],
   ])('%s', (_name, facts, expected) => {

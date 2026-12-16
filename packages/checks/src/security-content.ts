@@ -19,7 +19,8 @@ const TOKEN_VALUE = new RegExp(`^[A-Za-z0-9._~+/=-]{${MIN_CREDENTIAL_CHARS},}$`)
 /** An OAuth redirect brings these back to the app by design. */
 const REDIRECT_PARAMS = new Set(['code', 'state']);
 /** Browsers do not treat a loopback resource as mixed content. */
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+const isLoopback = (host: string): boolean =>
+  host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(host);
 
 export interface UrlScope {
   pageOrigin: string;
@@ -138,6 +139,8 @@ export function auditPageText(sources: { html: string; consoleTexts: readonly st
 
 export interface MixedFacts {
   readonly pageUrl: string;
+  /** The page's policy holds `upgrade-insecure-requests`: the browser asks over https for every http URL, forms too. */
+  readonly upgradesInsecure: boolean;
   readonly subresources: readonly string[];
   readonly formActions: readonly string[];
   readonly requests: readonly string[];
@@ -148,7 +151,7 @@ function httpPathsByHost(urls: readonly string[]): Map<string, string[]> {
   const byHost = new Map<string, Set<string>>();
   for (const raw of urls) {
     const url = webUrl(raw);
-    if (!url || url.protocol !== 'http:' || LOOPBACK_HOSTS.has(url.hostname)) continue;
+    if (!url || url.protocol !== 'http:' || isLoopback(url.hostname)) continue;
     byHost.set(url.host, (byHost.get(url.host) ?? new Set()).add(safePath(url)));
   }
   return new Map([...byHost].map(([host, paths]) => [host, [...paths].sort()]));
@@ -183,8 +186,8 @@ function mixedIssues(urls: readonly string[], { prefix, one, many }: MixedWordin
   }));
 }
 
-/** Nothing on a page that is not `https:`. */
+/** Nothing on a page that is not `https:`, or whose policy upgrades every http URL. */
 export function auditMixedContent(facts: MixedFacts): SecurityIssue[] {
-  if (webUrl(facts.pageUrl)?.protocol !== 'https:') return [];
+  if (facts.upgradesInsecure || webUrl(facts.pageUrl)?.protocol !== 'https:') return [];
   return [...mixedIssues([...facts.subresources, ...facts.requests], LOADS), ...mixedIssues(facts.formActions, POSTS)];
 }

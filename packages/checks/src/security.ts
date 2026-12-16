@@ -14,6 +14,7 @@ import {
   corsFacts,
   disclosedHeaders,
   documentFacts,
+  hasDirective,
   parseSetCookie,
   SAME_ORIGIN,
   type CookieFacts,
@@ -192,6 +193,7 @@ class SecuritySession implements CheckSession {
       ...auditPageText({ html: this.dom?.html ?? '', consoleTexts: this.consoleTexts, ignoredText: this.dom?.ignoredText ?? '' }),
       ...auditMixedContent({
         pageUrl: this.pageUrl,
+        upgradesInsecure: (this.dom?.metaUpgrades ?? false) || hasDirective(document?.csp ?? '', 'upgrade-insecure-requests'),
         subresources: this.dom?.subresources ?? [],
         formActions: this.dom?.formActions ?? [],
         requests: [...this.loadedUrls],

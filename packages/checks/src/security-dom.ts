@@ -7,10 +7,12 @@ export interface SecurityDomRead {
   /** The text of the removed blocks, joined with newlines and cut at `maxChars`. */
   ignoredText: string;
   metaCsp: boolean;
+  /** A CSP `meta` of the head holds `upgrade-insecure-requests`. */
+  metaUpgrades: boolean;
   metaReferrer: boolean;
-  /** Resolved URLs of script, img, stylesheet link, iframe, audio, video, source, object and embed. */
+  /** The `http:` URLs of what the page loads, each once, at most 500. */
   subresources: string[];
-  /** Resolved `action` of every form that has one. */
+  /** The `http:` URLs a form of the page posts to, each once, at most 500. */
   formActions: string[];
 }
 
@@ -22,7 +24,7 @@ export function isDomRead(value: unknown): value is SecurityDomRead {
   const read = value as Record<keyof SecurityDomRead, unknown>;
   return (
     [read.html, read.ignoredText].every((text) => typeof text === 'string') &&
-    [read.truncated, read.metaCsp, read.metaReferrer].every((flag) => typeof flag === 'boolean') &&
+    [read.truncated, read.metaCsp, read.metaUpgrades, read.metaReferrer].every((flag) => typeof flag === 'boolean') &&
     isTextList(read.subresources) &&
     isTextList(read.formActions)
   );
@@ -37,27 +39,47 @@ export function readSecurityDom(arg: { maxChars: number }): SecurityDomRead {
   for (const el of marked) el.remove();
   const html = copy.outerHTML;
 
-  const resolved = (selector: string, attribute: string): string[] =>
-    Array.from(document.querySelectorAll(selector)).flatMap((el) => {
+  const attributes = (selector: string, attribute: string): string[] =>
+    Array.from(document.querySelectorAll(selector), (el) => el.getAttribute(attribute) ?? '');
+  // a candidate list: the URLs that name http themselves, less the comma that ends one
+  const candidates = attributes('img[srcset], source[srcset]', 'srcset').flatMap((srcset) =>
+    Array.from(srcset.match(/http:\/\/\S+/gi) ?? [], (url) => {
+      let end = url.length;
+      while (url[end - 1] === ',') end -= 1;
+      return url.slice(0, end);
+    }),
+  );
+  // only an http URL can be mixed content, so nothing else (a `data:` image of megabytes) is sent back
+  const httpUrls = (values: string[]): string[] => {
+    const urls = new Set<string>();
+    for (const value of values) {
+      if (urls.size >= 500) break;
       try {
-        return [new URL(el.getAttribute(attribute) ?? '', document.baseURI).href];
+        const url = new URL(value, document.baseURI);
+        if (url.protocol === 'http:') urls.add(url.href);
       } catch {
-        return [];
+        // not a URL: the browser loads nothing for it
       }
-    });
+    }
+    return Array.from(urls);
+  };
+  const policies = attributes('head meta[http-equiv="content-security-policy" i][content]', 'content');
 
   return {
     html: html.slice(0, arg.maxChars),
     truncated: html.length > arg.maxChars,
     ignoredText: ignoredText.slice(0, arg.maxChars),
     // a browser honours a CSP `meta` in the head only
-    metaCsp: document.querySelector('head meta[http-equiv="content-security-policy" i][content]:not([content=""])') !== null,
+    metaCsp: policies.some((policy) => policy !== ''),
+    metaUpgrades: policies.some((policy) => policy.split(';').some((part) => part.trim().toLowerCase() === 'upgrade-insecure-requests')),
     metaReferrer: document.querySelector('meta[name="referrer" i][content]:not([content=""])') !== null,
-    subresources: [
-      ...resolved('script[src], img[src], iframe[src], audio[src], video[src], source[src], embed[src]', 'src'),
-      ...resolved('link[rel~="stylesheet" i][href]', 'href'),
-      ...resolved('object[data]', 'data'),
-    ],
-    formActions: resolved('form[action]', 'action'),
+    subresources: httpUrls([
+      ...attributes('script[src], img[src], iframe[src], audio[src], video[src], source[src], embed[src], track[src], input[type="image" i][src]', 'src'),
+      ...attributes('video[poster]', 'poster'),
+      ...attributes('link[rel~="stylesheet" i][href]', 'href'),
+      ...attributes('object[data]', 'data'),
+      ...candidates,
+    ]),
+    formActions: httpUrls([...attributes('form[action]', 'action'), ...attributes('button[formaction], input[formaction]', 'formaction')]),
   };
 }
