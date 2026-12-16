@@ -52,6 +52,11 @@ class GaveUp extends Error {}
 
 /** A check's `collect` or `evaluate` is waited for this many read bounds while the page answers (10 minutes at 20 s). */
 const PHASE_ROUNDS = 30;
+/**
+ * All the checks of one page pass together are waited for this many read bounds while the page answers (15 minutes at 20 s),
+ * so that a page that makes every check wait its `PHASE_ROUNDS` cannot hold a run for the sum of them.
+ */
+const PASS_ROUNDS = 45;
 
 /**
  * `work`, or a `ReadTimeout` when it has not ended within `ms`. The page keeps running `work` (a stalled thread cannot be
@@ -104,7 +109,7 @@ export interface PagePassInput {
   excludes: string[];
   runDir: string;
   key: string;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; traceMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
 
@@ -157,6 +162,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
   const settleMs = input.timeouts?.settleMs ?? 500;
   const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
   const phaseMs = input.timeouts?.phaseMs ?? PHASE_ROUNDS * readMs;
+  const passMs = input.timeouts?.passMs ?? PASS_ROUNDS * readMs;
+  const passUntil = started + passMs;
   // saving a trace of a healthy page can take longer than one read, so it has a bound of its own
   const traceMs = input.timeouts?.traceMs ?? Math.max(readMs, READ_TIMEOUT_MS);
   const viewport = viewportFor(input.width);
@@ -247,9 +254,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     /**
      * `work` (a check's phase, a read), bounded by the page's answers and not by its own length: a check may take long
      * (it probes links, it waits to settle). When `work` is still pending after `readMs`, a trivial read of the page is
-     * asked for. An answer, or an error that is no hang (the page is navigating), means the wait goes on; none within
-     * `readMs` is a stall and throws `ReadTimeout`. A page that is closed, or a wait of `phaseMs` that the page keeps
-     * answering, throws `GaveUp`.
+     * asked for, one that returns an array, as a check's reads do. An answer, or an error that is no hang (the page is
+     * navigating), means the wait goes on; none within `readMs` is a stall and throws `ReadTimeout`. A page that is
+     * closed, a wait of `phaseMs` for this check, or one of `passMs` for the whole pass, that the page keeps answering,
+     * throws `GaveUp`.
      */
     const guarded = async <T>(work: Promise<T>): Promise<T> => {
       const until = Date.now() + phaseMs;
@@ -259,11 +267,14 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         } catch (e) {
           if (!(e instanceof ReadTimeout)) throw e;
           if (page.isClosed()) throw new GaveUp('the page was closed while the check ran');
-          const stuck = await bounded(page.evaluate(() => true), readMs).then(
+          // An array: Playwright waits for a result that has a `then` method, and a page can give every object, or every
+          // array, one. A read that returns a plain value would answer on such a page while every read of a check hangs.
+          const stuck = await bounded(page.evaluate(() => [0]), readMs).then(
             () => false,
             (error: unknown) => error instanceof ReadTimeout,
           );
           if (stuck) throw e;
+          if (Date.now() >= passUntil) throw new GaveUp(`the page pass did not finish within ${passMs / 1000} s although the page answers`);
           if (Date.now() >= until) throw new GaveUp(`the check did not finish within ${phaseMs / 1000} s although the page answers`);
         }
       }

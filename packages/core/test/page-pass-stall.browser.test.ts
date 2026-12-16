@@ -254,6 +254,58 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.findings).toEqual([]);
   }, TEST_MS);
 
+  // Playwright waits for a value that a page function returns when it has a `then` method: a page that gives every object (or
+  // array) one makes each read that returns an object wait for ever, while a read that returns `true` still answers. The
+  // pass must call that page stalled, not wait for a check on a page that "answers".
+  it.each([
+    { name: 'an object', on: 'object', read: () => ({ title: document.title }) },
+    { name: 'an array', on: 'array', read: () => [document.title] },
+  ])('takes a page whose reads of $name never come back for a stalled one, though a read of `true` answers', async ({ on, read }) => {
+    const reads: CheckPlugin = {
+      id: 'a11y',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect(p) {
+          await p.evaluate(read);
+        },
+        async evaluate() {
+          return [];
+        },
+      }),
+    };
+    // `phaseMs` is short so that the old behaviour, which waits for it, ends within the test; the new one never reaches it
+    const r = await runPagePass(
+      await input({ url: `${server.url}/poisoned-then.html?on=${on}`, checks: [reads, pureCheck], timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, phaseMs: 3 * READ_MS } }),
+    );
+    expect(r.warnings.filter((w) => w.includes('did not answer a read'))).toEqual([expect.stringMatching(/\(check a11y, collect\); it was closed/)]);
+    expect(r.warnings.filter((w) => w.includes('although the page answers'))).toEqual([]);
+    expect(r.page.incomplete).toEqual(['a11y']);
+    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
+  }, TEST_MS);
+
+  // each check may wait `phaseMs`, and a pass of many such checks may not hold the run for the sum of them
+  it('gives all the checks of one pass one bound to wait on a page that answers', async () => {
+    const hangs = (id: 'broken-links' | 'vitals'): CheckPlugin => ({
+      id,
+      listener: false,
+      create: () => ({
+        async setup() {},
+        collect: () => new Promise<void>(() => undefined),
+        async evaluate() {
+          return [];
+        },
+      }),
+    });
+    const timeouts = { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, phaseMs: 100 * READ_MS, passMs: 3 * READ_MS };
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs('broken-links'), hangs('vitals')], timeouts }));
+    expect(r.warnings).toEqual([
+      'check broken-links failed during collect: the page pass did not finish within 6 s although the page answers',
+      'check vitals failed during collect: the page pass did not finish within 6 s although the page answers',
+    ]);
+    expect(r.page.incomplete).toEqual(['broken-links', 'vitals']);
+  }, TEST_MS);
+
   it('ends the pass with a warning when the trace cannot be saved, and names no trace', async () => {
     const hangingTrace = async (context: BrowserContext): Promise<void> => {
       await blockNonLoopback(context);
