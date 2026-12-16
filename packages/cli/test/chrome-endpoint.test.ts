@@ -1,5 +1,6 @@
 // Where the connection to Chrome may go: only the address on this computer that was asked. Real sockets, on loopback
 // servers that stand in for a port something else has taken.
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
@@ -201,6 +202,32 @@ describe('the version lookup is bounded', () => {
     if (ends) res.end(body);
     else res.write(body);
   };
+
+  // NODE_USE_ENV_PROXY is read by Node 24 and later, for its default agent
+  it.skipIf(Number(process.versions.node.split('.')[0]) < 24)('asks no proxy, also in a Node that is told to use one', async () => {
+    const proxy = await peer();
+    const chrome = await peer(versionNaming('ws://127.0.0.1:1/devtools/browser/x'));
+    const module = new URL('../src/auth/cdp.ts', import.meta.url).href;
+    // the first request is the control: it takes the default agent, and so the proxy
+    const code = `
+      const { get } = await import('node:http');
+      const { browserAddressAt } = await import(${JSON.stringify(module)});
+      await new Promise((done) => get('http://127.0.0.1:${chrome.port}/control', (res) => res.resume().on('end', done)));
+      console.log(await browserAddressAt('http://127.0.0.1:${chrome.port}'));`;
+
+    const printed = await new Promise<string>((done, failed) =>
+      execFile(
+        process.execPath,
+        ['--input-type=module', '-e', code],
+        { env: { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: `http://127.0.0.1:${proxy.port}` } },
+        (error, stdout) => (error ? failed(error) : done(stdout)),
+      ),
+    );
+
+    expect(printed).toBe('ws://127.0.0.1:1/devtools/browser/x\n');
+    expect(proxy.asked).toEqual([`http://127.0.0.1:${chrome.port}/control`]);
+    expect(chrome.asked).toEqual(['/json/version']);
+  });
 
   it('an answer of 64 KiB is read (control for the two below)', async () => {
     const chrome = await peer();
