@@ -10,7 +10,7 @@ import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { beaconTrapProblem, startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { watchServer } from './eval-servers.ts';
-import { gate, gatePerf, lintHeldOutPerf, lintManifest, scoreCliRun, scorePerf, type EvalMode, type EvalFinding, type ManifestItem, type PerfScore, type Score, type ScorePage } from './eval-score.ts';
+import { gate, gatePerf, gateSecurity, lintHeldOutPerf, lintHeldOutSecurity, lintManifest, scoreCliRun, scorePerf, scoreSecurity, type EvalMode, type EvalFinding, type ManifestItem, type PerfScore, type Score, type ScorePage, type SecurityScore } from './eval-score.ts';
 import { anonymousCrawlTarget, isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -246,23 +246,30 @@ interface ScoredRun {
   score: Score;
   /** The advisory perf findings, scored apart from `score` (the gate never sees them). */
   perf: PerfScore;
+  /** The advisory security findings, scored apart in the same way. */
+  security: SecurityScore;
 }
 
 async function scoreTarget(target: Target, manifest: ManifestItem[], ws: string): Promise<ScoredRun[]> {
   const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(target, mode, ws)));
-  return runs.map((run) => ({ run, score: scoreCliRun(run, manifest), perf: scorePerf({ findings: run.findings, pages: run.passes }, manifest, run.mode) }));
+  return runs.map((run) => {
+    const report = { findings: run.findings, pages: run.passes };
+    return { run, score: scoreCliRun(run, manifest), perf: scorePerf(report, manifest, run.mode), security: scoreSecurity(report, manifest, run.mode) };
+  });
 }
 
-/** The perf section of a score table: advisory and scored apart, but its failures fail the target. True when every mode passes `gatePerf`. */
-function printPerfScores(results: ScoredRun[]): boolean {
+/** An advisory section of a score table, scored apart, whose failures still fail the target. True when every mode passes its gate. */
+function printAdvisoryScores(check: 'perf' | 'security', results: ScoredRun[]): boolean {
   let pass = true;
-  for (const { run: r, perf } of results) {
-    const fp = perf.falsePositives.length;
-    console.log(`perf (advisory, scored apart): ${r.mode} recall ${(perf.recall * 100).toFixed(0)}% (${perf.found.length}/${perf.applicable}), ${fp} false positive(s)`);
-    const g = gatePerf(perf);
+  for (const result of results) {
+    const { mode } = result.run;
+    const score = result[check];
+    const fp = score.falsePositives.length;
+    console.log(`${check} (advisory, scored apart): ${mode} recall ${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable}), ${fp} false positive(s)`);
+    const g = check === 'perf' ? gatePerf(score) : gateSecurity(score);
     if (g.pass) continue;
     pass = false;
-    for (const reason of g.reasons) console.log(`  GATE FAIL (perf, ${r.mode}): ${reason}`);
+    for (const reason of g.reasons) console.log(`  GATE FAIL (${check}, ${mode}): ${reason}`);
   }
   return pass;
 }
@@ -389,7 +396,7 @@ async function main(): Promise<number> {
       buggyShop: JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[],
       heldOut: JSON.parse(readFileSync(join(heldOutDir, 'manifest.json'), 'utf8')) as ManifestItem[],
     };
-    const lint = [...lintManifest(manifests.buggyShop), ...lintManifest(manifests.heldOut), ...lintHeldOutPerf(manifests.heldOut)];
+    const lint = [...lintManifest(manifests.buggyShop), ...lintManifest(manifests.heldOut), ...lintHeldOutPerf(manifests.heldOut), ...lintHeldOutSecurity(manifests.heldOut)];
     if (lint.length > 0) {
       for (const error of lint) console.error(`eval: ${error}`);
       return 2;
@@ -403,10 +410,11 @@ async function main(): Promise<number> {
     console.log('\n== buggy-shop (Next.js) ==');
     const scoresPass = printScores(buggyShop);
     console.log('');
-    const perfPass = printPerfScores(buggyShop);
+    const perfPass = printAdvisoryScores('perf', buggyShop);
+    const securityPass = printAdvisoryScores('security', buggyShop);
     const planned = await planCheck();
     console.log(`\nplan --no-model --all: ${planned.drafted} drafts, ${planned.ok ? 'all validate' : `INVALID: ${planned.detail}`}`);
-    const buggyShopPass = scoresPass && perfPass && planned.ok;
+    const buggyShopPass = scoresPass && perfPass && securityPass && planned.ok;
     console.log('\nfindings per route:');
     for (const { run: r } of buggyShop) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
     console.log('\nnot scored: the shipping-total judge bug (needs a model).');
