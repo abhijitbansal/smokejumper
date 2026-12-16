@@ -94,6 +94,27 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.page.incomplete).toBeUndefined();
   }, TEST_MS);
 
+  // positive control for the bound: a check that is slow because it works (it probes links) is not a stalled page
+  it('waits for a check that takes longer than the bound while the page answers', async () => {
+    const slow: CheckPlugin = {
+      id: 'broken-links',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect() {
+          await new Promise((resolve) => setTimeout(resolve, 2.5 * READ_MS));
+        },
+        async evaluate() {
+          return [found];
+        },
+      }),
+    };
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [slow] }));
+    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
+    expect(r.warnings).toEqual([]);
+    expect(r.page.screenshot).toBe('screenshots/stalls@1440.png');
+  }, TEST_MS);
+
   it('ends the pass with a warning when a check reads the page in evaluate', async () => {
     const r = await runPagePass(await input({ checks: [readingCheck('evaluate'), pureCheck] }));
     expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);

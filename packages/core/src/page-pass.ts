@@ -39,8 +39,9 @@ const CROP_PADDING = 16;
 
 /**
  * The most one read of the page may take (D291). A page that stops its own main thread answers no read at all, and a
- * read through Playwright has no limit of its own, so each read of the pass (a check's `collect` and `evaluate`, the
- * links, a crop, the size of the page) is raced against this.
+ * read through Playwright has no limit of its own, so each read of the pass (the links, a crop, the size of the page) is
+ * raced against this. A check's `collect` and `evaluate` may legitimately be long (links are probed), so after this long
+ * a trivial read of the page is asked for, and only the lack of an answer to that, within this time, is a stall.
  */
 export const READ_TIMEOUT_MS = 20_000;
 
@@ -222,9 +223,30 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     /**
      * A page that gave no answer to a read within `readMs` is stuck (a loop on its main thread): every other read would
      * wait behind it too. It is closed, which ends what is pending, and the rest of the pass reads nothing from it. A
-     * warning says so, and the page is not marked incomplete: a page cannot change the exit code by hanging (D291).
+     * warning says so, and the page is not marked incomplete: a page cannot change the exit code by hanging (D291). A
+     * check that could not read the page reports nothing for it, which the warning says.
      */
     let stalled = false;
+    /**
+     * `work` (a check's phase, a read), bounded by the page's answers and not by its own length: a check may take long
+     * (it probes links, it waits to settle). When `work` is still pending after `readMs`, a trivial read of the page is
+     * asked for; an answer means the page is alive and the wait goes on, none within `readMs` is a stall. Throws
+     * `ReadTimeout` on a stall.
+     */
+    const guarded = async <T>(work: Promise<T>): Promise<T> => {
+      for (;;) {
+        try {
+          return await bounded(work, readMs);
+        } catch (e) {
+          if (!(e instanceof ReadTimeout)) throw e;
+          const answers = await bounded(page.evaluate(() => true), readMs).then(
+            () => true,
+            () => false,
+          );
+          if (!answers) throw e;
+        }
+      }
+    };
     const stall = async (what: string): Promise<void> => {
       if (stalled) return;
       stalled = true;
@@ -290,7 +312,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       await recorder.attachResourceTiming(page);
       for (const { plugin, session } of sessions) {
         try {
-          await bounded(session.collect(page), readMs);
+          await guarded(session.collect(page));
         } catch (e) {
           if (e instanceof ReadTimeout) await stall(`check ${plugin.id}, collect`);
           else if (!stalled) noteThrown(plugin.id, 'collect', e);
@@ -314,7 +336,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     const metrics: Record<string, number | null> = {};
     for (const { plugin, session } of landing === null ? sessions : []) {
       try {
-        for (const finding of await bounded(session.evaluate(), readMs)) raw.push({ finding });
+        for (const finding of await guarded(session.evaluate())) raw.push({ finding });
       } catch (e) {
         if (e instanceof ReadTimeout) await stall(`check ${plugin.id}, evaluate`);
         else if (!stalled) noteThrown(plugin.id, 'evaluate', e);
