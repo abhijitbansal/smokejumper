@@ -1,10 +1,11 @@
 // A saved sign-in in a git work tree that does not ignore it is said, on one line of stderr.
 import { execFileSync } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { isExposedToGit } from '../src/auth/git-ignore';
 import { register } from '../src/commands/auth';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith } from './fake-io';
@@ -18,37 +19,75 @@ const chrome = () =>
   });
 
 /** stderr of a `from-chrome` that saved, in a project with `gitignore` (none: not a git work tree). */
-async function saved(gitignore: string | undefined): Promise<string> {
+async function saved(gitignore: string | undefined, stateFile = '.auth/user.json'): Promise<string> {
   const cwd = await makeTempDir('sj-auth-git-');
   await writeFile(
     join(cwd, 'smokejumper.config.mjs'),
-    "export default { baseURL: 'http://127.0.0.1:1/login', auth: { user: { storageState: '.auth/user.json' } } };\n",
+    `export default { baseURL: 'http://127.0.0.1:1/login', auth: { user: { storageState: '${stateFile}' } } };\n`,
   );
   if (gitignore !== undefined) {
     execFileSync('git', ['init', '--quiet'], { cwd });
     await writeFile(join(cwd, '.gitignore'), gitignore);
   }
-  const f = fakeIo(cwd);
+  const f = fakeIo(cwd, { PATH: process.env.PATH });
   const program = programWith((p, io, setCode) => register(p, io, setCode, { launch: noBrowser, connect: chrome().connect }), f.io);
   // an address with a browser id: a bare port would be asked for its address over a real socket
   expect(await program.run(['auth', 'from-chrome', 'user', '--endpoint', 'ws://127.0.0.1:1/devtools/browser/x'])).toBe(0);
   return f.stderr();
 }
 
-const WARNING = 'warning: git does not ignore everything that holds your session: add the folder of .auth/user.json to .gitignore\n';
+const warning = (file: string) =>
+  `warning: git does not ignore everything that holds your session: add ${file} and ${file}.*.tmp to .gitignore\n`;
 
 describe('a state file that git would track', () => {
   it.each([
     ['nothing is ignored', '*.log\n'],
     ['only the file is ignored, not a temporary file a killed run can leave beside it', '.auth/user.json\n'],
   ])('is warned about when %s', async (_when, gitignore) => {
-    expect(await saved(gitignore)).toContain(WARNING);
+    expect(await saved(gitignore)).toContain(warning('.auth/user.json'));
+  });
+
+  // "its folder" would be the whole project here
+  it('is warned about by its own name when it lies in the root of the project', async () => {
+    expect(await saved('*.log\n', 'user.json')).toContain(warning('user.json'));
   });
 
   it.each([
     ['its folder is ignored', '.auth/\n'],
+    ['the lines of the warning are in .gitignore', '.auth/user.json\n.auth/user.json.*.tmp\n'],
     ['the project is no git work tree', undefined],
   ])('is not warned about when %s', async (_when, gitignore) => {
     expect(await saved(gitignore)).not.toContain('git does not ignore');
+  });
+});
+
+describe('isExposedToGit', () => {
+  /** A work tree that ignores nothing of its own, with a folder for the state. */
+  async function workTree(): Promise<string> {
+    const root = await makeTempDir('sj-auth-git-');
+    execFileSync('git', ['init', '--quiet'], { cwd: root });
+    await mkdir(join(root, '.auth'));
+    return root;
+  }
+
+  // a git hook sets these for its own repository
+  it('asks the repository the state lies in, whatever GIT_DIR names', async () => {
+    const root = await workTree();
+    const other = await workTree();
+    await writeFile(join(other, '.git', 'info', 'exclude'), '*\n');
+
+    const env = { PATH: process.env.PATH, GIT_DIR: join(other, '.git') };
+
+    expect(await isExposedToGit(join(root, '.auth', 'user.json'), { env })).toBe(true);
+  });
+
+  it.skipIf(process.platform === 'win32')('gives up on a git that does not answer, and finds nothing', async () => {
+    const root = await workTree();
+    const bin = await makeTempDir('sj-fake-git-');
+    // would say "not ignored" after 5 s: only a limit of our own gives false
+    await writeFile(join(bin, 'git'), `#!/bin/sh\nexec "${process.execPath}" -e 'setTimeout(() => process.exit(1), 5000)'\n`);
+    await chmod(join(bin, 'git'), 0o755);
+
+    expect(await isExposedToGit(join(root, '.auth', 'user.json'), { env: { PATH: bin }, timeoutMs: 200 })).toBe(false);
   });
 });

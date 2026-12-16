@@ -120,9 +120,9 @@ async function save(target: AuthTarget, read: StorageState, source: 'chrome' | '
   await writeStorageState(target.statePath, saved);
   io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
   if (outcome.kind !== 'ok') io.err(`warning: ${warningSentence(outcome, origin)}\n`);
-  if (await isExposedToGit(target.statePath)) {
+  if (await isExposedToGit(target.statePath, { env: io.env })) {
     const file = plainLine(target.stateFile);
-    io.err(`warning: git does not ignore everything that holds your session: add the folder of ${file} to .gitignore\n`);
+    io.err(`warning: git does not ignore everything that holds your session: add ${file} and ${file}.*.tmp to .gitignore\n`);
   }
   return 0;
 }
