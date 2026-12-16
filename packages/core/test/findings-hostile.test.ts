@@ -18,7 +18,8 @@ const CHILD = `
 const { fingerprint } = await import(${JSON.stringify(SOURCE)});
 const [parts, size] = JSON.parse(process.argv[1]);
 const text = parts.map(([unit, times]) => unit.repeat(times === 1 ? 1 : Math.ceil(size / unit.length))).join('');
-fingerprint('security', '/a', text);
+// not a security target: that one is taken as it is, and nothing would be normalised
+fingerprint('failed-requests', '/a', text);
 process.stdout.write('done');
 `;
 
