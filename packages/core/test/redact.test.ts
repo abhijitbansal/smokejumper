@@ -47,6 +47,22 @@ describe('redactText on a percent-encoded secret', () => {
     expect(redactText(expected)).toBe(expected);
   });
 
+  // a browser leaves `/`, `+` and `=` of a key raw in a URL and encodes only the spaces and line breaks
+  const BEGIN = `-----BEGIN ${'PRIVATE'} KEY-----`;
+  const SLASH_EARLY = `${BEGIN}\nMIIE/vQIBADANBgkqhkiG9w0BAQEFAASC\n`;
+  const PLUS_EARLY = `${BEGIN}\nMIIE+vQIBADANBgkqhkiG9w0BAQEFAASC\n`;
+
+  it.each([
+    ['as encodeURI writes it', `/a?d=${encodeURI(KEY)}&x=1`, '/a?d=REDACTED&x=1'],
+    ['as a URL object writes it', new URL(`http://h/a?d=${KEY}`).href, 'http://h/a?d=REDACTED'],
+    ['with a / early in its body', `/a?d=${encodeURI(SLASH_EARLY)}`, '/a?d=REDACTED'],
+    ['with a + early in its body', `/a?d=${encodeURI(PLUS_EARLY)}`, '/a?d=REDACTED'],
+    ['in a path', `http://h/p/${encodeURI(SLASH_EARLY)}`, 'REDACTED'],
+  ])('leaves nothing of a private key %s', (_name, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
   it.each([
     ['percent-encoded text with no secret', '/search?q=100%25%20sure&next=%2Fa%2Fb&ok=%E2%9C%93'],
     ['a lone percent sign', 'loaded 50% of 100%'],

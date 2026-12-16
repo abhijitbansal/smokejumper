@@ -6,7 +6,7 @@
  * by its shape is masked wherever it stands, in a URL or not (D283).
  */
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
-import { maskSecrets, REDACTED } from './secret-shapes.ts';
+import { findSecrets, maskSecrets, REDACTED } from './secret-shapes.ts';
 
 export { REDACTED };
 
@@ -95,26 +95,42 @@ function redactUrlParts(text: string): string {
 // What one path segment or one parameter value can be: it ends at a delimiter of a URL or of the text around it. Read
 // once, left to right, so the work is linear
 const URL_PART = /[^\s"'<>/?#&=;]+/g;
+// A private key is the one shape that holds `/`, `+` and `=`, which a browser leaves raw in a URL: it is looked for in
+// the wider piece between the delimiters that end a query value
+const URL_VALUE = /[^\s"'<>?#&;]+/g;
+// a parameter name before that value; a key starts with `-`, so an `=` of its own is never read as the end of a name
+const VALUE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.[\]-]{0,63}=/;
 const ENCODED_BYTE = /%([0-9a-f]{2})/gi;
 // Byte by byte, never throwing: every secret shape is ASCII, and one byte that is no UTF-8 must not hide the rest
-const decodedBytes = (part: string): string => part.replaceAll('+', ' ').replace(ENCODED_BYTE, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+const percentDecoded = (text: string): string => text.replace(ENCODED_BYTE, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+const formDecoded = (text: string): string => percentDecoded(text.replaceAll('+', ' '));
+const holdsShape = (text: string): boolean => maskSecrets(text) !== text;
+const holdsKey = (text: string): boolean => findSecrets(text, { kinds: ['pem-private-key'] }).length > 0;
 
-/** Whether `part` is a secret known by its shape once it is percent-decoded, up to `MAX_DECODES` times. */
-function encodesSecret(part: string): boolean {
+/** Whether `holds` is true of `part` once it is decoded, 1 to `MAX_DECODES` times. */
+function decodesTo(part: string, decode: (text: string) => string, holds: (text: string) => boolean): boolean {
   let text = part;
   for (let round = 0; round < MAX_DECODES; round += 1) {
-    const next = decodedBytes(text);
+    const next = decode(text);
     if (next === text) return false;
-    if (maskSecrets(next) !== next) return true;
+    if (holds(next)) return true;
     text = next;
   }
   return false;
 }
 
-/** A part that hides a secret behind percent-encoding is replaced whole: the decoded text is never written out. */
+/** A piece that hides a secret behind percent-encoding is replaced whole: the decoded text is never written out. */
 function redactEncodedSecrets(text: string): string {
   if (!text.includes('%')) return text;
-  return text.replace(URL_PART, (part) => (part.includes('%') && encodesSecret(part) ? REDACTED : part));
+  return text
+    .replace(URL_VALUE, (run) => {
+      if (!run.includes('%')) return run;
+      const name = VALUE_NAME.exec(run)?.[0] ?? '';
+      const value = run.slice(name.length);
+      // a `+` is a space in a form body and a plus in a URL a browser wrote
+      return decodesTo(value, percentDecoded, holdsKey) || decodesTo(value, formDecoded, holdsKey) ? `${name}${REDACTED}` : run;
+    })
+    .replace(URL_PART, (part) => (part.includes('%') && decodesTo(part, formDecoded, holdsShape) ? REDACTED : part));
 }
 
 /**
