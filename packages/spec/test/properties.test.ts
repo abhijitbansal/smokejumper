@@ -37,6 +37,7 @@ const checksArb = fc.record(
     a11y: fc.record({ ignore: fc.array(withReason(word.map((w) => `label .f-${w}`)), { maxLength: 2 }) }),
     'broken-links': fc.record({ ignore: fc.array(withReason(word.map((w) => `/${w}/*`)), { maxLength: 2 }) }),
     perf: fc.record({ ignore: fc.array(withReason(word.map((w) => `large-js /${w}/*`)), { maxLength: 2 }) }),
+    security: fc.record({ ignore: fc.array(withReason(word.map((w) => `cookie-flags ${w}`)), { maxLength: 2 }) }),
   },
   { requiredKeys: [] },
 );

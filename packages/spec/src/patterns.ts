@@ -1,5 +1,6 @@
 import picomatch from 'picomatch';
 import { PERF_RULES } from './perf';
+import { SECURITY_RULES } from './security';
 
 export const BLANKET_REASON =
   'blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off';
@@ -97,8 +98,8 @@ export function textPatternProblem(pattern: string): string | null {
   return null;
 }
 
-/** A `checks.perf.ignore` pattern: `<rule>` or `<rule> <path glob>`, split at the first run of whitespace. */
-export function parsePerfPattern(pattern: string): { rule: string; glob?: string } {
+/** `<rule>` or `<rule> <glob>`, split at the first run of whitespace. */
+function splitRulePattern(pattern: string): { rule: string; glob?: string } {
   const trimmed = pattern.trim();
   const split = /\s+/.exec(trimmed);
   if (split === null) return { rule: trimmed };
@@ -106,13 +107,30 @@ export function parsePerfPattern(pattern: string): { rule: string; glob?: string
   return { rule: trimmed.slice(0, split.index), glob };
 }
 
-export function perfPatternProblem(pattern: string): string | null {
-  const { rule, glob } = parsePerfPattern(pattern);
+/** Why a `<rule> [glob]` suppression of the check `label` cannot be accepted, or null. */
+function rulePatternProblem(pattern: string, label: string, rules: readonly string[]): string | null {
+  const { rule, glob } = splitRulePattern(pattern);
   if (rule === '*' || (glob !== undefined && isBlanketGlob(glob))) return `"${pattern}": ${BLANKET_REASON}`;
-  if (!(PERF_RULES as readonly string[]).includes(rule)) {
-    return `"${pattern}": unknown perf rule "${rule}"; accepted: ${PERF_RULES.join(', ')}`;
-  }
+  if (!rules.includes(rule)) return `"${pattern}": unknown ${label} rule "${rule}"; accepted: ${rules.join(', ')}`;
   return null;
+}
+
+/** A `checks.perf.ignore` pattern: `<rule>` or `<rule> <path glob>`. */
+export function parsePerfPattern(pattern: string): { rule: string; glob?: string } {
+  return splitRulePattern(pattern);
+}
+
+export function perfPatternProblem(pattern: string): string | null {
+  return rulePatternProblem(pattern, 'perf', PERF_RULES);
+}
+
+/** A `checks.security.ignore` pattern: `<rule>` or `<rule> <glob>`; the glob is matched against the finding's subject. */
+export function parseSecurityPattern(pattern: string): { rule: string; glob?: string } {
+  return splitRulePattern(pattern);
+}
+
+export function securityPatternProblem(pattern: string): string | null {
+  return rulePatternProblem(pattern, 'security', SECURITY_RULES);
 }
 
 /**

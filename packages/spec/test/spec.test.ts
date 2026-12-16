@@ -106,6 +106,26 @@ describe('parseSpec', () => {
     expect(err.line).toBe(6);
   });
 
+  it('rejects an unknown security rule at the line of the entry', () => {
+    const err = failure(minimal('checks:\n  security:\n    ignore:\n      - missing-header\n'));
+    expect(err.message).toContain('unknown security rule "missing-header"');
+    expect(err.line).toBe(7);
+  });
+
+  it('rejects checks.security.allow, listing the accepted key', () => {
+    const err = failure(minimal('checks:\n  security:\n    allow: ["x"]\n'));
+    expect(err.message).toContain('unknown key "allow" in checks.security; accepted keys: ignore');
+    expect(err.line).toBe(6);
+  });
+
+  it('accepts a checks.security.ignore entry and keeps it through serializeSpec', () => {
+    const { spec } = parse(minimal('checks:\n  security:\n    ignore: ["missing-headers referrer-policy"]\n'));
+    expect(spec.frontmatter.checks.security).toEqual({ ignore: [{ pattern: 'missing-headers referrer-policy' }] });
+    const text = serializeSpec(spec.frontmatter, spec.body);
+    expect(parse(text).spec.frontmatter.checks.security).toEqual(spec.frontmatter.checks.security);
+    expect(serializeSpec(parse(text).spec.frontmatter, spec.body)).toBe(text);
+  });
+
   describe('budgets', () => {
     const ALL = '  lcpMs: 2500\n  cls: 0.1\n  transferKb: 1500\n  requests: 80\n';
 

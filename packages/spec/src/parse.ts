@@ -13,6 +13,7 @@ import {
   isBlanketSelector,
   parseRequestPattern,
   perfPatternProblem,
+  securityPatternProblem,
   textPatternProblem,
   BLANKET_REASON,
 } from './patterns';
@@ -161,6 +162,8 @@ function suppressionProblem(id: keyof ChecksConfig, pattern: string): string | n
       return isBlanketGlob(pattern) ? `"${pattern}": ${BLANKET_REASON}` : null;
     case 'perf':
       return perfPatternProblem(pattern);
+    case 'security':
+      return securityPatternProblem(pattern);
     case 'console':
       return textPatternProblem(pattern);
     case 'duplicate-requests':

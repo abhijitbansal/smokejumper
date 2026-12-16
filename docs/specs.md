@@ -164,6 +164,7 @@ A spec without `status`, or with `status: draft`, runs like any other and its fi
 | `a11y` | `ignore` | axe rule ids, each optionally followed by a selector |
 | `broken-links` | `ignore` | path globs |
 | `perf` | `ignore` | a perf rule id, optionally followed by a path glob |
+| `security` | `ignore` | a security rule id, optionally followed by a glob |
 
 `vitals` takes no suppressions: it records metrics and makes no finding of its own (a [`budgets`](#budgets) limit on `lcpMs` or `cls` raises a `perf` finding).
 
@@ -185,6 +186,7 @@ A suppression must name a selector, request or message. These are rejected (D28)
 | `a11y` | the rule id `*`; `*`, `html`, `body` or `:root` as the selector after a rule id |
 | `broken-links` | `*`, `**`, `/*`, `/**` |
 | `perf` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
+| `security` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
 | `duplicate-requests`, `failed-requests` | a path glob of `*`, `**`, `/*` or `/**`, with any method or status |
 | `console` | an empty pattern; a `/regex/` that matches the empty string, such as `/.*/` |
 
@@ -281,6 +283,30 @@ checks:
         reason: The vendored map library is lazy-loaded behind a click.
       - pattern: heavy-page
         reason: This is the photo gallery; it is heavy on purpose.
+```
+
+### `security.ignore`: rule ids
+
+The grammar is `<rule>` or `<rule> <glob>`, split at the first run of whitespace (D281). A rule alone suppresses that rule for the route; with a glob it suppresses only the findings whose subject matches, ignoring letter case. `<rule>` is one of the seven ids below, and the rule id of a security finding is in its `details.ruleId`, its subject in `details.subject`. Blanket entries (`*` as the rule, or `*`, `**`, `/*`, `/**` as the glob) are rejected (D28), and an unknown rule is an error that lists the accepted ones: `"missing-header": unknown security rule "missing-header"; accepted: secret-in-url, ...`.
+
+| Rule | Subject, what the glob is matched against |
+| --- | --- |
+| `secret-in-url` | the host the request went to, with its port |
+| `secret-in-page` | the secret kind, such as `aws-access-key-id` or `google-api-key` |
+| `mixed-content` | the host and path of the `http:` resource |
+| `cookie-flags` | the cookie name |
+| `missing-headers` | `content-security-policy`, `frame-protection`, `x-content-type-options`, `strict-transport-security` or `referrer-policy` |
+| `open-cors` | the path, or host and path for an `apiOrigins` response |
+| `server-disclosure` | the header name, in lower case |
+
+```yaml
+checks:
+  security:
+    ignore:
+      - pattern: secret-in-page google-api-key
+        reason: The map key is public and restricted to this site.
+      - pattern: cookie-flags ab_*
+        reason: The experiment cookies are read by script on purpose.
 ```
 
 ## Examples

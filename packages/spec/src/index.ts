@@ -9,6 +9,8 @@ export {
   parseRequestPattern,
   parsePerfPattern,
   perfPatternProblem,
+  parseSecurityPattern,
+  securityPatternProblem,
   matchesRequestPattern,
   matchesTextPattern,
   matchesPathGlobs,
@@ -17,5 +19,6 @@ export {
   type ParsedRequestPattern,
 } from './patterns';
 export * from './perf';
+export * from './security';
 export * from './config';
 export { resolveSpecUrl } from './url';
