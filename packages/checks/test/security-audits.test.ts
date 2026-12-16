@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
+import { capText } from '@smokejumper/core';
 import {
   auditCookies,
   auditCors,
@@ -9,8 +10,11 @@ import {
   disclosedHeaders,
   documentFacts,
   isSessionCookieName,
+  MAX_SHOWN_HOST_CHARS,
   parseSetCookie,
+  SAME_ORIGIN,
   type CookieFacts,
+  type CorsFacts,
   type HeaderEntry,
   type SecurityIssue,
 } from '../src/security-audits';
@@ -202,6 +206,20 @@ describe('open-cors', () => {
     ['no Access-Control-Allow-Origin', { 'Access-Control-Allow-Credentials': 'true' }, null],
   ])('corsFacts keeps %s', (_name, headers, expected) => {
     expect(corsFacts(h(headers as Record<string, string>), 'api.test', '/a')).toEqual(expected);
+  });
+
+  // a host is the page's choice: it is cut by capText, like every other host an issue shows (D291)
+  it.each([
+    ['at the limit', 'h'.repeat(MAX_SHOWN_HOST_CHARS), 'h'.repeat(MAX_SHOWN_HOST_CHARS)],
+    ['over the limit', 'h'.repeat(MAX_SHOWN_HOST_CHARS + 1), capText('h'.repeat(MAX_SHOWN_HOST_CHARS + 1), MAX_SHOWN_HOST_CHARS)],
+  ])('corsFacts shows a host %s as capText does', (_name, host, expected) => {
+    const facts = corsFacts(h({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Credentials': 'true' }), host, '/a');
+    expect(facts?.subject).toBe(expected);
+    expect(auditCors([facts as CorsFacts])[0]?.target).toBe(expected);
+  });
+
+  it('corsFacts keeps the same-origin subject whole', () => {
+    expect(corsFacts(h({ 'Access-Control-Allow-Origin': '*' }), SAME_ORIGIN, '/a')?.subject).toBe(SAME_ORIGIN);
   });
 });
 

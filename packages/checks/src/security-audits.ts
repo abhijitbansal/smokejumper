@@ -204,7 +204,9 @@ export interface CorsFacts {
 export function corsFacts(headers: readonly HeaderEntry[], subject: string, path: string): CorsFacts | null {
   const allowOrigin = headerValue(headers, 'access-control-allow-origin');
   if (allowOrigin === null) return null;
-  return { subject, path, allowOrigin, allowCredentials: headerValue(headers, 'access-control-allow-credentials') };
+  // the host of an API origin is the response's own, so it is cut like every other host an issue shows
+  const shown = subject === SAME_ORIGIN ? subject : capText(subject, MAX_SHOWN_HOST_CHARS);
+  return { subject: shown, path, allowOrigin, allowCredentials: headerValue(headers, 'access-control-allow-credentials') };
 }
 
 /** Which paths of one origin answer so: the one path, or their count and the first. */
