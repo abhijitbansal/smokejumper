@@ -64,6 +64,8 @@ export interface AuthDeps {
 
 export const NOTHING_SAVED_EXIT = 1;
 const USAGE_EXIT = 2;
+/** Ctrl-C, a command's time limit (an agent's sends SIGTERM) and a closed terminal. */
+const INTERRUPTS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 export const DEBUG_REFUSAL =
   'unset DEBUG, DEBUG_FILE and PWDEBUG first: with them set, the browser driver would log every cookie it reads or open its inspector on your session';
 export const TURN_OFF_HINT = 'You can turn remote debugging off again at chrome://inspect/#remote-debugging';
@@ -161,10 +163,14 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
     io.err(`${ALLOW_PROMPT}\n`);
-    // Ctrl-C closes the tab the read opened; a second one ends the process as usual
+    // the first signal closes the tab the read opened; a second one ends the process as usual
     const interrupt = new AbortController();
-    const onInterrupt = (): void => interrupt.abort();
-    process.once('SIGINT', onInterrupt);
+    const stopListening = (): void => INTERRUPTS.forEach((signal) => process.removeListener(signal, onInterrupt));
+    const onInterrupt = (): void => {
+      stopListening();
+      interrupt.abort();
+    };
+    INTERRUPTS.forEach((signal) => process.on(signal, onInterrupt));
     let read: ChromeRead & { hung: boolean };
     try {
       read = await importFromChrome({
@@ -178,7 +184,7 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
     } catch (e) {
       return readFailed(e, io, deps);
     } finally {
-      process.removeListener('SIGINT', onInterrupt);
+      stopListening();
     }
     io.err(`${TURN_OFF_HINT}\n`);
     if (read.unread > 0) io.err(`warning: the localStorage of ${read.unread} kept origin(s) could not be read\n`);

@@ -711,25 +711,31 @@ describe('what was not read, and the toggle left on', () => {
 });
 
 describe('ending the command', () => {
-  it('Ctrl-C during the read closes the tab, saves nothing, exits 1 and takes its listener away', async () => {
-    const cwd = await project();
-    const chrome = fakeChrome({ hangAt: 'navigate' });
-    const f = fakeIo(cwd);
-    const before = process.listeners('SIGINT');
-    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f);
-    await expect.poll(() => chrome.log.sent.some((c) => c.method === 'Page.navigate')).toBe(true);
-    const added = process.listeners('SIGINT').filter((listener) => !before.includes(listener));
-    expect(added).toHaveLength(1);
+  // Ctrl-C, the signal of a command's time limit, and a terminal that is closed
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
+    '%s during the read closes the tab, saves nothing, exits 1 and listens no more, so a second signal ends the process',
+    async (signal) => {
+      const cwd = await project();
+      const chrome = fakeChrome({ hangAt: 'navigate' });
+      const f = fakeIo(cwd);
+      const listening = () => (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map((name) => process.listeners(name));
+      const before = listening();
+      const own = process.listeners(signal);
+      const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f);
+      await expect.poll(() => chrome.log.sent.some((c) => c.method === 'Page.navigate')).toBe(true);
+      const added = process.listeners(signal).filter((listener) => !own.includes(listener));
+      expect(added).toHaveLength(1);
 
-    // the listener itself, not process.emit: that would reach the test runner's own handlers too
-    added[0]!('SIGINT');
+      // the listener itself, not process.emit: that would reach the test runner's own handlers too
+      added[0]!(signal);
 
-    expect(await done).toBe(1);
-    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
-    expect(chrome.log).toMatchObject({ pagesClosed: 1, browserClosed: 1 });
-    expect(process.listeners('SIGINT')).toEqual(before);
-    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
-  });
+      expect(listening()).toEqual(before);
+      expect(await done).toBe(1);
+      expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+      expect(chrome.log).toMatchObject({ pagesClosed: 1, browserClosed: 1 });
+      expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+    },
+  );
 
   it('a disconnect that never ends saves, then ends the process with the exit code', async () => {
     const cwd = await project();
