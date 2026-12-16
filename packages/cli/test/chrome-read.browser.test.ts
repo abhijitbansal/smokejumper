@@ -72,7 +72,7 @@ describe('reading the person’s Chrome', () => {
     const own = await openTab(`${server.url}/seed`);
     await own.evaluate(() => localStorage.setItem('sj_tok', 'v1'));
 
-    // this browser refuses the address without a browser id, so it is asked for the other one over http
+    // this browser refuses the address without a browser id: the one with it, asked for over http, is used
     const bare = endpointOf({ endpoint: String(inject('cdpPort')), dir: null })!;
     const read = await importFromChrome({ endpoint: bare, origins: [server.url] });
 
