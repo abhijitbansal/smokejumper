@@ -34,7 +34,7 @@ const QUERY_PAIR = new RegExp(`(${SEPARATOR})(${NAME})=(${VALUE})`, 'g');
 // The same without a value: finds the names in a decoded value
 const PAIR_NAME = new RegExp(`(${SEPARATOR})(${NAME})=`, 'g');
 // Text with none of these cannot hold a pair or user info
-const MAY_HOLD_SECRET = /[?@#;]/;
+const MAY_HOLD_SECRET = /[?&@#;]/;
 // `scheme://user:password@host`: the user info runs to the last `@` of the authority (a password may hold `@`:
 // `ci:p@ss@host`), and holds no `/`, `?`, `#` or whitespace, which end the authority. The scheme is a whole run of scheme
 // characters (`a.a.a.https://`), and a match starts only at the start of a run, so a run such as `a.a.a.` that never
@@ -181,11 +181,23 @@ export function redactText(text: string): string {
 const MAX_CHARS_BEFORE_CUT = 100_000;
 
 /**
+ * The first `max` characters of `text`, less the token the cut would split, and less the whole URL it would split: a
+ * password may hold characters that end a token, and without its `@` it is not known to be one.
+ */
+function wholeHead(text: string, max: number): string {
+  const head = wholeTokens(text, max);
+  if (text.length <= max) return head;
+  let start = head.length;
+  while (start > 0 && !/\s/.test(head[start - 1] as string)) start -= 1;
+  return head.slice(start).includes('://') ? head.slice(0, start) : head;
+}
+
+/**
  * The first `shown` characters of `text` with its secrets masked, and `...` when more follows. The mask comes first: a
  * secret across the cut has no shape any more and would be printed.
  */
 export function redactAndCut(text: string, shown: number): string {
-  const head = wholeTokens(text, MAX_CHARS_BEFORE_CUT);
+  const head = wholeHead(text, MAX_CHARS_BEFORE_CUT);
   const safe = redactText(head);
   return safe.length > shown || head.length < text.length ? `${safe.slice(0, shown)}...` : safe;
 }

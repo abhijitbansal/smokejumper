@@ -124,6 +124,12 @@ describe('redactText on a private key that stands as a parameter value', () => {
   );
 });
 
+describe('redactText on a form body', () => {
+  it('redacts a pair after & in a text that holds no ?, @, # or ;', () => {
+    expect(redactText('grant_type=x&client_secret=abcdefgh123&page=2')).toBe('grant_type=x&client_secret=REDACTED&page=2');
+  });
+});
+
 describe('redactAndCut', () => {
   const SHOWN = 40;
 
@@ -143,6 +149,11 @@ describe('redactAndCut', () => {
     expect(out).toBe('/a?token=REDACTED ...');
     const split = redactAndCut(`${before}${'z '.repeat(10)}${JWT}`, SHOWN);
     expect(split.includes(JWT.slice(0, 5))).toBe(false);
+  });
+
+  // a password may hold `$` or `:`, so a cut made before the last run of token characters could fall before its `@`
+  it('shows nothing of a password that the searched part would end inside', () => {
+    expect(redactAndCut(`see https://svc:pa$sw0rd$${'x'.repeat(100_000)}@h.test/`, SHOWN)).toBe('see ...');
   });
 
   it('shows nothing of one token that is longer than what is searched', () => {
