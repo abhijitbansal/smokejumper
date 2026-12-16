@@ -124,6 +124,52 @@ describe('findSecrets and maskSecrets', () => {
     expect(maskSecrets(`(${text})`)).toBe(`(${text})`);
   });
 
+  // what stands before a secret in JSON text, an inline script or a coloured log line ends in a letter or a digit
+  const ESCAPES: Array<[string, string]> = [
+    ['an escaped newline', '\\n'],
+    ['an escaped return', '\\r'],
+    ['an escaped tab', '\\t'],
+    ['a newline escaped twice, as JSON inside JSON', '\\\\n'],
+    ['a unicode escape', '\\u0022'],
+    ['a unicode escape of JSON inside JSON', '\\\\u000a'],
+    ['a hex escape', '\\x22'],
+    ['an ANSI colour code', '\u001b[31m'],
+    ['an ANSI code with three numbers', '\u001b[1;38;5m'],
+    ['an escaped quote', '\\"'],
+  ];
+
+  describe.each(ESCAPES)('after %s', (_name, escape) => {
+    it.each(TRIGGERS)('a %s is found and masked', (kind, secret) => {
+      const text = `{"env":"A=1${escape}${secret}${escape}B=2"}`;
+      expect(findSecrets(text).map((h) => h.kind)).toEqual([kind]);
+      expect(maskSecrets(text)).not.toContain(secret.slice(0, SHOWN_CHARS + 1));
+    });
+  });
+
+  const KEY_BODY = 'MIIB'.repeat(12);
+  const NEXT_LINE = 'QmFz'.repeat(12);
+
+  it.each([
+    ['line breaks escaped twice', '\\\\n'],
+    ['line breaks escaped four times', '\\\\\\\\n'],
+    ['unicode-escaped line breaks', '\\u000a'],
+    ['unicode-escaped line breaks of JSON inside JSON', '\\\\u000D\\\\u000A'],
+    ['a <br> with an attribute', '<br class="x">'],
+    ['a <br> and then one with an attribute', '<br><br data-line="2">'],
+  ])('masks a whole private key written with %s', (_name, lineBreak) => {
+    const block = [pem('PRIVATE'), KEY_BODY, NEXT_LINE, pemEnd('PRIVATE')].join(lineBreak);
+    const out = maskSecrets(`<${block}>`);
+    expect(out).toBe('<----…REDACTED>');
+  });
+
+  // property: the same whatever escape precedes the secret, with nothing between the two
+  prop.prop([fc.constantFrom(...TRIGGERS), fc.constantFrom(...ESCAPES.map(([, escape]) => escape)), fc.stringMatching(/^[ a-z.,:]*$/)])(
+    'never leaves more than 4 characters of a secret that follows an escape',
+    ([, secret], escape, before) => {
+      expect(maskSecrets(`${before}${escape}${secret}`)).not.toContain(secret.slice(0, SHOWN_CHARS + 1));
+    },
+  );
+
   it('returns the hits in order of position, one per match', () => {
     expect(findSecrets(`${JWT} then ${AWS} then ${AWS}`).map((h) => h.kind)).toEqual(['jwt', 'aws-access-key-id', 'aws-access-key-id']);
   });
@@ -166,7 +212,7 @@ describe('findSecrets and maskSecrets', () => {
   });
 
   // every unit starts a match attempt: the work stays linear
-  it.each([['xo' + 'xb-'], ['eyJ'], ['AK' + 'IA'], [pem('PRIVATE')], [`${pem('PRIVATE')}${' '.repeat(5_000)}`], [`${pem('PRIVATE')}\n${'DEK-Info: ,'.repeat(500)}`], ['sk' + '_live_'], ['gh' + 'p_'], ['AI' + 'za']])(
+  it.each([['xo' + 'xb-'], ['eyJ'], ['AK' + 'IA'], [pem('PRIVATE')], [`${pem('PRIVATE')}${' '.repeat(5_000)}`], [`${pem('PRIVATE')}\n${'DEK-Info: ,'.repeat(500)}`], ['sk' + '_live_'], ['gh' + 'p_'], ['AI' + 'za'], ['\\n' + 'eyJ'], ['\\u0022' + 'eyJaaaaaaaa.'], [`${pem('PRIVATE')}${'\\'.repeat(5_000)}`], [`${pem('PRIVATE')}<br `]])(
     'reads 200,000 characters of repeated %j in linear time',
     (unit) => {
       const text = unit.repeat(Math.ceil(200_000 / unit.length));

@@ -25,12 +25,14 @@ export interface SecretShape {
 }
 
 const PEM_KIND = '(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY';
-const BR = '<br ?/?>';
+const BR = String.raw`<br(?![A-Za-z])[^<>]{0,200}>`;
+// a line break written as text: `\n`, `\r`, `\u000a` or `\u000d`, with the backslashes that JSON inside JSON adds
+const WRITTEN_BREAK = String.raw`\\{1,64}(?:[rn]|u000[aAdD])`;
 // a header line alone is documentation, not a key: at least 16 base64 characters must follow it, after line breaks (real,
-// written as `\n`, or `<br>`) and the two header lines of a traditional encrypted key.
+// written, or `<br>`) and the two header lines of a traditional encrypted key.
 // The text is a page's, so every part of the gap is read one way only: a header line must run to a line break (its value
 // is one bounded class that holds the spaces too), or a run of them could be split in exponentially many ways
-const PEM_GAP = String.raw`(?:\s|\\[rn]|${BR}|(?:Proc-Type|DEK-Info):[A-Za-z0-9, -]{0,100}(?=[\r\n<\\]|$))*`;
+const PEM_GAP = String.raw`(?:\s|${WRITTEN_BREAK}|${BR}|(?:Proc-Type|DEK-Info):[A-Za-z0-9, -]{0,100}(?=[\r\n<\\]|$))*`;
 const PEM_KEY_STARTS = String.raw`(?=${PEM_GAP}(?:[A-Za-z0-9+/]|\\/){16})`;
 // the body stops at a run of five dashes, so the block is one match. Plain characters are one class loop and only a
 // dash or a `<br>` takes a step of its own, at most 20,000 of them: a key of any length fills no backtracking stack
@@ -38,19 +40,24 @@ const PEM_CHARS = String.raw`[A-Za-z0-9+/=\\\s:,]*`;
 const PEM_BODY = String.raw`${PEM_CHARS}(?:(?:-(?!----)|${BR})${PEM_CHARS}){0,20000}`;
 const PEM = new RegExp(`-----BEGIN ${PEM_KIND}-----${PEM_KEY_STARTS}${PEM_BODY}(?:-----END ${PEM_KIND}-----)?`, 'g');
 
+// an escape in front of a secret ends in a letter or a digit: `\n` in JSON text, `"`, `\x22`, an ANSI colour code
+const ESCAPE_END = String.raw`\\[bfnrtv]|\\u[0-9a-fA-F]{4}|\\x[0-9a-fA-F]{2}|\x1b\[[0-9;]{0,20}m`;
+/** A match of `shape` that starts after no character of `alphabet`, or right after an escape. */
+const shaped = (alphabet: string, shape: string): RegExp => new RegExp(`(?:(?<![${alphabet}])|(?<=${ESCAPE_END}))${shape}`, 'g');
+
 export const SECRET_SHAPES: readonly SecretShape[] = [
   { kind: 'pem-private-key', label: 'PEM private key', pattern: PEM, inPage: true },
-  { kind: 'aws-access-key-id', label: 'AWS access key id', pattern: /(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])/g, inPage: true },
+  { kind: 'aws-access-key-id', label: 'AWS access key id', pattern: shaped('A-Z0-9', String.raw`(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])`), inPage: true },
   {
     kind: 'github-token',
     label: 'GitHub token',
-    pattern: /(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{82})(?![A-Za-z0-9_])/g,
+    pattern: shaped('A-Za-z0-9_', String.raw`(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{82})(?![A-Za-z0-9_])`),
     inPage: true,
   },
-  { kind: 'stripe-live-secret-key', label: 'Stripe live secret key', pattern: /(?<![A-Za-z0-9_])(?:sk|rk)_live_[A-Za-z0-9]{24,}/g, inPage: true },
-  { kind: 'slack-token', label: 'Slack token', pattern: /(?<![A-Za-z0-9-])xox[abprs]-[A-Za-z0-9-]{10,}/g, inPage: true },
-  { kind: 'google-api-key', label: 'Google API key', pattern: /(?<![A-Za-z0-9_-])AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])/g, inPage: true },
-  { kind: 'jwt', label: 'JWT', pattern: /(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, inPage: false },
+  { kind: 'stripe-live-secret-key', label: 'Stripe live secret key', pattern: shaped('A-Za-z0-9_', String.raw`(?:sk|rk)_live_[A-Za-z0-9]{24,}`), inPage: true },
+  { kind: 'slack-token', label: 'Slack token', pattern: shaped('A-Za-z0-9-', String.raw`xox[abprs]-[A-Za-z0-9-]{10,}`), inPage: true },
+  { kind: 'google-api-key', label: 'Google API key', pattern: shaped('A-Za-z0-9_-', String.raw`AIza[0-9A-Za-z_-]{35}(?![A-Za-z0-9_-])`), inPage: true },
+  { kind: 'jwt', label: 'JWT', pattern: shaped('A-Za-z0-9_-', String.raw`eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), inPage: false },
 ];
 
 export const SHOWN_CHARS = 4;
