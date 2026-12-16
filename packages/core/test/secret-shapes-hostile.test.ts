@@ -82,6 +82,23 @@ describe('a very long text is searched or refused, never a crash', () => {
     expect(run(out) === out).toBe(true);
   });
 
+  // the searched part ends 200 characters before 8,000,000; the URL starts `offset` characters before that end. A password
+  // may hold a character that ends a token (`!`), and a cut inside it would print the start of it with no `@` to show
+  // that it is one
+  const URL = 'https://admin:hun!ter2@db.test/';
+  const BOUND = 8_000_000 - 200;
+  const urlAtTheCap = (offset: number): string => `${'x '.repeat(BOUND).slice(0, BOUND - offset - 1)} ${URL} ${'tail '.repeat(100)}`;
+
+  it.each([8, 12, 16, 19, 21, 22, 25])('redactText keeps no part of the user info of a URL that the cap cuts, %i characters into the URL', (offset) => {
+    const out = redactText(urlAtTheCap(offset));
+    expect([out.includes('admin'), out.includes('hun'), out.includes('ter2'), out.includes('characters not shown')]).toEqual([false, false, false, true]);
+  });
+
+  it('redactText masks the user info of a URL that ends before the cap, and cuts after it (a positive control)', () => {
+    const out = redactText(urlAtTheCap(60));
+    expect([out.includes('https://REDACTED@db.test/'), out.includes('hun'), out.includes('characters not shown')]).toEqual([true, false, true]);
+  });
+
   it.each([
     ['redactText', redactText],
     ['maskSecrets', maskSecrets],

@@ -17,7 +17,7 @@ import {
   notSearched,
   REDACTED,
   shapeSpans,
-  wholeTokens,
+  wholeHead,
   type Span,
 } from './secret-shapes.ts';
 
@@ -204,18 +204,6 @@ export function redactText(text: string): string {
 
 /** The most characters of a text that is searched before it is cut to what is shown. */
 const MAX_CHARS_BEFORE_CUT = 100_000;
-
-/**
- * The first `max` characters of `text`, less the token the cut would split, and less the whole URL it would split: a
- * password may hold characters that end a token, and without its `@` it is not known to be one.
- */
-function wholeHead(text: string, max: number): string {
-  const head = wholeTokens(text, max);
-  if (text.length <= max) return head;
-  let start = head.length;
-  while (start > 0 && !/\s/.test(head[start - 1] as string)) start -= 1;
-  return head.slice(start).includes('://') ? head.slice(0, start) : head;
-}
 
 /**
  * The first `shown` characters of `text` with its secrets masked, and `...` when more follows. The mask comes first: a

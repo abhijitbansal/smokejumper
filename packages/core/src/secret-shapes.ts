@@ -119,10 +119,22 @@ export function wholeTokens(text: string, max: number): string {
   return text.slice(0, end);
 }
 
+/**
+ * The first `max` characters of `text`, less the token the cut would split, and less the whole URL it would split: a
+ * password may hold characters that end a token (`!`), and without its `@` the start of it is not known to be one.
+ */
+export function wholeHead(text: string, max: number): string {
+  const head = wholeTokens(text, max);
+  if (text.length <= max) return head;
+  let start = head.length;
+  while (start > 0 && !/\s/.test(head[start - 1] as string)) start -= 1;
+  return head.slice(start).includes('://') ? head.slice(0, start) : head;
+}
+
 /** The part of `text` that is searched, and the note that stands for the rest (empty when nothing is cut). */
 export function boundedText(text: string): { head: string; note: string } {
   if (text.length <= MAX_SEARCH_CHARS) return { head: text, note: '' };
-  const head = wholeTokens(text, MAX_SEARCH_CHARS - NOTE_ROOM);
+  const head = wholeHead(text, MAX_SEARCH_CHARS - NOTE_ROOM);
   return { head, note: notSearched(text.length - head.length) };
 }
 
