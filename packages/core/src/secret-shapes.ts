@@ -26,19 +26,27 @@ export interface SecretShape {
 
 const PEM_KIND = '(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY';
 const BR = String.raw`<br(?![A-Za-z])[^<>]{0,200}>`;
-// a line break written as text: `\n`, `\r`, `\u000a` or `\u000d`, with the backslashes that JSON inside JSON adds
-const WRITTEN_BREAK = String.raw`\\{1,64}(?:[rn]|u000[aAdD])`;
+// a line break written as text: `\n`, `\r`, `\u000a`, `\u000d` or `\x0a`, with the backslashes that JSON inside JSON adds
+const WRITTEN_BREAK = String.raw`\\{1,64}(?:[rn]|u000[aAdD]|x0[aAdD])`;
+// or as an HTML character reference, or percent-encoded
+const ENTITY_BREAK = String.raw`&#(?:1[03]|[xX]0{0,4}[aAdD]);`;
+const ENCODED_BREAK = String.raw`%0[aAdD]`;
+// a header of a traditional encrypted key. Its value holds no space but after a comma, and ends at a space too (a text
+// snapshot puts a whole key on one line), so a run of headers is read one way only
+const HEADER_WORD = String.raw`[A-Za-z0-9][A-Za-z0-9-]{0,99}`;
+const PEM_HEADER = String.raw`(?:Proc-Type|DEK-Info):[ \t]{0,20}${HEADER_WORD}(?:, ?${HEADER_WORD}){0,4}(?=[\s<\\&%]|$)`;
 // a header line alone is documentation, not a key: at least 16 base64 characters must follow it, after line breaks (real,
-// written, or `<br>`) and the two header lines of a traditional encrypted key.
-// The text is a page's, so every part of the gap is read one way only: a header line must run to a line break (its value
-// is one bounded class that holds the spaces too), or a run of them could be split in exponentially many ways
-const PEM_GAP = String.raw`(?:\s|${WRITTEN_BREAK}|${BR}|(?:Proc-Type|DEK-Info):[A-Za-z0-9, -]{0,100}(?=[\r\n<\\]|$))*`;
+// written, or `<br>`) and the two headers.
+// The text is a page's, so every part of the gap is read one way only, or a run of them could be split in exponentially
+// many ways
+const PEM_GAP = String.raw`(?:\s|${WRITTEN_BREAK}|${ENTITY_BREAK}|${ENCODED_BREAK}|${BR}|${PEM_HEADER})*`;
 const PEM_KEY_STARTS = String.raw`(?=${PEM_GAP}(?:[A-Za-z0-9+/]|\\/){16})`;
 // the body stops at a run of five dashes, so the block is one match. Plain characters are one class loop and only a
-// dash or a `<br>` takes a step of its own, at most 20,000 of them: a key of any length fills no backtracking stack.
+// dash, a `<br>` or a character reference takes a step of its own, at most 20,000 of them: a key of any length fills no
+// backtracking stack.
 // `%` is in the class so that a character written as `%2B` does not end the block with the rest of the key unmasked
 const PEM_CHARS = String.raw`[A-Za-z0-9+/=%\\\s:,]*`;
-const PEM_BODY = String.raw`${PEM_CHARS}(?:(?:-(?!----)|${BR})${PEM_CHARS}){0,20000}`;
+const PEM_BODY = String.raw`${PEM_CHARS}(?:(?:-(?!----)|${BR}|${ENTITY_BREAK})${PEM_CHARS}){0,20000}`;
 const PEM = new RegExp(`-----BEGIN ${PEM_KIND}-----${PEM_KEY_STARTS}${PEM_BODY}(?:-----END ${PEM_KIND}-----)?`, 'g');
 
 // an escape in front of a secret ends in a letter or a digit: `\n` in JSON text, `"`, `\x22`, an ANSI colour code

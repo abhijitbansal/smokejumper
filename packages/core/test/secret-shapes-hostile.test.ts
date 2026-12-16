@@ -45,7 +45,10 @@ describe('a scan of hostile text ends', () => {
     ['a key header before every header-line name, on one line', { head: '', unit: `${PEM}DEK-Info: `, times: 5_000, tail: '!' }],
     ['a header line that is all spaces', { head: `${PEM}\nDEK-Info:`, unit: ' ', times: 200_000, tail: '!' }],
     ['escaped and written line breaks that lead nowhere', { head: PEM, unit: '\\\\\\\\<br x>', times: 20_000, tail: '!' }],
-    ['prefixes of a cut shape with no cut after them', { head: '', unit: 'AKIA', times: 250_000, tail: '!' }],
+    ['header lines on one line with values and no body', { head: `${PEM} `, unit: 'DEK-Info: a, b ', times: 20_000, tail: '!' }],
+    ['header names and spaces', { head: PEM, unit: ' Proc-Type:          ', times: 20_000, tail: '!' }],
+    ['entity line breaks that lead nowhere', { head: PEM, unit: '&#10;', times: 100_000, tail: '!' }],
+    ['prefixes of a cut shape with no cut after them',{ head: '', unit: 'AKIA', times: 250_000, tail: '!' }],
   ])('%s', (_name, input) => {
     expect(scan(input)).toEqual({ stdout: 'done', signal: null, stderr: '' });
   }, DEADLINE_MS * 2);

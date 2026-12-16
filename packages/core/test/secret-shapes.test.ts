@@ -123,6 +123,30 @@ describe('maskCutShapes', () => {
   });
 });
 
+describe('a private key in other written forms', () => {
+  const BEGIN = pem('RSA PRIVATE');
+  const END = pemEnd('RSA PRIVATE');
+  const LINES = ['MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn/', 'SECRETBODYSECRETBODY'];
+
+  // a text snapshot collapses every run of whitespace to one space
+  it.each([
+    ['both header lines of a traditional encrypted key', 'Proc-Type: 4,ENCRYPTED DEK-Info: AES-128-CBC,0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F0F'],
+    ['a space after the comma of a header', 'Proc-Type: 4, ENCRYPTED DEK-Info: AES-256-CBC, 0F0F0F0F'],
+  ])('masks a key on one line with %s', (_name, headers) => {
+    expect(maskSecrets(`<pre>${BEGIN} ${headers} ${LINES.join(' ')} ${END}</pre>`)).toBe('<pre>----…REDACTED</pre>');
+  });
+
+  it.each([
+    ['\\x0a', '\\x0a'],
+    ['\\x0d\\x0a', '\\x0d\\x0a'],
+    ['&#10;', '&#10;'],
+    ['&#xA;', '&#xA;'],
+    ['%0A', '%0A'],
+  ])('masks a key whose line breaks are written as %s', (_name, lineBreak) => {
+    expect(maskSecrets(`k = "${[BEGIN, ...LINES, END].join(lineBreak)}"`)).toBe('k = "----…REDACTED"');
+  });
+});
+
 describe('findSecrets and maskSecrets', () => {
   it.each(TRIGGERS)('finds a %s and shows only its kind and first 4 characters', (kind, secret, shown) => {
     expect(findSecrets(`before ${secret} after`)).toEqual([{ kind, label: shown.split(' ').slice(0, -1).join(' '), shown }]);
