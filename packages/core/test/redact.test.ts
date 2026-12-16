@@ -96,6 +96,34 @@ describe('redactText on a percent-encoded secret', () => {
   });
 });
 
+// The header of a key holds spaces and a parameter value ends at one, so a rule that replaces the value of `key=` must
+// not run before the key is masked: it would take the header away and leave the body with nothing to know it by
+describe('redactText on a private key that stands as a parameter value', () => {
+  const LINES = [`-----BEGIN ${'PRIVATE'} KEY-----`, 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'SECRETBODYSECRETBODY', `-----END ${'PRIVATE'} KEY-----`];
+  const real = LINES.join('\n');
+
+  it.each([
+    ['in a console message', `POST /sign?key=${real} failed`, 'POST /sign?key=REDACTED failed'],
+    ['after ; with breaks written as text', `GET /p;key=${LINES.join('\\n')} done`, 'GET /p;key=REDACTED done'],
+    ['in a fragment with <br> breaks', `back to #access_token=${LINES.join('<br>')} now`, 'back to #access_token=REDACTED now'],
+    ['under a harmless name, which masks it', `POST /sign?data=${real} failed`, 'POST /sign?data=----…REDACTED failed'],
+  ])('leaves no body %s', (_name, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  it('leaves no body in a cut message', () => {
+    expect(redactAndCut(`POST /sign?key=${real} failed`, 200)).toBe('POST /sign?key=REDACTED failed');
+  });
+
+  prop.prop([fc.constantFrom('?', '&', '&amp;', '#', ';'), fc.constantFrom('key', 'token', 'client_secret', 'auth', 'data', 'q'), fc.constantFrom('\n', '\r\n', '\\n', '<br>')])(
+    'leaves no body after any separator, name and line break',
+    (separator, name, lineBreak) => {
+      expect(redactText(`x${separator}${name}=${LINES.join(lineBreak)}`)).not.toContain('SECRETBODY');
+    },
+  );
+});
+
 describe('redactAndCut', () => {
   const SHOWN = 40;
 

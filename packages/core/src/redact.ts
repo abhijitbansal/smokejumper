@@ -6,7 +6,7 @@
  * by its shape is masked wherever it stands, in a URL or not (D283).
  */
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
-import { boundedText, findSecrets, maskShapes, notSearched, REDACTED, wholeTokens } from './secret-shapes.ts';
+import { boundedText, findSecrets, maskPrivateKeys, maskShapes, notSearched, REDACTED, wholeTokens } from './secret-shapes.ts';
 
 export { REDACTED };
 
@@ -167,9 +167,9 @@ function redactEncodedSecrets(text: string): string {
 export function redactText(text: string): string {
   const { head, note } = boundedText(text);
   try {
-    // the encoded pass reads the text before anything is masked: a mask of a secret's plain start would hide from it
-    // that the rest of the same token is that secret too
-    return `${maskShapes(redactEncodedSecrets(redactUrlParts(head)))}${note}`;
+    // private keys first: a URL rule would cut a key header at its first space. Every other shape waits for the encoded
+    // pass, which must read the text before a mask of a secret's plain start hides that the rest of the token is it too
+    return `${maskShapes(redactEncodedSecrets(redactUrlParts(maskPrivateKeys(head))))}${note}`;
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     return notSearched(text.length);

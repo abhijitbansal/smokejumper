@@ -118,6 +118,15 @@ export function boundedText(text: string): { head: string; note: string } {
   return { head, note: notSearched(text.length - head.length) };
 }
 
+/**
+ * The private keys of `text` masked, and nothing else. A key is the one shape that holds what a URL rule cuts at (spaces,
+ * `<br>`), so it is masked before those rules run: a rule that replaced the value of `key=` would otherwise take the
+ * header away and leave the body with nothing to know it by.
+ */
+export function maskPrivateKeys(text: string): string {
+  return text.includes('-----BEGIN ') ? text.replace(PEM, masked) : text;
+}
+
 /** `maskSecrets` for a text that is already bounded. */
 export function maskShapes(text: string): string {
   if (!MAY_HOLD_SHAPE.test(text)) return text;
