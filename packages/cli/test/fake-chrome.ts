@@ -37,6 +37,8 @@ export interface FakeCookie {
   secure: boolean;
   sameSite: 'Strict' | 'Lax' | 'None';
   partitionKey?: { topLevelSite: string; hasCrossSiteAncestor: boolean };
+  /** set instead of `partitionKey` for a partition the protocol cannot name */
+  partitionKeyOpaque?: boolean;
 }
 
 export interface FakeLog {

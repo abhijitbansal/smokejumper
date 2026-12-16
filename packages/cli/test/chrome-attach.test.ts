@@ -325,6 +325,19 @@ describe('importFromChrome', () => {
     ]);
   });
 
+  it('leaves out a cookie whose partition cannot be named, and keeps one marked as not so', async () => {
+    const { connect } = fakeChrome({
+      cookies: [
+        { ...cookie('.example.test', 'opaque'), partitionKeyOpaque: true },
+        { ...cookie('.example.test', 'plain'), partitionKeyOpaque: false },
+      ],
+    });
+
+    const state = await run(connect);
+
+    expect(state.cookies).toEqual([cookie('.example.test', 'plain')]);
+  });
+
   it('leaves out an origin with no storage', async () => {
     const { connect } = fakeChrome({ storage: { [ORIGIN]: [{ name: 'a', value: '1' }] } });
 

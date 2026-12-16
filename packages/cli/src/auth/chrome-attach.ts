@@ -337,6 +337,8 @@ type StateCookie = StorageState['cookies'][number];
 type CdpCookie = Omit<StateCookie, 'sameSite' | 'partitionKey'> & {
   sameSite?: StateCookie['sameSite'];
   partitionKey?: { topLevelSite: string; hasCrossSiteAncestor: boolean };
+  /** the cookie is partitioned by a key the protocol cannot give, such as an opaque origin's */
+  partitionKeyOpaque?: boolean;
 };
 
 /** A cookie of `Storage.getCookies` in the shape of a Playwright storage state. */
@@ -385,7 +387,9 @@ async function readThroughTab(
     const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId));
     const storage = await readStorage(connection, sessionId, origins);
     const { cookies } = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
-    return { ...storage, cookies: cookiesOf((cookies as CdpCookie[]).map(toStateCookie), origins) };
+    // without its key a partitioned cookie would be taken for an ordinary one of its host
+    const named = (cookies as CdpCookie[]).filter((cookie) => !cookie.partitionKeyOpaque);
+    return { ...storage, cookies: cookiesOf(named.map(toStateCookie), origins) };
   };
   const work = read();
   work.catch(() => {}); // when the timer wins, closing the tab ends this too
