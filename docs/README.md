@@ -10,7 +10,7 @@
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, exit codes, environment variables. |
 | [specs.md](specs.md) | The spec file format, suppressions, flows and invariants, drafts and approval. |
-| [config.md](config.md) | Every config key and default, auth setup scripts, `.ts` versus `.mts`. |
+| [config.md](config.md) | Every config key and default, sign-in states (`auth`), `.ts` versus `.mts`. |
 | [checks.md](checks.md) | What each check detects, severity and gating, false-positive rules, limits. |
 | [impact.md](impact.md) | How a git diff maps to specs, escalation, new routes. |
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |

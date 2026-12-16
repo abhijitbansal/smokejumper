@@ -45,11 +45,11 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 
 | Key | Type | Default | Used today by |
 | --- | --- | --- | --- |
-| `baseURL` | string | required | `run`, `baseline`, `plan`, auth setup |
+| `baseURL` | string | required | `run`, `baseline`, `plan`, auth setup, `auth from-chrome`, `auth login` |
 | `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact`, `run --changed` |
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
-| `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
+| `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
 | `loginPaths` | string[] | `['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
 | `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
@@ -105,7 +105,7 @@ The folder of spec files. See [specs.md](specs.md#files).
 
 Default widths for every spec without its own `viewports`, and for crawls (`crawl --viewports` overrides them for one crawl). Integers from 200 to 4000, at least one. Below 768 a page is emulated as a phone (mobile viewport, touch, 812 px high); from 768 up it is a desktop window 900 px high.
 
-### `auth` and setup scripts
+### `auth`: sign-in states
 
 Named sign-in states. A spec opts in with `auth: <name>`.
 
@@ -114,6 +114,14 @@ auth: {
   user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' },
 },
 ```
+
+Three ways to get the state file:
+
+1. `npx smokejumper auth from-chrome <name>` copies the sign-in of your running Chrome. It needs no script, and it covers single sign-on and multi-factor sign-in.
+2. `npx smokejumper auth login <name>` opens a window where you sign in by hand. Use it for device-bound sessions and for sign-ins kept only in IndexedDB.
+3. A `setup` script signs in by itself. It is the only one of the three that works in CI.
+
+An entry needs no `setup` for the two commands. **With `setup` present, an expired state is refreshed by the script, so remove `setup` when you sign in with the commands.** The state file is a credential: it is written with mode `0600`, under the `.auth/` folder that `init` adds to `.gitignore`. Turn Chrome's remote debugging off again after `from-chrome`, and use a test account where one exists. The flags and every outcome: [cli.md](cli.md#auth).
 
 - `storageState`: a Playwright storage state file (cookies and local storage), relative to the config's directory.
 - `setup` (optional): a script that signs in. When the state file is missing, the CLI imports the script, calls its default export with `{ page, context, baseURL }` in a fresh browser context (whose `baseURL` is set, so `page.goto('/login')` also works), then saves the context's storage state to `storageState`, creating folders as needed.

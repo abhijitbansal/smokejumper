@@ -37,7 +37,7 @@ The page that is loaded, as a path plus an optional query, for example `/checkou
 
 ### `auth`
 
-The name of a sign-in state from the config's `auth` (see [config.md](config.md#auth-and-setup-scripts)). The spec's page passes, and the link checks made from its page, use that session. `run` stops with exit 2 when the name is not a key of `auth`, and lists the names that are.
+The name of a sign-in state from the config's `auth` (see [config.md](config.md#auth-sign-in-states)). The spec's page passes, and the link checks made from its page, use that session. `run` stops with exit 2 when the name is not a key of `auth`, and lists the names that are.
 
 ### `viewports`
 

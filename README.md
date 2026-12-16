@@ -107,7 +107,7 @@ A gating finding outranks a budget stop: a run with both exits 1.
 
 - [docs/quickstart.md](docs/quickstart.md): the step-by-step walkthrough; [docs/specs.md](docs/specs.md): the spec format, suppressions, drafts and approval.
 - [docs/cli.md](docs/cli.md): every command and flag, outputs, the run directory, exit codes and environment variables.
-- [docs/config.md](docs/config.md): every config key and default, auth setup scripts.
+- [docs/config.md](docs/config.md): every config key and default, sign-in states (`auth`).
 - [docs/checks.md](docs/checks.md): what each check detects, severity and gating, built-in false-positive rules, limitations.
 - [docs/impact.md](docs/impact.md): how a diff maps to specs; [docs/action.md](docs/action.md): the planned GitHub Action (unreleased).
 - [docs/report-schema.md](docs/report-schema.md): the `report.json` schema; [docs/ai.md](docs/ai.md): flows, the judge, `plan`, providers and budget.

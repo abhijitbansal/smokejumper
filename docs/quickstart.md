@@ -95,6 +95,8 @@ status: approved
 
 A spec without `status: approved` is a draft: it runs and reports, but never fails the build. Dynamic routes add a concrete `url`, for example `route: /products/[id]` with `url: /products/1`. Every key, suppression grammar and validation rule is in [docs/specs.md](specs.md).
 
+For a page behind a login, give the spec `auth: user`. `npx smokejumper auth from-chrome user` saves the sign-in of your running Chrome for it (delete `setup` from the `auth.user` entry first); see [config.md](config.md#auth-sign-in-states).
+
 ### 6. Run the specs
 
 ```sh

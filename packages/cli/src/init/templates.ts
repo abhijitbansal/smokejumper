@@ -21,7 +21,8 @@ export default defineConfig({
   baseURL: process.env.PREVIEW_URL ?? '${defaultBaseUrl(framework)}',
   // Impact-map adapter for \`smokejumper run --changed\`: nextjs-app, astro, vite or generic.
   framework: '${framework}',
-  // Specs that set \`auth: user\` sign in once with this script; the session is kept in .auth/ (git-ignored).
+  // Specs that set \`auth: user\` use the session in .auth/user.json (git-ignored). The setup script signs in to make it;
+  // or delete \`setup\` and run \`npx smokejumper auth from-chrome user\` to copy the sign-in from your Chrome.
   auth: { user: { storageState: '.auth/user.json', setup: '${authSetupFile}' } },
 });
 `;

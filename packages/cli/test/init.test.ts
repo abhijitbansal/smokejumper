@@ -378,6 +378,15 @@ describe('smokejumper init', () => {
     expect(setup).toContain('process.env.SMOKEJUMPER_USER_PASSWORD');
   });
 
+  it('the config template says a state needs no setup script when it is saved with auth from-chrome', async () => {
+    const dir = await project();
+    await init(dir);
+    const config = await read(dir, 'smokejumper.config.mts');
+    expect(config).toContain('or delete `setup` and run `npx smokejumper auth from-chrome user`');
+    // the entry itself is unchanged
+    expect(config).toContain("auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.mts' } }");
+  });
+
   it('leaves out the next-step hints with --quiet', async () => {
     const dir = await project();
     const r = await init(dir, { quiet: true });
