@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectCdp } from '../src/auth/cdp';
-import { CHROME_NOT_OPEN, endpointOf, importFromChrome, NOT_LOCAL } from '../src/auth/chrome-attach';
+import { CHROME_NOT_OPEN, endpointOf, importFromChrome, NOT_ALLOWED, NOT_LOCAL } from '../src/auth/chrome-attach';
 
 interface Peer {
   port: number;
@@ -119,40 +119,66 @@ describe('the connection goes only where it was asked', () => {
   /** `endpoint` as `--endpoint <port>` gives it. */
   const readPort = (port: number) => read(endpointOf({ endpoint: String(port), dir: null })!);
 
-  /** A browser whose id-less path is refused: its `/json/version` answers with `answer`, told its own port. */
-  async function idlessRefused(answer: (port: number) => (req: IncomingMessage, res: ServerResponse) => void): Promise<Peer> {
+  /** A server whose `/json/version` answers with `answer`, told its own port. */
+  async function answeringVersion(answer: (port: number) => (req: IncomingMessage, res: ServerResponse) => void): Promise<Peer> {
     const chrome: Peer = await peer((req, res) => answer(chrome.port)(req, res));
     return chrome;
   }
 
-  it('a bare port whose id-less path is refused is asked for the address over http', async () => {
-    const chrome = await idlessRefused((port) => versionNaming(`ws://127.0.0.1:${port}/devtools/browser/x`));
+  it('a bare port whose lookup gives an address is connected to once, at that address', async () => {
+    const chrome = await answeringVersion((port) => versionNaming(`ws://127.0.0.1:${port}/devtools/browser/x`));
 
     await expect(readPort(chrome.port)).rejects.toThrow('nothing saved');
 
     expect(chrome.asked).toEqual(['/json/version']);
-    expect(chrome.upgrades).toEqual(['/devtools/browser', '/devtools/browser/x']);
+    expect(chrome.upgrades).toEqual(['/devtools/browser/x']);
   });
 
-  it('a bare port that serves neither the path nor the lookup says Chrome is not open', async () => {
-    const other = await peer();
+  // a Deny and a path that is not there look the same from here, so there is no second attempt after either
+  it('a bare port with no lookup is connected to once, and a refusal there is not reported as Chrome not open', async () => {
+    const toggle = await peer(undefined, () => 'HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
 
-    await expect(readPort(other.port)).rejects.toThrow(CHROME_NOT_OPEN);
+    await expect(readPort(toggle.port)).rejects.toThrow(`${NOT_ALLOWED}; nothing saved`);
 
-    expect(other.asked).toEqual(['/json/version']);
-    expect(other.upgrades).toEqual(['/devtools/browser']);
+    expect(toggle.asked).toEqual(['/json/version']);
+    expect(toggle.upgrades).toEqual(['/devtools/browser']);
   });
 
-  it('the lookup after a refused bare port accepts no address on another host, and follows no redirect', async () => {
+  it('a lookup that the server hangs up on still leaves the one attempt without an id', async () => {
+    const chrome = await peer((req) => req.socket.destroy());
+
+    await expect(readPort(chrome.port)).rejects.toThrow(NOT_ALLOWED);
+
+    expect(chrome.upgrades).toEqual(['/devtools/browser']);
+  });
+
+  it('a bare port with nothing listening says Chrome is not open', async () => {
+    const gone = await peer();
+    const { server } = servers.pop()!;
+    await new Promise((done) => server.close(done));
+
+    await expect(readPort(gone.port)).rejects.toThrow(CHROME_NOT_OPEN);
+  });
+
+  it('an address without a browser id is looked up whichever name of this computer it gives', async () => {
+    const chrome = await answeringVersion((port) => versionNaming(`ws://127.0.0.1:${port}/devtools/browser/x`));
+
+    await expect(read(`ws://localhost:${chrome.port}/devtools/browser`)).rejects.toThrow('nothing saved');
+
+    expect(chrome.upgrades).toEqual(['/devtools/browser/x']);
+  });
+
+  it('the lookup of a bare port accepts no address on another host, and follows no redirect', async () => {
     const elsewhere = await peer();
-    const naming = await idlessRefused(() => versionNaming(`ws://localhost.:${elsewhere.port}/devtools/browser/x`));
-    const redirecting = await idlessRefused(
+    const naming = await answeringVersion(() => versionNaming(`ws://localhost.:${elsewhere.port}/devtools/browser/x`));
+    const redirecting = await answeringVersion(
       () => (_req, res) => void res.writeHead(302, { location: `http://127.0.0.1:${elsewhere.port}/json/version` }).end(),
     );
 
     await expect(readPort(naming.port)).rejects.toThrow(NOT_LOCAL);
-    await expect(readPort(redirecting.port)).rejects.toThrow(CHROME_NOT_OPEN);
+    await expect(readPort(redirecting.port)).rejects.toThrow(NOT_ALLOWED);
 
+    expect(naming.upgrades).toEqual([]);
     expect(elsewhere.asked).toEqual([]);
     expect(elsewhere.upgrades).toEqual([]);
   });

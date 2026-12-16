@@ -123,7 +123,7 @@ function checkEndpoint(endpoint: string): string {
   if (/^\d+$/.test(endpoint)) {
     const port = Number(endpoint);
     if (!isPort(port)) throw new EndpointError();
-    // tried first: the form meant for Chrome's remote-debugging toggle, which has no /json/version to ask
+    // the form meant for Chrome's remote-debugging toggle, used when the port gives no address over http (openConnection)
     return `ws://127.0.0.1:${port}/devtools/browser`;
   }
   let url: URL;
@@ -202,26 +202,25 @@ function onThisComputer(named: string | undefined): string {
   return named;
 }
 
-/** The address a bare port stands for first (checkEndpoint): the one without a browser id. */
-const PORT_ADDRESS = /^ws:\/\/127\.0\.0\.1:(\d+)\/devtools\/browser$/;
+/** The path of a `ws:` address that names no browser: what a bare port stands for (checkEndpoint). */
+const PATH_WITHOUT_ID = '/devtools/browser';
 
 /**
- * A connection to `endpoint`; an http: one is asked for its ws: address first. A browser started with
- * --remote-debugging-port refuses the address without an id, so when a bare port's is refused, that browser is asked
- * over http, as for an http: endpoint. One that gives no address is not a Chrome that is open for this.
+ * A connection to `endpoint`, with one WebSocket only: after a refusal there is no second one, because Chrome may show
+ * its dialog again after a Deny, and a Deny cannot be told from a path that is not there. So an address is settled
+ * first. An http: one is asked for its ws: address. A ws: one without a browser id is asked the same way, because a
+ * browser started with --remote-debugging-port refuses it, and is used as it is when that gives nothing.
  */
 async function openConnection(connect: CdpConnect, endpoint: string): Promise<CdpConnection> {
-  if (new URL(endpoint).protocol === 'http:') return connect(onThisComputer(await browserAddressAt(endpoint)));
-  try {
-    return await connect(endpoint);
-  } catch (error) {
-    const port = PORT_ADDRESS.exec(endpoint)?.[1];
-    // nothing listens: there is nobody to ask either
-    if (port === undefined || isRefused(error)) throw error;
-    const named = await browserAddressAt(`http://127.0.0.1:${port}`).catch(() => undefined);
-    if (named === undefined) throw new ChromeNotOpen();
-    return connect(onThisComputer(named));
-  }
+  const { protocol, host, pathname } = new URL(endpoint);
+  if (protocol === 'http:') return connect(onThisComputer(await browserAddressAt(endpoint)));
+  if (pathname !== PATH_WITHOUT_ID) return connect(endpoint);
+  const named = await browserAddressAt(`http://${host}`).catch((error: unknown) => {
+    // nothing listens: there is nothing to connect to either
+    if (isRefused(error)) throw error;
+    return undefined;
+  });
+  return connect(named === undefined ? endpoint : onThisComputer(named));
 }
 
 /** The connection raced against our own timer: a person may take a while to find the Allow dialog. */
@@ -245,7 +244,7 @@ async function connectWithin(
     };
     return await within(pending, timeoutMs, cut, stop);
   } catch (error) {
-    if (error instanceof NothingSaved || error instanceof ChromeNotOpen) throw error;
+    if (error instanceof NothingSaved) throw error;
     // The error is looked at here and never passed on. Refused outright means nothing is listening.
     if (isRefused(error)) throw new ChromeNotOpen();
     throw new NothingSaved(NOT_ALLOWED);
