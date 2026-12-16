@@ -390,7 +390,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         }
       }
       try {
-        Object.assign(metrics, session.metrics?.() ?? {});
+        // what a check holds after a read that did not finish is half a number: it goes on no page
+        if (!unread.has(plugin.id)) Object.assign(metrics, session.metrics?.() ?? {});
       } catch (e) {
         noteThrown(plugin.id, 'metrics', e);
       }
@@ -525,7 +526,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     } catch (e) {
       if (!(e instanceof ReadTimeout)) throw e;
       traceSaved = false;
-      warnings.push(`the trace could not be saved: no answer within ${traceMs / 1000} s`);
+      // with no finding that names a trace, none was asked for: the page was not closed in time
+      warnings.push(`the trace could not be ${hasReal ? 'saved' : 'closed'}: no answer within ${traceMs / 1000} s`);
       for (const finding of findings) delete finding.evidence.trace;
     }
 

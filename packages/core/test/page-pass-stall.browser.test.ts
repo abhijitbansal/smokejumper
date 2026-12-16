@@ -382,6 +382,24 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.page.incomplete).toEqual(['broken-links', 'vitals']);
   }, TEST_MS);
 
+  // what a check holds after a read that did not finish is half a number: it is not put on the page
+  it('puts the metrics of a check that did not finish on no page, and keeps those of one that did', async () => {
+    const withMetrics = (plugin: CheckPlugin, metrics: Record<string, number>): CheckPlugin => ({ ...plugin, create: (ctx) => ({ ...plugin.create(ctx), metrics: () => metrics }) });
+    const r = await runPagePass(await input({ checks: [withMetrics(readingCheck('collect'), { partial: 1 }), withMetrics(pureCheck, { kept: 2 })] }));
+    expect(r.page.metrics).toEqual({ kept: 2 });
+    expect(r.page.incomplete).toEqual(['a11y']);
+  }, TEST_MS);
+
+  it('says the trace could not be closed, not saved, when no finding asked for one', async () => {
+    const hangingTrace = async (context: BrowserContext): Promise<void> => {
+      await blockNonLoopback(context);
+      context.tracing.stop = () => new Promise<void>(() => undefined);
+    };
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [], onContext: hangingTrace, timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, traceMs: READ_MS } }));
+    expect(r.warnings).toEqual(['the trace could not be closed: no answer within 2 s']);
+    expect(r.page.trace).toBeUndefined();
+  }, TEST_MS);
+
   it('ends the pass with a warning when the trace cannot be saved, and names no trace', async () => {
     const hangingTrace = async (context: BrowserContext): Promise<void> => {
       await blockNonLoopback(context);
