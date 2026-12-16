@@ -207,7 +207,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .description('run code checks, flows and the advisory judge for the specs in the config')
     .option('--spec <glob>', 'only specs whose id or file matches this glob')
     .option('--base-url <url>', 'override baseURL from the config')
-    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, and the perf audits that measure the build are skipped')
+    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS')
     .option('--lighthouse', 'run Lighthouse on each route after the checks; needs the lighthouse package; never gates')
     .option('--json', 'print report.json on stdout')
     .option('--no-model', 'never call the model: flows replay from the cache and rules only, and the judge is skipped')

@@ -20,4 +20,5 @@ export const defaultChecks: CheckPlugin[] = [
   brokenLinks,
   vitals,
   perf,
+  security,
 ];
