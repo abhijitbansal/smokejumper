@@ -1,7 +1,9 @@
 // A connection to Chrome's DevTools endpoint over Node's own WebSocket. It attaches to nothing by itself, so the
 // person's other tabs are not touched (D275). A WebSocket handshake follows no redirect, and no error made here carries
 // what the other side sent (D276).
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { get } from 'node:http';
+import type { Socket } from 'node:net';
 
 export type CdpMessage = Record<string, unknown>;
 
@@ -60,6 +62,34 @@ export function isProxiedByNode(env: Readonly<Record<string, string | undefined>
   return isAsked && PROXY_VARIABLES.some((name) => env[name]);
 }
 
+/**
+ * The most that one message may hold, in bytes read from the socket and in characters once it is a text. Chrome's reply
+ * to `Storage.getCookies` is a few MB for a large profile. Node's WebSocket has no such limit of its own: it buffers every
+ * frame of a message, however many there are, and a frame may declare 2 GiB (security review 3, F1).
+ */
+export const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
+/** undici's diagnostics channel: it publishes the socket of each connection it makes (documented in undici's docs). */
+const CONNECTED_CHANNEL = 'undici:client:connected';
+
+/**
+ * Calls `onSocket` with the socket that Node's WebSocket opens to `port`, once. Node's WebSocket gives no way to reach its
+ * socket, and so none to stop reading from a peer that never ends a message; this channel is the way to it. Returns what
+ * stops the watch.
+ */
+function watchSocketTo(port: number, onSocket: (socket: Socket) => void): () => void {
+  const listener = (message: unknown): void => {
+    const { socket } = message as { socket?: Socket };
+    if (socket?.remotePort !== port) return;
+    unsubscribe(CONNECTED_CHANNEL, listener);
+    onSocket(socket);
+  };
+  subscribe(CONNECTED_CHANNEL, listener);
+  return () => unsubscribe(CONNECTED_CHANNEL, listener);
+}
+
+/** The port of a `ws:` or `wss:` address. */
+const portOf = (address: URL): number => Number(address.port || (address.protocol === 'wss:' ? 443 : 80));
+
 export const connectCdp: CdpConnect = (address) =>
   new Promise((resolve, reject) => {
     const socket = new WebSocket(address);
@@ -69,13 +99,32 @@ export const connectCdp: CdpConnect = (address) =>
     let isOver = false;
     let ended = (): void => {};
     const closed = new Promise<void>((done) => (ended = done));
+    let raw: Socket | undefined;
+    // bytes read from the socket, and the count when the last message was delivered: the difference is what a message
+    // that has not ended holds
+    let received = 0;
+    let delivered = 0;
 
     const over = (): void => {
       isOver = true;
+      stopWatching();
       for (const request of waiting.values()) request.reject(new Error('the connection is closed'));
       waiting.clear();
       ended();
     };
+    // the peer is not Chrome, or not well: the socket is cut, which frees what Node's WebSocket holds, and the reads fail
+    const cut = (): void => {
+      if (raw) raw.destroy();
+      else socket.close();
+      over();
+    };
+    const stopWatching = watchSocketTo(portOf(new URL(address)), (opened) => {
+      raw = opened;
+      opened.on('data', (chunk: Buffer) => {
+        received += chunk.length;
+        if (received - delivered > MAX_MESSAGE_BYTES) cut();
+      });
+    });
     socket.addEventListener('error', (event) => {
       reject(connectFailed((event as unknown as { error?: { cause?: unknown } }).error?.cause));
     });
@@ -84,6 +133,8 @@ export const connectCdp: CdpConnect = (address) =>
       over();
     });
     socket.addEventListener('message', (event) => {
+      delivered = received;
+      if (typeof event.data === 'string' && event.data.length > MAX_MESSAGE_BYTES) return cut();
       const reply = replyOf(event.data);
       if (!reply) return;
       if (reply.id === undefined) {
