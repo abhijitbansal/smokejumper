@@ -238,6 +238,36 @@ describe('security session', () => {
       expect(out).toEqual({ targets: [], warnings: [CUT_WARNING] });
     });
 
+    it('gives up on a DOM read after 5 seconds, says so and reports the rest', async () => {
+      vi.useFakeTimers();
+      const fake = fakePage('http://app.test/a');
+      const page = Object.assign(fake.page, { evaluate: () => new Promise(() => undefined) });
+      const check = session();
+      await check.setup(page);
+      fake.respond(Promise.resolve(SERVER));
+      let done = false;
+      const collected = check.collect(page).then(() => (done = true));
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await collected;
+      expect((await check.evaluate()).map((f) => f.target)).toEqual(['server-disclosure x-powered-by']);
+      expect(check.warnings?.()).toEqual(['security: the page could not be read: it gave no answer in 5000 ms']);
+    });
+
+    // the list of API origins is read by the URL rule alone here, so it stands for a rule that has a bug
+    it('keeps the findings of the other rules when one rule throws, and names it', async () => {
+      const apiOrigins = { includes: () => { throw new Error('boom'); } };
+      const ctx = security.create({ origin: 'http://app.test', apiOrigins, devServer: false, suppressions: [] } as unknown as CheckContext);
+      const out = await run(EMPTY_DOM, (fake) => {
+        fake.respond(Promise.resolve(SERVER));
+        fake.load('http://third.test/a?q=1', []);
+      }, ctx);
+      expect(out.targets).toContain('server-disclosure x-powered-by');
+      // the response of that request asks the same list, so its headers are one unread response too
+      expect(out.warnings).toEqual(['security: secret-in-url: no findings, the rule failed: boom', 'security: response headers of 1 response(s) could not be read']);
+    });
+
     it('turns a throw while the findings are worked out into a warning', async () => {
       const broken = security.create({ origin: 'http://app.test', devServer: false, suppressions: [null] } as unknown as CheckContext);
       const out = await run(EMPTY_DOM, (fake) => fake.respond(Promise.resolve(SERVER)), broken);

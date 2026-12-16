@@ -37,6 +37,8 @@ import { isDomRead, MAX_DOM_URLS, readSecurityDom, type SecurityDomRead } from '
 import { shortenOpaque } from './url-credentials';
 
 export const HEADER_SETTLE_MS = 5000;
+/** Longest the page may take to answer the DOM read: it runs in the page's own world, which the page can stall. */
+export const DOM_READ_MS = 5000;
 
 /** What is kept of one response; the header array it was read from is dropped. */
 interface ResponseFacts {
@@ -189,13 +191,35 @@ class SecuritySession implements CheckSession {
     await this.settle();
     this.pageUrl = page.url();
     try {
-      const read: unknown = await evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS, maxUrls: MAX_DOM_URLS });
+      const read = await this.readDom(page);
       if (isDomRead(read)) this.dom = read;
       else this.notes.push('security: the page could not be read: it gave an unexpected result');
     } catch (e) {
       this.notes.push(`security: the page could not be read: ${redactText(firstLine(e))}`);
     }
     if (this.dom?.truncated) this.notes.push('security: the page HTML is over 2 MB; only the first 2 MB were scanned');
+  }
+
+  private async readDom(page: Page): Promise<unknown> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`it gave no answer in ${DOM_READ_MS} ms`)), DOM_READ_MS);
+    });
+    try {
+      return await Promise.race([evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS, maxUrls: MAX_DOM_URLS }), deadline]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** One rule that throws must not drop what the others found, nor fail the pass. */
+  private audit(rule: SecurityIssue['ruleId'], run: () => SecurityIssue[]): SecurityIssue[] {
+    try {
+      return run();
+    } catch (e) {
+      this.notes.push(`security: ${rule}: no findings, the rule failed: ${redactText(firstLine(e))}`);
+      return [];
+    }
   }
 
   async evaluate(): Promise<RawFinding[]> {
@@ -218,21 +242,24 @@ class SecuritySession implements CheckSession {
     const document = read.findLast((r) => r.document !== null)?.document;
     const isHttps = this.pageUrl.startsWith('https:');
     const page = { isHttps, devServer: this.ctx.devServer };
+    const dom = this.dom;
     return [
-      ...auditRequestUrls([...this.requestUrls], { pageOrigin: this.ctx.origin, apiOrigins: this.ctx.apiOrigins ?? [] }),
-      ...auditPageText({ html: this.dom?.html ?? '', consoleTexts: this.consoleTexts, ignoredText: this.dom?.ignoredText ?? '' }),
-      ...auditMixedContent({
-        pageUrl: this.pageUrl,
-        upgradesInsecure: (this.dom?.metaUpgrades ?? false) || hasDirective(document?.csp ?? '', 'upgrade-insecure-requests'),
-        subresources: this.dom?.subresources ?? [],
-        formActions: this.dom?.formActions ?? [],
-        requests: [...this.loadedUrls],
-      }),
+      ...this.audit('secret-in-url', () => auditRequestUrls([...this.requestUrls], { pageOrigin: this.ctx.origin, apiOrigins: this.ctx.apiOrigins ?? [] })),
+      ...this.audit('secret-in-page', () => auditPageText({ html: dom?.html ?? '', consoleTexts: this.consoleTexts, ignoredText: dom?.ignoredText ?? '' })),
+      ...this.audit('mixed-content', () =>
+        auditMixedContent({
+          pageUrl: this.pageUrl,
+          upgradesInsecure: (dom?.metaUpgrades ?? false) || hasDirective(document?.csp ?? '', 'upgrade-insecure-requests'),
+          subresources: dom?.subresources ?? [],
+          formActions: dom?.formActions ?? [],
+          requests: [...this.loadedUrls],
+        }),
+      ),
       // without the DOM a meta policy is unknown, so nothing is claimed
-      ...(document && this.dom ? auditDocumentHeaders(document, { ...page, ...this.dom }) : []),
-      ...auditCookies(read.flatMap((r) => r.cookies), isHttps),
-      ...auditCors(read.flatMap((r) => r.cors ?? [])),
-      ...auditDisclosure(new Set(read.flatMap((r) => r.disclosed))),
+      ...this.audit('missing-headers', () => (document && dom ? auditDocumentHeaders(document, { ...page, ...dom }) : [])),
+      ...this.audit('cookie-flags', () => auditCookies(read.flatMap((r) => r.cookies), isHttps)),
+      ...this.audit('open-cors', () => auditCors(read.flatMap((r) => r.cors ?? []))),
+      ...this.audit('server-disclosure', () => auditDisclosure(new Set(read.flatMap((r) => r.disclosed)))),
     ];
   }
 
