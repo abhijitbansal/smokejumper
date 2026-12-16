@@ -513,7 +513,7 @@ describe('finding and reaching Chrome', () => {
     const code = await run(['user', '--endpoint', '9222'], { connect: chrome.connect, exit: (c) => exits.push(c) }, f);
 
     expect(code).toBe(1);
-    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: ${CHROME_NOT_OPEN}\n`);
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: ${CHROME_NOT_OPEN}\n${TURN_OFF_HINT}\n`);
     expect(exits).toEqual([]);
   });
 
@@ -533,7 +533,7 @@ describe('finding and reaching Chrome', () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(await done).toBe(1);
-    const lines = `${reading(cwd)}${ALLOW_PROMPT}\nerror: Chrome did not allow the connection; nothing saved\n${NO_ANSWER}\n`;
+    const lines = `${reading(cwd)}${ALLOW_PROMPT}\nerror: Chrome did not allow the connection; nothing saved\n${NO_ANSWER}\n${TURN_OFF_HINT}\n`;
     expect(f.stderr()).toBe(lines);
     // called once, after the lines were written
     expect(exits).toEqual([[1, lines]]);
@@ -556,8 +556,53 @@ describe('finding and reaching Chrome', () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(await done).toBe(1);
-    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: Chrome took too long to answer; nothing saved\n`);
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: Chrome took too long to answer; nothing saved\n${TURN_OFF_HINT}\n`);
     expect(exits).toEqual([]);
+  });
+});
+
+describe('what was not read, and the toggle left on', () => {
+  it('says how many kept origins could not be read', async () => {
+    const entry = [{ name: 'k', value: 'v' }];
+    const chrome = fakeChrome({
+      cookies: [cookie('127.0.0.1', 'v1')],
+      storage: { [ORIGIN]: entry, 'https://a.test': entry },
+      movedTo: { 'https://a.test': 'https://elsewhere.test' },
+    });
+    const f = fakeIo(await project());
+
+    expect(await run(['user', '--endpoint', '9222', '--origin', 'https://a.test'], { connect: chrome.connect }, f)).toBe(0);
+
+    expect(f.stderr()).toContain('warning: the localStorage of 1 kept origin(s) could not be read\n');
+    expect(f.stderr()).not.toContain('elsewhere.test');
+  });
+
+  it('says nothing of the kind when all were read (control)', async () => {
+    const f = fakeIo(await project());
+
+    await run(['user', '--endpoint', '9222'], { connect: signedIn().connect }, f);
+
+    expect(f.stderr()).not.toContain('could not be read');
+  });
+
+  it.each([
+    ['a refused connection', { failAt: 'connect', failWith: 'connect ECONNREFUSED 127.0.0.1:9' }],
+    ['a connection that is not allowed', { failAt: 'connect' }],
+    ['a read that fails', { failAt: 'cookies' }],
+  ] as const)('after %s it still says how to turn remote debugging off', async (_what, options) => {
+    const f = fakeIo(await project());
+
+    expect(await run(['user', '--endpoint', '9222'], { connect: fakeChrome(options).connect }, f)).toBe(1);
+
+    expect(f.stderr().endsWith(`${TURN_OFF_HINT}\n`)).toBe(true);
+  });
+
+  it('says nothing about the toggle when no connection was tried (control)', async () => {
+    const f = fakeIo(await project(), { DEBUG: '1' });
+
+    await run(['user', '--endpoint', '9222'], { connect: signedIn().connect }, f);
+
+    expect(f.stderr()).not.toContain(TURN_OFF_HINT);
   });
 });
 

@@ -125,14 +125,17 @@ function findEndpoint(typed: string | undefined, io: Io, deps: AuthDeps): string
   }
 }
 
-/** The lines and the exit code of a read that failed. Only fixed texts: an unknown error is not looked at. */
+/**
+ * The lines and the exit code of a read that failed. Only fixed texts: an unknown error is not looked at. A connection was
+ * tried, so remote debugging is likely still on and the hint to turn it off is said here too.
+ */
 function readFailed(error: unknown, io: Io, deps: AuthDeps): number {
-  if (error instanceof ChromeNotOpen) return refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT);
-  if (!(error instanceof NothingSaved)) return nothingSaved(io, 'Chrome could not be read');
-  io.err(`error: ${error.message}\n`);
-  if (error.why === NOT_ALLOWED) io.err(`${NO_ANSWER}\n`);
-  // the socket to Chrome is still waiting for its dialog and would keep the process alive
-  if (error.pending) (deps.exit ?? exitOnceDrained)(NOTHING_SAVED_EXIT);
+  if (error instanceof ChromeNotOpen) io.err(`error: ${CHROME_NOT_OPEN}\n`);
+  else io.err(`error: ${error instanceof NothingSaved ? error.message : 'Chrome could not be read; nothing saved'}\n`);
+  if (error instanceof NothingSaved && error.why === NOT_ALLOWED) io.err(`${NO_ANSWER}\n`);
+  io.err(`${TURN_OFF_HINT}\n`);
+  // the socket to Chrome is still open, waiting for its dialog or for the close, and would keep the process alive
+  if (error instanceof NothingSaved && error.pending) (deps.exit ?? exitOnceDrained)(NOTHING_SAVED_EXIT);
   return NOTHING_SAVED_EXIT;
 }
 
@@ -169,6 +172,7 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
       process.removeListener('SIGINT', onInterrupt);
     }
     io.err(`${TURN_OFF_HINT}\n`);
+    if (read.unread > 0) io.err(`warning: the localStorage of ${read.unread} kept origin(s) could not be read\n`);
     const code = await save(target, read, 'chrome', io, deps);
     if (read.hung) (deps.exit ?? exitOnceDrained)(code);
     return code;
