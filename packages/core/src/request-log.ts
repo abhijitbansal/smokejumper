@@ -258,8 +258,10 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
         const paired = pairResourceTiming(finished.map((i) => rawUrls[i] as string), samples);
         paired.forEach((joined, k) => {
           const entry = log[finished[k] as number];
-          // the read runs in the page's own world, so the text is the page's to choose
-          if (joined && entry) Object.assign(entry, joined, { initiatorType: logged(String(joined.initiatorType)) });
+          if (!joined || !entry) return;
+          // the read runs in the page's own world, so the text is the page's to choose, and need not be there
+          const { initiatorType, ...facts } = joined;
+          Object.assign(entry, facts, typeof initiatorType === 'string' ? { initiatorType: logged(initiatorType) } : {});
         });
       } catch {
         // page closed, crashed or navigating: the three joined fields stay out

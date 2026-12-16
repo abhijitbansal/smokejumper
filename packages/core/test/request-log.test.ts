@@ -208,6 +208,20 @@ describe('recordRequests on the texts it takes from the page', () => {
     await recorder.attachResourceTiming({ evaluate: async () => [sample] } as unknown as Page);
     expect(recorder.entries[0]?.initiatorType).toBe('GET /a?token=REDACTED');
   });
+
+  it('leaves the initiator type out when the sample holds no text for it', async () => {
+    const { page, fire } = fakePage();
+    const recorder = recordRequests(page);
+    const req = fakeRequest({ sizes: async () => ({ responseHeadersSize: 1, responseBodySize: 2 }) });
+    fire('request', req);
+    fire('requestfinished', req);
+    await recorder.settle();
+    const sample = { name: 'http://h/a.json', transferSize: 0, decodedBodySize: 1, startTime: 0 };
+    await recorder.attachResourceTiming({ evaluate: async () => [sample] } as unknown as Page);
+    // positive control: the sample was joined
+    expect(recorder.entries[0]?.fromCache).toBe(true);
+    expect(recorder.entries[0]).not.toHaveProperty('initiatorType');
+  });
 });
 
 describe('REQUEST_LOG_KEYS', () => {
