@@ -10,6 +10,10 @@ export interface CommandHelp {
 /** One line of advice per leaf command path ('run', 'skills install'), in the order of the file. A new command needs a line here. */
 export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   init: 'Run once per project, from the app folder. It never overwrites a file, so running it again is safe.',
+  'auth from-chrome':
+    "Copies the sign-in of the user's running Chrome into an auth state file; Chrome shows the user an Allow dialog. Only on the user's yes: the file is a credential. Add `--origin` for a sign-in on another origin.",
+  'auth login':
+    'Opens a browser window for the user to sign in by hand and saves the state when they close it. For sites that refuse copied cookies. Needs a display: it exits 2 in CI.',
   crawl:
     "For a site or a page with no spec. Add `--dev-server` against a development server, and use the origin of the config's `baseURL`, or the crawl runs anonymously.",
   impact: 'Run it first on a change: no browser, and with `--json` it prints the affected spec ids and the routes that have no spec.',

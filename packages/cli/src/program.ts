@@ -1,5 +1,6 @@
 import { Command, CommanderError } from 'commander';
 import { register as registerAnalyze } from './commands/analyze';
+import { register as registerAuth } from './commands/auth';
 import { register as registerBaseline } from './commands/baseline';
 import { register as registerComment } from './commands/comment';
 import { register as registerCrawl } from './commands/crawl';
@@ -26,6 +27,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
     .exitOverride()
     .configureOutput({ writeOut: (s) => io.out(s), writeErr: (s) => io.err(s) });
   registerInit(program, io, setCode);
+  registerAuth(program, io, setCode);
   registerCrawl(program, io, setCode);
   registerImpact(program, io, setCode);
   registerRoutes(program, io, setCode);

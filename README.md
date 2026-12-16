@@ -34,6 +34,7 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | Command | What it does |
 | --- | --- |
 | `smokejumper init` | Write the config, the specs folder and `.gitignore` lines; never overwrites. |
+| `smokejumper auth` | Save a sign-in for specs with `auth`: copy it from your running Chrome (`from-chrome`) or sign in by hand in a window (`login`). |
 | `smokejumper crawl` | Crawl a site from a URL and run the code checks; no specs needed. |
 | `smokejumper run` | Run the code checks, flows and judge for the page specs; `--changed` runs only what a diff touches. |
 | `smokejumper impact` | Print the specs a git diff affects and why; no browser. |
@@ -96,7 +97,7 @@ Add `--run-id <name>` (or set `SMOKEJUMPER_RUN_ID`) to keep the runs of one task
 | Code | Meaning |
 | --- | --- |
 | 0 | Pass: no gating findings. |
-| 1 | At least one gating finding. |
+| 1 | At least one gating finding. For `auth`: nothing was saved. |
 | 2 | Config, spec or infrastructure error, or a usage error (unknown command or flag, missing argument), or a run that stopped early on an error (the browser disconnected): the partial `report.json` then has `exitCode` 2. |
 | 3 | The run did not complete and nothing gates: the time budget (`budget.maxMinutes`, page passes not started in time are skipped) or the model budget (`budget.maxUsdPerRun`, flow steps and judgments are reported as `skipped-budget`) ran out; a check threw on a page (listed in `pages[].incomplete` and shown as a JUnit `<error>`); or a flow of an approved spec had no model or cached action to run it with. |
 
@@ -104,9 +105,8 @@ A gating finding outranks a budget stop: a run with both exits 1.
 
 ## Docs
 
-- [docs/quickstart.md](docs/quickstart.md): the step-by-step walkthrough.
+- [docs/quickstart.md](docs/quickstart.md): the step-by-step walkthrough; [docs/specs.md](docs/specs.md): the spec format, suppressions, drafts and approval.
 - [docs/cli.md](docs/cli.md): every command and flag, outputs, the run directory, exit codes and environment variables.
-- [docs/specs.md](docs/specs.md): the spec format, suppressions, drafts and approval.
 - [docs/config.md](docs/config.md): every config key and default, auth setup scripts.
 - [docs/checks.md](docs/checks.md): what each check detects, severity and gating, built-in false-positive rules, limitations.
 - [docs/impact.md](docs/impact.md): how a diff maps to specs; [docs/action.md](docs/action.md): the planned GitHub Action (unreleased).

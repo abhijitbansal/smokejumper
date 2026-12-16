@@ -74,6 +74,8 @@ export function fakeChrome(options: FakeChromeOptions = {}): { connect: CdpConne
         return (storage[at] ?? []) as T;
       },
       close: async () => {
+        // over CDP nothing sent after the disconnect reaches Chrome: such a close does not happen
+        if (log.browserClosed > 0) throw new Error('the connection is closed');
         log.pagesClosed += 1;
       },
     };

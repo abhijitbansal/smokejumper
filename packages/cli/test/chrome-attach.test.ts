@@ -346,12 +346,12 @@ describe('importFromChrome', () => {
     expect(log).toMatchObject({ pagesClosed: 1, userTabClosed: 0, browserClosed: 1 });
   });
 
-  it('a tab that opens too late is cut at readTimeoutMs, and is closed when it does open', async () => {
-    vi.useFakeTimers();
-    const { log, connect } = fakeChrome();
+  /** A fake whose tab opens only when the test says so. */
+  function slowTab() {
+    const fake = fakeChrome();
     let release = (): void => {};
-    const slowTab: CdpConnect = async (endpoint, options) => {
-      const browser = await connect(endpoint, options);
+    const connect: CdpConnect = async (endpoint, options) => {
+      const browser = await fake.connect(endpoint, options);
       const context = browser.contexts()[0]!;
       const slow = {
         cookies: () => context.cookies(),
@@ -362,14 +362,35 @@ describe('importFromChrome', () => {
       };
       return { contexts: () => [slow], close: () => browser.close() };
     };
-    const { error } = rejectionOf(run(slowTab));
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect((await error).message).toBe('Chrome took too long to answer; nothing saved');
+    return { log: fake.log, connect, release: () => release() };
+  }
+
+  it('a tab that opens just after the limit is closed before Chrome is disconnected, and is not used', async () => {
+    vi.useFakeTimers();
+    const { log, connect, release } = slowTab();
+    const { error, settled } = rejectionOf(run(connect));
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(log).toMatchObject({ browserClosed: 0, pagesClosed: 0 });
 
     release();
     await vi.advanceTimersByTimeAsync(0);
 
+    expect(settled()).toBe(true);
+    expect((await error).message).toBe('Chrome took too long to answer; nothing saved');
     expect(log).toMatchObject({ pagesOpened: 1, pagesClosed: 1, visited: [], browserClosed: 1 });
+  });
+
+  it('a tab that has not opened 5 seconds after the limit is given up, and Chrome is disconnected', async () => {
+    vi.useFakeTimers();
+    const { log, connect } = slowTab();
+    const { error, settled } = rejectionOf(run(connect));
+
+    await vi.advanceTimersByTimeAsync(34_999);
+    expect(settled()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect((await error).message).toBe('Chrome took too long to answer; nothing saved');
+    expect(log).toMatchObject({ pagesOpened: 0, pagesClosed: 0, browserClosed: 1 });
   });
 
   it.each([

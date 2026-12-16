@@ -16,6 +16,7 @@ import {
 } from '../src/auth/chrome-attach';
 import { ORIGIN_RULE } from '../src/auth/state';
 import { DEBUG_REFUSAL, register, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
+import { runCli } from '../src/program';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith, type FakeIo } from './fake-io';
 
@@ -423,5 +424,33 @@ describe('finding and reaching Chrome', () => {
     expect(await done).toBe(1);
     expect(f.stderr()).toBe(`${ALLOW_PROMPT}\nerror: Chrome took too long to answer; nothing saved\n`);
     expect(exits).toEqual([]);
+  });
+});
+
+describe('auth in the program', () => {
+  it('an unknown flag exits 2 and lists the accepted ones', async () => {
+    const f = fakeIo(await project());
+
+    expect(await runCli(['auth', 'from-chrome', 'user', '--bogus'], f.io)).toBe(2);
+
+    expect(f.stderr()).toContain(
+      'accepted options for auth from-chrome: --origin <origin>, --endpoint <address>, --base-url <url>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose',
+    );
+  });
+
+  it('auth alone exits 0 and prints the group help', async () => {
+    const f = fakeIo(await project());
+
+    expect(await runCli(['auth'], f.io)).toBe(0);
+
+    expect(f.stdout() + f.stderr()).toMatch(/Usage: smokejumper auth[\s\S]*from-chrome[\s\S]*login/);
+  });
+
+  it('an unknown subcommand exits 2 and lists the accepted ones', async () => {
+    const f = fakeIo(await project());
+
+    expect(await runCli(['auth', 'nope'], f.io)).toBe(2);
+
+    expect(f.stderr()).toContain('accepted commands for auth: from-chrome, login');
   });
 });

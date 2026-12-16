@@ -23,6 +23,8 @@ Options:
 Commands:
   init [options]              write a starter config, the specs folder, an auth
                               setup stub and .gitignore lines (never overwrites)
+  auth                        save a signed-in browser state for specs that set
+                              auth, with no setup script
   crawl [options] <url>       crawl a site (same origin) and run the code
                               checks; no specs needed
   impact [options]            print the specs a git diff affects and why (no
@@ -67,6 +69,49 @@ Options:
   --framework <name>  impact-map adapter: nextjs-app, astro, vite or generic
                       (default: detected from package.json and app/)
   -h, --help          display help for command
+```
+
+## auth from-chrome
+
+Copies the sign-in of the user's running Chrome into an auth state file; Chrome shows the user an Allow dialog. Only on the user's yes: the file is a credential. Add `--origin` for a sign-in on another origin.
+
+```text
+Usage: smokejumper auth from-chrome [options] <name>
+
+copy the sign-in of your running Chrome into an auth state's storageState file
+(Chrome asks you to allow it)
+
+Arguments:
+  name                  a key of the config's auth
+
+Options:
+  --origin <origin>     also keep the cookies and localStorage of this origin
+                        (repeat it for more)
+  --endpoint <address>  Chrome's remote debugging port, or its ws:// or http://
+                        address on this computer (default: Chrome's
+                        DevToolsActivePort file)
+  --base-url <url>      override baseURL from the config
+  -h, --help            display help for command
+```
+
+## auth login
+
+Opens a browser window for the user to sign in by hand and saves the state when they close it. For sites that refuse copied cookies. Needs a display: it exits 2 in CI.
+
+```text
+Usage: smokejumper auth login [options] <name>
+
+open a browser window to sign in by hand, and save the state when you close the
+window
+
+Arguments:
+  name               a key of the config's auth
+
+Options:
+  --origin <origin>  also keep the cookies and localStorage of this origin
+                     (repeat it for more)
+  --base-url <url>   override baseURL from the config
+  -h, --help         display help for command
 ```
 
 ## crawl

@@ -20,6 +20,8 @@ export const ENDPOINT_HINT =
 export const CONNECT_TIMEOUT_MS = 60_000;
 /** After Allow, the whole read (tab, visits, cookies) gets this long; a tab that never settles must not hold the command forever. */
 export const READ_TIMEOUT_MS = 30_000;
+/** How long the end of the read waits for its tab to open and close before Chrome is disconnected all the same. */
+const TAB_CLOSE_WAIT_MS = 5_000;
 
 /** Nothing was saved. `message` is fixed text only. `pending`: the connection to Chrome may still be open. */
 export class NothingSaved extends Error {
@@ -236,6 +238,16 @@ async function readStorage(page: CdpPage, origins: readonly string[]): Promise<S
 }
 
 /**
+ * Closes the tab of the read, waiting for one Chrome is still opening: after the disconnect nothing can reach it. Given
+ * up after TAB_CLOSE_WAIT_MS, and then the tab may stay open.
+ */
+async function closeTab(opening: Promise<CdpPage> | undefined): Promise<void> {
+  if (!opening) return;
+  const closed = opening.then((page) => page.close());
+  await within(closed, TAB_CLOSE_WAIT_MS, () => new NothingSaved(READ_TOO_SLOW)).catch(() => {});
+}
+
+/**
  * Reads the default context of the connected Chrome through one tab, opened and closed here, and returns cookies and
  * localStorage cut down to `origins`. No other tab is opened or closed. The whole read, the tab included, is cut at
  * `readTimeoutMs`. `browser.close()` over CDP disconnects; Chrome keeps running.
@@ -252,15 +264,12 @@ export async function importFromChrome(input: {
   try {
     const context = (await orNothingSaved('Chrome could not be read', () => browser.contexts()))[0];
     if (!context) throw new NothingSaved('Chrome gave no profile to read');
-    let page: CdpPage | undefined;
+    let opening: Promise<CdpPage> | undefined;
     let over = false;
     const read = async () => {
-      page = await orNothingSaved('Chrome did not open a tab for the page', () => context.newPage());
-      // a tab that opened after the time ran out is closed, not used
-      if (over) {
-        await page.close();
-        throw new NothingSaved(READ_TOO_SLOW);
-      }
+      const page = await orNothingSaved('Chrome did not open a tab for the page', () => (opening = context.newPage()));
+      // a tab that opened after the time ran out is closed below, not used
+      if (over) throw new NothingSaved(READ_TOO_SLOW);
       const storage = await readStorage(page, origins);
       const cookies = await orNothingSaved('Chrome could not be read', () => context.cookies());
       return { origins: storage, cookies: cookiesOf(cookies, origins) };
@@ -271,7 +280,7 @@ export async function importFromChrome(input: {
       return await within(work, input.readTimeoutMs ?? READ_TIMEOUT_MS, () => new NothingSaved(READ_TOO_SLOW));
     } finally {
       over = true;
-      await page?.close().catch(() => {});
+      await closeTab(opening);
     }
   } finally {
     await browser.close().catch(() => {});

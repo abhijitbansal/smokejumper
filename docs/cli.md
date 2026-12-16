@@ -29,6 +29,8 @@ Options:
 Commands:
   init [options]              write a starter config, the specs folder, an auth
                               setup stub and .gitignore lines (never overwrites)
+  auth                        save a signed-in browser state for specs that set
+                              auth, with no setup script
   crawl [options] <url>       crawl a site (same origin) and run the code
                               checks; no specs needed
   impact [options]            print the specs a git diff affects and why (no
@@ -94,6 +96,93 @@ Writes these files into the working directory, and never overwrites one:
 - stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then three `next:` lines when the config was created (not with `--quiet`): `next: start your app, then run npx smokejumper crawl http://localhost:3000`, `next: or draft a spec for a page with npx smokejumper plan http://localhost:3000` and `next: install the agent skills: npx smokejumper skills install`. The URL is the one written into the config: port 4321 for `astro` and 5173 for `vite`.
 - `init` writes no CI workflow: CI support (a GitHub Action) is not released (D196). A workflow the project already has is left alone and not mentioned.
 - Exit 0, or 2 for a bad `--framework`, a `--config` flag, a missing directory or a file that cannot be written.
+
+## auth
+
+```text
+Usage: smokejumper auth [options] [command]
+
+save a signed-in browser state for specs that set auth, with no setup script
+
+Options:
+  -h, --help                    display help for command
+
+Commands:
+  from-chrome [options] <name>  copy the sign-in of your running Chrome into an
+                                auth state's storageState file (Chrome asks you
+                                to allow it)
+  login [options] <name>        open a browser window to sign in by hand, and
+                                save the state when you close the window
+  help [command]                display help for command
+```
+
+```text
+Usage: smokejumper auth from-chrome [options] <name>
+
+copy the sign-in of your running Chrome into an auth state's storageState file
+(Chrome asks you to allow it)
+
+Arguments:
+  name                  a key of the config's auth
+
+Options:
+  --origin <origin>     also keep the cookies and localStorage of this origin
+                        (repeat it for more)
+  --endpoint <address>  Chrome's remote debugging port, or its ws:// or http://
+                        address on this computer (default: Chrome's
+                        DevToolsActivePort file)
+  --base-url <url>      override baseURL from the config
+  -h, --help            display help for command
+```
+
+```text
+Usage: smokejumper auth login [options] <name>
+
+open a browser window to sign in by hand, and save the state when you close the
+window
+
+Arguments:
+  name               a key of the config's auth
+
+Options:
+  --origin <origin>  also keep the cookies and localStorage of this origin
+                     (repeat it for more)
+  --base-url <url>   override baseURL from the config
+  -h, --help         display help for command
+```
+
+Both subcommands write the `storageState` file of one [`auth`](config.md) entry, so that a spec with `auth: <name>` runs signed in. Use `from-chrome` when you are already signed in in your own Chrome, and `login` when the site does not accept a copied sign-in.
+
+- `<name>` is a key of the config's `auth`. An unknown one exits 2 with `unknown auth state "<name>"; accepted names (config.auth keys): <keys>`. The entry needs no `setup` script.
+- What is kept: the sign-in of the origin of `baseURL` (or `--base-url`), and of each `--origin`. An `--origin` is an `http(s)` origin with no path, such as `https://app.example.com`; anything else exits 2. Name the sign-in's own origin here when it is not the app's.
+- `--endpoint`: a port, or a `ws://` or `http://` address on this computer (`127.0.0.1`, `localhost` or `[::1]`). Another host exits 2.
+- Without `--endpoint`, the port is read from `DevToolsActivePort` in Chrome's user-data folder: `~/Library/Application Support/Google/Chrome` on macOS, `~/.config/google-chrome` on Linux, `%LOCALAPPDATA%\Google\Chrome\User Data` on Windows. Chrome writes it while remote debugging is on: open `chrome://inspect/#remote-debugging` in Chrome 144 or later and turn it on.
+- Chrome asks to allow the connection; choose Allow. The command waits 60 s for that answer. After it, the read gets 30 s.
+- What is read: the cookies of the kept origins, and the `localStorage` of each kept origin through one tab that the command opens and closes. Every request of that tab is answered with an empty page, so it sends no request to the site. IndexedDB is not read. No other tab is opened or closed, and Chrome is disconnected, never closed.
+- When the 30 s end while Chrome is still opening that tab, the command waits 5 s more for it and closes it. A tab that Chrome opens later than that may stay open as an empty tab: nothing can close it after the disconnect.
+- Before the file is written, `baseURL` is opened with the new state in the CLI's own browser. The sign-in counts as refused when that lands on a login page or on another origin, and then nothing is saved. When the page does not load, or that browser does not start, the state is saved with a `warning:` line. A state that the browser cannot load at all is not saved. When `baseURL` is itself a login path, there is nothing to check against and the state is saved.
+- `login` opens a Chromium window on `baseURL` with a fresh profile. Sign in, then close the window; it waits 15 minutes. IndexedDB is saved too. It needs a display: with `CI` set, or on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`, it exits 2, and so it does with `SMOKEJUMPER_BROWSER_WS` set.
+- For `auth`, `DEBUG` and `DEBUG_FILE` are cleared before the browser driver loads: with them set it would log every cookie it reads.
+- stdout gets one line when the state was saved. Everything else goes to stderr:
+
+```text
+saved auth state "user" to .auth/user.json: 3 cookies, 1 origin with localStorage (kept origins: https://app.example.com)
+```
+
+Exit 1, nothing saved, and an existing state file is left as it was:
+
+- `Chrome is not open for this, or remote debugging is off: ...`: nothing listens at the address.
+- `this program may not read Chrome's DevToolsActivePort (...)`: pass `--endpoint`.
+- `Chrome did not allow the connection; nothing saved`, then `no answer from Chrome: look for the Allow dialog in a Chrome window, then run this again`.
+- `Chrome took too long to answer`, `Chrome gave no profile to read`, `Chrome did not open a tab for the page`, `Chrome could not be read`, `the page did not open in Chrome`.
+- `no cookies or localStorage for <origins> in Chrome: sign in there, then run this again` (from `login`: `... when the window closed: sign in before you close it`).
+- `not signed in to <origin>: ... it still goes to its login page`, or `... it goes to another origin, likely a sign-in there`.
+- `could not check the sign-in for <origin>: the browser for the check did not accept the saved state`.
+- `login` only: `the page did not open`, `the window was not closed within 15 minutes`, `the browser was closed before the sign-in could be read`, `the sign-in window could not be read`.
+
+Security: the state file is a credential. It is written with mode 0600, and the `.auth/` folder that `init` names is git-ignored. While Chrome's remote debugging is on, any program on your computer can ask for the Allow dialog, so turn it off afterwards. A session bound to the device, and a sign-in kept only in IndexedDB, need `login`. Use a test account where one exists.
+
+- Exit 0 when the state was saved (also with a warning); 1 when nothing was saved; 2 for an unknown name, a bad `--origin`, `--base-url` or `--endpoint`, no config, no display, a browser window that cannot open, or an unknown flag.
 
 ## crawl
 
@@ -697,8 +786,8 @@ Anything else (`Nope`, an empty string) is an unknown run.
 
 | Code | Meaning | Typical causes |
 | --- | --- | --- |
-| 0 | Pass | No gating findings. `impact`, `init`, `report`, `runs`, `review`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
-| 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. |
+| 0 | Pass | No gating findings. `impact`, `init`, `auth`, `report`, `runs`, `review`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
+| 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. For `auth from-chrome` and `auth login`: nothing was saved (the sign-in is missing, was not allowed or did not carry over). |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
 | 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. |
 
@@ -719,7 +808,7 @@ Anything else (`Nope`, an empty string) is an unknown run.
 | `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |
 | `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only; the exception is a crawl of another origin than the config's `baseURL`, which sends them to the origin it crawls (see [`crawl`](#crawl)). The planned Action's `headers` input would set it (the Action is unreleased, D196). A bad line exits 2, naming its number. |
 | `SMOKEJUMPER_RUN_ID` | `run`, `crawl`, `baseline`, `plan --pack` | The same as `--run-id <name>`, which wins when both are given: file the run under `<runsDir>/<name>/`. Unset or empty means no name. A value that is not a valid name exits 2 with the rule, unless `--run-id` is given: then the variable is not read. Other commands, and `plan` without `--pack`, ignore it. |
-| `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. |
+| `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline`, `auth from-chrome` (its check) | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. `auth login` refuses it (exit 2): it opens a window on this computer. |
 | `SMOKEJUMPER_BROWSER_CDP_PORT` | `run`, `crawl`, with `--lighthouse` when `SMOKEJUMPER_BROWSER_WS` is set | The loopback DevTools port of the browser that `SMOKEJUMPER_BROWSER_WS` connects to, for Lighthouse to attach to. Unset or empty: Lighthouse is skipped with a warning. It must be the port of that same browser: Smokejumper does not check, and Lighthouse would measure a signed-out page in another one. A sign-in cookie is set in that browser's default context through its WebSocket and then cleared with `Storage.clearCookies`, which removes every cookie of that context, yours included. Anything but a port from 1 to 65535 exits 2. Not read when the CLI launches its own browser, which picks its own port. |
 
 The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, holds the model API key (never a config value). `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.
