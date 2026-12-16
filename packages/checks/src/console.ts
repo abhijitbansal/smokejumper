@@ -20,10 +20,13 @@ interface Seen {
 /** A frame line of a V8 stack: `at fn (url:line:col)` or `at url:line:col`. */
 const STACK_FRAME_URL = /^\s*at\s+(?:.*?\()?((?:https?|file):\/\/[^\s)]+?)(?::\d+){1,2}\)?\s*$/;
 
+// a page writes `error.stack`, and the pattern takes the square of a line's length: no real frame is this long
+const MAX_FRAME_LINE_CHARS = 4_000;
+
 /** The origin of the script that threw (the top stack frame), or undefined when the stack names none. */
 function topFrameOrigin(stack: string | undefined): string | undefined {
   for (const line of (stack ?? '').split('\n')) {
-    const match = STACK_FRAME_URL.exec(line);
+    const match = line.length > MAX_FRAME_LINE_CHARS ? null : STACK_FRAME_URL.exec(line);
     if (!match) continue;
     try {
       const origin = new URL(match[1] as string).origin;
