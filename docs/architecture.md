@@ -34,7 +34,7 @@ The CLI is the only built package (`packages/cli`); the Claude Code skill and th
 flowchart BT
   spec["@smokejumper/spec: specs, config, patterns"]
   core["core: runner, findings, report schema"]
-  checks["checks: the eight code checks"]
+  checks["checks: the nine code checks"]
   ai["ai: model client, flows, judge, planner"]
   report["report: json, html, junit, markdown, GitHub comment"]
   impact["impact: diff to specs"]
@@ -62,7 +62,7 @@ flowchart TD
   C2 --> D
   B -- no --> D["targets: spec x viewports"]
   D --> E["executeRun (core/run.ts)"]
-  E --> F["runPagePass per target x viewport: eight checks"]
+  E --> F["runPagePass per target x viewport: nine checks"]
   E --> G["runFlowPass at the widest viewport: flow executor + judge"]
   F --> H["raw findings"]
   G --> H

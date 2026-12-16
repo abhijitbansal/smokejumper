@@ -1,6 +1,6 @@
 # Checks
 
-Eight code checks run on every page at every viewport, with no model. Seven of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` is advisory: its audits never fail a run.
+Nine code checks run on every page at every viewport, with no model. Eight of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` and `security` are advisory: no `perf` audit and no `security` finding fails a run.
 
 ## How a page is checked
 
@@ -27,6 +27,7 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
 | `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never; a budget only with `perf.gateBudgets: true`, and not with `--dev-server` |
+| `security` | info to high, by rule ([security](#security)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
 
@@ -45,7 +46,7 @@ No check measures a page that landed somewhere else (`collect` and `evaluate` ar
 
 ## One row per fix: a defect that a template repeats
 
-A footer with a contrast problem is one defect on every route, and it has one fix. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (the axe rule id for `a11y`, empty for other checks), without the route. The Overview and Findings tabs of `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
+A footer with a contrast problem is one defect on every route, and it has one fix; so is a header that no route sends, which the `security` check reports as one row. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (the axe rule id for `a11y`, empty for other checks), without the route. The Overview and Findings tabs of `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
 
 ## One finding across viewports
 
@@ -160,7 +161,7 @@ The metrics cover the time from navigation to the moment the checks measure the 
 
 ## perf
 
-Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, with the other seven, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget gates.
+Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget gates.
 
 Nine audits: six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
 
@@ -208,8 +209,56 @@ A spec's [`budgets`](specs.md#budgets) add up to four rules, checked at every vi
 - **Sign-in.** Lighthouse opens its own tab in the browser's default context, apart from every context of the page passes. For a spec with `auth`, the cookies of its saved state are put in that context through the DevTools protocol before the route and cleared after it with `Storage.clearCookies`, which removes every cookie of that default context (on a browser you connected with `SMOKEJUMPER_BROWSER_WS`, your own cookies too). A state that holds `localStorage` cannot be passed: the route is skipped with `it holds localStorage`.
 - **Security.** With `--lighthouse` the browser listens on a loopback DevTools port (`--remote-debugging-port`) for the whole run, while every page pass runs, not only while Lighthouse does. The port has no authentication: any local process, and any user account on the machine, can connect to `127.0.0.1:<port>`, drive the browser and read the cookies of the signed-in contexts over the DevTools protocol. Chromium's Host and Origin checks stop web pages, not local processes. Do not use `--lighthouse` on a shared host or a CI runner other people can log in to. The port is not opened without the flag.
 
+## security
+
+Seven rules about what a page gives away or leaves open. Advisory: every finding has `source: 'security'` and `gating: false`, so it never fails a run. The check is passive. It reads the response headers, the requests the page made, the loaded DOM and the console of the page pass; it sends no request of its own and tries no attack. A finding here is something to look at, not a proof that the app can be broken into.
+
+| Rule | Severity | Fires when | Does not fire on |
+| --- | --- | --- | --- |
+| `secret-in-url` | high | A request URL, to any origin, holds a JWT in its path or in a parameter. Or a parameter with a credential name (it holds `token`, `key`, `secret`, `sig`, `code`, `auth`, `session`, `passw`, `pwd`, `credential`, `jwt`, `bearer`, `otp` or `nonce`) goes to an origin that is not the page's and not in `apiOrigins`, with a value that is one token of 16 characters or more. | A credential parameter sent to the app's own origin or an `apiOrigins` one; the parameters `code` and `state` of an OAuth redirect (their JWT is reported only when it goes to another origin). |
+| `secret-in-page` | high | The HTML of the loaded page, inline scripts included, or a console message holds a PEM private key with its body, an AWS access key id, a GitHub token, a Stripe live secret key, a Slack token or a Google API key. | A JWT; a publishable or test-mode key; a key id that also stands in a `code` or `pre` marked `data-smokejumper-ignore`; a private key header with no key after it. |
+| `mixed-content` | high | An `https` page loads an `http:` resource, or has a form that posts to one. | An `http` page; a loopback resource; a navigation of the page itself. |
+| `cookie-flags` | medium | A response of the page's origin sets a cookie with no `Secure` on `https`; or a cookie named like a session (`session`, `auth`, `token`, `jwt`, `sid`) with no `HttpOnly` or no `SameSite`. | `HttpOnly` and `SameSite` of other names, and of CSRF cookies (`csrf`, `xsrf`); a cookie being deleted; a cookie of another origin. |
+| `missing-headers` | low | The document response lacks one of the five below. | See below. |
+| `open-cors` | medium | A response of the page's origin or an `apiOrigins` one sends `Access-Control-Allow-Origin: *` together with `Access-Control-Allow-Credentials: true`. | `*` with no credentials; an echoed request origin. |
+| `server-disclosure` | info | A response of the page's origin sends `X-Powered-By`, or a `Server` or `X-AspNet-Version` header with a version number. | `Server` with no version number. |
+
+`missing-headers` reads the last document response of the page and makes one finding per header:
+
+| Header id | Missing when | Not asked for |
+| --- | --- | --- |
+| `content-security-policy` | No `Content-Security-Policy` header and no CSP `meta` in the head (`-Report-Only` does not count). | With `--dev-server`. |
+| `frame-protection` | No `frame-ancestors` in the CSP header and no `X-Frame-Options`. | |
+| `x-content-type-options` | Not `nosniff`. | |
+| `strict-transport-security` | No `Strict-Transport-Security`. | On `http`, or with `--dev-server`. |
+| `referrer-policy` | No `Referrer-Policy` header and no `referrer` `meta`. | |
+
+Every finding has a target, which makes its fingerprint and its row, and a subject, which a suppression glob matches. Neither holds the route, a header value or a cookie value.
+
+| Rule | Target | Subject |
+| --- | --- | --- |
+| `secret-in-url` | the host and the parameter name, or `jwt` for a path | the host |
+| `secret-in-page` | the kind, for example `aws-access-key-id` | the same |
+| `mixed-content` | the host and path, after `form ` for a form | the host and path |
+| `cookie-flags` | the cookie name | the same |
+| `missing-headers` | the header id | the same |
+| `open-cors` | the path, or host and path for an `apiOrigins` response | the same |
+| `server-disclosure` | the header name, in lower case | the same |
+
+A message starts with the rule id: `secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED`, `cookie-flags: the cookie "sid" is set without HttpOnly and SameSite`. `details` is `{ ruleId, subject, devServer }`, plus `kind` for a secret and `missing` for a cookie.
+
+**A secret is never printed.** The check keeps no header value and no cookie value. A URL in a message is its origin, its path and the one parameter at fault with the value removed. A secret known by its shape (the kinds above, and JWTs) is masked to its first 4 characters and `…REDACTED` in the reports, the request logs and the progress and warning lines of the CLI, whichever check quotes it; a part of a URL that holds one only when percent-decoded becomes `REDACTED`. Screenshots and traces show the page as it is.
+
+Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<rule> <subject glob>`, for example `secret-in-page google-api-key` ([specs.md](specs.md#securityignore-rule-ids)). Switch the whole check, or one rule, off for every page with `checks.security` in the config ([config.md](config.md#checks)). With `--dev-server` the check does not ask for a CSP or HSTS; `details.devServer` says so.
+
 ## Known limitations
 
+- `security` sees page passes only: the cookies and responses of a sign-in flow are not read.
+- `mixed-content`, the `Secure` half of `cookie-flags` and `strict-transport-security` fire on `https` only, so a run against `http://localhost` cannot report them.
+- A key that is public by design (a Google browser key, a Firebase web config) still fires `secret-in-page`; suppress it in the spec.
+- `secret-in-page` scans the loaded DOM, not the bytes the server sent: a shadow root is not scanned, only the first 2 MB of HTML and the first 500 console messages are, and a secret encoded any other way than percent-encoding is not recognised.
+- A server that echoes the request's origin back with credentials is not reported by `open-cors`: a passive reader cannot tell it from an allow list.
+- A baseline entry for `cookie-flags` is per cookie name, so it also covers a flag the cookie loses later.
 - A broken image preloaded by a `<Link>` prefetch can be reported on the linking route (D96, under failed-requests).
 - Overflow is horizontal only (D21).
 - A crawl never clicks, types or submits (D26), so a bug that only a click triggers needs a spec flow (`run` runs flows; see [ai.md](ai.md)).
