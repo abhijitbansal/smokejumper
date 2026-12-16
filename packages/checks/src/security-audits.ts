@@ -1,0 +1,220 @@
+/**
+ * The header-backed rules of the `security` check, over plain facts (D284, D285). No function here keeps a cookie value
+ * or returns a header value: an issue names the header or the cookie, never what it holds.
+ */
+import type { SecretKind, Severity } from '@smokejumper/core';
+import type { SecurityRuleId } from '@smokejumper/spec';
+
+export interface SecurityIssue {
+  ruleId: SecurityRuleId;
+  severity: Severity;
+  /** Route-free and value-free, so one fix is one row and a fingerprint is the same on every run. */
+  target: string;
+  /** What a `checks.security.ignore` glob is matched against. */
+  subject: string;
+  message: string;
+  /** Extra `details` keys: `kind`, `missing`. */
+  extra?: { kind?: SecretKind; missing?: string[] };
+}
+
+/** What `response.headersArray()` gives: names as sent, a repeated header as separate entries or joined. */
+export interface HeaderEntry {
+  readonly name: string;
+  readonly value: string;
+}
+
+/** Every value of the header `name` (lower case), joined with `, ` as a list header is, or null when absent. */
+function headerValue(headers: readonly HeaderEntry[], name: string): string | null {
+  const values = headers.filter((h) => h.name.toLowerCase() === name).map((h) => h.value);
+  return values.length === 0 ? null : values.join(', ');
+}
+
+/** The facts of the document response: its header names, and two values that are policy text, never a credential. */
+export interface DocumentFacts {
+  readonly names: ReadonlySet<string>;
+  readonly csp: string | null;
+  readonly contentTypeOptions: string | null;
+}
+
+export function documentFacts(headers: readonly HeaderEntry[]): DocumentFacts {
+  return {
+    names: new Set(headers.map((h) => h.name.toLowerCase())),
+    csp: headerValue(headers, 'content-security-policy'),
+    contentTypeOptions: headerValue(headers, 'x-content-type-options'),
+  };
+}
+
+export interface DocumentPage {
+  isHttps: boolean;
+  devServer: boolean;
+  metaCsp: boolean;
+  metaReferrer: boolean;
+}
+
+/** A directive of any policy: policies are separated by `,` and directives by `;`, the name ends at whitespace. */
+const hasFrameAncestors = (csp: string): boolean => csp.split(/[;,]/).some((d) => d.trim().split(/\s+/)[0]?.toLowerCase() === 'frame-ancestors');
+
+/** A browser reads `nosniff` from the first item of the list, so a header sent twice still counts. */
+const isNosniff = (value: string | null): boolean => value?.split(',')[0]?.trim().toLowerCase() === 'nosniff';
+
+interface HeaderRule {
+  id: string;
+  /** What the document response lacks, as the message says it. */
+  lacks: string;
+  isMissing(doc: DocumentFacts, page: DocumentPage): boolean;
+}
+
+// in report order; a dev server rarely sends a CSP or HSTS, so neither is asked of one
+const HEADER_RULES: readonly HeaderRule[] = [
+  {
+    id: 'content-security-policy',
+    lacks: 'Content-Security-Policy',
+    isMissing: (doc, page) => !page.devServer && !page.metaCsp && !doc.csp?.trim(),
+  },
+  {
+    id: 'frame-protection',
+    lacks: 'clickjacking protection (frame-ancestors in the Content-Security-Policy, or X-Frame-Options)',
+    isMissing: (doc) => !hasFrameAncestors(doc.csp ?? '') && !doc.names.has('x-frame-options'),
+  },
+  { id: 'x-content-type-options', lacks: 'X-Content-Type-Options: nosniff', isMissing: (doc) => !isNosniff(doc.contentTypeOptions) },
+  {
+    id: 'strict-transport-security',
+    lacks: 'Strict-Transport-Security',
+    isMissing: (doc, page) => page.isHttps && !page.devServer && !doc.names.has('strict-transport-security'),
+  },
+  { id: 'referrer-policy', lacks: 'Referrer-Policy', isMissing: (doc, page) => !page.metaReferrer && !doc.names.has('referrer-policy') },
+];
+
+export function auditDocumentHeaders(doc: DocumentFacts, page: DocumentPage): SecurityIssue[] {
+  return HEADER_RULES.filter((rule) => rule.isMissing(doc, page)).map((rule) => ({
+    ruleId: 'missing-headers',
+    severity: 'low',
+    target: rule.id,
+    subject: rule.id,
+    message: `missing-headers: the document response has no ${rule.lacks}`,
+  }));
+}
+
+/** A cookie as set: its name and which flags it has. The value is not kept. */
+export interface CookieFacts {
+  readonly name: string;
+  readonly secure: boolean;
+  readonly httpOnly: boolean;
+  readonly sameSite: boolean;
+  readonly deletes: boolean;
+}
+
+/** One `Set-Cookie` line, or null for a line with no name (what would be read as one is then a value). */
+export function parseSetCookie(line: string): CookieFacts | null {
+  const [pair = '', ...attributes] = line.split(';');
+  const equals = pair.indexOf('=');
+  const name = equals === -1 ? '' : pair.slice(0, equals).trim();
+  if (name === '') return null;
+  const flags = new Map(
+    attributes.map((attribute): [string, string] => {
+      const [key = '', ...rest] = attribute.split('=');
+      return [key.trim().toLowerCase(), rest.join('=').trim()];
+    }),
+  );
+  const maxAge = flags.get('max-age');
+  return {
+    name,
+    secure: flags.has('secure'),
+    httpOnly: flags.has('httponly'),
+    sameSite: flags.has('samesite'),
+    deletes: pair.slice(equals + 1).trim() === '' || (maxAge !== undefined && /^-?\d+$/.test(maxAge) && Number(maxAge) <= 0),
+  };
+}
+
+const SESSION_NAME = /session|auth|token|jwt|(?:^|[^a-z0-9])sid(?:$|[^a-z0-9])|sid$/i;
+/** A CSRF cookie is read by script by design. */
+const CSRF_NAME = /csrf|xsrf/i;
+
+export function isSessionCookieName(name: string): boolean {
+  return SESSION_NAME.test(name) && !CSRF_NAME.test(name);
+}
+
+const COOKIE_FLAGS = ['Secure', 'HttpOnly', 'SameSite'] as const;
+type CookieFlag = (typeof COOKIE_FLAGS)[number];
+
+/** The flags this cookie is asked for and lacks: `Secure` on https, the other two for a session-like name. */
+function lackedFlags(cookie: CookieFacts, isHttps: boolean): CookieFlag[] {
+  const session = isSessionCookieName(cookie.name);
+  const lacks: Record<CookieFlag, boolean> = {
+    Secure: isHttps && !cookie.secure,
+    HttpOnly: session && !cookie.httpOnly,
+    SameSite: session && !cookie.sameSite,
+  };
+  return COOKIE_FLAGS.filter((flag) => lacks[flag]);
+}
+
+const listed = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
+/** One finding per cookie name, with every flag it lacks on any line that sets it. */
+export function auditCookies(cookies: readonly CookieFacts[], isHttps: boolean): SecurityIssue[] {
+  const byName = new Map<string, Set<CookieFlag>>();
+  for (const cookie of cookies) {
+    if (cookie.deletes) continue;
+    const lacked = byName.get(cookie.name) ?? new Set<CookieFlag>();
+    for (const flag of lackedFlags(cookie, isHttps)) lacked.add(flag);
+    byName.set(cookie.name, lacked);
+  }
+  return [...byName].flatMap(([name, lacked]) => {
+    if (lacked.size === 0) return [];
+    const missing = COOKIE_FLAGS.filter((flag) => lacked.has(flag));
+    const message = `cookie-flags: the cookie "${name}" is set without ${listed(missing)}`;
+    return [{ ruleId: 'cookie-flags', severity: 'medium', target: name, subject: name, message, extra: { missing } } satisfies SecurityIssue];
+  });
+}
+
+export interface CorsFacts {
+  readonly subject: string;
+  readonly allowOrigin: string | null;
+  readonly allowCredentials: string | null;
+}
+
+/** Null when the response has no `Access-Control-Allow-Origin`. */
+export function corsFacts(headers: readonly HeaderEntry[], subject: string): CorsFacts | null {
+  const allowOrigin = headerValue(headers, 'access-control-allow-origin');
+  if (allowOrigin === null) return null;
+  return { subject, allowOrigin, allowCredentials: headerValue(headers, 'access-control-allow-credentials') };
+}
+
+/** A reflected origin is not told apart from an allow-listed one by a passive reader, so only `*` is reported (D285). */
+export function auditCors(responses: readonly CorsFacts[]): SecurityIssue[] {
+  const open = responses.filter((r) => r.allowOrigin?.trim() === '*' && r.allowCredentials?.trim().toLowerCase() === 'true');
+  return [...new Set(open.map((r) => r.subject))].map((subject) => ({
+    ruleId: 'open-cors',
+    severity: 'medium',
+    target: subject,
+    subject,
+    message: `open-cors: ${subject} answers Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true`,
+  }));
+}
+
+const VERSION = /\d+(?:\.\d+)+/;
+
+// `Server` and `X-AspNet-Version` disclose only with a version number; `X-Powered-By` always does
+const DISCLOSING = [
+  { name: 'server', shown: 'a Server header with a version number', needsVersion: true },
+  { name: 'x-aspnet-version', shown: 'an X-AspNet-Version header with a version number', needsVersion: true },
+  { name: 'x-powered-by', shown: 'an X-Powered-By header', needsVersion: false },
+] as const;
+
+/** The lower-case names of the headers of one response that disclose the server. */
+export function disclosedHeaders(headers: readonly HeaderEntry[]): string[] {
+  return DISCLOSING.filter(({ name, needsVersion }) => {
+    const value = headerValue(headers, name);
+    return value !== null && (!needsVersion || VERSION.test(value));
+  }).map((d) => d.name);
+}
+
+export function auditDisclosure(names: ReadonlySet<string>): SecurityIssue[] {
+  return DISCLOSING.filter((d) => names.has(d.name)).map(({ name, shown }) => ({
+    ruleId: 'server-disclosure',
+    severity: 'info',
+    target: name,
+    subject: name,
+    message: `server-disclosure: responses carry ${shown}`,
+  }));
+}

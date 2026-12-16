@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest';
+import { fc, it as prop } from '@fast-check/vitest';
+import {
+  auditCookies,
+  auditCors,
+  auditDisclosure,
+  auditDocumentHeaders,
+  corsFacts,
+  disclosedHeaders,
+  documentFacts,
+  isSessionCookieName,
+  parseSetCookie,
+  type CookieFacts,
+  type HeaderEntry,
+  type SecurityIssue,
+} from '../src/security-audits';
+
+const h = (pairs: Record<string, string>): HeaderEntry[] => Object.entries(pairs).map(([name, value]) => ({ name, value }));
+const FULL = {
+  'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=63072000',
+};
+const PAGE = { isHttps: true, devServer: false, metaCsp: false, metaReferrer: false };
+const targets = (issues: SecurityIssue[]): string[] => issues.map((i) => i.target);
+
+describe('missing-headers', () => {
+  it.each([
+    ['every header present', FULL, PAGE, []],
+    ['no header at all, https', {}, PAGE, ['content-security-policy', 'frame-protection', 'x-content-type-options', 'strict-transport-security', 'referrer-policy']],
+    ['no header at all, http', {}, { ...PAGE, isHttps: false }, ['content-security-policy', 'frame-protection', 'x-content-type-options', 'referrer-policy']],
+    ['a dev server skips CSP and HSTS', {}, { ...PAGE, devServer: true }, ['frame-protection', 'x-content-type-options', 'referrer-policy']],
+    ['a meta CSP counts for the CSP, not for frame-ancestors', { ...FULL, 'Content-Security-Policy': undefined }, { ...PAGE, metaCsp: true }, ['frame-protection']],
+    ['X-Frame-Options stands in for frame-ancestors', { ...FULL, 'Content-Security-Policy': "default-src 'self'", 'X-Frame-Options': 'DENY' }, PAGE, []],
+    ['a CSP without frame-ancestors and no X-Frame-Options', { ...FULL, 'Content-Security-Policy': "default-src 'self'" }, PAGE, ['frame-protection']],
+    ['frame-ancestors as the first directive, in another case', { ...FULL, 'Content-Security-Policy': "Frame-Ancestors 'self'" }, PAGE, []],
+    ['frame-ancestors only inside another value', { ...FULL, 'Content-Security-Policy': 'report-uri /frame-ancestors' }, PAGE, ['frame-protection']],
+    ['an empty CSP is no CSP', { ...FULL, 'Content-Security-Policy': '', 'X-Frame-Options': 'DENY' }, PAGE, ['content-security-policy']],
+    ['a report-only CSP is not a CSP', { ...FULL, 'Content-Security-Policy': undefined, 'Content-Security-Policy-Report-Only': "default-src 'self'; frame-ancestors 'none'" }, PAGE, ['content-security-policy', 'frame-protection']],
+    ['nosniff in another case with spaces', { ...FULL, 'X-Content-Type-Options': ' NoSniff ' }, PAGE, []],
+    ['nosniff sent twice and joined, which a browser reads by its first item', { ...FULL, 'X-Content-Type-Options': 'nosniff, nosniff' }, PAGE, []],
+    ['X-Content-Type-Options with another value', { ...FULL, 'X-Content-Type-Options': 'sniff' }, PAGE, ['x-content-type-options']],
+    ['a meta referrer counts', { ...FULL, 'Referrer-Policy': undefined }, { ...PAGE, metaReferrer: true }, []],
+    ['lower-case header names', Object.fromEntries(Object.entries(FULL).map(([k, v]) => [k.toLowerCase(), v])), PAGE, []],
+  ])('%s', (_name, headers, page, expected) => {
+    const present = Object.fromEntries(Object.entries(headers).filter(([, v]) => v !== undefined)) as Record<string, string>;
+    const issues = auditDocumentHeaders(documentFacts(h(present)), page);
+    expect(targets(issues)).toEqual(expected);
+    expect(issues.every((i) => i.ruleId === 'missing-headers' && i.severity === 'low' && i.subject === i.target)).toBe(true);
+  });
+
+  it('a frame-ancestors in the second of two CSP headers counts', () => {
+    const headers: HeaderEntry[] = [
+      { name: 'Content-Security-Policy', value: "default-src 'self'" },
+      { name: 'content-security-policy', value: "frame-ancestors 'none'" },
+    ];
+    expect(targets(auditDocumentHeaders(documentFacts(headers), { ...PAGE, isHttps: false }))).toEqual(['x-content-type-options', 'referrer-policy']);
+  });
+
+  it('says which header is missing', () => {
+    expect(auditDocumentHeaders(documentFacts([]), PAGE).map((i) => i.message)).toEqual([
+      'missing-headers: the document response has no Content-Security-Policy',
+      'missing-headers: the document response has no clickjacking protection (frame-ancestors in the Content-Security-Policy, or X-Frame-Options)',
+      'missing-headers: the document response has no X-Content-Type-Options: nosniff',
+      'missing-headers: the document response has no Strict-Transport-Security',
+      'missing-headers: the document response has no Referrer-Policy',
+    ]);
+  });
+});
+
+describe('parseSetCookie', () => {
+  it.each([
+    ['sid=v; Path=/', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    ['sid=v; Secure; HttpOnly; SameSite=Lax', { name: 'sid', secure: true, httpOnly: true, sameSite: true, deletes: false }],
+    ['SID=v; secure; httponly; samesite=strict', { name: 'SID', secure: true, httpOnly: true, sameSite: true, deletes: false }],
+    ['sid=; Max-Age=0', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
+    ['sid=v; Max-Age=-1', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
+    ['sid=v; Max-Age=60', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    ['sid=', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
+    ['note=a=b; Path=/', { name: 'note', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    ['=v', null],
+    ['', null],
+    ['nameless-value; Path=/', null],
+  ])('parseSetCookie(%j)', (line, facts) => {
+    expect(parseSetCookie(line)).toEqual(facts);
+  });
+});
+
+describe('isSessionCookieName', () => {
+  it.each([
+    ['session', true], ['JSESSIONID', true], ['next-auth.session-token', true], ['auth', true], ['id_token', true], ['jwt', true],
+    ['sid', true], ['connect.sid', true], ['PHPSESSID', true], ['SID', true],
+    ['sidebar_state', false], ['theme', false], ['inside', false], ['locale', false],
+    ['csrftoken', false], ['XSRF-TOKEN', false], ['_csrf', false],
+  ])('isSessionCookieName(%j) is %j', (name, expected) => {
+    expect(isSessionCookieName(name)).toBe(expected);
+  });
+});
+
+const cookie = (name: string, flags: Partial<CookieFacts> = {}): CookieFacts => ({ name, secure: false, httpOnly: false, sameSite: false, deletes: false, ...flags });
+
+describe('cookie-flags', () => {
+  it.each([
+    ['a session cookie with no flag, https', [cookie('sid')], true, [['sid', ['Secure', 'HttpOnly', 'SameSite']]]],
+    ['the same on http: Secure is not asked', [cookie('sid')], false, [['sid', ['HttpOnly', 'SameSite']]]],
+    ['a session cookie with every flag', [cookie('sid', { secure: true, httpOnly: true, sameSite: true })], true, []],
+    ['a plain cookie on https lacks only Secure', [cookie('theme')], true, [['theme', ['Secure']]]],
+    ['a plain cookie on http', [cookie('theme')], false, []],
+    ['a cookie being deleted', [cookie('sid', { deletes: true })], true, []],
+    ['the same cookie set twice is one finding, with the flags missing on either', [cookie('sid', { httpOnly: true }), cookie('sid', { sameSite: true })], false, [['sid', ['HttpOnly', 'SameSite']]]],
+  ])('%s', (_name, cookies, isHttps, expected) => {
+    const issues = auditCookies(cookies, isHttps);
+    expect(issues.map((i) => [i.target, i.extra?.missing])).toEqual(expected);
+    expect(issues.every((i) => i.ruleId === 'cookie-flags' && i.severity === 'medium' && i.subject === i.target)).toBe(true);
+  });
+
+  it('names the cookie and the flags, in order', () => {
+    expect(auditCookies([cookie('sid')], true)[0]?.message).toBe('cookie-flags: the cookie "sid" is set without Secure, HttpOnly and SameSite');
+  });
+});
+
+describe('open-cors', () => {
+  it.each([
+    ['* with credentials', { allowOrigin: '*', allowCredentials: 'true' }, ['/api/me']],
+    ['* with credentials, other case', { allowOrigin: ' * ', allowCredentials: 'TRUE' }, ['/api/me']],
+    ['* without credentials (a static asset)', { allowOrigin: '*', allowCredentials: null }, []],
+    ['* with credentials: false', { allowOrigin: '*', allowCredentials: 'false' }, []],
+    ['a named origin with credentials (an allow-list)', { allowOrigin: 'https://app.example.test', allowCredentials: 'true' }, []],
+  ])('%s', (_name, facts, expected) => {
+    const issues = auditCors([{ subject: '/api/me', ...facts }]);
+    expect(targets(issues)).toEqual(expected);
+    expect(issues.every((i) => i.ruleId === 'open-cors' && i.severity === 'medium' && i.subject === i.target)).toBe(true);
+  });
+
+  it('is one finding per path, with the path in the message', () => {
+    const open = { subject: '/api/me', allowOrigin: '*', allowCredentials: 'true' };
+    expect(auditCors([open, open]).map((i) => i.message)).toEqual([
+      'open-cors: /api/me answers Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true',
+    ]);
+  });
+
+  it.each([
+    ['the two CORS values', { 'Access-Control-Allow-Origin': '*', 'ACCESS-CONTROL-ALLOW-CREDENTIALS': 'true' }, { subject: '/a', allowOrigin: '*', allowCredentials: 'true' }],
+    ['no credentials header', { 'access-control-allow-origin': '*' }, { subject: '/a', allowOrigin: '*', allowCredentials: null }],
+    ['no Access-Control-Allow-Origin', { 'Access-Control-Allow-Credentials': 'true' }, null],
+  ])('corsFacts keeps %s', (_name, headers, expected) => {
+    expect(corsFacts(h(headers as Record<string, string>), '/a')).toEqual(expected);
+  });
+});
+
+describe('server-disclosure', () => {
+  it.each([
+    [{ 'X-Powered-By': 'Express' }, ['x-powered-by']],
+    [{ Server: 'nginx/1.25.3' }, ['server']],
+    [{ Server: 'cloudflare' }, []],
+    [{ Server: 'HTTP/2' }, []],
+    [{ Server: 'Microsoft-IIS/10.0', 'X-AspNet-Version': '4.0.30319', 'X-Powered-By': 'ASP.NET' }, ['server', 'x-aspnet-version', 'x-powered-by']],
+    [{ 'Content-Type': 'text/html; charset=utf-8', Date: 'Tue, 15 Dec 2026 10:00:00 GMT' }, []],
+  ])('disclosedHeaders(%j)', (headers, expected) => {
+    expect(disclosedHeaders(h(headers as unknown as Record<string, string>)).sort()).toEqual(expected);
+  });
+
+  it('is one info finding per header name and never quotes a value', () => {
+    const issues = auditDisclosure(new Set(['server', 'x-powered-by']));
+    expect(issues.map((i) => [i.target, i.severity, i.message])).toEqual([
+      ['server', 'info', 'server-disclosure: responses carry a Server header with a version number'],
+      ['x-powered-by', 'info', 'server-disclosure: responses carry an X-Powered-By header'],
+    ]);
+  });
+});
+
+describe('a header or cookie value', () => {
+  prop.prop([fc.stringMatching(/^[a-z0-9]{8,24}$/).map((s) => `q9${s}`)])('never reaches a message, a target or a subject', (value) => {
+    const line = parseSetCookie(`sid=${value}; Path=/`)!;
+    const issues = [
+      ...auditCookies([line], true),
+      ...auditDisclosure(new Set(disclosedHeaders(h({ 'X-Powered-By': value, Server: `${value}/1.2` })))),
+      ...auditCors([corsFacts(h({ 'Access-Control-Allow-Origin': value }), '/a')!]),
+      ...auditDocumentHeaders(documentFacts(h({ 'Content-Security-Policy': value, 'X-Content-Type-Options': value })), PAGE),
+    ];
+    expect(issues.length).toBeGreaterThanOrEqual(3); // positive control: the values were read
+    for (const issue of issues) for (const text of [issue.message, issue.target, issue.subject]) expect(text).not.toContain(value);
+  });
+});
