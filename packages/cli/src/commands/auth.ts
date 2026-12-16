@@ -22,6 +22,7 @@ import {
   type CdpConnect,
   type ChromeRead,
 } from '../auth/chrome-attach';
+import { isExposedToGit } from '../auth/git-ignore';
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
 import { keptSentence, refusalSentence, unloadableSentence, verifyBeforeSave, warningSentence } from '../auth/verify';
@@ -110,6 +111,10 @@ async function save(target: AuthTarget, read: StorageState, source: 'chrome' | '
   await writeStorageState(target.statePath, saved);
   io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
   if (outcome.kind !== 'ok') io.err(`warning: ${warningSentence(outcome, origin)}\n`);
+  if (await isExposedToGit(target.statePath)) {
+    const file = plainLine(target.stateFile);
+    io.err(`warning: git does not ignore everything that holds your session: add the folder of ${file} to .gitignore\n`);
+  }
   return 0;
 }
 

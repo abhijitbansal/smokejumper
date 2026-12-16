@@ -121,7 +121,7 @@ Three ways to get the state file:
 2. `npx smokejumper auth login <name>` opens a window where you sign in by hand. Use it for device-bound sessions and for sign-ins kept only in IndexedDB.
 3. A `setup` script signs in by itself. It is the only one of the three that works in CI.
 
-An entry needs no `setup` for the two commands. **With `setup` present, an expired state is refreshed by the script, so remove `setup` when you sign in with the commands.** The state file is a credential: it is written with mode `0600`, under the `.auth/` folder that `init` adds to `.gitignore`. Turn Chrome's remote debugging off again after `from-chrome`, and use a test account where one exists. The flags and every outcome: [cli.md](cli.md#auth).
+An entry needs no `setup` for the two commands. **With `setup` present, an expired state is refreshed by the script, so remove `setup` when you sign in with the commands.** The state file is a credential: it is written with mode `0600` (which restricts nothing on Windows), under the `.auth/` folder that `init` adds to `.gitignore`. Turn Chrome's remote debugging off again after `from-chrome`, and use a test account where one exists. The flags and every outcome: [cli.md](cli.md#auth).
 
 - `storageState`: a Playwright storage state file (cookies and local storage), relative to the config's directory.
 - `setup` (optional): a script that signs in. When the state file is missing, the CLI imports the script, calls its default export with `{ page, context, baseURL }` in a fresh browser context (whose `baseURL` is set, so `page.goto('/login')` also works), then saves the context's storage state to `storageState`, creating folders as needed.
