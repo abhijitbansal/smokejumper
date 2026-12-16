@@ -82,6 +82,15 @@ describe('parseSetCookie', () => {
     ['=v', null],
     ['', null],
     ['nameless-value; Path=/', null],
+    // a date in the past deletes too, as frameworks do it; Max-Age wins over it
+    ['sid=deleted; Expires=Thu, 01 Jan 1970 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
+    ['sid=deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: true }],
+    ['sid=v; Expires=Fri, 01 Jan 2100 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    ['sid=v; Expires=not a date', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    ['sid=v; Max-Age=60; Expires=Thu, 01 Jan 1970 00:00:00 GMT', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    // a browser ignores a SameSite it does not know
+    ['sid=v; SameSite=bogus', { name: 'sid', secure: false, httpOnly: false, sameSite: false, deletes: false }],
+    ['sid=v; SameSite=None', { name: 'sid', secure: false, httpOnly: false, sameSite: true, deletes: false }],
   ])('parseSetCookie(%j)', (line, facts) => {
     expect(parseSetCookie(line)).toEqual(facts);
   });
@@ -93,6 +102,8 @@ describe('isSessionCookieName', () => {
     ['sid', true], ['connect.sid', true], ['PHPSESSID', true], ['SID', true],
     ['sidebar_state', false], ['theme', false], ['inside', false], ['locale', false],
     ['csrftoken', false], ['XSRF-TOKEN', false], ['_csrf', false],
+    ['authToken', true], ['__Secure-authjs.session-token', true], ['refreshtoken', true], ['oauth_state', true], ['userSid', true], ['sso', true],
+    ['author_name', false], ['authorName', false], ['tokenizer_pref', false], ['obsidian_theme', false],
   ])('isSessionCookieName(%j) is %j', (name, expected) => {
     expect(isSessionCookieName(name)).toBe(expected);
   });
@@ -114,6 +125,14 @@ describe('cookie-flags', () => {
     expect(issues.map((i) => [i.target, i.extra?.missing])).toEqual(expected);
     expect(issues.every((i) => i.ruleId === 'cookie-flags' && i.severity === 'medium' && i.subject === i.target)).toBe(true);
   });
+
+  // a load balancer or a CDN sets these: the app cannot change their flags
+  it.each(['AWSALB', 'AWSALBCORS', 'AWSALBTG', 'AWSELB', 'AWSALBAPP-0', 'ARRAffinity', 'ARRAffinitySameSite', 'ApplicationGatewayAffinityCORS', 'GCLB', '__cf_bm', '_cfuvid', 'cf_clearance'])(
+    'reports nothing for %s',
+    (name) => {
+      expect(auditCookies([cookie(name)], true)).toEqual([]);
+    },
+  );
 
   it('names the cookie and the flags, in order', () => {
     expect(auditCookies([cookie('sid')], true)[0]?.message).toBe('cookie-flags: the cookie "sid" is set without Secure, HttpOnly and SameSite');

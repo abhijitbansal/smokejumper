@@ -104,6 +104,15 @@ export interface CookieFacts {
   readonly deletes: boolean;
 }
 
+/** `Max-Age` wins over `Expires` (RFC 6265); a date that does not parse deletes nothing. */
+function isExpired(maxAge: string | undefined, expires: string | undefined): boolean {
+  if (maxAge !== undefined && /^-?\d+$/.test(maxAge)) return Number(maxAge) <= 0;
+  return expires !== undefined && Date.parse(expires) <= Date.now();
+}
+
+/** A browser reads any other `SameSite` value as if none was sent. */
+const SAME_SITE = new Set(['lax', 'strict', 'none']);
+
 /** One `Set-Cookie` line, or null for a line with no name (what would be read as one is then a value). */
 export function parseSetCookie(line: string): CookieFacts | null {
   const [pair = '', ...attributes] = line.split(';');
@@ -116,23 +125,30 @@ export function parseSetCookie(line: string): CookieFacts | null {
       return [key.trim().toLowerCase(), rest.join('=').trim()];
     }),
   );
-  const maxAge = flags.get('max-age');
   return {
     name,
     secure: flags.has('secure'),
     httpOnly: flags.has('httponly'),
-    sameSite: flags.has('samesite'),
-    deletes: pair.slice(equals + 1).trim() === '' || (maxAge !== undefined && /^-?\d+$/.test(maxAge) && Number(maxAge) <= 0),
+    sameSite: SAME_SITE.has(flags.get('samesite')?.toLowerCase() ?? ''),
+    deletes: pair.slice(equals + 1).trim() === '' || isExpired(flags.get('max-age'), flags.get('expires')),
   };
 }
 
-const SESSION_NAME = /session|auth|token|jwt|(?:^|[^a-z0-9])sid(?:$|[^a-z0-9])|sid$/i;
+/** Anywhere in a name, or at its end. */
+const SESSION_PART = /session|sessid|sid$|token$/i;
+/** As a whole word only: `author` is no session. */
+const SESSION_WORDS = new Set(['auth', 'authn', 'authz', 'authjs', 'authorization', 'authentication', 'oauth', 'token', 'jwt', 'sid', 'sso']);
+const WORD_BREAK = /[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])/;
 /** A CSRF cookie is read by script by design. */
 const CSRF_NAME = /csrf|xsrf/i;
 
 export function isSessionCookieName(name: string): boolean {
-  return SESSION_NAME.test(name) && !CSRF_NAME.test(name);
+  if (CSRF_NAME.test(name)) return false;
+  return SESSION_PART.test(name) || name.split(WORD_BREAK).some((word) => SESSION_WORDS.has(word.toLowerCase()));
 }
+
+/** Set by a load balancer or a CDN in front of the app, which cannot change their flags. */
+const INFRASTRUCTURE_COOKIE = /^(?:AWSALB(?:TG)?(?:CORS)?|AWSALBAPP-\d+|AWSELB(?:CORS)?|ARRAffinity(?:SameSite)?|ApplicationGatewayAffinity(?:CORS)?|GCLB|__cf_bm|_cfuvid|cf_clearance)$/;
 
 const COOKIE_FLAGS = ['Secure', 'HttpOnly', 'SameSite'] as const;
 type CookieFlag = (typeof COOKIE_FLAGS)[number];
@@ -154,7 +170,7 @@ const listed = (words: readonly string[]): string => (words.length < 2 ? words.j
 export function auditCookies(cookies: readonly CookieFacts[], isHttps: boolean): SecurityIssue[] {
   const byName = new Map<string, Set<CookieFlag>>();
   for (const cookie of cookies) {
-    if (cookie.deletes) continue;
+    if (cookie.deletes || INFRASTRUCTURE_COOKIE.test(cookie.name)) continue;
     const lacked = byName.get(cookie.name) ?? new Set<CookieFlag>();
     for (const flag of lackedFlags(cookie, isHttps)) lacked.add(flag);
     byName.set(cookie.name, lacked);
