@@ -1,6 +1,43 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
-import { redactDeep, redactText } from '../src/index';
+import { isSensitiveQueryName, redactDeep, redactText } from '../src/index';
+
+// built from parts, so no committed file holds a secret-shaped string
+const AWS = 'AK' + 'IA' + 'A1B2C3D4E5F6G7H8';
+const JWT = ['eyJ' + 'a'.repeat(12), 'eyJ' + 'b'.repeat(12), 'c'.repeat(12)].join('.');
+
+describe('redactText on secret shapes', () => {
+  it('masks an AWS key id in text that holds none of ? @ # ;', () => {
+    expect(redactText(`console: key ${AWS} leaked`)).toBe('console: key AKIA…REDACTED leaked');
+  });
+
+  it('masks a JWT under a harmless parameter name, keeping the name', () => {
+    expect(redactText(`/a?data=${JWT}`)).toBe('/a?data=eyJa…REDACTED');
+  });
+
+  it('redacts a JWT under a sensitive parameter name whole', () => {
+    expect(redactText(`/a?token=${JWT}`)).toBe('/a?token=REDACTED');
+  });
+
+  it('gives the same text on a second pass', () => {
+    const once = redactText(`/a?data=${JWT} and ${AWS}`);
+    expect(redactText(once)).toBe(once);
+  });
+
+  it('masks a shape inside a nested details object', () => {
+    expect(redactDeep({ details: { list: [`x ${AWS}`] } })).toEqual({ details: { list: ['x AKIA…REDACTED'] } });
+  });
+});
+
+describe('isSensitiveQueryName', () => {
+  it.each(['api_key', 'access_token', 'X-Amz-Signature', '%74oken'])('is true for %s', (name) => {
+    expect(isSensitiveQueryName(name)).toBe(true);
+  });
+
+  it.each(['page', 'q'])('is false for %s', (name) => {
+    expect(isSensitiveQueryName(name)).toBe(false);
+  });
+});
 
 describe('redactText', () => {
   it.each([

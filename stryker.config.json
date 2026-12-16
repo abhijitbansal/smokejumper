@@ -6,7 +6,7 @@
   },
   "mutate": [
     "packages/spec/src/**/*.ts",
-    "packages/core/src/{findings,report-builder,baseline,page-key}.ts",
+    "packages/core/src/{findings,report-builder,baseline,page-key,secret-shapes}.ts",
     "packages/checks/src/duplicate-requests.ts",
     "packages/checks/src/perf-audits.ts",
     "packages/impact/src/**/*.ts",

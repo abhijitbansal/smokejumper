@@ -2,12 +2,15 @@
  * The one place a credential in a URL is removed (D178). `buildReport` runs every string of a report through
  * `redactDeep`, so a finding, a page result, a flow error, a warning and the run's baseURL all pass here, and so
  * does every output rendered from the report (HTML, JUnit, the PR comment); the request log of a page pass uses
- * `redactText` too. Names are kept so a reader can still see which parameter carried a value.
+ * `redactText` too. Names are kept so a reader can still see which parameter carried a value. A secret that is known
+ * by its shape is masked wherever it stands, in a URL or not (D283).
  */
+import { maskSecrets, REDACTED } from './secret-shapes';
+
+export { REDACTED };
 
 /** A query parameter whose value is a credential, by its name (case-insensitive substring: `access_token`, `apiKey`, `X-Amz-Signature`). */
 const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|credential|jwt|bearer|otp|nonce/i;
-export const REDACTED = 'REDACTED';
 
 // A separator, a name, `=`, a value.
 // Separator: `&amp;` (tried ahead of a plain `&`), `?`, `&`, `#` (an OAuth implicit-flow redirect carries its token after
@@ -45,10 +48,15 @@ function decoded(name: string): string {
   }
 }
 
+/** Whether a query parameter name is a credential name (the list `redactText` uses), decoded first. */
+export function isSensitiveQueryName(name: string): boolean {
+  return SENSITIVE_QUERY_NAME.test(decoded(name));
+}
+
 /** A name with a sensitive word in it, decoded, bracket suffix included; a suffix after `#` (a selector) does not count. */
 function isSensitivePair(sep: string, name: string): boolean {
   if (sep === '#' && name.includes('[')) return false;
-  return SENSITIVE_QUERY_NAME.test(decoded(name));
+  return isSensitiveQueryName(name);
 }
 
 /** Whether `text` holds user info or a pair with a sensitive name. A scan, not a rewrite: it never recurses. */
@@ -73,14 +81,7 @@ function valueHoldsCredential(value: string): boolean {
   return false;
 }
 
-/**
- * The text with the user info of every URL in it, the value of every sensitive query parameter, and the whole value of a
- * parameter that carries such a URL or parameter inside it (percent-encoded up to 3 times) replaced by `REDACTED`, in a
- * full URL (`https://host/a?token=x`) and in a bare path (`/a?token=x`) alike. A pair starts at `?`, `&`, `&amp;`, `#` (a
- * fragment) or a `;` before a plain name (`;jsessionid=x`); a name may end in `[sub]` after `?` or `&`. Other text is
- * returned as it is, and the work is linear in the text. Idempotent.
- */
-export function redactText(text: string): string {
+function redactUrlParts(text: string): string {
   if (!MAY_HOLD_SECRET.test(text)) return text;
   return text
     .replace(USER_INFO, (_m, scheme: string) => `${scheme}${REDACTED}@`)
@@ -88,6 +89,18 @@ export function redactText(text: string): string {
       if (isSensitivePair(sep, name) || valueHoldsCredential(value)) return `${sep}${name}=${REDACTED}`;
       return match;
     });
+}
+
+/**
+ * The text with the user info of every URL in it, the value of every sensitive query parameter, and the whole value of a
+ * parameter that carries such a URL or parameter inside it (percent-encoded up to 3 times) replaced by `REDACTED`, in a
+ * full URL (`https://host/a?token=x`) and in a bare path (`/a?token=x`) alike. A pair starts at `?`, `&`, `&amp;`, `#` (a
+ * fragment) or a `;` before a plain name (`;jsessionid=x`); a name may end in `[sub]` after `?` or `&`. Then every secret
+ * known by its shape is masked (`maskSecrets`). Other text is returned as it is, and the work is linear in the text.
+ * Idempotent.
+ */
+export function redactText(text: string): string {
+  return maskSecrets(redactUrlParts(text));
 }
 
 /** A copy of `value` with `redactText` applied to every string in it (object keys are kept as they are). */

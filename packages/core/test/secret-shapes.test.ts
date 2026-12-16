@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest';
+import { fc, it as prop } from '@fast-check/vitest';
+import { findSecrets, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretKind } from '../src/index';
+
+// every secret-shaped string is built from parts, so no committed file holds one
+const pem = (word: string): string => [`-----BEGIN`, word, 'KEY-----'].join(' ');
+const pemEnd = (word: string): string => pem(word).replace('BEGIN', 'END');
+const AWS = 'AK' + 'IA' + 'A1B2C3D4E5F6G7H8';
+const JWT = ['eyJ' + 'a'.repeat(12), 'eyJ' + 'b'.repeat(12), 'c'.repeat(12)].join('.');
+
+const TRIGGERS: Array<[SecretKind, string, string]> = [
+  ['pem-private-key', `${pem('RSA PRIVATE')}\n${'MIIB'.repeat(12)}\n${pemEnd('RSA PRIVATE')}`, 'PEM private key ----…REDACTED'],
+  ['aws-access-key-id', AWS, 'AWS access key id AKIA…REDACTED'],
+  ['github-token', 'gh' + 'p_' + 'a1B2'.repeat(9), 'GitHub token ghp_…REDACTED'],
+  ['stripe-live-secret-key', 'sk' + '_live_' + 'a1B2'.repeat(6), 'Stripe live secret key sk_l…REDACTED'],
+  ['slack-token', 'xo' + 'xb-' + '1234567890-abcdefghij', 'Slack token xoxb…REDACTED'],
+  ['google-api-key', 'AI' + 'za' + 'a1B2_'.repeat(7), 'Google API key AIza…REDACTED'],
+  ['jwt', JWT, 'JWT eyJa…REDACTED'],
+];
+const MUST_NOT: string[] = [
+  pem('PUBLIC'),
+  'AK' + 'IA' + 'A1B2C3D4E5F6G7H',
+  AWS.toLowerCase(),
+  'gh' + 'p_' + 'a1B2'.repeat(8),
+  'pk' + '_live_' + 'a1B2'.repeat(6),
+  'pk' + '_test_' + 'a1B2'.repeat(6),
+  'sk' + '_test_' + 'a1B2'.repeat(6),
+  'xo' + 'xb-' + '12345',
+  'AI' + 'za' + 'a1B2_'.repeat(6),
+  ['eyJ' + 'a'.repeat(12), 'b'.repeat(12), 'c'.repeat(12)].join('.'),
+];
+
+// both sides of every length bound, and every prefix the patterns list
+const fine = 'fineGrained_'.repeat(7).slice(0, 82);
+const BOUNDARY_HITS: Array<[string, SecretKind, string]> = [
+  ['the temporary AWS prefix', 'aws-access-key-id', 'AS' + 'IA' + 'A1B2C3D4E5F6G7H8'],
+  ['a GitHub OAuth token', 'github-token', 'gh' + 'o_' + 'x'.repeat(36)],
+  ['a GitHub user token', 'github-token', 'gh' + 'u_' + 'x'.repeat(36)],
+  ['a GitHub server token', 'github-token', 'gh' + 's_' + 'x'.repeat(36)],
+  ['a GitHub refresh token', 'github-token', 'gh' + 'r_' + 'x'.repeat(36)],
+  ['a GitHub token of 255 characters', 'github-token', 'gh' + 'p_' + 'x'.repeat(255)],
+  ['a fine-grained GitHub token of 82 characters', 'github-token', 'github' + '_pat_' + fine],
+  ['a Stripe key of exactly 24 characters', 'stripe-live-secret-key', 'sk' + '_live_' + 'x'.repeat(24)],
+  ['a Stripe restricted key', 'stripe-live-secret-key', 'rk' + '_live_' + 'x'.repeat(24)],
+  ['a Slack token of exactly 10 characters', 'slack-token', 'xo' + 'xp-' + 'x'.repeat(10)],
+  ['a Slack app token', 'slack-token', 'xo' + 'xa-' + 'x'.repeat(10)],
+  ['a Slack refresh token', 'slack-token', 'xo' + 'xr-' + 'x'.repeat(10)],
+  ['a Slack workspace token', 'slack-token', 'xo' + 'xs-' + 'x'.repeat(10)],
+  ['a JWT with three segments of exactly the shortest length', 'jwt', ['eyJ' + 'a'.repeat(8), 'eyJ' + 'b'.repeat(8), 'c'.repeat(8)].join('.')],
+  ['an unnamed private key', 'pem-private-key', pem('PRIVATE')],
+  ['an EC private key', 'pem-private-key', pem('EC PRIVATE')],
+  ['a DSA private key', 'pem-private-key', pem('DSA PRIVATE')],
+  ['an OpenSSH private key', 'pem-private-key', pem('OPENSSH PRIVATE')],
+  ['an encrypted private key', 'pem-private-key', pem('ENCRYPTED PRIVATE')],
+];
+const BOUNDARY_MISSES: Array<[string, string]> = [
+  ['an AWS key id of 17 characters', `${AWS}9`],
+  ['an AWS key id inside a longer upper-case word', `Z${AWS}`],
+  ['a GitHub token of 35 characters', 'gh' + 'p_' + 'x'.repeat(35)],
+  ['a GitHub token of 256 characters', 'gh' + 'p_' + 'x'.repeat(256)],
+  ['a GitHub token inside a longer word', 'a' + 'gh' + 'p_' + 'x'.repeat(36)],
+  ['a fine-grained GitHub token of 81 characters', 'github' + '_pat_' + fine.slice(1)],
+  ['a fine-grained GitHub token of 83 characters', 'github' + '_pat_' + fine + 'x'],
+  ['a Stripe key of 23 characters', 'sk' + '_live_' + 'x'.repeat(23)],
+  ['a Stripe key inside a longer word', 'ri' + 'sk' + '_live_' + 'x'.repeat(24)],
+  ['a Slack token of 9 characters', 'xo' + 'xb-' + 'x'.repeat(9)],
+  ['a Slack token inside a longer word', 'a' + 'xo' + 'xb-' + 'x'.repeat(10)],
+  ['a Google key of 36 characters', 'AI' + 'za' + 'x'.repeat(36)],
+  ['a Google key inside a longer word', 'a' + 'AI' + 'za' + 'x'.repeat(35)],
+  ['a JWT header of 7 characters', ['eyJ' + 'a'.repeat(7), 'eyJ' + 'b'.repeat(8), 'c'.repeat(8)].join('.')],
+  ['a JWT payload of 7 characters', ['eyJ' + 'a'.repeat(8), 'eyJ' + 'b'.repeat(7), 'c'.repeat(8)].join('.')],
+  ['a JWT signature of 7 characters', ['eyJ' + 'a'.repeat(8), 'eyJ' + 'b'.repeat(8), 'c'.repeat(7)].join('.')],
+  ['a certificate', pem('CERTIFICATE').replace(' KEY', '')],
+];
+
+describe('SECRET_SHAPES', () => {
+  it('lists the seven kinds in order, and only the JWT is not looked for in a page', () => {
+    expect(SECRET_SHAPES.map((s) => [s.kind, s.inPage])).toEqual([
+      ['pem-private-key', true],
+      ['aws-access-key-id', true],
+      ['github-token', true],
+      ['stripe-live-secret-key', true],
+      ['slack-token', true],
+      ['google-api-key', true],
+      ['jwt', false],
+    ]);
+  });
+});
+
+describe('findSecrets and maskSecrets', () => {
+  it.each(TRIGGERS)('finds a %s and shows only its kind and first 4 characters', (kind, secret, shown) => {
+    expect(findSecrets(`before ${secret} after`)).toEqual([{ kind, label: shown.split(' ').slice(0, -1).join(' '), shown }]);
+  });
+
+  it.each(TRIGGERS)('masks a %s in running text and leaves the rest', (_kind, secret) => {
+    const masked = maskSecrets(`before ${secret} after`);
+    expect(masked).toBe(`before ${secret.slice(0, 4)}…REDACTED after`);
+    expect(maskSecrets(masked)).toBe(masked);
+  });
+
+  it.each(MUST_NOT)('leaves %j alone', (text) => {
+    expect(findSecrets(text)).toEqual([]);
+    expect(maskSecrets(`a ${text} b`)).toBe(`a ${text} b`);
+  });
+
+  it.each(BOUNDARY_HITS)('finds %s', (_name, kind, secret) => {
+    expect(findSecrets(`(${secret})`).map((h) => h.kind)).toEqual([kind]);
+    expect(maskSecrets(`(${secret})`)).toBe(`(${secret.slice(0, 4)}…REDACTED)`);
+  });
+
+  it.each(BOUNDARY_MISSES)('finds nothing in %s', (_name, text) => {
+    expect(findSecrets(`(${text})`)).toEqual([]);
+    expect(maskSecrets(`(${text})`)).toBe(`(${text})`);
+  });
+
+  it('returns the hits in order of position, one per match', () => {
+    expect(findSecrets(`${JWT} then ${AWS} then ${AWS}`).map((h) => h.kind)).toEqual(['jwt', 'aws-access-key-id', 'aws-access-key-id']);
+  });
+
+  it('masks the whole body of a private key block, not only its first line', () => {
+    const block = TRIGGERS[0]![1];
+    expect(maskSecrets(block)).toBe('----…REDACTED');
+  });
+
+  it('masks a private key block written with escaped line breaks, as in a JSON string', () => {
+    const block = [pem('PRIVATE'), 'MIIB'.repeat(12), pemEnd('PRIVATE')].join('\\n');
+    expect(maskSecrets(`{"k":"${block}"}`)).toBe('{"k":"----…REDACTED"}');
+  });
+
+  it('masks a private key block of 5,000,000 characters whole', () => {
+    const block = `${pem('PRIVATE')}\n${'MIIB'.repeat(1_250_000)}\n${pemEnd('PRIVATE')}`;
+    expect(maskSecrets(`<${block}>`)).toBe('<----…REDACTED>');
+  });
+
+  it('narrows to the kinds asked for', () => {
+    const text = `${AWS} ${JWT}`;
+    expect(findSecrets(text, { kinds: ['jwt'] }).map((h) => h.kind)).toEqual(['jwt']);
+  });
+
+  it('leaves out a secret whose exact text is also in the exempt text, and only that one', () => {
+    const other = 'AK' + 'IA' + 'Z9Y8X7W6V5U4T3S2';
+    expect(findSecrets(`a ${AWS} b ${other}`, { exempt: `<pre>${AWS}</pre>` }).map((h) => h.shown)).toEqual(['AWS access key id AKIA…REDACTED']);
+    expect(findSecrets(`a ${AWS} b`, { exempt: `<pre>${AWS}</pre>` })).toEqual([]);
+    expect(findSecrets(`a ${AWS} b`, { exempt: 'no secret here' })).toHaveLength(1); // positive control
+  });
+
+  // property: whatever surrounds a secret, no more than its first 4 characters survives.
+  // The neighbours are drawn from an alphabet that cannot spell the first 5 characters of any trigger, and are
+  // separated from the secret by spaces so a random neighbour cannot extend or break the token.
+  const plain = fc.stringMatching(/^[ a-z.,:]*$/);
+  prop.prop([fc.constantFrom(...TRIGGERS), plain, plain])('never leaves more than 4 characters of a secret', ([, secret], before, after) => {
+    const text = `${before} ${secret} ${after}`;
+    const out = maskSecrets(text) + findSecrets(text).map((h) => h.shown).join('');
+    expect(out).not.toContain(secret.slice(0, SHOWN_CHARS + 1));
+  });
+
+  // the header with no body is repeated: each one is a match, and the work stays linear
+  it.each([['xo' + 'xb-'], ['eyJ'], ['AK' + 'IA'], [pem('PRIVATE')], ['sk' + '_live_'], ['gh' + 'p_'], ['AI' + 'za']])(
+    'reads 200,000 characters of repeated %j in linear time',
+    (unit) => {
+      const text = unit.repeat(Math.ceil(200_000 / unit.length));
+      const started = performance.now();
+      maskSecrets(text);
+      expect(performance.now() - started).toBeLessThan(2000); // quadratic work takes minutes here; the margin is far above 1 s of noise
+    },
+  );
+});
