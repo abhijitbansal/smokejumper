@@ -61,6 +61,6 @@ export { classifyLanding, type LandingProblem } from './landing';
 export { apiContextOptions, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
 export { redactText, redactDeep, redactAndCut, capText } from './redact';
-export { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES,SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
+export { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

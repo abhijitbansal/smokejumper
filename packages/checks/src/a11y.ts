@@ -1,6 +1,6 @@
 import axe from 'axe-core';
 import type { Page } from 'playwright';
-import { maskCutShapes, redactAndCut, type CheckContext,type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
+import { maskCutShapes, redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
 import type { Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 
