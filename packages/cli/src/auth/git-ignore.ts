@@ -12,20 +12,28 @@ export interface GitCheck {
   timeoutMs?: number;
 }
 
+const GIT_VARIABLES_OF_THE_CALLER = /^(?:GIT_DIR|GIT_WORK_TREE|GIT_INDEX_FILE|GIT_CONFIG.*)$/i;
+
 /**
  * `env` for a git that looks for the repository of the folder it runs in: a git hook sets these for its own, and the
- * answer would then be about that one.
+ * answer would then be about that one. Every `GIT_CONFIG*` variable goes too (`GIT_CONFIG_COUNT` with its keys and values,
+ * `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, ...): each can set `core.excludesFile` or `core.fsmonitor` for this run. A
+ * person whose only ignore rule is in a global config named by `GIT_CONFIG_GLOBAL` is warned about a file that is in fact
+ * ignored: a warning, never a refusal (F4, third security review of auth).
  */
 function forThisFolder(env: GitCheck['env']): Record<string, string | undefined> {
-  const { GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, ...rest } = env;
-  return { ...rest, GIT_TERMINAL_PROMPT: '0' };
+  const kept = Object.entries(env).filter(([name]) => !GIT_VARIABLES_OF_THE_CALLER.test(name));
+  return { ...Object.fromEntries(kept), GIT_TERMINAL_PROMPT: '0' };
 }
+
+/** Read from the index, `git check-ignore` asks the file system monitor of the repository's config, which is a command. */
+const NO_COMMANDS_FROM_CONFIG = ['-c', 'core.fsmonitor=false'];
 
 const isLeftOut = (path: string, { env, timeoutMs = GIT_TIMEOUT_MS }: GitCheck): Promise<boolean> =>
   new Promise((resolve) => {
     execFile(
       'git',
-      ['check-ignore', '--quiet', '--', path],
+      [...NO_COMMANDS_FROM_CONFIG, 'check-ignore', '--quiet', '--', path],
       { cwd: dirname(path), windowsHide: true, timeout: timeoutMs, env: forThisFolder(env) },
       // no git, no work tree or no answer in time is not a finding
       (error) => resolve(error?.code === NOT_IGNORED),

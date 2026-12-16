@@ -1,6 +1,7 @@
 // A saved sign-in in a git work tree that does not ignore it is said, on one line of stderr.
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser } from 'playwright';
 import { describe, expect, it } from 'vitest';
@@ -77,6 +78,49 @@ describe('isExposedToGit', () => {
     await writeFile(join(other, '.git', 'info', 'exclude'), '*\n');
 
     const env = { PATH: process.env.PATH, GIT_DIR: join(other, '.git') };
+
+    expect(await isExposedToGit(join(root, '.auth', 'user.json'), { env })).toBe(true);
+  });
+
+  // the folder of a state file may be a clone of somebody else's: its config must not run anything (F4)
+  it.skipIf(process.platform === 'win32')('runs no command that the config of the repository names', async () => {
+    const root = await workTree();
+    const marker = join(root, 'fsmonitor-ran');
+    const hook = join(root, 'fsmonitor.sh');
+    await writeFile(hook, `#!/bin/sh\ntouch "${marker}"\n`);
+    await chmod(hook, 0o755);
+    execFileSync('git', ['config', 'core.fsmonitor', hook], { cwd: root });
+    // an index, which git reads, and with it asks the monitor
+    await writeFile(join(root, 'tracked.txt'), 'x');
+    execFileSync('git', ['add', 'tracked.txt'], { cwd: root });
+
+    // the control: git itself does run it on this repository, so the check below can fail
+    execFileSync('git', ['status', '--porcelain'], { cwd: root, env: { PATH: process.env.PATH } });
+    expect(existsSync(marker)).toBe(true);
+    await rm(marker);
+
+    expect(await isExposedToGit(join(root, '.auth', 'user.json'), { env: { PATH: process.env.PATH } })).toBe(true);
+
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  // a git hook sets these for its own run; they can name an ignore file of their own and so change the answer
+  it.each([
+    [
+      'GIT_CONFIG_COUNT with its keys and values',
+      (ignoresAll: string) => ({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.excludesFile', GIT_CONFIG_VALUE_0: ignoresAll }),
+    ],
+    ['GIT_CONFIG_PARAMETERS', (ignoresAll: string) => ({ GIT_CONFIG_PARAMETERS: `'core.excludesfile'='${ignoresAll}'` })],
+    ['GIT_CONFIG_GLOBAL', (_ignoresAll: string, config: string) => ({ GIT_CONFIG_GLOBAL: config })],
+  ])('answers for the repository, whatever %s says', async (_name, variables) => {
+    const root = await workTree();
+    const elsewhere = await makeTempDir('sj-auth-config-');
+    const ignoresAll = join(elsewhere, 'ignore-all');
+    const config = join(elsewhere, 'config');
+    await writeFile(ignoresAll, '*\n');
+    await writeFile(config, `[core]\n\texcludesFile = ${ignoresAll}\n`);
+
+    const env = { PATH: process.env.PATH, ...variables(ignoresAll, config) };
 
     expect(await isExposedToGit(join(root, '.auth', 'user.json'), { env })).toBe(true);
   });
