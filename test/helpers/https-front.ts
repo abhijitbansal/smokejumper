@@ -11,7 +11,13 @@ export async function frontHttps(context: BrowserContext, port: number): Promise
     (url) => url.protocol === 'https:' && url.host === `localhost:${port}`,
     async (route) => {
       const { pathname, search } = new URL(route.request().url());
-      const response = await route.fetch({ url: `http://127.0.0.1:${port}${pathname}${search}`, maxRedirects: 0 });
+      // an intercepted request has no `sec-fetch-dest` yet; the server sends its document headers by it
+      const asDocument = route.request().resourceType() === 'document' ? { 'sec-fetch-dest': 'document' } : {};
+      const response = await route.fetch({
+        url: `http://127.0.0.1:${port}${pathname}${search}`,
+        maxRedirects: 0,
+        headers: { ...route.request().headers(), ...asDocument },
+      });
       const headers: Record<string, string> = {};
       for (const { name, value } of response.headersArray()) {
         const key = name.toLowerCase();

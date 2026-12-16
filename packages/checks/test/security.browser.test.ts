@@ -91,7 +91,9 @@ const routes: Record<string, RouteHandler> = {
 };
 
 beforeAll(async () => {
+  // every response header of these two servers is set by hand: a default would hide the pages that must lack one
   other = await startServer({
+    documentHeaders: false,
     routes: {
       '/pixel.png': (_req, res) => {
         res.writeHead(200, {
@@ -105,7 +107,7 @@ beforeAll(async () => {
       },
     },
   });
-  env = await createEnv({ routes });
+  env = await createEnv({ routes, documentHeaders: false });
 });
 afterAll(async () => {
   await env.close();

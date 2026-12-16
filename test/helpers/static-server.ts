@@ -9,7 +9,19 @@ export interface ServerOptions {
   dir?: string;
   routes?: Record<string, RouteHandler>;
   port?: number;
+  /** Send `DOCUMENT_HEADERS` with a document request. Default true; false for a page that must lack them. */
+  documentHeaders?: boolean;
 }
+
+/**
+ * What a real site sends with a page, so the `security` check finds nothing on a test server's page by accident.
+ * `frame-ancestors` restricts nothing a page loads.
+ */
+export const DOCUMENT_HEADERS = {
+  'content-security-policy': "frame-ancestors 'self'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+} as const;
 
 export interface TestServer {
   url: string;
@@ -77,6 +89,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<TestServer>
     const method = req.method ?? 'GET';
     const url = req.url ?? '/';
     requests.push({ method, url, headers: req.headers });
+    // set before the handler runs, so a handler's own header of the same name replaces it
+    if ((opts.documentHeaders ?? true) && req.headers['sec-fetch-dest'] === 'document') {
+      for (const [name, value] of Object.entries(DOCUMENT_HEADERS)) res.setHeader(name, value);
+    }
     const pathname = url.split('?')[0] as string;
     const handler = routes[`${method} ${pathname}`] ?? routes[pathname];
     if (handler) {
