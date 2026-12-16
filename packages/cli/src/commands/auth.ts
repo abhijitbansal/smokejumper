@@ -22,6 +22,17 @@ import {
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
 import { refusalSentence, unloadableSentence, verifyBeforeSave, warningSentence } from '../auth/verify';
+import {
+  canOpenWindow,
+  LOGIN_TIMEOUT_MS,
+  NO_DISPLAY,
+  NO_WINDOW,
+  openSignInWindow,
+  readWindowState,
+  untilClosed,
+  WINDOW_OPENED,
+  WS_REFUSAL,
+} from '../auth/window';
 import type { Io } from '../io';
 import { guarded, launchBrowser, type GlobalOptions } from './shared';
 
@@ -131,7 +142,46 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
   });
 }
 
-const collect = (value: string, previous: string[] | undefined): string[] => [...(previous ?? []), value];
+/** Why no window may be opened here (exit 2), or null. */
+function noWindowHere(io: Io): string | null {
+  if (io.env.SMOKEJUMPER_BROWSER_WS) return WS_REFUSAL;
+  if (!canOpenWindow(io)) return NO_DISPLAY;
+  return debugIsSet(io.env) ? DEBUG_REFUSAL : null;
+}
+
+export function runAuthLogin(name: string, options: AuthOptions, io: Io, deps: AuthDeps = {}): Promise<number> {
+  return guarded(io, options, async () => {
+    const target = await authSetup(name, options, io);
+    if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
+    const refusal = noWindowHere(io);
+    if (refusal !== null) return refuse(io, refusal, USAGE_EXIT);
+    let browser: Browser;
+    try {
+      browser = await (deps.openWindow ?? openSignInWindow)();
+    } catch {
+      return refuse(io, NO_WINDOW, USAGE_EXIT);
+    }
+    io.err(`${WINDOW_OPENED}\n`);
+    const timeoutMs = deps.timeouts?.loginMs ?? LOGIN_TIMEOUT_MS;
+    let read: StorageState;
+    try {
+      read = await readWindowState({
+        browser,
+        baseURL: target.baseURL,
+        http: target.config.http,
+        untilDone: deps.untilDone ?? ((page) => untilClosed(page, { timeoutMs })),
+      });
+    } catch (e) {
+      return nothingSaved(io, e instanceof NothingSaved ? e.why : 'the sign-in window could not be read');
+    } finally {
+      // closed before the check starts its own browser: one at a time
+      await browser.close().catch(() => {});
+    }
+    return save(target, read, 'window', io, deps);
+  });
+}
+
+const collect =(value: string, previous: string[] | undefined): string[] => [...(previous ?? []), value];
 
 /** A subcommand with the name argument and the flags both `auth` commands take. */
 function subcommand(auth: Command, name: string, description: string): Command {
@@ -151,5 +201,10 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option(...BASE_URL_FLAG)
     .action(async (name: string, _opts: FromChromeOptions, cmd: Command) => {
       setCode(await runAuthFromChrome(name, cmd.optsWithGlobals<FromChromeOptions>(), io, deps));
+    });
+  subcommand(auth, 'login', 'open a browser window to sign in by hand, and save the state when you close the window')
+    .option(...BASE_URL_FLAG)
+    .action(async (name: string, _opts: AuthOptions, cmd: Command) => {
+      setCode(await runAuthLogin(name, cmd.optsWithGlobals<AuthOptions>(), io, deps));
     });
 }

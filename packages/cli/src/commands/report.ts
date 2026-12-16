@@ -8,7 +8,7 @@ export interface ReportOptions extends GlobalOptions {
   print?: boolean;
 }
 
-function ciIsSet(env: Io['env']): boolean {
+export function ciIsSet(env: Io['env']): boolean {
   const ci = env.CI;
   return ci !== undefined && ci !== '' && ci !== '0' && ci.toLowerCase() !== 'false';
 }
