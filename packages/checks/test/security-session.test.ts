@@ -161,6 +161,30 @@ describe('security session', () => {
     expect(new Set(rows.map((f) => f.groupKey)).size).toBe(rows.length);
   });
 
+  // docs/checks.md: at most 20 findings per rule and 60 in all, every rule's first before any rule's second
+  it('lists 60 findings in all, the rules taking turns, and counts the rest per rule in a warning', async () => {
+    const { page, respond, load, log } = fakePage('https://app.test/a');
+    const check = session('https://app.test');
+    await check.setup(page);
+    const indexes = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
+    respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }, ...indexes.map((i) => ({ name: 'set-cookie', value: `c${i}=x` }))]));
+    for (const i of indexes) load(`https://t${i}.third.test/p?api_key=fixturevalue0123456789`, []);
+    for (const i of indexes) load(`http://m${i}.third.test/a.png`, []);
+    // six kinds of secret that a page can hold: one finding each
+    for (const secret of ['AK' + 'IA' + 'A1B2C3D4E5F6G7H8', 'gh' + 'p_' + 'a1B2'.repeat(9), 'sk' + '_live_' + 'a1B2'.repeat(6), 'xo' + 'xb-' + '1234567890-abcdefghij', 'AI' + 'za' + 'a1B2_'.repeat(7), `-----BEGIN PRIVATE KEY-----\n${'MIIB'.repeat(12)}`]) log(secret);
+    await check.collect(page);
+    const listed = await check.evaluate();
+    const perRule = (rule: string): number => listed.filter((f) => f.details?.ruleId === rule).length;
+    // 81 found: 25 + 6 + 25 + 25. Six turns of the four rules take 24; twelve turns of the three that have more take 36
+    expect(listed).toHaveLength(60);
+    expect(['secret-in-url', 'secret-in-page', 'mixed-content', 'cookie-flags'].map(perRule)).toEqual([18, 6, 18, 18]);
+    expect(check.warnings?.()).toEqual([
+      'security: secret-in-url: 7 more finding(s) on this page are not listed (at most 20 per rule and 60 per page)',
+      'security: mixed-content: 7 more finding(s) on this page are not listed (at most 20 per rule and 60 per page)',
+      'security: cookie-flags: 7 more finding(s) on this page are not listed (at most 20 per rule and 60 per page)',
+    ]);
+  });
+
   it('shortens an opaque run in the path that open-cors shows', async () => {
     const { page, load } = fakePage('http://app.test/a');
     const check = session('http://app.test', ['http://api.test']);
@@ -216,6 +240,16 @@ describe('security session', () => {
         targets: ['server-disclosure x-powered-by'],
         warnings: ['security: the page could not be read: it gave an unexpected result'],
       });
+    });
+
+    it('cuts the text of an error that the page makes the DOM read throw, after masking it', async () => {
+      const fake = fakePage('http://app.test/a');
+      const page = Object.assign(fake.page, { evaluate: () => Promise.reject(new Error(`${'x'.repeat(40)} ${'gh' + 'p_' + 'a1B2'.repeat(9)} ${'y'.repeat(100_000)}`)) });
+      const check = session();
+      await check.setup(page);
+      await check.collect(page);
+      const [warning] = check.warnings?.() ?? [];
+      expect(warning).toMatch(/^security: the page could not be read: x{40} ghp_…REDACTED y{445}…\[\+99555 characters #[0-9a-f]{8}\]$/);
     });
 
     it('a header list that cannot be read through is a warning and no unhandled rejection', async () => {

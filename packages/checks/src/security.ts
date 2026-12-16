@@ -66,6 +66,8 @@ function factsOf(headers: readonly HeaderEntry[], { url, isPageOrigin, isDocumen
   };
 }
 
+/** The most characters of an error's text in a note: a page can make a read throw a message of any length. */
+const MAX_NOTE_CHARS = 500;
 const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '';
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const inReportOrder = (a: SecurityIssue, b: SecurityIssue): number =>
@@ -195,7 +197,7 @@ class SecuritySession implements CheckSession {
       if (isDomRead(read, MAX_SCANNED_HTML_CHARS)) this.dom = read;
       else this.notes.push('security: the page could not be read: it gave an unexpected result');
     } catch (e) {
-      this.notes.push(`security: the page could not be read: ${redactText(firstLine(e))}`);
+      this.notes.push(`security: the page could not be read: ${capText(firstLine(e), MAX_NOTE_CHARS)}`);
     }
     if (this.dom?.truncated) this.notes.push('security: the page HTML is over 2 MB; only the first 2 MB were scanned');
   }
@@ -217,7 +219,7 @@ class SecuritySession implements CheckSession {
     try {
       return run();
     } catch (e) {
-      this.notes.push(`security: ${rule}: no findings, the rule failed: ${redactText(firstLine(e))}`);
+      this.notes.push(`security: ${rule}: no findings, the rule failed: ${capText(firstLine(e), MAX_NOTE_CHARS)}`);
       return [];
     }
   }
@@ -232,7 +234,7 @@ class SecuritySession implements CheckSession {
       return listed.map((issue) => this.toFinding(issue));
     } catch (e) {
       // a throw would mark the pass incomplete and change the exit code, which an advisory check must not do
-      this.notes.push(`security: no findings, the check failed: ${redactText(firstLine(e))}`);
+      this.notes.push(`security: no findings, the check failed: ${capText(firstLine(e), MAX_NOTE_CHARS)}`);
       return [];
     }
   }
