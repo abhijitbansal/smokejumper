@@ -2,7 +2,7 @@
  * The `security` check: the responses and the loaded page of one page pass, read passively and reduced at once to facts
  * that hold no header value and no cookie value (D287). Advisory: it never gates and never throws.
  */
-import type { Page, Response } from 'playwright';
+import type { Page, Request, Response } from 'playwright';
 import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
 import { matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
@@ -21,6 +21,8 @@ import {
   type HeaderEntry,
   type SecurityIssue,
 } from './security-audits';
+import { auditMixedContent, auditPageText, auditRequestUrls, MAX_CONSOLE_MESSAGES, MAX_SCANNED_HTML_CHARS } from './security-content';
+import { readSecurityDom, type SecurityDomRead } from './security-dom';
 
 export const HEADER_SETTLE_MS = 5000;
 
@@ -51,19 +53,6 @@ function factsOf(headers: readonly HeaderEntry[], { url, isPageOrigin, isDocumen
   };
 }
 
-interface DomRead {
-  metaCsp: boolean;
-  metaReferrer: boolean;
-}
-
-/** Runs in the page. A browser honours a CSP `meta` in the head only. */
-function readMeta(_arg: null): DomRead {
-  return {
-    metaCsp: document.querySelector('head meta[http-equiv="content-security-policy" i][content]:not([content=""])') !== null,
-    metaReferrer: document.querySelector('meta[name="referrer" i][content]:not([content=""])') !== null,
-  };
-}
-
 const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '';
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const inReportOrder = (a: SecurityIssue, b: SecurityIssue): number =>
@@ -85,13 +74,32 @@ class SecuritySession implements CheckSession {
   private arrived = 0;
   private failedReads = 0;
   private collected = false;
-  private isHttps = false;
-  private dom: DomRead | null = null;
+  /** The URL the page ended on; empty until `collect` ran. */
+  private pageUrl = '';
+  private dom: SecurityDomRead | null = null;
+  private readonly requestUrls = new Set<string>();
+  /** The request URLs that are not a navigation of the page itself: what `mixed-content` may name. */
+  private readonly loadedUrls = new Set<string>();
+  private readonly consoleTexts: string[] = [];
 
   constructor(private readonly ctx: CheckContext) {}
 
   async setup(page: Page): Promise<void> {
     page.on('response', (response) => this.onResponse(page, response));
+    page.on('request', (request) => this.onRequest(page, request));
+    page.on('console', (message) => {
+      if (this.consoleTexts.length < MAX_CONSOLE_MESSAGES) this.consoleTexts.push(message.text());
+    });
+  }
+
+  private onRequest(page: Page, request: Request): void {
+    this.requestUrls.add(request.url());
+    try {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) return;
+    } catch {
+      // a request with no frame (a service worker) is not a navigation of the page
+    }
+    this.loadedUrls.add(request.url());
   }
 
   /** Synchronous and never throws: it only decides what to read, and starts the read. */
@@ -130,12 +138,13 @@ class SecuritySession implements CheckSession {
   async collect(page: Page): Promise<void> {
     this.collected = true;
     await this.settle();
-    this.isHttps = page.url().startsWith('https:');
+    this.pageUrl = page.url();
     try {
-      this.dom = await evalInPage(page, readMeta, null);
+      this.dom = await evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS });
     } catch (e) {
       this.notes.push(`security: the page could not be read: ${redactText(firstLine(e))}`);
     }
+    if (this.dom?.truncated) this.notes.push('security: the page HTML is over 2 MB; only the first 2 MB were scanned');
   }
 
   async evaluate(): Promise<RawFinding[]> {
@@ -150,11 +159,20 @@ class SecuritySession implements CheckSession {
   private issues(): SecurityIssue[] {
     const read = this.responses.filter(Boolean);
     const document = read.findLast((r) => r.document !== null)?.document;
-    const page = { isHttps: this.isHttps, devServer: this.ctx.devServer };
+    const isHttps = this.pageUrl.startsWith('https:');
+    const page = { isHttps, devServer: this.ctx.devServer };
     return [
+      ...auditRequestUrls([...this.requestUrls], { pageOrigin: this.ctx.origin, apiOrigins: this.ctx.apiOrigins ?? [] }),
+      ...auditPageText({ html: this.dom?.html ?? '', consoleTexts: this.consoleTexts, ignoredText: this.dom?.ignoredText ?? '' }),
+      ...auditMixedContent({
+        pageUrl: this.pageUrl,
+        subresources: this.dom?.subresources ?? [],
+        formActions: this.dom?.formActions ?? [],
+        requests: [...this.loadedUrls],
+      }),
       // without the DOM a meta policy is unknown, so nothing is claimed
       ...(document && this.dom ? auditDocumentHeaders(document, { ...page, ...this.dom }) : []),
-      ...auditCookies(read.flatMap((r) => r.cookies), this.isHttps),
+      ...auditCookies(read.flatMap((r) => r.cookies), isHttps),
       ...auditCors(read.flatMap((r) => r.cors ?? [])),
       ...auditDisclosure(new Set(read.flatMap((r) => r.disclosed))),
     ];

@@ -11,21 +11,21 @@ type Headers = Array<{ name: string; value: string }>;
 
 const mainFrame = {};
 
-function fakePage(): { page: Page; respond(headers: Promise<Headers>): void } {
+function fakePage(url = 'http://app.test/a'): { page: Page; respond(headers: Promise<Headers>): void } {
   let onResponse: (response: unknown) => void = () => undefined;
   const page = {
     on: (event: string, handler: (response: unknown) => void) => {
       if (event === 'response') onResponse = handler;
     },
-    url: () => 'http://app.test/a',
+    url: () => url,
     mainFrame: () => mainFrame,
-    evaluate: () => Promise.resolve({ metaCsp: false, metaReferrer: false }),
+    evaluate: () => Promise.resolve({ html: '', truncated: false, ignoredText: '', metaCsp: false, metaReferrer: false, subresources: [], formActions: [] }),
   } as unknown as Page;
   return {
     page,
     respond: (headers) =>
       onResponse({
-        url: () => 'http://app.test/a',
+        url: () => url,
         status: () => 200,
         request: () => ({ isNavigationRequest: () => true, frame: () => mainFrame }),
         headersArray: () => headers,
@@ -33,7 +33,7 @@ function fakePage(): { page: Page; respond(headers: Promise<Headers>): void } {
   };
 }
 
-const session = () => security.create({ origin: 'http://app.test', devServer: false, suppressions: [] } as unknown as CheckContext);
+const session = (origin = 'http://app.test') => security.create({ origin, devServer: false, suppressions: [] } as unknown as CheckContext);
 const COMPLETE: Headers = [
   { name: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
   { name: 'X-Content-Type-Options', value: 'nosniff' },
@@ -68,6 +68,18 @@ describe('security session', () => {
     await collected;
     expect(await check.evaluate()).toEqual([]);
     expect(check.warnings?.()).toEqual(['security: response headers of 1 response(s) could not be read']);
+  });
+
+  it.each([
+    ['https', ['cookie-flags: the cookie "theme" is set without Secure', 'missing-headers: the document response has no Strict-Transport-Security']],
+    ['http', []],
+  ])('asks for Secure and HSTS by the scheme of the page it ended on: %s', async (scheme, expected) => {
+    const { page, respond } = fakePage(`${scheme}://app.test/a`);
+    const check = session(`${scheme}://app.test`);
+    await check.setup(page);
+    respond(Promise.resolve([...COMPLETE, { name: 'set-cookie', value: 'theme=dark' }]));
+    await check.collect(page);
+    expect((await check.evaluate()).map((f) => f.message)).toEqual(expected);
   });
 
   it('takes the document that arrived last, whatever order the header reads settle in', async () => {

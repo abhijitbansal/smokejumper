@@ -4,6 +4,7 @@ import { request as pwRequest, type APIRequestContext, type Browser } from 'play
 import type { ChecksConfig } from '@smokejumper/spec';
 import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
+import { frontHttps } from '../../../test/helpers/https-front';
 import { startServer, type ServerOptions, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
@@ -21,6 +22,8 @@ export interface RunOptions {
   perf?: PerfContext;
   /** Rule switches handed to the `security` check; absent means every rule is on. */
   security?: SecurityContext;
+  /** Open the page as `https://localhost:<port>`, served from the same plain server (`frontHttps`). */
+  https?: boolean;
   server?: TestServer;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
 }
@@ -48,7 +51,7 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
       const result = await runPagePass({
         browser,
         route: opts.path.split('?')[0] as string,
-        url: `${target.url}${opts.path}`,
+        url: `${opts.https ? `https://localhost:${target.port}` : target.url}${opts.path}`,
         width,
         checks: opts.checks,
         ...(opts.checksConfig ? { checksConfig: opts.checksConfig } : {}),
@@ -61,7 +64,10 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         runDir,
         key: `test@${width}`,
         timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },
-        onContext: blockNonLoopback,
+        onContext: async (context) => {
+          await blockNonLoopback(context);
+          if (opts.https) await frontHttps(context, target.port);
+        },
       });
       return { ...result, runDir };
     },

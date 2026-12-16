@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Security: only anchors are http</title>
+  </head>
+  <body>
+    <main>
+      <h1>Links out over http, loads nothing over it</h1>
+      <p><a href="http://localhost:3000/docs">Local docs</a> <a href="http://example.test/">An old site</a></p>
+      <img alt="" src="/relative.png" />
+      <form action="/submit"><button type="submit">Send</button></form>
+    </main>
+    <script src="https://cdn.example.test/app.js"></script>
+  </body>
+</html>
