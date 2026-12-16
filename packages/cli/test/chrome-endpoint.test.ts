@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectCdp } from '../src/auth/cdp';
-import { importFromChrome } from '../src/auth/chrome-attach';
+import { CHROME_NOT_OPEN, endpointOf, importFromChrome, NOT_LOCAL } from '../src/auth/chrome-attach';
 
 interface Peer {
   port: number;
@@ -90,6 +90,8 @@ describe('the connection goes only where it was asked', () => {
 
     expect(first.upgrades).toHaveLength(1);
     expect(elsewhere.upgrades).toEqual([]);
+    // an address with a browser id is the whole address: nothing is looked up after it was refused
+    expect(first.asked).toEqual([]);
   });
 
   it('an http endpoint that names a Chrome on another host is refused without connecting to it', async () => {
@@ -111,6 +113,47 @@ describe('the connection goes only where it was asked', () => {
 
     expect(elsewhere.asked).toEqual([]);
     expect(chrome.upgrades).toEqual([]);
+  });
+
+  /** `endpoint` as `--endpoint <port>` gives it. */
+  const readPort = (port: number) => read(endpointOf({ endpoint: String(port), dir: null })!);
+
+  /** A browser whose id-less path is refused: its `/json/version` answers with `answer`, told its own port. */
+  async function idlessRefused(answer: (port: number) => (req: IncomingMessage, res: ServerResponse) => void): Promise<Peer> {
+    const chrome: Peer = await peer((req, res) => answer(chrome.port)(req, res));
+    return chrome;
+  }
+
+  it('a bare port whose id-less path is refused is asked for the address over http', async () => {
+    const chrome = await idlessRefused((port) => versionNaming(`ws://127.0.0.1:${port}/devtools/browser/x`));
+
+    await expect(readPort(chrome.port)).rejects.toThrow('nothing saved');
+
+    expect(chrome.asked).toEqual(['/json/version']);
+    expect(chrome.upgrades).toEqual(['/devtools/browser', '/devtools/browser/x']);
+  });
+
+  it('a bare port that serves neither the path nor the lookup says Chrome is not open', async () => {
+    const other = await peer();
+
+    await expect(readPort(other.port)).rejects.toThrow(CHROME_NOT_OPEN);
+
+    expect(other.asked).toEqual(['/json/version']);
+    expect(other.upgrades).toEqual(['/devtools/browser']);
+  });
+
+  it('the lookup after a refused bare port accepts no address on another host, and follows no redirect', async () => {
+    const elsewhere = await peer();
+    const naming = await idlessRefused(() => versionNaming(`ws://localhost.:${elsewhere.port}/devtools/browser/x`));
+    const redirecting = await idlessRefused(
+      () => (_req, res) => void res.writeHead(302, { location: `http://127.0.0.1:${elsewhere.port}/json/version` }).end(),
+    );
+
+    await expect(readPort(naming.port)).rejects.toThrow(NOT_LOCAL);
+    await expect(readPort(redirecting.port)).rejects.toThrow(CHROME_NOT_OPEN);
+
+    expect(elsewhere.asked).toEqual([]);
+    expect(elsewhere.upgrades).toEqual([]);
   });
 
   it('an http endpoint that names a Chrome on this computer is connected to (control)', async () => {

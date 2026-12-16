@@ -4,7 +4,7 @@ import { chromium, type Browser, type BrowserContext, type Dialog, type Page } f
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { connectCdp, type CdpConnect } from '../src/auth/cdp';
-import { importFromChrome } from '../src/auth/chrome-attach';
+import { endpointOf, importFromChrome } from '../src/auth/chrome-attach';
 
 let chrome: Browser;
 let person: BrowserContext;
@@ -64,6 +64,19 @@ describe('reading the person’s Chrome', () => {
 
     await held[0]!.accept();
     expect(await answered).toBe(true);
+  });
+
+  it('reads a browser started with --remote-debugging-port through its bare port', async () => {
+    const server = await startServer({ routes: { '/seed': respond.html('<h1>seed</h1>') } });
+    servers.push(server);
+    const own = await openTab(`${server.url}/seed`);
+    await own.evaluate(() => localStorage.setItem('sj_tok', 'v1'));
+
+    // this browser refuses the address without a browser id, so it is asked for the other one over http
+    const bare = endpointOf({ endpoint: String(inject('cdpPort')), dir: null })!;
+    const read = await importFromChrome({ endpoint: bare, origins: [server.url] });
+
+    expect(read.origins).toEqual([{ origin: server.url, localStorage: [{ name: 'sj_tok', value: 'v1' }] }]);
   });
 
   it('does not let a service worker of the site answer its tab', async () => {

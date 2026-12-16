@@ -614,8 +614,10 @@ describe('what was not read, and the toggle left on', () => {
     ['a read that fails', { failAt: 'cookies' }],
   ] as const)('after %s it still says how to turn remote debugging off', async (_what, options) => {
     const f = fakeIo(await project());
+    // an address with a browser id: for a bare port, a failed connection goes on to ask the real port over http
+    const address = 'ws://127.0.0.1:9222/devtools/browser/x';
 
-    expect(await run(['user', '--endpoint', '9222'], { connect: fakeChrome(options).connect }, f)).toBe(1);
+    expect(await run(['user', '--endpoint', address], { connect: fakeChrome(options).connect }, f)).toBe(1);
 
     expect(f.stderr().endsWith(`${TURN_OFF_HINT}\n`)).toBe(true);
   });
