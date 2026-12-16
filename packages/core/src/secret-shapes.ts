@@ -24,14 +24,18 @@ export interface SecretShape {
   readonly inPage: boolean;
 }
 
+const PEM_KIND = '(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY';
+const BR = '<br ?/?>';
+// a header line alone is documentation, not a key: at least 16 base64 characters must follow it, after line breaks (real,
+// written as `\n`, or `<br>`) and the two header lines of a traditional encrypted key
+const PEM_GAP = String.raw`(?:\s|\\[rn]|${BR}|(?:Proc-Type|DEK-Info): ?[A-Za-z0-9,-]*)*`;
+const PEM_KEY_STARTS = String.raw`(?=${PEM_GAP}(?:[A-Za-z0-9+/]|\\/){16})`;
+// the body is read one character at a time and stops at a run of five dashes, so the block is one match
+const PEM_BODY = String.raw`(?:[A-Za-z0-9+/=\\\s:,]|-(?!----)|${BR})*`;
+const PEM = new RegExp(`-----BEGIN ${PEM_KIND}-----${PEM_KEY_STARTS}${PEM_BODY}(?:-----END ${PEM_KIND}-----)?`, 'g');
+
 export const SECRET_SHAPES: readonly SecretShape[] = [
-  {
-    kind: 'pem-private-key',
-    label: 'PEM private key',
-    // the body is read one character at a time and stops at a run of five dashes, so the block is one match
-    pattern: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----(?:[A-Za-z0-9+/=\\\s:,]|-(?!----))*(?:-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----)?/g,
-    inPage: true,
-  },
+  { kind: 'pem-private-key', label: 'PEM private key', pattern: PEM, inPage: true },
   { kind: 'aws-access-key-id', label: 'AWS access key id', pattern: /(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])/g, inPage: true },
   {
     kind: 'github-token',

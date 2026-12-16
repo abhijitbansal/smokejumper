@@ -93,6 +93,7 @@ describe('secret-in-page', () => {
     ['twice in the HTML: one finding', { html: `${aws} ${aws}`, consoleTexts: [] }, [['aws-access-key-id', 'secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED']]],
     ['a publishable key and a test-mode key', { html: 'pk' + '_live_' + 'a1B2'.repeat(6) + ' ' + 'sk' + '_test_' + 'a1B2'.repeat(6), consoleTexts: [] }, []],
     ['a JWT is not a page shape', { html: jwt, consoleTexts: [jwt] }, []],
+    ['a page that quotes a private key header line alone', { html: `<p>A key file starts with <code>${pem('RSA PRIVATE')}</code>.</p>`, consoleTexts: [] }, []],
     ['a documented example that a framework repeats in an inline script', { html: `<script>push("${aws}")</script>`, consoleTexts: [], ignoredText: `example: ${aws}` }, []],
     ['a documented example logged to the console', { html: '', consoleTexts: [aws], ignoredText: aws }, []],
     ['another secret beside a documented one is still reported', { html: `${aws} ${'AK' + 'IA' + 'Z9Y8X7W6V5U4T3S2'}`, consoleTexts: [], ignoredText: aws }, [['aws-access-key-id', 'secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED']]],

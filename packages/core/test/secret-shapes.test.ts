@@ -32,6 +32,8 @@ const MUST_NOT: string[] = [
 
 // both sides of every length bound, and every prefix the patterns list
 const fine = 'fineGrained_'.repeat(7).slice(0, 82);
+/** The fewest characters that count as a key body. */
+const BODY = 'MIIB'.repeat(4);
 const BOUNDARY_HITS: Array<[string, SecretKind, string]> = [
   ['the temporary AWS prefix', 'aws-access-key-id', 'AS' + 'IA' + 'A1B2C3D4E5F6G7H8'],
   ['a GitHub OAuth token', 'github-token', 'gh' + 'o_' + 'x'.repeat(36)],
@@ -47,11 +49,15 @@ const BOUNDARY_HITS: Array<[string, SecretKind, string]> = [
   ['a Slack refresh token', 'slack-token', 'xo' + 'xr-' + 'x'.repeat(10)],
   ['a Slack workspace token', 'slack-token', 'xo' + 'xs-' + 'x'.repeat(10)],
   ['a JWT with three segments of exactly the shortest length', 'jwt', ['eyJ' + 'a'.repeat(8), 'eyJ' + 'b'.repeat(8), 'c'.repeat(8)].join('.')],
-  ['an unnamed private key', 'pem-private-key', pem('PRIVATE')],
-  ['an EC private key', 'pem-private-key', pem('EC PRIVATE')],
-  ['a DSA private key', 'pem-private-key', pem('DSA PRIVATE')],
-  ['an OpenSSH private key', 'pem-private-key', pem('OPENSSH PRIVATE')],
-  ['an encrypted private key', 'pem-private-key', pem('ENCRYPTED PRIVATE')],
+  ['an unnamed private key', 'pem-private-key', `${pem('PRIVATE')}\n${BODY}`],
+  ['an EC private key', 'pem-private-key', `${pem('EC PRIVATE')}\n${BODY}`],
+  ['a DSA private key', 'pem-private-key', `${pem('DSA PRIVATE')}\n${BODY}`],
+  ['an OpenSSH private key', 'pem-private-key', `${pem('OPENSSH PRIVATE')}\n${BODY}`],
+  ['an encrypted private key', 'pem-private-key', `${pem('ENCRYPTED PRIVATE')}\n${BODY}`],
+  ['a body of exactly 16 characters on the header line', 'pem-private-key', `${pem('PRIVATE')}${BODY}`],
+  ['a traditional encrypted key, with its two header lines', 'pem-private-key', `${pem('RSA PRIVATE')}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,${'0F'.repeat(16)}\n\n${BODY}`],
+  ['a key shown with <br> line breaks', 'pem-private-key', `${pem('PRIVATE')}<br>${BODY}<br/>${BODY}<br />${pemEnd('PRIVATE')}`],
+  ['a key in JSON with escaped slashes', 'pem-private-key', `${pem('PRIVATE')}\\nMIIB\\/IIBMIIBMIIB\\/IIB`],
 ];
 const BOUNDARY_MISSES: Array<[string, string]> = [
   ['an AWS key id of 17 characters', `${AWS}9`],
@@ -71,6 +77,11 @@ const BOUNDARY_MISSES: Array<[string, string]> = [
   ['a JWT payload of 7 characters', ['eyJ' + 'a'.repeat(8), 'eyJ' + 'b'.repeat(7), 'c'.repeat(8)].join('.')],
   ['a JWT signature of 7 characters', ['eyJ' + 'a'.repeat(8), 'eyJ' + 'b'.repeat(8), 'c'.repeat(7)].join('.')],
   ['a certificate', pem('CERTIFICATE').replace(' KEY', '')],
+  // a key counts only with a key body: a page that quotes the header line holds no key
+  ['a header line alone', pem('PRIVATE')],
+  ['a header line quoted in prose', `the file starts with ${pem('RSA PRIVATE')} and then the internationalization notes`],
+  ['a header line with a body of 15 characters', `${pem('PRIVATE')}\n${BODY.slice(1)}`],
+  ['a header line and its end line with nothing between', `${pem('PRIVATE')}\n${pemEnd('PRIVATE')}`],
 ];
 
 describe('SECRET_SHAPES', () => {
@@ -154,8 +165,8 @@ describe('findSecrets and maskSecrets', () => {
     expect(out).not.toContain(secret.slice(0, SHOWN_CHARS + 1));
   });
 
-  // the header with no body is repeated: each one is a match, and the work stays linear
-  it.each([['xo' + 'xb-'], ['eyJ'], ['AK' + 'IA'], [pem('PRIVATE')], ['sk' + '_live_'], ['gh' + 'p_'], ['AI' + 'za']])(
+  // every unit starts a match attempt: the work stays linear
+  it.each([['xo' + 'xb-'], ['eyJ'], ['AK' + 'IA'], [pem('PRIVATE')], [`${pem('PRIVATE')}${' '.repeat(5_000)}`], [`${pem('PRIVATE')}\n${'DEK-Info: ,'.repeat(500)}`], ['sk' + '_live_'], ['gh' + 'p_'], ['AI' + 'za']])(
     'reads 200,000 characters of repeated %j in linear time',
     (unit) => {
       const text = unit.repeat(Math.ceil(200_000 / unit.length));
