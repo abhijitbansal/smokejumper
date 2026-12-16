@@ -296,6 +296,18 @@ describe('capText', () => {
   it('masks a known prefix that the cut leaves in plain text, with the note after it', () => {
     expect(capText('gh' + 'p_abc', 4)).toMatch(/^ghp_…REDACTED…\[\+3 characters #[0-9a-f]{8}\]$/);
   });
+
+  // `/a?token=REDACTED&b=vvv…` is 70 characters once masked: the first 20 are `/a?token=REDACTED&b=`. A cut inside or right after
+  // the mask puts `…[+N` next to the value of `token`, and a second pass would read it as the rest of that value
+  it.each([9, 10, 13, 16, 17, 18])('keeps the note whole when the cut of a masked query value falls at %i', (max) => {
+    const out = capText(`/a?token=${'T'.repeat(50)}&b=${'v'.repeat(50)}`, max);
+    const note = /…\[\+(\d+) characters #[0-9a-f]{8}\]$/.exec(out);
+    expect(note).not.toBeNull();
+    const shown = out.slice(0, note?.index);
+    expect(shown.length + Number(note?.[1])).toBe(70);
+    expect(`/a?token=REDACTED&b=${'v'.repeat(50)}`.startsWith(shown)).toBe(true);
+    expect(redactText(out)).toBe(out);
+  });
 });
 
 describe('redactAndCut', () => {

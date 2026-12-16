@@ -242,10 +242,30 @@ export function capText(text: string, max: number): string {
   const safe = redactText(text);
   if (safe.length <= max) return safe;
   const mark = createHash('sha256').update(safe).digest('hex').slice(0, 8);
+  const noteFor = (cut: number): string => `…[+${safe.length - cut} characters #${mark}]`;
   // the cut can leave a known prefix right before the `…` of the note, which reads as a cut secret: mask the result again, so
   // that a later `redactText` of it changes nothing (the mask adds 11 characters to a cut after a prefix, and nothing otherwise)
-  const cut = outsideMask(safe, max);
-  return redactText(`${safe.slice(0, cut)}…[+${safe.length - cut} characters #${mark}]`);
+  let cut = outsideMask(safe, max);
+  for (let retreat = 0; ; retreat += 1) {
+    const out = redactText(`${safe.slice(0, cut)}${noteFor(cut)}`);
+    if (out.endsWith(noteFor(cut)) || cut === 0) return out;
+    // the note stands right after the value of a sensitive parameter (`?token=REDACTED…[+9`) and was read as part of it: cut
+    // before that parameter. A few steps back, else before everything: the cost of a search is bounded
+    cut = retreat < MAX_NOTE_RETREATS ? beforeLastPair(safe, cut) : 0;
+  }
+}
+
+/** How many times `capText` steps back before a pair to keep its note, before it gives up and shows only the note. */
+const MAX_NOTE_RETREATS = 3;
+/** What can start or end a pair of a query or a part of text: the cut moves to just after the one before it. */
+const CUT_BREAKS = /[?&#;\s]/;
+
+/** The position just after the last separator before `at - 1`, or 0: always less than `at`. */
+function beforeLastPair(text: string, at: number): number {
+  for (let i = at - 2; i >= 0; i -= 1) {
+    if (CUT_BREAKS.test(text[i] as string)) return i + 1;
+  }
+  return 0;
 }
 
 /** A copy of `value` with `change` applied to every string in it (object keys are kept as they are). */
