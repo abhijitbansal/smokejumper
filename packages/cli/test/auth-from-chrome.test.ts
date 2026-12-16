@@ -1,6 +1,6 @@
 // `auth from-chrome` against a fake CDP connection. The real CDP browser is in auth-from-chrome.browser.test.ts.
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CommanderError } from 'commander';
 import type { Browser } from 'playwright';
@@ -283,6 +283,17 @@ describe('an existing state file is replaced only by a sign-in that passed the c
     );
     expect(f.stdout()).toBe('');
     expect(await readFile(file, 'utf8')).toBe(OLD);
+  });
+
+  it('a link to a file that is not there counts as a state file that is there, and is left as it was', async () => {
+    const cwd = await project();
+    const link = join(cwd, '.auth', 'user.json');
+    await mkdir(dirname(link), { recursive: true });
+    await symlink(join(cwd, 'gone.json'), link);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, fakeIo(cwd))).toBe(1);
+
+    expect(await readlink(link)).toBe(join(cwd, 'gone.json'));
   });
 
   it.each([

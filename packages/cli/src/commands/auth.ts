@@ -1,6 +1,6 @@
 // `smokejumper auth`: save a signed-in browser state for specs that set `auth`, with no setup script. This file is the
 // only one that prints; every outcome is a fixed sentence and an exit code (D274, D276).
-import { existsSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import type { Command } from 'commander';
 import type { Browser, Page } from 'playwright';
 import { writeStorageState, type StorageState } from '@smokejumper/core';
@@ -89,6 +89,9 @@ const nothingSaved = (io: Io, why: string): number => refuse(io, `${why}; nothin
 
 const debugIsSet = (env: Io['env']): boolean => DEBUG_VARIABLES.some((name) => Boolean(env[name]));
 
+/** Whether something is at `path`. A link that points at nothing is something: a save would replace the link. */
+const isThere = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
+
 /** Cuts a sign-in to the kept origins, checks it and writes it. Both commands end here. */
 async function save(target: AuthTarget, read: StorageState, source: 'chrome' | 'window', io: Io, deps: AuthDeps): Promise<number> {
   const { config, name, baseURL, origins } = target;
@@ -108,7 +111,7 @@ async function save(target: AuthTarget, read: StorageState, source: 'chrome' | '
   if (outcome.kind === 'refused') return nothingSaved(io, refusalSentence(source, outcome.why, origin));
   if (outcome.kind === 'unloadable') return nothingSaved(io, unloadableSentence(origin));
   // only a sign-in that passed the check may replace a file that is there
-  if (outcome.kind !== 'ok' && existsSync(target.statePath)) {
+  if (outcome.kind !== 'ok' && isThere(target.statePath)) {
     return nothingSaved(io, keptSentence(outcome, origin, plainLine(target.stateFile)));
   }
   // after a passed check the state of the check is saved: a site that rotates its session has spent the one read before
@@ -215,7 +218,7 @@ export function runAuthLogin(name: string, options: AuthOptions, io: Io, deps: A
     const refusal = noWindowHere(io);
     if (refusal !== null) return refuse(io, refusal, USAGE_EXIT);
     // known before the person signs in: with no check nothing replaces the file, whatever they do in the window
-    if (!shouldVerify(target.baseURL, target.config.loginPaths) && existsSync(target.statePath)) {
+    if (!shouldVerify(target.baseURL, target.config.loginPaths) && isThere(target.statePath)) {
       const { origin } = new URL(target.baseURL);
       return refuse(io, keptSentence({ kind: 'skipped' }, origin, plainLine(target.stateFile)), USAGE_EXIT);
     }
