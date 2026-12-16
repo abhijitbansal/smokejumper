@@ -1,6 +1,9 @@
 import type { Page } from 'playwright';
 import { matchesTextPattern, type Suppression } from '@smokejumper/spec';
-import { normalizeMessage, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
+import { normalizeMessage, redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding } from '@smokejumper/core';
+
+/** The most characters of a console message that a finding shows. */
+const MAX_MESSAGE_CHARS = 500;
 
 const EXTENSION_SOURCE = /^(chrome|moz|safari-web)-extension:\/\//;
 
@@ -91,7 +94,7 @@ class ConsoleSession implements CheckSession {
       const suppressedBy: Suppression | undefined = this.ctx.suppressions.find((s) =>
         matchesTextPattern(s.pattern, seen.text),
       );
-      const text = seen.text.length > 500 ? `${seen.text.slice(0, 500)}...` : seen.text;
+      const text = redactAndCut(seen.text, MAX_MESSAGE_CHARS);
       const thirdParty = seen.scriptOrigin !== undefined;
       const finding: RawFinding = {
         checkId: 'console',

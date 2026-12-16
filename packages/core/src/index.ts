@@ -60,7 +60,7 @@ export { STATE_FILE_MODE, writeStorageState, type StorageState } from './auth-st
 export { classifyLanding, type LandingProblem } from './landing';
 export { apiContextOptions, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
-export { redactText, redactDeep, isSensitiveQueryName } from './redact';
+export { redactText, redactDeep, redactAndCut, isSensitiveQueryName } from './redact';
 export { findSecrets, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

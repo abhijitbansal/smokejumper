@@ -3,11 +3,20 @@ import { respond } from '../../../test/helpers/static-server';
 import { a11y } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
 
+// built from parts, so no committed file holds a secret-shaped string
+const TOKEN = 'gh' + 'p_' + 'a1B2'.repeat(9);
+
 describe('a11y check', () => {
   let env: Env;
   beforeAll(async () => {
     env = await createEnv({
-      routes: { '/pixel.svg': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>', 'image/svg+xml') },
+      routes: {
+        '/pixel.svg': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>', 'image/svg+xml'),
+        // an unlabelled input whose opening tag holds the token across its 200th character
+        '/a11y/trigger-long-attribute.html': respond.html(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><input id="q" data-note="${'x '.repeat(80)}${TOKEN}"></main></body></html>`,
+        ),
+      },
     });
   });
   afterAll(() => env.close());
@@ -27,6 +36,15 @@ describe('a11y check', () => {
       details: { ruleId: 'label', impact: 'critical' },
     });
     expect(r.findings[0]!.message).toContain('label');
+  });
+
+  // the element's HTML is cut at 200 characters: a secret across the cut is masked before it is cut
+  it('prints no part of a secret that the cut of the element HTML would split', async () => {
+    const r = await run('trigger-long-attribute.html');
+    expect(r.findings).toHaveLength(1);
+    const html = String(r.findings[0]!.details?.html);
+    expect(html).toContain('data-note="');
+    expect(html).not.toContain(TOKEN.slice(0, 5));
   });
 
   it('flags an image without alt as critical', async () => {

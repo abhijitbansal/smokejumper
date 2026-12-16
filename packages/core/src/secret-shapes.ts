@@ -103,12 +103,19 @@ const TOKEN_CHAR = /[A-Za-z0-9_.%+/=\\-]/;
 
 export const notSearched = (chars: number): string => `…[${chars} characters not shown: too long to search for secrets]`;
 
+/** The first `max` characters of `text`, less the token that the cut would split (all of it, when it is one token). */
+export function wholeTokens(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let end = max;
+  while (end > 0 && TOKEN_CHAR.test(text[end - 1] as string)) end -= 1;
+  return text.slice(0, end);
+}
+
 /** The part of `text` that is searched, and the note that stands for the rest (empty when nothing is cut). */
 export function boundedText(text: string): { head: string; note: string } {
   if (text.length <= MAX_SEARCH_CHARS) return { head: text, note: '' };
-  let end = MAX_SEARCH_CHARS - NOTE_ROOM;
-  while (end > 0 && TOKEN_CHAR.test(text[end - 1] as string)) end -= 1;
-  return { head: text.slice(0, end), note: notSearched(text.length - end) };
+  const head = wholeTokens(text, MAX_SEARCH_CHARS - NOTE_ROOM);
+  return { head, note: notSearched(text.length - head.length) };
 }
 
 /** `maskSecrets` for a text that is already bounded. */

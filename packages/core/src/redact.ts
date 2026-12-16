@@ -6,7 +6,7 @@
  * by its shape is masked wherever it stands, in a URL or not (D283).
  */
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
-import { boundedText, findSecrets, maskShapes, notSearched, REDACTED } from './secret-shapes.ts';
+import { boundedText, findSecrets, maskShapes, notSearched, REDACTED, wholeTokens } from './secret-shapes.ts';
 
 export { REDACTED };
 
@@ -174,6 +174,19 @@ export function redactText(text: string): string {
     if (!(e instanceof RangeError)) throw e;
     return notSearched(text.length);
   }
+}
+
+/** The most characters of a text that is searched before it is cut to what is shown. */
+const MAX_CHARS_BEFORE_CUT = 100_000;
+
+/**
+ * The first `shown` characters of `text` with its secrets masked, and `...` when more follows. The mask comes first: a
+ * secret across the cut has no shape any more and would be printed.
+ */
+export function redactAndCut(text: string, shown: number): string {
+  const head = wholeTokens(text, MAX_CHARS_BEFORE_CUT);
+  const safe = redactText(head);
+  return safe.length > shown || head.length < text.length ? `${safe.slice(0, shown)}...` : safe;
 }
 
 /** A copy of `value` with `redactText` applied to every string in it (object keys are kept as they are). */

@@ -1,11 +1,13 @@
 import axe from 'axe-core';
 import type { Page } from 'playwright';
-import type { CheckContext, CheckPlugin, CheckSession, RawFinding, Severity } from '@smokejumper/core';
+import { redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
 import type { Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const AXE_TIMEOUT_MS = 15_000;
+/** The most characters of an element's HTML that a finding shows. */
+const MAX_HTML_CHARS = 200;
 
 interface RuleResult {
   id: string;
@@ -61,7 +63,8 @@ async function runAxe(
           return false;
         }
       });
-      return { selector, html: n.html.slice(0, 200), suppressedIdx };
+      // bounded for the way back only: what the finding shows is masked first and cut in Node
+      return { selector, html: n.html.slice(0, 100_001), suppressedIdx };
     }),
   }));
 }
@@ -124,7 +127,7 @@ class A11ySession implements CheckSession {
             ruleId: rule.id,
             impact: rule.impact,
             helpUrl: rule.helpUrl,
-            html: node.html,
+            html: redactAndCut(node.html, MAX_HTML_CHARS),
           },
         };
         if (suppression) finding.suppressedBy = suppression;

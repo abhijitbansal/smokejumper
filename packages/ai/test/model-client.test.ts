@@ -159,6 +159,17 @@ describe('createModelClient', () => {
     expect(budget.exhausted).toBe('time');
   });
 
+  // an error is cut at 1,000 characters and ends up in the report: its secrets are masked before the cut
+  it('keeps no part of a secret that the cut of a provider error would split', async () => {
+    const token = 'gh' + 'p_' + 'a1B2'.repeat(9); // built from parts, so no committed file holds it
+    const { provider } = scriptedProvider([new Error(`${'x '.repeat(490)}${token} tail`)]);
+    const client = createModelClient({ provider, budget: roomy(), logger: memoryLogger(), baseURL: REMOTE });
+    const result = await client.call('planner', { model: 'claude-sonnet-4-5', system: 's', user, schema: VerdictSchema, maxTokens: 50 });
+    const error = result.ok ? '' : (result.error ?? '');
+    expect(error).toContain('ghp_…REDACTED');
+    expect(error.includes(token.slice(0, 5))).toBe(false);
+  });
+
   it('returns error without retrying when the provider throws', async () => {
     const { provider, requests } = scriptedProvider([new Error('connect ECONNREFUSED 127.0.0.1:9')]);
     const logger = memoryLogger();

@@ -1,4 +1,5 @@
 import type { ZodType } from 'zod';
+import { redactText } from '@smokejumper/core';
 import type { Budget } from './budget';
 import { extractJson, summarizeIssues } from './json';
 import type { LlmLogEntry, LlmLogger } from './llm-log';
@@ -163,5 +164,7 @@ function since(started: number): number {
 }
 
 function clip(text: string): string {
-  return text.length > MAX_ERROR_CHARS ? `${text.slice(0, MAX_ERROR_CHARS)}…` : text;
+  // masked before it is cut: a secret across the cut has no shape any more
+  const safe = redactText(text);
+  return safe.length > MAX_ERROR_CHARS ? `${safe.slice(0, MAX_ERROR_CHARS)}…` : safe;
 }

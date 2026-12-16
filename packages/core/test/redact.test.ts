@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
-import { isSensitiveQueryName, redactDeep, redactText } from '../src/index';
+import { isSensitiveQueryName, redactAndCut, redactDeep, redactText } from '../src/index';
 
 // built from parts, so no committed file holds a secret-shaped string
 const AWS = 'AK' + 'IA' + 'A1B2C3D4E5F6G7H8';
@@ -92,6 +92,32 @@ describe('redactText on a percent-encoded secret', () => {
   it('masks a private key written as it is, with an encoded character in its body, to its end', () => {
     const block = `${BEGIN}\nMIIEvQIBADANBgkqhkiG9w0B%2BQEFAASCBKcwggSj\nQmFzQmFzQmFz%2FQmFz\n`;
     expect(redactText(block)).toBe('----…REDACTED');
+  });
+});
+
+describe('redactAndCut', () => {
+  const SHOWN = 40;
+
+  it('leaves a short text whole and marks a cut one', () => {
+    expect([redactAndCut('short', SHOWN), redactAndCut('y'.repeat(SHOWN + 1), SHOWN)]).toEqual(['short', `${'y'.repeat(SHOWN)}...`]);
+  });
+
+  it('masks a secret across the cut before it cuts', () => {
+    const out = redactAndCut(`${'x '.repeat(10)}${JWT} tail`, SHOWN);
+    expect(out).toBe(`${'x '.repeat(10)}eyJa…REDACTED tail`);
+  });
+
+  // a long first value shrinks when it is masked, which slides the far end of the text into view
+  it('brings no cut-off secret into view when what stands before it shrinks', () => {
+    const before = `/a?token=${'k'.repeat(99_960)} `;
+    const out = redactAndCut(`${before}${AWS}${'9'.repeat(10)} ${JWT}`, SHOWN);
+    expect(out).toBe('/a?token=REDACTED ...');
+    const split = redactAndCut(`${before}${'z '.repeat(10)}${JWT}`, SHOWN);
+    expect(split.includes(JWT.slice(0, 5))).toBe(false);
+  });
+
+  it('shows nothing of one token that is longer than what is searched', () => {
+    expect(redactAndCut('k'.repeat(100_001), SHOWN)).toBe('...');
   });
 });
 
