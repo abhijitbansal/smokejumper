@@ -25,6 +25,9 @@ export const CONNECT_TIMEOUT_MS = 60_000;
 export const READ_TIMEOUT_MS = 30_000;
 /** How long the end of the read waits for its tab to open and close before Chrome is disconnected all the same. */
 const TAB_CLOSE_WAIT_MS = 5_000;
+/** How long the disconnect may take before the process is ended by hand. */
+const DISCONNECT_WAIT_MS = 5_000;
+export const INTERRUPTED = 'interrupted';
 
 /** Nothing was saved. `message` is fixed text only. `pending`: the connection to Chrome may still be open. */
 export class NothingSaved extends Error {
@@ -149,16 +152,29 @@ export function cookiesOf<C extends { domain?: string }>(cookies: readonly C[], 
   });
 }
 
-/** `work`, or the error `onTimeout` makes after `ms`. The timer is cleared on every path. */
-async function within<T>(work: Promise<T>, ms: number, onTimeout: () => NothingSaved): Promise<T> {
+/**
+ * `work`, or the error `cut` makes: after `ms`, or as soon as `stop` is aborted. The timer and the listener are removed on
+ * every path.
+ */
+async function within<T>(
+  work: Promise<T>,
+  ms: number,
+  cut: (interrupted: boolean) => NothingSaved,
+  stop?: AbortSignal,
+): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
+  let interrupt = (): void => {};
   const tooLate = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(onTimeout()), ms);
+    timer = setTimeout(() => reject(cut(false)), ms);
+    interrupt = () => reject(cut(true));
+    if (stop?.aborted) interrupt();
+    else stop?.addEventListener('abort', interrupt);
   });
   try {
     return await Promise.race([work, tooLate]);
   } finally {
     clearTimeout(timer);
+    stop?.removeEventListener('abort', interrupt);
   }
 }
 
@@ -176,7 +192,12 @@ async function socketAddressOf(endpoint: string): Promise<string> {
 }
 
 /** The connection raced against our own timer: a person may take a while to find the Allow dialog. */
-async function connectWithin(connect: CdpConnect, endpoint: string, timeoutMs: number): Promise<CdpConnection> {
+async function connectWithin(
+  connect: CdpConnect,
+  endpoint: string,
+  timeoutMs: number,
+  stop?: AbortSignal,
+): Promise<CdpConnection> {
   let gaveUp = false;
   const pending = socketAddressOf(endpoint).then(connect);
   // An answer after we gave up is disconnected, never used.
@@ -185,10 +206,11 @@ async function connectWithin(connect: CdpConnect, endpoint: string, timeoutMs: n
     () => {},
   );
   try {
-    return await within(pending, timeoutMs, () => {
+    const cut = (interrupted: boolean): NothingSaved => {
       gaveUp = true;
-      return new NothingSaved(NOT_ALLOWED, { pending: true });
-    });
+      return new NothingSaved(interrupted ? INTERRUPTED : NOT_ALLOWED, { pending: true });
+    };
+    return await within(pending, timeoutMs, cut, stop);
   } catch (error) {
     if (error instanceof NothingSaved) throw error;
     // The error is looked at here and never passed on. Refused outright means nothing is listening.
@@ -310,9 +332,50 @@ export type ChromeRead = Pick<StorageState, 'cookies' | 'origins'> & {
 };
 
 /**
- * Reads the default profile of the connected Chrome: cookies from the browser, and localStorage through one tab opened and
- * closed here, both cut down to `origins`. No other tab is attached, opened or closed. The whole read, the tab included,
- * is cut at `readTimeoutMs`. Closing the connection leaves Chrome running.
+ * What the read through one tab gives: cookies from the browser and localStorage through a tab opened and closed here,
+ * both cut down to `origins`. The whole read, the tab included, is cut at `readTimeoutMs` or when `stop` is aborted.
+ */
+async function readThroughTab(
+  connection: CdpConnection,
+  origins: readonly string[],
+  readTimeoutMs: number,
+  stop?: AbortSignal,
+): Promise<ChromeRead> {
+  let opening: Promise<string> | undefined;
+  let over = false;
+  const read = async (): Promise<ChromeRead> => {
+    const targetId = await orNothingSaved(
+      'Chrome did not open a tab for the page',
+      () => (opening = connection.send('Target.createTarget', { url: 'about:blank', background: true }).then((made) => made.targetId as string)),
+    );
+    // a tab that opened after the time ran out is closed below, not used
+    if (over) throw new NothingSaved(READ_TOO_SLOW);
+    const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId));
+    const storage = await readStorage(connection, sessionId, origins);
+    const { cookies } = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
+    return { ...storage, cookies: cookiesOf((cookies as CdpCookie[]).map(toStateCookie), origins) };
+  };
+  const work = read();
+  work.catch(() => {}); // when the timer wins, closing the tab ends this too
+  try {
+    return await within(work, readTimeoutMs, (interrupted) => new NothingSaved(interrupted ? INTERRUPTED : READ_TOO_SLOW), stop);
+  } finally {
+    over = true;
+    await closeTab(connection, opening);
+  }
+}
+
+/** Closes the connection. True when it has not closed after DISCONNECT_WAIT_MS and would keep the process alive. */
+const disconnect = (connection: CdpConnection): Promise<boolean> =>
+  within(connection.close().catch(() => {}), DISCONNECT_WAIT_MS, () => new NothingSaved(READ_TOO_SLOW)).then(
+    () => false,
+    () => true,
+  );
+
+/**
+ * Reads the default profile of the connected Chrome, cut down to `origins`, and disconnects, which leaves Chrome running.
+ * No tab but the one opened here is attached, opened or closed. Aborting `signal` ends the read and closes that tab.
+ * `hung`: the connection did not close; on a failure the same is said by `NothingSaved.pending`.
  */
 export async function importFromChrome(input: {
   connect?: CdpConnect;
@@ -320,33 +383,16 @@ export async function importFromChrome(input: {
   origins: readonly string[];
   timeoutMs?: number;
   readTimeoutMs?: number;
-}): Promise<ChromeRead> {
-  const { connect = connectCdp, endpoint, origins } = input;
-  const connection = await connectWithin(connect, endpoint, input.timeoutMs ?? CONNECT_TIMEOUT_MS);
+  signal?: AbortSignal;
+}): Promise<ChromeRead & { hung: boolean }> {
+  const { connect = connectCdp, endpoint, origins, signal } = input;
+  const connection = await connectWithin(connect, endpoint, input.timeoutMs ?? CONNECT_TIMEOUT_MS, signal);
+  let read: ChromeRead;
   try {
-    let opening: Promise<string> | undefined;
-    let over = false;
-    const read = async (): Promise<ChromeRead> => {
-      const targetId = await orNothingSaved(
-        'Chrome did not open a tab for the page',
-        () => (opening = connection.send('Target.createTarget', { url: 'about:blank', background: true }).then((made) => made.targetId as string)),
-      );
-      // a tab that opened after the time ran out is closed below, not used
-      if (over) throw new NothingSaved(READ_TOO_SLOW);
-      const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId));
-      const storage = await readStorage(connection, sessionId, origins);
-      const { cookies } = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
-      return { ...storage, cookies: cookiesOf((cookies as CdpCookie[]).map(toStateCookie), origins) };
-    };
-    const work = read();
-    work.catch(() => {}); // when the timer wins, closing the tab ends this too
-    try {
-      return await within(work, input.readTimeoutMs ?? READ_TIMEOUT_MS, () => new NothingSaved(READ_TOO_SLOW));
-    } finally {
-      over = true;
-      await closeTab(connection, opening);
-    }
-  } finally {
-    await connection.close().catch(() => {});
+    read = await readThroughTab(connection, origins, input.readTimeoutMs ?? READ_TIMEOUT_MS, signal);
+  } catch (error) {
+    const hung = await disconnect(connection);
+    throw hung && error instanceof NothingSaved ? new NothingSaved(error.why, { pending: true }) : error;
   }
+  return { ...read, hung: await disconnect(connection) };
 }

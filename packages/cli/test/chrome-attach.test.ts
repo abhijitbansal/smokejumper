@@ -431,6 +431,57 @@ describe('importFromChrome', () => {
     expect(log.pagesClosed).toBe(log.pagesOpened);
   });
 
+  it('an interrupt during the read closes the tab and disconnects', async () => {
+    const { log, connect } = fakeChrome({ hangAt: 'navigate' });
+    const interrupt = new AbortController();
+    const { error } = rejectionOf(importFromChrome({ connect, endpoint: ENDPOINT, origins: [ORIGIN], signal: interrupt.signal }));
+    await expect.poll(() => log.sent.some((c) => c.method === 'Page.navigate')).toBe(true);
+
+    interrupt.abort();
+
+    expect((await error).message).toBe('interrupted; nothing saved');
+    expect(log).toMatchObject({ pagesClosed: 1, userTabClosed: 0, browserClosed: 1 });
+  });
+
+  it('an interrupt while Chrome has not answered gives up, with the connection still open', async () => {
+    const { log, connect } = fakeChrome({ hangAt: 'connect' });
+    const interrupt = new AbortController();
+    const { error } = rejectionOf(importFromChrome({ connect, endpoint: ENDPOINT, origins: [ORIGIN], signal: interrupt.signal }));
+    await expect.poll(() => log.addresses).toHaveLength(1);
+
+    interrupt.abort();
+
+    const failed = (await error) as NothingSaved;
+    expect(failed.message).toBe('interrupted; nothing saved');
+    expect(failed.pending).toBe(true);
+  });
+
+  it('a disconnect that never ends is given up after 5 seconds, and the read says so', async () => {
+    vi.useFakeTimers();
+    const { connect } = fakeChrome({ cookies: [cookie('.example.test', 'mine')], hangAt: 'close' });
+    let read: Awaited<ReturnType<typeof run>> | undefined;
+    void run(connect).then((state) => (read = state));
+
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(read).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(read?.hung).toBe(true);
+    expect(read?.cookies.map((c) => c.value)).toEqual(['mine']);
+  });
+
+  it('a disconnect that never ends after a failed read leaves the failure pending', async () => {
+    vi.useFakeTimers();
+    const { connect } = fakeChrome({ failAt: 'cookies', hangAt: 'close' });
+    const { error } = rejectionOf(run(connect));
+
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    const failed = (await error) as NothingSaved;
+    expect(failed.message).toBe('Chrome could not be read; nothing saved');
+    expect(failed.pending).toBe(true);
+  });
+
   it('a disconnect that fails does not fail the import', async () => {
     const { connect } = fakeChrome({ cookies: [cookie('.example.test', 'mine')], failAt: 'close' });
 

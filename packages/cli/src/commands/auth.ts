@@ -69,7 +69,9 @@ export const TURN_OFF_HINT = 'You can turn remote debugging off again at chrome:
 export const REMOTE_BROWSER_REFUSAL =
   'SMOKEJUMPER_BROWSER_WS names a browser on another computer, and auth from-chrome would send your sign-in to it: unset it';
 
-const exitOnceDrained = (code: number): void => void process.stderr.write('', () => process.exit(code));
+/** Ends the process once both streams are written out: the socket to Chrome would keep it alive. */
+const exitOnceDrained = (code: number): void =>
+  void process.stdout.write('', () => process.stderr.write('', () => process.exit(code)));
 
 function refuse(io: Io, message: string, code: number): number {
   io.err(`error: ${message}\n`);
@@ -147,7 +149,11 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
     io.err(`${ALLOW_PROMPT}\n`);
-    let read: ChromeRead;
+    // Ctrl-C closes the tab the read opened; a second one ends the process as usual
+    const interrupt = new AbortController();
+    const onInterrupt = (): void => interrupt.abort();
+    process.once('SIGINT', onInterrupt);
+    let read: ChromeRead & { hung: boolean };
     try {
       read = await importFromChrome({
         connect: deps.connect,
@@ -155,12 +161,17 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
         origins: target.origins,
         timeoutMs: deps.timeouts?.connectMs ?? CONNECT_TIMEOUT_MS,
         readTimeoutMs: deps.timeouts?.readMs ?? READ_TIMEOUT_MS,
+        signal: interrupt.signal,
       });
     } catch (e) {
       return readFailed(e, io, deps);
+    } finally {
+      process.removeListener('SIGINT', onInterrupt);
     }
     io.err(`${TURN_OFF_HINT}\n`);
-    return save(target, read, 'chrome', io, deps);
+    const code = await save(target, read, 'chrome', io, deps);
+    if (read.hung) (deps.exit ?? exitOnceDrained)(code);
+    return code;
   });
 }
 

@@ -553,6 +553,65 @@ describe('finding and reaching Chrome', () => {
   });
 });
 
+describe('ending the command', () => {
+  it('Ctrl-C during the read closes the tab, saves nothing, exits 1 and takes its listener away', async () => {
+    const cwd = await project();
+    const chrome = fakeChrome({ hangAt: 'navigate' });
+    const f = fakeIo(cwd);
+    const before = process.listeners('SIGINT');
+    const done = run(['user', '--endpoint', '9222'], { connect: chrome.connect }, f);
+    await expect.poll(() => chrome.log.sent.some((c) => c.method === 'Page.navigate')).toBe(true);
+    const added = process.listeners('SIGINT').filter((listener) => !before.includes(listener));
+    expect(added).toHaveLength(1);
+
+    // the listener itself, not process.emit: that would reach the test runner's own handlers too
+    added[0]!('SIGINT');
+
+    expect(await done).toBe(1);
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(chrome.log).toMatchObject({ pagesClosed: 1, browserClosed: 1 });
+    expect(process.listeners('SIGINT')).toEqual(before);
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+  });
+
+  it('a disconnect that never ends saves, then ends the process with the exit code', async () => {
+    const cwd = await project();
+    const chrome = reached(signedIn().connect);
+    const hung = fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')], hangAt: 'close' });
+    const exits: number[] = [];
+    const f = fakeIo(cwd);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const connect: CdpConnect = async (address) => {
+      await chrome.connect(address);
+      return hung.connect(address);
+    };
+    const done = run(['user', '--endpoint', '9222'], { connect, exit: (c) => exits.push(c) }, f);
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(await done).toBe(0);
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(true);
+    expect(exits).toEqual([0]);
+  });
+
+  it('without a stand-in the process is ended for real once the output is out', async () => {
+    const cwd = await project();
+    const chrome = reached(fakeChrome({ hangAt: 'connect' }).connect);
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const done = run(['user', '--endpoint', '9222'], { connect: chrome.connect }, fakeIo(cwd));
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await done;
+    vi.useRealTimers();
+
+    await expect.poll(() => exit.mock.calls).toEqual([[1]]);
+    exit.mockRestore();
+  });
+});
+
 describe('auth in the program', () => {
   it('an unknown flag exits 2 and lists the accepted ones', async () => {
     const f = fakeIo(await project());
