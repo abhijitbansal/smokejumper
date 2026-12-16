@@ -32,7 +32,7 @@ import {
   MAX_CONSOLE_MESSAGES,
   MAX_SCANNED_HTML_CHARS,
 } from './security-content';
-import { isDomRead, readSecurityDom, type SecurityDomRead } from './security-dom';
+import { isDomRead, MAX_DOM_URLS, readSecurityDom, type SecurityDomRead } from './security-dom';
 import { shortenOpaque } from './url-credentials';
 
 export const HEADER_SETTLE_MS = 5000;
@@ -159,7 +159,7 @@ class SecuritySession implements CheckSession {
     await this.settle();
     this.pageUrl = page.url();
     try {
-      const read: unknown = await evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS });
+      const read: unknown = await evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS, maxUrls: MAX_DOM_URLS });
       if (isDomRead(read)) this.dom = read;
       else this.notes.push('security: the page could not be read: it gave an unexpected result');
     } catch (e) {

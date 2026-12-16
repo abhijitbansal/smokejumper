@@ -28,8 +28,9 @@ export function isCredentialName(name: string): boolean {
 /** At logout an OpenID client hands the ID token back to the issuer, as the standard requires. */
 export const isIdTokenHint = (name: string): boolean => joined(name) === 'idtokenhint';
 
-/** Hosts a Google browser key is meant to be sent to. */
-export const isGoogleHost = (url: URL): boolean => /(?:^|\.)(?:googleapis\.com|google\.com|gstatic\.com)$/.test(url.hostname);
+/** Hosts that Google's own scripts and embeds send a browser key to: Maps, YouTube, reCAPTCHA, Firebase. */
+export const isGoogleHost = (url: URL): boolean =>
+  /(?:^|\.)(?:googleapis\.com|google\.com|gstatic\.com|youtube\.com|youtube-nocookie\.com|recaptcha\.net|firebaseapp\.com|firebaseio\.com)$/.test(url.hostname);
 
 /** A key that its vendor means to be seen: a publishable Stripe key anywhere, a browser key on the way to Google. */
 export const isPublicValue = (url: URL, value: string): boolean => /^pk_(?:live|test)_/.test(value) || (isGoogleHost(url) && value.startsWith('AIza'));

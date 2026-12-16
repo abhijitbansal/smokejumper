@@ -16,7 +16,10 @@ export interface SecurityDomRead {
   formActions: string[];
 }
 
-const isTextList = (value: unknown): boolean => Array.isArray(value) && value.every((item) => typeof item === 'string');
+/** The most URLs of one list that the read returns. */
+export const MAX_DOM_URLS = 500;
+
+const isTextList = (value: unknown): boolean => Array.isArray(value) && value.length <= MAX_DOM_URLS && value.every((item) => typeof item === 'string');
 
 /** The read runs in the page's own world, so a page can change what comes back: nothing is used unchecked. */
 export function isDomRead(value: unknown): value is SecurityDomRead {
@@ -31,7 +34,7 @@ export function isDomRead(value: unknown): value is SecurityDomRead {
 }
 
 /** Runs in the page, so it refers to nothing outside itself. */
-export function readSecurityDom(arg: { maxChars: number }): SecurityDomRead {
+export function readSecurityDom(arg: { maxChars: number; maxUrls: number }): SecurityDomRead {
   // an inert document: a copied `img` or `script` in it fetches and runs nothing
   const copy = document.implementation.createHTMLDocument('').importNode(document.documentElement, true);
   const marked = Array.from(copy.querySelectorAll('code[data-smokejumper-ignore], pre[data-smokejumper-ignore]'));
@@ -53,7 +56,7 @@ export function readSecurityDom(arg: { maxChars: number }): SecurityDomRead {
   const httpUrls = (values: string[]): string[] => {
     const urls = new Set<string>();
     for (const value of values) {
-      if (urls.size >= 500) break;
+      if (urls.size >= arg.maxUrls) break;
       try {
         const url = new URL(value, document.baseURI);
         if (url.protocol === 'http:') urls.add(url.href);

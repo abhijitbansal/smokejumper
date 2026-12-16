@@ -145,6 +145,23 @@ describe('security session', () => {
     ]);
   });
 
+  // the subjects a spec's ignore glob meets for the two grouped rules: a host, or `same-origin`
+  it('suppresses a grouped row by its host or by same-origin', async () => {
+    const { page, respond, load } = fakePage('https://app.test/a');
+    const suppressions = [{ pattern: 'mixed-content img.test' }, { pattern: 'open-cors same-origin' }];
+    const check = security.create({ origin: 'https://app.test', devServer: false, suppressions } as unknown as CheckContext);
+    await check.setup(page);
+    respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }, { name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Credentials', value: 'true' }]));
+    load('http://img.test/a.png', []);
+    load('http://cdn.test/b.js', []);
+    await check.collect(page);
+    expect((await check.evaluate()).map((f) => [f.target, f.suppressedBy?.pattern])).toEqual([
+      ['mixed-content cdn.test', undefined],
+      ['mixed-content img.test', 'mixed-content img.test'],
+      ['open-cors same-origin', 'open-cors same-origin'],
+    ]);
+  });
+
   // the check is advisory: a page must not be able to make it throw, which would fail the run's exit code
   describe('a hostile page', () => {
     const SERVER: Headers = [{ name: 'X-Powered-By', value: 'x' }];
@@ -163,6 +180,7 @@ describe('security session', () => {
       ['a number for the HTML', { ...EMPTY_DOM, html: 42 }],
       ['no list of resources', { ...EMPTY_DOM, subresources: 'http://x.test/' }],
       ['a form action that is not a string', { ...EMPTY_DOM, formActions: [1] }],
+      ['more resources than the read can return', { ...EMPTY_DOM, subresources: Array.from({ length: 501 }, (_, i) => `http://h${i}.test/a`) }],
     ])('a DOM read that gives %s is a warning, and the rest is still reported', async (_name, read) => {
       expect(await run(read, (fake) => fake.respond(Promise.resolve(SERVER)))).toEqual({
         targets: ['server-disclosure x-powered-by'],

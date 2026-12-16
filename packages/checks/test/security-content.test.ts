@@ -56,7 +56,10 @@ describe('secret-in-url', () => {
   const signed = `X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${aws}%2F20261216%2Fus-east-1%2Fs3&X-Amz-Date=20261216T000000Z&X-Amz-Signature=${value}${value}`;
   it.each([
     ['a Google Maps browser key', `https://maps.googleapis.com/maps/api/js?key=${google}`],
-    ['a Sentry public key', `https://o1.ingest.example.test/api/1/envelope/?sentry_key=${value}&sentry_version=7`],
+    ['a Google browser key to the YouTube player', `https://www.youtube.com/youtubei/v1/player?key=${google}`],
+    ['a Google browser key to reCAPTCHA', `https://www.recaptcha.net/recaptcha/api2/reload?k=x&key=${google}`],
+    ['a Firebase web key to the sign-in frame', `https://shop.firebaseapp.com/__/auth/iframe?apiKey=${google}`],
+    ['a Sentry public key',`https://o1.ingest.example.test/api/1/envelope/?sentry_key=${value}&sentry_version=7`],
     ['a PKCE challenge and a nonce', `https://idp.example.test/authorize?code_challenge=${value}&nonce=${value}&state=${value}`],
     ['an ID token hint at logout', `https://idp.example.test/logout?id_token_hint=${jwt}`],
     ['a Stripe publishable live key', `https://api.stripe.test/v1/x?key=${stripePublic}`],
