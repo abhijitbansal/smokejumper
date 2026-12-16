@@ -27,11 +27,15 @@ export interface SecretShape {
 const PEM_KIND = '(?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY';
 const BR = '<br ?/?>';
 // a header line alone is documentation, not a key: at least 16 base64 characters must follow it, after line breaks (real,
-// written as `\n`, or `<br>`) and the two header lines of a traditional encrypted key
-const PEM_GAP = String.raw`(?:\s|\\[rn]|${BR}|(?:Proc-Type|DEK-Info): ?[A-Za-z0-9,-]*)*`;
+// written as `\n`, or `<br>`) and the two header lines of a traditional encrypted key.
+// The text is a page's, so every part of the gap is read one way only: a header line must run to a line break (its value
+// is one bounded class that holds the spaces too), or a run of them could be split in exponentially many ways
+const PEM_GAP = String.raw`(?:\s|\\[rn]|${BR}|(?:Proc-Type|DEK-Info):[A-Za-z0-9, -]{0,100}(?=[\r\n<\\]|$))*`;
 const PEM_KEY_STARTS = String.raw`(?=${PEM_GAP}(?:[A-Za-z0-9+/]|\\/){16})`;
-// the body is read one character at a time and stops at a run of five dashes, so the block is one match
-const PEM_BODY = String.raw`(?:[A-Za-z0-9+/=\\\s:,]|-(?!----)|${BR})*`;
+// the body stops at a run of five dashes, so the block is one match. Plain characters are one class loop and only a
+// dash or a `<br>` takes a step of its own, at most 20,000 of them: a key of any length fills no backtracking stack
+const PEM_CHARS = String.raw`[A-Za-z0-9+/=\\\s:,]*`;
+const PEM_BODY = String.raw`${PEM_CHARS}(?:(?:-(?!----)|${BR})${PEM_CHARS}){0,20000}`;
 const PEM = new RegExp(`-----BEGIN ${PEM_KIND}-----${PEM_KEY_STARTS}${PEM_BODY}(?:-----END ${PEM_KIND}-----)?`, 'g');
 
 export const SECRET_SHAPES: readonly SecretShape[] = [
@@ -67,7 +71,8 @@ const masked = (match: string): string => `${match.slice(0, SHOWN_CHARS)}…${RE
  * Every match in `text`, in order of position. `kinds` narrows the shapes tried. A match whose exact text is also a
  * match in `exempt` is left out (the compare happens in here, so no caller ever holds a matched text).
  */
-export function findSecrets(text: string, options: { kinds?: readonly SecretKind[]; exempt?: string } = {}): SecretHit[] {
+export function findSecrets(input: string, options: { kinds?: readonly SecretKind[]; exempt?: string } = {}): SecretHit[] {
+  const text = boundedText(input).head;
   if (!MAY_HOLD_SHAPE.test(text)) return [];
   const { kinds, exempt = '' } = options;
   const found: Array<SecretHit & { at: number }> = [];
@@ -81,8 +86,34 @@ export function findSecrets(text: string, options: { kinds?: readonly SecretKind
   return found.sort((a, b) => a.at - b.at).map(({ kind, label, shown }) => ({ kind, label, shown }));
 }
 
-/** `text` with every match of every shape replaced by `<first 4>…REDACTED`. Linear in the text. Idempotent. */
-export function maskSecrets(text: string): string {
+/** The most characters of one text that are searched. What lies beyond is cut away, never passed on unsearched. */
+export const MAX_SEARCH_CHARS = 8_000_000;
+/** Room for the note, so that a text that was cut once is not cut again. */
+const NOTE_ROOM = 200;
+/** A character that can be part of a secret: a cut is made before a run of them, never inside it. */
+const TOKEN_CHAR = /[A-Za-z0-9_.%+/=\\-]/;
+
+export const notSearched = (chars: number): string => `…[${chars} characters not shown: too long to search for secrets]`;
+
+/** The part of `text` that is searched, and the note that stands for the rest (empty when nothing is cut). */
+export function boundedText(text: string): { head: string; note: string } {
+  if (text.length <= MAX_SEARCH_CHARS) return { head: text, note: '' };
+  let end = MAX_SEARCH_CHARS - NOTE_ROOM;
+  while (end > 0 && TOKEN_CHAR.test(text[end - 1] as string)) end -= 1;
+  return { head: text.slice(0, end), note: notSearched(text.length - end) };
+}
+
+/** `maskSecrets` for a text that is already bounded. */
+export function maskShapes(text: string): string {
   if (!MAY_HOLD_SHAPE.test(text)) return text;
   return SECRET_SHAPES.reduce((out, { pattern }) => out.replace(pattern, masked), text);
+}
+
+/**
+ * `text` with every match of every shape replaced by `<first 4>…REDACTED`. Linear in the text, and at most
+ * `MAX_SEARCH_CHARS` of it are kept. Idempotent.
+ */
+export function maskSecrets(text: string): string {
+  const { head, note } = boundedText(text);
+  return `${maskShapes(head)}${note}`;
 }

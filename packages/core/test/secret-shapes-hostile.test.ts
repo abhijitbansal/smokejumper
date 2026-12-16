@@ -1,0 +1,85 @@
+/**
+ * Text a page controls must not hang or crash the scan. A synchronous pattern match cannot be interrupted by a test
+ * timeout, so each row runs in a child process that is killed after a long deadline: linear work takes milliseconds and
+ * backtracking takes hours, so the verdict does not depend on the speed of the machine.
+ */
+import { spawnSync } from 'node:child_process';
+import { describe, expect, it } from 'vitest';
+import { maskSecrets, redactText } from '../src/index';
+
+const DEADLINE_MS = 20_000;
+const SOURCE = new URL('../src/', import.meta.url).href;
+
+/** `head`, then `unit` repeated `times`, then `tail`. */
+interface Input {
+  head: string;
+  unit: string;
+  times: number;
+  tail: string;
+}
+
+const CHILD = `
+const { redactText } = await import(${JSON.stringify(`${SOURCE}redact.ts`)});
+const { findSecrets, maskSecrets } = await import(${JSON.stringify(`${SOURCE}secret-shapes.ts`)});
+const { head, unit, times, tail } = JSON.parse(process.argv[1]);
+const text = head + unit.repeat(times) + tail;
+findSecrets(text);
+maskSecrets(text);
+redactText(text);
+process.stdout.write('done');
+`;
+
+function scan(input: Input): { stdout: string; signal: NodeJS.Signals | null; stderr: string } {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD, JSON.stringify(input)], { encoding: 'utf8', timeout: DEADLINE_MS, killSignal: 'SIGKILL' });
+  return { stdout: child.stdout, signal: child.signal, stderr: child.stderr };
+}
+
+// built from parts, so no committed file holds a secret-shaped string
+const PEM = ['-----BEGIN', 'PRIVATE', 'KEY-----'].join(' ');
+
+describe('a scan of hostile text ends', () => {
+  it.each<[string, Input]>([
+    ['header-line names with nothing after them, on one line', { head: `${PEM}\n`, unit: 'DEK-Info: ', times: 40, tail: '!' }],
+    ['header lines with a value, one per line', { head: `${PEM}\n`, unit: 'Proc-Type: x\n', times: 60, tail: '!' }],
+    ['a key header before every header-line name, on one line', { head: '', unit: `${PEM}DEK-Info: `, times: 5_000, tail: '!' }],
+    ['a header line that is all spaces', { head: `${PEM}\nDEK-Info:`, unit: ' ', times: 200_000, tail: '!' }],
+    ['escaped and written line breaks that lead nowhere', { head: PEM, unit: '\\\\\\\\<br x>', times: 20_000, tail: '!' }],
+  ])('%s', (_name, input) => {
+    expect(scan(input)).toEqual({ stdout: 'done', signal: null, stderr: '' });
+  }, DEADLINE_MS * 2);
+});
+
+describe('a very long text is searched or refused, never a crash', () => {
+  it.each([
+    ['a private key body of 16,000,000 characters', `${PEM}\n${'A'.repeat(16_000_000)}`],
+    ['a query value of 4,000,000 characters', `/a?b=${'x'.repeat(4_000_000)}`],
+    ['a query value of 4,000,000 characters full of brackets', `/a?b=${'x)'.repeat(2_000_000)}`],
+  ])('%s', (_name, text) => {
+    expect(() => maskSecrets(text)).not.toThrow();
+    expect(() => redactText(text)).not.toThrow();
+  });
+
+  const token = 'gh' + 'p_' + 'a1B2'.repeat(9);
+
+  it.each([
+    ['redactText', redactText],
+    ['maskSecrets', maskSecrets],
+  ])('%s cuts what lies beyond its cap and says so, and lets no unsearched text through', (_name, run) => {
+    const long = `${'word '.repeat(1_700_000)}${token} and the end`;
+    const out = run(long);
+    // booleans: a failed `toContain` would print 8 MB
+    expect([out.includes(token.slice(0, 5)), out.includes('and the end')]).toEqual([false, false]);
+    expect(out.endsWith('characters not shown: too long to search for secrets]')).toBe(true);
+    expect(run(out) === out).toBe(true);
+  });
+
+  it.each([
+    ['redactText', redactText],
+    ['maskSecrets', maskSecrets],
+  ])('%s keeps no part of a secret that the cap would cut in two', (_name, run) => {
+    // the searched part ends 200 characters before 8,000,000: inside this token
+    const long = `${' '.repeat(8_000_000 - 220)}${token} ${'tail '.repeat(100)}`;
+    const out = run(long);
+    expect([out.includes(token.slice(0, 5)), out.includes('characters not shown')]).toEqual([false, true]);
+  });
+});

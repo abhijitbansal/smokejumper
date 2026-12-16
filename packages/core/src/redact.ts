@@ -6,7 +6,7 @@
  * by its shape is masked wherever it stands, in a URL or not (D283).
  */
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
-import { findSecrets, maskSecrets, REDACTED } from './secret-shapes.ts';
+import { boundedText, findSecrets, maskShapes, notSearched, REDACTED } from './secret-shapes.ts';
 
 export { REDACTED };
 
@@ -23,10 +23,12 @@ const SENSITIVE_QUERY_NAME = /token|key|secret|sig|code|auth|session|passw|pwd|c
 // Value: ends at `&`, `#`, whitespace, `"`, `<` or `>`; a run of `) ] '` (with `, . ;` among them) ends it only when the
 // char after the whole run is whitespace, `"`, `<`, `>`, `&`, `#`, `}`, `(` or the end of the text, so `ab)cd` is one value
 // and the `)` of `(see /a?token=abc)` is kept. The run is read once, as one unit (a lookahead captured and matched again
-// is atomic), so a long run costs linear time, not quadratic.
+// is atomic), so a long run costs linear time, not quadratic. Plain characters are one class loop, so a long value fills
+// no backtracking stack.
 const SEPARATOR = String.raw`&amp;|[?&#]|;(?=[A-Za-z0-9_.~%-]+=)`;
 const NAME = String.raw`[^=&#?;\s"'<>)[\]]+(?:\[[^[\]=&#?;\s"'<>]*\]?)*`;
-const VALUE = String.raw`(?:[^&#\s"'<>)\]]|(?=(?<run>[)\]'][)\]',.;]*))\k<run>(?![\s"<>&#}(]|$))*`;
+const PLAIN_VALUE = String.raw`[^&#\s"'<>)\]]*`;
+const VALUE = String.raw`${PLAIN_VALUE}(?:(?=(?<run>[)\]'][)\]',.;]*))\k<run>(?![\s"<>&#}(]|$)${PLAIN_VALUE})*`;
 const QUERY_PAIR = new RegExp(`(${SEPARATOR})(${NAME})=(${VALUE})`, 'g');
 // The same without a value: finds the names in a decoded value
 const PAIR_NAME = new RegExp(`(${SEPARATOR})(${NAME})=`, 'g');
@@ -104,7 +106,7 @@ const ENCODED_BYTE = /%([0-9a-f]{2})/gi;
 // Byte by byte, never throwing: every secret shape is ASCII, and one byte that is no UTF-8 must not hide the rest
 const percentDecoded = (text: string): string => text.replace(ENCODED_BYTE, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
 const formDecoded = (text: string): string => percentDecoded(text.replaceAll('+', ' '));
-const holdsShape = (text: string): boolean => maskSecrets(text) !== text;
+const holdsShape = (text: string): boolean => maskShapes(text) !== text;
 const holdsKey = (text: string): boolean => findSecrets(text, { kinds: ['pem-private-key'] }).length > 0;
 
 /** Whether `holds` is true of `part` once it is decoded, 1 to `MAX_DECODES` times. */
@@ -141,9 +143,18 @@ function redactEncodedSecrets(text: string): string {
  * known by its shape is masked (`maskSecrets`), and a path segment or value that is such a secret only once it is
  * percent-decoded (up to 3 times) is replaced whole. Other text is returned as it is, and the work is linear in the
  * text. Idempotent.
+ *
+ * It never throws and never lets unsearched text through: a text past `MAX_SEARCH_CHARS` is cut and says so, and one
+ * that still overruns the pattern engine is replaced whole.
  */
 export function redactText(text: string): string {
-  return redactEncodedSecrets(maskSecrets(redactUrlParts(text)));
+  const { head, note } = boundedText(text);
+  try {
+    return `${redactEncodedSecrets(maskShapes(redactUrlParts(head)))}${note}`;
+  } catch (e) {
+    if (!(e instanceof RangeError)) throw e;
+    return notSearched(text.length);
+  }
 }
 
 /** A copy of `value` with `redactText` applied to every string in it (object keys are kept as they are). */
