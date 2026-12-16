@@ -55,6 +55,8 @@ export { guardOrigin, type OriginGuard } from './origin-guard';
 export { carryOverEntries, readBaseline, writeBaseline } from './baseline';
 export type { BaselineEntry } from './baseline';
 export { createAuthStates } from './auth';
+export { STATE_FILE_MODE, writeStorageState, type StorageState } from './auth-state';
+export { classifyLanding, type LandingProblem } from './landing';
 export { apiContextOptions, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
 export { redactText, redactDeep } from './redact';
