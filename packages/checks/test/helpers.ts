@@ -25,7 +25,7 @@ export interface RunOptions {
   /** Open the page as `https://localhost:<port>`, served from the same plain server (`frontHttps`). */
   https?: boolean;
   server?: TestServer;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
 }
 
 export interface Env {

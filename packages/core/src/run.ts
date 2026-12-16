@@ -20,7 +20,7 @@ import { classifyLanding, isSameSiteMove } from './landing';
 import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
 import { redactText } from './redact';
-import { mergePassWarnings, type PassWarning } from './pass-warnings';
+import { mergePassWarnings, STALL_WARNING_PREFIX, type PassWarning } from './pass-warnings';
 import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -203,7 +203,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
 
   // Progress: one `deps.log.info` line per finished pass, numbered out of the passes scheduled so far (a crawl adds
   // a round of passes at a time). A pass's warnings stream through `deps.log.debug`, so `--verbose` shows them as
-  // they happen.
+  // they happen; the warning of a stalled page goes through `deps.log.warn`.
   let scheduled = 0;
   let finished = 0;
   const reportProgress = (label: string, outcome: { findings: number; warnings: string[]; startedAt: number } | 'skipped'): void => {
@@ -213,7 +213,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       deps.log.info(`${counter} skipped (time budget)`);
       return;
     }
-    for (const w of outcome.warnings) deps.log.debug(`${label}: ${w}`);
+    // a page that stalled makes the run exit 3: its warning shows without `--verbose` (D291)
+    for (const w of outcome.warnings) {
+      if (w.startsWith(STALL_WARNING_PREFIX)) deps.log.warn(`${label}: ${w}`);
+      else deps.log.debug(`${label}: ${w}`);
+    }
     const seconds = ((Date.now() - outcome.startedAt) / 1000).toFixed(1);
     deps.log.info(`${counter} ${outcome.findings} ${outcome.findings === 1 ? 'finding' : 'findings'} ${seconds}s`);
   };

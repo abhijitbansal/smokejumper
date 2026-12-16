@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A page whose main thread stops after load</title>
+  </head>
+  <body>
+    <main>
+      <h1>Stalls</h1>
+      <a href="/basic.html">basic</a>
+    </main>
+    <script>
+      // after the load event, so that navigation succeeds and every later in-page read waits behind this loop
+      window.addEventListener('load', () => {
+        setTimeout(() => {
+          for (;;) {
+            /* never returns */
+          }
+        }, 0);
+      });
+    </script>
+  </body>
+</html>

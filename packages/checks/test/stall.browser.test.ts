@@ -1,0 +1,39 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { defaultChecks } from '../src/index';
+import { createEnv, type Env } from './helpers';
+
+/** The bound of one read of the page that these tests give the pass. */
+const READ_MS = 1000;
+/**
+ * A stalled page answers none of the recorder's reads either, and those have bounds of their own (5 s each) that run before
+ * any check reads the page: each stall test takes about 16 s (measured), as the ones in `packages/core`.
+ */
+const TEST_MS = 60_000;
+
+describe('every shipped check on a page whose main thread stops after it loads (D291)', () => {
+  let env: Env;
+  beforeAll(async () => {
+    env = await createEnv();
+  });
+  afterAll(() => env.close());
+
+  const timeouts = { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS };
+
+  // overflow reads first and stalls; the checks after it that read the page cannot, whether or not they throw. The checks that
+  // read nothing from the page (console, failed requests, duplicate requests) and `security` (advisory: its notes say what was
+  // not read) are not incomplete.
+  it('marks the checks that needed to read the page incomplete, and the ones that read nothing complete', async () => {
+    const r = await env.run({ path: '/stall/stalls.html', checks: defaultChecks, timeouts });
+    expect(r.page.incomplete).toEqual(['overflow', 'a11y', 'broken-links', 'vitals', 'perf']);
+    expect(r.warnings.filter((w) => w.includes('did not answer a read'))).toHaveLength(1);
+    // nothing of a check that did not finish is reported for the page
+    expect(r.findings.filter((f) => ['overflow', 'a11y', 'broken-links', 'vitals', 'perf'].includes(f.checkId))).toEqual([]);
+  }, TEST_MS);
+
+  // the positive control: the same checks on a page that answers leave nothing incomplete
+  it('marks nothing incomplete on a page that answers', async () => {
+    const r = await env.run({ path: '/overflow/clean-ellipsis.html', checks: defaultChecks, timeouts });
+    expect(r.page.incomplete).toBeUndefined();
+    expect(r.warnings.filter((w) => w.includes('did not answer a read'))).toEqual([]);
+  }, TEST_MS);
+});

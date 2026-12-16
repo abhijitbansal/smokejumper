@@ -331,7 +331,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   if (baseline + suppressed > 0) blocks.push([`Not listed: ${unlisted.filter((p) => p !== null).join(', ')}.`]);
 
   if (incompletePages.length > 0) {
-    blocks.push(['### Checks that did not complete'], ['A check that threw never counts as passed. The warnings below say why.']);
+    blocks.push(['### Checks that did not complete'], ['A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.']);
     blocks.push(table(['Route', 'Viewport', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
     more(incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
   }

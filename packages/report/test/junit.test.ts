@@ -343,7 +343,7 @@ describe('renderJunit', () => {
     expect(errorsOf('/cart', 'a11y@375')).toEqual([]);
     expect(errorsOf('/cart', 'overflow@1440')).toEqual([]);
     expect(errorsOf('/ok', 'console@375')).toEqual([]);
-    expect(testcase(root, '/cart', 'console@375').children[0]!.attrs.message).toContain('console did not complete');
+    expect(testcase(root, '/cart', 'console@375').children[0]!.attrs.message).toBe('console did not complete: the check threw, or the page stopped answering, while it ran (see the report warnings)');
     expect(suite(root, '/cart').attrs).toMatchObject({ tests: '12', failures: '0', errors: '3' });
     expect(root.attrs).toMatchObject({ tests: '18', failures: '0', errors: '3' });
   });

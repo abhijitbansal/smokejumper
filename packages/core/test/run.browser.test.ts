@@ -24,6 +24,7 @@ import {
   type ReportMeta,
   type RunPlan,
 } from '../src/index';
+import { STALL_WARNING_PREFIX } from '../src/pass-warnings';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const page = (title: string, body = '') =>
@@ -397,6 +398,22 @@ describe('executeRun', () => {
       expect(lines).toHaveLength(2);
       expect(lines[0]).toBe('debug /a@1440: a note');
       expect(lines[1]).toMatch(/^info \[1\/1\] \/a@1440 1 finding \d+\.\ds$/);
+    });
+
+    // D291: a page that stalled makes the run exit 3, so its warning is not for `--verbose` only
+    it('a stall warning arrives on warn, not on debug, so a default run shows why it exits 3', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const lines: string[] = [];
+      const log: Logger = {
+        debug: (m) => void lines.push(`debug ${m}`),
+        info: (m) => void lines.push(`info ${m}`),
+        warn: (m) => void lines.push(`warn ${m}`),
+        error: () => undefined,
+      };
+      const stall = `${STALL_WARNING_PREFIX} within 20 s (check a11y, collect); it was closed and its other reads were skipped`;
+      await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [manyFindings(0, [stall, 'a note'])], log, browser });
+      expect(lines.slice(0, 2)).toEqual([`warn /a@1440: ${stall}`, 'debug /a@1440: a note']);
     });
 
     // D212: two pages of one dynamic route printed the same label

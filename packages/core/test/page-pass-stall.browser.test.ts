@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Browser, Page } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -47,7 +47,7 @@ const found: RawFinding = { checkId: 'overflow', severity: 'low', gating: false,
 /** A check that reads nothing from the page: what it found is still reported once the page is gone. */
 const pureCheck: CheckPlugin = {
   id: 'overflow',
-  listener: false,
+  listener: true,
   create: () => ({
     async setup() {},
     async collect() {},
@@ -90,8 +90,8 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.page.status).toBe(200);
     expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
     expect(r.warnings).toEqual([expect.stringMatching(/^the page did not answer a read within 1 s \(check a11y, collect\); it was closed and its other reads were skipped$/)]);
-    // the exit code reads this: a page cannot change it by hanging
-    expect(r.page.incomplete).toBeUndefined();
+    // the check that could not finish is incomplete, so the run exits 3 (the rule for a check that threw) and JUnit shows an error; the check that read nothing finished
+    expect(r.page.incomplete).toEqual(['a11y']);
   }, TEST_MS);
 
   // positive control for the bound: a check that is slow because it works (it probes links) is not a stalled page
@@ -119,7 +119,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     const r = await runPagePass(await input({ checks: [readingCheck('evaluate'), pureCheck] }));
     expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
     expect(r.warnings).toEqual([expect.stringMatching(/\(check a11y, evaluate\); it was closed/)]);
-    expect(r.page.incomplete).toBeUndefined();
+    expect(r.page.incomplete).toEqual(['a11y']);
   }, TEST_MS);
 
   it('ends the pass with a warning when the only read of the page is the list of links', async () => {
@@ -128,6 +128,135 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.links).toEqual([]);
     expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
     expect(r.warnings).toEqual([expect.stringMatching(/^the page did not answer a read within 1 s \(the links\); it was closed and its other reads were skipped$/)]);
+    // every check finished: the stall lost the links, which is no check's result
     expect(r.page.incomplete).toBeUndefined();
+  }, TEST_MS);
+
+  it('marks a check that reads the page after the stall as incomplete too, and not one that reads nothing', async () => {
+    const r = await runPagePass(await input({ checks: [readingCheck('collect'), { ...readingCheck('collect'), id: 'broken-links' }, pureCheck] }));
+    expect(r.page.incomplete).toEqual(['a11y', 'broken-links']);
+    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
+    expect(r.warnings).toHaveLength(1);
+  }, TEST_MS);
+
+  // the half of a read that arrived is not a result: an empty axe run would read as "no violations"
+  it('does not evaluate a check whose collect did not finish', async () => {
+    const partial: CheckPlugin = {
+      id: 'a11y',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect(p) {
+          await p.evaluate(() => document.title);
+        },
+        async evaluate() {
+          return [{ ...found, checkId: 'a11y', message: 'from half a read' }];
+        },
+      }),
+    };
+    const r = await runPagePass(await input({ checks: [partial, pureCheck] }));
+    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
+    expect(r.page.incomplete).toEqual(['a11y']);
+  }, TEST_MS);
+
+  // axe has its own timer (15 s) under the stall bound (20 s): which one fires first must not change the result
+  it('gives the same incomplete checks whether the check gives up before the stall is found or the stall is found first', async () => {
+    const givesUp: CheckPlugin = {
+      id: 'a11y',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect(p) {
+          const own = new Promise<never>((_resolve, reject) => setTimeout(() => reject(new Error('axe did not finish within 15000 ms')), 300));
+          await Promise.race([p.evaluate(() => document.title), own]);
+        },
+        async evaluate() {
+          return [];
+        },
+      }),
+    };
+    const early = await runPagePass(await input({ checks: [givesUp, pureCheck] }));
+    const late = await runPagePass(await input({ checks: [readingCheck('collect'), pureCheck] }));
+    expect([early.page.incomplete, late.page.incomplete]).toEqual([['a11y'], ['a11y']]);
+    // the page is stalled either way, and says so
+    expect(early.warnings.filter((w) => w.includes('did not answer a read'))).toHaveLength(1);
+    expect(late.warnings.filter((w) => w.includes('did not answer a read'))).toHaveLength(1);
+  }, TEST_MS * 2);
+
+  // a page that is closed, or that navigates, answers a read with an error at once: that is no hang
+  it('does not take a closed page for a stalled one: the check that could not finish is incomplete and the warning says the page was closed', async () => {
+    const closes: CheckPlugin = {
+      id: 'broken-links',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect(p) {
+          await p.close();
+          await new Promise((resolve) => setTimeout(resolve, 2.5 * READ_MS));
+        },
+        async evaluate() {
+          return [];
+        },
+      }),
+    };
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [closes] }));
+    expect(r.warnings.filter((w) => w.includes('did not answer a read'))).toEqual([]);
+    expect(r.warnings).toContain('check broken-links failed during collect: the page was closed while the check ran');
+    expect(r.page.incomplete).toEqual(['broken-links']);
+  }, TEST_MS);
+
+  // a navigation answers a read with an error at the moment it commits, and the page answers again after it
+  it('does not take a page that navigates while a check runs for a stalled one', async () => {
+    const navigates: CheckPlugin = {
+      id: 'broken-links',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect(p) {
+          await p.evaluate(() => {
+            location.href = '/basic.html';
+          });
+          await new Promise((resolve) => setTimeout(resolve, 2.5 * READ_MS));
+        },
+        async evaluate() {
+          return [];
+        },
+      }),
+    };
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [navigates] }));
+    expect(r.warnings.filter((w) => w.includes('did not answer a read'))).toEqual([]);
+    expect(r.page.incomplete).toBeUndefined();
+  }, TEST_MS);
+
+  // a check that holds its own promise and never ends, on a page that answers every read, is not waited for for ever
+  it('ends a check that never finishes on a page that answers, as one that did not complete', async () => {
+    const hangs: CheckPlugin = {
+      id: 'broken-links',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        collect: () => new Promise<void>(() => undefined),
+        async evaluate() {
+          return [found];
+        },
+      }),
+    };
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs], timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: 200, phaseMs: 1000 } }));
+    expect(r.warnings).toEqual(['check broken-links failed during collect: the check did not finish within 1 s although the page answers']);
+    expect(r.page.incomplete).toEqual(['broken-links']);
+    // its evaluate would have worked from half a collect
+    expect(r.findings).toEqual([]);
+  }, TEST_MS);
+
+  it('ends the pass with a warning when the trace cannot be saved, and names no trace', async () => {
+    const hangingTrace = async (context: BrowserContext): Promise<void> => {
+      await blockNonLoopback(context);
+      context.tracing.stop = () => new Promise<void>(() => undefined);
+    };
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [pureCheck], onContext: hangingTrace }));
+    expect(r.warnings).toEqual(['the trace could not be saved: no answer within 1 s']);
+    expect(r.page.trace).toBeUndefined();
+    expect(r.findings.map((f) => f.evidence.trace)).toEqual([undefined]);
+    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
   }, TEST_MS);
 });

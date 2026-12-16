@@ -7,6 +7,7 @@ import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import type { PerfContext } from './perf';
+import { STALL_WARNING_PREFIX } from './pass-warnings';
 import { redactText } from './redact';
 import { recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
 import type { SecurityContext } from './security';
@@ -46,6 +47,11 @@ const CROP_PADDING = 16;
 export const READ_TIMEOUT_MS = 20_000;
 
 class ReadTimeout extends Error {}
+/** A wait that ended without a stall: the page was closed, or a check is still running after `phaseMs` on a page that answers. */
+class GaveUp extends Error {}
+
+/** A check's `collect` or `evaluate` is waited for this many read bounds while the page answers (10 minutes at 20 s). */
+const PHASE_ROUNDS = 30;
 
 /**
  * `work`, or a `ReadTimeout` when it has not ended within `ms`. The page keeps running `work` (a stalled thread cannot be
@@ -98,7 +104,7 @@ export interface PagePassInput {
   excludes: string[];
   runDir: string;
   key: string;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
 
@@ -150,6 +156,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
   const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
   const settleMs = input.timeouts?.settleMs ?? 500;
   const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
+  const phaseMs = input.timeouts?.phaseMs ?? PHASE_ROUNDS * readMs;
   const viewport = viewportFor(input.width);
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
   const origin = new URL(input.url).origin;
@@ -223,34 +230,46 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     /**
      * A page that gave no answer to a read within `readMs` is stuck (a loop on its main thread): every other read would
      * wait behind it too. It is closed, which ends what is pending, and the rest of the pass reads nothing from it. A
-     * warning says so, and the page is not marked incomplete: a page cannot change the exit code by hanging (D291). A
-     * check that could not read the page reports nothing for it, which the warning says.
+     * warning says so. Every check that could not finish is `incomplete`, as one that threw is (D140, D291): the one that
+     * stalled, and each one that needs the page and runs after it. The exit code follows the rule for `incomplete`.
      */
     let stalled = false;
+    /** Checks whose `collect` did not finish: their `evaluate` would work from half a read, so it is not called. */
+    const unread = new Set<string>();
+    const unfinished = (checkId: string): void => {
+      incomplete.add(checkId);
+      unread.add(checkId);
+    };
+    /** A check that reads the page itself. `security` is advisory and says in a note what it could not read (D287). */
+    const needsPage = (plugin: CheckPlugin): boolean => !plugin.listener && plugin.id !== 'security';
     /**
      * `work` (a check's phase, a read), bounded by the page's answers and not by its own length: a check may take long
      * (it probes links, it waits to settle). When `work` is still pending after `readMs`, a trivial read of the page is
-     * asked for; an answer means the page is alive and the wait goes on, none within `readMs` is a stall. Throws
-     * `ReadTimeout` on a stall.
+     * asked for. An answer, or an error that is no hang (the page is navigating), means the wait goes on; none within
+     * `readMs` is a stall and throws `ReadTimeout`. A page that is closed, or a wait of `phaseMs` that the page keeps
+     * answering, throws `GaveUp`.
      */
     const guarded = async <T>(work: Promise<T>): Promise<T> => {
+      const until = Date.now() + phaseMs;
       for (;;) {
         try {
           return await bounded(work, readMs);
         } catch (e) {
           if (!(e instanceof ReadTimeout)) throw e;
-          const answers = await bounded(page.evaluate(() => true), readMs).then(
-            () => true,
+          if (page.isClosed()) throw new GaveUp('the page was closed while the check ran');
+          const stuck = await bounded(page.evaluate(() => true), readMs).then(
             () => false,
+            (error: unknown) => error instanceof ReadTimeout,
           );
-          if (!answers) throw e;
+          if (stuck) throw e;
+          if (Date.now() >= until) throw new GaveUp(`the check did not finish within ${phaseMs / 1000} s although the page answers`);
         }
       }
     };
     const stall = async (what: string): Promise<void> => {
       if (stalled) return;
       stalled = true;
-      warnings.push(`the page did not answer a read within ${readMs / 1000} s (${what}); it was closed and its other reads were skipped`);
+      warnings.push(`${STALL_WARNING_PREFIX} within ${readMs / 1000} s (${what}); it was closed and its other reads were skipped`);
       await bounded(page.close(), readMs).catch(() => undefined);
     };
     let status: number | null = null;
@@ -311,11 +330,21 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       await recorder.settle();
       await recorder.attachResourceTiming(page);
       for (const { plugin, session } of sessions) {
+        // the page is closed: a check that reads it could only fail, or say nothing and look clean
+        if (stalled && needsPage(plugin)) {
+          unfinished(plugin.id);
+          continue;
+        }
         try {
           await guarded(session.collect(page));
         } catch (e) {
-          if (e instanceof ReadTimeout) await stall(`check ${plugin.id}, collect`);
-          else if (!stalled) noteThrown(plugin.id, 'collect', e);
+          if (e instanceof ReadTimeout) {
+            await stall(`check ${plugin.id}, collect`);
+            unfinished(plugin.id);
+          } else {
+            noteThrown(plugin.id, 'collect', e);
+            if (e instanceof GaveUp) unread.add(plugin.id);
+          }
         }
       }
     }
@@ -335,11 +364,15 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url(), { crawl: input.crawl === true, signInAgain: input.signInAgain }) });
     const metrics: Record<string, number | null> = {};
     for (const { plugin, session } of landing === null ? sessions : []) {
-      try {
-        for (const finding of await guarded(session.evaluate())) raw.push({ finding });
-      } catch (e) {
-        if (e instanceof ReadTimeout) await stall(`check ${plugin.id}, evaluate`);
-        else if (!stalled) noteThrown(plugin.id, 'evaluate', e);
+      if (!unread.has(plugin.id)) {
+        try {
+          for (const finding of await guarded(session.evaluate())) raw.push({ finding });
+        } catch (e) {
+          if (e instanceof ReadTimeout) {
+            await stall(`check ${plugin.id}, evaluate`);
+            incomplete.add(plugin.id);
+          } else noteThrown(plugin.id, 'evaluate', e);
+        }
       }
       try {
         Object.assign(metrics, session.metrics?.() ?? {});
@@ -470,8 +503,16 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
 
     await recorder.settle();
     await writeFile(join(input.runDir, requestLogRel), JSON.stringify(frozenLog ?? recorder.entries, null, 2) + '\n');
-    if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
-    else await context.tracing.stop();
+    // bounded like every read of the page: a trace of a page that is stuck may never be written. Then no finding names it
+    let traceSaved = hasReal;
+    try {
+      await bounded(context.tracing.stop(hasReal ? { path: join(input.runDir, traceRel) } : undefined), readMs);
+    } catch (e) {
+      if (!(e instanceof ReadTimeout)) throw e;
+      traceSaved = false;
+      warnings.push(`the trace could not be saved: no answer within ${readMs / 1000} s`);
+      for (const finding of findings) delete finding.evidence.trace;
+    }
 
     const result: PageResult = {
       route: input.route,
@@ -486,7 +527,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     if (screenshot) result.screenshot = screenshot;
     if (screenshotFull) result.screenshotFull = screenshotFull;
     if (snapshot) result.snapshot = snapshot;
-    if (hasReal) result.trace = traceRel;
+    if (traceSaved) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
     return { page: result, findings, links, warnings };
   } finally {

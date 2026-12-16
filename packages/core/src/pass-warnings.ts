@@ -6,11 +6,15 @@ export interface PassWarning {
   message: string;
 }
 
+/** How the warning of a page that stopped answering begins (D291): it is the cause of an exit code 3, so it is shown first. */
+export const STALL_WARNING_PREFIX = 'the page did not answer a read';
+
 /**
  * The run's pass warnings as report lines, in an order that does not depend on which pass finished first (D203).
  * A message that does not depend on the width is one line for the route and kind, naming every width that gave it,
  * `/pricing@375,768,1440: <message>` (widths ascending; the flows pass reads `/pricing@1440 (flows): <message>`).
- * The lines are sorted with `localeCompare`.
+ * The lines are sorted with `localeCompare`, the stall warnings (`STALL_WARNING_PREFIX`) before the others: the Markdown
+ * report cuts its table of warnings at a number of rows.
  */
 export function mergePassWarnings(items: readonly PassWarning[]): string[] {
   const groups = new Map<string, { route: string; kind: PassWarning['kind']; message: string; widths: Set<number> }>();
@@ -23,7 +27,8 @@ export function mergePassWarnings(items: readonly PassWarning[]): string[] {
   return [...groups.values()]
     .map(({ route, kind, message, widths }) => {
       const at = [...widths].sort((a, b) => a - b).join(',');
-      return `${route}@${at}${kind === 'flows' ? ' (flows)' : ''}: ${message}`;
+      return { stalled: message.startsWith(STALL_WARNING_PREFIX), line: `${route}@${at}${kind === 'flows' ? ' (flows)' : ''}: ${message}` };
     })
-    .sort((a, b) => a.localeCompare(b));
+    .sort((a, b) => Number(b.stalled) - Number(a.stalled) || a.line.localeCompare(b.line))
+    .map((entry) => entry.line);
 }
