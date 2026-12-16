@@ -271,6 +271,16 @@ describe('guide prose that states a fact about the product', () => {
     expect(text).toContain('`https://user:pw@host` becomes `https://REDACTED@host`');
   });
 
+  it('checks.md "Not recognised" names the escaped forms literally, in code spans (u002e, u002d, u0067)', () => {
+    const text = readFileSync(join(root, 'docs/checks.md'), 'utf8');
+    const section = text.split('### Not recognised')[1]?.split('\n## ')[0] ?? '';
+    expect(section.length).toBeGreaterThan(0);
+    // the backslash is the point: a list that says `.` for `.` calls a normal JWT unrecognised
+    expect(section, 'a JWT dot written as an escape').toContain('`\\u002e`');
+    expect(section, 'a Slack dash written as an escape').toContain('`\\u002d`');
+    expect(section, 'a letter written as an escape').toContain('`\\u0067`');
+  });
+
   it('releasing.md lists dist/main-*.js in the "What the package contains" table', () => {
     const text = readFileSync(join(root, 'docs/releasing.md'), 'utf8');
     const section = text.split('## What the package contains')[1]?.split('\n## ')[0] ?? '';

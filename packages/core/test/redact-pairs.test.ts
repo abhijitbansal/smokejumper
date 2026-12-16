@@ -3,7 +3,7 @@ import { redactText } from '../src/index';
 
 /**
  * `redactText` is order-independent (D291): every rule reads the original text, and what two rules both cover is masked
- * once. These tests put every pair of secret shapes next to each other, with every separator, and read what is printed.
+ * once. These tests put every pair of secret shapes next to each other, with each of 6 separators, and read what is printed.
  */
 
 const BODY = 'MIIBVgIBADANBgkqhkiG9w0BAQEFAASCAUAwggE8AgEAAkEAq7BFUpkGp3+LQmlQYx2eqzDV+xeG8kx/sYQ';
