@@ -161,6 +161,11 @@ describe('server-disclosure', () => {
     expect(disclosedHeaders(h(headers as unknown as Record<string, string>)).sort()).toEqual(expected);
   });
 
+  // the site chooses the header: a run of digits with no dot must be read once (a quadratic read takes minutes)
+  it('reads a Server header of 400,000 digits in linear time', () => {
+    expect(disclosedHeaders(h({ Server: '1'.repeat(400_000) }))).toEqual([]);
+  });
+
   it('is one info finding per header name and never quotes a value', () => {
     const issues = auditDisclosure(new Set(['server', 'x-powered-by']));
     expect(issues.map((i) => [i.target, i.severity, i.message])).toEqual([

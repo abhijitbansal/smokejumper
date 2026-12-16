@@ -192,7 +192,8 @@ export function auditCors(responses: readonly CorsFacts[]): SecurityIssue[] {
   }));
 }
 
-const VERSION = /\d+(?:\.\d+)+/;
+// one digit, a dot, one digit: the same answer as a whole dotted number, read once
+const VERSION = /\d\.\d/;
 
 // `Server` and `X-AspNet-Version` disclose only with a version number; `X-Powered-By` always does
 const DISCLOSING = [
