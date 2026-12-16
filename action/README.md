@@ -1,7 +1,7 @@
 # smokejumper GitHub Action
 
 > [!NOTE]
-> **Status: unreleased.** This Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). The rest of this file is the design reference for that work. The `v0.1.0` tag holds the untested `action/` folder, so the examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
+> **Status: unreleased.** This Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). The rest of this file is the design reference for that work. A release tag, `v0.1.0` or any later one, holds the `action/` folder untested until the Action ships, so no release tag may be referenced as a GitHub action. The examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
 
 A composite action that runs `smokejumper run` against your app on a pull request, uploads the run directory, upserts one pull request comment (findings table plus links), and fails the job when smokejumper fails.
 
