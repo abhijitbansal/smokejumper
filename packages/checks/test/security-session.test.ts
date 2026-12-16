@@ -6,6 +6,9 @@ import type { Page } from 'playwright';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildReport, type CheckContext, type RawFinding } from '@smokejumper/core';
 import { HEADER_SETTLE_MS, security } from '../src/security';
+import { MAX_CONSOLE_CHARS, MAX_CONSOLE_MESSAGE_CHARS } from '../src/security-content';
+
+const CUT_WARNING = 'security: console messages over 20,000 characters, or 2 MB in all, were cut before the scan';
 
 type Headers = Array<{ name: string; value: string }>;
 
@@ -16,9 +19,13 @@ interface Fake {
   respond(headers: Promise<Headers>): void;
   /** A response of another URL, and the request of it that the browser reports. */
   load(from: string, headers: Headers): void;
+  log(text: string): void;
 }
 
-function fakePage(url = 'http://app.test/a'): Fake {
+const EMPTY_DOM = { html: '', truncated: false, ignoredText: '', metaCsp: false, metaReferrer: false, subresources: [], formActions: [] };
+
+/** `read`: what the DOM read gives back. The page controls that: it runs in the page's own world. */
+function fakePage(url = 'http://app.test/a', read: unknown = EMPTY_DOM): Fake {
   const handlers: Record<string, (event: unknown) => void> = {};
   const onResponse = (response: unknown) => handlers['response']?.(response);
   const page = {
@@ -27,10 +34,11 @@ function fakePage(url = 'http://app.test/a'): Fake {
     },
     url: () => url,
     mainFrame: () => mainFrame,
-    evaluate: () => Promise.resolve({ html: '', truncated: false, ignoredText: '', metaCsp: false, metaReferrer: false, subresources: [], formActions: [] }),
+    evaluate: () => Promise.resolve(read),
   } as unknown as Page;
   return {
     page,
+    log: (text) => handlers['console']?.({ text: () => text }),
     respond: (headers) =>
       onResponse({
         url: () => url,
@@ -124,6 +132,62 @@ describe('security session', () => {
       ['open-cors', 'api.test'],
       ['server-disclosure', 'server'],
     ]);
+  });
+
+  // the check is advisory: a page must not be able to make it throw, which would fail the run's exit code
+  describe('a hostile page', () => {
+    const SERVER: Headers = [{ name: 'X-Powered-By', value: 'x' }];
+    // built from parts, so no committed file holds a secret-shaped string
+    const AWS = 'AK' + 'IA' + 'A1B2C3D4E5F6G7H8';
+    const run = async (read: unknown, act: (fake: Fake) => void, ctx: ReturnType<typeof session> = session()) => {
+      const fake = fakePage('http://app.test/a', read);
+      await ctx.setup(fake.page);
+      act(fake);
+      await ctx.collect(fake.page);
+      return { targets: (await ctx.evaluate()).map((f) => f.target), warnings: ctx.warnings?.() };
+    };
+
+    it.each([
+      ['nothing', null],
+      ['a number for the HTML', { ...EMPTY_DOM, html: 42 }],
+      ['no list of resources', { ...EMPTY_DOM, subresources: 'http://x.test/' }],
+      ['a form action that is not a string', { ...EMPTY_DOM, formActions: [1] }],
+    ])('a DOM read that gives %s is a warning, and the rest is still reported', async (_name, read) => {
+      expect(await run(read, (fake) => fake.respond(Promise.resolve(SERVER)))).toEqual({
+        targets: ['server-disclosure x-powered-by'],
+        warnings: ['security: the page could not be read: it gave an unexpected result'],
+      });
+    });
+
+    it('a header list that cannot be read through is a warning and no unhandled rejection', async () => {
+      expect(await run(EMPTY_DOM, (fake) => fake.respond(Promise.resolve([null] as unknown as Headers)))).toEqual({
+        targets: [],
+        warnings: ['security: response headers of 1 response(s) could not be read'],
+      });
+    });
+
+    it('scans the start of a long console message and says that it cut it', async () => {
+      const out = await run(EMPTY_DOM, (fake) => {
+        fake.log(`${AWS} ${'x'.repeat(MAX_CONSOLE_MESSAGE_CHARS)}`);
+        fake.log(`${'x'.repeat(MAX_CONSOLE_MESSAGE_CHARS)} ${'gh' + 'p_' + 'a1B2'.repeat(9)}`);
+      });
+      expect(out).toEqual({ targets: ['secret-in-page aws-access-key-id'], warnings: [CUT_WARNING] });
+    });
+
+    it('stops at the total cap of the console and says so', async () => {
+      const out = await run(EMPTY_DOM, (fake) => {
+        for (let i = 0; i < MAX_CONSOLE_CHARS / MAX_CONSOLE_MESSAGE_CHARS; i += 1) fake.log('x'.repeat(MAX_CONSOLE_MESSAGE_CHARS));
+        fake.log(AWS);
+      });
+      expect(out).toEqual({ targets: [], warnings: [CUT_WARNING] });
+    });
+
+    it('turns a throw while the findings are worked out into a warning', async () => {
+      const broken = security.create({ origin: 'http://app.test', devServer: false, suppressions: [null] } as unknown as CheckContext);
+      const out = await run(EMPTY_DOM, (fake) => fake.respond(Promise.resolve(SERVER)), broken);
+      expect(out.targets).toEqual([]);
+      expect(out.warnings).toEqual([expect.stringContaining('security: no findings, the check failed: ')]);
+    });
   });
 
   it('takes the document that arrived last, whatever order the header reads settle in', async () => {

@@ -14,6 +14,20 @@ export interface SecurityDomRead {
   formActions: string[];
 }
 
+const isTextList = (value: unknown): boolean => Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+/** The read runs in the page's own world, so a page can change what comes back: nothing is used unchecked. */
+export function isDomRead(value: unknown): value is SecurityDomRead {
+  if (typeof value !== 'object' || value === null) return false;
+  const read = value as Record<keyof SecurityDomRead, unknown>;
+  return (
+    [read.html, read.ignoredText].every((text) => typeof text === 'string') &&
+    [read.truncated, read.metaCsp, read.metaReferrer].every((flag) => typeof flag === 'boolean') &&
+    isTextList(read.subresources) &&
+    isTextList(read.formActions)
+  );
+}
+
 /** Runs in the page, so it refers to nothing outside itself. */
 export function readSecurityDom(arg: { maxChars: number }): SecurityDomRead {
   // an inert document: a copied `img` or `script` in it fetches and runs nothing

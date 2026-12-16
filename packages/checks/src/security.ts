@@ -2,7 +2,7 @@
  * The `security` check: the responses and the loaded page of one page pass, read passively and reduced at once to facts
  * that hold no header value and no cookie value (D287). Advisory: it never gates and never throws.
  */
-import type { Page, Request, Response } from 'playwright';
+import type { ConsoleMessage, Page, Request, Response } from 'playwright';
 import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
 import { matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
@@ -22,8 +22,16 @@ import {
   type HeaderEntry,
   type SecurityIssue,
 } from './security-audits';
-import { auditMixedContent, auditPageText, auditRequestUrls, MAX_CONSOLE_MESSAGES, MAX_SCANNED_HTML_CHARS } from './security-content';
-import { readSecurityDom, type SecurityDomRead } from './security-dom';
+import {
+  auditMixedContent,
+  auditPageText,
+  auditRequestUrls,
+  MAX_CONSOLE_CHARS,
+  MAX_CONSOLE_MESSAGE_CHARS,
+  MAX_CONSOLE_MESSAGES,
+  MAX_SCANNED_HTML_CHARS,
+} from './security-content';
+import { isDomRead, readSecurityDom, type SecurityDomRead } from './security-dom';
 
 export const HEADER_SETTLE_MS = 5000;
 
@@ -81,15 +89,24 @@ class SecuritySession implements CheckSession {
   /** The request URLs that are not a navigation of the page itself: what `mixed-content` may name. */
   private readonly loadedUrls = new Set<string>();
   private readonly consoleTexts: string[] = [];
+  private consoleChars = 0;
+  private consoleCut = false;
 
   constructor(private readonly ctx: CheckContext) {}
 
   async setup(page: Page): Promise<void> {
     page.on('response', (response) => this.onResponse(page, response));
     page.on('request', (request) => this.onRequest(page, request));
-    page.on('console', (message) => {
-      if (this.consoleTexts.length < MAX_CONSOLE_MESSAGES) this.consoleTexts.push(message.text());
-    });
+    page.on('console', (message) => this.onConsole(message));
+  }
+
+  private onConsole(message: ConsoleMessage): void {
+    if (this.consoleTexts.length >= MAX_CONSOLE_MESSAGES) return;
+    const text = message.text();
+    const kept = text.slice(0, Math.min(MAX_CONSOLE_MESSAGE_CHARS, MAX_CONSOLE_CHARS - this.consoleChars));
+    if (kept.length < text.length) this.consoleCut = true;
+    this.consoleChars += kept.length;
+    this.consoleTexts.push(kept);
   }
 
   private onRequest(page: Page, request: Request): void {
@@ -119,10 +136,10 @@ class SecuritySession implements CheckSession {
 
   private readHeaders(response: Response, kind: ResponseKind): void {
     const order = this.arrived++;
-    const read: Promise<void> = response.headersArray().then(
-      (headers) => void (this.responses[order] = factsOf(headers, kind)),
-      () => void (this.failedReads += 1),
-    );
+    const read: Promise<void> = response
+      .headersArray()
+      .then((headers) => void (this.responses[order] = factsOf(headers, kind)))
+      .catch(() => void (this.failedReads += 1));
     this.pending.add(read);
     void read.finally(() => this.pending.delete(read));
   }
@@ -140,7 +157,9 @@ class SecuritySession implements CheckSession {
     await this.settle();
     this.pageUrl = page.url();
     try {
-      this.dom = await evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS });
+      const read: unknown = await evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS });
+      if (isDomRead(read)) this.dom = read;
+      else this.notes.push('security: the page could not be read: it gave an unexpected result');
     } catch (e) {
       this.notes.push(`security: the page could not be read: ${redactText(firstLine(e))}`);
     }
@@ -149,11 +168,17 @@ class SecuritySession implements CheckSession {
 
   async evaluate(): Promise<RawFinding[]> {
     if (!this.collected) await this.settle();
-    const rules = this.ctx.security?.rules;
-    return this.issues()
-      .filter((issue) => rules?.[issue.ruleId] !== false)
-      .sort(inReportOrder)
-      .map((issue) => this.toFinding(issue));
+    try {
+      const rules = this.ctx.security?.rules;
+      return this.issues()
+        .filter((issue) => rules?.[issue.ruleId] !== false)
+        .sort(inReportOrder)
+        .map((issue) => this.toFinding(issue));
+    } catch (e) {
+      // a throw would mark the pass incomplete and change the exit code, which an advisory check must not do
+      this.notes.push(`security: no findings, the check failed: ${redactText(firstLine(e))}`);
+      return [];
+    }
   }
 
   private issues(): SecurityIssue[] {
@@ -195,7 +220,11 @@ class SecuritySession implements CheckSession {
 
   warnings(): string[] {
     const unread = this.failedReads + this.pending.size;
-    return [...this.notes, ...(unread > 0 ? [`security: response headers of ${unread} response(s) could not be read`] : [])];
+    return [
+      ...this.notes,
+      ...(this.consoleCut ? ['security: console messages over 20,000 characters, or 2 MB in all, were cut before the scan'] : []),
+      ...(unread > 0 ? [`security: response headers of ${unread} response(s) could not be read`] : []),
+    ];
   }
 }
 

@@ -9,6 +9,9 @@ import type { SecurityIssue } from './security-audits';
 export const MIN_CREDENTIAL_CHARS = 16;
 export const MAX_SCANNED_HTML_CHARS = 2_000_000;
 export const MAX_CONSOLE_MESSAGES = 500;
+/** The page decides what it logs: what is kept of one message, and of all of them. */
+export const MAX_CONSOLE_MESSAGE_CHARS = 20_000;
+export const MAX_CONSOLE_CHARS = 2_000_000;
 
 /** One token of 16 or more characters: a search phrase is not a credential. */
 const TOKEN_VALUE = new RegExp(`^[A-Za-z0-9._~+/=-]{${MIN_CREDENTIAL_CHARS},}$`);
