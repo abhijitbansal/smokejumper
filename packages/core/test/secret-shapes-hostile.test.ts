@@ -20,10 +20,11 @@ interface Input {
 
 const CHILD = `
 const { redactText } = await import(${JSON.stringify(`${SOURCE}redact.ts`)});
-const { findSecrets, maskSecrets } = await import(${JSON.stringify(`${SOURCE}secret-shapes.ts`)});
+const { findSecrets, maskCutShapes, maskSecrets } = await import(${JSON.stringify(`${SOURCE}secret-shapes.ts`)});
 const { head, unit, times, tail } = JSON.parse(process.argv[1]);
 const text = head + unit.repeat(times) + tail;
 findSecrets(text);
+maskCutShapes(text);
 maskSecrets(text);
 redactText(text);
 process.stdout.write('done');
@@ -44,6 +45,7 @@ describe('a scan of hostile text ends', () => {
     ['a key header before every header-line name, on one line', { head: '', unit: `${PEM}DEK-Info: `, times: 5_000, tail: '!' }],
     ['a header line that is all spaces', { head: `${PEM}\nDEK-Info:`, unit: ' ', times: 200_000, tail: '!' }],
     ['escaped and written line breaks that lead nowhere', { head: PEM, unit: '\\\\\\\\<br x>', times: 20_000, tail: '!' }],
+    ['prefixes of a cut shape with no cut after them', { head: '', unit: 'AKIA', times: 250_000, tail: '!' }],
   ])('%s', (_name, input) => {
     expect(scan(input)).toEqual({ stdout: 'done', signal: null, stderr: '' });
   }, DEADLINE_MS * 2);

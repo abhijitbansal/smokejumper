@@ -127,6 +127,17 @@ export function maskPrivateKeys(text: string): string {
   return text.includes('-----BEGIN ') ? text.replace(PEM, masked) : text;
 }
 
+// bounded after the prefix, so a run of prefixes is read in linear time; a shortened value is shorter than the bound
+const CUT_SHAPE = /(?:gh[pousr]_|github_pat_|sk_live_|rk_live_|xox[abprs]-|AIza|AKIA|ASIA|eyJ)[A-Za-z0-9_.-]{0,64}(?=\.\.\.)/g;
+
+/**
+ * For text that a library already shortened (axe cuts an attribute value to 20 characters and adds `...`): the start of
+ * a secret has no shape left, so a known prefix in front of `...` is masked on the prefix alone.
+ */
+export function maskCutShapes(text: string): string {
+  return text.replace(CUT_SHAPE, masked);
+}
+
 /** `maskSecrets` for a text that is already bounded. */
 export function maskShapes(text: string): string {
   if (!MAY_HOLD_SHAPE.test(text)) return text;

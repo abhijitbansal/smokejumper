@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
-import { findSecrets, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretKind } from '../src/index';
+import { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretKind } from '../src/index';
 
 // every secret-shaped string is built from parts, so no committed file holds one
 const pem = (word: string): string => [`-----BEGIN`, word, 'KEY-----'].join(' ');
@@ -95,6 +95,31 @@ describe('SECRET_SHAPES', () => {
       ['google-api-key', true],
       ['jwt', false],
     ]);
+  });
+});
+
+// a library that shortens a value ends it with `...`: what is left has no shape, but it is the start of the secret
+describe('maskCutShapes', () => {
+  it.each([
+    ['a GitHub token', 'gh' + 'p_a1B2a1B2a1B2a1B2', 'ghp_…REDACTED'],
+    ['a fine-grained GitHub token', 'github_' + 'pat_11ABCDEFG', 'gith…REDACTED'],
+    ['a Stripe key', 'sk' + '_live_a1B2a1B2a1B2', 'sk_l…REDACTED'],
+    ['a restricted Stripe key', 'rk' + '_live_a1B2a1B2a1B2', 'rk_l…REDACTED'],
+    ['a Slack token', 'xo' + 'xb-123456789012345', 'xoxb…REDACTED'],
+    ['a Google key', 'AI' + 'zaSyA-1234567890abc', 'AIza…REDACTED'],
+    ['an AWS key id', 'AK' + 'IAA1B2C3D4E5', 'AKIA…REDACTED'],
+    ['a JWT cut in its second part', 'ey' + 'JhbGciOi.eyJzdWIiOi', 'eyJh…REDACTED'],
+  ])('masks the start of %s that was cut', (_name, start, shown) => {
+    expect(maskCutShapes(`<input data-key="${start}..." id="q">`)).toBe(`<input data-key="${shown}..." id="q">`);
+    expect(maskCutShapes(`x="Bearer ${start}..."`)).toBe(`x="Bearer ${shown}..."`);
+  });
+
+  it.each([
+    ['a prefix that nothing was cut after', 'gh' + 'p_a1B2a1B2 and more...'],
+    ['a shortened value of another kind', '<a title="Read the whole st...">'],
+    ['a masked token that was cut', 'ghp_…REDACTED...'],
+  ])('leaves %s', (_name, text) => {
+    expect(maskCutShapes(text)).toBe(text);
   });
 });
 
