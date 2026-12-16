@@ -194,7 +194,7 @@
       "title": "The report opens on the verdict",
       "src": "assets/overview.png",
       "alt": "The Overview tab of a smokejumper report: a red FAIL box with exit 1 and 9 gating, a list of gating results by route, and a page metrics table.",
-      "caption": "Run promo/20261216-081258-655a of the test shop: 107 page passes, 29 findings, 9 gating."
+      "caption": "Run promo/20261216-104712-9332 of the test shop: 107 page passes, 29 findings, 9 gating."
     },
     {
       "type": "image",

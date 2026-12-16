@@ -2,7 +2,7 @@
 
 ## Teaching check
 1. One thing: one command opens every page of your app and tells you what broke, by code, with evidence.
-2. Worked example: the buggy-shop run `promo/20261216-081258-655a` (FAIL, 9 gating, 107 page passes, 29 findings, 9 of them from the new security check).
+2. Worked example: the buggy-shop run `promo/20261216-104712-9332` (FAIL, 9 gating, 107 page passes, 29 findings, 9 of them from the new security check).
 3. Picture shows the idea: the report's verdict box over the gating list (`screen`).
 4. Left out: flows and the action cache, the judge, baselines, Lighthouse, named runs, the GitHub Action (unreleased), install internals.
 5. Viewer can answer: "What does smokejumper do, how do I start, and what do I get back?"

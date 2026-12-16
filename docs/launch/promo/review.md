@@ -41,4 +41,4 @@ Storyboard: skipped (the owner chose length and format in the session; no pause 
 - Film: run make-motion's `make.mjs film.json --json --out out/smokejumper-promo.mp4` in this folder. `out/` is git-ignored.
 - Web copy: `ffmpeg -i out/smokejumper-promo.mp4 -vf scale=1280:-2 -c:v libx264 -crf 28 -preset slow -c:a aac -b:a 96k -movflags +faststart web/smokejumper-promo.mp4`. `web/` is git-ignored; the committed copy is `../smokejumper-explainer.assets/the-whole-tool-in-90-seconds.mp4`.
 - Page: run make-explainer's `build.mjs smokejumper.explainer.json --out ../smokejumper-explainer.html` after the web copy exists.
-- Screenshots in `assets/` and `sample-report/report.html` come from one `smokejumper run` of `fixtures/buggy-shop` (run `promo/20261216-081258-655a`).
+- Screenshots in `assets/` and `sample-report/report.html` come from one `smokejumper run` of `fixtures/buggy-shop` (run `promo/20261216-104712-9332`).
