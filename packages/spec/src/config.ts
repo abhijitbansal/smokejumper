@@ -181,7 +181,7 @@ const HEADER_VALUE_FORBIDDEN = /[\r\n\0]/;
 export const HEADERS_ENV = 'SMOKEJUMPER_HEADERS';
 
 /** `true` when `value` is exactly an origin: http(s), a host, an optional port, no path, query or user info. */
-function isOrigin(value: string): boolean {
+export function isOrigin(value: string): boolean {
   try {
     const u = new URL(value);
     return (

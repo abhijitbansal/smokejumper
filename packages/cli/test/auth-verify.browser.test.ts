@@ -1,0 +1,207 @@
+// The check of a new sign-in, before it is saved: one visit of baseURL in the bundled Chromium.
+import { DEFAULT_LOGIN_PATHS } from '@smokejumper/spec';
+import type { Browser } from 'playwright';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { connectBrowser } from '../../../test/helpers/browser';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
+import { shouldVerify, verifyBeforeSave, verifySignIn } from '../src/auth/verify';
+
+const STATE_OK = {
+  cookies: [
+    { name: 'sid', value: 'ok', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' as const },
+  ],
+  origins: [],
+};
+const STATE_NONE = { cookies: [], origins: [] };
+const loginPaths = DEFAULT_LOGIN_PATHS;
+
+let browser: Browser;
+beforeAll(async () => {
+  browser = await connectBrowser();
+});
+afterAll(async () => {
+  await browser.close();
+});
+
+const servers: TestServer[] = [];
+afterEach(async () => {
+  await Promise.all(servers.splice(0).map((server) => server.close()));
+});
+
+async function startApp(): Promise<TestServer> {
+  const signedIn: RouteHandler = (req, res) =>
+    (req.headers.cookie?.includes('sid=ok') ? respond.html('<h1>app</h1>') : respond.redirect('/login'))(req, res);
+  const server: TestServer = await startServer({
+    routes: {
+      '/app': signedIn,
+      '/dashboard': signedIn,
+      '/login': respond.html('<h1>sign in</h1>'),
+      '/': respond.redirect('/dashboard'),
+      '/late': respond.html("<script>location.replace('/login')</script>"),
+      // moves only once the page has loaded and a request of its own was answered
+      '/after-load': respond.html(
+        "<script>addEventListener('load', () => fetch('/ping').then(() => location.replace('/login')))</script>",
+      ),
+      '/ping': respond.status(200, 'ok'),
+      // another origin that loads: the same server by another name
+      '/away': (req, res) => respond.redirect(`http://localhost:${server.port}/login`)(req, res),
+    },
+  });
+  servers.push(server);
+  return server;
+}
+
+const verify = (server: TestServer, path: string, state: typeof STATE_OK | typeof STATE_NONE) =>
+  verifySignIn({ browser, baseURL: `${server.url}${path}`, state, loginPaths });
+
+describe('verifySignIn', () => {
+  it('a state that gets in is ok, and the page was asked for once with the cookie', async () => {
+    const server = await startApp();
+
+    const outcome = await verify(server, '/app', STATE_OK);
+
+    expect(outcome).toEqual({ kind: 'ok' });
+    const asked = server.requests.filter((r) => r.url === '/app');
+    expect(asked.map((r) => r.headers.cookie)).toEqual(['sid=ok']);
+  });
+
+  it('a state that is sent to the login page is refused', async () => {
+    const server = await startApp();
+
+    expect(await verify(server, '/app', STATE_NONE)).toEqual({ kind: 'refused', why: 'login' });
+  });
+
+  it('a canonical redirect to another path is ok (control: the same page without the cookie is refused)', async () => {
+    const server = await startApp();
+
+    expect(await verify(server, '/', STATE_OK)).toEqual({ kind: 'ok' });
+    expect(await verify(server, '/', STATE_NONE)).toEqual({ kind: 'refused', why: 'login' });
+  });
+
+  it('a script that sends the page to the login page after load is refused', async () => {
+    const server = await startApp();
+
+    expect(await verify(server, '/late', STATE_OK)).toEqual({ kind: 'refused', why: 'login' });
+  });
+
+  it('a script that sends the page to the login page only after it loaded is refused', async () => {
+    const server = await startApp();
+
+    expect(await verify(server, '/after-load', STATE_OK)).toEqual({ kind: 'refused', why: 'login' });
+  });
+
+  it('a redirect to another origin is refused as offsite', async () => {
+    const server = await startApp();
+
+    expect(await verify(server, '/away', STATE_OK)).toEqual({ kind: 'refused', why: 'offsite' });
+  });
+
+  it('a page that does not load is unconfirmed', async () => {
+    const server = await startApp();
+    await server.close();
+
+    const outcome = await verifySignIn({
+      browser,
+      baseURL: `${server.url}/app`,
+      state: STATE_OK,
+      loginPaths,
+      timeouts: { navigationMs: 5000 },
+    });
+
+    expect(outcome).toEqual({ kind: 'unconfirmed', why: 'did-not-load' });
+  });
+
+  // Playwright's own error for this state quotes the cookie: only the fixed outcome may leave
+  it('a state the browser will not load is unconfirmed, and no context is left open', async () => {
+    const server = await startApp();
+    const before = browser.contexts().length;
+    const unloadable = { cookies: [{ ...STATE_OK.cookies[0]!, domain: '', path: '' }], origins: [] };
+
+    const outcome = await verifySignIn({ browser, baseURL: `${server.url}/app`, state: unloadable, loginPaths });
+
+    expect(outcome).toEqual({ kind: 'unconfirmed', why: 'did-not-load' });
+    expect(server.requests).toEqual([]);
+    expect(browser.contexts()).toHaveLength(before);
+  });
+
+  it('http.headers reach the app on the check visit', async () => {
+    const server = await startApp();
+
+    await verifySignIn({
+      browser,
+      baseURL: `${server.url}/app`,
+      state: STATE_OK,
+      loginPaths,
+      http: { headers: { 'x-bypass': 'k1' } },
+    });
+
+    expect(server.requests.filter((r) => r.url === '/app').map((r) => r.headers['x-bypass'])).toEqual(['k1']);
+  });
+
+  it('the check leaves no context open', async () => {
+    const server = await startApp();
+    const before = browser.contexts().length;
+
+    const outcomes = [await verify(server, '/app', STATE_OK), await verify(server, '/app', STATE_NONE)];
+
+    // control: both checks ran to an outcome
+    expect(outcomes.map((o) => o.kind)).toEqual(['ok', 'refused']);
+    expect(browser.contexts()).toHaveLength(before);
+  });
+});
+
+describe('verifyBeforeSave', () => {
+  it('a base URL that is itself a login page is not visited (control: another page launches the browser once)', async () => {
+    const server = await startApp();
+    let launches = 0;
+    const launch = () => {
+      launches += 1;
+      return connectBrowser();
+    };
+
+    const skipped = await verifyBeforeSave({ launch, baseURL: `${server.url}/login`, state: STATE_OK, loginPaths });
+
+    expect(skipped).toEqual({ kind: 'skipped' });
+    expect(launches).toBe(0);
+    expect(server.requests).toEqual([]);
+
+    const checked = await verifyBeforeSave({ launch, baseURL: `${server.url}/app`, state: STATE_OK, loginPaths });
+
+    expect(checked).toEqual({ kind: 'ok' });
+    expect(launches).toBe(1);
+  });
+
+  it('closes the browser it launched', async () => {
+    const server = await startApp();
+    let launched: Browser | undefined;
+    const launch = async () => (launched = await connectBrowser());
+
+    await verifyBeforeSave({ launch, baseURL: `${server.url}/app`, state: STATE_OK, loginPaths });
+
+    expect(launched?.isConnected()).toBe(false);
+  });
+
+  it('a browser that does not start is unconfirmed, and its error is not passed on', async () => {
+    const launch = async (): Promise<Browser> => {
+      throw new Error('boom SJ-MARKER');
+    };
+
+    const outcome = await verifyBeforeSave({ launch, baseURL: 'http://127.0.0.1:1/app', state: STATE_OK, loginPaths });
+
+    expect(outcome).toStrictEqual({ kind: 'unconfirmed', why: 'no-browser' });
+  });
+});
+
+describe('shouldVerify', () => {
+  it.each([
+    ['/login', false],
+    ['/Login/', false],
+    ['/en/login', false],
+    ['/auth/x', false],
+    ['/', true],
+    ['/app', true],
+    ['/login-help', true],
+  ])('shouldVerify reads the login paths in any letter case and without a trailing slash: %s is %j', (path, expected) => {
+    expect(shouldVerify(`https://a.test${path}`, DEFAULT_LOGIN_PATHS)).toBe(expected);
+  });
+});
