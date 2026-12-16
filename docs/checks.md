@@ -251,7 +251,7 @@ Every finding has a target, which makes its fingerprint and its row, and a subje
 
 A message starts with the rule id: `secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED`, `cookie-flags: the cookie "sid" is set without HttpOnly and SameSite`. `details` is `{ ruleId, subject, devServer }`, plus `kind` for a secret and `missing` for a cookie.
 
-**What is printed.** The check keeps no header value and no cookie value. A URL in a message is its origin, its path and the one parameter at fault with the value removed. In that path, a run of 16 or more letters and digits with at least one of each becomes `REDACTED`, as does a segment of 20 or more characters with a `:`, and a segment of 24 or more characters of `A-Z`, `a-z`, `0-9`, `-` and `_` that holds upper case, lower case and a digit.
+**What is printed.** The check keeps no header value and no cookie value. A URL in a message is its origin, its path and the one parameter at fault with the value removed. In that path, a run of 16 or more letters and digits with at least one of each becomes `REDACTED`, as does a segment of 20 or more characters with a `:`, and a segment of 24 or more characters of `A-Z`, `a-z`, `0-9`, `-` and `_` that holds upper case, lower case and a digit. A token of letters only, or one split by `-` and `_` that is shorter than that or lacks one of the three, is shown.
 
 A secret of a known shape (the kinds above, and JWTs) is masked to its first 4 characters and `…REDACTED`, or its part of a URL becomes `REDACTED`, in the reports, the request logs and the progress and warning lines of the CLI, whichever check quotes it, when it is written in one of these forms:
 
@@ -261,7 +261,7 @@ A secret of a known shape (the kinds above, and JWTs) is masked to its first 4 c
 
 At most 8 MB of one string are searched, and the rest is not shown. Screenshots and traces show the page as it is, so a page whose only findings are `security` ones saves no trace.
 
-**Limits.** A page gets at most 20 `security` findings per rule and 60 in all; a warning says how many are not listed. A shown path is cut at 200 characters, a host at 260 and a parameter or cookie name at 80, and every string of `report.json` and of the request logs at 10,000. A cut string ends with `…[+<n> characters #<hash>]`, so two long names stay apart; a cookie name that was cut no longer matches a suppression that spells it out.
+**Limits.** A page gets at most 20 `security` findings per rule and 60 in all; a warning says how many are not listed. A shown path is cut at 200 characters, a host at 260 and a parameter or cookie name at 80, and every string of `report.json` at 10,000, as are the URL, header, failure and initiator type strings of the request logs. A cut string ends with `…[+<n> characters #<hash>]`, so two long names stay apart; a cookie name that was cut no longer matches a suppression that spells it out.
 
 The check does not fail a run. What it cannot read is a warning: a response, or a DOM read that gives no answer in 5 seconds or an unexpected one. A rule that throws is a warning that names it, and the other rules still report.
 
