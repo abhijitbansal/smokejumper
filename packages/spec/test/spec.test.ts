@@ -49,7 +49,7 @@ describe('parseSpec', () => {
     const err = failure(minimal('checks: { overflw: {} }\n'));
     expect(err.message).toContain('overflw');
     expect(err.message).toContain(
-      'overflow, duplicate-requests, console, failed-requests, a11y, broken-links, perf',
+      'overflow, duplicate-requests, console, failed-requests, a11y, broken-links, perf, security',
     );
     expect(err.line).toBe(4);
     const top = failure(minimal('bogus: 1\n'));
