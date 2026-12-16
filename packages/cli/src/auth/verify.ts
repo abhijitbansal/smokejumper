@@ -1,6 +1,6 @@
 // Checks a new sign-in before it is saved (D277): one visit of baseURL in the bundled Chromium, with the state held in
 // memory. Nothing thrown by the browser leaves this module (D276): Playwright's error for a bad state quotes its cookie.
-import type { Browser, BrowserContext } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import { classifyLanding, httpContextOptions, sendAccessTo, type StorageState } from '@smokejumper/core';
 import { matchesPathGlobs, type HttpOptions } from '@smokejumper/spec';
 
@@ -8,6 +8,7 @@ export type VerifyOutcome =
   | { kind: 'ok' }
   | { kind: 'skipped' }
   | { kind: 'refused'; why: 'login' | 'offsite' }
+  | { kind: 'unloadable' }
   | { kind: 'unconfirmed'; why: 'did-not-load' | 'no-browser' };
 
 /** The same bound a page pass puts on network idle. */
@@ -31,10 +32,20 @@ export async function verifySignIn(input: {
   const { browser, baseURL, state, loginPaths, http, timeouts } = input;
   let context: BrowserContext | undefined;
   try {
-    context = await browser.newContext({ storageState: state, ...httpContextOptions(http) });
-    await sendAccessTo(context, http, new URL(baseURL).origin);
-    const page = await context.newPage();
-    await page.goto(baseURL, { waitUntil: 'load', timeout: timeouts?.navigationMs });
+    let page: Page;
+    try {
+      context = await browser.newContext({ storageState: state, ...httpContextOptions(http) });
+      await sendAccessTo(context, http, new URL(baseURL).origin);
+      page = await context.newPage();
+    } catch {
+      // the state itself could not be loaded: it is not saved (D277)
+      return { kind: 'unloadable' };
+    }
+    try {
+      await page.goto(baseURL, { waitUntil: 'load', timeout: timeouts?.navigationMs });
+    } catch {
+      return { kind: 'unconfirmed', why: 'did-not-load' };
+    }
     // no `signedIn`: a canonical redirect (`/` to `/dashboard`) is not a refusal
     const classify = () => classifyLanding(baseURL, page.url(), { loginPaths });
     let landing = classify();
@@ -47,8 +58,6 @@ export async function verifySignIn(input: {
     if (landing === 'redirected-to-login') return { kind: 'refused', why: 'login' };
     if (landing === 'redirected-offsite') return { kind: 'refused', why: 'offsite' };
     return { kind: 'ok' };
-  } catch {
-    return { kind: 'unconfirmed', why: 'did-not-load' };
   } finally {
     await context?.close().catch(() => {});
   }
@@ -88,7 +97,10 @@ export function refusalSentence(source: 'chrome' | 'window', why: 'login' | 'off
     : `not signed in to ${origin}: after the window closed ${AFTER[why]}. Sign in before you close the window, then run this again`;
 }
 
-export function warningSentence(why: 'did-not-load' | 'no-browser', origin: string): string {
+export const unloadableSentence = (origin: string): string =>
+  `could not check the sign-in for ${origin}: the browser for the check did not accept the saved state`;
+
+export function warningSentence(why:'did-not-load' | 'no-browser', origin: string): string {
   return why === 'did-not-load'
     ? `saved, but could not confirm the sign-in: ${origin} did not load`
     : `saved, but could not confirm the sign-in at ${origin}: the browser for the check did not start (npx playwright install chromium)`;

@@ -112,17 +112,52 @@ describe('verifySignIn', () => {
   });
 
   // Playwright's own error for this state quotes the cookie: only the fixed outcome may leave
-  it('a state the browser will not load is unconfirmed, and no context is left open', async () => {
+  it('a state the browser will not load is unloadable, not merely unconfirmed, and no context is left open', async () => {
     const server = await startApp();
     const before = browser.contexts().length;
-    const unloadable = { cookies: [{ ...STATE_OK.cookies[0]!, domain: '', path: '' }], origins: [] };
+    const bad = { cookies: [{ ...STATE_OK.cookies[0]!, domain: '', path: '' }], origins: [] };
 
-    const outcome = await verifySignIn({ browser, baseURL: `${server.url}/app`, state: unloadable, loginPaths });
+    const outcome = await verifySignIn({ browser, baseURL: `${server.url}/app`, state: bad, loginPaths });
 
-    expect(outcome).toEqual({ kind: 'unconfirmed', why: 'did-not-load' });
+    expect(outcome).toStrictEqual({ kind: 'unloadable' });
     expect(server.requests).toEqual([]);
     expect(browser.contexts()).toHaveLength(before);
   });
+
+  it.each(['newContext', 'sendAccessTo', 'newPage'] as const)(
+    'a browser that fails at %s makes the state unloadable, and the context it opened is closed',
+    async (stage) => {
+      let opened = 0;
+      let closed = 0;
+      const fail = (at: typeof stage) => async () => {
+        if (at === stage) throw new Error('boom SJ-MARKER');
+      };
+      const broken = {
+        newContext: async () => {
+          await fail('newContext')();
+          opened += 1;
+          return {
+            route: fail('sendAccessTo'),
+            newPage: fail('newPage'),
+            close: async () => {
+              closed += 1;
+            },
+          };
+        },
+      } as unknown as Browser;
+
+      const outcome = await verifySignIn({
+        browser: broken,
+        baseURL: 'http://127.0.0.1:1/app',
+        state: STATE_OK,
+        loginPaths,
+        http: { headers: { 'x-bypass': 'k1' } },
+      });
+
+      expect(outcome).toStrictEqual({ kind: 'unloadable' });
+      expect(closed).toBe(opened);
+    },
+  );
 
   it('http.headers reach the app on the check visit', async () => {
     const server = await startApp();

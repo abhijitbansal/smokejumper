@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cutState, emptyStateSentence, hasSignIn, keptOrigins, ORIGIN_RULE, savedLine } from '../src/auth/state';
-import { refusalSentence, warningSentence } from '../src/auth/verify';
+import { refusalSentence, unloadableSentence, warningSentence } from '../src/auth/verify';
 
 const cookie = (domain: string, value: string) => ({
   name: 'sid',
@@ -158,6 +158,12 @@ describe('the lines', () => {
     ],
   ] as const)('refusalSentence(%s, %s)', (source, why, sentence) => {
     expect(refusalSentence(source, why, 'https://a.test')).toBe(sentence);
+  });
+
+  it('unloadableSentence names the origin', () => {
+    expect(unloadableSentence('https://a.test')).toBe(
+      'could not check the sign-in for https://a.test: the browser for the check did not accept the saved state',
+    );
   });
 
   it.each([
