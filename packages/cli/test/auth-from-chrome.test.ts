@@ -188,7 +188,7 @@ describe('what is saved and printed', () => {
   });
 
   it('nothing of the kept origins in Chrome saves nothing and leaves an existing state file as it was', async () => {
-    const cwd = await project();
+    const cwd = await project(undefined, `${ORIGIN}/app`);
     const file = await withOldState(cwd);
     const chrome = fakeChrome({ cookies: [cookie('other.test', 'v')] });
     const f = fakeIo(cwd);
@@ -299,13 +299,6 @@ describe('an existing state file is replaced only by a sign-in that passed the c
       'the browser for the check did not start',
       'install it with: npx playwright install chromium',
     ],
-    [
-      'baseURL is a login page',
-      `${ORIGIN}/login`,
-      noBrowser,
-      'baseURL is itself a login page, so it was not visited',
-      'give --base-url a page behind the sign-in',
-    ],
   ])('when %s it is left as it was, exit 1', async (_when, baseURL, launch, reason, remedy) => {
     const cwd = await project(undefined, baseURL);
     const file = await withOldState(cwd);
@@ -320,8 +313,35 @@ describe('an existing state file is replaced only by a sign-in that passed the c
     expect(await readFile(file, 'utf8')).toBe(OLD);
   });
 
-  it('a link to a file that is not there counts as a state file that is there, and is left as it was', async () => {
+  // the check would be skipped, and only a passed check replaces a file: said before Chrome is asked, as `auth login` does (F5)
+  it('with a login-path baseURL and a state file there it exits 2 before Chrome is asked, and leaves the file', async () => {
     const cwd = await project();
+    const file = await withOldState(cwd);
+    let connections = 0;
+    const f = fakeIo(cwd);
+
+    const code = await run(
+      ['user', '--endpoint', ENDPOINT],
+      {
+        connect: (address) => {
+          connections += 1;
+          return signedIn().connect(address);
+        },
+      },
+      f,
+    );
+
+    expect(code).toBe(2);
+    expect(f.stderr()).toBe(
+      `error: could not confirm the sign-in for ${ORIGIN} (baseURL is itself a login page, so it was not visited), so .auth/user.json was left as it was: give --base-url a page behind the sign-in, or delete the file\n`,
+    );
+    expect(connections).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+  });
+
+  it('a link to a file that is not there counts as a state file that is there, and is left as it was', async () => {
+    // the check browser does not start, so the sign-in is not confirmed and may not replace what is there
+    const cwd = await project(undefined, `${ORIGIN}/app`);
     const link = join(cwd, '.auth', 'user.json');
     await mkdir(dirname(link), { recursive: true });
     await symlink(join(cwd, 'gone.json'), link);
@@ -900,13 +920,18 @@ describe('ending the command', () => {
   });
 
   it('a disconnect that never ends, after a state file that cannot be written, ends the process all the same', async () => {
-    const cwd = await project("{ user: { storageState: 'blocked/user.json' } }");
+    // a check that passes, so the write is reached: a login-path baseURL would stop at the file that is "there" first
+    const cwd = await project("{ user: { storageState: 'blocked/user.json' } }", `${ORIGIN}/app`);
     await writeFile(join(cwd, 'blocked'), 'a file where the folder of the state belongs');
     const chrome = reached(fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')], hangAt: 'close' }).connect);
     const exits: Array<[number, string]> = [];
     const f = fakeIo(cwd);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect, exit: (c) => exits.push([c, f.stderr()]) }, f);
+    const done = run(
+      ['user', '--endpoint', ENDPOINT],
+      { connect: chrome.connect, launch: answering(200), exit: (c) => exits.push([c, f.stderr()]) },
+      f,
+    );
 
     await chrome.called;
     await vi.advanceTimersByTimeAsync(5_000);

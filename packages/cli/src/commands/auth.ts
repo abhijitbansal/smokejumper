@@ -173,6 +173,17 @@ async function save(
   return isUnconfirmed ? NOT_CONFIRMED_EXIT : 0;
 }
 
+/**
+ * Exit 2, after saying why, when the check would be skipped (`baseURL` is a login path) and a state file is there: only a
+ * passed check replaces a file, so nothing the person does next could be saved. Null otherwise. Said before Chrome is
+ * asked or a window opens (F5).
+ */
+function unreplaceable(target: Extract<Awaited<ReturnType<typeof authSetup>>, { baseURL: string }>, io: Io): number | null {
+  if (shouldVerify(target.baseURL, target.config.loginPaths) || !isThere(target.statePath)) return null;
+  const { origin } = new URL(target.baseURL);
+  return refuse(io, keptSentence({ kind: 'skipped' }, origin, plainLine(target.stateFile)), USAGE_EXIT);
+}
+
 /** Where Chrome listens, or the exit code after saying why it cannot be told. */
 function findEndpoint(typed: string | undefined, io: Io, deps: AuthDeps): string | number {
   try {
@@ -210,6 +221,8 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     // the check before saving would hand the sign-in to that browser, and the handshake to it follows a redirect: an
     // address on this computer can send it anywhere. So the check always launches its own.
     if (io.env.SMOKEJUMPER_BROWSER_WS) return refuse(io, BROWSER_WS_REFUSAL, USAGE_EXIT);
+    const kept = unreplaceable(target, io);
+    if (kept !== null) return kept;
     const endpoint = findEndpoint(options.endpoint, io, deps);
     if (typeof endpoint === 'number') return endpoint;
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
@@ -261,10 +274,8 @@ export function runAuthLogin(name: string, options: AuthOptions, io: Io, deps: A
     const refusal = noWindowHere(io);
     if (refusal !== null) return refuse(io, refusal, USAGE_EXIT);
     // known before the person signs in: with no check nothing replaces the file, whatever they do in the window
-    if (!shouldVerify(target.baseURL, target.config.loginPaths) && isThere(target.statePath)) {
-      const { origin } = new URL(target.baseURL);
-      return refuse(io, keptSentence({ kind: 'skipped' }, origin, plainLine(target.stateFile)), USAGE_EXIT);
-    }
+    const kept = unreplaceable(target, io);
+    if (kept !== null) return kept;
     let browser: Browser;
     try {
       browser = await (deps.openWindow ?? openSignInWindow)();
