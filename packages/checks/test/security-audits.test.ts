@@ -122,30 +122,38 @@ describe('cookie-flags', () => {
 
 describe('open-cors', () => {
   it.each([
-    ['* with credentials', { allowOrigin: '*', allowCredentials: 'true' }, ['/api/me']],
-    ['* with credentials, other case', { allowOrigin: ' * ', allowCredentials: 'TRUE' }, ['/api/me']],
+    ['* with credentials', { allowOrigin: '*', allowCredentials: 'true' }, ['same-origin']],
+    ['* with credentials, other case', { allowOrigin: ' * ', allowCredentials: 'TRUE' }, ['same-origin']],
     ['* without credentials (a static asset)', { allowOrigin: '*', allowCredentials: null }, []],
     ['* with credentials: false', { allowOrigin: '*', allowCredentials: 'false' }, []],
     ['a named origin with credentials (an allow-list)', { allowOrigin: 'https://app.example.test', allowCredentials: 'true' }, []],
   ])('%s', (_name, facts, expected) => {
-    const issues = auditCors([{ subject: '/api/me', ...facts }]);
+    const issues = auditCors([{ subject: 'same-origin', path: '/api/me', ...facts }]);
     expect(targets(issues)).toEqual(expected);
     expect(issues.every((i) => i.ruleId === 'open-cors' && i.severity === 'medium' && i.subject === i.target)).toBe(true);
   });
 
-  it('is one finding per path, with the path in the message', () => {
-    const open = { subject: '/api/me', allowOrigin: '*', allowCredentials: 'true' };
-    expect(auditCors([open, open]).map((i) => i.message)).toEqual([
-      'open-cors: /api/me answers Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true',
-    ]);
+  // one origin is one server setting, however many of its paths answer so
+  it('is one finding per origin, with a count and the first path', () => {
+    const open = (subject: string, path: string) => ({ subject, path, allowOrigin: '*', allowCredentials: 'true' });
+    const responses = [open('same-origin', '/api/users/2'), open('same-origin', '/api/users/1'), open('same-origin', '/api/users/2'), open('api.test', '/v1/x')];
+    for (const order of [responses, [...responses].reverse()]) {
+      expect(auditCors(order).map((i) => [i.target, i.message]).sort()).toEqual([
+        ['api.test', 'open-cors: api.test/v1/x answers Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true'],
+        [
+          'same-origin',
+          'open-cors: 2 paths of this origin, for example /api/users/1, answer Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true',
+        ],
+      ]);
+    }
   });
 
   it.each([
-    ['the two CORS values', { 'Access-Control-Allow-Origin': '*', 'ACCESS-CONTROL-ALLOW-CREDENTIALS': 'true' }, { subject: '/a', allowOrigin: '*', allowCredentials: 'true' }],
-    ['no credentials header', { 'access-control-allow-origin': '*' }, { subject: '/a', allowOrigin: '*', allowCredentials: null }],
+    ['the two CORS values', { 'Access-Control-Allow-Origin': '*', 'ACCESS-CONTROL-ALLOW-CREDENTIALS': 'true' }, { subject: 'api.test', path: '/a', allowOrigin: '*', allowCredentials: 'true' }],
+    ['no credentials header', { 'access-control-allow-origin': '*' }, { subject: 'api.test', path: '/a', allowOrigin: '*', allowCredentials: null }],
     ['no Access-Control-Allow-Origin', { 'Access-Control-Allow-Credentials': 'true' }, null],
   ])('corsFacts keeps %s', (_name, headers, expected) => {
-    expect(corsFacts(h(headers as Record<string, string>), '/a')).toEqual(expected);
+    expect(corsFacts(h(headers as Record<string, string>), 'api.test', '/a')).toEqual(expected);
   });
 });
 
@@ -181,7 +189,7 @@ describe('a header or cookie value', () => {
     const issues = [
       ...auditCookies([line], true),
       ...auditDisclosure(new Set(disclosedHeaders(h({ 'X-Powered-By': value, Server: `${value}/1.2` })))),
-      ...auditCors([corsFacts(h({ 'Access-Control-Allow-Origin': value }), '/a')!]),
+      ...auditCors([corsFacts(h({ 'Access-Control-Allow-Origin': value }), 'same-origin', '/a')!]),
       ...auditDocumentHeaders(documentFacts(h({ 'Content-Security-Policy': value, 'X-Content-Type-Options': value })), PAGE),
     ];
     expect(issues.length).toBeGreaterThanOrEqual(3); // positive control: the values were read

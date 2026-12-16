@@ -4,18 +4,26 @@
  */
 import type { Page } from 'playwright';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CheckContext } from '@smokejumper/core';
+import { buildReport, type CheckContext, type RawFinding } from '@smokejumper/core';
 import { HEADER_SETTLE_MS, security } from '../src/security';
 
 type Headers = Array<{ name: string; value: string }>;
 
 const mainFrame = {};
 
-function fakePage(url = 'http://app.test/a'): { page: Page; respond(headers: Promise<Headers>): void } {
-  let onResponse: (response: unknown) => void = () => undefined;
+interface Fake {
+  page: Page;
+  respond(headers: Promise<Headers>): void;
+  /** A response of another URL, and the request of it that the browser reports. */
+  load(from: string, headers: Headers): void;
+}
+
+function fakePage(url = 'http://app.test/a'): Fake {
+  const handlers: Record<string, (event: unknown) => void> = {};
+  const onResponse = (response: unknown) => handlers['response']?.(response);
   const page = {
-    on: (event: string, handler: (response: unknown) => void) => {
-      if (event === 'response') onResponse = handler;
+    on: (event: string, handler: (event: unknown) => void) => {
+      handlers[event] = handler;
     },
     url: () => url,
     mainFrame: () => mainFrame,
@@ -30,10 +38,30 @@ function fakePage(url = 'http://app.test/a'): { page: Page; respond(headers: Pro
         request: () => ({ isNavigationRequest: () => true, frame: () => mainFrame }),
         headersArray: () => headers,
       }),
+    load: (from, headers) => {
+      handlers['request']?.({ url: () => from, isNavigationRequest: () => false, frame: () => mainFrame });
+      onResponse({
+        url: () => from,
+        status: () => 200,
+        request: () => ({ isNavigationRequest: () => false, frame: () => mainFrame }),
+        headersArray: () => Promise.resolve(headers),
+      });
+    },
   };
 }
 
-const session = (origin = 'http://app.test') => security.create({ origin, devServer: false, suppressions: [] } as unknown as CheckContext);
+const session = (origin = 'http://app.test', apiOrigins: string[] = []) =>
+  security.create({ origin, apiOrigins, devServer: false, suppressions: [] } as unknown as CheckContext);
+/** The report rows one session gives: what a fingerprint or a group key could merge is merged here. */
+const reportRows = (findings: RawFinding[]) =>
+  buildReport(
+    {
+      pages: [], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-15T12:00:00.000Z', durationMs: 1, budgetExhausted: false,
+      findings: findings.map((f) => ({ ...f, route: '/a', url: 'https://app.test/a', viewport: 1440, evidence: {} })),
+    },
+    { toolVersion: '1.2.3', runId: 'r1', mode: 'crawl', baseURL: 'https://app.test', devServer: false, judge: 'off', modelCalls: 0, costUsd: 0 },
+    { baseline: null, specs: [] },
+  ).findings.filter((f) => f.source === 'security');
 const COMPLETE: Headers = [
   { name: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
   { name: 'X-Content-Type-Options', value: 'nosniff' },
@@ -50,7 +78,7 @@ describe('security session', () => {
     respond(Promise.resolve([{ name: 'X-Powered-By', value: 'x' }, ...COMPLETE]));
     respond(Promise.reject(new Error('Target closed while reading https://app.test/?token=abc')));
     await check.collect(page);
-    expect((await check.evaluate()).map((f) => f.target)).toEqual(['x-powered-by']);
+    expect((await check.evaluate()).map((f) => f.target)).toEqual(['server-disclosure x-powered-by']);
     expect(check.warnings?.()).toEqual(['security: response headers of 1 response(s) could not be read']);
   });
 
@@ -80,6 +108,22 @@ describe('security session', () => {
     respond(Promise.resolve([...COMPLETE, { name: 'set-cookie', value: 'theme=dark' }]));
     await check.collect(page);
     expect((await check.evaluate()).map((f) => f.message)).toEqual(expected);
+  });
+
+  // a fingerprint holds no rule, so the target has to: else one finding replaces the other
+  it('keeps two rules apart in the report when they name the same thing', async () => {
+    const { page, respond, load } = fakePage('https://app.test/a');
+    const check = session('https://app.test', ['http://api.test']);
+    await check.setup(page);
+    respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }, { name: 'set-cookie', value: 'server=x' }, { name: 'Server', value: 'nginx/1.2' }]));
+    load('http://api.test/v1/x', [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Credentials', value: 'true' }]);
+    await check.collect(page);
+    expect(reportRows(await check.evaluate()).map((f) => [f.details?.ruleId, f.details?.subject]).sort()).toEqual([
+      ['cookie-flags', 'server'],
+      ['mixed-content', 'api.test'],
+      ['open-cors', 'api.test'],
+      ['server-disclosure', 'server'],
+    ]);
   });
 
   it('takes the document that arrived last, whatever order the header reads settle in', async () => {

@@ -15,6 +15,7 @@ import {
   disclosedHeaders,
   documentFacts,
   parseSetCookie,
+  SAME_ORIGIN,
   type CookieFacts,
   type CorsFacts,
   type DocumentFacts,
@@ -43,11 +44,10 @@ interface ResponseKind {
 
 function factsOf(headers: readonly HeaderEntry[], { url, isPageOrigin, isDocument }: ResponseKind): ResponseFacts {
   const cookieLines = headers.filter((h) => h.name.toLowerCase() === 'set-cookie').flatMap((h) => h.value.split('\n'));
-  // the subject of an API origin carries its host (D211); a secret in a path is masked
-  const subject = redactText(isPageOrigin ? url.pathname : `${url.host}${url.pathname}`);
   return {
     cookies: isPageOrigin ? cookieLines.flatMap((line) => parseSetCookie(line) ?? []) : [],
-    cors: corsFacts(headers, subject),
+    // an API origin is named by its host (D211); a secret in the path is masked
+    cors: corsFacts(headers, isPageOrigin ? SAME_ORIGIN : url.host, redactText(url.pathname)),
     disclosed: isPageOrigin ? disclosedHeaders(headers) : [],
     document: isDocument ? documentFacts(headers) : null,
   };
@@ -186,7 +186,8 @@ class SecuritySession implements CheckSession {
       severity: issue.severity,
       gating: false,
       message: issue.message,
-      target: issue.target,
+      // a fingerprint holds no rule, so the target does: two rules may name one host, path or name
+      target: `${issue.ruleId} ${issue.target}`,
       details: { ...details },
       ...(suppressedBy ? { suppressedBy } : {}),
     };

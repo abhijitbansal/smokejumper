@@ -128,19 +128,48 @@ export interface MixedFacts {
   readonly requests: readonly string[];
 }
 
-function mixedIssue(raw: string, prefix: '' | 'form ', does: string): SecurityIssue | null {
-  const url = webUrl(raw);
-  if (!url || url.protocol !== 'http:' || LOOPBACK_HOSTS.has(url.hostname)) return null;
-  const path = safePath(url);
-  const subject = `${url.host}${path}`;
-  return { ruleId: 'mixed-content', severity: 'high', target: `${prefix}${subject}`, subject, message: `mixed-content: ${does} http://${subject}` };
+/** Each host that is reached over http, with the paths reached on it, in the order the hosts were met. */
+function httpPathsByHost(urls: readonly string[]): Map<string, string[]> {
+  const byHost = new Map<string, Set<string>>();
+  for (const raw of urls) {
+    const url = webUrl(raw);
+    if (!url || url.protocol !== 'http:' || LOOPBACK_HOSTS.has(url.hostname)) continue;
+    byHost.set(url.host, (byHost.get(url.host) ?? new Set()).add(safePath(url)));
+  }
+  return new Map([...byHost].map(([host, paths]) => [host, [...paths].sort()]));
+}
+
+interface MixedWording {
+  /** What one URL says, and what several of one host say; each is followed by the first URL. */
+  prefix: '' | 'form ';
+  one: string;
+  many: (count: number, host: string) => string;
+}
+
+const LOADS: MixedWording = {
+  prefix: '',
+  one: 'this https page loads',
+  many: (count, host) => `this https page loads ${count} URLs of ${host} over http, for example`,
+};
+const POSTS: MixedWording = {
+  prefix: 'form ',
+  one: 'a form on this https page posts to',
+  many: (count, host) => `forms on this https page post to ${count} URLs of ${host} over http, for example`,
+};
+
+/** One finding per host: serving that host over https is one fix. */
+function mixedIssues(urls: readonly string[], { prefix, one, many }: MixedWording): SecurityIssue[] {
+  return [...httpPathsByHost(urls)].map(([host, paths]) => ({
+    ruleId: 'mixed-content',
+    severity: 'high',
+    target: `${prefix}${host}`,
+    subject: host,
+    message: `mixed-content: ${paths.length === 1 ? one : many(paths.length, host)} http://${host}${paths[0]}`,
+  }));
 }
 
 /** Nothing on a page that is not `https:`. */
 export function auditMixedContent(facts: MixedFacts): SecurityIssue[] {
   if (webUrl(facts.pageUrl)?.protocol !== 'https:') return [];
-  return onePerTarget([
-    ...[...facts.subresources, ...facts.requests].map((raw) => mixedIssue(raw, '', 'this https page loads')),
-    ...facts.formActions.map((raw) => mixedIssue(raw, 'form ', 'a form on this https page posts to')),
-  ]);
+  return [...mixedIssues([...facts.subresources, ...facts.requests], LOADS), ...mixedIssues(facts.formActions, POSTS)];
 }

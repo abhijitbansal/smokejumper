@@ -121,25 +121,25 @@ describe('security: header-backed rules', () => {
     [
       '/trigger-missing-headers',
       [
-        ['missing-headers', 'content-security-policy', 'low', false],
-        ['missing-headers', 'frame-protection', 'low', false],
-        ['missing-headers', 'referrer-policy', 'low', false],
-        ['missing-headers', 'x-content-type-options', 'low', false],
+        ['missing-headers', 'missing-headers content-security-policy', 'low', false],
+        ['missing-headers', 'missing-headers frame-protection', 'low', false],
+        ['missing-headers', 'missing-headers referrer-policy', 'low', false],
+        ['missing-headers', 'missing-headers x-content-type-options', 'low', false],
       ],
     ],
     [
       '/trigger-cookie-flags',
       [
-        ['cookie-flags', 'auth_token', 'medium', false],
-        ['cookie-flags', 'sid', 'medium', false],
+        ['cookie-flags', 'cookie-flags auth_token', 'medium', false],
+        ['cookie-flags', 'cookie-flags sid', 'medium', false],
       ],
     ],
-    ['/trigger-open-cors', [['open-cors', '/trigger-open-cors', 'medium', false]]],
+    ['/trigger-open-cors', [['open-cors', 'open-cors same-origin', 'medium', false]]],
     [
       '/trigger-server-disclosure',
       [
-        ['server-disclosure', 'server', 'info', false],
-        ['server-disclosure', 'x-powered-by', 'info', false],
+        ['server-disclosure', 'server-disclosure server', 'info', false],
+        ['server-disclosure', 'server-disclosure x-powered-by', 'info', false],
       ],
     ],
   ])('%s gives exactly its findings', async (path, expected) => {
@@ -160,12 +160,12 @@ describe('security: header-backed rules', () => {
 
   it('a meta CSP counts for the CSP and not for frame-ancestors', async () => {
     expect(rows(await env.run({ path: '/clean-meta-csp', checks: [security] }))).toEqual([]);
-    expect(rows(await env.run({ path: '/meta-csp-no-xfo', checks: [security] }))).toEqual([['missing-headers', 'frame-protection', 'low', false]]);
+    expect(rows(await env.run({ path: '/meta-csp-no-xfo', checks: [security] }))).toEqual([['missing-headers', 'missing-headers frame-protection', 'low', false]]);
   });
 
   it('a dev server is not asked for a CSP', async () => {
     const result = await env.run({ path: '/trigger-missing-headers', checks: [security], devServer: true });
-    expect(result.findings.map((f) => f.target)).toEqual(['frame-protection', 'referrer-policy', 'x-content-type-options']);
+    expect(result.findings.map((f) => f.target)).toEqual(['missing-headers frame-protection', 'missing-headers referrer-policy', 'missing-headers x-content-type-options']);
   });
 
   it('puts no header value and no cookie value in a finding, a warning or the request log', async () => {
@@ -192,10 +192,10 @@ describe('security: header-backed rules', () => {
     const checksConfig = { security: { ignore: ['missing-headers Referrer-*', 'cookie-flags theme'].map((pattern) => ({ pattern, reason: 'known' })) } };
     const result = await env.run({ path: '/trigger-missing-headers', checks: [security], checksConfig });
     expect(result.findings.map((f) => [f.target, f.suppressedBy?.pattern])).toEqual([
-      ['content-security-policy', undefined],
-      ['frame-protection', undefined],
-      ['referrer-policy', 'missing-headers Referrer-*'],
-      ['x-content-type-options', undefined],
+      ['missing-headers content-security-policy', undefined],
+      ['missing-headers frame-protection', undefined],
+      ['missing-headers referrer-policy', 'missing-headers Referrer-*'],
+      ['missing-headers x-content-type-options', undefined],
     ]);
   });
 
@@ -205,7 +205,7 @@ describe('security: header-backed rules', () => {
     expect(result.warnings).toEqual([]);
     // positive control: as an apiOrigins entry, its CORS headers are read and reported by host and path, its cookie and X-Powered-By are not
     const api = await env.run({ path: '/embeds-other-origin', checks: [security], apiOrigins: [other.url] });
-    expect(api.findings.map((f) => [f.details?.ruleId, f.target])).toEqual([['open-cors', `127.0.0.1:${other.port}/pixel.png`]]);
+    expect(api.findings.map((f) => [f.details?.ruleId, f.target])).toEqual([['open-cors', `open-cors 127.0.0.1:${other.port}`]]);
   });
 
   it('reads the document the browser ends on, not the redirect that led there', async () => {
@@ -225,8 +225,8 @@ describe('security: content rules', () => {
   it('secret-in-page reports each kind once, from the HTML and from the console, and never prints it', async () => {
     const result = await env.run({ path: '/trigger-secret-in-page', checks: [security] });
     expect(result.findings.map((f) => [f.target, f.severity, f.gating, f.message])).toEqual([
-      ['aws-access-key-id', 'high', false, 'secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED'],
-      ['github-token', 'high', false, 'secret-in-page: a console message holds a GitHub token ghp_…REDACTED'],
+      ['secret-in-page aws-access-key-id', 'high', false, 'secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED'],
+      ['secret-in-page github-token', 'high', false, 'secret-in-page: a console message holds a GitHub token ghp_…REDACTED'],
     ]);
     expect(JSON.stringify(result.findings)).not.toContain(AWS.slice(0, 5));
     expect(result.warnings).toEqual([]);
@@ -240,12 +240,12 @@ describe('security: content rules', () => {
   });
 
   it('reports the same shape in an unmarked pre: the mark, not the tag, exempts it', async () => {
-    expect((await env.run({ path: '/unmarked-pre', checks: [security] })).findings.map((f) => f.target)).toEqual(['aws-access-key-id']);
+    expect((await env.run({ path: '/unmarked-pre', checks: [security] })).findings.map((f) => f.target)).toEqual(['secret-in-page aws-access-key-id']);
   });
 
   it('scans the first 2 MB of a longer page and says so', async () => {
     const result = await env.run({ path: '/long-page', checks: [security] });
-    expect(result.findings.map((f) => f.target)).toEqual(['aws-access-key-id']); // the GitHub token stands after the cap
+    expect(result.findings.map((f) => f.target)).toEqual(['secret-in-page aws-access-key-id']); // the GitHub token stands after the cap
     expect(result.warnings).toEqual(['security: the page HTML is over 2 MB; only the first 2 MB were scanned']);
   });
 
@@ -253,8 +253,8 @@ describe('security: content rules', () => {
     const result = await env.run({ path: '/trigger-secret-in-url', checks: [security] });
     const host = `127.0.0.1:${other.port}`;
     expect(result.findings.map((f) => [f.target, f.severity, f.gating])).toEqual([
-      [`${host} api_key`, 'high', false],
-      [`${host} data`, 'high', false],
+      [`secret-in-url ${host} api_key`, 'high', false],
+      [`secret-in-url ${host} data`, 'high', false],
     ]);
     const text = JSON.stringify(result.findings);
     expect(text).not.toContain(VALUE);
@@ -270,7 +270,7 @@ describe('security: content rules', () => {
 
   it('lets an apiOrigins host be sent the parameter, and still reports the JWT', async () => {
     const result = await env.run({ path: '/trigger-secret-in-url', checks: [security], apiOrigins: [other.url] });
-    expect(result.findings.map((f) => f.target)).toEqual([`127.0.0.1:${other.port} data`]);
+    expect(result.findings.map((f) => f.target)).toEqual([`secret-in-url 127.0.0.1:${other.port} data`]);
   });
 
   it('reports no mixed content on the same page over http', async () => {
@@ -284,9 +284,9 @@ describe('security: on an https page', () => {
 
   it('mixed-content reports the http script, image and form action', async () => {
     expect(mixedRows(await env.run({ path: '/trigger-mixed-content', checks: [security], https: true }))).toEqual([
-      ['cdn.example.test/app.js', 'high', false],
-      ['form forms.example.test/submit', 'high', false],
-      ['img.example.test/a.png', 'high', false],
+      ['mixed-content cdn.example.test', 'high', false],
+      ['mixed-content form forms.example.test', 'high', false],
+      ['mixed-content img.example.test', 'high', false],
     ]);
   });
 
@@ -299,7 +299,7 @@ describe('security: on an https page', () => {
 
   it('asks for HSTS only here', async () => {
     const onHttps = await env.run({ path: '/https-plain-cookie', checks: [security], https: true });
-    expect(onHttps.findings.filter((f) => f.details?.ruleId === 'missing-headers').map((f) => f.target)).toEqual(['strict-transport-security']);
+    expect(onHttps.findings.filter((f) => f.details?.ruleId === 'missing-headers').map((f) => f.target)).toEqual(['missing-headers strict-transport-security']);
     expect((await env.run({ path: '/https-plain-cookie', checks: [security] })).findings).toEqual([]);
   });
 
@@ -308,8 +308,8 @@ describe('security: on an https page', () => {
   it.skip('asks for Secure on a cookie only here', async () => {
     const onHttps = await env.run({ path: '/https-plain-cookie', checks: [security], https: true });
     expect(onHttps.findings.map((f) => [f.details?.ruleId, f.target])).toEqual([
-      ['cookie-flags', 'theme'],
-      ['missing-headers', 'strict-transport-security'],
+      ['cookie-flags', 'cookie-flags theme'],
+      ['missing-headers', 'missing-headers strict-transport-security'],
     ]);
   });
 });

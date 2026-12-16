@@ -131,10 +131,10 @@ const mixed = (over: Partial<MixedFacts>): MixedFacts => ({ pageUrl: 'https://ap
 
 describe('mixed-content', () => {
   it.each([
-    ['an http script on an https page', mixed({ subresources: ['http://cdn.example.test/app.js?v=1'] }), ['cdn.example.test/app.js']],
-    ['an http form action', mixed({ formActions: ['http://forms.example.test/submit'] }), ['form forms.example.test/submit']],
-    ['an http request the browser reported', mixed({ requests: ['http://api.example.test/v1/x'] }), ['api.example.test/v1/x']],
-    ['the same resource in the DOM and in the requests is one finding', mixed({ subresources: ['http://cdn.example.test/a.js'], requests: ['http://cdn.example.test/a.js'] }), ['cdn.example.test/a.js']],
+    ['an http script on an https page', mixed({ subresources: ['http://cdn.example.test/app.js?v=1'] }), ['cdn.example.test']],
+    ['an http form action', mixed({ formActions: ['http://forms.example.test/submit'] }), ['form forms.example.test']],
+    ['an http request the browser reported', mixed({ requests: ['http://api.example.test/v1/x'] }), ['api.example.test']],
+    ['the same resource in the DOM and in the requests is one finding', mixed({ subresources: ['http://cdn.example.test/a.js'], requests: ['http://cdn.example.test/a.js'] }), ['cdn.example.test']],
     ['the page itself is http', mixed({ pageUrl: 'http://localhost:3000/a', subresources: ['http://cdn.example.test/app.js'] }), []],
     ['https resources', mixed({ subresources: ['https://cdn.example.test/app.js'], formActions: ['https://app.example.test/submit'] }), []],
     ['http loopback resources', mixed({ subresources: ['http://localhost:3000/a.js', 'http://127.0.0.1:3000/b.js', 'http://[::1]:3000/c.js'] }), []],
@@ -149,16 +149,28 @@ describe('mixed-content', () => {
   it('says what the page loads and where a form posts, without the query', () => {
     const issues = auditMixedContent(mixed({ subresources: [`http://cdn.example.test/app.js?api_key=${value}`], formActions: ['http://forms.example.test/submit'] }));
     expect(issues.map((i) => [i.message, i.subject])).toEqual([
-      ['mixed-content: this https page loads http://cdn.example.test/app.js', 'cdn.example.test/app.js'],
-      ['mixed-content: a form on this https page posts to http://forms.example.test/submit', 'forms.example.test/submit'],
+      ['mixed-content: this https page loads http://cdn.example.test/app.js', 'cdn.example.test'],
+      ['mixed-content: a form on this https page posts to http://forms.example.test/submit', 'forms.example.test'],
     ]);
+  });
+
+  // one host is one fix (serve it over https), however many files it serves and in whatever order they are asked for
+  it('is one finding per host, with a count and the first path', () => {
+    const urls = ['http://img.example.test/c.png', 'http://img.example.test/a.png', 'http://img.example.test/b.png', 'http://img.example.test/a.png?w=2'];
+    const forms = ['http://img.example.test/save', 'http://img.example.test/search'];
+    for (const subresources of [urls, [...urls].reverse()]) {
+      expect(auditMixedContent(mixed({ subresources, formActions: forms })).map((i) => [i.target, i.message])).toEqual([
+        ['img.example.test', 'mixed-content: this https page loads 3 URLs of img.example.test over http, for example http://img.example.test/a.png'],
+        ['form img.example.test', 'mixed-content: forms on this https page post to 2 URLs of img.example.test over http, for example http://img.example.test/save'],
+      ]);
+    }
   });
 
   it('masks a secret in the path of the resource, in the message, the target and the subject', () => {
     const [issue] = auditMixedContent(mixed({ subresources: [`http://cdn.example.test/u/${jwt}/a.png`] }));
     expect([issue?.target, issue?.subject, issue?.message]).toEqual([
-      'cdn.example.test/u/eyJa…REDACTED/a.png',
-      'cdn.example.test/u/eyJa…REDACTED/a.png',
+      'cdn.example.test',
+      'cdn.example.test',
       'mixed-content: this https page loads http://cdn.example.test/u/eyJa…REDACTED/a.png',
     ]);
   });

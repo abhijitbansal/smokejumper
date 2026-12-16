@@ -167,28 +167,45 @@ export function auditCookies(cookies: readonly CookieFacts[], isHttps: boolean):
   });
 }
 
+/** The origin of the page: its host differs between environments, so a row does not name it. */
+export const SAME_ORIGIN = 'same-origin';
+
 export interface CorsFacts {
+  /** `SAME_ORIGIN`, or the host of an API origin. */
   readonly subject: string;
+  readonly path: string;
   readonly allowOrigin: string | null;
   readonly allowCredentials: string | null;
 }
 
 /** Null when the response has no `Access-Control-Allow-Origin`. */
-export function corsFacts(headers: readonly HeaderEntry[], subject: string): CorsFacts | null {
+export function corsFacts(headers: readonly HeaderEntry[], subject: string, path: string): CorsFacts | null {
   const allowOrigin = headerValue(headers, 'access-control-allow-origin');
   if (allowOrigin === null) return null;
-  return { subject, allowOrigin, allowCredentials: headerValue(headers, 'access-control-allow-credentials') };
+  return { subject, path, allowOrigin, allowCredentials: headerValue(headers, 'access-control-allow-credentials') };
 }
 
-/** A reflected origin is not told apart from an allow-listed one by a passive reader, so only `*` is reported (D285). */
+/** Which paths of one origin answer so: the one path, or their count and the first. */
+function corsWhere(subject: string, paths: readonly string[]): string {
+  const host = subject === SAME_ORIGIN ? '' : subject;
+  if (paths.length === 1) return `${host}${paths[0]} answers`;
+  return `${paths.length} paths of ${host || 'this origin'}, for example ${paths[0]}, answer`;
+}
+
+/**
+ * A reflected origin is not told apart from an allow-listed one by a passive reader, so only `*` is reported (D285).
+ * One finding per origin: it is one server setting.
+ */
 export function auditCors(responses: readonly CorsFacts[]): SecurityIssue[] {
   const open = responses.filter((r) => r.allowOrigin?.trim() === '*' && r.allowCredentials?.trim().toLowerCase() === 'true');
-  return [...new Set(open.map((r) => r.subject))].map((subject) => ({
+  const byOrigin = new Map<string, Set<string>>();
+  for (const { subject, path } of open) byOrigin.set(subject, (byOrigin.get(subject) ?? new Set()).add(path));
+  return [...byOrigin].map(([subject, paths]) => ({
     ruleId: 'open-cors',
     severity: 'medium',
     target: subject,
     subject,
-    message: `open-cors: ${subject} answers Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true`,
+    message: `open-cors: ${corsWhere(subject, [...paths].sort())} Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true`,
   }));
 }
 
