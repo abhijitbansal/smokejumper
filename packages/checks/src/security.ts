@@ -33,7 +33,7 @@ import {
   MAX_CONSOLE_MESSAGES,
   MAX_SCANNED_HTML_CHARS,
 } from './security-content';
-import { isDomRead, MAX_DOM_URLS, readSecurityDom, type SecurityDomRead } from './security-dom';
+import { isDomRead, MAX_DOM_URL_CHARS, MAX_DOM_URLS, readSecurityDom, type SecurityDomRead } from './security-dom';
 import { shortenOpaque } from './url-credentials';
 
 export const HEADER_SETTLE_MS = 5000;
@@ -206,7 +206,7 @@ class SecuritySession implements CheckSession {
       timer = setTimeout(() => reject(new Error(`it gave no answer in ${DOM_READ_MS} ms`)), DOM_READ_MS);
     });
     try {
-      return await Promise.race([evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS, maxUrls: MAX_DOM_URLS }), deadline]);
+      return await Promise.race([evalInPage(page, readSecurityDom, { maxChars: MAX_SCANNED_HTML_CHARS, maxUrls: MAX_DOM_URLS, maxUrlChars: MAX_DOM_URL_CHARS }), deadline]);
     } finally {
       clearTimeout(timer);
     }

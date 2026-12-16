@@ -88,6 +88,8 @@ const routes: Record<string, RouteHandler> = {
   '/trigger-mixed-content': served('trigger-mixed-content.html', HSTS),
   '/clean-mixed-content': served('clean-mixed-content.html', HSTS),
   '/trigger-mixed-sources': served('trigger-mixed-sources.html', HSTS),
+  // one `http:` image URL over the 8,192 characters that the DOM read returns for a URL, and one under it
+  '/trigger-mixed-long-url': html(`<img alt="" src="http://long.example.test/${'a'.repeat(9000)}.png"><img alt="" src="http://short.example.test/b.png">`),
   '/clean-mixed-upgraded-meta': served('clean-mixed-upgraded.html', HSTS),
   '/clean-mixed-upgraded-header': served('trigger-mixed-content.html', { ...HSTS, 'content-security-policy': "frame-ancestors 'none'; upgrade-insecure-requests" }),
   '/https-plain-cookie': served('clean-cookie-flags.html', { ...SAFE, 'set-cookie': 'theme=dark; Path=/https-plain-cookie' }),
@@ -304,6 +306,12 @@ describe('security: on an https page', () => {
   });
 
   // the browser asks over https for these, forms included; the header page is the trigger page above
+  it('leaves out a URL over 8,192 characters from the page, and still reads the rest, without a warning', async () => {
+    const result = await env.run({ path: '/trigger-mixed-long-url', checks: [security], https: true });
+    expect(mixedRows(result).map(([target]) => target)).toEqual(['mixed-content short.example.test']);
+    expect(result.warnings.filter((w) => w.startsWith('security:'))).toEqual([]);
+  });
+
   it.each(['/clean-mixed-upgraded-header', '/clean-mixed-upgraded-meta'])('%s: upgrade-insecure-requests leaves no mixed content', async (path) => {
     const result = await env.run({ path, checks: [security], https: true });
     expect(mixedRows(result)).toEqual([]);

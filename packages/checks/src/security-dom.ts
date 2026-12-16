@@ -18,8 +18,11 @@ export interface SecurityDomRead {
 
 /** The most URLs of one list that the read returns. */
 export const MAX_DOM_URLS = 500;
+/** The most characters of one of those URLs. A longer one is left out in the page, and a read that holds one is refused. */
+export const MAX_DOM_URL_CHARS = 8192;
 
-const isTextList = (value: unknown): boolean => Array.isArray(value) && value.length <= MAX_DOM_URLS && value.every((item) => typeof item === 'string');
+const isTextList = (value: unknown): boolean =>
+  Array.isArray(value) && value.length <= MAX_DOM_URLS && value.every((item) => typeof item === 'string' && item.length <= MAX_DOM_URL_CHARS);
 
 /**
  * The read runs in the page's own world, so a page can change what comes back, `slice` included: nothing is used
@@ -37,7 +40,7 @@ export function isDomRead(value: unknown, maxChars: number): value is SecurityDo
 }
 
 /** Runs in the page, so it refers to nothing outside itself. */
-export function readSecurityDom(arg: { maxChars: number; maxUrls: number }): SecurityDomRead {
+export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrlChars: number }): SecurityDomRead {
   // an inert document: a copied `img` or `script` in it fetches and runs nothing
   const copy = document.implementation.createHTMLDocument('').importNode(document.documentElement, true);
   const marked = Array.from(copy.querySelectorAll('code[data-smokejumper-ignore], pre[data-smokejumper-ignore]'));
@@ -62,7 +65,8 @@ export function readSecurityDom(arg: { maxChars: number; maxUrls: number }): Sec
       if (urls.size >= arg.maxUrls) break;
       try {
         const url = new URL(value, document.baseURI);
-        if (url.protocol === 'http:') urls.add(url.href);
+        // a URL past the limit is left out: this page would otherwise have its whole read refused
+        if (url.protocol === 'http:' && url.href.length <= arg.maxUrlChars) urls.add(url.href);
       } catch {
         // not a URL: the browser loads nothing for it
       }
