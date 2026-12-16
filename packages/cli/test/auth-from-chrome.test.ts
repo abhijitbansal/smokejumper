@@ -6,6 +6,7 @@ import { CommanderError } from 'commander';
 import type { Browser } from 'playwright';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { isProxiedByNode } from '../src/auth/cdp';
 import {
   ALLOW_PROMPT,
   CHROME_NOT_OPEN,
@@ -370,6 +371,23 @@ describe('what exits 2', () => {
     expect(code).toBe(2);
     expect(f.stderr()).toBe(`error: ${PROXY_REFUSAL}\n`);
     expect(connects).toBe(0);
+  });
+
+  // Node takes `_` for `-` in the name of an option
+  it.each([
+    [{ NODE_OPTIONS: '--use_env_proxy' }, []],
+    [{ NODE_OPTIONS: '--max-old-space-size=100 --use-env_proxy' }, []],
+    [{}, ['--use-env-proxy']],
+    [{}, ['--enable-source-maps', '--use_env_proxy']],
+  ])('isProxiedByNode sees the flag in %j and the process arguments %j', (env, execArgv) => {
+    expect(isProxiedByNode({ ...env, HTTPS_PROXY: 'http://proxy.test:8080' }, execArgv)).toBe(true);
+  });
+
+  it.each([
+    [{ NODE_OPTIONS: '--no-use-env-proxy' }, []],
+    [{ NODE_OPTIONS: '--no_use_env_proxy' }, ['--no-use-env-proxy']],
+  ])('isProxiedByNode is not set off by %j and the process arguments %j (control)', (env, execArgv) => {
+    expect(isProxiedByNode({ ...env, HTTPS_PROXY: 'http://proxy.test:8080' }, execArgv)).toBe(false);
   });
 
   it.each([

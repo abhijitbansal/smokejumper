@@ -45,12 +45,18 @@ function replyOf(data: unknown): Reply | undefined {
 const PROXY_VARIABLES = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy'];
 const PROXY_FLAG = '--use-env-proxy';
 
+/** Node takes `_` for `-` in the name of an option. */
+const asFlag = (option: string): string => option.replaceAll('_', '-');
+
 /**
  * Whether Node was told to send its own connections through a proxy of the environment. Its WebSocket then asks the
  * proxy even for an address on this computer. A NO_PROXY that would cover it is not read.
  */
 export function isProxiedByNode(env: Readonly<Record<string, string | undefined>>, execArgv = process.execArgv): boolean {
-  const isAsked = env.NODE_USE_ENV_PROXY === '1' || execArgv.includes(PROXY_FLAG) || !!env.NODE_OPTIONS?.includes(PROXY_FLAG);
+  const isAsked =
+    env.NODE_USE_ENV_PROXY === '1' ||
+    execArgv.some((argument) => asFlag(argument) === PROXY_FLAG) ||
+    asFlag(env.NODE_OPTIONS ?? '').includes(PROXY_FLAG);
   return isAsked && PROXY_VARIABLES.some((name) => env[name]);
 }
 
