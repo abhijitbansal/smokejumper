@@ -428,7 +428,7 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
     }
   }
   rejectUnknownSecurityKeys(data.checks, where);
-  const pricingEntries =(data.model as { pricing?: unknown } | undefined)?.pricing;
+  const pricingEntries = (data.model as { pricing?: unknown } | undefined)?.pricing;
   if (typeof pricingEntries === 'object' && pricingEntries !== null) {
     for (const [model, entry] of Object.entries(pricingEntries)) {
       if (typeof entry !== 'object' || entry === null) continue;
