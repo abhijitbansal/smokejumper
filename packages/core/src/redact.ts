@@ -205,6 +205,21 @@ export function redactText(text: string): string {
 /** The most characters of a text that is searched before it is cut to what is shown. */
 const MAX_CHARS_BEFORE_CUT = 100_000;
 
+const MASK_TAIL = `…${REDACTED}`;
+/** `SHOWN_CHARS` characters of a secret, then the tail: how long a mask is before its tail. */
+const MASK_HEAD = 4;
+
+/**
+ * Where to cut `safe` at `at`: before the mask (`ghp_…REDACTED`) that the cut would split, so that the text never ends in a known
+ * prefix and half a mask, which a later `redactText` would read as a cut secret and mask again.
+ */
+function outsideMask(safe: string, at: number): number {
+  const tail = safe.lastIndexOf(MASK_TAIL, at + MASK_HEAD - 1);
+  if (tail < MASK_HEAD) return at;
+  const start = tail - MASK_HEAD;
+  return start < at && at < tail + MASK_TAIL.length ? start : at;
+}
+
 /**
  * The first `shown` characters of `text` with its secrets masked, and `...` when more follows. The mask comes first: a
  * secret across the cut has no shape any more and would be printed.
@@ -212,20 +227,25 @@ const MAX_CHARS_BEFORE_CUT = 100_000;
 export function redactAndCut(text: string, shown: number): string {
   const head = wholeHead(text, MAX_CHARS_BEFORE_CUT);
   const safe = redactText(head);
-  return safe.length > shown || head.length < text.length ? `${safe.slice(0, shown)}...` : safe;
+  // the cut can leave a known prefix right before the `...`, which reads as a cut secret: mask the result again, so that a later
+  // `redactText` of it changes nothing
+  return safe.length > shown || head.length < text.length ? redactText(`${safe.slice(0, outsideMask(safe, shown))}...`) : safe;
 }
 
 /**
  * `text` cut to its first `max` characters, saying how many were left out; the short hash of what is cut keeps two cut
- * values apart. The text is redacted first and cut second, here and nowhere else (D291): a secret across a cut has no
- * shape any more, so every place that shortens a name, a host, a path or a preview calls this and never `slice`. A text
+ * values apart. The text is redacted first and cut second (D291): a secret across a cut has no shape any more, so a place that
+ * shortens a name, a host, a path or a preview calls this, or redacts before it cuts (`redactAndCut`). A text
  * within `max` is redacted too, so a name that is a secret is masked whether it is cut or not.
  */
 export function capText(text: string, max: number): string {
   const safe = redactText(text);
   if (safe.length <= max) return safe;
   const mark = createHash('sha256').update(safe).digest('hex').slice(0, 8);
-  return `${safe.slice(0, max)}…[+${safe.length - max} characters #${mark}]`;
+  // the cut can leave a known prefix right before the `…` of the note, which reads as a cut secret: mask the result again, so
+  // that a later `redactText` of it changes nothing (the mask adds 11 characters to a cut after a prefix, and nothing otherwise)
+  const cut = outsideMask(safe, max);
+  return redactText(`${safe.slice(0, cut)}…[+${safe.length - cut} characters #${mark}]`);
 }
 
 /** A copy of `value` with `change` applied to every string in it (object keys are kept as they are). */

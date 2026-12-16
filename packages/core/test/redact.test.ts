@@ -281,6 +281,29 @@ describe('capText', () => {
     expect(out.startsWith(`${'x '.repeat(20)}…[+`)).toBe(true);
     expect(out).not.toContain('eyJ');
   });
+
+  // the cut can leave a known prefix right before the `…` of the note, which a later redactText reads as a cut secret
+  it('gives a text that a second redactText leaves as it is, whatever the limit', () => {
+    const texts = ['xxxxx ' + 'gh' + 'p_…', '<a data-t="' + JWT.slice(0, 20) + '…" id="x">', 'k=' + 'AK' + 'IA' + 'A1B2C3D4E5F6G7H8 and more'];
+    const changed = texts.flatMap((text) => Array.from({ length: text.length }, (_, i) => i + 1).filter((max) => redactText(capText(text, max)) !== capText(text, max)).map((max) => `${text} at ${max}`));
+    expect(changed).toEqual([]);
+  });
+
+  it('cuts before a mask that the cut would split, so that no known prefix is left before the note', () => {
+    expect(capText('xxxxx ' + 'gh' + 'p_…', 10)).toMatch(/^xxxxx …\[\+14 characters #[0-9a-f]{8}\]$/);
+  });
+
+  it('masks a known prefix that the cut leaves in plain text, with the note after it', () => {
+    expect(capText('gh' + 'p_abc', 4)).toMatch(/^ghp_…REDACTED…\[\+3 characters #[0-9a-f]{8}\]$/);
+  });
+});
+
+describe('redactAndCut', () => {
+  it('gives a text that a second redactText leaves as it is, whatever the limit', () => {
+    const texts = ['zz ' + 'gh' + 'p_…...', 'zz ' + 'gh' + 'p_a1B2a1B2a1B2a1B2a1B2 end'];
+    const changed = texts.flatMap((text) => Array.from({ length: text.length }, (_, i) => i + 1).filter((shown) => redactText(redactAndCut(text, shown)) !== redactAndCut(text, shown)).map((shown) => `${text} at ${shown}`));
+    expect(changed).toEqual([]);
+  });
 });
 
 describe('isSensitiveQueryName', () => {
