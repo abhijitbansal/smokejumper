@@ -12,6 +12,7 @@ import {
   EndpointError,
   endpointOf,
   importFromChrome,
+  isLoopbackAddress,
   NO_ANSWER,
   NOT_ALLOWED,
   NothingSaved,
@@ -35,6 +36,7 @@ import {
 } from '../auth/window';
 import { DEBUG_VARIABLES } from '../debug-env';
 import type { Io } from '../io';
+import { plainLine } from '../text';
 import { guarded, launchBrowser, type GlobalOptions } from './shared';
 
 export interface AuthOptions extends GlobalOptions {
@@ -62,6 +64,8 @@ const USAGE_EXIT = 2;
 export const DEBUG_REFUSAL =
   'unset DEBUG, DEBUG_FILE and PWDEBUG first: with them set, the browser driver would log every cookie it reads or open its inspector on your session';
 export const TURN_OFF_HINT = 'You can turn remote debugging off again at chrome://inspect/#remote-debugging';
+export const REMOTE_BROWSER_REFUSAL =
+  'SMOKEJUMPER_BROWSER_WS names a browser on another computer, and auth from-chrome would send your sign-in to it: unset it';
 
 const exitOnceDrained = (code: number): void => void process.stderr.write('', () => process.exit(code));
 
@@ -124,8 +128,13 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
     const target = await authSetup(name, options, io);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     if (debugIsSet(io.env)) return refuse(io, DEBUG_REFUSAL, USAGE_EXIT);
+    // the check before saving hands the sign-in to that browser
+    const ws = io.env.SMOKEJUMPER_BROWSER_WS;
+    if (ws && !isLoopbackAddress(ws)) return refuse(io, REMOTE_BROWSER_REFUSAL, USAGE_EXIT);
     const endpoint = findEndpoint(options.endpoint, io, deps);
     if (typeof endpoint === 'number') return endpoint;
+    // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
+    io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
     io.err(`${ALLOW_PROMPT}\n`);
     let read: StorageState;
     try {

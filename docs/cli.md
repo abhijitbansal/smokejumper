@@ -157,7 +157,9 @@ Both subcommands write the `storageState` file of one [`auth`](config.md) entry,
 - What is kept: the sign-in of the origin of `baseURL` (or `--base-url`), and of each `--origin`. An `--origin` is an `http(s)` origin with no path, such as `https://app.example.com`; anything else exits 2. Name the sign-in's own origin here when it is not the app's.
 - `--endpoint`: a port, or a `ws://` or `http://` address on this computer (`127.0.0.1`, `localhost` or `[::1]`). Another host exits 2.
 - Without `--endpoint`, the port is read from `DevToolsActivePort` in Chrome's user-data folder: `~/Library/Application Support/Google/Chrome` on macOS, `~/.config/google-chrome` on Linux, `%LOCALAPPDATA%\Google\Chrome\User Data` on Windows. Chrome writes it while remote debugging is on: open `chrome://inspect/#remote-debugging` in Chrome 144 or later and turn it on.
+- Before it asks Chrome, the command prints on stderr the origins it will read and the file it will write. The origins come from the repository's config: check them before you choose Allow.
 - Chrome asks to allow the connection; choose Allow. The command waits 60 s for that answer. After it, the read gets 30 s.
+- The check below hands the sign-in to the browser of `SMOKEJUMPER_BROWSER_WS` when that is set. `from-chrome` accepts it only on this computer (`127.0.0.1`, `localhost` or `[::1]`); another host exits 2.
 - What is read: the cookies of the kept origins, and the `localStorage` of each kept origin through one tab that the command opens and closes. Every request of that tab is answered with an empty page, so it sends no request to the site. IndexedDB is not read. No other tab is opened or closed, and Chrome is disconnected, never closed.
 - When the 30 s end while Chrome is still opening that tab, the command waits 5 s more for it and closes it. A tab that Chrome opens later than that may stay open as an empty tab: nothing can close it after the disconnect.
 - Before the file is written, `baseURL` is opened with the new state in the CLI's own browser. The sign-in counts as refused when that lands on a login page or on another origin, and then nothing is saved. When the page does not load, or that browser does not start, the state is saved with a `warning:` line. A state that the browser cannot load at all is not saved. When `baseURL` is itself a login path, there is nothing to check against and the state is saved.
@@ -182,7 +184,7 @@ Exit 1, nothing saved, and an existing state file is left as it was:
 
 Security: the state file is a credential. It is written with mode 0600, and the `.auth/` folder that `init` names is git-ignored. While Chrome's remote debugging is on, any program on your computer can ask for the Allow dialog, so turn it off afterwards. A session bound to the device, and a sign-in kept only in IndexedDB, need `login`. Use a test account where one exists.
 
-- Exit 0 when the state was saved (also with a warning); 1 when nothing was saved; 2 for an unknown name, a bad `--origin`, `--base-url` or `--endpoint`, no config, no display, a browser window that cannot open, or an unknown flag.
+- Exit 0 when the state was saved (also with a warning); 1 when nothing was saved; 2 for an unknown name, a bad `--origin`, `--base-url` or `--endpoint`, a `SMOKEJUMPER_BROWSER_WS` on another computer, `DEBUG`, `DEBUG_FILE` or `PWDEBUG` still set, no config, no display, a browser window that cannot open, or an unknown flag.
 
 ## crawl
 

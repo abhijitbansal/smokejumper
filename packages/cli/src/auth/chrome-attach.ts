@@ -75,6 +75,15 @@ export function chromeUserDataDir(input: { platform: NodeJS.Platform; env: Recor
   return join(env.HOME, '.config', 'google-chrome');
 }
 
+/** Whether `address` is a URL whose host is this computer (127.0.0.1, localhost or [::1]). */
+export function isLoopbackAddress(address: string): boolean {
+  try {
+    return LOOPBACK.has(new URL(address).hostname);
+  } catch {
+    return false;
+  }
+}
+
 const isPort = (port: number): boolean => Number.isInteger(port) && port >= 1 && port <= MAX_PORT;
 
 /** `DevToolsActivePort` of a user-data folder: the port, then the browser path. Null unless both lines look right. */

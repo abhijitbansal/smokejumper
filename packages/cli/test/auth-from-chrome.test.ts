@@ -15,7 +15,7 @@ import {
   type CdpConnect,
 } from '../src/auth/chrome-attach';
 import { ORIGIN_RULE } from '../src/auth/state';
-import { DEBUG_REFUSAL, register, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
+import { DEBUG_REFUSAL, register, REMOTE_BROWSER_REFUSAL, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
 import { runCli } from '../src/program';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith, type FakeIo } from './fake-io';
@@ -50,6 +50,9 @@ async function withOldState(cwd: string): Promise<string> {
   await writeFile(file, OLD);
   return file;
 }
+
+/** The line said before Chrome is asked. */
+const reading = (cwd: string) => `reading the sign-in for ${ORIGIN} from your Chrome, to save it to ${join(cwd, '.auth', 'user.json')}\n`;
 
 const noBrowser = async (): Promise<Browser> => {
   throw new Error('no browser in a unit test');
@@ -93,7 +96,7 @@ describe('what is saved and printed', () => {
     expect(f.stdout()).toBe(
       `saved auth state "user" to .auth/user.json: 1 cookie, 1 origin with localStorage (kept origins: ${ORIGIN})\n`,
     );
-    expect(f.stderr()).toBe(`${ALLOW_PROMPT}\n${TURN_OFF_HINT}\n`);
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\n`);
     const file = join(cwd, '.auth', 'user.json');
     const saved = JSON.parse(await readFile(file, 'utf8'));
     // positive control: the marker went through
@@ -182,7 +185,7 @@ describe('what is saved and printed', () => {
     expect(await run(['user', '--endpoint', '9222'], { connect: chrome.connect }, f)).toBe(1);
 
     expect(f.stderr()).toBe(
-      `${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: no cookies or localStorage for ${ORIGIN} in Chrome: sign in there, then run this again; nothing saved\n`,
+      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: no cookies or localStorage for ${ORIGIN} in Chrome: sign in there, then run this again; nothing saved\n`,
     );
     expect(f.stdout()).toBe('');
     expect(await readFile(file, 'utf8')).toBe(OLD);
@@ -198,7 +201,7 @@ describe('the check before saving', () => {
 
     expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(true);
     expect(f.stderr()).toBe(
-      `${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nwarning: saved, but could not confirm the sign-in at ${ORIGIN}: the browser for the check did not start (npx playwright install chromium)\n`,
+      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nwarning: saved, but could not confirm the sign-in at ${ORIGIN}: the browser for the check did not start (npx playwright install chromium)\n`,
     );
   });
 
@@ -220,7 +223,7 @@ describe('the check before saving', () => {
     expect(await run(['user', '--endpoint', '9222', '--verbose'], { connect: signedIn().connect, launch }, f)).toBe(1);
 
     expect(f.stderr()).toBe(
-      `${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: could not check the sign-in for ${ORIGIN}: the browser for the check did not accept the saved state; nothing saved\n`,
+      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: could not check the sign-in for ${ORIGIN}: the browser for the check did not accept the saved state; nothing saved\n`,
     );
     expect(f.stdout()).toBe('');
     expect(await readFile(file, 'utf8')).toBe(OLD);
@@ -331,6 +334,52 @@ describe('what exits 2', () => {
   });
 });
 
+describe('where the sign-in may go, and what is said before it is read', () => {
+  it.each(['ws://browsers.example.test:3000/x', 'http://192.168.1.5:3000', 'not a url'])(
+    'SMOKEJUMPER_BROWSER_WS %j is not on this computer: exit 2 before Chrome is asked',
+    async (ws) => {
+      const chrome = signedIn();
+      const f = fakeIo(await project(), { SMOKEJUMPER_BROWSER_WS: ws });
+
+      expect(await run(['user', '--endpoint', '9222'], { connect: chrome.connect }, f)).toBe(2);
+
+      expect(f.stderr()).toBe(`error: ${REMOTE_BROWSER_REFUSAL}\n`);
+      expect(chrome.log.connectOptions).toEqual([]);
+    },
+  );
+
+  it.each(['ws://127.0.0.1:1/x', 'ws://localhost:1/x', 'ws://[::1]:1/x'])(
+    'SMOKEJUMPER_BROWSER_WS %j is on this computer and is accepted (control)',
+    async (ws) => {
+      const f = fakeIo(await project(), { SMOKEJUMPER_BROWSER_WS: ws });
+
+      expect(await run(['user', '--endpoint', '9222'], { connect: signedIn().connect }, f)).toBe(0);
+    },
+  );
+
+  it('names the kept origins and the state file before Chrome is asked', async () => {
+    const cwd = await project();
+    const chrome = signedIn();
+    const f = fakeIo(cwd);
+    let saidAtConnect = '';
+
+    await run(
+      ['user', '--endpoint', '9222', '--origin', 'https://a.test'],
+      {
+        connect: (endpoint, options) => {
+          saidAtConnect = f.stderr();
+          return chrome.connect(endpoint, options);
+        },
+      },
+      f,
+    );
+
+    expect(saidAtConnect).toBe(
+      `reading the sign-in for ${ORIGIN}, https://a.test from your Chrome, to save it to ${join(cwd, '.auth', 'user.json')}\n${ALLOW_PROMPT}\n`,
+    );
+  });
+});
+
 describe('finding and reaching Chrome', () => {
   it("without --endpoint the port comes from Chrome's file under the home folder of the environment", async () => {
     const cwd = await project();
@@ -377,12 +426,13 @@ describe('finding and reaching Chrome', () => {
   it('a refused port says Chrome is not open, does not name the dialog, and does not end the process by hand', async () => {
     const chrome = fakeChrome({ failAt: 'connect', failWith: 'connect ECONNREFUSED 127.0.0.1:9' });
     const exits: number[] = [];
-    const f = fakeIo(await project());
+    const cwd = await project();
+    const f = fakeIo(cwd);
 
     const code = await run(['user', '--endpoint', '9222'], { connect: chrome.connect, exit: (c) => exits.push(c) }, f);
 
     expect(code).toBe(1);
-    expect(f.stderr()).toBe(`${ALLOW_PROMPT}\nerror: ${CHROME_NOT_OPEN}\n`);
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: ${CHROME_NOT_OPEN}\n`);
     expect(exits).toEqual([]);
   });
 
@@ -402,7 +452,7 @@ describe('finding and reaching Chrome', () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(await done).toBe(1);
-    const lines = `${ALLOW_PROMPT}\nerror: Chrome did not allow the connection; nothing saved\n${NO_ANSWER}\n`;
+    const lines = `${reading(cwd)}${ALLOW_PROMPT}\nerror: Chrome did not allow the connection; nothing saved\n${NO_ANSWER}\n`;
     expect(f.stderr()).toBe(lines);
     // called once, after the lines were written
     expect(exits).toEqual([[1, lines]]);
@@ -412,7 +462,8 @@ describe('finding and reaching Chrome', () => {
   it('a slow read exits 1 at 30 seconds and does not end the process by hand', async () => {
     const chrome = reached(fakeChrome({ hangAt: 'goto' }).connect);
     const exits: number[] = [];
-    const f = fakeIo(await project());
+    const cwd = await project();
+    const f = fakeIo(cwd);
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let settled = false;
     const done = run(['user', '--endpoint', '9222'], { connect: chrome.connect, exit: (c) => exits.push(c) }, f);
@@ -424,7 +475,7 @@ describe('finding and reaching Chrome', () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(await done).toBe(1);
-    expect(f.stderr()).toBe(`${ALLOW_PROMPT}\nerror: Chrome took too long to answer; nothing saved\n`);
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: Chrome took too long to answer; nothing saved\n`);
     expect(exits).toEqual([]);
   });
 });
