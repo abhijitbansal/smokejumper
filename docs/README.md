@@ -26,4 +26,13 @@
 | [superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](superpowers/specs/2026-12-03-smokejumper-v0.1-design.md) | Historical design record for v0.1. |
 | [superpowers/plans/2026-12-03-smokejumper-v0.1.md](superpowers/plans/2026-12-03-smokejumper-v0.1.md) | Historical task plan for v0.1. |
 
+## Launch material
+
+| File | What it is |
+| --- | --- |
+| [launch/smokejumper-explainer.html](launch/smokejumper-explainer.html) | Explainer page: how it works, a sample report, setup. Open it from disk. |
+| [launch/promo/smokejumper.explainer.json](launch/promo/smokejumper.explainer.json) | The source of the explainer page. |
+| [launch/promo/film.json](launch/promo/film.json) | The source of the film. |
+| [launch/promo/sample-report/report.html](launch/promo/sample-report/report.html) | A sample `report.html`. |
+
 Outside `docs/`: [../README.md](../README.md) (overview), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) and [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md).
