@@ -14,7 +14,7 @@ web
 
 ## Product Purpose
 
-smokejumper is a QA agent for web apps, shipped as a CLI (`npx smokejumper`) and an agent skill. It opens each page in headless Chromium at phone, tablet and desktop widths and runs code checks (console errors, failed requests, broken links, a11y, visual and other checks) that decide pass or fail with no model. Advisory performance audits, optional Lighthouse, and an agent-driven anomaly analysis never fail a run. Success: a person sees why a run is red, or that it is green, in seconds, and can reach the evidence in one step.
+smokejumper is a QA agent for web apps, shipped as a CLI (`npx smokejumper`) and an agent skill. It opens each page in headless Chromium at phone, tablet and desktop widths and runs code checks (console errors, failed requests, broken links, a11y, visual and other checks) that decide pass or fail with no model. Advisory performance and security audits, optional Lighthouse, and an agent-driven anomaly analysis never fail a run. Success: a person sees why a run is red, or that it is green, in seconds, and can reach the evidence in one step.
 
 ## Positioning
 
