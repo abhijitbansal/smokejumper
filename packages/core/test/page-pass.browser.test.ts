@@ -156,6 +156,26 @@ describe('runPagePass', () => {
     expect(existsSync(join(runDir, 'traces/basic@1440.zip'))).toBe(false);
   });
 
+  // A trace holds headers, cookies and page content unmasked, and most sites lack some header
+  describe('a security finding', () => {
+    const advisory: RawFinding = { checkId: 'security', severity: 'low', gating: false, message: 'm', target: 'missing-headers referrer-policy' };
+    const other: RawFinding = { checkId: 'overflow', severity: 'medium', gating: false, message: 'm', target: 'clip:#target' };
+
+    it('alone keeps no trace', async () => {
+      const r = await runPagePass(await input({ checks: [stubCheck({ id: 'security', findings: [advisory] })] }));
+      expect(r.findings.map((f) => [f.checkId, f.evidence.trace])).toEqual([['security', undefined]]);
+      expect(r.page.trace).toBeUndefined();
+      expect(existsSync(join(runDir, 'traces/basic@1440.zip'))).toBe(false);
+    });
+
+    it('beside a finding of another check leaves the trace to that one', async () => {
+      const checks = [stubCheck({ id: 'security', findings: [advisory] }), stubCheck({ findings: [other] })];
+      const r = await runPagePass(await input({ checks }));
+      expect(r.page.trace).toBe('traces/basic@1440.zip');
+      expect(existsSync(join(runDir, 'traces/basic@1440.zip'))).toBe(true);
+    });
+  });
+
   it('continues past a page that never goes network-idle, with a warning', async () => {
     const started = Date.now();
     const r = await runPagePass(

@@ -374,7 +374,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
 
     const requestLogRel = `requests/${input.key}.json`;
     const traceRel = `traces/${input.key}.zip`;
-    const hasReal = raw.some((r) => r.finding.suppressedBy === undefined);
+    // `security` is advisory and reads headers and text that the trace holds unmasked: alone, it saves none
+    const hasReal = raw.some((r) => r.finding.suppressedBy === undefined && r.finding.checkId !== 'security');
 
     const findings: RunOutcome['findings'] = [];
     let crops = 0;
