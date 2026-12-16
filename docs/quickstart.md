@@ -35,6 +35,12 @@ How it fits together: [docs/architecture.md](architecture.md) (with an [interact
 
 These steps work for a Next.js app or any other web app that serves pages over HTTP.
 
+### Start from the agent skill
+
+To let your coding agent do the running, start with its skill. With the package installed (step 1), run `npx smokejumper skills install`: it copies the skill the package carries into your repository (step 10).
+
+Planned: start from the skill alone with `npx skills add abhijitbansal/smokejumper`. It works only once the GitHub repository is public; it is private today. The skill holds no CLI, so on first use it asks before it installs the pinned version.
+
 ### 1. Install
 
 ```sh

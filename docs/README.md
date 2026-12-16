@@ -8,6 +8,7 @@
 | [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run (planned, unreleased); design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
 | [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
+| [Start from the agent skill](quickstart.md#start-from-the-agent-skill) | `npx smokejumper skills install` with the package; `npx skills add` is planned and works only once the repository is public. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, exit codes, environment variables. |
 | [specs.md](specs.md) | The spec file format, suppressions, flows and invariants, drafts and approval. |
 | [config.md](config.md) | Every config key and default, sign-in states (`auth`), `.ts` versus `.mts`. |
