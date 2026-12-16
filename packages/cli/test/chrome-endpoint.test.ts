@@ -1,8 +1,10 @@
 // Where the connection to Chrome may go: only the address on this computer that was asked. Real sockets, on loopback
 // servers that stand in for a port something else has taken.
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { connectCdp } from '../src/auth/cdp';
 import { importFromChrome } from '../src/auth/chrome-attach';
 
 interface Peer {
@@ -52,6 +54,30 @@ const versionNaming = (address: string) => (_req: IncomingMessage, res: ServerRe
   void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ webSocketDebuggerUrl: address }));
 
 const read = (endpoint: string) => importFromChrome({ endpoint, origins: ['http://127.0.0.1:1'] });
+
+/** A server frame: final, text, unmasked, under 126 bytes. */
+const textFrame = (text: string): Buffer => Buffer.concat([Buffer.from([0x81, Buffer.byteLength(text)]), Buffer.from(text)]);
+
+describe('what the other side sends', () => {
+  it('a frame that is no protocol message is dropped, and the reply after it is still read', async () => {
+    const port = await peer();
+    const server = servers[servers.length - 1]!.server;
+    server.removeAllListeners('upgrade');
+    server.on('upgrade', (req, socket) => {
+      const accept = createHash('sha1')
+        .update(`${req.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+        .digest('base64');
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+      socket.once('data', () => {
+        for (const text of ['cookie=SJ-MARKER-7f3a9c', 'null', '{"id":1,"result":{"ok":true}}']) socket.write(textFrame(text));
+      });
+    });
+    const connection = await connectCdp(`ws://127.0.0.1:${port.port}/devtools/browser/x`);
+
+    // a throw in the socket's own listener would be an uncaught exception, which fails the run of this file
+    await expect(connection.send('Browser.getVersion')).resolves.toEqual({ ok: true });
+  });
+});
 
 describe('the connection goes only where it was asked', () => {
   it('a redirect of the WebSocket handshake is refused', async () => {

@@ -15,7 +15,7 @@ import {
   type CdpConnect,
 } from '../src/auth/chrome-attach';
 import { ORIGIN_RULE } from '../src/auth/state';
-import { DEBUG_REFUSAL, register, REMOTE_BROWSER_REFUSAL, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
+import { DEBUG_REFUSAL, PROXY_REFUSAL, register, REMOTE_BROWSER_REFUSAL, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
 import { runCli } from '../src/program';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith, type FakeIo } from './fake-io';
@@ -351,6 +351,29 @@ describe('what exits 2', () => {
 
     expect(f.stderr()).toBe(`error: --origin "${origin}" ${ORIGIN_RULE}\n`);
     expect(chrome.log.addresses).toEqual([]);
+  });
+
+  it.each([
+    ['NODE_USE_ENV_PROXY', { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://proxy.test:8080' }],
+    ['--use-env-proxy in NODE_OPTIONS', { NODE_OPTIONS: '--use-env-proxy', http_proxy: 'http://proxy.test:8080' }],
+  ])('a Node that sends its connections through a proxy (%s) is refused before Chrome is asked', async (_how, env) => {
+    let connects = 0;
+    const f = fakeIo(await project(), env);
+
+    const code = await run(['user', '--endpoint', '9222'], { connect: () => ((connects += 1), Promise.reject(new Error('no'))) }, f);
+
+    expect(code).toBe(2);
+    expect(f.stderr()).toBe(`error: ${PROXY_REFUSAL}\n`);
+    expect(connects).toBe(0);
+  });
+
+  it.each([
+    ['a proxy variable that Node does not read', { HTTP_PROXY: 'http://proxy.test:8080' }],
+    ['the Node setting with no proxy named', { NODE_USE_ENV_PROXY: '1' }],
+  ])('%s is no reason to refuse (control)', async (_what, env) => {
+    const f = fakeIo(await project(), env);
+
+    expect(await run(['user', '--endpoint', '9222'], { connect: signedIn().connect }, f)).toBe(0);
   });
 
   it('a --base-url with a line break is one line on stderr, never a command for a CI log', async () => {

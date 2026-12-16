@@ -32,6 +32,28 @@ interface Reply {
   error?: unknown;
 }
 
+/** A frame as a protocol message, or undefined: a throw in the socket's listener would print what the frame holds. */
+function replyOf(data: unknown): Reply | undefined {
+  try {
+    const reply: unknown = JSON.parse(String(data));
+    return typeof reply === 'object' && reply !== null ? reply : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const PROXY_VARIABLES = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy'];
+const PROXY_FLAG = '--use-env-proxy';
+
+/**
+ * Whether Node was told to send its own connections through a proxy of the environment. Its WebSocket then asks the
+ * proxy even for an address on this computer. A NO_PROXY that would cover it is not read.
+ */
+export function isProxiedByNode(env: Readonly<Record<string, string | undefined>>, execArgv = process.execArgv): boolean {
+  const isAsked = env.NODE_USE_ENV_PROXY === '1' || execArgv.includes(PROXY_FLAG) || !!env.NODE_OPTIONS?.includes(PROXY_FLAG);
+  return isAsked && PROXY_VARIABLES.some((name) => env[name]);
+}
+
 export const connectCdp: CdpConnect = (address) =>
   new Promise((resolve, reject) => {
     const socket = new WebSocket(address);
@@ -56,7 +78,8 @@ export const connectCdp: CdpConnect = (address) =>
       over();
     });
     socket.addEventListener('message', (event) => {
-      const reply = JSON.parse(String(event.data)) as Reply;
+      const reply = replyOf(event.data);
+      if (!reply) return;
       if (reply.id === undefined) {
         for (const handler of listeners.get(reply.method ?? '') ?? []) handler(reply.params ?? {}, reply.sessionId);
         return;
