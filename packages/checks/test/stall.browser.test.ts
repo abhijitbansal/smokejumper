@@ -2,8 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defaultChecks } from '../src/index';
 import { createEnv, type Env } from './helpers';
 
-/** The bound of one read of the page that these tests give the pass. */
-const READ_MS = 1000;
+/**
+ * The bound of one read of the page that these tests give the pass. The real checks run here (axe included), and one of them
+ * can hold the main thread for a while on a loaded machine: the bound is well over a second so that a healthy page is
+ * never called stalled.
+ */
+const READ_MS = 2000;
 /**
  * A stalled page answers none of the recorder's reads either, and those have bounds of their own (5 s each) that run before
  * any check reads the page: each stall test takes about 16 s (measured), as the ones in `packages/core`.
