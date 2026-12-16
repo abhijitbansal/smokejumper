@@ -11,10 +11,31 @@ const DOCUMENT_HEADERS = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
 ];
 
+/** The planted headers of the security lab, and on `/security/ok` their near misses. */
+const SECURITY_LAB = [
+  { source: '/security/server-disclosure', headers: [{ key: 'X-Powered-By', value: 'buggy-shop' }] },
+  { source: '/security/cookie-flags', headers: [{ key: 'Set-Cookie', value: 'sid=fixture; Path=/security/cookie-flags' }] },
+  {
+    source: '/security/open-cors',
+    headers: [
+      { key: 'Access-Control-Allow-Origin', value: '*' },
+      { key: 'Access-Control-Allow-Credentials', value: 'true' },
+    ],
+  },
+  {
+    source: '/security/ok',
+    headers: [
+      { key: 'Server', value: 'buggy-shop' },
+      { key: 'Access-Control-Allow-Origin', value: '*' },
+      { key: 'Set-Cookie', value: 'theme=dark; Path=/security/ok' },
+    ],
+  },
+];
+
 const config: NextConfig = {
   poweredByHeader: false,
   async headers() {
-    return [{ source: '/((?!api/|_next/|security/missing-headers).*)', headers: DOCUMENT_HEADERS }];
+    return [{ source: '/((?!api/|_next/|security/missing-headers).*)', headers: DOCUMENT_HEADERS }, ...SECURITY_LAB];
   },
 };
 

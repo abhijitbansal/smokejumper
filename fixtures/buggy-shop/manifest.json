@@ -321,5 +321,101 @@
     "expected": "no-finding",
     "modes": ["crawl", "run"],
     "match": { "rule": "budget-transfer" }
+  },
+  {
+    "id": "bug-security-missing-headers",
+    "route": "/security/missing-headers",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers" }
+  },
+  {
+    "id": "bug-security-server-disclosure",
+    "route": "/security/server-disclosure",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "server-disclosure" }
+  },
+  {
+    "id": "bug-security-cookie-flags",
+    "route": "/security/cookie-flags",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "cookie-flags" }
+  },
+  {
+    "id": "bug-security-open-cors",
+    "route": "/security/open-cors",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "open-cors" }
+  },
+  {
+    "id": "bug-security-secret-in-page",
+    "route": "/security/secret-in-page",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "secret-in-page" }
+  },
+  {
+    "id": "bug-security-secret-in-url",
+    "route": "/security/secret-in-url",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "secret-in-url" }
+  },
+  {
+    "id": "trap-security-missing-headers",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers" }
+  },
+  {
+    "id": "trap-security-server-disclosure",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "server-disclosure" }
+  },
+  {
+    "id": "trap-security-cookie-flags",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "cookie-flags" }
+  },
+  {
+    "id": "trap-security-open-cors",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "open-cors" }
+  },
+  {
+    "id": "trap-security-secret-in-page",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "secret-in-page" }
+  },
+  {
+    "id": "trap-security-secret-in-url",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "secret-in-url" }
   }
 ]
