@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
-import { isSensitiveQueryName, redactAndCut, redactDeep, redactText } from '../src/index';
+import { redactAndCut, redactDeep, redactText } from '../src/index';
+import { isSensitiveQueryName } from '../src/redact';
 
 // built from parts, so no committed file holds a secret-shaped string
 const AWS = 'AK' + 'IA' + 'A1B2C3D4E5F6G7H8';

@@ -50,6 +50,68 @@ describe('secret-in-url', () => {
     }
   });
 
+  // public by design, or a name that only holds a credential word as a part: each goes to another origin
+  const stripePublic = 'pk' + '_live_' + 'a1B2'.repeat(6);
+  const google = PAGE_TRIGGERS[5] as string;
+  const signed = `X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=${aws}%2F20261216%2Fus-east-1%2Fs3&X-Amz-Date=20261216T000000Z&X-Amz-Signature=${value}${value}`;
+  it.each([
+    ['a Google Maps browser key', `https://maps.googleapis.com/maps/api/js?key=${google}`],
+    ['a Sentry public key', `https://o1.ingest.example.test/api/1/envelope/?sentry_key=${value}&sentry_version=7`],
+    ['a PKCE challenge and a nonce', `https://idp.example.test/authorize?code_challenge=${value}&nonce=${value}&state=${value}`],
+    ['an ID token hint at logout', `https://idp.example.test/logout?id_token_hint=${jwt}`],
+    ['a Stripe publishable live key', `https://api.stripe.test/v1/x?key=${stripePublic}`],
+    ['a Stripe publishable test key', `https://api.stripe.test/v1/x?key=${stripePublic.replace('live', 'test')}`],
+    ['a presigned S3 image', `https://bucket.s3.example.test/a.png?${signed}`],
+    ['a presigned S3 image with a session token', `https://bucket.s3.example.test/a.png?${signed}&X-Amz-Security-Token=${value}${value}`],
+    ['a presigned Google Storage image', `https://storage.example.test/a.png?X-Goog-Signature=${value}&X-Goog-Credential=x`],
+    ['a signed CloudFront URL', `https://cdn.example.test/a.png?Expires=1&Signature=${value}&Key-Pair-Id=${value}`],
+    ['an Azure shared access signature', `https://blob.example.test/a.png?sv=2024-01-01&sig=${value}`],
+    ['a page token and an idempotency key', `https://api.third.test/list?pageToken=${value}&next_page_token=${value}&idempotency_key=${value}`],
+    ['author, design, keyword and monkey', `https://cms.example.test/p?author=christopher-williams&design=minimal-dark-theme-2026&keyword=internationalization&monkey=${value}&assignment=${value}`],
+  ])('does not report %s', (_name, url) => {
+    expect(auditRequestUrls([url], scope)).toEqual([]);
+  });
+
+  it.each(['token', 'access_token', 'accessToken', 'client_secret', 'apikey', 'apiKey', 'x-api-key', 'sessionid', 'user[password]', 'sig', 'key'])(
+    'reports a long value under %s',
+    (name) => {
+      expect(targets(auditRequestUrls([`https://third.example.test/p?${name}=${value}`], scope))).toEqual([`third.example.test ${name}`]);
+    },
+  );
+
+  // the signature is what makes the URL, not what else is in it
+  it('still reports a credential that a presigned URL carries beside its signature', () => {
+    const urls = [`https://bucket.s3.example.test/a.png?${signed}&api_key=${value}`];
+    expect(targets(auditRequestUrls(urls, scope))).toEqual(['bucket.s3.example.test api_key']);
+  });
+
+  it.each(PAGE_TRIGGERS.slice(1, 5).map((secret) => [secret.slice(0, 4), secret]))(
+    'reports a %s… secret in a parameter or a path under a harmless name',
+    (_start, secret) => {
+      const issues = auditRequestUrls([`https://third.example.test/p?data=${secret}`, `https://other.example.test/v/${secret}/x`], scope);
+      expect(issues.map((i) => i.subject)).toEqual(['third.example.test', 'other.example.test']);
+      for (const i of issues) for (const text of texts(i)) expect(text).not.toContain(secret.slice(0, 10));
+    },
+  );
+
+  it('reports a Google key sent to a host that is not Google', () => {
+    expect(targets(auditRequestUrls([`https://third.example.test/p?data=${google}`], scope))).toEqual(['third.example.test data']);
+  });
+
+  // a webhook or bot path holds its secret with no known shape and no name
+  it.each([
+    ['a webhook path', `https://hooks.example.test/services/T0001/B0001/${'a1B2'.repeat(6)}`, '/services/T0001/B0001/REDACTED'],
+    ['a bot token segment', `https://bot.example.test/bot123456:${'AAHd-qTcv'.repeat(4)}/send`, '/REDACTED/send'],
+  ])('shortens %s in the URL it shows', (_name, url, path) => {
+    const [issue] = auditRequestUrls([`${url}?api_key=${value}`], scope);
+    expect(issue?.message).toContain(`${path}?api_key=REDACTED)`);
+  });
+
+  it('keeps ids, slugs and words of a path', () => {
+    const path = '/users/123e4567-e89b-12d3-a456-426614174000/internationalization/minimal-dark-theme-2026/a.png';
+    expect(auditRequestUrls([`https://third.example.test${path}?api_key=${value}`], scope)[0]?.message).toContain(path);
+  });
+
   it('says which parameter and shows the URL redacted', () => {
     expect(auditRequestUrls([`https://maps.example.test/pixel?api_key=${value}`], scope)[0]).toMatchObject({
       message: 'secret-in-url: a request to maps.example.test carries the credential parameter "api_key" (https://maps.example.test/pixel?api_key=REDACTED)',
@@ -86,6 +148,15 @@ describe('secret-in-url', () => {
 });
 
 describe('secret-in-page', () => {
+  // a Google browser key is usually meant to be in the page; a restriction on it is what protects it
+  it('ranks a Google API key below the secrets that must never be in a page', () => {
+    const issues = auditPageText({ html: `<p>${PAGE_TRIGGERS[5]} ${aws}</p>`, consoleTexts: [] });
+    expect(issues.map((i) => [i.target, i.severity])).toEqual([
+      ['aws-access-key-id', 'high'],
+      ['google-api-key', 'medium'],
+    ]);
+  });
+
   it.each([
     ['an AWS key id in the HTML', { html: `<p>${aws}</p>`, consoleTexts: [] }, [['aws-access-key-id', 'secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED']]],
     ['the same in a console message', { html: '<p>ok</p>', consoleTexts: [`key ${aws}`] }, [['aws-access-key-id', 'secret-in-page: a console message holds an AWS access key id AKIA…REDACTED']]],

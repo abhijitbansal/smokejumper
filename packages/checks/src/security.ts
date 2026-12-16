@@ -32,6 +32,7 @@ import {
   MAX_SCANNED_HTML_CHARS,
 } from './security-content';
 import { isDomRead, readSecurityDom, type SecurityDomRead } from './security-dom';
+import { shortenOpaque } from './url-credentials';
 
 export const HEADER_SETTLE_MS = 5000;
 
@@ -54,8 +55,8 @@ function factsOf(headers: readonly HeaderEntry[], { url, isPageOrigin, isDocumen
   const cookieLines = headers.filter((h) => h.name.toLowerCase() === 'set-cookie').flatMap((h) => h.value.split('\n'));
   return {
     cookies: isPageOrigin ? cookieLines.flatMap((line) => parseSetCookie(line) ?? []) : [],
-    // an API origin is named by its host (D211); a secret in the path is masked
-    cors: corsFacts(headers, isPageOrigin ? SAME_ORIGIN : url.host, redactText(url.pathname)),
+    // an API origin is named by its host (D211); a secret in the path is masked, an opaque run goes
+    cors: corsFacts(headers, isPageOrigin ? SAME_ORIGIN : url.host, shortenOpaque(redactText(url.pathname))),
     disclosed: isPageOrigin ? disclosedHeaders(headers) : [],
     document: isDocument ? documentFacts(headers) : null,
   };

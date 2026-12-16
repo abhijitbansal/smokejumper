@@ -3,8 +3,9 @@
  * origin, its masked path and, for `secret-in-url`, the one parameter at fault with its value removed: no other
  * parameter is shown, so none can carry a secret into a message. A URL that does not parse is skipped, never thrown on.
  */
-import { findSecrets, isSensitiveQueryName, maskSecrets, redactText, SECRET_SHAPES, type SecretHit, type SecretKind } from '@smokejumper/core';
+import { findSecrets, maskSecrets, redactText, SECRET_SHAPES, type SecretHit, type SecretKind } from '@smokejumper/core';
 import type { SecurityIssue } from './security-audits';
+import { isCredentialName, isGoogleHost, isIdTokenHint, isPublicValue, shortenOpaque, signingParamsOf } from './url-credentials';
 
 export const MIN_CREDENTIAL_CHARS = 16;
 export const MAX_SCANNED_HTML_CHARS = 2_000_000;
@@ -43,15 +44,19 @@ function decodedPath(url: URL): string {
   }
 }
 
-/** The path as it may be shown: a secret in it is masked, also one that is percent-encoded. */
+/** The path as it may be shown: a secret in it is masked, also one that is percent-encoded, and opaque runs go. */
 function safePath(url: URL): string {
   const decoded = decodedPath(url);
   const masked = maskSecrets(decoded);
-  return redactText(masked === decoded ? url.pathname : masked);
+  return shortenOpaque(redactText(masked === decoded ? url.pathname : masked));
 }
 
-const jwtIn = (text: string): SecretHit | undefined => findSecrets(text, { kinds: ['jwt'] })[0];
+/** The first secret of a known shape in `text`, leaving aside a Google key on its way to Google. */
+const shapeIn = (url: URL, text: string): SecretHit | undefined =>
+  findSecrets(text).find((hit) => !(hit.kind === 'google-api-key' && isGoogleHost(url)));
 const shownPart = (hit: SecretHit): string => hit.shown.slice(hit.label.length + 1);
+const articleFor = (label: string): string => (/^[AEIOU]/.test(label) ? 'an' : 'a');
+const named = (hit: SecretHit): string => `${articleFor(hit.label)} ${hit.label} ${shownPart(hit)}`;
 
 /** One finding per target, the first one kept. */
 function onePerTarget(issues: ReadonlyArray<SecurityIssue | null>): SecurityIssue[] {
@@ -60,45 +65,52 @@ function onePerTarget(issues: ReadonlyArray<SecurityIssue | null>): SecurityIssu
   return [...byTarget.values()];
 }
 
-function urlIssue(url: URL, at: string, what: string, shown: string, jwt: SecretHit | undefined): SecurityIssue {
+function urlIssue(url: URL, at: string, what: string, shown: string, hit: SecretHit | undefined): SecurityIssue {
   return {
     ruleId: 'secret-in-url',
     severity: 'high',
     target: `${url.host} ${at}`,
     subject: url.host,
     message: `secret-in-url: a request to ${url.host} carries ${what} (${shown})`,
-    ...(jwt ? { extra: { kind: jwt.kind } } : {}),
+    ...(hit ? { extra: { kind: hit.kind } } : {}),
   };
 }
 
 function pathIssue(url: URL): SecurityIssue | null {
-  const jwt = jwtIn(decodedPath(url));
-  if (!jwt) return null;
-  return urlIssue(url, 'jwt', `a JWT ${shownPart(jwt)} in its path`, `${url.origin}${safePath(url)}`, jwt);
+  const hit = shapeIn(url, decodedPath(url));
+  if (!hit) return null;
+  return urlIssue(url, hit.kind, `${named(hit)} in its path`, `${url.origin}${safePath(url)}`, hit);
 }
 
 function paramIssue(url: URL, name: string, value: string, scope: UrlScope): SecurityIssue | null {
   const own = url.origin === scope.pageOrigin;
   const redirect = REDIRECT_PARAMS.has(name);
-  const inValue = own && redirect ? undefined : jwtIn(value);
-  const jwt = inValue ?? jwtIn(name);
-  const sensitive = isSensitiveQueryName(name);
-  const credential = !own && !scope.apiOrigins.includes(url.origin) && !redirect && sensitive && TOKEN_VALUE.test(value);
-  if (!jwt && !credential) return null;
+  if (isIdTokenHint(name)) return null;
+  const inValue = own && redirect ? undefined : shapeIn(url, value);
+  const hit = inValue ?? shapeIn(url, name);
+  const credentialName = isCredentialName(name);
+  const elsewhere = !own && !scope.apiOrigins.includes(url.origin) && !redirect;
+  const credential = elsewhere && credentialName && TOKEN_VALUE.test(value) && !isPublicValue(url, value);
+  if (!hit && !credential) return null;
   const shownName = maskSecrets(name);
-  const shownValue = inValue && !sensitive ? shownPart(inValue) : 'REDACTED';
+  const shownValue = inValue && !credentialName ? shownPart(inValue) : 'REDACTED';
   const shown = `${url.origin}${safePath(url)}?${value === '' ? shownName : `${shownName}=${shownValue}`}`;
-  const what = jwt ? `a JWT ${shownPart(jwt)} in the parameter "${shownName}"` : `the credential parameter "${shownName}"`;
-  return urlIssue(url, shownName, what, shown, jwt);
+  const what = hit ? `${named(hit)} in the parameter "${shownName}"` : `the credential parameter "${shownName}"`;
+  return urlIssue(url, shownName, what, shown, hit);
 }
 
-/** A JWT anywhere in a URL, and a credential parameter sent to an origin that is not the app's. */
+/** The path and every parameter of one URL; the parameters that sign a presigned URL are not looked at. */
+function urlIssues(url: URL, scope: UrlScope): Array<SecurityIssue | null> {
+  const signs = signingParamsOf(url);
+  return [pathIssue(url), ...Array.from(url.searchParams).map(([name, value]) => (signs(name) ? null : paramIssue(url, name, value, scope)))];
+}
+
+/** A secret of a known shape anywhere in a URL, and a credential parameter sent to an origin that is not the app's. */
 export function auditRequestUrls(urls: readonly string[], scope: UrlScope): SecurityIssue[] {
   return onePerTarget(
     urls.flatMap((raw) => {
       const url = webUrl(raw);
-      if (!url) return [];
-      return [pathIssue(url), ...Array.from(url.searchParams, ([name, value]) => paramIssue(url, name, value, scope))];
+      return url ? urlIssues(url, scope) : [];
     }),
   );
 }
@@ -119,8 +131,8 @@ export function auditPageText(sources: { html: string; consoleTexts: readonly st
     const place = places.find((p) => p.hits.some((hit) => hit.kind === kind));
     const hit = place?.hits.find((h) => h.kind === kind);
     if (!place || !hit) return [];
-    const article = /^[AEIOU]/.test(hit.label) ? 'an' : 'a';
-    return [{ ruleId: 'secret-in-page', severity: 'high', target: kind, subject: kind, message: `secret-in-page: ${place.holds} ${article} ${hit.shown}`, extra: { kind } }];
+    const severity = kind === 'google-api-key' ? 'medium' : 'high'; // a browser key is usually meant to be there
+    return [{ ruleId: 'secret-in-page', severity, target: kind, subject: kind, message: `secret-in-page: ${place.holds} ${articleFor(hit.label)} ${hit.shown}`, extra: { kind } }];
   });
 }
 

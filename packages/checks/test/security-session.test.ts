@@ -134,6 +134,17 @@ describe('security session', () => {
     ]);
   });
 
+  it('shortens an opaque run in the path that open-cors shows', async () => {
+    const { page, load } = fakePage('http://app.test/a');
+    const check = session('http://app.test', ['http://api.test']);
+    await check.setup(page);
+    load(`http://api.test/reset/${'a1B2'.repeat(6)}`, [{ name: 'Access-Control-Allow-Origin', value: '*' }, { name: 'Access-Control-Allow-Credentials', value: 'true' }]);
+    await check.collect(page);
+    expect((await check.evaluate()).filter((f) => f.details?.ruleId === 'open-cors').map((f) => f.message)).toEqual([
+      'open-cors: api.test/reset/REDACTED answers Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true',
+    ]);
+  });
+
   // the check is advisory: a page must not be able to make it throw, which would fail the run's exit code
   describe('a hostile page', () => {
     const SERVER: Headers = [{ name: 'X-Powered-By', value: 'x' }];
