@@ -119,16 +119,24 @@ export function wholeTokens(text: string, max: number): string {
   return text.slice(0, end);
 }
 
+// What ends the user info of a URL: the authority stops at one of these (see `USER_INFO` in `redact.ts`)
+const AUTHORITY_END = /[\s/?#"'<>]/;
+const SCHEME_CHAR = /[A-Za-z0-9+.-]/;
+
 /**
  * The first `max` characters of `text`, less the token the cut would split, and less the whole URL it would split: a
- * password may hold characters that end a token (`!`), and without its `@` the start of it is not known to be one.
+ * password may hold characters that end a token (`!`), and without its `@` the start of it is not known to be one. A URL is
+ * split when no character that ends its authority stands between its `://` and the cut. Only the last `://` can be one, and
+ * a text with no whitespace (a minified script) keeps all that stands before it.
  */
 export function wholeHead(text: string, max: number): string {
   const head = wholeTokens(text, max);
   if (text.length <= max) return head;
-  let start = head.length;
-  while (start > 0 && !/\s/.test(head[start - 1] as string)) start -= 1;
-  return head.slice(start).includes('://') ? head.slice(0, start) : head;
+  const slashes = head.lastIndexOf('://');
+  if (slashes < 0 || AUTHORITY_END.test(head.slice(slashes + 3))) return head;
+  let start = slashes;
+  while (start > 0 && SCHEME_CHAR.test(head[start - 1] as string)) start -= 1;
+  return head.slice(0, start);
 }
 
 /** The part of `text` that is searched, and the note that stands for the rest (empty when nothing is cut). */

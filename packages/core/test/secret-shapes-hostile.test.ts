@@ -94,6 +94,28 @@ describe('a very long text is searched or refused, never a crash', () => {
     expect([out.includes('admin'), out.includes('hun'), out.includes('ter2'), out.includes('characters not shown')]).toEqual([false, false, false, true]);
   });
 
+  // a minified script has no whitespace: the URL that stands early in it is no reason to drop the 8 MB that follow it
+  const MINIFIED = 'f(1);'.repeat(1_700_000);
+  const noSpaceUrlAtTheCap = (offset: number): string => `${MINIFIED.slice(0, BOUND - offset)}${URL}${'tail;'.repeat(100)}`;
+
+  it('redactText masks what its rules find in a text with no whitespace over the cap, and keeps the rest up to the cut', () => {
+    const out = redactText(`fetch("https://ci:hunter2@api.test/a?token=abc");${MINIFIED}`);
+    expect([out.startsWith('fetch("https://REDACTED@api.test/a?token=REDACTED");'), out.includes('hunter2'), out.includes('abc'), out.length > 7_900_000, out.endsWith('characters not shown: too long to search for secrets]')]).toEqual([
+      true,
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  it.each([8, 12, 16, 19, 21, 22, 25])('redactText keeps no part of the user info of a URL that the cap cuts, %i characters into it, in a text with no whitespace', (offset) => {
+    const out = redactText(noSpaceUrlAtTheCap(offset));
+    expect([out.includes('admin'), out.includes('hun'), out.includes('ter2'), out.includes('characters not shown')]).toEqual([false, false, false, true]);
+    // the text before the URL stays
+    expect(out.length > 7_900_000).toBe(true);
+  });
+
   it('redactText masks the user info of a URL that ends before the cap, and cuts after it (a positive control)', () => {
     const out = redactText(urlAtTheCap(60));
     expect([out.includes('https://REDACTED@db.test/'), out.includes('hun'), out.includes('characters not shown')]).toEqual([true, false, true]);
