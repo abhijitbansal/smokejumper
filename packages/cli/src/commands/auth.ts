@@ -13,6 +13,7 @@ import {
   EndpointError,
   endpointOf,
   importFromChrome,
+  INTERRUPTED,
   NO_ANSWER,
   NOT_ALLOWED,
   NothingSaved,
@@ -190,6 +191,8 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     }
     hung = read.hung;
     io.err(`${TURN_OFF_HINT}\n`);
+    // a signal that arrived after the read, while the tab was closed or Chrome disconnected: no still means no
+    if (interrupt.signal.aborted) return nothingSaved(io, INTERRUPTED);
     if (read.unread > 0) io.err(`warning: the localStorage of ${read.unread} kept origin(s) could not be read\n`);
     return save(target, read, 'chrome', io, deps);
   });

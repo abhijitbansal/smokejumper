@@ -737,6 +737,29 @@ describe('ending the command', () => {
     },
   );
 
+  it('Ctrl-C after the read, while Chrome is disconnected, still saves nothing', async () => {
+    const cwd = await project();
+    const chrome = signedIn();
+    const f = fakeIo(cwd);
+    const before = process.listeners('SIGINT');
+    const connect: CdpConnect = async (address) => {
+      const connection = await chrome.connect(address);
+      return {
+        ...connection,
+        close: () => {
+          process.listeners('SIGINT').filter((listener) => !before.includes(listener))[0]?.('SIGINT');
+          return connection.close();
+        },
+      };
+    };
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect }, f)).toBe(1);
+
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(f.stdout()).toBe('');
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+  });
+
   it('a disconnect that never ends saves, then ends the process with the exit code', async () => {
     const cwd = await project();
     const chrome = reached(signedIn().connect);
