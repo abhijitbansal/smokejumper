@@ -310,6 +310,66 @@ describe('an existing state file is replaced only by a sign-in that passed the c
   });
 });
 
+/** A check browser whose page answers `status` and stays on the address asked. */
+const answering =
+  (status: number, held: unknown = { cookies: [cookie('127.0.0.1', 'after')], origins: [] }) =>
+  async (): Promise<Browser> => {
+    const page = {
+      goto: async () => ({ status: () => status }),
+      url: () => `${ORIGIN}/app`,
+      waitForLoadState: async () => {},
+    };
+    return {
+      newContext: async () => ({ newPage: async () => page, storageState: async () => held, close: async () => {} }),
+      close: async () => {},
+    } as unknown as Browser;
+  };
+
+describe('a page that answers the check with an error status', () => {
+  const check = async (status: number, file: 'with a file' | 'with no file') => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    if (file === 'with a file') await withOldState(cwd);
+    const f = fakeIo(cwd);
+    const code = await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: answering(status) }, f);
+    const saved = await readFile(join(cwd, '.auth', 'user.json'), 'utf8').catch(() => undefined);
+    return { code, saved, stderr: f.stderr() };
+  };
+
+  it.each([400, 404, 429, 500, 502, 503])('%i leaves an existing state file as it was, exit 1', async (status) => {
+    const { code, saved, stderr } = await check(status, 'with a file');
+
+    expect(code).toBe(1);
+    expect(saved).toBe(OLD);
+    expect(stderr).toContain(
+      `error: could not confirm the sign-in for ${ORIGIN} (it answered with an HTTP error, a status of 400 or more), so .auth/user.json was left as it was: run this again once the page answers, give --base-url a page that does, or delete the file; nothing saved\n`,
+    );
+  });
+
+  it.each([400, 500])('%i with no file there saves what was read, with a line that says so', async (status) => {
+    const { code, saved, stderr } = await check(status, 'with no file');
+
+    expect(code).toBe(0);
+    // what was read before the visit, not what the failed visit held
+    expect(JSON.parse(saved!).cookies.map((c: { value: string }) => c.value)).toEqual(['v1']);
+    expect(stderr).toContain(`warning: saved, but could not confirm the sign-in: ${ORIGIN} answered with an HTTP error\n`);
+  });
+
+  it.each([200, 399])('%i passes and replaces the file (control)', async (status) => {
+    const { code, saved } = await check(status, 'with a file');
+
+    expect(code).toBe(0);
+    expect(JSON.parse(saved!).cookies.map((c: { value: string }) => c.value)).toEqual(['after']);
+  });
+
+  it.each([401, 403])('%i is still a refusal: nothing is saved with no file either', async (status) => {
+    const { code, saved, stderr } = await check(status, 'with no file');
+
+    expect(code).toBe(1);
+    expect(saved).toBeUndefined();
+    expect(stderr).toContain('it answers 401 or 403');
+  });
+});
+
 describe('what exits 2', () => {
   it('a name that is no key of auth exits 2 and lists the keys', async () => {
     const cwd = await project("{ user: { storageState: 'a.json' }, admin: { storageState: 'b.json' } }");

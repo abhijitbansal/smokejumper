@@ -10,7 +10,7 @@ export type VerifyOutcome =
   | { kind: 'skipped' }
   | { kind: 'refused'; why: 'login' | 'offsite' | 'denied' }
   | { kind: 'unloadable' }
-  | { kind: 'unconfirmed'; why: 'did-not-load' | 'no-browser' | 'unreadable' };
+  | { kind: 'unconfirmed'; why: 'did-not-load' | 'error-status' | 'no-browser' | 'unreadable' };
 
 /** The outcomes that neither pass nor refuse a sign-in. */
 export type NotConfirmed = Extract<VerifyOutcome, { kind: 'skipped' | 'unconfirmed' }>;
@@ -19,6 +19,8 @@ export type NotConfirmed = Extract<VerifyOutcome, { kind: 'skipped' | 'unconfirm
 const NETWORK_IDLE_MS = 5000;
 /** HTTP statuses of the checked page that say the state does not sign in. */
 const DENIED: ReadonlySet<number> = new Set([401, 403]);
+/** From here on an answer is an error: it does not say whether the state signs in, so it passes nothing. */
+const FIRST_ERROR_STATUS = 400;
 
 /** False when baseURL's own path is a login path (any letter case, trailing slash ignored): the check would refuse by design. */
 export function shouldVerify(baseURL: string, loginPaths: readonly string[]): boolean {
@@ -67,6 +69,7 @@ export async function verifySignIn(input: {
     if (landing === 'redirected-to-login') return { kind: 'refused', why: 'login' };
     if (landing === 'redirected-offsite') return { kind: 'refused', why: 'offsite' };
     if (status !== undefined && DENIED.has(status)) return { kind: 'refused', why: 'denied' };
+    if (status !== undefined && status >= FIRST_ERROR_STATUS) return { kind: 'unconfirmed', why: 'error-status' };
     try {
       return { kind: 'ok', state: await context.storageState({ indexedDB }) };
     } catch {
@@ -123,6 +126,7 @@ export function warningSentence(outcome: NotConfirmed, origin: string): string {
   }
   const why = {
     'did-not-load': `saved, but could not confirm the sign-in: ${origin} did not load`,
+    'error-status': `saved, but could not confirm the sign-in: ${origin} answered with an HTTP error`,
     'no-browser': `saved, but could not confirm the sign-in at ${origin}: the browser for the check did not start (npx playwright install chromium)`,
     unreadable: `saved, but could not read the sign-in back after the check at ${origin}`,
   };
@@ -132,6 +136,10 @@ export function warningSentence(outcome: NotConfirmed, origin: string): string {
 const NOT_CONFIRMED = {
   skipped: ['baseURL is itself a login page, so it was not visited', 'give --base-url a page behind the sign-in'],
   'did-not-load': ['it did not load', 'start the app and run this again'],
+  'error-status': [
+    'it answered with an HTTP error, a status of 400 or more',
+    'run this again once the page answers, give --base-url a page that does',
+  ],
   'no-browser': ['the browser for the check did not start', 'install it with: npx playwright install chromium'],
   unreadable: ['the sign-in could not be read back', 'run this again'],
 } as const;
