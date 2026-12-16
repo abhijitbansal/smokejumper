@@ -197,6 +197,19 @@ describe('cookiesOf', () => {
     expect(cookiesOf(cookies, origins).map((x) => x.value)).toEqual(kept);
   });
 
+  it.each([
+    ['of the kept origin’s own site', 'https://example.test', true],
+    ['of the kept host itself', 'https://app.example.test', true],
+    ['set inside another site', 'https://other-site.test', false],
+    ['of a lookalike of the site', 'https://ample.test', false],
+    ['of the same domain over another scheme', 'http://example.test', false],
+    ['with a key that is no site', 'null', false],
+  ])('a partitioned cookie %s: partition %s, kept %s', (_what, partitionKey, isKept) => {
+    const partitioned = { ...c('app.example.test'), partitionKey };
+
+    expect(cookiesOf([partitioned], [ORIGIN])).toEqual(isKept ? [partitioned] : []);
+  });
+
   const label = fc.stringMatching(/^[a-z]{2,8}$/);
   prop.prop([
     fc.record({ a: label, b: label, x: label }).filter(({ a, b, x }) => x !== a && x !== b),

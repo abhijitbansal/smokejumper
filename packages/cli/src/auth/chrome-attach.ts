@@ -136,14 +136,27 @@ function checkEndpoint(endpoint: string): string {
   return endpoint;
 }
 
+/** Whether `origin` belongs to `site` (a partition key, `scheme://domain`): the same scheme, that host or one under it. */
+function isInSite(origin: URL, site: string): boolean {
+  if (!URL.canParse(site)) return false;
+  const { protocol, hostname } = new URL(site);
+  return origin.protocol === protocol && (origin.hostname === hostname || origin.hostname.endsWith(`.${hostname}`));
+}
+
 /**
  * The cookies the kept origins would be sent: a domain cookie (".example.test") covers that host and its subdomains, a
  * host-only cookie (no leading dot) only its exact host. No path rule (a sign-in cookie may sit under /admin) and no
- * port rule. Playwright's context.cookies(urls) also lets a parent's host-only cookie through, so it is not used.
+ * port rule. A partitioned cookie is kept only when the site it was set in is that of a kept origin. Playwright's
+ * context.cookies(urls) also lets a parent's host-only cookie through, so it is not used.
  */
-export function cookiesOf<C extends { domain?: string }>(cookies: readonly C[], origins: readonly string[]): C[] {
-  const hosts = origins.map((origin) => new URL(origin).hostname);
+export function cookiesOf<C extends { domain?: string; partitionKey?: string }>(
+  cookies: readonly C[],
+  origins: readonly string[],
+): C[] {
+  const kept = origins.map((origin) => new URL(origin));
+  const hosts = kept.map((url) => url.hostname);
   return cookies.filter((cookie) => {
+    if (cookie.partitionKey !== undefined && !kept.some((url) => isInSite(url, cookie.partitionKey as string))) return false;
     const domain = cookie.domain ?? '';
     if (domain === '' || domain === '.') return false;
     if (!domain.startsWith('.')) return hosts.includes(domain);
