@@ -3,8 +3,10 @@
 // no error carries the text of a browser error: a protocol error can quote a cookie (D276).
 import { readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
-import { chromium } from 'playwright';
 import type { StorageState } from '@smokejumper/core';
+import { browserAddressAt, connectCdp, type CdpConnect, type CdpConnection, type CdpMessage } from './cdp';
+
+export type { CdpConnect } from './cdp';
 
 export const CHROME_NOT_OPEN =
   'Chrome is not open for this, or remote debugging is off: open chrome://inspect/#remote-debugging in Chrome 144 or later, turn it on, then run this again.';
@@ -15,6 +17,7 @@ export const ALLOW_PROMPT = 'Chrome will ask to allow remote debugging: choose A
 export const NO_ANSWER = 'no answer from Chrome: look for the Allow dialog in a Chrome window, then run this again';
 export const NOT_ALLOWED = 'Chrome did not allow the connection';
 export const READ_TOO_SLOW = 'Chrome took too long to answer';
+export const NOT_LOCAL = 'the endpoint did not give a Chrome address on this computer';
 export const ENDPOINT_HINT =
   '--endpoint is a port, or a ws:// or http:// address on this computer (127.0.0.1, localhost or [::1])';
 export const CONNECT_TIMEOUT_MS = 60_000;
@@ -117,7 +120,8 @@ function checkEndpoint(endpoint: string): string {
   if (/^\d+$/.test(endpoint)) {
     const port = Number(endpoint);
     if (!isPort(port)) throw new EndpointError();
-    return `http://127.0.0.1:${port}`;
+    // the form Chrome's remote-debugging toggle serves: it has no /json/version to ask
+    return `ws://127.0.0.1:${port}/devtools/browser`;
   }
   let url: URL;
   try {
@@ -145,28 +149,6 @@ export function cookiesOf<C extends { domain?: string }>(cookies: readonly C[], 
   });
 }
 
-// The members of Playwright's Browser, BrowserContext and Page that the import uses, so a fake needs no cast.
-export interface CdpPage {
-  route(url: string, handler: (route: CdpRoute) => unknown): Promise<unknown>;
-  goto(url: string, options: { waitUntil: 'domcontentloaded' }): Promise<unknown>;
-  evaluate<T>(fn: () => T): Promise<T>;
-  close(): Promise<void>;
-}
-export interface CdpRoute {
-  fulfill(response: { status: number; contentType: string; body: string }): Promise<void>;
-}
-export interface CdpContext {
-  newPage(): Promise<CdpPage>;
-  cookies(): Promise<StorageState['cookies']>;
-}
-export interface CdpBrowser {
-  contexts(): CdpContext[];
-  close(): Promise<void>;
-}
-export type CdpConnect = (endpoint: string, options: { timeout: 0; noDefaults: true }) => Promise<CdpBrowser>;
-
-const connectOverCdp: CdpConnect = (endpoint, options) => chromium.connectOverCDP(endpoint, options);
-
 /** `work`, or the error `onTimeout` makes after `ms`. The timer is cleared on every path. */
 async function within<T>(work: Promise<T>, ms: number, onTimeout: () => NothingSaved): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -185,14 +167,21 @@ const isRefused = (error: unknown): boolean => {
   return failed?.code === 'ECONNREFUSED' || String(failed?.message).includes('ECONNREFUSED');
 };
 
-/** connect() raced against our own timer. Playwright's 30 s would fire before a person finds the Allow dialog, so it is off. */
-async function connectWithin(connect: CdpConnect, endpoint: string, timeoutMs: number): Promise<CdpBrowser> {
+/** The ws: address of `endpoint`. An http: one is asked for it, and what it names must be on this computer. */
+async function socketAddressOf(endpoint: string): Promise<string> {
+  if (new URL(endpoint).protocol !== 'http:') return endpoint;
+  const named = await browserAddressAt(endpoint);
+  if (!named?.startsWith('ws:') || !isLoopbackAddress(named)) throw new NothingSaved(NOT_LOCAL);
+  return named;
+}
+
+/** The connection raced against our own timer: a person may take a while to find the Allow dialog. */
+async function connectWithin(connect: CdpConnect, endpoint: string, timeoutMs: number): Promise<CdpConnection> {
   let gaveUp = false;
-  // noDefaults: this is the person's everyday browser, so Playwright must not redirect its downloads or force focus and media settings.
-  const pending = connect(endpoint, { timeout: 0, noDefaults: true });
+  const pending = socketAddressOf(endpoint).then(connect);
   // An answer after we gave up is disconnected, never used.
   pending.then(
-    (late) => (gaveUp ? late.close().catch(() => {}) : undefined),
+    (late) => (gaveUp ? late.close() : undefined),
     () => {},
   );
   try {
@@ -208,17 +197,6 @@ async function connectWithin(connect: CdpConnect, endpoint: string, timeoutMs: n
   }
 }
 
-const EMPTY_PAGE = { status: 200, contentType: 'text/html', body: '<!doctype html><title></title>' };
-
-/** localStorage of the page's origin as Playwright saves it; a page that may not use storage gives none. Runs in the page. */
-const readLocalStorage = (): Array<{ name: string; value: string }> => {
-  try {
-    return Object.keys(localStorage).map((name) => ({ name, value: localStorage.getItem(name) ?? '' }));
-  } catch {
-    return [];
-  }
-};
-
 /** `step`, with any error it throws replaced by the fixed sentence `why`. */
 async function orNothingSaved<T>(why: string, step: () => T | Promise<T>): Promise<T> {
   try {
@@ -228,38 +206,113 @@ async function orNothingSaved<T>(why: string, step: () => T | Promise<T>): Promi
   }
 }
 
+const EMPTY_ANSWER = {
+  responseCode: 200,
+  responseHeaders: [{ name: 'content-type', value: 'text/html' }],
+  body: Buffer.from('<!doctype html><title></title>').toString('base64'),
+};
+
 /**
- * Storage of each kept origin, read in `page`: it visits `<origin>/` and reads localStorage there. Every request of the
- * page is answered with an empty document, so no request reaches the site, no script of the site runs, and a redirect
- * never happens. Not covered: page.route does not see what a service worker the site installed in this Chrome answers.
- * IndexedDB is not read.
+ * Attaches to the tab of the read and to no other, and keeps it from the site: a service worker of the site is bypassed
+ * and every request of the tab is answered here with an empty document, so no script of the site runs and a redirect
+ * never happens.
  */
-async function readStorage(page: CdpPage, origins: readonly string[]): Promise<StorageState['origins']> {
-  await orNothingSaved('Chrome could not be read', () => page.route('**/*', (route) => route.fulfill(EMPTY_PAGE)));
+async function prepareTab(connection: CdpConnection, targetId: string): Promise<string> {
+  const { sessionId } = (await connection.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
+  connection.on('Fetch.requestPaused', (paused, from) => {
+    if (from !== sessionId) return;
+    // the tab may be closing: an answer that is no longer wanted is not an error
+    connection.send('Fetch.fulfillRequest', { requestId: paused.requestId, ...EMPTY_ANSWER }, sessionId).catch(() => {});
+  });
+  await connection.send('Network.enable', {}, sessionId);
+  await connection.send('Network.setBypassServiceWorker', { bypass: true }, sessionId);
+  await connection.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, sessionId);
+  await connection.send('Page.enable', {}, sessionId);
+  await connection.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
+  return sessionId;
+}
+
+/** Run in the page: its origin, and its localStorage as Playwright saves it (null where storage may not be used). */
+const READ_STORAGE = `(() => {
+  let entries = null;
+  try { entries = Object.keys(localStorage).map((name) => ({ name, value: localStorage.getItem(name) ?? '' })); } catch {}
+  return { origin: location.origin, entries };
+})()`;
+
+interface PageStorage {
+  origin: string;
+  entries: Array<{ name: string; value: string }> | null;
+}
+
+/**
+ * localStorage of each kept origin, read in the tab of `sessionId`, which visits `<origin>/`. What a page says is another
+ * origin is not filed under the one asked for. `unread` counts the origins that could not be read. IndexedDB is not read.
+ */
+async function readStorage(
+  connection: CdpConnection,
+  sessionId: string,
+  origins: readonly string[],
+): Promise<{ origins: StorageState['origins']; unread: number }> {
+  const loads = new Set<unknown>();
+  let wake = (): void => {};
+  connection.on('Page.lifecycleEvent', (event, from) => {
+    if (from !== sessionId || event.name !== 'load') return;
+    loads.add(event.loaderId);
+    wake();
+  });
   const found: StorageState['origins'] = [];
+  let unread = 0;
   for (const origin of origins) {
-    await orNothingSaved('the page did not open in Chrome', () => page.goto(`${origin}/`, { waitUntil: 'domcontentloaded' }));
-    // storage that cannot be read counts as none
-    const entries = await page.evaluate(readLocalStorage).catch(() => []);
-    if (entries.length > 0) found.push({ origin, localStorage: entries });
+    const { loaderId, errorText } = await orNothingSaved('the page did not open in Chrome', () =>
+      connection.send('Page.navigate', { url: `${origin}/` }, sessionId),
+    );
+    if (errorText) throw new NothingSaved('the page did not open in Chrome');
+    // the load of this navigation, not one still on its way from the page before
+    while (!loads.has(loaderId)) await new Promise<void>((done) => (wake = done));
+    const page = await connection.send('Runtime.evaluate', { expression: READ_STORAGE, returnByValue: true }, sessionId).then(
+      (reply) => (reply.result as { value?: PageStorage }).value,
+      () => undefined,
+    );
+    if (page?.origin !== origin || !page.entries) unread += 1;
+    else if (page.entries.length > 0) found.push({ origin, localStorage: page.entries });
   }
-  return found;
+  return { origins: found, unread };
+}
+
+type StateCookie = StorageState['cookies'][number];
+type CdpCookie = Omit<StateCookie, 'sameSite' | 'partitionKey'> & {
+  sameSite?: StateCookie['sameSite'];
+  partitionKey?: { topLevelSite: string; hasCrossSiteAncestor: boolean };
+};
+
+/** A cookie of `Storage.getCookies` in the shape of a Playwright storage state. */
+function toStateCookie(read: CdpCookie): StateCookie {
+  const { name, value, domain, path, expires, httpOnly, secure, sameSite = 'Lax', partitionKey } = read;
+  const cookie = { name, value, domain, path, expires, httpOnly, secure, sameSite };
+  if (!partitionKey) return cookie;
+  const partitioned = { ...cookie, partitionKey: partitionKey.topLevelSite, _crHasCrossSiteAncestor: partitionKey.hasCrossSiteAncestor };
+  return partitioned;
 }
 
 /**
  * Closes the tab of the read, waiting for one Chrome is still opening: after the disconnect nothing can reach it. Given
  * up after TAB_CLOSE_WAIT_MS, and then the tab may stay open.
  */
-async function closeTab(opening: Promise<CdpPage> | undefined): Promise<void> {
+async function closeTab(connection: CdpConnection, opening: Promise<string> | undefined): Promise<void> {
   if (!opening) return;
-  const closed = opening.then((page) => page.close());
+  const closed = opening.then((targetId) => connection.send('Target.closeTarget', { targetId }));
   await within(closed, TAB_CLOSE_WAIT_MS, () => new NothingSaved(READ_TOO_SLOW)).catch(() => {});
 }
 
+export type ChromeRead = Pick<StorageState, 'cookies' | 'origins'> & {
+  /** kept origins whose localStorage could not be read */
+  unread: number;
+};
+
 /**
- * Reads the default context of the connected Chrome through one tab, opened and closed here, and returns cookies and
- * localStorage cut down to `origins`. No other tab is opened or closed. The whole read, the tab included, is cut at
- * `readTimeoutMs`. `browser.close()` over CDP disconnects; Chrome keeps running.
+ * Reads the default profile of the connected Chrome: cookies from the browser, and localStorage through one tab opened and
+ * closed here, both cut down to `origins`. No other tab is attached, opened or closed. The whole read, the tab included,
+ * is cut at `readTimeoutMs`. Closing the connection leaves Chrome running.
  */
 export async function importFromChrome(input: {
   connect?: CdpConnect;
@@ -267,21 +320,23 @@ export async function importFromChrome(input: {
   origins: readonly string[];
   timeoutMs?: number;
   readTimeoutMs?: number;
-}): Promise<Pick<StorageState, 'cookies' | 'origins'>> {
-  const { connect = connectOverCdp, endpoint, origins } = input;
-  const browser = await connectWithin(connect, endpoint, input.timeoutMs ?? CONNECT_TIMEOUT_MS);
+}): Promise<ChromeRead> {
+  const { connect = connectCdp, endpoint, origins } = input;
+  const connection = await connectWithin(connect, endpoint, input.timeoutMs ?? CONNECT_TIMEOUT_MS);
   try {
-    const context = (await orNothingSaved('Chrome could not be read', () => browser.contexts()))[0];
-    if (!context) throw new NothingSaved('Chrome gave no profile to read');
-    let opening: Promise<CdpPage> | undefined;
+    let opening: Promise<string> | undefined;
     let over = false;
-    const read = async () => {
-      const page = await orNothingSaved('Chrome did not open a tab for the page', () => (opening = context.newPage()));
+    const read = async (): Promise<ChromeRead> => {
+      const targetId = await orNothingSaved(
+        'Chrome did not open a tab for the page',
+        () => (opening = connection.send('Target.createTarget', { url: 'about:blank', background: true }).then((made) => made.targetId as string)),
+      );
       // a tab that opened after the time ran out is closed below, not used
       if (over) throw new NothingSaved(READ_TOO_SLOW);
-      const storage = await readStorage(page, origins);
-      const cookies = await orNothingSaved('Chrome could not be read', () => context.cookies());
-      return { origins: storage, cookies: cookiesOf(cookies, origins) };
+      const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId));
+      const storage = await readStorage(connection, sessionId, origins);
+      const { cookies } = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
+      return { ...storage, cookies: cookiesOf((cookies as CdpCookie[]).map(toStateCookie), origins) };
     };
     const work = read();
     work.catch(() => {}); // when the timer wins, closing the tab ends this too
@@ -289,9 +344,9 @@ export async function importFromChrome(input: {
       return await within(work, input.readTimeoutMs ?? READ_TIMEOUT_MS, () => new NothingSaved(READ_TOO_SLOW));
     } finally {
       over = true;
-      await closeTab(opening);
+      await closeTab(connection, opening);
     }
   } finally {
-    await browser.close().catch(() => {});
+    await connection.close().catch(() => {});
   }
 }

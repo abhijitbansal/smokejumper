@@ -74,9 +74,9 @@ function reached(connect: CdpConnect): { connect: CdpConnect; called: Promise<vo
   const called = new Promise<void>((resolve) => (hit = resolve));
   return {
     called,
-    connect: (endpoint, options) => {
+    connect: (address) => {
       hit();
-      return connect(endpoint, options);
+      return connect(address);
     },
   };
 }
@@ -118,12 +118,13 @@ describe('what is saved and printed', () => {
 
   it.each([
     ['connect', 1],
-    ['contexts', 1],
-    ['newPage', 1],
-    ['route', 1],
-    ['goto', 1],
+    ['createTarget', 1],
+    ['attach', 1],
+    ['intercept', 1],
+    ['navigate', 1],
     ['evaluate', 0],
     ['cookies', 1],
+    ['closeTarget', 0],
     ['close', 0],
   ] as const)('prints nothing of a browser error thrown at %s, also with --verbose (exit %i)', async (failAt, code) => {
     const cwd = await project();
@@ -312,7 +313,7 @@ describe('what exits 2', () => {
     expect(await run(['nope'], { connect: chrome.connect }, f)).toBe(2);
 
     expect(f.stderr()).toBe('error: unknown auth state "nope"; accepted names (config.auth keys): user, admin\n');
-    expect(chrome.log.connectOptions).toEqual([]);
+    expect(chrome.log.addresses).toEqual([]);
   });
 
   it('a name that is only a property of every object is no key', async () => {
@@ -349,7 +350,7 @@ describe('what exits 2', () => {
     expect(await run(['user', '--origin', origin], { connect: chrome.connect }, f)).toBe(2);
 
     expect(f.stderr()).toBe(`error: --origin "${origin}" ${ORIGIN_RULE}\n`);
-    expect(chrome.log.connectOptions).toEqual([]);
+    expect(chrome.log.addresses).toEqual([]);
   });
 
   it('--base-url that is not http(s) exits 2 with the typed value redacted', async () => {
@@ -368,7 +369,7 @@ describe('what exits 2', () => {
     expect(await run(args, { connect: chrome.connect }, f)).toBe(2);
 
     expect(f.stderr()).toBe(`error: ${ENDPOINT_HINT}\n`);
-    expect(chrome.log.connectOptions).toEqual([]);
+    expect(chrome.log.addresses).toEqual([]);
   });
 
   it.each([{ DEBUG: 'pw:protocol' }, { DEBUG_FILE: '/tmp/x' }, { PWDEBUG: '1' }])(
@@ -380,7 +381,7 @@ describe('what exits 2', () => {
       expect(await run(['user', '--endpoint', '9222'], { connect: chrome.connect }, f)).toBe(2);
 
       expect(f.stderr()).toBe(`error: ${DEBUG_REFUSAL}\n`);
-      expect(chrome.log.connectOptions).toEqual([]);
+      expect(chrome.log.addresses).toEqual([]);
     },
   );
 
@@ -416,7 +417,7 @@ describe('where the sign-in may go, and what is said before it is read', () => {
       expect(await run(['user', '--endpoint', '9222'], { connect: chrome.connect }, f)).toBe(2);
 
       expect(f.stderr()).toBe(`error: ${REMOTE_BROWSER_REFUSAL}\n`);
-      expect(chrome.log.connectOptions).toEqual([]);
+      expect(chrome.log.addresses).toEqual([]);
     },
   );
 
@@ -438,9 +439,9 @@ describe('where the sign-in may go, and what is said before it is read', () => {
     await run(
       ['user', '--endpoint', '9222', '--origin', 'https://a.test'],
       {
-        connect: (endpoint, options) => {
+        connect: (address) => {
           saidAtConnect = f.stderr();
-          return chrome.connect(endpoint, options);
+          return chrome.connect(address);
         },
       },
       f,
@@ -464,9 +465,9 @@ describe('finding and reaching Chrome', () => {
     const code = await run(
       ['user'],
       {
-        connect: (endpoint, options) => {
-          endpoints.push(endpoint);
-          return chrome.connect(endpoint, options);
+        connect: (address) => {
+          endpoints.push(address);
+          return chrome.connect(address);
         },
         readFile: (path) => {
           read.push(path);
@@ -532,7 +533,7 @@ describe('finding and reaching Chrome', () => {
   });
 
   it('a slow read exits 1 at 30 seconds and does not end the process by hand', async () => {
-    const chrome = reached(fakeChrome({ hangAt: 'goto' }).connect);
+    const chrome = reached(fakeChrome({ hangAt: 'navigate' }).connect);
     const exits: number[] = [];
     const cwd = await project();
     const f = fakeIo(cwd);

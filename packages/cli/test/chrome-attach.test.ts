@@ -138,7 +138,7 @@ describe('the lookup', () => {
   });
 
   it.each([
-    [{ endpoint: '9333', dir: null }, 'http://127.0.0.1:9333'],
+    [{ endpoint: '9333', dir: null }, 'ws://127.0.0.1:9333/devtools/browser'],
     [{ endpoint: 'ws://127.0.0.1:9333/devtools/browser/x', dir: null }, 'ws://127.0.0.1:9333/devtools/browser/x'],
     [{ endpoint: 'http://localhost:9333', dir: null }, 'http://localhost:9333'],
     [{ endpoint: 'ws://[::1]:9333/devtools/browser/x', dir: null }, 'ws://[::1]:9333/devtools/browser/x'],
@@ -247,16 +247,58 @@ describe('importFromChrome', () => {
   it('answers every request of its tab with an empty page', async () => {
     const { log, connect } = fakeChrome();
     await run(connect);
-    const answers: unknown[] = [];
 
-    await log.routeHandler?.({
-      fulfill: async (response) => {
-        answers.push(response);
+    log.emit('Fetch.requestPaused', { requestId: 'r1' });
+
+    expect(log.sent.find((c) => c.method === 'Fetch.enable')?.params).toEqual({ patterns: [{ urlPattern: '*' }] });
+    const answered = log.sent.filter((c) => c.method === 'Fetch.fulfillRequest');
+    expect(answered.map((c) => c.params)).toEqual([
+      {
+        requestId: 'r1',
+        responseCode: 200,
+        responseHeaders: [{ name: 'content-type', value: 'text/html' }],
+        body: Buffer.from('<!doctype html><title></title>').toString('base64'),
       },
+    ]);
+  });
+
+  it('attaches to the tab it opened and to no other, and bypasses service workers before its first visit', async () => {
+    const { log, connect } = fakeChrome();
+
+    await run(connect);
+
+    const sent = log.sent.map((c) => c.method);
+    expect(sent.filter((method) => method.startsWith('Target.'))).toEqual([
+      'Target.createTarget',
+      'Target.attachToTarget',
+      'Target.closeTarget',
+    ]);
+    expect(log.sent.find((c) => c.method === 'Target.attachToTarget')?.params).toEqual({ targetId: 'tab-of-the-read', flatten: true });
+    expect(sent.indexOf('Network.setBypassServiceWorker')).toBeLessThan(sent.indexOf('Page.navigate'));
+  });
+
+  it('counts an origin whose page says it is another one as not read, and files nothing under it', async () => {
+    const entry = [{ name: 'a', value: '1' }];
+    const { connect } = fakeChrome({
+      storage: { [ORIGIN]: entry, [OTHER]: entry },
+      movedTo: { [OTHER]: 'https://elsewhere.test' },
     });
 
-    expect(log.routes).toEqual(['**/*']);
-    expect(answers).toEqual([{ status: 200, contentType: 'text/html', body: '<!doctype html><title></title>' }]);
+    const state = await run(connect, [ORIGIN, OTHER]);
+
+    expect(state.origins.map((o) => o.origin)).toEqual([ORIGIN]);
+    expect(state.unread).toBe(1);
+  });
+
+  it('gives a partitioned cookie the shape of a Playwright storage state', async () => {
+    const partitionKey = { topLevelSite: 'https://example.test', hasCrossSiteAncestor: false };
+    const { connect } = fakeChrome({ cookies: [{ ...cookie('.example.test', 'p'), partitionKey }] });
+
+    const state = await run(connect);
+
+    expect(state.cookies).toEqual([
+      { ...cookie('.example.test', 'p'), partitionKey: 'https://example.test', _crHasCrossSiteAncestor: false },
+    ]);
   });
 
   it('leaves out an origin with no storage', async () => {
@@ -273,14 +315,15 @@ describe('importFromChrome', () => {
     const state = await run(connect);
 
     expect(state.origins).toEqual([]);
+    expect(state.unread).toBe(1);
   });
 
-  it("connects with Playwright's timeout off and its defaults off", async () => {
+  it('connects to the address it was given', async () => {
     const { log, connect } = fakeChrome();
 
     await run(connect);
 
-    expect(log.connectOptions).toEqual([{ timeout: 0, noDefaults: true }]);
+    expect(log.addresses).toEqual([ENDPOINT]);
   });
 
   it.each([
@@ -318,9 +361,9 @@ describe('importFromChrome', () => {
     vi.useFakeTimers();
     const { log, connect } = fakeChrome();
     let release = (): void => {};
-    const late: CdpConnect = (endpoint, options) =>
+    const late: CdpConnect = (address) =>
       new Promise((resolve) => {
-        release = () => resolve(connect(endpoint, options));
+        release = () => resolve(connect(address));
       });
     const { error } = rejectionOf(run(late));
     await vi.advanceTimersByTimeAsync(60_000);
@@ -334,7 +377,7 @@ describe('importFromChrome', () => {
 
   it('a navigation that never ends is cut at readTimeoutMs, with the tab closed and Chrome disconnected', async () => {
     vi.useFakeTimers();
-    const { log, connect } = fakeChrome({ hangAt: 'goto' });
+    const { log, connect } = fakeChrome({ hangAt: 'navigate' });
     const { error, settled } = rejectionOf(run(connect));
 
     await vi.advanceTimersByTimeAsync(29_999);
@@ -346,33 +389,14 @@ describe('importFromChrome', () => {
     expect(log).toMatchObject({ pagesClosed: 1, userTabClosed: 0, browserClosed: 1 });
   });
 
-  /** A fake whose tab opens only when the test says so. */
-  function slowTab() {
-    const fake = fakeChrome();
-    let release = (): void => {};
-    const connect: CdpConnect = async (endpoint, options) => {
-      const browser = await fake.connect(endpoint, options);
-      const context = browser.contexts()[0]!;
-      const slow = {
-        cookies: () => context.cookies(),
-        newPage: () =>
-          new Promise<Awaited<ReturnType<typeof context.newPage>>>((resolve) => {
-            release = () => resolve(context.newPage());
-          }),
-      };
-      return { contexts: () => [slow], close: () => browser.close() };
-    };
-    return { log: fake.log, connect, release: () => release() };
-  }
-
   it('a tab that opens just after the limit is closed before Chrome is disconnected, and is not used', async () => {
     vi.useFakeTimers();
-    const { log, connect, release } = slowTab();
+    const { log, connect } = fakeChrome({ hangAt: 'createTarget' });
     const { error, settled } = rejectionOf(run(connect));
     await vi.advanceTimersByTimeAsync(31_000);
     expect(log).toMatchObject({ browserClosed: 0, pagesClosed: 0 });
 
-    release();
+    log.openHeldTab();
     await vi.advanceTimersByTimeAsync(0);
 
     expect(settled()).toBe(true);
@@ -382,7 +406,7 @@ describe('importFromChrome', () => {
 
   it('a tab that has not opened 5 seconds after the limit is given up, and Chrome is disconnected', async () => {
     vi.useFakeTimers();
-    const { log, connect } = slowTab();
+    const { log, connect } = fakeChrome({ hangAt: 'createTarget' });
     const { error, settled } = rejectionOf(run(connect));
 
     await vi.advanceTimersByTimeAsync(34_999);
@@ -394,10 +418,10 @@ describe('importFromChrome', () => {
   });
 
   it.each([
-    ['contexts', 'Chrome could not be read; nothing saved'],
-    ['newPage', 'Chrome did not open a tab for the page; nothing saved'],
-    ['route', 'Chrome could not be read; nothing saved'],
-    ['goto', 'the page did not open in Chrome; nothing saved'],
+    ['createTarget', 'Chrome did not open a tab for the page; nothing saved'],
+    ['attach', 'Chrome could not be read; nothing saved'],
+    ['intercept', 'Chrome could not be read; nothing saved'],
+    ['navigate', 'the page did not open in Chrome; nothing saved'],
     ['cookies', 'Chrome could not be read; nothing saved'],
   ] as const)('a failure at %s gives its fixed sentence and still disconnects', async (failAt, message) => {
     const { log, error } = failure({ failAt });
@@ -405,21 +429,6 @@ describe('importFromChrome', () => {
     expect((await error).message).toBe(message);
     expect(log.browserClosed).toBe(1);
     expect(log.pagesClosed).toBe(log.pagesOpened);
-  });
-
-  it('a browser with no context ends with its fixed sentence', async () => {
-    let closed = 0;
-    const empty: CdpConnect = async () => ({
-      contexts: () => [],
-      close: async () => {
-        closed += 1;
-      },
-    });
-
-    const error = await rejectionOf(run(empty)).error;
-
-    expect(error.message).toBe('Chrome gave no profile to read; nothing saved');
-    expect(closed).toBe(1);
   });
 
   it('a disconnect that fails does not fail the import', async () => {
@@ -439,7 +448,7 @@ describe('importFromChrome', () => {
     expect(state.cookies[0]?.value).toBe(MARKER);
   });
 
-  it.each(['connect', 'contexts', 'newPage', 'route', 'goto', 'cookies'] satisfies FakeStage[])(
+  it.each(['connect', 'createTarget', 'attach', 'intercept', 'navigate', 'cookies'] satisfies FakeStage[])(
     "no error carries the text of the browser's error (%s)",
     async (failAt) => {
       const error = await failure({ failAt, failWith: `Protocol error cookie=${MARKER}` }).error;

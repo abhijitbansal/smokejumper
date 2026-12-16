@@ -20,6 +20,7 @@ import {
   PortFileUnreadable,
   READ_TIMEOUT_MS,
   type CdpConnect,
+  type ChromeRead,
 } from '../auth/chrome-attach';
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
@@ -146,7 +147,7 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
     io.err(`${ALLOW_PROMPT}\n`);
-    let read: StorageState;
+    let read: ChromeRead;
     try {
       read = await importFromChrome({
         connect: deps.connect,

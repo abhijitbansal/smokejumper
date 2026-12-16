@@ -10,14 +10,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vi
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import {
-  ALLOW_PROMPT,
-  CHROME_NOT_OPEN,
-  ENDPOINT_HINT,
-  importFromChrome,
-  NO_ANSWER,
-  type CdpConnect,
-} from '../src/auth/chrome-attach';
+import { connectCdp, type CdpConnect } from '../src/auth/cdp';
+import { ALLOW_PROMPT, CHROME_NOT_OPEN, ENDPOINT_HINT, importFromChrome, NO_ANSWER } from '../src/auth/chrome-attach';
 import { refusalSentence } from '../src/auth/verify';
 import { WS_REFUSAL } from '../src/auth/window';
 import { TURN_OFF_HINT } from '../src/commands/auth';
@@ -30,8 +24,9 @@ let chrome: Browser;
 let person: BrowserContext;
 let ENDPOINT: string;
 beforeAll(async () => {
-  ENDPOINT = String(inject('cdpPort'));
-  chrome = await chromium.connectOverCDP(`http://127.0.0.1:${ENDPOINT}`, { noDefaults: true });
+  // the headless browser gives its browser path at /json/version; the bare-port form is Chrome's remote-debugging toggle
+  ENDPOINT = `http://127.0.0.1:${inject('cdpPort')}`;
+  chrome = await chromium.connectOverCDP(ENDPOINT, { noDefaults: true });
   person = chrome.contexts()[0]!;
 });
 afterAll(async () => {
@@ -202,7 +197,13 @@ describe('auth from-chrome through the built CLI', () => {
   it('a port nothing listens on says Chrome is not open', async () => {
     const cwd = await project(await startApp());
 
-    const result = await fromChrome(cwd, [], {}, 'ws://127.0.0.1:1/devtools/browser/none');
+    // a port just freed; not a fixed low one, which Node's own list of blocked ports would refuse before trying
+    const free = createTcpServer();
+    await new Promise<void>((done) => free.listen(0, '127.0.0.1', done));
+    const { port } = free.address() as AddressInfo;
+    await new Promise((done) => free.close(done));
+
+    const result = await fromChrome(cwd, [], {}, `ws://127.0.0.1:${port}/devtools/browser/none`);
 
     expect(result.code).toBe(1);
     expect(result.stderr).toContain(CHROME_NOT_OPEN);
@@ -247,34 +248,21 @@ describe('auth from-chrome through the built CLI', () => {
 describe('a tab that opens after the read limit, over real CDP', () => {
   it('is closed in Chrome before the disconnect', async () => {
     let delivered: Promise<string> | undefined;
-    // the real browser opens the tab at once; the code under test gets it only after its limit of 100 ms
-    const connect: CdpConnect = async (endpoint, options) => {
-      const browser = await chromium.connectOverCDP(endpoint, options);
-      const context = browser.contexts()[0]!;
-      const slow = {
-        cookies: () => context.cookies(),
-        newPage: () => {
-          const opened = context.newPage();
-          const heldBack = new Promise<Page>((resolve) => setTimeout(() => resolve(opened), 1_200));
-          delivered = opened.then(async (page) => {
-            const session = await context.newCDPSession(page);
-            const { targetInfo } = await session.send('Target.getTargetInfo');
-            await session.detach();
-            await heldBack;
-            return targetInfo.targetId;
-          });
-          return heldBack;
+    // the real browser opens the tab at once; the code under test hears of it only after its limit of 100 ms
+    const connect: CdpConnect = async (address) => {
+      const connection = await connectCdp(address);
+      return {
+        ...connection,
+        send: (method, params, sessionId) => {
+          const reply = connection.send(method, params, sessionId);
+          if (method !== 'Target.createTarget') return reply;
+          delivered = reply.then((made) => String(made.targetId));
+          return new Promise((resolve) => setTimeout(() => resolve(reply), 1_200));
         },
       };
-      return { contexts: () => [slow], close: () => browser.close() };
     };
 
-    const read = importFromChrome({
-      connect,
-      endpoint: `http://127.0.0.1:${ENDPOINT}`,
-      origins: ['http://127.0.0.1:1'],
-      readTimeoutMs: 100,
-    });
+    const read = importFromChrome({ connect, endpoint: ENDPOINT, origins: ['http://127.0.0.1:1'], readTimeoutMs: 100 });
 
     await expect(read).rejects.toThrow('Chrome took too long to answer; nothing saved');
     const targetId = await delivered!;
