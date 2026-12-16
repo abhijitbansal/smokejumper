@@ -162,7 +162,9 @@ Both subcommands write the `storageState` file of one [`auth`](config.md) entry,
 - The check below hands the sign-in to the browser of `SMOKEJUMPER_BROWSER_WS` when that is set. `from-chrome` accepts it only on this computer (`127.0.0.1`, `localhost` or `[::1]`); another host exits 2.
 - What is read: the cookies of the kept origins, and the `localStorage` of each kept origin through one tab that the command opens and closes. Every request of that tab is answered with an empty page, so it sends no request to the site. IndexedDB is not read. No other tab is opened or closed, and Chrome is disconnected, never closed.
 - When the 30 s end while Chrome is still opening that tab, the command waits 5 s more for it and closes it. A tab that Chrome opens later than that may stay open as an empty tab: nothing can close it after the disconnect.
-- Before the file is written, `baseURL` is opened with the new state in the CLI's own browser. The sign-in counts as refused when that lands on a login page or on another origin, and then nothing is saved. When the page does not load, or that browser does not start, the state is saved with a `warning:` line. A state that the browser cannot load at all is not saved. When `baseURL` is itself a login path, there is nothing to check against and the state is saved.
+- Before the file is written, `baseURL` is opened with the new state in the CLI's own browser. The sign-in counts as refused when that lands on a login page or on another origin, or when the page answers 401 or 403, and then nothing is saved. A state that the browser cannot load at all is not saved.
+- Only a sign-in that passed this check replaces an existing state file. When the check could not decide (the page did not load, that browser did not start, or `baseURL` is itself a login path, so nothing is visited), an existing file is left as it was and the command exits 1; delete the file, or for a login-path `baseURL` pass `--base-url` with a page behind the sign-in. With no file there, the state is saved with a `warning:` line.
+- After a passed check, the file holds the session as the check's browser had it after the visit, cut to the kept origins. A site that rotates its session on every visit has by then spent the token your own browser holds, so `from-chrome` may sign your Chrome out there; for such a site use `login`.
 - `login` opens a Chromium window on `baseURL` with a fresh profile. Sign in, then close the window; it waits 15 minutes. IndexedDB is saved too. It needs a display: with `CI` set, or on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`, it exits 2, and so it does with `SMOKEJUMPER_BROWSER_WS` set.
 - For `auth`, `DEBUG`, `DEBUG_FILE` and `PWDEBUG` are cleared before the browser driver loads: with them set it would log every cookie it reads, or open its inspector on your session.
 - stdout gets one line when the state was saved. Everything else goes to stderr:
@@ -178,7 +180,9 @@ Exit 1, nothing saved, and an existing state file is left as it was:
 - `Chrome did not allow the connection; nothing saved`, then `no answer from Chrome: look for the Allow dialog in a Chrome window, then run this again`.
 - `Chrome took too long to answer`, `Chrome gave no profile to read`, `Chrome did not open a tab for the page`, `Chrome could not be read`, `the page did not open in Chrome`.
 - `no cookies or localStorage for <origins> in Chrome: sign in there, then run this again` (from `login`: `... when the window closed: sign in before you close it`).
-- `not signed in to <origin>: ... it still goes to its login page`, or `... it goes to another origin, likely a sign-in there`.
+- `not signed in to <origin>: ... it still goes to its login page`, `... it goes to another origin, likely a sign-in there`, or `... it answers 401 or 403`.
+- `could not confirm the sign-in for <origin> (<why>), so <file> was left as it was: ...`: there was a state file and the check did not pass.
+- `the check of <origin> left no sign-in for <origins>`: the visit cleared the sign-in.
 - `could not check the sign-in for <origin>: the browser for the check did not accept the saved state`.
 - `login` only: `the page did not open`, `the window was not closed within 15 minutes`, `the browser was closed before the sign-in could be read`, `the sign-in window could not be read`.
 

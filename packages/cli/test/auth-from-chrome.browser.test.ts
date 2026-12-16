@@ -122,6 +122,26 @@ describe('auth from-chrome through the built CLI', () => {
     await context.close();
   });
 
+  it('saves the session as the check left it, for a site that rotates its token on a visit', async () => {
+    const server = await startServer({
+      routes: {
+        '/app': respond.html(
+          `<script>if (localStorage.getItem('sj_tok') !== '${MARKER}') location.replace('/login'); else localStorage.setItem('sj_used', 'yes')</script>`,
+        ),
+        '/seed': respond.html('<h1>seed</h1>'),
+      },
+    });
+    servers.push(server);
+    const cwd = await project(server);
+    await seed(server.url, 'sj_tok', MARKER);
+
+    const result = await fromChrome(cwd);
+
+    expect(result.code).toBe(0);
+    const entries = JSON.parse(await stateFile(cwd)).origins[0].localStorage.map((e: { name: string }) => e.name);
+    expect(entries.sort()).toEqual(['sj_tok', 'sj_used']);
+  });
+
   it('--origin keeps a second origin, and without it that origin is left out', async () => {
     const server = await startApp();
     const cwd = await project(server);

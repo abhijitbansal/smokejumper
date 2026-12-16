@@ -1,5 +1,6 @@
 // `smokejumper auth`: save a signed-in browser state for specs that set `auth`, with no setup script. This file is the
 // only one that prints; every outcome is a fixed sentence and an exit code (D274, D276).
+import { existsSync } from 'node:fs';
 import type { Command } from 'commander';
 import type { Browser, Page } from 'playwright';
 import { writeStorageState, type StorageState } from '@smokejumper/core';
@@ -22,7 +23,7 @@ import {
 } from '../auth/chrome-attach';
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
-import { refusalSentence, unloadableSentence, verifyBeforeSave, warningSentence } from '../auth/verify';
+import { keptSentence, refusalSentence, unloadableSentence, verifyBeforeSave, warningSentence } from '../auth/verify';
 import {
   canOpenWindow,
   LOGIN_TIMEOUT_MS,
@@ -90,13 +91,22 @@ async function save(target: AuthTarget, read: StorageState, source: 'chrome' | '
     state,
     loginPaths: config.loginPaths,
     http: config.http,
+    // `login` reads IndexedDB and `from-chrome` does not (D278)
+    indexedDB: source === 'window',
   });
   const origin = new URL(baseURL).origin;
   if (outcome.kind === 'refused') return nothingSaved(io, refusalSentence(source, outcome.why, origin));
   if (outcome.kind === 'unloadable') return nothingSaved(io, unloadableSentence(origin));
-  await writeStorageState(target.statePath, state);
-  io.out(`${savedLine(name, target.stateFile, state, origins)}\n`);
-  if (outcome.kind === 'unconfirmed') io.err(`warning: ${warningSentence(outcome.why, origin)}\n`);
+  // only a sign-in that passed the check may replace a file that is there
+  if (outcome.kind !== 'ok' && existsSync(target.statePath)) {
+    return nothingSaved(io, keptSentence(outcome, origin, plainLine(target.stateFile)));
+  }
+  // after a passed check the state of the check is saved: a site that rotates its session has spent the one read before
+  const saved = outcome.kind === 'ok' ? cutState(outcome.state, origins) : state;
+  if (!hasSignIn(saved)) return nothingSaved(io, `the check of ${origin} left no sign-in for ${origins.join(', ')}`);
+  await writeStorageState(target.statePath, saved);
+  io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
+  if (outcome.kind !== 'ok') io.err(`warning: ${warningSentence(outcome, origin)}\n`);
   return 0;
 }
 

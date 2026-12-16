@@ -60,7 +60,7 @@ describe('verifySignIn', () => {
 
     const outcome = await verify(server, '/app', STATE_OK);
 
-    expect(outcome).toEqual({ kind: 'ok' });
+    expect(outcome.kind).toBe('ok');
     const asked = server.requests.filter((r) => r.url === '/app');
     expect(asked.map((r) => r.headers.cookie)).toEqual(['sid=ok']);
   });
@@ -74,7 +74,7 @@ describe('verifySignIn', () => {
   it('a canonical redirect to another path is ok (control: the same page without the cookie is refused)', async () => {
     const server = await startApp();
 
-    expect(await verify(server, '/', STATE_OK)).toEqual({ kind: 'ok' });
+    expect((await verify(server, '/', STATE_OK)).kind).toBe('ok');
     expect(await verify(server, '/', STATE_NONE)).toEqual({ kind: 'refused', why: 'login' });
   });
 
@@ -159,6 +159,29 @@ describe('verifySignIn', () => {
     },
   );
 
+  it.each([401, 403])('a page that answers %i is refused: the state does not sign in', async (status) => {
+    const server = await startServer({ routes: { '/app': respond.status(status, 'no') } });
+    servers.push(server);
+
+    expect(await verify(server, '/app', STATE_OK)).toEqual({ kind: 'refused', why: 'denied' });
+  });
+
+  it('an ok outcome carries the state as it was after the visit, a second origin included', async () => {
+    const server = await startServer({
+      routes: { '/app': respond.html("<script>localStorage.setItem('tok', 'rotated')</script>") },
+    });
+    servers.push(server);
+    const second = { origin: 'https://second.example.test', localStorage: [{ name: 'k', value: 'v' }] };
+    const state = { cookies: [], origins: [{ origin: server.url, localStorage: [{ name: 'tok', value: 'first' }] }, second] };
+
+    const outcome = await verifySignIn({ browser, baseURL: `${server.url}/app`, state, loginPaths });
+
+    expect(outcome.kind).toBe('ok');
+    const after = outcome.kind === 'ok' ? outcome.state.origins : [];
+    expect(after.find((o) => o.origin === server.url)?.localStorage).toEqual([{ name: 'tok', value: 'rotated' }]);
+    expect(after.find((o) => o.origin === second.origin)).toEqual(second);
+  });
+
   it('http.headers reach the app on the check visit', async () => {
     const server = await startApp();
 
@@ -202,7 +225,7 @@ describe('verifyBeforeSave', () => {
 
     const checked = await verifyBeforeSave({ launch, baseURL: `${server.url}/app`, state: STATE_OK, loginPaths });
 
-    expect(checked).toEqual({ kind: 'ok' });
+    expect(checked.kind).toBe('ok');
     expect(launches).toBe(1);
   });
 

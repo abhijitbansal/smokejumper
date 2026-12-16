@@ -173,6 +173,6 @@ describe('the lines', () => {
       'saved, but could not confirm the sign-in at https://a.test: the browser for the check did not start (npx playwright install chromium)',
     ],
   ] as const)('warningSentence(%s)', (why, sentence) => {
-    expect(warningSentence(why, 'https://a.test')).toBe(sentence);
+    expect(warningSentence({ kind: 'unconfirmed', why }, 'https://a.test')).toBe(sentence);
   });
 });

@@ -54,6 +54,9 @@ async function withOldState(cwd: string): Promise<string> {
 /** The line said before Chrome is asked. */
 const reading = (cwd: string) => `reading the sign-in for ${ORIGIN} from your Chrome, to save it to ${join(cwd, '.auth', 'user.json')}\n`;
 
+/** The line after a save with the default project, whose base URL is a login path. */
+const SKIPPED = `warning: saved, but did not check the sign-in: baseURL is itself a login page, so ${ORIGIN} was not visited\n`;
+
 const noBrowser = async (): Promise<Browser> => {
   throw new Error('no browser in a unit test');
 };
@@ -96,7 +99,7 @@ describe('what is saved and printed', () => {
     expect(f.stdout()).toBe(
       `saved auth state "user" to .auth/user.json: 1 cookie, 1 origin with localStorage (kept origins: ${ORIGIN})\n`,
     );
-    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\n`);
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\n${SKIPPED}`);
     const file = join(cwd, '.auth', 'user.json');
     const saved = JSON.parse(await readFile(file, 'utf8'));
     // positive control: the marker went through
@@ -228,6 +231,75 @@ describe('the check before saving', () => {
     expect(f.stdout()).toBe('');
     expect(await readFile(file, 'utf8')).toBe(OLD);
     expect(closed).toBe(1);
+  });
+});
+
+/** A check browser whose page does not load. */
+const unreachable = async (): Promise<Browser> => {
+  const page = {
+    goto: async () => {
+      throw new Error(`net::ERR_CONNECTION_REFUSED ${MARKER}`);
+    },
+  };
+  return {
+    newContext: async () => ({ newPage: async () => page, close: async () => {} }),
+    close: async () => {},
+  } as unknown as Browser;
+};
+
+describe('an existing state file is replaced only by a sign-in that passed the check', () => {
+  it.each([
+    ['the page does not load', `${ORIGIN}/app`, unreachable, 'it did not load', 'start the app and run this again'],
+    [
+      'the check browser does not start',
+      `${ORIGIN}/app`,
+      noBrowser,
+      'the browser for the check did not start',
+      'install it with: npx playwright install chromium',
+    ],
+    [
+      'baseURL is a login page',
+      `${ORIGIN}/login`,
+      noBrowser,
+      'baseURL is itself a login page, so it was not visited',
+      'give --base-url a page behind the sign-in',
+    ],
+  ])('when %s it is left as it was, exit 1', async (_when, baseURL, launch, reason, remedy) => {
+    const cwd = await project(undefined, baseURL);
+    const file = await withOldState(cwd);
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', '9222'], { connect: signedIn().connect, launch }, f)).toBe(1);
+
+    expect(f.stderr()).toContain(
+      `error: could not confirm the sign-in for ${ORIGIN} (${reason}), so .auth/user.json was left as it was: ${remedy}, or delete the file; nothing saved\n`,
+    );
+    expect(f.stdout()).toBe('');
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+  });
+
+  it.each([
+    [
+      'the page does not load',
+      `${ORIGIN}/app`,
+      unreachable,
+      `warning: saved, but could not confirm the sign-in: ${ORIGIN} did not load`,
+    ],
+    [
+      'baseURL is a login page',
+      `${ORIGIN}/login`,
+      noBrowser,
+      `warning: saved, but did not check the sign-in: baseURL is itself a login page, so ${ORIGIN} was not visited`,
+    ],
+  ])('with no file there, when %s the state is saved with a line that says so', async (_when, baseURL, launch, line) => {
+    const cwd = await project(undefined, baseURL);
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', '9222'], { connect: signedIn().connect, launch }, f)).toBe(0);
+
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(true);
+    expect(f.stderr()).toContain(`${line}\n`);
+    expect(f.stdout() + f.stderr()).not.toContain(MARKER);
   });
 });
 

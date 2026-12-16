@@ -270,7 +270,9 @@ describe('runAuthLogin with a window', () => {
 
     expect(await login(f, { openWindow: window.openWindow })).toBe(0);
 
-    expect(f.stderr()).toBe(`${WINDOW_OPENED}\n`);
+    expect(f.stderr()).toBe(
+      `${WINDOW_OPENED}\nwarning: saved, but did not check the sign-in: baseURL is itself a login page, so ${ORIGIN} was not visited\n`,
+    );
     expect(f.stdout()).toBe(
       `saved auth state "user" to .auth/user.json: 1 cookie, 0 origins with localStorage (kept origins: ${ORIGIN})\n`,
     );
