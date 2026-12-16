@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { auditDocumentHeaders, documentFacts } from '../packages/checks/src/security-audits.ts';
 import { SECURITY_RULES } from '../packages/spec/src/security.ts';
 import {
   SECURITY_RULE_IDS,
@@ -46,6 +48,21 @@ const pages: ScorePage[] = ROUTES.map((route) => ({ route, viewport: 1440, statu
 const report = (findings: EvalFinding[]) => ({ findings, pages, summary: { exitCode: 1 } });
 
 describe('the security section of eval', () => {
+  // one item per rule id would pass while three of the four headers go unchecked
+  it.each(['content-security-policy', 'frame-protection', 'x-content-type-options', 'referrer-policy'])(
+    'the planted manifest misses a bug when the %s rule breaks',
+    (header) => {
+      const route = '/security/missing-headers';
+      const all = readFileSync(new URL('../fixtures/buggy-shop/manifest.json', import.meta.url), 'utf8');
+      const planted = (JSON.parse(all) as ManifestItem[]).filter((i) => i.route === route && i.check === 'security');
+      // what the check says about a response with no header at all
+      const bare = auditDocumentHeaders(documentFacts([]), { isHttps: false, devServer: false, metaCsp: false, metaReferrer: false });
+      const found = (issues: typeof bare) => issues.map((i) => ({ ...advisory('security', route, i.ruleId), message: i.message }));
+      expect(scoreSecurity(report(found(bare)), planted, 'run').missed).toEqual([]);
+      expect(scoreSecurity(report(found(bare.filter((i) => i.target !== header))), planted, 'run').missed).toHaveLength(1);
+    },
+  );
+
   it('SECURITY_RULE_IDS is the rule list of the spec package', () => {
     expect([...SECURITY_RULE_IDS]).toEqual([...SECURITY_RULES]);
   });

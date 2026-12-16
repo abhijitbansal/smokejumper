@@ -323,12 +323,36 @@
     "match": { "rule": "budget-transfer" }
   },
   {
-    "id": "bug-security-missing-headers",
+    "id": "bug-security-missing-csp",
     "route": "/security/missing-headers",
     "check": "security",
     "expected": "finding",
     "modes": ["crawl", "run"],
-    "match": { "rule": "missing-headers" }
+    "match": { "rule": "missing-headers", "messageIncludes": "no Content-Security-Policy" }
+  },
+  {
+    "id": "bug-security-missing-frame-protection",
+    "route": "/security/missing-headers",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers", "messageIncludes": "no clickjacking protection" }
+  },
+  {
+    "id": "bug-security-missing-content-type-options",
+    "route": "/security/missing-headers",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers", "messageIncludes": "no X-Content-Type-Options" }
+  },
+  {
+    "id": "bug-security-missing-referrer-policy",
+    "route": "/security/missing-headers",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers", "messageIncludes": "no Referrer-Policy" }
   },
   {
     "id": "bug-security-server-disclosure",
@@ -339,12 +363,20 @@
     "match": { "rule": "server-disclosure" }
   },
   {
-    "id": "bug-security-cookie-flags",
+    "id": "bug-security-cookie-httponly",
     "route": "/security/cookie-flags",
     "check": "security",
     "expected": "finding",
     "modes": ["crawl", "run"],
-    "match": { "rule": "cookie-flags" }
+    "match": { "rule": "cookie-flags", "messageIncludes": "HttpOnly" }
+  },
+  {
+    "id": "bug-security-cookie-samesite",
+    "route": "/security/cookie-flags",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "cookie-flags", "messageIncludes": "SameSite" }
   },
   {
     "id": "bug-security-open-cors",
