@@ -7,7 +7,19 @@
  */
 import { createHash } from 'node:crypto';
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
-import { boundedText, findSecrets, maskPrivateKeys, maskShapes, notSearched, REDACTED, wholeTokens } from './secret-shapes.ts';
+import {
+  applySpans,
+  boundedText,
+  cutShapeSpans,
+  findSecrets,
+  hiddenSpan,
+  maskShapes,
+  notSearched,
+  REDACTED,
+  shapeSpans,
+  wholeTokens,
+  type Span,
+} from './secret-shapes.ts';
 
 export { REDACTED };
 
@@ -85,14 +97,21 @@ function valueHoldsCredential(value: string): boolean {
   return false;
 }
 
-function redactUrlParts(text: string): string {
-  if (!MAY_HOLD_SECRET.test(text)) return text;
-  return text
-    .replace(USER_INFO, (_m, scheme: string) => `${scheme}${REDACTED}@`)
-    .replace(QUERY_PAIR, (match, sep: string, name: string, value: string) => {
-      if (isSensitivePair(sep, name) || valueHoldsCredential(value)) return `${sep}${name}=${REDACTED}`;
-      return match;
-    });
+/** The user info of every URL, and the value of every pair with a sensitive name or a credential inside it. */
+function urlPartSpans(text: string): Span[] {
+  if (!MAY_HOLD_SECRET.test(text)) return [];
+  const spans: Span[] = [];
+  for (const m of text.matchAll(USER_INFO)) {
+    const start = m.index + (m[1] as string).length;
+    spans.push(hiddenSpan(start, start + (m[2] as string).length));
+  }
+  for (const m of text.matchAll(QUERY_PAIR)) {
+    const [, sep = '', name = '', value = ''] = m;
+    if (!isSensitivePair(sep, name) && !valueHoldsCredential(value)) continue;
+    const start = m.index + sep.length + name.length + 1;
+    spans.push(hiddenSpan(start, start + value.length));
+  }
+  return spans;
 }
 
 // What one path segment or one parameter value can be: it ends at a delimiter of a URL or of the text around it. Read
@@ -140,17 +159,23 @@ function hidesShape(part: string): boolean {
 }
 
 /** A piece that hides a secret behind percent-encoding is replaced whole: the decoded text is never written out. */
-function redactEncodedSecrets(text: string): string {
-  if (!text.includes('%')) return text;
-  return text
-    .replace(URL_VALUE, (run) => {
-      if (!run.includes('%')) return run;
-      const name = VALUE_NAME.exec(run)?.[0] ?? '';
-      const value = run.slice(name.length);
-      // a `+` is a space in a form body and a plus in a URL a browser wrote
-      return decodesTo(value, percentDecoded, holdsKey) || decodesTo(value, formDecoded, holdsKey) ? `${name}${REDACTED}` : run;
-    })
-    .replace(URL_PART, (part) => (part.includes('%') && hidesShape(part) ? REDACTED : part));
+function encodedSecretSpans(text: string): Span[] {
+  if (!text.includes('%')) return [];
+  const spans: Span[] = [];
+  for (const m of text.matchAll(URL_VALUE)) {
+    const run = m[0];
+    if (!run.includes('%')) continue;
+    const name = VALUE_NAME.exec(run)?.[0] ?? '';
+    const value = run.slice(name.length);
+    // a `+` is a space in a form body and a plus in a URL a browser wrote
+    if (decodesTo(value, percentDecoded, holdsKey) || decodesTo(value, formDecoded, holdsKey)) {
+      spans.push(hiddenSpan(m.index + name.length, m.index + run.length));
+    }
+  }
+  for (const m of text.matchAll(URL_PART)) {
+    if (m[0].includes('%') && hidesShape(m[0])) spans.push(hiddenSpan(m.index, m.index + m[0].length));
+  }
+  return spans;
 }
 
 /**
@@ -168,9 +193,9 @@ function redactEncodedSecrets(text: string): string {
 export function redactText(text: string): string {
   const { head, note } = boundedText(text);
   try {
-    // private keys first: a URL rule would cut a key header at its first space. Every other shape waits for the encoded
-    // pass, which must read the text before a mask of a secret's plain start hides that the rest of the token is it too
-    return `${maskShapes(redactEncodedSecrets(redactUrlParts(maskPrivateKeys(head))))}${note}`;
+    // every rule reads `head` as it was written, none reads what another rule wrote (D291)
+    const spans = [...shapeSpans(head), ...cutShapeSpans(head), ...urlPartSpans(head), ...encodedSecretSpans(head)];
+    return `${applySpans(head, spans)}${note}`;
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     return notSearched(text.length);

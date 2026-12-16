@@ -127,29 +127,78 @@ export function boundedText(text: string): { head: string; note: string } {
 }
 
 /**
- * The private keys of `text` masked, and nothing else. A key is the one shape that holds what a URL rule cuts at (spaces,
- * `<br>`), so it is masked before those rules run: a rule that replaced the value of `key=` would otherwise take the
- * header away and leave the body with nothing to know it by.
+ * A stretch of a text and what stands in its place. Every redaction rule finds its spans on the original text; nothing
+ * reads another rule's output (D291), so the order of the rules cannot matter.
  */
-export function maskPrivateKeys(text: string): string {
-  return text.includes('-----BEGIN ') ? text.replace(PEM, masked) : text;
+export interface Span {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+  /** The text is the bare `REDACTED`: it wins over a shape's `<first 4>…REDACTED` where two spans start together. */
+  readonly hides: boolean;
 }
 
-// bounded after the prefix, so a run of prefixes is read in linear time; a shortened value is shorter than the bound
-const CUT_SHAPE = /(?:gh[pousr]_|github_pat_|sk_live_|rk_live_|xox[abprs]-|AIza|AKIA|ASIA|eyJ)[A-Za-z0-9_.-]{0,64}(?=\.\.\.)/g;
+/** A span that stands for the whole of its match. */
+export const hiddenSpan = (start: number, end: number): Span => ({ start, end, text: REDACTED, hides: true });
+const shownSpan = (start: number, match: string): Span => ({ start, end: start + match.length, text: masked(match), hides: false });
 
 /**
- * For text that a library already shortened (axe cuts an attribute value to 20 characters and adds `...`): the start of
- * a secret has no shape left, so a known prefix in front of `...` is masked on the prefix alone.
+ * `text` with its spans replaced. Spans that overlap or touch are one span: it runs from the first start to the last end
+ * and is replaced by what the span that starts first says (a tie goes to the one that hides). So a secret that another
+ * secret overlaps is masked together with it, and nothing of either is left in between.
  */
+export function applySpans(text: string, spans: readonly Span[]): string {
+  if (spans.length === 0) return text;
+  const ordered = [...spans].sort((a, b) => a.start - b.start || Number(b.hides) - Number(a.hides));
+  let out = '';
+  let copied = 0;
+  let current = ordered[0] as Span;
+  let end = current.end;
+  const flush = (): void => {
+    out += text.slice(copied, current.start) + current.text;
+    copied = end;
+  };
+  for (const span of ordered.slice(1)) {
+    if (span.start <= end) {
+      end = Math.max(end, span.end);
+      continue;
+    }
+    flush();
+    current = span;
+    end = span.end;
+  }
+  flush();
+  return out + text.slice(copied);
+}
+
+/** The spans of every secret known by its shape in `text` (a private key included), all found on `text` as it stands. */
+export function shapeSpans(text: string): Span[] {
+  if (!MAY_HOLD_SHAPE.test(text)) return [];
+  return SECRET_SHAPES.flatMap(({ pattern }) => Array.from(text.matchAll(pattern), (m) => shownSpan(m.index, m[0])));
+}
+
+// bounded after the prefix, so a run of prefixes is read in linear time; a shortened value is shorter than the bound. The
+// cut is `...` (axe) or `…` (Playwright's element previews), but not the `…` that a mask itself writes
+const CUT_SHAPE = /(?:gh[pousr]_|github_pat_|sk_live_|rk_live_|xox[abprs]-|AIza|AKIA|ASIA|eyJ)[A-Za-z0-9_.-]{0,64}(?=\.\.\.|…(?!REDACTED))/g;
+
+/**
+ * The spans of a secret that a library already cut short (axe cuts an attribute value to 20 characters and adds `...`,
+ * Playwright cuts an element preview with `…`): the start of a secret has no shape left, so a known prefix in front of
+ * the cut is masked on the prefix alone.
+ */
+export function cutShapeSpans(text: string): Span[] {
+  if (!MAY_HOLD_SHAPE.test(text)) return [];
+  return Array.from(text.matchAll(CUT_SHAPE), (m) => shownSpan(m.index, m[0]));
+}
+
+/** `text` with a secret cut short by a library masked on its prefix (see `cutShapeSpans`). */
 export function maskCutShapes(text: string): string {
-  return text.replace(CUT_SHAPE, masked);
+  return applySpans(text, cutShapeSpans(text));
 }
 
 /** `maskSecrets` for a text that is already bounded. */
 export function maskShapes(text: string): string {
-  if (!MAY_HOLD_SHAPE.test(text)) return text;
-  return SECRET_SHAPES.reduce((out, { pattern }) => out.replace(pattern, masked), text);
+  return applySpans(text, shapeSpans(text));
 }
 
 /**
