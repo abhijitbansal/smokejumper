@@ -18,6 +18,14 @@ export const NO_WINDOW = 'could not open a browser window. Install the browser w
 
 export const openSignInWindow = (): Promise<Browser> => chromium.launch({ headless: false });
 
+/**
+ * The browser of the check before saving. Playwright's handlers of SIGINT, SIGTERM and SIGHUP are off: the ones of
+ * SIGTERM and SIGHUP only close the browser and leave the process running, so the check would end as "did not load" and
+ * the command would go on to save. The command listens for the signals itself (`interrupt.ts`).
+ */
+export const launchCheckBrowser = (): Promise<Browser> =>
+  chromium.launch({ headless: true, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
+
 /** False in CI (the rule of `report`), and on Linux with neither DISPLAY nor WAYLAND_DISPLAY set. */
 export function canOpenWindow(io: Pick<Io, 'env' | 'platform'>): boolean {
   if (ciIsSet(io.env)) return false;

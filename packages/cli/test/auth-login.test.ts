@@ -17,6 +17,7 @@ import {
 } from '../src/auth/window';
 import { DEBUG_REFUSAL, runAuthLogin, type AuthDeps } from '../src/commands/auth';
 import { fakeIo, type FakeIo } from './fake-io';
+import { hangingCheck } from './hanging-check';
 
 const ORIGIN = 'http://127.0.0.1:1';
 const MARKER = 'SJ-MARKER-7f3a9c';
@@ -365,5 +366,36 @@ describe('runAuthLogin with a window', () => {
     );
     expect(await readFile(file, 'utf8')).toBe(OLD);
     expect(checkClosed).toBe(1);
+  });
+
+  // Playwright's own handlers of these signals only close the browser and leave the process running (security review 3, F2)
+  it.each([
+    ['SIGINT', 'no file'],
+    ['SIGTERM', 'no file'],
+    ['SIGHUP', 'no file'],
+    ['SIGTERM', 'a file there'],
+  ] as const)('%s during the check of the new sign-in saves nothing and exits 1 (%s)', async (signal, state) => {
+    const cwd = await project(`${ORIGIN}/app`);
+    const file = join(cwd, '.auth', 'user.json');
+    if (state === 'a file there') await withOldState(cwd);
+    const check = hangingCheck();
+    const f = onADisplay(cwd);
+    const own = process.listeners(signal);
+    const done = login(f, { openWindow: fakeWindow().openWindow, launch: check.launch });
+    await expect.poll(() => check.log.visiting).toBe(true);
+    const added = process.listeners(signal).filter((listener) => !own.includes(listener));
+    expect(added).toHaveLength(1);
+
+    // the listener itself, not process.emit: that would reach the test runner's own handlers too
+    added[0]!(signal);
+
+    expect(await done).toBe(1);
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(f.stdout()).toBe('');
+    // closed by the signal, and again when the check ends: a second close of a closed browser is harmless
+    expect(check.log.closed).toBeGreaterThanOrEqual(1);
+    expect(process.listeners(signal)).toEqual(own);
+    if (state === 'a file there') expect(await readFile(file, 'utf8')).toBe(OLD);
+    else expect(existsSync(file)).toBe(false);
   });
 });

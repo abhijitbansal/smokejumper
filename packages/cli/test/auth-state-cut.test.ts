@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cutState, emptyStateSentence, hasSignIn, keptOrigins, ORIGIN_RULE, savedLine } from '../src/auth/state';
-import { refusalSentence, unloadableSentence, warningSentence } from '../src/auth/verify';
+import { lostSentence, refusalSentence, unloadableSentence, warningSentence } from '../src/auth/verify';
 
 const cookie = (domain: string, value: string) => ({
   name: 'sid',
@@ -167,12 +167,20 @@ describe('the lines', () => {
   });
 
   it.each([
-    ['did-not-load', 'saved, but could not confirm the sign-in: https://a.test did not load'],
+    ['did-not-load', 'saved, but the sign-in was NOT confirmed: https://a.test did not load'],
+    ['error-status', 'saved, but the sign-in was NOT confirmed: https://a.test answered with an HTTP error'],
     [
       'no-browser',
-      'saved, but could not confirm the sign-in at https://a.test: the browser for the check did not start (npx playwright install chromium)',
+      'saved, but the sign-in at https://a.test was NOT confirmed: the browser for the check did not start (npx playwright install chromium)',
     ],
+    ['unreadable', 'saved, but the sign-in at https://a.test was NOT confirmed: it could not be read back after the check'],
   ] as const)('warningSentence(%s)', (why, sentence) => {
     expect(warningSentence({ kind: 'unconfirmed', why }, 'https://a.test')).toBe(sentence);
+  });
+
+  it('lostSentence names the origin and says the check did not finish', () => {
+    expect(lostSentence('https://a.test')).toBe(
+      'could not check the sign-in for https://a.test: the browser for the check was closed before it finished',
+    );
   });
 });

@@ -24,11 +24,21 @@ import {
 } from '../auth/chrome-attach';
 import { isProxiedByNode } from '../auth/cdp';
 import { isExposedToGit } from '../auth/git-ignore';
+import { listenForInterrupt } from '../auth/interrupt';
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
-import { keptSentence, refusalSentence, shouldVerify, unloadableSentence, verifyBeforeSave, warningSentence } from '../auth/verify';
+import {
+  keptSentence,
+  lostSentence,
+  refusalSentence,
+  shouldVerify,
+  unloadableSentence,
+  verifyBeforeSave,
+  warningSentence,
+} from '../auth/verify';
 import {
   canOpenWindow,
+  launchCheckBrowser,
   LOGIN_TIMEOUT_MS,
   NO_DISPLAY,
   NO_WINDOW,
@@ -41,7 +51,7 @@ import {
 import { DEBUG_VARIABLES } from '../debug-env';
 import type { Io } from '../io';
 import { plainLine } from '../text';
-import { guarded, launchBrowser, type GlobalOptions } from './shared';
+import { guarded, type GlobalOptions } from './shared';
 
 export interface AuthOptions extends GlobalOptions {
   origin?: string[];
@@ -64,9 +74,9 @@ export interface AuthDeps {
 }
 
 export const NOTHING_SAVED_EXIT = 1;
+/** Saved, but the check could not tell whether the sign-in works (D277, D293): not 0, so an agent does not take it for a pass. */
+export const NOT_CONFIRMED_EXIT = 3;
 const USAGE_EXIT = 2;
-/** Ctrl-C, a command's time limit (an agent's sends SIGTERM) and a closed terminal. */
-const INTERRUPTS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 export const DEBUG_REFUSAL =
   'unset DEBUG, DEBUG_FILE and PWDEBUG first: with them set, the browser driver would log every cookie it reads or open its inspector on your session';
 export const TURN_OFF_HINT = 'You can turn remote debugging off again at chrome://inspect/#remote-debugging';
@@ -92,14 +102,42 @@ const debugIsSet = (env: Io['env']): boolean => DEBUG_VARIABLES.some((name) => B
 /** Whether something is at `path`. A link that points at nothing is something: a save would replace the link. */
 const isThere = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 
-/** Cuts a sign-in to the kept origins, checks it and writes it. Both commands end here. */
-async function save(target: AuthTarget, read: StorageState, source: 'chrome' | 'window', io: Io, deps: AuthDeps): Promise<number> {
+/**
+ * The check browser, closed as soon as `signal` aborts so that its visit fails at once. One that starts after the abort
+ * is closed here and never used.
+ */
+function launchedUntil(signal: AbortSignal, launch: () => Promise<Browser>): () => Promise<Browser> {
+  return async () => {
+    const browser = await launch();
+    const close = (): void => void browser.close().catch(() => {});
+    if (signal.aborted) {
+      close();
+      throw new Error('interrupted');
+    }
+    signal.addEventListener('abort', close, { once: true });
+    return browser;
+  };
+}
+
+/**
+ * Cuts a sign-in to the kept origins, checks it and writes it. Both commands end here. Aborting `signal` ends the check and
+ * nothing is written: no answer of the check is looked at after it.
+ */
+async function save(
+  target: AuthTarget,
+  read: StorageState,
+  source: 'chrome' | 'window',
+  io: Io,
+  deps: AuthDeps,
+  signal: AbortSignal,
+): Promise<number> {
   const { config, name, baseURL, origins } = target;
   const state = cutState(read, origins);
   // an empty state would replace a working file with nothing
   if (!hasSignIn(state)) return nothingSaved(io, emptyStateSentence(origins, source));
+  if (signal.aborted) return nothingSaved(io, INTERRUPTED);
   const outcome = await verifyBeforeSave({
-    launch: deps.launch ?? (() => launchBrowser(io)),
+    launch: launchedUntil(signal, deps.launch ?? launchCheckBrowser),
     baseURL,
     state,
     loginPaths: config.loginPaths,
@@ -107,9 +145,13 @@ async function save(target: AuthTarget, read: StorageState, source: 'chrome' | '
     // `login` reads IndexedDB and `from-chrome` does not (D278)
     indexedDB: source === 'window',
   });
+  // "no" still means "no": a check that ended because the browser was closed under it is not an answer, and with no file
+  // there it would be saved as "could not confirm". No await lies between this line and the write.
+  if (signal.aborted) return nothingSaved(io, INTERRUPTED);
   const origin = new URL(baseURL).origin;
   if (outcome.kind === 'refused') return nothingSaved(io, refusalSentence(source, outcome.why, origin));
   if (outcome.kind === 'unloadable') return nothingSaved(io, unloadableSentence(origin));
+  if (outcome.kind === 'lost') return nothingSaved(io, lostSentence(origin));
   // only a sign-in that passed the check may replace a file that is there
   if (outcome.kind !== 'ok' && isThere(target.statePath)) {
     return nothingSaved(io, keptSentence(outcome, origin, plainLine(target.stateFile)));
@@ -119,12 +161,16 @@ async function save(target: AuthTarget, read: StorageState, source: 'chrome' | '
   if (!hasSignIn(saved)) return nothingSaved(io, `the check of ${origin} left no sign-in for ${origins.join(', ')}`);
   await writeStorageState(target.statePath, saved);
   io.out(`${savedLine(name, target.stateFile, saved, origins)}\n`);
-  if (outcome.kind !== 'ok') io.err(`warning: ${warningSentence(outcome, origin)}\n`);
+  // a check that did not run at all (baseURL is a login page) is the person's config, not a failed check: exit 0
+  const isUnconfirmed = outcome.kind === 'unconfirmed';
+  if (outcome.kind !== 'ok') {
+    io.err(`warning: ${warningSentence(outcome, origin)}${isUnconfirmed ? ` (exit ${NOT_CONFIRMED_EXIT})` : ''}\n`);
+  }
   if (await isExposedToGit(target.statePath, { env: io.env })) {
     const file = plainLine(target.stateFile);
     io.err(`warning: git does not ignore everything that holds your session: add ${file} and ${file}.*.tmp to .gitignore\n`);
   }
-  return 0;
+  return isUnconfirmed ? NOT_CONFIRMED_EXIT : 0;
 }
 
 /** Where Chrome listens, or the exit code after saying why it cannot be told. */
@@ -169,35 +215,32 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
     io.err(`${ALLOW_PROMPT}\n`);
-    // the first signal closes the tab the read opened; a second one ends the process as usual
-    const interrupt = new AbortController();
-    const stopListening = (): void => INTERRUPTS.forEach((signal) => process.removeListener(signal, onInterrupt));
-    const onInterrupt = (): void => {
-      stopListening();
-      interrupt.abort();
-    };
-    INTERRUPTS.forEach((signal) => process.on(signal, onInterrupt));
-    let read: ChromeRead & { hung: boolean };
+    // The first signal closes the tab the read opened, and later the check browser; a second one ends the process as
+    // usual. The listeners stay until the save is over: a signal in the check must not end it as "did not load".
+    const interrupt = listenForInterrupt();
     try {
-      read = await importFromChrome({
-        connect: deps.connect,
-        endpoint,
-        origins: target.origins,
-        timeoutMs: deps.timeouts?.connectMs ?? CONNECT_TIMEOUT_MS,
-        readTimeoutMs: deps.timeouts?.readMs ?? READ_TIMEOUT_MS,
-        signal: interrupt.signal,
-      });
-    } catch (e) {
-      return readFailed(e, io, deps);
+      let read: ChromeRead & { hung: boolean };
+      try {
+        read = await importFromChrome({
+          connect: deps.connect,
+          endpoint,
+          origins: target.origins,
+          timeoutMs: deps.timeouts?.connectMs ?? CONNECT_TIMEOUT_MS,
+          readTimeoutMs: deps.timeouts?.readMs ?? READ_TIMEOUT_MS,
+          signal: interrupt.signal,
+        });
+      } catch (e) {
+        return readFailed(e, io, deps);
+      }
+      hung = read.hung;
+      io.err(`${TURN_OFF_HINT}\n`);
+      // a signal that arrived after the read, while the tab was closed or Chrome disconnected: no still means no
+      if (interrupt.signal.aborted) return nothingSaved(io, INTERRUPTED);
+      if (read.unread > 0) io.err(`warning: the localStorage of ${read.unread} kept origin(s) could not be read\n`);
+      return await save(target, read, 'chrome', io, deps, interrupt.signal);
     } finally {
-      stopListening();
+      interrupt.release();
     }
-    hung = read.hung;
-    io.err(`${TURN_OFF_HINT}\n`);
-    // a signal that arrived after the read, while the tab was closed or Chrome disconnected: no still means no
-    if (interrupt.signal.aborted) return nothingSaved(io, INTERRUPTED);
-    if (read.unread > 0) io.err(`warning: the localStorage of ${read.unread} kept origin(s) could not be read\n`);
-    return save(target, read, 'chrome', io, deps);
   });
   // out here, so the process is also ended when the save failed, and only once `guarded` has said why
   if (hung) (deps.exit ?? exitOnceDrained)(code);
@@ -244,7 +287,13 @@ export function runAuthLogin(name: string, options: AuthOptions, io: Io, deps: A
       // closed before the check starts its own browser: one at a time
       await browser.close().catch(() => {});
     }
-    return save(target, read, 'window', io, deps);
+    // listened for from here: until now the window's own browser (with Playwright's handlers) was the one a signal reached
+    const interrupt = listenForInterrupt();
+    try {
+      return await save(target, read, 'window', io, deps, interrupt.signal);
+    } finally {
+      interrupt.release();
+    }
   });
 }
 

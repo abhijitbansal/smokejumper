@@ -10,6 +10,8 @@ export type VerifyOutcome =
   | { kind: 'skipped' }
   | { kind: 'refused'; why: 'login' | 'offsite' | 'denied' }
   | { kind: 'unloadable' }
+  /** the browser of the check was closed or crashed under it: no answer, and so nothing is saved, file or not */
+  | { kind: 'lost' }
   | { kind: 'unconfirmed'; why: 'did-not-load' | 'error-status' | 'no-browser' | 'unreadable' };
 
 /** The outcomes that neither pass nor refuse a sign-in. */
@@ -21,6 +23,14 @@ const NETWORK_IDLE_MS = 5000;
 const DENIED: ReadonlySet<number> = new Set([401, 403]);
 /** From here on an answer is an error: it does not say whether the state signs in, so it passes nothing. */
 const FIRST_ERROR_STATUS = 400;
+
+/**
+ * Whether the browser of the check is gone. Playwright fails the visit a moment before it reports the disconnect, so the
+ * error is looked at too (its first words only; it is never printed): a net error of the page starts with `net::`.
+ */
+const CLOSED_ERROR = /^(?:[\w.]+: )?(?:Target page, context or browser has been closed|Browser has been closed|Target closed)/;
+const wentAway = (browser: Browser, error: unknown): boolean =>
+  !browser.isConnected() || CLOSED_ERROR.test(String((error as { message?: unknown } | null)?.message));
 
 /** False when baseURL's own path is a login path (any letter case, trailing slash ignored): the check would refuse by design. */
 export function shouldVerify(baseURL: string, loginPaths: readonly string[]): boolean {
@@ -54,8 +64,9 @@ export async function verifySignIn(input: {
     let status: number | undefined;
     try {
       status = (await page.goto(baseURL, { waitUntil: 'load', timeout: timeouts?.navigationMs }))?.status();
-    } catch {
-      return { kind: 'unconfirmed', why: 'did-not-load' };
+    } catch (e) {
+      // a browser that went away fails the visit like a page that does not load, but says nothing of the page
+      return wentAway(browser, e) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
     }
     // no `signedIn`: a canonical redirect (`/` to `/dashboard`) is not a refusal
     const classify = () => classifyLanding(baseURL, page.url(), { loginPaths });
@@ -72,8 +83,8 @@ export async function verifySignIn(input: {
     if (status !== undefined && status >= FIRST_ERROR_STATUS) return { kind: 'unconfirmed', why: 'error-status' };
     try {
       return { kind: 'ok', state: await context.storageState({ indexedDB }) };
-    } catch {
-      return { kind: 'unconfirmed', why: 'unreadable' };
+    } catch (e) {
+      return wentAway(browser, e) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'unreadable' };
     }
   } finally {
     await context?.close().catch(() => {});
@@ -116,19 +127,22 @@ export function refusalSentence(source: 'chrome' | 'window', why: keyof typeof A
     : `not signed in to ${origin}: after the window closed ${AFTER[why]}. Sign in before you close the window, then run this again`;
 }
 
+export const lostSentence = (origin: string): string =>
+  `could not check the sign-in for ${origin}: the browser for the check was closed before it finished`;
+
 export const unloadableSentence = (origin: string): string =>
   `could not check the sign-in for ${origin}: the browser for the check did not accept the saved state`;
 
-/** Printed after a save that no check confirmed: there was no file to lose. */
+/** Printed after a save that no check confirmed: there was no file to lose. The sentence says so in capitals: an agent reads the exit code. */
 export function warningSentence(outcome: NotConfirmed, origin: string): string {
   if (outcome.kind === 'skipped') {
     return `saved, but did not check the sign-in: baseURL is itself a login page, so ${origin} was not visited`;
   }
   const why = {
-    'did-not-load': `saved, but could not confirm the sign-in: ${origin} did not load`,
-    'error-status': `saved, but could not confirm the sign-in: ${origin} answered with an HTTP error`,
-    'no-browser': `saved, but could not confirm the sign-in at ${origin}: the browser for the check did not start (npx playwright install chromium)`,
-    unreadable: `saved, but could not read the sign-in back after the check at ${origin}`,
+    'did-not-load': `saved, but the sign-in was NOT confirmed: ${origin} did not load`,
+    'error-status': `saved, but the sign-in was NOT confirmed: ${origin} answered with an HTTP error`,
+    'no-browser': `saved, but the sign-in at ${origin} was NOT confirmed: the browser for the check did not start (npx playwright install chromium)`,
+    unreadable: `saved, but the sign-in at ${origin} was NOT confirmed: it could not be read back after the check`,
   };
   return why[outcome.why];
 }

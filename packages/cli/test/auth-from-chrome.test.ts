@@ -20,6 +20,7 @@ import { BROWSER_WS_REFUSAL, DEBUG_REFUSAL, PROXY_REFUSAL, register, TURN_OFF_HI
 import { runCli } from '../src/program';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith, type FakeIo } from './fake-io';
+import { hangingCheck } from './hanging-check';
 
 const ORIGIN = 'http://127.0.0.1:1';
 /**
@@ -203,16 +204,49 @@ describe('what is saved and printed', () => {
 });
 
 describe('the check before saving', () => {
-  it('a check browser that does not start saves with a warning', async () => {
+  it('a check browser that does not start saves, says the sign-in was NOT confirmed and exits 3', async () => {
     const cwd = await project(undefined, `${ORIGIN}/app`);
     const f = fakeIo(cwd);
 
-    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(3);
 
     expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(true);
-    expect(f.stderr()).toBe(
-      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nwarning: saved, but could not confirm the sign-in at ${ORIGIN}: the browser for the check did not start (npx playwright install chromium)\n`,
+    expect(f.stdout()).toBe(
+      `saved auth state "user" to .auth/user.json: 1 cookie, 0 origins with localStorage (kept origins: ${ORIGIN})\n`,
     );
+    expect(f.stderr()).toBe(
+      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nwarning: saved, but the sign-in at ${ORIGIN} was NOT confirmed: the browser for the check did not start (npx playwright install chromium) (exit 3)\n`,
+    );
+  });
+
+  // the same visit that fails when the page does not load (which saves, below), but with the browser gone
+  it.each(['no file', 'a file there'] as const)('a check browser that is closed under the check saves nothing (%s)', async (state) => {
+    const lost = async (): Promise<Browser> =>
+      ({
+        newContext: async () => ({
+          newPage: async () => ({
+            goto: async () => {
+              throw new Error(`Target closed ${MARKER}`);
+            },
+          }),
+          close: async () => {},
+        }),
+        close: async () => {},
+        isConnected: () => false,
+      }) as unknown as Browser;
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = join(cwd, '.auth', 'user.json');
+    if (state === 'a file there') await withOldState(cwd);
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: lost }, f)).toBe(1);
+
+    expect(f.stderr()).toContain(
+      `error: could not check the sign-in for ${ORIGIN}: the browser for the check was closed before it finished; nothing saved\n`,
+    );
+    expect(f.stdout() + f.stderr()).not.toContain(MARKER);
+    if (state === 'a file there') expect(await readFile(file, 'utf8')).toBe(OLD);
+    else expect(existsSync(file)).toBe(false);
   });
 
   it('a state the check browser cannot load saves nothing, leaves the file, and prints nothing of the error', async () => {
@@ -251,6 +285,7 @@ const unreachable = async (): Promise<Browser> => {
   return {
     newContext: async () => ({ newPage: async () => page, close: async () => {} }),
     close: async () => {},
+    isConnected: () => true,
   } as unknown as Browser;
 };
 
@@ -301,19 +336,21 @@ describe('an existing state file is replaced only by a sign-in that passed the c
       'the page does not load',
       `${ORIGIN}/app`,
       unreachable,
-      `warning: saved, but could not confirm the sign-in: ${ORIGIN} did not load`,
+      `warning: saved, but the sign-in was NOT confirmed: ${ORIGIN} did not load (exit 3)`,
+      3,
     ],
     [
       'baseURL is a login page',
       `${ORIGIN}/login`,
       noBrowser,
       `warning: saved, but did not check the sign-in: baseURL is itself a login page, so ${ORIGIN} was not visited`,
+      0,
     ],
-  ])('with no file there, when %s the state is saved with a line that says so', async (_when, baseURL, launch, line) => {
+  ])('with no file there, when %s the state is saved with a line that says so', async (_when, baseURL, launch, line, code) => {
     const cwd = await project(undefined, baseURL);
     const f = fakeIo(cwd);
 
-    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f)).toBe(0);
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f)).toBe(code);
 
     expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(true);
     expect(f.stderr()).toContain(`${line}\n`);
@@ -333,6 +370,7 @@ const answering =
     return {
       newContext: async () => ({ newPage: async () => page, storageState: async () => held, close: async () => {} }),
       close: async () => {},
+      isConnected: () => true,
     } as unknown as Browser;
   };
 
@@ -369,13 +407,13 @@ describe('a page that answers the check with an error status', () => {
     );
   });
 
-  it.each([400, 500])('%i with no file there saves what was read, with a line that says so', async (status) => {
+  it.each([400, 500])('%i with no file there saves what was read, with a line that says so, exit 3', async (status) => {
     const { code, saved, stderr } = await check(status, 'with no file');
 
-    expect(code).toBe(0);
+    expect(code).toBe(3);
     // what was read before the visit, not what the failed visit held
     expect(JSON.parse(saved!).cookies.map((c: { value: string }) => c.value)).toEqual(['v1']);
-    expect(stderr).toContain(`warning: saved, but could not confirm the sign-in: ${ORIGIN} answered with an HTTP error\n`);
+    expect(stderr).toContain(`warning: saved, but the sign-in was NOT confirmed: ${ORIGIN} answered with an HTTP error (exit 3)\n`);
   });
 
   it.each([200, 399])('%i passes and replaces the file (control)', async (status) => {
@@ -760,6 +798,62 @@ describe('ending the command', () => {
       expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
     },
   );
+
+  // Playwright's own handlers of these two signals only close the browser and leave the process running, so the command
+  // has to end the check itself (security review 3, F2)
+  it.each([
+    ['SIGINT', 'no file'],
+    ['SIGTERM', 'no file'],
+    ['SIGHUP', 'no file'],
+    ['SIGTERM', 'a file there'],
+  ] as const)('%s during the check of the new sign-in saves nothing and exits 1 (%s)', async (signal, state) => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = join(cwd, '.auth', 'user.json');
+    if (state === 'a file there') await withOldState(cwd);
+    const check = hangingCheck();
+    const f = fakeIo(cwd);
+    const own = process.listeners(signal);
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: check.launch }, f);
+    await expect.poll(() => check.log.visiting).toBe(true);
+    const added = process.listeners(signal).filter((listener) => !own.includes(listener));
+    expect(added).toHaveLength(1);
+
+    // the listener itself, not process.emit: that would reach the test runner's own handlers too
+    added[0]!(signal);
+
+    expect(await done).toBe(1);
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(f.stdout()).toBe('');
+    // closed by the signal, and again when the check ends: a second close of a closed browser is harmless
+    expect(check.log.closed).toBeGreaterThanOrEqual(1);
+    expect(process.listeners(signal)).toEqual(own);
+    if (state === 'a file there') expect(await readFile(file, 'utf8')).toBe(OLD);
+    else expect(existsSync(file)).toBe(false);
+  });
+
+  it('a signal that lands while the check browser is still starting saves nothing either', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const check = hangingCheck();
+    const f = fakeIo(cwd);
+    const own = process.listeners('SIGTERM');
+    let starting = false;
+    let started = (): void => {};
+    const launch = (): Promise<Browser> =>
+      new Promise((resolve) => {
+        starting = true;
+        started = () => void check.launch().then(resolve);
+      });
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f);
+    await expect.poll(() => starting).toBe(true);
+    process.listeners('SIGTERM').filter((listener) => !own.includes(listener))[0]!('SIGTERM');
+
+    started();
+
+    expect(await done).toBe(1);
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+    expect(check.log.closed).toBeGreaterThanOrEqual(1);
+  });
 
   it('Ctrl-C after the read, while Chrome is disconnected, still saves nothing', async () => {
     const cwd = await project();

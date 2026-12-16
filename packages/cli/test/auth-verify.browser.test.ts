@@ -111,6 +111,57 @@ describe('verifySignIn', () => {
     expect(outcome).toEqual({ kind: 'unconfirmed', why: 'did-not-load' });
   });
 
+  // a second client of the shared browser server, closed in the middle of the visit: no second browser starts
+  it('a browser that is closed during the visit is lost, not "did not load" (a page that never answers is the control)', async () => {
+    const server = await startServer({ routes: { '/hang': () => {} } });
+    servers.push(server);
+    const mine = await connectBrowser();
+
+    const visit = verifySignIn({ browser: mine, baseURL: `${server.url}/hang`, state: STATE_OK, loginPaths });
+    await expect.poll(() => server.requests.some((r) => r.url === '/hang')).toBe(true);
+    await mine.close();
+
+    expect(await visit).toStrictEqual({ kind: 'lost' });
+  });
+
+  it('a page that never answers, with the browser still there, is "did not load" (control)', async () => {
+    const server = await startServer({ routes: { '/hang': () => {} } });
+    servers.push(server);
+
+    const outcome = await verifySignIn({
+      browser,
+      baseURL: `${server.url}/hang`,
+      state: STATE_OK,
+      loginPaths,
+      timeouts: { navigationMs: 1000 },
+    });
+
+    expect(outcome).toStrictEqual({ kind: 'unconfirmed', why: 'did-not-load' });
+  });
+
+  it('a state that cannot be read back, with the browser gone, is lost; with the browser there it is unreadable', async () => {
+    const readBack = (connected: boolean) =>
+      ({
+        isConnected: () => connected,
+        newContext: async () => ({
+          newPage: async () => ({
+            goto: async () => ({ status: () => 200 }),
+            url: () => 'http://127.0.0.1:1/app',
+            waitForLoadState: async () => {},
+          }),
+          storageState: async () => {
+            throw new Error('boom');
+          },
+          close: async () => {},
+        }),
+      }) as unknown as Browser;
+    const visit = (connected: boolean) =>
+      verifySignIn({ browser: readBack(connected), baseURL: 'http://127.0.0.1:1/app', state: STATE_OK, loginPaths });
+
+    expect(await visit(false)).toStrictEqual({ kind: 'lost' });
+    expect(await visit(true)).toStrictEqual({ kind: 'unconfirmed', why: 'unreadable' });
+  });
+
   // Playwright's own error for this state quotes the cookie: only the fixed outcome may leave
   it('a state the browser will not load is unloadable, not merely unconfirmed, and no context is left open', async () => {
     const server = await startApp();
