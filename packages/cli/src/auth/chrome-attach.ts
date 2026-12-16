@@ -342,6 +342,15 @@ type CdpCookie = Omit<StateCookie, 'sameSite' | 'partitionKey'> & {
   partitionKeyOpaque?: boolean;
 };
 
+/**
+ * True for a cookie with no partition key, and for one whose key has the shape this code reads. A key of another shape
+ * (a string, as an older Chrome sent it, or a null) cannot be told from "partitioned", so its cookie is not kept (F6).
+ */
+function hasReadablePartition({ partitionKey }: CdpCookie): boolean {
+  if (partitionKey === undefined) return true;
+  return typeof partitionKey === 'object' && partitionKey !== null && typeof partitionKey.topLevelSite === 'string';
+}
+
 /** A cookie of `Storage.getCookies` in the shape of a Playwright storage state. */
 function toStateCookie(read: CdpCookie): StateCookie {
   const { name, value, domain, path, expires, httpOnly, secure, sameSite = 'Lax', partitionKey } = read;
@@ -388,8 +397,8 @@ async function readThroughTab(
     const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId));
     const storage = await readStorage(connection, sessionId, origins);
     const { cookies } = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
-    // without its key a partitioned cookie would be taken for an ordinary one of its host
-    const named = (cookies as CdpCookie[]).filter((cookie) => !cookie.partitionKeyOpaque);
+    // without its key, or with one this code cannot read, a partitioned cookie would be taken for an ordinary one of its host
+    const named = (cookies as CdpCookie[]).filter((cookie) => !cookie.partitionKeyOpaque && hasReadablePartition(cookie));
     return { ...storage, cookies: cookiesOf(named.map(toStateCookie), origins) };
   };
   const work = read();

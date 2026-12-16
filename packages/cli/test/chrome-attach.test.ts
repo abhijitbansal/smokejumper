@@ -23,7 +23,7 @@ import {
   READ_TOO_SLOW,
   type CdpConnect,
 } from '../src/auth/chrome-attach';
-import { fakeChrome, type FakeChromeOptions, type FakeStage } from './fake-chrome';
+import { fakeChrome, type FakeChromeOptions, type FakeCookie, type FakeStage } from './fake-chrome';
 
 const ORIGIN = 'https://app.example.test';
 const OTHER = 'https://auth.example.test';
@@ -350,6 +350,26 @@ describe('importFromChrome', () => {
       cookies: [
         { ...cookie('.example.test', 'opaque'), partitionKeyOpaque: true },
         { ...cookie('.example.test', 'plain'), partitionKeyOpaque: false },
+      ],
+    });
+
+    const state = await run(connect);
+
+    expect(state.cookies).toEqual([cookie('.example.test', 'plain')]);
+  });
+
+  // a Chrome that sends the key in another shape than {topLevelSite, hasCrossSiteAncestor}: kept as an ordinary cookie of its
+  // host, it would be sent to a site it was never set for (F6, third security review of auth)
+  it.each([
+    ['a string', 'https://example.test'],
+    ['an object with no topLevelSite', { hasCrossSiteAncestor: false }],
+    ['an object with a topLevelSite that is not a string', { topLevelSite: 7, hasCrossSiteAncestor: false }],
+    ['null', null],
+  ])('leaves out a cookie whose partition key is %s, and keeps the one beside it that has none', async (_shape, partitionKey) => {
+    const { connect } = fakeChrome({
+      cookies: [
+        { ...cookie('.example.test', 'odd'), partitionKey } as unknown as FakeCookie,
+        cookie('.example.test', 'plain'),
       ],
     });
 
