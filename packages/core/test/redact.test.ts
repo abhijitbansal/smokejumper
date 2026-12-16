@@ -29,6 +29,37 @@ describe('redactText on secret shapes', () => {
   });
 });
 
+describe('redactText on a percent-encoded secret', () => {
+  const ENCODED_JWT = JWT.replaceAll('.', '%2E');
+  const KEY = `-----BEGIN ${'PRIVATE'} KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw+Zx/AB==\n`;
+
+  it.each([
+    ['a harmless parameter', `http://h/p.png?payload=${ENCODED_JWT}&x=1`, 'http://h/p.png?payload=REDACTED&x=1'],
+    ['a path segment', `http://h/reset/${ENCODED_JWT}/done`, 'http://h/reset/REDACTED/done'],
+    ['encoded twice', `/a?d=${JWT.replaceAll('.', '%252E')}`, '/a?d=REDACTED'],
+    ['after a byte that is no UTF-8', `/a?d=%FF${'%3D'}${ENCODED_JWT}`, '/a?d=REDACTED'],
+    ['an AWS key id glued to an encoded character', `/a?d=x%3D${AWS}`, '/a?d=REDACTED'],
+    ['a private key', `/a?d=${encodeURIComponent(KEY)}`, '/a?d=REDACTED'],
+    ['a private key in a form body, spaces as +', `d=${encodeURIComponent(KEY).replaceAll('%20', '+')}`, 'd=REDACTED'],
+    ['in a sentence', `GET /p/${ENCODED_JWT} failed`, 'GET /p/REDACTED failed'],
+  ])('replaces the run that decodes to one: %s', (_name, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  it.each([
+    ['percent-encoded text with no secret', '/search?q=100%25%20sure&next=%2Fa%2Fb&ok=%E2%9C%93'],
+    ['a lone percent sign', 'loaded 50% of 100%'],
+    ['a shape already masked beside an encoded space', '/a?q=AKIA…REDACTED%20x'],
+  ])('leaves %s as it is', (_name, text) => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  it('keeps the masked form of a plain shape that sits beside an encoded character', () => {
+    expect(redactText(`/a?q=${AWS}%20x`)).toBe('/a?q=AKIA…REDACTED%20x');
+  });
+});
+
 describe('isSensitiveQueryName', () => {
   it.each(['api_key', 'access_token', 'X-Amz-Signature', '%74oken'])('is true for %s', (name) => {
     expect(isSensitiveQueryName(name)).toBe(true);
@@ -232,6 +263,18 @@ describe('redactText on long hostile input', () => {
   it('still redacts user info after a long scheme-shaped run', () => {
     const run = 'a.'.repeat(50_000);
     expect(redactText(`#${run}https://u:p@h/`)).toBe(`#${run}https://REDACTED@h/`);
+  });
+
+  it.each([
+    ['%', '%'],
+    ['%41', '%41'],
+    ['%25 in one run', '%25'],
+    ['short encoded runs', '%41 '],
+  ])('finishes a long text of %s in linear time', (_name, unit) => {
+    const input = unit.repeat(100_000);
+    const start = performance.now();
+    expect(redactText(input)).toBe(input);
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   it('finishes a 200k run of [ after a separator in linear time', () => {

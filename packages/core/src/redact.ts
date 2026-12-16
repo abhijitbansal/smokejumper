@@ -92,16 +92,42 @@ function redactUrlParts(text: string): string {
     });
 }
 
+// What one path segment or one parameter value can be: it ends at a delimiter of a URL or of the text around it. Read
+// once, left to right, so the work is linear
+const URL_PART = /[^\s"'<>/?#&=;]+/g;
+const ENCODED_BYTE = /%([0-9a-f]{2})/gi;
+// Byte by byte, never throwing: every secret shape is ASCII, and one byte that is no UTF-8 must not hide the rest
+const decodedBytes = (part: string): string => part.replaceAll('+', ' ').replace(ENCODED_BYTE, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+
+/** Whether `part` is a secret known by its shape once it is percent-decoded, up to `MAX_DECODES` times. */
+function encodesSecret(part: string): boolean {
+  let text = part;
+  for (let round = 0; round < MAX_DECODES; round += 1) {
+    const next = decodedBytes(text);
+    if (next === text) return false;
+    if (maskSecrets(next) !== next) return true;
+    text = next;
+  }
+  return false;
+}
+
+/** A part that hides a secret behind percent-encoding is replaced whole: the decoded text is never written out. */
+function redactEncodedSecrets(text: string): string {
+  if (!text.includes('%')) return text;
+  return text.replace(URL_PART, (part) => (part.includes('%') && encodesSecret(part) ? REDACTED : part));
+}
+
 /**
  * The text with the user info of every URL in it, the value of every sensitive query parameter, and the whole value of a
  * parameter that carries such a URL or parameter inside it (percent-encoded up to 3 times) replaced by `REDACTED`, in a
  * full URL (`https://host/a?token=x`) and in a bare path (`/a?token=x`) alike. A pair starts at `?`, `&`, `&amp;`, `#` (a
  * fragment) or a `;` before a plain name (`;jsessionid=x`); a name may end in `[sub]` after `?` or `&`. Then every secret
- * known by its shape is masked (`maskSecrets`). Other text is returned as it is, and the work is linear in the text.
- * Idempotent.
+ * known by its shape is masked (`maskSecrets`), and a path segment or value that is such a secret only once it is
+ * percent-decoded (up to 3 times) is replaced whole. Other text is returned as it is, and the work is linear in the
+ * text. Idempotent.
  */
 export function redactText(text: string): string {
-  return maskSecrets(redactUrlParts(text));
+  return redactEncodedSecrets(maskSecrets(redactUrlParts(text)));
 }
 
 /** A copy of `value` with `redactText` applied to every string in it (object keys are kept as they are). */
