@@ -46,6 +46,7 @@ export {
   type RequestTiming,
 } from './request-log';
 export type { LighthouseSummary, PerfContext, PerfFindingDetails } from './perf';
+export type { SecurityContext, SecurityFindingDetails } from './security';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
 export { createRunDir, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';

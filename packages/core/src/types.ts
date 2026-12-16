@@ -2,6 +2,7 @@ import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
+import type { SecurityContext } from './security';
 import type { StoredAnomaly } from './analysis-schema';
 import type { ReviewFinding, StoredReviewJudgment } from './review-schema';
 
@@ -13,7 +14,8 @@ export type CheckId =
   | 'a11y'
   | 'broken-links'
   | 'vitals'
-  | 'perf';
+  | 'perf'
+  | 'security';
 export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -62,6 +64,8 @@ export interface CheckContext {
   readonly requests?: () => readonly RequestLogEntry[];
   /** Thresholds and the viewport role of this pass, for the `perf` check. */
   readonly perf?: PerfContext;
+  /** The rule switches of the config, for the `security` check. */
+  readonly security?: SecurityContext;
 }
 export interface RawFinding {
   checkId: FindingSource;
@@ -226,6 +230,8 @@ export interface RunPlan {
   capture?: { fullPage: boolean };
   /** Config `perf`: the thresholds of the `perf` check's audits. Absent means `DEFAULT_PERF`. */
   perf?: { thresholds: PerfThresholds; gateBudgets?: boolean };
+  /** Config `checks.security.rules`. Absent means every rule is on. */
+  security?: SecurityContext;
 }
 export interface RunDeps {
   checks: CheckPlugin[];

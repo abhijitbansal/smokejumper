@@ -9,6 +9,7 @@ import { classifyLanding, landingFinding, type LandingProblem } from './landing'
 import type { PerfContext } from './perf';
 import { redactText } from './redact';
 import { recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
+import type { SecurityContext } from './security';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -63,6 +64,8 @@ export interface PagePassInput {
   fullPage?: boolean;
   /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check uses `DEFAULT_PERF`. */
   perf?: PerfContext;
+  /** The rule switches handed to the `security` check. Absent: every rule is on. */
+  security?: SecurityContext;
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
@@ -165,6 +168,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
           requests: () => attemptRecorder.entries,
           ...(input.perf ? { perf: input.perf } : {}),
+          ...(input.security ? { security: input.security } : {}),
         }),
       }));
       // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)

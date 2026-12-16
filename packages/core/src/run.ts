@@ -264,6 +264,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           ...(job.spec?.frontmatter.budgets ? { budgets: job.spec.frontmatter.budgets } : {}),
           ...(plan.perf?.gateBudgets === true ? { gateBudgets: true } : {}),
         },
+        ...(plan.security ? { security: plan.security } : {}),
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,

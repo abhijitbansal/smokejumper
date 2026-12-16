@@ -13,6 +13,7 @@ const source = z.enum([
   'broken-links',
   'vitals',
   'perf',
+  'security',
   'flow',
   'page',
 ]);
