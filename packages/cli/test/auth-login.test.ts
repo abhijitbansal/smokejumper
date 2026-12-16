@@ -242,6 +242,22 @@ describe('runAuthLogin refuses before a window opens', () => {
     );
   });
 
+  // the check would be skipped, and only a passed check replaces a file: said before the person signs in for nothing
+  it('with a login-path baseURL and a state file there it exits 2, opens nothing and says what to do', async () => {
+    const cwd = await project();
+    const file = await withOldState(cwd);
+    const window = fakeWindow();
+    const f = onADisplay(cwd);
+
+    expect(await login(f, { openWindow: window.openWindow })).toBe(2);
+
+    expect(f.stderr()).toBe(
+      `error: could not confirm the sign-in for ${ORIGIN} (baseURL is itself a login page, so it was not visited), so .auth/user.json was left as it was: give --base-url a page behind the sign-in, or delete the file\n`,
+    );
+    expect(window.log.opened).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+  });
+
   it('an unknown name exits 2 before any of that', async () => {
     const f = onADisplay(await project(), { SMOKEJUMPER_BROWSER_WS: 'ws://127.0.0.1:1/x' });
 
@@ -286,7 +302,7 @@ describe('runAuthLogin with a window', () => {
     ['goto', 'the page did not open'],
     ['storageState', 'the browser was closed before the sign-in could be read'],
   ] as const)('a failure at %s saves nothing, prints a fixed sentence and closes the browser', async (failAt, why) => {
-    const cwd = await project();
+    const cwd = await project(`${ORIGIN}/app`); // with a state file there, a login-path baseURL is refused earlier
     const file = await withOldState(cwd);
     const window = fakeWindow(failAt);
     const f = onADisplay(cwd);

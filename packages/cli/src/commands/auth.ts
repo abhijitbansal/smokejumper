@@ -26,7 +26,7 @@ import { isProxiedByNode } from '../auth/cdp';
 import { isExposedToGit } from '../auth/git-ignore';
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
-import { keptSentence, refusalSentence, unloadableSentence, verifyBeforeSave, warningSentence } from '../auth/verify';
+import { keptSentence, refusalSentence, shouldVerify, unloadableSentence, verifyBeforeSave, warningSentence } from '../auth/verify';
 import {
   canOpenWindow,
   LOGIN_TIMEOUT_MS,
@@ -214,6 +214,11 @@ export function runAuthLogin(name: string, options: AuthOptions, io: Io, deps: A
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     const refusal = noWindowHere(io);
     if (refusal !== null) return refuse(io, refusal, USAGE_EXIT);
+    // known before the person signs in: with no check nothing replaces the file, whatever they do in the window
+    if (!shouldVerify(target.baseURL, target.config.loginPaths) && existsSync(target.statePath)) {
+      const { origin } = new URL(target.baseURL);
+      return refuse(io, keptSentence({ kind: 'skipped' }, origin, plainLine(target.stateFile)), USAGE_EXIT);
+    }
     let browser: Browser;
     try {
       browser = await (deps.openWindow ?? openSignInWindow)();
