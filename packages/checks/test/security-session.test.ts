@@ -134,6 +134,33 @@ describe('security session', () => {
     ]);
   });
 
+  // the rules that fold a build hash in a CSS class or a file name must not fold a cookie name or a host
+  it('keeps two cookie names, two hosts and a path secret apart in the report', async () => {
+    const { page, respond, load } = fakePage('https://app.test/a');
+    const check = session('https://app.test');
+    await check.setup(page);
+    const cookie = (name: string) => ({ name: 'set-cookie', value: `${name}=x` });
+    respond(Promise.resolve([...COMPLETE, { name: 'Strict-Transport-Security', value: 'max-age=1' }, cookie('sid'), cookie('sid__a1b2c'), cookie('sid__D3e4f')]));
+    const jwt = ['eyJ' + 'a'.repeat(12), 'eyJ' + 'b'.repeat(12), 'c'.repeat(12)].join('.');
+    load('http://cdn-deadbeef1.test/a.png', []);
+    load('http://cdn-cafebabe2.test/a.png', []);
+    load(`https://t.test/v/${jwt}`, []);
+    load(`https://t.test/p?jwt=${jwt}`, []);
+    await check.collect(page);
+    const rows = reportRows(await check.evaluate());
+    expect(rows.map((f) => [f.details?.ruleId, f.details?.subject]).sort()).toEqual([
+      ['cookie-flags', 'sid'],
+      ['cookie-flags', 'sid__D3e4f'],
+      ['cookie-flags', 'sid__a1b2c'],
+      ['mixed-content', 'cdn-cafebabe2.test'],
+      ['mixed-content', 'cdn-deadbeef1.test'],
+      ['secret-in-url', 't.test'],
+      ['secret-in-url', 't.test'],
+    ]);
+    expect(new Set(rows.map((f) => f.fingerprint)).size).toBe(rows.length);
+    expect(new Set(rows.map((f) => f.groupKey)).size).toBe(rows.length);
+  });
+
   it('shortens an opaque run in the path that open-cors shows', async () => {
     const { page, load } = fakePage('http://app.test/a');
     const check = session('http://app.test', ['http://api.test']);

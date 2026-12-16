@@ -52,9 +52,15 @@ export function normalizeMessage(text: string): string {
   return text.replace(/\d+/g, 'N').replace(/\s+/g, ' ').trim().slice(0, 200);
 }
 
+/**
+ * What of a target names the defect. A `security` target is built for that (a rule, then a host, a name or a kind), and
+ * the rules that fold a build hash would fold two cookie names, or two hosts, into one.
+ */
+const identityOf = (source: FindingSource, target: string): string => (source === 'security' ? target : normalizeTarget(target));
+
 export function fingerprint(source: FindingSource, route: string, target: string): string {
   return createHash('sha256')
-    .update(`${source}\u0000${route}\u0000${normalizeTarget(target)}`)
+    .update(`${source}\u0000${route}\u0000${identityOf(source, target)}`)
     .digest('hex');
 }
 
@@ -65,7 +71,7 @@ export function fingerprint(source: FindingSource, route: string, target: string
  */
 export function groupKey(source: FindingSource, target: string, rule = ''): string {
   return createHash('sha256')
-    .update(`${source}\u0000${normalizeTarget(target)}\u0000${rule}`)
+    .update(`${source}\u0000${identityOf(source, target)}\u0000${rule}`)
     .digest('hex');
 }
 

@@ -33,7 +33,8 @@ describe('secret-in-url', () => {
     ['a harmless name', [`https://maps.example.test/p?page=${value}`], []],
     ['a JWT under a harmless name, third party', [`https://t.example.test/t?data=${jwt}`], ['t.example.test data']],
     ['a JWT to the page origin', [`https://app.example.test/t?data=${jwt}`], ['app.example.test data']],
-    ['a JWT in the path', [`https://t.example.test/v/${jwt}/x`], ['t.example.test jwt']],
+    // a path secret has no parameter name, so its target must be one that no parameter name can give
+    ['a JWT in the path', [`https://t.example.test/v/${jwt}/x`], ['t.example.test/jwt']],
     ['a JWT as code on the redirect back to the app', [`https://app.example.test/cb?code=${jwt}&state=${jwt}`], []],
     ['a JWT as code to a third party', [`https://idp.example.test/cb?code=${jwt}`], ['idp.example.test code']],
     ['a port is part of the host', [`http://127.0.0.1:4173/p?api_key=${value}`], ['127.0.0.1:4173 api_key']],

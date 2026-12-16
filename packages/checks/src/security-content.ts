@@ -73,12 +73,12 @@ function onePerTarget(issues: ReadonlyArray<SecurityIssue | null>): SecurityIssu
   return [...byTarget.values()];
 }
 
-function urlIssue(url: URL, at: string, what: string, shown: string, hit: SecretHit | undefined): SecurityIssue {
+function urlIssue(url: URL, separator: '/' | ' ', at: string, what: string, shown: string, hit: SecretHit | undefined): SecurityIssue {
   const host = shownHost(url.host);
   return {
     ruleId: 'secret-in-url',
     severity: 'high',
-    target: `${host} ${at}`,
+    target: `${host}${separator}${at}`,
     subject: host,
     message: `secret-in-url: a request to ${host} carries ${what} (${shown})`,
     ...(hit ? { extra: { kind: hit.kind } } : {}),
@@ -88,7 +88,8 @@ function urlIssue(url: URL, at: string, what: string, shown: string, hit: Secret
 function pathIssue(url: URL, path: () => string): SecurityIssue | null {
   const hit = shapeIn(url, decodedPath(url));
   if (!hit) return null;
-  return urlIssue(url, hit.kind, `${named(hit)} in its path`, `${shownHost(url.origin)}${path()}`, hit);
+  // `<host>/<kind>`, where a parameter's target is `<host> <name>`: a parameter named like the kind is not the path
+  return urlIssue(url, '/', hit.kind, `${named(hit)} in its path`, `${shownHost(url.origin)}${path()}`, hit);
 }
 
 function paramIssue(url: URL, path: () => string, name: string, value: string, scope: UrlScope): SecurityIssue | null {
@@ -105,7 +106,7 @@ function paramIssue(url: URL, path: () => string, name: string, value: string, s
   const shownValue = inValue && !credentialName ? shownPart(inValue) : 'REDACTED';
   const shown = `${shownHost(url.origin)}${path()}?${value === '' ? shownName : `${shownName}=${shownValue}`}`;
   const what = hit ? `${named(hit)} in the parameter "${shownName}"` : `the credential parameter "${shownName}"`;
-  return urlIssue(url, shownName, what, shown, hit);
+  return urlIssue(url, ' ', shownName, what, shown, hit);
 }
 
 /** The path and every parameter of one URL; the parameters that sign a presigned URL are not looked at. */
