@@ -1,0 +1,155 @@
+// `smokejumper auth`: save a signed-in browser state for specs that set `auth`, with no setup script. This file is the
+// only one that prints; every outcome is a fixed sentence and an exit code (D274, D276).
+import type { Command } from 'commander';
+import type { Browser, Page } from 'playwright';
+import { writeStorageState, type StorageState } from '@smokejumper/core';
+import {
+  ALLOW_PROMPT,
+  CHROME_NOT_OPEN,
+  ChromeNotOpen,
+  chromeUserDataDir,
+  CONNECT_TIMEOUT_MS,
+  EndpointError,
+  endpointOf,
+  importFromChrome,
+  NO_ANSWER,
+  NOT_ALLOWED,
+  NothingSaved,
+  PortFileUnreadable,
+  READ_TIMEOUT_MS,
+  type CdpConnect,
+} from '../auth/chrome-attach';
+import { authSetup, type AuthTarget } from '../auth/setup';
+import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
+import { refusalSentence, unloadableSentence, verifyBeforeSave, warningSentence } from '../auth/verify';
+import type { Io } from '../io';
+import { guarded, launchBrowser, type GlobalOptions } from './shared';
+
+export interface AuthOptions extends GlobalOptions {
+  origin?: string[];
+  baseUrl?: string;
+}
+export interface FromChromeOptions extends AuthOptions {
+  endpoint?: string;
+}
+/** Tests pass these; the defaults are the real browser, the real file and the real process. */
+export interface AuthDeps {
+  connect?: CdpConnect;
+  /** reads DevToolsActivePort */
+  readFile?: (path: string) => string;
+  /** the browser of the check */
+  launch?: () => Promise<Browser>;
+  openWindow?: () => Promise<Browser>;
+  untilDone?: (page: Page) => Promise<void>;
+  exit?: (code: number) => void;
+  timeouts?: { connectMs?: number; readMs?: number; loginMs?: number };
+}
+
+export const NOTHING_SAVED_EXIT = 1;
+const USAGE_EXIT = 2;
+export const DEBUG_REFUSAL = 'unset DEBUG and DEBUG_FILE first: with them set, the browser driver would log every cookie it reads';
+export const TURN_OFF_HINT = 'You can turn remote debugging off again at chrome://inspect/#remote-debugging';
+
+const exitOnceDrained = (code: number): void => void process.stderr.write('', () => process.exit(code));
+
+function refuse(io: Io, message: string, code: number): number {
+  io.err(`error: ${message}\n`);
+  return code;
+}
+
+const nothingSaved = (io: Io, why: string): number => refuse(io, `${why}; nothing saved`, NOTHING_SAVED_EXIT);
+
+const debugIsSet = (env: Io['env']): boolean => Boolean(env.DEBUG) || Boolean(env.DEBUG_FILE);
+
+/** Cuts a sign-in to the kept origins, checks it and writes it. Both commands end here. */
+async function save(target: AuthTarget, read: StorageState, source: 'chrome' | 'window', io: Io, deps: AuthDeps): Promise<number> {
+  const { config, name, baseURL, origins } = target;
+  const state = cutState(read, origins);
+  // an empty state would replace a working file with nothing
+  if (!hasSignIn(state)) return nothingSaved(io, emptyStateSentence(origins, source));
+  const outcome = await verifyBeforeSave({
+    launch: deps.launch ?? (() => launchBrowser(io)),
+    baseURL,
+    state,
+    loginPaths: config.loginPaths,
+    http: config.http,
+  });
+  const origin = new URL(baseURL).origin;
+  if (outcome.kind === 'refused') return nothingSaved(io, refusalSentence(source, outcome.why, origin));
+  if (outcome.kind === 'unloadable') return nothingSaved(io, unloadableSentence(origin));
+  await writeStorageState(target.statePath, state);
+  io.out(`${savedLine(name, target.stateFile, state, origins)}\n`);
+  if (outcome.kind === 'unconfirmed') io.err(`warning: ${warningSentence(outcome.why, origin)}\n`);
+  return 0;
+}
+
+/** Where Chrome listens, or the exit code after saying why it cannot be told. */
+function findEndpoint(typed: string | undefined, io: Io, deps: AuthDeps): string | number {
+  try {
+    const dir = chromeUserDataDir({ platform: io.platform, env: io.env });
+    return endpointOf({ endpoint: typed, dir, readFile: deps.readFile }) ?? refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT);
+  } catch (e) {
+    if (e instanceof EndpointError) return refuse(io, e.message, USAGE_EXIT);
+    if (e instanceof PortFileUnreadable) return refuse(io, e.message, NOTHING_SAVED_EXIT);
+    throw e;
+  }
+}
+
+/** The lines and the exit code of a read that failed. Only fixed texts: an unknown error is not looked at. */
+function readFailed(error: unknown, io: Io, deps: AuthDeps): number {
+  if (error instanceof ChromeNotOpen) return refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT);
+  if (!(error instanceof NothingSaved)) return nothingSaved(io, 'Chrome could not be read');
+  io.err(`error: ${error.message}\n`);
+  if (error.why === NOT_ALLOWED) io.err(`${NO_ANSWER}\n`);
+  // the socket to Chrome is still waiting for its dialog and would keep the process alive
+  if (error.pending) (deps.exit ?? exitOnceDrained)(NOTHING_SAVED_EXIT);
+  return NOTHING_SAVED_EXIT;
+}
+
+export function runAuthFromChrome(name: string, options: FromChromeOptions, io: Io, deps: AuthDeps = {}): Promise<number> {
+  return guarded(io, options, async () => {
+    const target = await authSetup(name, options, io);
+    if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
+    if (debugIsSet(io.env)) return refuse(io, DEBUG_REFUSAL, USAGE_EXIT);
+    const endpoint = findEndpoint(options.endpoint, io, deps);
+    if (typeof endpoint === 'number') return endpoint;
+    io.err(`${ALLOW_PROMPT}\n`);
+    let read: StorageState;
+    try {
+      read = await importFromChrome({
+        connect: deps.connect,
+        endpoint,
+        origins: target.origins,
+        timeoutMs: deps.timeouts?.connectMs ?? CONNECT_TIMEOUT_MS,
+        readTimeoutMs: deps.timeouts?.readMs ?? READ_TIMEOUT_MS,
+      });
+    } catch (e) {
+      return readFailed(e, io, deps);
+    }
+    io.err(`${TURN_OFF_HINT}\n`);
+    return save(target, read, 'chrome', io, deps);
+  });
+}
+
+const collect = (value: string, previous: string[] | undefined): string[] => [...(previous ?? []), value];
+
+/** A subcommand with the name argument and the flags both `auth` commands take. */
+function subcommand(auth: Command, name: string, description: string): Command {
+  return auth
+    .command(name)
+    .description(description)
+    .argument('<name>', "a key of the config's auth")
+    .option('--origin <origin>', 'also keep the cookies and localStorage of this origin (repeat it for more)', collect);
+}
+
+const BASE_URL_FLAG = ['--base-url <url>', 'override baseURL from the config'] as const;
+
+export function register(program: Command, io: Io, setCode: (code: number) => void, deps: AuthDeps = {}): void {
+  const auth = program.command('auth').description('save a signed-in browser state for specs that set auth, with no setup script');
+  subcommand(auth, 'from-chrome', "copy the sign-in of your running Chrome into an auth state's storageState file (Chrome asks you to allow it)")
+    .option('--endpoint <address>', "Chrome's remote debugging port, or its ws:// or http:// address on this computer (default: Chrome's DevToolsActivePort file)")
+    .option(...BASE_URL_FLAG)
+    .action(async (name: string, _opts: FromChromeOptions, cmd: Command) => {
+      setCode(await runAuthFromChrome(name, cmd.optsWithGlobals<FromChromeOptions>(), io, deps));
+    });
+}
