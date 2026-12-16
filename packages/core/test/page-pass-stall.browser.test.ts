@@ -234,6 +234,36 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.page.incomplete).toBeUndefined();
   }, TEST_MS);
 
+  // the probe that a pending check brings about fails fast with an error of its own (here the one a navigation gives): only
+  // the lack of an answer is a stall, and an error is an answer
+  it('does not take a page for a stalled one when the probe fails with an error that is no timeout', async () => {
+    const probeFails: CheckPlugin = {
+      id: 'broken-links',
+      listener: false,
+      create: () => ({
+        async setup() {},
+        async collect(p) {
+          // the first read of the page while this check is pending is the probe of the pass
+          const real = p.evaluate.bind(p);
+          let failed = false;
+          (p as { evaluate: unknown }).evaluate = (...args: Parameters<typeof real>) => {
+            if (failed) return real(...args);
+            failed = true;
+            return Promise.reject(new Error('Execution context was destroyed, most likely because of a navigation'));
+          };
+          await new Promise((resolve) => setTimeout(resolve, 2.5 * READ_MS));
+        },
+        async evaluate() {
+          return [found];
+        },
+      }),
+    };
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [probeFails] }));
+    expect(r.warnings).toEqual([]);
+    expect(r.page.incomplete).toBeUndefined();
+    expect(r.findings.map((f) => f.message)).toEqual(['from data it already held']);
+  }, TEST_MS);
+
   // a check that holds its own promise and never ends, on a page that answers every read, is not waited for for ever
   it('ends a check that never finishes on a page that answers, as one that did not complete', async () => {
     const hangs: CheckPlugin = {
