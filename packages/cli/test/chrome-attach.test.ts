@@ -275,6 +275,17 @@ describe('importFromChrome', () => {
     ]);
   });
 
+  it('an answer to a request that the closing tab no longer wants raises nothing', async () => {
+    const { log, connect } = fakeChrome({ failAt: 'fulfill', failWith: `Protocol error cookie=${MARKER}` });
+    await run(connect);
+
+    // an unhandled rejection here fails the whole run of this file
+    log.emit('Fetch.requestPaused', { requestId: 'late' });
+    await new Promise((done) => setImmediate(done));
+
+    expect(log.sent.filter((c) => c.method === 'Fetch.fulfillRequest')).toHaveLength(1);
+  });
+
   it('attaches to the tab it opened and to no other, and bypasses service workers before its first visit', async () => {
     const { log, connect } = fakeChrome();
 

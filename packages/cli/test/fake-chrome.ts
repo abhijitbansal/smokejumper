@@ -3,7 +3,17 @@
 // auth-from-chrome.browser.test.ts and chrome-read.browser.test.ts.
 import type { CdpConnect, CdpConnection, CdpMessage } from '../src/auth/cdp';
 
-export type FakeStage = 'connect' | 'createTarget' | 'attach' | 'intercept' | 'navigate' | 'evaluate' | 'cookies' | 'closeTarget' | 'close';
+export type FakeStage =
+  | 'connect'
+  | 'createTarget'
+  | 'attach'
+  | 'intercept'
+  | 'fulfill'
+  | 'navigate'
+  | 'evaluate'
+  | 'cookies'
+  | 'closeTarget'
+  | 'close';
 
 export interface FakeChromeOptions {
   cookies?: FakeCookie[];
@@ -91,7 +101,12 @@ export function fakeChrome(options: FakeChromeOptions = {}): { connect: CdpConne
       failIf('intercept');
       return {};
     },
-    'Fetch.fulfillRequest': () => ({}),
+    'Fetch.fulfillRequest': () => {
+      failIf('fulfill');
+      return {};
+    },
+    // every tab of the profile, so that code which closes "all the pages" would close the person's too
+    'Target.getTargets': () => ({ targetInfos: [{ targetId: USER_TAB, type: 'page' }] }),
     'Page.enable': () => ({}),
     'Page.setLifecycleEventsEnabled': () => ({}),
     'Page.navigate': async ({ url }) => {
