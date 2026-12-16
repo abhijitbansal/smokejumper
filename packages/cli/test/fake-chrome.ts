@@ -25,6 +25,8 @@ export interface FakeChromeOptions {
   /** the text of the error thrown at `failAt` */
   failWith?: string;
   hangAt?: 'connect' | 'createTarget' | 'navigate' | 'close';
+  /** the session the load events come from, when it is not the tab of the read */
+  loadsFrom?: string;
 }
 
 export interface FakeCookie {
@@ -61,7 +63,7 @@ const SESSION = 'session-of-the-read';
 const never = <T>(): Promise<T> => new Promise<T>(() => {});
 
 export function fakeChrome(options: FakeChromeOptions = {}): { connect: CdpConnect; log: FakeLog } {
-  const { cookies = [], storage = {}, movedTo = {}, failAt, failWith = 'the fake failed', hangAt } = options;
+  const { cookies = [], storage = {}, movedTo = {}, failAt, failWith = 'the fake failed', hangAt, loadsFrom } = options;
   const listeners = new Map<string, Array<(params: CdpMessage, sessionId?: string) => void>>();
   const log: FakeLog = {
     addresses: [],
@@ -118,7 +120,7 @@ export function fakeChrome(options: FakeChromeOptions = {}): { connect: CdpConne
       at = new URL(String(url)).origin;
       navigations += 1;
       const loaderId = `load-${navigations}`;
-      queueMicrotask(() => log.emit('Page.lifecycleEvent', { name: 'load', loaderId }));
+      queueMicrotask(() => log.emit('Page.lifecycleEvent', { name: 'load', loaderId }, loadsFrom));
       return { loaderId };
     },
     'Runtime.evaluate': () => {

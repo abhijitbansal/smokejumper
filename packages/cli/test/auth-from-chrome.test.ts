@@ -336,6 +336,19 @@ const answering =
     } as unknown as Browser;
   };
 
+it('a check that leaves no sign-in saves nothing and leaves the file', async () => {
+  const cwd = await project(undefined, `${ORIGIN}/app`);
+  const file = await withOldState(cwd);
+  const f = fakeIo(cwd);
+  const launch = answering(200, { cookies: [], origins: [] });
+
+  expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f)).toBe(1);
+
+  expect(f.stderr()).toContain(`error: the check of ${ORIGIN} left no sign-in for ${ORIGIN}; nothing saved\n`);
+  expect(f.stdout()).toBe('');
+  expect(await readFile(file, 'utf8')).toBe(OLD);
+});
+
 describe('a page that answers the check with an error status', () => {
   const check = async (status: number, file: 'with a file' | 'with no file') => {
     const cwd = await project(undefined, `${ORIGIN}/app`);

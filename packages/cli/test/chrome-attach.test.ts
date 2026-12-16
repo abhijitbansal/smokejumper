@@ -276,6 +276,25 @@ describe('importFromChrome', () => {
     ]);
   });
 
+  it('answers no paused request of another session', async () => {
+    const { log, connect } = fakeChrome();
+    await run(connect);
+
+    log.emit('Fetch.requestPaused', { requestId: 'theirs' }, 'another-session');
+
+    expect(log.sent.filter((c) => c.method === 'Fetch.fulfillRequest')).toEqual([]);
+  });
+
+  it('takes no load event of another session for the load of its own tab', async () => {
+    vi.useFakeTimers();
+    const { connect } = fakeChrome({ loadsFrom: 'another-session' });
+    const { error } = rejectionOf(run(connect));
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect((await error).message).toBe('Chrome took too long to answer; nothing saved');
+  });
+
   it('an answer to a request that the closing tab no longer wants raises nothing', async () => {
     const { log, connect } = fakeChrome({ failAt: 'fulfill', failWith: `Protocol error cookie=${MARKER}` });
     await run(connect);
