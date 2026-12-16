@@ -114,9 +114,26 @@ describe('redactText on two secrets side by side', () => {
     }
   });
 
-  it('prints a shape that stands right after a character of its own alphabet (documented, not recognised)', () => {
-    expect(redactText(`x_${GITHUB}`)).toContain('a1B2c3D4e5F6');
-    expect(redactText(`k-${GOOGLE}`)).toContain('SyD-9tSrke72');
+  // docs/checks.md "Not recognised": each row is printed, and its positive control is the same secret on its own
+  it.each([
+    ['a GitHub token after a letter', `token${GITHUB}`, GITHUB, 'a1B2c3D4e5F6'],
+    ['a GitHub token after an underscore', `x_${GITHUB}`, GITHUB, 'a1B2c3D4e5F6'],
+    ['a GitHub token before an underscore', `${GITHUB}_old`, GITHUB, 'a1B2c3D4e5F6'],
+    ['a JWT after a dash', `Bearer-${JWT}`, JWT, 'eyJzdWIiOiIx'],
+    ['a JWT after a letter', `x${JWT}`, JWT, 'eyJzdWIiOiIx'],
+    ['a Google key after a dash', `k-${GOOGLE}`, GOOGLE, 'SyD-9tSrke72'],
+    ['a Google key before a dash', `${GOOGLE}-x`, GOOGLE, 'SyD-9tSrke72'],
+    ['a Google key before a letter', `${GOOGLE}x`, GOOGLE, 'SyD-9tSrke72'],
+    ['a Slack token after a dash', `t-${SLACK}`, SLACK, '1234567890'],
+    ['an AWS key id after a digit', `9${AWS}`, AWS, 'Q7ZX5M2LP9DN'],
+    ['a JWT with its dots written as \\u002e', JWT.replaceAll('.', '\\u002e'), JWT, 'eyJzdWIiOiIx'],
+    ['a JWT with its dots written as &#46;', JWT.replaceAll('.', '&#46;'), JWT, 'eyJzdWIiOiIx'],
+    ['a Slack token with its dashes written as \\u002d', SLACK.replaceAll('-', '\\u002d'), SLACK, '1234567890'],
+    ['a GitHub token with its g written as \\u0067', GITHUB.replace('g', '\\u0067'), GITHUB, 'a1B2c3D4e5F6'],
+    ['a GitHub token with its underscore written as &#95;', GITHUB.replace('_', '&#95;'), GITHUB, 'a1B2c3D4e5F6'],
+  ])('prints %s', (_name, text, alone, fragment) => {
+    expect(redactText(alone), `${fragment} when the secret stands alone`).not.toContain(fragment);
+    expect(redactText(text)).toContain(fragment);
   });
 });
 
