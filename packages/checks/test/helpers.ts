@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import type { ChecksConfig } from '@smokejumper/spec';
-import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext } from '@smokejumper/core';
+import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { startServer, type ServerOptions, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -19,6 +19,8 @@ export interface RunOptions {
   apiOrigins?: string[];
   /** Thresholds and viewport role handed to the `perf` check; absent means the check gets none. */
   perf?: PerfContext;
+  /** Rule switches handed to the `security` check; absent means every rule is on. */
+  security?: SecurityContext;
   server?: TestServer;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
 }
@@ -55,6 +57,7 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         excludes: opts.excludes ?? [],
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
         ...(opts.perf ? { perf: opts.perf } : {}),
+        ...(opts.security ? { security: opts.security } : {}),
         runDir,
         key: `test@${width}`,
         timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },

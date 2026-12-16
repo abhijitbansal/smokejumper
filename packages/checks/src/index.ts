@@ -6,9 +6,10 @@ import { duplicateRequests } from './duplicate-requests';
 import { failedRequests } from './failed-requests';
 import { overflow } from './overflow';
 import { perf } from './perf';
+import { security } from './security';
 import { vitals } from './vitals';
 
-export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf };
+export { overflow, consoleCheck, failedRequests, duplicateRequests, a11y, brokenLinks, vitals, perf, security };
 export { findDuplicateRequests, type DuplicateGroup, type DuplicateLogEntry } from './duplicate-requests';
 export const defaultChecks: CheckPlugin[] = [
   overflow,
