@@ -30,7 +30,8 @@ async function saved(gitignore: string | undefined): Promise<string> {
   }
   const f = fakeIo(cwd);
   const program = programWith((p, io, setCode) => register(p, io, setCode, { launch: noBrowser, connect: chrome().connect }), f.io);
-  expect(await program.run(['auth', 'from-chrome', 'user', '--endpoint', '9222'])).toBe(0);
+  // an address with a browser id: a bare port would be asked for its address over a real socket
+  expect(await program.run(['auth', 'from-chrome', 'user', '--endpoint', 'ws://127.0.0.1:1/devtools/browser/x'])).toBe(0);
   return f.stderr();
 }
 
