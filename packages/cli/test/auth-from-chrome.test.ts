@@ -353,6 +353,14 @@ describe('what exits 2', () => {
     expect(chrome.log.addresses).toEqual([]);
   });
 
+  it('a --base-url with a line break is one line on stderr, never a command for a CI log', async () => {
+    const f = fakeIo(await project());
+
+    expect(await run(['user', '--base-url', 'nope\n::error::boo'], {}, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: --base-url "nope ::error::boo" is not an http(s) URL\n');
+  });
+
   it('--base-url that is not http(s) exits 2 with the typed value redacted', async () => {
     const f = fakeIo(await project());
 

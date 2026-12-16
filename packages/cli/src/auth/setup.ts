@@ -38,7 +38,7 @@ export async function authSetup(name: string, options: AuthOptions, io: Io): Pro
     return { error: `unknown auth state "${plainLine(name)}"; accepted names (config.auth keys): ${accepted}` };
   }
   const baseURL = options.baseUrl === undefined ? config.baseURL : baseUrlFrom(options.baseUrl);
-  if (baseURL === null) return { error: `--base-url "${redactTyped(options.baseUrl as string)}" is not an http(s) URL` };
+  if (baseURL === null) return { error: `--base-url "${plainLine(redactTyped(options.baseUrl as string))}" is not an http(s) URL` };
   const kept = keptOrigins(baseURL, options.origin ?? []);
   if ('error' in kept) return kept;
   return {
