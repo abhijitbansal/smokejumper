@@ -2,8 +2,13 @@
  * The header-backed rules of the `security` check, over plain facts (D284, D285). No function here keeps a cookie value
  * or returns a header value: an issue names the header or the cookie, never what it holds.
  */
-import type { SecretKind, Severity } from '@smokejumper/core';
+import { capText, type SecretKind, type Severity } from '@smokejumper/core';
 import type { SecurityRuleId } from '@smokejumper/spec';
+
+/** The most characters of a path, a host and a name that an issue shows: the page chooses all three. */
+export const MAX_SHOWN_PATH_CHARS = 200;
+export const MAX_SHOWN_HOST_CHARS = 260;
+export const MAX_SHOWN_NAME_CHARS = 80;
 
 export interface SecurityIssue {
   ruleId: SecurityRuleId;
@@ -171,9 +176,10 @@ export function auditCookies(cookies: readonly CookieFacts[], isHttps: boolean):
   const byName = new Map<string, Set<CookieFlag>>();
   for (const cookie of cookies) {
     if (cookie.deletes || INFRASTRUCTURE_COOKIE.test(cookie.name)) continue;
-    const lacked = byName.get(cookie.name) ?? new Set<CookieFlag>();
+    const name = capText(cookie.name, MAX_SHOWN_NAME_CHARS);
+    const lacked = byName.get(name) ?? new Set<CookieFlag>();
     for (const flag of lackedFlags(cookie, isHttps)) lacked.add(flag);
-    byName.set(cookie.name, lacked);
+    byName.set(name, lacked);
   }
   return [...byName].flatMap(([name, lacked]) => {
     if (lacked.size === 0) return [];

@@ -5,6 +5,7 @@
  * `redactText` too. Names are kept so a reader can still see which parameter carried a value. A secret that is known
  * by its shape is masked wherever it stands, in a URL or not (D283).
  */
+import { createHash } from 'node:crypto';
 // with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
 import { boundedText, findSecrets, maskPrivateKeys, maskShapes, notSearched, REDACTED, wholeTokens } from './secret-shapes.ts';
 
@@ -189,12 +190,32 @@ export function redactAndCut(text: string, shown: number): string {
   return safe.length > shown || head.length < text.length ? `${safe.slice(0, shown)}...` : safe;
 }
 
-/** A copy of `value` with `redactText` applied to every string in it (object keys are kept as they are). */
-export function redactDeep<T>(value: T): T {
-  if (typeof value === 'string') return redactText(value) as T;
-  if (Array.isArray(value)) return value.map((item: unknown) => redactDeep(item)) as T;
+/**
+ * `text` cut to its first `max` characters, saying how many were left out; the short hash of the whole text keeps two
+ * cut values apart. Cut only what is already redacted: a secret across the cut has no shape any more.
+ */
+export function capText(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const mark = createHash('sha256').update(text).digest('hex').slice(0, 8);
+  return `${text.slice(0, max)}…[+${text.length - max} characters #${mark}]`;
+}
+
+/** A copy of `value` with `change` applied to every string in it (object keys are kept as they are). */
+function mapStrings<T>(value: T, change: (text: string) => string): T {
+  if (typeof value === 'string') return change(value) as T;
+  if (Array.isArray(value)) return value.map((item: unknown) => mapStrings(item, change)) as T;
   if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactDeep(item)])) as T;
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item, change)])) as T;
   }
   return value;
+}
+
+/** A copy of `value` with `redactText` applied to every string in it. */
+export function redactDeep<T>(value: T): T {
+  return mapStrings(value, redactText);
+}
+
+/** A copy of `value` with `capText` applied to every string in it. */
+export function capDeep<T>(value: T, max: number): T {
+  return mapStrings(value, (text) => capText(text, max));
 }

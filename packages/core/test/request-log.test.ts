@@ -165,6 +165,25 @@ describe('recordRequests with a request that cannot be sized', () => {
   });
 });
 
+describe('recordRequests with oversized values', () => {
+  // a log of a page that asks for one long URL many times must stay small enough to be written as one string
+  it('cuts a URL and a header value at 10,000 characters, after redaction', async () => {
+    const { page, fire } = fakePage();
+    const recorder = recordRequests(page);
+    const request = {
+      ...(fakeRequest({ sizes: async () => ({ responseHeadersSize: 1, responseBodySize: 2 }), headers: { 'cache-control': 'c'.repeat(20_000) } }) as object),
+      url: () => `http://h/a?token=abc&q=${'x'.repeat(20_000)}`,
+    } as unknown as PwRequest;
+    fire('request', request);
+    fire('requestfinished', request);
+    await recorder.settle();
+    const [entry] = recorder.entries;
+    expect(entry?.url.slice(0, 25)).toBe('http://h/a?token=REDACTED');
+    expect(entry?.url).toMatch(/^.{10000}…\[\+10028 characters #[0-9a-f]{8}\]$/);
+    expect(entry?.cacheControl).toMatch(/^c{10000}…\[\+10000 characters #[0-9a-f]{8}\]$/);
+  });
+});
+
 describe('REQUEST_LOG_KEYS', () => {
   it('lists exactly the documented keys', () => {
     expect([...REQUEST_LOG_KEYS]).toEqual([

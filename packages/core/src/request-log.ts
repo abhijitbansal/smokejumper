@@ -1,5 +1,9 @@
 import type { Page, Request as PwRequest } from 'playwright';
-import { redactText } from './redact';
+import { capText, redactText } from './redact';
+
+/** The most characters of a URL or a header value that the log keeps: a page chooses both, and the log is one string. */
+const MAX_LOGGED_CHARS = 10_000;
+const logged = (text: string): string => capText(redactText(text), MAX_LOGGED_CHARS);
 
 export interface RequestTiming {
   dnsMs: number | null;
@@ -193,7 +197,7 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
       if (!headers) return;
       for (const name of KEPT_RESPONSE_HEADERS) {
         const value = headers[name];
-        if (value !== undefined) entry[HEADER_FIELD[name]] = redactText(value);
+        if (value !== undefined) entry[HEADER_FIELD[name]] = logged(value);
       }
     } catch {
       // no response object: the header fields stay out
@@ -204,7 +208,7 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
     const entry: RequestLogEntry = {
       method: req.method(),
       // the request log is a run artifact people upload: a credential in a URL must not reach it (D178)
-      url: redactText(req.url()),
+      url: logged(req.url()),
       resourceType: req.resourceType(),
       phase: phase(),
     };

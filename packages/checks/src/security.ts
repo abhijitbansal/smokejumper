@@ -3,7 +3,7 @@
  * that hold no header value and no cookie value (D287). Advisory: it never gates and never throws.
  */
 import type { ConsoleMessage, Page, Request, Response } from 'playwright';
-import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
+import { capText, redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type SecurityFindingDetails } from '@smokejumper/core';
 import { matchesPathGlobs, parseSecurityPattern, SECURITY_RULES, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 import {
@@ -15,6 +15,7 @@ import {
   disclosedHeaders,
   documentFacts,
   hasDirective,
+  MAX_SHOWN_PATH_CHARS,
   parseSetCookie,
   SAME_ORIGIN,
   type CookieFacts,
@@ -57,7 +58,7 @@ function factsOf(headers: readonly HeaderEntry[], { url, isPageOrigin, isDocumen
   return {
     cookies: isPageOrigin ? cookieLines.flatMap((line) => parseSetCookie(line) ?? []) : [],
     // an API origin is named by its host (D211); a secret in the path is masked, an opaque run goes
-    cors: corsFacts(headers, isPageOrigin ? SAME_ORIGIN : url.host, shortenOpaque(redactText(url.pathname))),
+    cors: corsFacts(headers, isPageOrigin ? SAME_ORIGIN : url.host, capText(shortenOpaque(redactText(url.pathname)), MAX_SHOWN_PATH_CHARS)),
     disclosed: isPageOrigin ? disclosedHeaders(headers) : [],
     document: isDocument ? documentFacts(headers) : null,
   };
@@ -67,6 +68,35 @@ const firstLine = (e: unknown): string => (e instanceof Error ? e.message : Stri
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const inReportOrder = (a: SecurityIssue, b: SecurityIssue): number =>
   SECURITY_RULES.indexOf(a.ruleId) - SECURITY_RULES.indexOf(b.ruleId) || byText(a.target, b.target);
+
+/** The most findings of one rule, and of all rules together, that one page lists; the rest are counted in a warning. */
+export const MAX_FINDINGS_PER_RULE = 20;
+export const MAX_FINDINGS_PER_PAGE = 60;
+
+/**
+ * The issues one page lists, and a note for each rule that has more. Within a rule the unsuppressed ones come first and,
+ * among those, the ones with a secret of a known shape; the page takes every rule's first before any rule's second, so
+ * no rule is crowded out. The order does not depend on the order the page made its requests in.
+ */
+function listedOf(issues: readonly SecurityIssue[], suppressions: readonly Suppression[]): { listed: SecurityIssue[]; notes: string[] } {
+  const weight = (issue: SecurityIssue): number => (suppressionFor(issue, suppressions) ? 2 : 0) + (issue.extra?.kind ? 0 : 1);
+  const byRule = SECURITY_RULES.map((rule) => ({
+    rule,
+    ranked: issues.filter((issue) => issue.ruleId === rule).sort((a, b) => weight(a) - weight(b) || byText(a.target, b.target)),
+  }));
+  const listed = byRule
+    .flatMap(({ ranked }) => ranked.slice(0, MAX_FINDINGS_PER_RULE).map((issue, rank) => ({ issue, rank })))
+    .sort((a, b) => a.rank - b.rank)
+    .slice(0, MAX_FINDINGS_PER_PAGE)
+    .map(({ issue }) => issue);
+  const kept = new Set(listed);
+  const notes = byRule.flatMap(({ rule, ranked }) => {
+    const left = ranked.filter((issue) => !kept.has(issue)).length;
+    if (left === 0) return [];
+    return [`security: ${rule}: ${left} more finding(s) on this page are not listed (at most ${MAX_FINDINGS_PER_RULE} per rule and ${MAX_FINDINGS_PER_PAGE} per page)`];
+  });
+  return { listed: listed.sort(inReportOrder), notes };
+}
 
 /** The first `checks.security.ignore` entry that names the issue's rule and, when it has a glob, matches its subject. */
 function suppressionFor(issue: SecurityIssue, suppressions: readonly Suppression[]): Suppression | undefined {
@@ -172,10 +202,10 @@ class SecuritySession implements CheckSession {
     if (!this.collected) await this.settle();
     try {
       const rules = this.ctx.security?.rules;
-      return this.issues()
-        .filter((issue) => rules?.[issue.ruleId] !== false)
-        .sort(inReportOrder)
-        .map((issue) => this.toFinding(issue));
+      const issues = this.issues().filter((issue) => rules?.[issue.ruleId] !== false);
+      const { listed, notes } = listedOf(issues, this.ctx.suppressions);
+      this.notes.push(...notes);
+      return listed.map((issue) => this.toFinding(issue));
     } catch (e) {
       // a throw would mark the pass incomplete and change the exit code, which an advisory check must not do
       this.notes.push(`security: no findings, the check failed: ${redactText(firstLine(e))}`);

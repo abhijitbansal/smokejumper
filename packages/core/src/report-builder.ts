@@ -1,10 +1,12 @@
 import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
-import { redactDeep } from './redact';
+import { capDeep, redactDeep } from './redact';
 import { ReportSchema } from './report-schema';
 import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+/** The most characters of one string of a report; what is over is cut and counted (`capText`). */
+export const MAX_REPORT_STRING_CHARS = 10_000;
 
 /**
  * 1 when a finding gates, 3 when the run is incomplete (budget, skipped passes, a check that
@@ -247,6 +249,7 @@ export function buildReport(
   // a run that stopped early has no complete verdict, so 2 outranks even a gating finding
   report.summary.exitCode = meta.crash === undefined ? exitCodeFor(report) : 2;
   // the one choke point (D178): fingerprints and statuses above came from the raw targets, and nothing a reader sees
-  // in a report, or in an output rendered from it, still carries a credential from a URL
-  return ReportSchema.parse(redactDeep(report)) as Report;
+  // in a report, or in an output rendered from it, still carries a credential from a URL. Then every string is bounded:
+  // a page decides how long a URL or a message is, and one of them repeated must not make a report too long to write
+  return ReportSchema.parse(capDeep(redactDeep(report), MAX_REPORT_STRING_CHARS)) as Report;
 }

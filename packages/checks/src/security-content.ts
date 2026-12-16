@@ -3,8 +3,8 @@
  * origin, its masked path and, for `secret-in-url`, the one parameter at fault with its value removed: no other
  * parameter is shown, so none can carry a secret into a message. A URL that does not parse is skipped, never thrown on.
  */
-import { findSecrets, maskSecrets, redactText, SECRET_SHAPES, type SecretHit, type SecretKind } from '@smokejumper/core';
-import type { SecurityIssue } from './security-audits';
+import { capText, findSecrets, maskSecrets, redactText, SECRET_SHAPES, type SecretHit, type SecretKind } from '@smokejumper/core';
+import { MAX_SHOWN_HOST_CHARS, MAX_SHOWN_NAME_CHARS, MAX_SHOWN_PATH_CHARS, type SecurityIssue } from './security-audits';
 import { isCredentialName, isGoogleHost, isIdTokenHint, isPublicValue, shortenOpaque, signingParamsOf } from './url-credentials';
 
 export const MIN_CREDENTIAL_CHARS = 16;
@@ -45,12 +45,19 @@ function decodedPath(url: URL): string {
   }
 }
 
-/** The path as it may be shown: a secret in it is masked, also one that is percent-encoded, and opaque runs go. */
+/**
+ * The path as it may be shown: a secret in it is masked, also one that is percent-encoded, opaque runs go, and then it
+ * is cut. A URL is as long as the page makes it, and a message is made for every parameter at fault.
+ */
 function safePath(url: URL): string {
   const decoded = decodedPath(url);
   const masked = maskSecrets(decoded);
-  return shortenOpaque(redactText(masked === decoded ? url.pathname : masked));
+  return capText(shortenOpaque(redactText(masked === decoded ? url.pathname : masked)), MAX_SHOWN_PATH_CHARS);
 }
+
+/** A host or an origin as it may be shown. DNS allows 253 characters, so no real one is cut. */
+const shownHost = (host: string): string => capText(host, MAX_SHOWN_HOST_CHARS);
+const shownParam = (name: string): string => capText(maskSecrets(name), MAX_SHOWN_NAME_CHARS);
 
 /** The first secret of a known shape in `text`, leaving aside a Google key on its way to Google. */
 const shapeIn = (url: URL, text: string): SecretHit | undefined =>
@@ -67,23 +74,24 @@ function onePerTarget(issues: ReadonlyArray<SecurityIssue | null>): SecurityIssu
 }
 
 function urlIssue(url: URL, at: string, what: string, shown: string, hit: SecretHit | undefined): SecurityIssue {
+  const host = shownHost(url.host);
   return {
     ruleId: 'secret-in-url',
     severity: 'high',
-    target: `${url.host} ${at}`,
-    subject: url.host,
-    message: `secret-in-url: a request to ${url.host} carries ${what} (${shown})`,
+    target: `${host} ${at}`,
+    subject: host,
+    message: `secret-in-url: a request to ${host} carries ${what} (${shown})`,
     ...(hit ? { extra: { kind: hit.kind } } : {}),
   };
 }
 
-function pathIssue(url: URL): SecurityIssue | null {
+function pathIssue(url: URL, path: () => string): SecurityIssue | null {
   const hit = shapeIn(url, decodedPath(url));
   if (!hit) return null;
-  return urlIssue(url, hit.kind, `${named(hit)} in its path`, `${url.origin}${safePath(url)}`, hit);
+  return urlIssue(url, hit.kind, `${named(hit)} in its path`, `${shownHost(url.origin)}${path()}`, hit);
 }
 
-function paramIssue(url: URL, name: string, value: string, scope: UrlScope): SecurityIssue | null {
+function paramIssue(url: URL, path: () => string, name: string, value: string, scope: UrlScope): SecurityIssue | null {
   const own = url.origin === scope.pageOrigin;
   const redirect = REDIRECT_PARAMS.has(name);
   if (isIdTokenHint(name)) return null;
@@ -93,9 +101,9 @@ function paramIssue(url: URL, name: string, value: string, scope: UrlScope): Sec
   const elsewhere = !own && !scope.apiOrigins.includes(url.origin) && !redirect;
   const credential = elsewhere && credentialName && TOKEN_VALUE.test(value) && !isPublicValue(url, value);
   if (!hit && !credential) return null;
-  const shownName = maskSecrets(name);
+  const shownName = shownParam(name);
   const shownValue = inValue && !credentialName ? shownPart(inValue) : 'REDACTED';
-  const shown = `${url.origin}${safePath(url)}?${value === '' ? shownName : `${shownName}=${shownValue}`}`;
+  const shown = `${shownHost(url.origin)}${path()}?${value === '' ? shownName : `${shownName}=${shownValue}`}`;
   const what = hit ? `${named(hit)} in the parameter "${shownName}"` : `the credential parameter "${shownName}"`;
   return urlIssue(url, shownName, what, shown, hit);
 }
@@ -103,7 +111,10 @@ function paramIssue(url: URL, name: string, value: string, scope: UrlScope): Sec
 /** The path and every parameter of one URL; the parameters that sign a presigned URL are not looked at. */
 function urlIssues(url: URL, scope: UrlScope): Array<SecurityIssue | null> {
   const signs = signingParamsOf(url);
-  return [pathIssue(url), ...Array.from(url.searchParams).map(([name, value]) => (signs(name) ? null : paramIssue(url, name, value, scope)))];
+  // worked out once for the URL, and only for one that has a finding
+  let shownPath: string | undefined;
+  const path = (): string => (shownPath ??= safePath(url));
+  return [pathIssue(url, path), ...Array.from(url.searchParams).map(([name, value]) => (signs(name) ? null : paramIssue(url, path, name, value, scope)))];
 }
 
 /** A secret of a known shape anywhere in a URL, and a credential parameter sent to an origin that is not the app's. */
@@ -152,7 +163,8 @@ function httpPathsByHost(urls: readonly string[]): Map<string, string[]> {
   for (const raw of urls) {
     const url = webUrl(raw);
     if (!url || url.protocol !== 'http:' || isLoopback(url.hostname)) continue;
-    byHost.set(url.host, (byHost.get(url.host) ?? new Set()).add(safePath(url)));
+    const host = shownHost(url.host);
+    byHost.set(host, (byHost.get(host) ?? new Set()).add(safePath(url)));
   }
   return new Map([...byHost].map(([host, paths]) => [host, [...paths].sort()]));
 }
