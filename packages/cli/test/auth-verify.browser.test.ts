@@ -166,6 +166,13 @@ describe('verifySignIn', () => {
     expect(await verify(server, '/app', STATE_OK)).toEqual({ kind: 'refused', why: 'denied' });
   });
 
+  it.each([404, 500])('a page that answers %i confirms nothing: it is not ok and not refused', async (status) => {
+    const server = await startServer({ routes: { '/app': respond.status(status, 'no') } });
+    servers.push(server);
+
+    expect(await verify(server, '/app', STATE_OK)).toEqual({ kind: 'unconfirmed', why: 'error-status' });
+  });
+
   it('an ok outcome carries the state as it was after the visit, a second origin included', async () => {
     const server = await startServer({
       routes: { '/app': respond.html("<script>localStorage.setItem('tok', 'rotated')</script>") },
