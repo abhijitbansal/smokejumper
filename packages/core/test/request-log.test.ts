@@ -184,6 +184,32 @@ describe('recordRequests with oversized values', () => {
   });
 });
 
+// the failure text and the initiator type are read from the browser, and the page's own world answers the second
+describe('recordRequests on the texts it takes from the page', () => {
+  const credential = 'GET /a?token=abc';
+
+  it('redacts the failure text of a request', () => {
+    const { page, fire } = fakePage();
+    const recorder = recordRequests(page);
+    const req = { ...(fakeRequest({ sizes: async () => ({}) }) as object), failure: () => ({ errorText: credential }) } as unknown as PwRequest;
+    fire('request', req);
+    fire('requestfailed', req);
+    expect(recorder.entries[0]?.failure).toBe('GET /a?token=REDACTED');
+  });
+
+  it('redacts the initiator type that Resource Timing gives', async () => {
+    const { page, fire } = fakePage();
+    const recorder = recordRequests(page);
+    const req = fakeRequest({ sizes: async () => ({ responseHeadersSize: 1, responseBodySize: 2 }) });
+    fire('request', req);
+    fire('requestfinished', req);
+    await recorder.settle();
+    const sample = { name: 'http://h/a.json', initiatorType: credential, transferSize: 1, decodedBodySize: 1, startTime: 0 };
+    await recorder.attachResourceTiming({ evaluate: async () => [sample] } as unknown as Page);
+    expect(recorder.entries[0]?.initiatorType).toBe('GET /a?token=REDACTED');
+  });
+});
+
 describe('REQUEST_LOG_KEYS', () => {
   it('lists exactly the documented keys', () => {
     expect([...REQUEST_LOG_KEYS]).toEqual([

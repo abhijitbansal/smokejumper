@@ -229,7 +229,7 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
   page.on('requestfailed', (req) => {
     const e = entries.get(req);
     if (e) {
-      e.entry.failure = req.failure()?.errorText ?? 'failed';
+      e.entry.failure = logged(req.failure()?.errorText ?? 'failed');
       e.entry.ms = Date.now() - e.t0;
     }
   });
@@ -258,7 +258,8 @@ export function recordRequests(page: Page, phase: () => string = () => 'load'): 
         const paired = pairResourceTiming(finished.map((i) => rawUrls[i] as string), samples);
         paired.forEach((joined, k) => {
           const entry = log[finished[k] as number];
-          if (joined && entry) Object.assign(entry, joined);
+          // the read runs in the page's own world, so the text is the page's to choose
+          if (joined && entry) Object.assign(entry, joined, { initiatorType: logged(String(joined.initiatorType)) });
         });
       } catch {
         // page closed, crashed or navigating: the three joined fields stay out
