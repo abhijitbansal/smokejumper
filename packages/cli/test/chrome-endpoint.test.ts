@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectCdp } from '../src/auth/cdp';
 import { CHROME_NOT_OPEN, endpointOf, importFromChrome, NOT_LOCAL } from '../src/auth/chrome-attach';
 
@@ -16,6 +16,7 @@ interface Peer {
 
 const servers: Array<{ server: Server; sockets: Set<Socket> }> = [];
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(
     servers.splice(0).map(({ server, sockets }) => {
       for (const socket of sockets) socket.destroy();
@@ -163,5 +164,56 @@ describe('the connection goes only where it was asked', () => {
     await expect(read(`http://127.0.0.1:${first.port}`)).rejects.toThrow('nothing saved');
 
     expect(chrome.upgrades).toEqual(['/devtools/browser/x']);
+  });
+});
+
+describe('the version lookup is bounded', () => {
+  /** An answer of exactly `length` characters that names `address`; `ends` false leaves the response open. */
+  const sized = (address: string, length: number, ends = true) => (_req: IncomingMessage, res: ServerResponse) => {
+    const body = JSON.stringify({ webSocketDebuggerUrl: address }).padEnd(length, ' ');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (ends) res.end(body);
+    else res.write(body);
+  };
+
+  it('an answer of 64 KiB is read (control for the two below)', async () => {
+    const chrome = await peer();
+    const first = await peer(sized(`ws://127.0.0.1:${chrome.port}/devtools/browser/x`, 65_536));
+
+    await expect(read(`http://127.0.0.1:${first.port}`)).rejects.toThrow('nothing saved');
+
+    expect(chrome.upgrades).toEqual(['/devtools/browser/x']);
+  });
+
+  it.each([
+    ['ends', true],
+    ['does not end', false],
+  ])('a longer answer that %s is dropped with the fixed sentence, and nothing is connected to', async (_how, ends) => {
+    const chrome = await peer();
+    const first = await peer(sized(`ws://127.0.0.1:${chrome.port}/devtools/browser/x`, 65_537, ends));
+
+    await expect(read(`http://127.0.0.1:${first.port}`)).rejects.toThrow(NOT_LOCAL);
+
+    expect(chrome.upgrades).toEqual([]);
+  });
+
+  it('a lookup that is not answered is given up after 5 seconds, not after the wait for the Allow dialog', async () => {
+    let arrived = (): void => {};
+    const asked = new Promise<void>((done) => (arrived = done));
+    const silent = await peer(() => arrived());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let failure: Error | undefined;
+    const done = read(`http://127.0.0.1:${silent.port}`).then(
+      () => {},
+      (error: Error) => void (failure = error),
+    );
+
+    await asked;
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(failure).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+
+    await done;
+    expect(failure?.message).toBe(`${NOT_LOCAL}; nothing saved`);
   });
 });
