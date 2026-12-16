@@ -256,7 +256,7 @@ Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<
 - `security` sees page passes only: the cookies and responses of a sign-in flow are not read.
 - `mixed-content`, the `Secure` half of `cookie-flags` and `strict-transport-security` fire on `https` only, so a run against `http://localhost` cannot report them.
 - A key that is public by design (a Google browser key, a Firebase web config) still fires `secret-in-page`; suppress it in the spec.
-- `secret-in-page` scans the loaded DOM, not the bytes the server sent: a shadow root is not scanned, only the first 2 MB of HTML and the first 500 console messages are, and a secret encoded any other way than percent-encoding is not recognised.
+- `secret-in-page` scans the loaded DOM, not the bytes the server sent: a shadow root is not scanned, only the first 2 MB of HTML and the first 500 console messages are, and an encoded secret in the page or the console (percent-encoded, base64) is not recognised.
 - A server that echoes the request's origin back with credentials is not reported by `open-cors`: a passive reader cannot tell it from an allow list.
 - A baseline entry for `cookie-flags` is per cookie name, so it also covers a flag the cookie loses later.
 - A broken image preloaded by a `<Link>` prefetch can be reported on the linking route (D96, under failed-requests).
