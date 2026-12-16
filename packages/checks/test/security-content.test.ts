@@ -62,8 +62,11 @@ describe('secret-in-url', () => {
     ['a Firebase web key to the sign-in frame', `https://shop.firebaseapp.com/__/auth/iframe?apiKey=${google}`],
     ['a Sentry public key',`https://o1.ingest.example.test/api/1/envelope/?sentry_key=${value}&sentry_version=7`],
     ['a PKCE challenge and a nonce', `https://idp.example.test/authorize?code_challenge=${value}&nonce=${value}&state=${value}`],
-    ['an ID token hint at logout', `https://idp.example.test/logout?id_token_hint=${jwt}`],
-    ['a Stripe publishable live key', `https://api.stripe.test/v1/x?key=${stripePublic}`],
+    ['an ID token hint sent back to the app', `https://app.example.test/logout?id_token_hint=${value}`],
+    ['a Mapbox public token sent to Mapbox', `https://api.mapbox.com/v4/x.json?access_token=pk.eyJ${value}.${value}`],
+    ['a Mapbox public token sent to a tile host', `https://a.tiles.mapbox.com/v4/x.png?access_token=pk.eyJ${value}.${value}`],
+    ['a PostHog project key', `https://eu.i.posthog.test/decide?api_key=phc_${value}`],
+    ['a Stripe publishable live key',`https://api.stripe.test/v1/x?key=${stripePublic}`],
     ['a Stripe publishable test key', `https://api.stripe.test/v1/x?key=${stripePublic.replace('live', 'test')}`],
     ['a presigned S3 image', `https://bucket.s3.example.test/a.png?${signed}`],
     ['a presigned S3 image with a session token', `https://bucket.s3.example.test/a.png?${signed}&X-Amz-Security-Token=${value}${value}`],
@@ -82,6 +85,37 @@ describe('secret-in-url', () => {
       expect(targets(auditRequestUrls([`https://third.example.test/p?${name}=${value}`], scope))).toEqual([`third.example.test ${name}`]);
     },
   );
+
+  // an allow list exempts a value for what it is, never a parameter for its name: a known secret shape is reported
+  const github = PAGE_TRIGGERS[2] as string;
+  const stripe = PAGE_TRIGGERS[3] as string;
+  it.each([
+    ['as the signature of an Azure-looking URL', `https://t.example.test/p?sv=1&sig=${github}`, ['t.example.test sig']],
+    ['beside a signature that is too short to be one', `https://t.example.test/p?x-amz-signature=1&x-amz-note=${stripe}`, ['t.example.test x-amz-note']],
+    ['as a signing parameter of a presigned URL', `https://bucket.s3.example.test/a.png?${signed}&policy=${jwt}`, ['bucket.s3.example.test policy']],
+    ['as the signature itself', `https://bucket.s3.example.test/a.png?X-Goog-Signature=${github}`, ['bucket.s3.example.test X-Goog-Signature']],
+    ['as an ID token hint', `https://t.example.test/p?id-token-hint=${stripe}`, ['t.example.test id-token-hint']],
+    ['as a JWT in an ID token hint to another origin', `https://tracker.example.test/p?id_token_hint=${jwt}`, ['tracker.example.test id_token_hint']],
+    ['as code on the redirect back to the app', `https://app.example.test/cb?code=${github}`, ['app.example.test code']],
+    ['after a publishable prefix', `https://t.example.test/p?token=pk_live_x.${github}`, ['t.example.test token']],
+  ])('reports a known secret shape %s', (_name, url, expected) => {
+    const issues = auditRequestUrls([url], scope);
+    expect(targets(issues)).toEqual(expected);
+    for (const i of issues) for (const text of texts(i)) {
+      expect(text).not.toContain(github.slice(4, 12));
+      expect(text).not.toContain(stripe.slice(8, 16));
+      expect(text).not.toContain('b'.repeat(12));
+    }
+  });
+
+  it.each([
+    ['an ID token hint with an opaque value', `https://idp.example.test/logout?id_token_hint=${value}`, ['idp.example.test id_token_hint']],
+    ['a Mapbox public token sent elsewhere', `https://t.example.test/p?access_token=pk.eyJ${value}`, ['t.example.test access_token']],
+    ['a Mapbox secret token', `https://api.mapbox.com/p?access_token=sk.eyJ${value}.${value}`, ['api.mapbox.com access_token']],
+    ['a value that only starts like a publishable key', `https://t.example.test/p?token=pk_live_${value}.${value}`, ['t.example.test token']],
+  ])('reports %s sent to another origin', (_name, url, expected) => {
+    expect(targets(auditRequestUrls([url], scope))).toEqual(expected);
+  });
 
   // the signature is what makes the URL, not what else is in it
   it('still reports a credential that a presigned URL carries beside its signature', () => {

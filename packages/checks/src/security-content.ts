@@ -5,7 +5,7 @@
  */
 import { capText, findSecrets, maskSecrets, redactText, SECRET_SHAPES, type SecretHit, type SecretKind } from '@smokejumper/core';
 import { MAX_SHOWN_HOST_CHARS, MAX_SHOWN_NAME_CHARS, MAX_SHOWN_PATH_CHARS, type SecurityIssue } from './security-audits';
-import { isCredentialName, isGoogleHost, isIdTokenHint, isPublicValue, shortenOpaque, signingParamsOf } from './url-credentials';
+import { isCredentialName, isGoogleHost, isPublicValue, shortenOpaque, signingParamsOf } from './url-credentials';
 
 export const MIN_CREDENTIAL_CHARS = 16;
 export const MAX_SCANNED_HTML_CHARS = 2_000_000;
@@ -59,9 +59,21 @@ function safePath(url: URL): string {
 const shownHost = (host: string): string => capText(host, MAX_SHOWN_HOST_CHARS);
 const shownParam = (name: string): string => capText(maskSecrets(name), MAX_SHOWN_NAME_CHARS);
 
-/** The first secret of a known shape in `text`, leaving aside a Google key on its way to Google. */
-const shapeIn = (url: URL, text: string): SecretHit | undefined =>
-  findSecrets(text).find((hit) => !(hit.kind === 'google-api-key' && isGoogleHost(url)));
+/**
+ * The first secret of a known shape in `text`, leaving aside a Google key on its way to Google and the one kind that
+ * `carried` says this place holds by design. No name and no host exempts any other kind.
+ */
+const shapeIn = (url: URL, text: string, carried?: SecretKind): SecretHit | undefined =>
+  findSecrets(text).find((hit) => hit.kind !== carried && !(hit.kind === 'google-api-key' && isGoogleHost(url)));
+
+/**
+ * The key id that a presigned URL names its signer by, and the code or state of an OAuth redirect on its way back to the
+ * app, which some providers write as a JWT.
+ */
+function carriedBy(name: string, { own, signing }: { own: boolean; signing: boolean }): SecretKind | undefined {
+  if (signing && /^(?:x-amz-credential|awsaccesskeyid)$/i.test(name)) return 'aws-access-key-id';
+  return own && REDIRECT_PARAMS.has(name) ? 'jwt' : undefined;
+}
 const shownPart = (hit: SecretHit): string => hit.shown.slice(hit.label.length + 1);
 const articleFor = (label: string): string => (/^[AEIOU]/.test(label) ? 'an' : 'a');
 const named = (hit: SecretHit): string => `${articleFor(hit.label)} ${hit.label} ${shownPart(hit)}`;
@@ -92,14 +104,12 @@ function pathIssue(url: URL, path: () => string): SecurityIssue | null {
   return urlIssue(url, '/', hit.kind, `${named(hit)} in its path`, `${shownHost(url.origin)}${path()}`, hit);
 }
 
-function paramIssue(url: URL, path: () => string, name: string, value: string, scope: UrlScope): SecurityIssue | null {
+function paramIssue(url: URL, path: () => string, [name, value]: [string, string], scope: UrlScope, signing: boolean): SecurityIssue | null {
   const own = url.origin === scope.pageOrigin;
-  const redirect = REDIRECT_PARAMS.has(name);
-  if (isIdTokenHint(name)) return null;
-  const inValue = own && redirect ? undefined : shapeIn(url, value);
+  const inValue = shapeIn(url, value, carriedBy(name, { own, signing }));
   const hit = inValue ?? shapeIn(url, name);
   const credentialName = isCredentialName(name);
-  const elsewhere = !own && !scope.apiOrigins.includes(url.origin) && !redirect;
+  const elsewhere = !signing && !own && !scope.apiOrigins.includes(url.origin) && !REDIRECT_PARAMS.has(name);
   const credential = elsewhere && credentialName && TOKEN_VALUE.test(value) && !isPublicValue(url, value);
   if (!hit && !credential) return null;
   const shownName = shownParam(name);
@@ -109,13 +119,16 @@ function paramIssue(url: URL, path: () => string, name: string, value: string, s
   return urlIssue(url, ' ', shownName, what, shown, hit);
 }
 
-/** The path and every parameter of one URL; the parameters that sign a presigned URL are not looked at. */
+/**
+ * The path and every parameter of one URL. A parameter that signs a presigned URL is no credential for its name; a
+ * secret of a known shape in it is still one.
+ */
 function urlIssues(url: URL, scope: UrlScope): Array<SecurityIssue | null> {
   const signs = signingParamsOf(url);
   // worked out once for the URL, and only for one that has a finding
   let shownPath: string | undefined;
   const path = (): string => (shownPath ??= safePath(url));
-  return [pathIssue(url, path), ...Array.from(url.searchParams).map(([name, value]) => (signs(name) ? null : paramIssue(url, path, name, value, scope)))];
+  return [pathIssue(url, path), ...Array.from(url.searchParams).map((param) => paramIssue(url, path, param, scope, signs(param[0])))];
 }
 
 /** A secret of a known shape anywhere in a URL, and a credential parameter sent to an origin that is not the app's. */

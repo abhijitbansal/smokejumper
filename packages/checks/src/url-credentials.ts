@@ -12,8 +12,8 @@ const CREDENTIAL_NAMES = new Set(
 );
 /** A word that means a credential wherever it stands in a name (`client_secret`, `userPassword`). */
 const CREDENTIAL_WORDS = new Set(['token', 'secret', 'password', 'passwd', 'pwd', 'passcode', 'jwt', 'bearer', 'credential', 'credentials', 'apikey', 'signature']);
-/** Names that hold such a word and carry a cursor, a de-duplication id or, at logout, a token sent back to its issuer. */
-const NOT_CREDENTIALS = new Set(['pagetoken', 'nextpagetoken', 'nexttoken', 'continuationtoken', 'synctoken', 'paginationtoken', 'cursortoken', 'idempotencykey', 'idtokenhint']);
+/** Names that hold such a word and carry a cursor or a de-duplication id. */
+const NOT_CREDENTIALS = new Set(['pagetoken', 'nextpagetoken', 'nexttoken', 'continuationtoken', 'synctoken', 'paginationtoken', 'cursortoken', 'idempotencykey']);
 // between words: a separator, `aB`, or the last capital of a run that starts a word (`APIKey`)
 const WORD_BREAK = /[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 
@@ -25,24 +25,31 @@ export function isCredentialName(name: string): boolean {
   return CREDENTIAL_NAMES.has(whole) || name.split(WORD_BREAK).some((word) => CREDENTIAL_WORDS.has(word.toLowerCase()));
 }
 
-/** At logout an OpenID client hands the ID token back to the issuer, as the standard requires. */
-export const isIdTokenHint = (name: string): boolean => joined(name) === 'idtokenhint';
-
 /** Hosts that Google's own scripts and embeds send a browser key to: Maps, YouTube, reCAPTCHA, Firebase. */
 export const isGoogleHost = (url: URL): boolean =>
   /(?:^|\.)(?:googleapis\.com|google\.com|gstatic\.com|youtube\.com|youtube-nocookie\.com|recaptcha\.net|firebaseapp\.com|firebaseio\.com)$/.test(url.hostname);
 
-/** A key that its vendor means to be seen: a publishable Stripe key anywhere, a browser key on the way to Google. */
-export const isPublicValue = (url: URL, value: string): boolean => /^pk_(?:live|test)_/.test(value) || (isGoogleHost(url) && value.startsWith('AIza'));
+const isMapboxHost = (url: URL): boolean => /(?:^|\.)mapbox\.com$/.test(url.hostname);
 
-// each group is what one kind of presigned URL always carries
-const SIGNED_URL_MARKS = [['x-amz-signature'], ['x-goog-signature'], ['signature', 'key-pair-id'], ['signature', 'awsaccesskeyid'], ['sig', 'sv']];
+/**
+ * A key that its vendor means to be seen: a publishable Stripe key or a PostHog project key anywhere, a Mapbox public
+ * token on the way to Mapbox, a browser key on the way to Google. Each is matched as a whole value.
+ */
+export const isPublicValue = (url: URL, value: string): boolean =>
+  /^(?:pk_(?:live|test)|phc)_[A-Za-z0-9]+$/.test(value) || (isMapboxHost(url) && value.startsWith('pk.eyJ')) || (isGoogleHost(url) && value.startsWith('AIza'));
+
+// each group is what one kind of presigned URL always carries, the signature first
+const SIGNED_URL_MARKS = [['x-amz-signature'], ['x-goog-signature'], ['signature', 'key-pair-id'], ['signature', 'awsaccesskeyid'], ['sig', 'sv']] as const;
 const SIGNING_PARAM = /^(?:x-(?:amz|goog)-.*|signature|key-pair-id|awsaccesskeyid|policy|sig|sv)$/i;
+/** Shorter than any real signature: `?x-amz-signature=1` signs nothing. */
+const MIN_SIGNATURE_CHARS = 16;
 
 /** Whether `name` is part of the signature of a presigned URL, which is made to be handed out. */
 export function signingParamsOf(url: URL): (name: string) => boolean {
-  const names = new Set(Array.from(url.searchParams.keys(), (name) => name.toLowerCase()));
-  const presigned = SIGNED_URL_MARKS.some((marks) => marks.every((mark) => names.has(mark)));
+  const values = new Map(Array.from(url.searchParams, ([name, value]) => [name.toLowerCase(), value]));
+  const presigned = SIGNED_URL_MARKS.some(
+    ([signature, ...rest]) => (values.get(signature)?.length ?? 0) >= MIN_SIGNATURE_CHARS && rest.every((mark) => values.has(mark)),
+  );
   return (name) => presigned && SIGNING_PARAM.test(name);
 }
 
