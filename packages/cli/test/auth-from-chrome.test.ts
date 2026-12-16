@@ -15,7 +15,7 @@ import {
   type CdpConnect,
 } from '../src/auth/chrome-attach';
 import { ORIGIN_RULE } from '../src/auth/state';
-import { DEBUG_REFUSAL, PROXY_REFUSAL, register, REMOTE_BROWSER_REFUSAL, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
+import { BROWSER_WS_REFUSAL, DEBUG_REFUSAL, PROXY_REFUSAL, register, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
 import { runCli } from '../src/program';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith, type FakeIo } from './fake-io';
@@ -444,27 +444,25 @@ describe('what exits 2', () => {
 });
 
 describe('where the sign-in may go, and what is said before it is read', () => {
-  it.each(['ws://browsers.example.test:3000/x', 'http://192.168.1.5:3000', 'not a url'])(
-    'SMOKEJUMPER_BROWSER_WS %j is not on this computer: exit 2 before Chrome is asked',
+  // an address on this computer can redirect the handshake to another host, so the name in it proves nothing
+  it.each(['ws://127.0.0.1:1/x', 'ws://localhost:1/x', 'ws://[::1]:1/x', 'http://127.0.0.1:1', 'ws://browsers.example.test/x'])(
+    'SMOKEJUMPER_BROWSER_WS %j exits 2 before Chrome is asked',
     async (ws) => {
       const chrome = signedIn();
       const f = fakeIo(await project(), { SMOKEJUMPER_BROWSER_WS: ws });
 
       expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(2);
 
-      expect(f.stderr()).toBe(`error: ${REMOTE_BROWSER_REFUSAL}\n`);
+      expect(f.stderr()).toBe(`error: ${BROWSER_WS_REFUSAL}\n`);
       expect(chrome.log.addresses).toEqual([]);
     },
   );
 
-  it.each(['ws://127.0.0.1:1/x', 'ws://localhost:1/x', 'ws://[::1]:1/x'])(
-    'SMOKEJUMPER_BROWSER_WS %j is on this computer and is accepted (control)',
-    async (ws) => {
-      const f = fakeIo(await project(), { SMOKEJUMPER_BROWSER_WS: ws });
+  it('an empty SMOKEJUMPER_BROWSER_WS is not set (control for the test above)', async () => {
+    const f = fakeIo(await project(), { SMOKEJUMPER_BROWSER_WS: '' });
 
-      expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
-    },
-  );
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
+  });
 
   it('names the kept origins and the state file before Chrome is asked', async () => {
     const cwd = await project();

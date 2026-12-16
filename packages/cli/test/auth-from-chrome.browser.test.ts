@@ -80,8 +80,12 @@ async function withOldState(cwd: string): Promise<string> {
   return file;
 }
 
+/**
+ * from-chrome refuses the test seam SMOKEJUMPER_BROWSER_WS, so the built CLI launches its own headless Chromium for the
+ * check, one at a time, as it does for a person.
+ */
 const fromChrome = (cwd: string, args: string[] = [], env: Record<string, string> = {}, endpoint = ENDPOINT) =>
-  runCli(['auth', 'from-chrome', 'user', '--endpoint', endpoint, ...args], { cwd, env });
+  runCli(['auth', 'from-chrome', 'user', '--endpoint', endpoint, ...args], { cwd, env: { SMOKEJUMPER_BROWSER_WS: '', ...env } });
 
 const stateFile = (cwd: string) => readFile(join(cwd, '.auth', 'user.json'), 'utf8');
 
