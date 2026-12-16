@@ -1,6 +1,9 @@
-// `auth from-chrome` as built, against a real browser over CDP. The "person's Chrome" is the default context of the
-// shared browser, reached through its DevTools port. No test seeds a cookie: another file (the Lighthouse run) clears
-// that context's cookies, so the app of these tests signs in through localStorage.
+// `auth from-chrome` against a real browser over CDP. The "person's Chrome" is the default context of the shared
+// browser, reached through its DevTools port. No test seeds a cookie: another file (the Lighthouse run) clears that
+// context's cookies, so the app of these tests signs in through localStorage.
+// A read that reaches the sign-in check runs in this process, with the shared browser as the check browser: the command
+// refuses SMOKEJUMPER_BROWSER_WS, so the built CLI would launch a second Chromium. The built CLI has only the rows that
+// launch none.
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer as createTcpServer, type AddressInfo, type Server } from 'node:net';
@@ -14,7 +17,8 @@ import { connectCdp, type CdpConnect } from '../src/auth/cdp';
 import { ALLOW_PROMPT, CHROME_NOT_OPEN, ENDPOINT_HINT, importFromChrome, NO_ANSWER } from '../src/auth/chrome-attach';
 import { refusalSentence } from '../src/auth/verify';
 import { WS_REFUSAL } from '../src/auth/window';
-import { TURN_OFF_HINT } from '../src/commands/auth';
+import { register, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
+import { fakeIo, programWith } from './fake-io';
 import { runCli } from './helpers';
 
 const MARKER = 'SJ-MARKER-7f3a9c';
@@ -80,16 +84,36 @@ async function withOldState(cwd: string): Promise<string> {
   return file;
 }
 
-/**
- * from-chrome refuses the test seam SMOKEJUMPER_BROWSER_WS, so the built CLI launches its own headless Chromium for the
- * check, one at a time, as it does for a person.
- */
-const fromChrome = (cwd: string, args: string[] = [], env: Record<string, string> = {}, endpoint = ENDPOINT) =>
-  runCli(['auth', 'from-chrome', 'user', '--endpoint', endpoint, ...args], { cwd, env: { SMOKEJUMPER_BROWSER_WS: '', ...env } });
+async function fromChrome(cwd: string, args: string[] = []): Promise<{ code: number; stdout: string; stderr: string }> {
+  const f = fakeIo(cwd);
+  const deps: AuthDeps = {
+    launch: connectBrowser,
+    // a forced exit would end the test worker
+    exit: (code) => {
+      throw new Error(`forced exit ${code}`);
+    },
+  };
+  const command = programWith((program, io, setCode) => register(program, io, setCode, deps), f.io);
+  const code = await command.run(['auth', 'from-chrome', 'user', '--endpoint', ENDPOINT, ...args]);
+  return { code, stdout: f.stdout(), stderr: f.stderr() };
+}
+
+/** For a row that ends before the check: no browser is launched. */
+const builtFromChrome = (cwd: string, endpoint: string, env: Record<string, string> = {}) =>
+  runCli(['auth', 'from-chrome', 'user', '--endpoint', endpoint], { cwd, env: { SMOKEJUMPER_BROWSER_WS: '', ...env } });
+
+/** An endpoint on a port just freed; not a fixed low one, which Node's own list of blocked ports would refuse. */
+async function deadEndpoint(): Promise<string> {
+  const free = createTcpServer();
+  await new Promise<void>((done) => free.listen(0, '127.0.0.1', done));
+  const { port } = free.address() as AddressInfo;
+  await new Promise((done) => free.close(done));
+  return `ws://127.0.0.1:${port}/devtools/browser/none`;
+}
 
 const stateFile = (cwd: string) => readFile(join(cwd, '.auth', 'user.json'), 'utf8');
 
-describe('auth from-chrome through the built CLI', () => {
+describe('auth from-chrome against a real browser', () => {
   it('copies the localStorage of the kept origin from a real browser, checks it, and saves it 0600', async () => {
     const server = await startApp();
     const cwd = await project(server);
@@ -175,41 +199,30 @@ describe('auth from-chrome through the built CLI', () => {
     expect(await readFile(file, 'utf8')).toBe(OLD);
   });
 
-  it('DEBUG=pw:protocol and DEBUG_FILE print and write nothing of the session', async () => {
-    const server = await startApp();
-    const cwd = await project(server);
-    await seed(server.url, 'sj_tok', MARKER);
+});
+
+describe('auth from-chrome through the built CLI', () => {
+  it.each([
+    ['DEBUG', false],
+    ['DEBUG and DEBUG_FILE', true],
+  ])('%s set for the protocol log is cleared before the driver loads: not refused, no log file', async (_vars, toFile) => {
+    const cwd = await project(await startApp());
     const log = join(cwd, 'debug.log');
+    const env = { DEBUG: 'pw:protocol,pw:api', ...(toFile ? { DEBUG_FILE: log } : {}) };
 
-    const result = await fromChrome(cwd, [], { DEBUG: 'pw:protocol,pw:api', DEBUG_FILE: log });
+    const result = await builtFromChrome(cwd, await deadEndpoint(), env);
 
-    expect(existsSync(log)).toBe(false);
-    expect(result.code).toBe(0); // the variables were cleared before the driver loaded, so the command did not refuse
-    expect(result.stdout + result.stderr).not.toContain(MARKER);
-  });
-
-  it('DEBUG=pw:protocol alone logs nothing on stderr', async () => {
-    const server = await startApp();
-    const cwd = await project(server);
-    await seed(server.url, 'sj_tok', MARKER);
-
-    const result = await fromChrome(cwd, [], { DEBUG: 'pw:protocol,pw:api' });
-
+    // left set, the command would refuse with exit 2 and never try the endpoint
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(CHROME_NOT_OPEN);
     expect(result.stderr).not.toMatch(/pw:(protocol|api)/);
-    expect(result.code).toBe(0);
-    expect(result.stdout + result.stderr).not.toContain(MARKER);
+    expect(existsSync(log)).toBe(false);
   });
 
   it('a port nothing listens on says Chrome is not open', async () => {
     const cwd = await project(await startApp());
 
-    // a port just freed; not a fixed low one, which Node's own list of blocked ports would refuse before trying
-    const free = createTcpServer();
-    await new Promise<void>((done) => free.listen(0, '127.0.0.1', done));
-    const { port } = free.address() as AddressInfo;
-    await new Promise((done) => free.close(done));
-
-    const result = await fromChrome(cwd, [], {}, `ws://127.0.0.1:${port}/devtools/browser/none`);
+    const result = await builtFromChrome(cwd, await deadEndpoint());
 
     expect(result.code).toBe(1);
     expect(result.stderr).toContain(CHROME_NOT_OPEN);
@@ -224,7 +237,7 @@ describe('auth from-chrome through the built CLI', () => {
     await new Promise<void>((done) => peer.listen(0, '127.0.0.1', done));
     const { port } = peer.address() as AddressInfo;
 
-    const result = await fromChrome(cwd, [], {}, `ws://127.0.0.1:${port}/devtools/browser/x`);
+    const result = await builtFromChrome(cwd, `ws://127.0.0.1:${port}/devtools/browser/x`);
 
     expect(result.code).toBe(1);
     expect(result.stderr).toContain('Chrome did not allow the connection; nothing saved');
@@ -235,7 +248,7 @@ describe('auth from-chrome through the built CLI', () => {
   it('an endpoint on another computer exits 2', async () => {
     const cwd = await project(await startApp());
 
-    const result = await fromChrome(cwd, [], {}, 'ws://example.test:9222/devtools/browser/x');
+    const result = await builtFromChrome(cwd, 'ws://example.test:9222/devtools/browser/x');
 
     expect(result.code).toBe(2);
     expect(result.stderr).toContain(ENDPOINT_HINT);
