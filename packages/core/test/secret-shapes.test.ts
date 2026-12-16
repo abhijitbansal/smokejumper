@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
-import { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretKind } from '../src/index';
+import { findSecrets, maskCutShapes, maskSecrets, redactText, SECRET_SHAPES, SHOWN_CHARS, type SecretKind } from '../src/index';
 
 // every secret-shaped string is built from parts, so no committed file holds one
 const pem = (word: string): string => [`-----BEGIN`, word, 'KEY-----'].join(' ');
@@ -259,6 +259,14 @@ describe('findSecrets and maskSecrets', () => {
     const out = maskSecrets(text) + findSecrets(text).map((h) => h.shown).join('');
     expect(out).not.toContain(secret.slice(0, SHOWN_CHARS + 1));
   });
+
+  // property: the same where the secret is the value of a parameter, which the URL rules replace in their own way
+  prop.prop([fc.constantFrom(...TRIGGERS), fc.constantFrom('?key=', '?data=', ';token=', '#access_token=', '?a=1&sig='), plain])(
+    'never leaves more than 4 characters of a secret that is the value of a parameter',
+    ([, secret], name, after) => {
+      expect(redactText(`POST /p${name}${secret} ${after}`)).not.toContain(secret.slice(0, SHOWN_CHARS + 1));
+    },
+  );
 
   // every unit starts a match attempt: the work stays linear
   it.each([['xo' + 'xb-'], ['eyJ'], ['AK' + 'IA'], [pem('PRIVATE')], [`${pem('PRIVATE')}${' '.repeat(5_000)}`], [`${pem('PRIVATE')}\n${'DEK-Info: ,'.repeat(500)}`], ['sk' + '_live_'], ['gh' + 'p_'], ['AI' + 'za'], ['\\n' + 'eyJ'], ['\\u0022' + 'eyJaaaaaaaa.'], [`${pem('PRIVATE')}${'\\'.repeat(5_000)}`], [`${pem('PRIVATE')}<br `]])(
