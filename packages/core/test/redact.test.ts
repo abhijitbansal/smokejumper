@@ -191,6 +191,69 @@ describe('redactText on a secret that a library cut with an ellipsis', () => {
   });
 });
 
+// Playwright cuts an attribute at 500 characters, so the cut can fall anywhere in a token: the start is masked from 4
+// characters after its first character to the cut, whatever the length, up to the longest length the shape has
+describe('redactText on a token cut at any length (D291)', () => {
+  const PAT_BODY = 'Qw3Er5Ty7Ui9Op1As2Df4Gh6Jk8Lz0Xc'.repeat(3).slice(0, 82);
+  const PAT = 'github_' + 'pat_' + PAT_BODY;
+  const HEADER = 'eyJ' + 'hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
+  const PAYLOAD = 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiZW1haWwiOiJqb2huQGV4YW1wbGUuY29tIiwiaWF0IjoxNTE2MjM5MDIyfQ';
+  const SIGNATURE = 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+  const mask = (text: string, mark: string): string => redactText(`<input value="${text}${mark}">`);
+
+  // the reviewer measured 65 to 81 characters after the prefix as printing most of the token; 82 is the whole token
+  it.each([1, 64, 65, 70, 80, 81, 82])('masks a fine-grained GitHub token cut %i characters after its prefix', (kept) => {
+    const start = PAT.slice(0, 'github_pat_'.length + kept);
+    expect(mask(start, '…')).toBe('<input value="gith…REDACTED…">');
+    expect(mask(start, '...')).toBe('<input value="gith…REDACTED...">');
+  });
+
+  it('prints a fine-grained GitHub token with a character more than its longest length before the cut (a limit, listed under Not recognised)', () => {
+    expect(mask(`${PAT}x`, '…')).toBe(`<input value="${PAT}x…">`);
+  });
+
+  it.each([40, 64, 65, 70, 100, 110])('masks a JWT cut %i characters into its payload', (kept) => {
+    const start = `${HEADER}.${PAYLOAD.slice(0, kept)}`;
+    expect(mask(start, '…')).toBe('<input value="eyJh…REDACTED…">');
+    expect(mask(start, '...')).toBe('<input value="eyJh…REDACTED...">');
+  });
+
+  it.each([0, 1, 3, 7, 8, 43])('masks a JWT cut %i characters into its signature, whatever its payload', (kept) => {
+    const start = `${HEADER}.${PAYLOAD}.${SIGNATURE.slice(0, kept)}`;
+    expect(mask(start, '…')).toBe('<input value="eyJh…REDACTED…">');
+    expect(mask(start, '...')).toBe('<input value="eyJh…REDACTED...">');
+  });
+
+  it('masks a JWT with a payload of 5,000 characters, which no length bound covers', () => {
+    expect(mask(`${HEADER}.eyJ${'a1B2'.repeat(1250)}`, '…')).toBe('<input value="eyJh…REDACTED…">');
+  });
+
+  it.each([
+    ['a GitHub token', 'gh' + 'p_', 255, 256, 'ghp_'],
+    ['an AWS key id', 'AK' + 'IA', 64, 65, 'AKIA'],
+    ['a temporary AWS key id', 'AS' + 'IA', 64, 65, 'ASIA'],
+    ['a Google key', 'AI' + 'za', 64, 65, 'AIza'],
+  ])('masks %s cut at its longest length and prints it one character longer', (_name, prefix, longest, over, shown) => {
+    expect(mask(prefix + 'a1B2'.repeat(70).slice(0, longest), '…')).toBe(`<input value="${shown}…REDACTED…">`);
+    const printed = `<input value="${prefix + 'a1B2'.repeat(70).slice(0, over)}…">`;
+    expect(redactText(printed)).toBe(printed);
+  });
+
+  it('still masks a token that has a prefix of its own kind earlier in the same run', () => {
+    expect(mask('gh' + 'p_gh' + 'p_a1B2a1B2', '…')).toBe('<input value="ghp_…REDACTED…">');
+  });
+
+  it('leaves a word that holds no known prefix, however long, before a cut', () => {
+    const word = `<p>${'a1B2'.repeat(300)}…</p>`;
+    expect(redactText(word)).toBe(word);
+  });
+
+  it('is idempotent on a token cut at any length', () => {
+    const once = mask(PAT.slice(0, 70), '…');
+    expect(redactText(once)).toBe(once);
+  });
+});
+
 describe('capText', () => {
   const SHOWN = 40;
 

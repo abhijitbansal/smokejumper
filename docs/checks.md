@@ -256,7 +256,7 @@ A message starts with the rule id: `secret-in-page: the page HTML holds an AWS a
 A secret of a known shape (the kinds above, and JWTs) is masked to its first 4 characters and `…REDACTED`, or its part of a URL becomes `REDACTED`, in the reports, the request logs and the progress and warning lines of the CLI, whichever check quotes it, when it is written in one of these forms:
 
 - as it is, also right after an escape such as `\n` and before a long message is cut short;
-- cut short by a library, with `...` (axe) or `…` (Playwright's element previews in a flow error): the known prefix in front of the cut is masked;
+- cut short by a library, with `...` (axe) or `…` (Playwright's element previews in a flow error): a known prefix in front of the cut is masked from its fifth character to the cut, however far the cut stands from it, up to the longest length of the token (255 characters after `ghp_`, 82 after `github_pat_`, 64 after an AWS or Google key; a Stripe key, a Slack token and a JWT have no limit);
 - in a part of a URL, percent-encoded up to 3 times;
 - for a private key, with its line breaks real or written as `\n`, `\r`, `\u000a`, `\x0a`, `&#10;`, `%0A` or `<br>`, or with the whole key on one line.
 
@@ -278,6 +278,7 @@ A secret written in one of these forms is not masked and not reported:
 - a Slack token with its dashes written as `\u002d`; a GitHub token with a letter written as an escape (`\u0067` for `g`) or its `_` written as `&#95;`; a `ghs_` token over 255 characters or with a JWT inside; a Slack `xapp-` app token, a kind that is not covered;
 - the password of a URL (user info) when it holds a `'`; when the URL is percent-encoded outside a parameter value (`https%3A%2F%2Fuser%3Apw%40host`; as the value of a parameter it is masked); or when its slashes are escaped (`https:\/\/user:pw@host`, as the `json_encode` of PHP writes them);
 - a secret that is base64-encoded in the page or in a console message. A secret that is percent-encoded in them is masked in what is printed, but `secret-in-page` does not report it;
+- a cut token with more characters between its prefix and the cut than its longest length (a token with other characters stuck to it before the cut);
 - a shape right after a character of its own alphabet: such a character before it ends the run of a longer word, so `x_ghp_…`, `Bearer-eyJ…`, `tokenghp_…`, `k-AIza…`, `t-xoxb-…` and `9AKIA…` are read as part of one word and printed. The alphabets are `A-Z0-9` for an AWS key id, `A-Za-z0-9_` for a GitHub token and a Stripe key, `A-Za-z0-9-` for a Slack token and `A-Za-z0-9_-` for a Google key and a JWT. An AWS key id, a GitHub token and a Google key are not recognised either when such a character follows them: `ghp_…_old`, and a Google key followed by `-`, `_` or a letter.
 
 A secret with no known shape is recognised only by its name, as a parameter or as the user info of a URL. One written as JSON or as a header line (`Authorization: Bearer …`) is not recognised, and a token in the path of a URL is shortened only in the messages of `security` findings, not where another check or the request log quotes the URL.

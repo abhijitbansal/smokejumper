@@ -49,6 +49,10 @@ describe('a scan of hostile text ends', () => {
     ['header names and spaces', { head: PEM, unit: ' Proc-Type:          ', times: 20_000, tail: '!' }],
     ['entity line breaks that lead nowhere', { head: PEM, unit: '&#10;', times: 100_000, tail: '!' }],
     ['prefixes of a cut shape with no cut after them',{ head: '', unit: 'AKIA', times: 250_000, tail: '!' }],
+    ['prefixes of a cut shape with no longest length, then a cut', { head: '', unit: 'eyJ', times: 300_000, tail: '...' }],
+    ['prefixes of a cut shape with a longest length, then a cut', { head: '', unit: 'github_pat_', times: 500_000, tail: '…' }],
+    ['one prefix, then a run of dots with a cut at its end', { head: 'ghp_', unit: '.', times: 4_000_000, tail: '' }],
+    ['a prefix before every cut mark of a long run', { head: '', unit: 'eyJ...', times: 1_000_000, tail: '' }],
   ])('%s', (_name, input) => {
     expect(scan(input)).toEqual({ stdout: 'done', signal: null, stderr: '' });
   }, DEADLINE_MS * 2);

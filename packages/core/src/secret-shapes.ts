@@ -177,18 +177,84 @@ export function shapeSpans(text: string): Span[] {
   return SECRET_SHAPES.flatMap(({ pattern }) => Array.from(text.matchAll(pattern), (m) => shownSpan(m.index, m[0])));
 }
 
-// bounded after the prefix, so a run of prefixes is read in linear time; a shortened value is shorter than the bound. The
-// cut is `...` (axe) or `…` (Playwright's element previews), but not the `…` that a mask itself writes
-const CUT_SHAPE = /(?:gh[pousr]_|github_pat_|sk_live_|rk_live_|xox[abprs]-|AIza|AKIA|ASIA|eyJ)[A-Za-z0-9_.-]{0,64}(?=\.\.\.|…(?!REDACTED))/g;
+// A secret cut by a library ends in `...` (axe) or `…` (Playwright's element previews), but not the `…` that a mask itself
+// writes. What stands between its prefix and the cut is one run of the characters that any shape holds.
+const CUT_RUN = /[A-Za-z0-9_.-]+/g;
+const CUT_PREFIX = /gh[pousr]_|github_pat_|sk_live_|rk_live_|xox[abprs]-|AIza|AKIA|ASIA|eyJ/g;
+const DOTS = /\.{3,}/g;
+/**
+ * How many characters after its prefix a cut token can have: the longest length of the shape. A token of an AWS key id,
+ * a Google key or a short prefix is longer than the shape in only one case, a token with more characters stuck to it,
+ * and the old bound of 64 covered that, so it stays. A Stripe key, a Slack token and a JWT have no longest length.
+ */
+function cutReach(prefix: string): number {
+  if (prefix === 'github_pat_') return 82;
+  if (prefix.startsWith('gh')) return 255;
+  if (prefix === 'AIza' || prefix === 'AKIA' || prefix === 'ASIA') return 64;
+  return Number.POSITIVE_INFINITY;
+}
+
+/** The index of the last of `starts` that is at or before `limit`, or -1. */
+function lastAtOrBefore(starts: readonly number[], limit: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    if ((starts[mid] as number) <= limit) {
+      found = mid;
+      low = mid + 1;
+    } else high = mid - 1;
+  }
+  return found;
+}
+
+/** The spans of one run of shape characters (`word`, at `at` in the text) that a known prefix starts and a cut ends. */
+function cutSpansOfRun(word: string, at: number, endsInEllipsis: boolean): Span[] {
+  const dotStarts: number[] = [];
+  const dotEnds: number[] = [];
+  for (const m of word.matchAll(DOTS)) {
+    dotStarts.push(m.index);
+    dotEnds.push(m.index + m[0].length);
+  }
+  const spans: Span[] = [];
+  let spent = 0;
+  for (const m of word.matchAll(CUT_PREFIX)) {
+    if (m.index < spent) continue;
+    const first = m.index + m[0].length;
+    const last = first + cutReach(m[0]);
+    // the cut is the end of the run when `…` follows it, else the last `...` that stands within reach (greedy, as a
+    // longer secret is more of it masked)
+    let cut = endsInEllipsis && word.length <= last ? word.length : -1;
+    if (cut < 0) {
+      const dots = lastAtOrBefore(dotStarts, last);
+      if (dots >= 0) cut = Math.min(last, (dotEnds[dots] as number) - 3);
+    }
+    if (cut < first) continue;
+    spans.push(shownSpan(at + m.index, word.slice(m.index, cut)));
+    spent = cut;
+  }
+  return spans;
+}
 
 /**
  * The spans of a secret that a library already cut short (axe cuts an attribute value to 20 characters and adds `...`,
- * Playwright cuts an element preview with `…`): the start of a secret has no shape left, so a known prefix in front of
- * the cut is masked on the prefix alone.
+ * Playwright cuts an element preview at 500 characters with `…`): the start of a secret has no shape left, so a known
+ * prefix in front of the cut is masked from its fifth character to the cut, whatever the length of what stands between
+ * (up to the longest length of the shape; Playwright's cut can fall anywhere in a token). Each run of shape characters
+ * is read once and each prefix in it once, so the work is linear.
  */
 export function cutShapeSpans(text: string): Span[] {
   if (!MAY_HOLD_SHAPE.test(text)) return [];
-  return Array.from(text.matchAll(CUT_SHAPE), (m) => shownSpan(m.index, m[0]));
+  const spans: Span[] = [];
+  for (const run of text.matchAll(CUT_RUN)) {
+    const word = run[0];
+    const end = run.index + word.length;
+    const endsInEllipsis = text[end] === '…' && !text.startsWith(REDACTED, end + 1);
+    if (!endsInEllipsis && !word.includes('...')) continue;
+    for (const span of cutSpansOfRun(word, run.index, endsInEllipsis)) spans.push(span);
+  }
+  return spans;
 }
 
 /** `text` with a secret cut short by a library masked on its prefix (see `cutShapeSpans`). */
