@@ -11,7 +11,12 @@ const CREDENTIAL_NAMES = new Set(
     .concat(['accesstoken', 'authtoken', 'idtoken', 'refreshtoken', 'sessiontoken', 'apitoken', 'clientsecret', 'apisecret']),
 );
 /** A word that means a credential wherever it stands in a name (`client_secret`, `userPassword`). */
-const CREDENTIAL_WORDS = new Set(['token', 'secret', 'password', 'passwd', 'pwd', 'passcode', 'jwt', 'bearer', 'credential', 'credentials', 'apikey', 'signature']);
+const CREDENTIAL_WORDS = new Set(['token', 'tokens', 'secret', 'password', 'passwd', 'pwd', 'passcode', 'jwt', 'bearer', 'credential', 'credentials', 'apikey', 'signature']);
+/** `key` is a credential beside these words (`service_role_key`, `stripeKey`), not beside any word (`sort_key`). */
+const KEY_OWNERS = new Set(['service', 'role', 'master', 'stripe', 'user']);
+const PASSWORD_WORDS = new Set(['password', 'passwd', 'pwd']);
+/** What a switch such as `reset_password=true` carries: no password. */
+const SWITCH_VALUE = /^(?:true|false|yes|no|on|off|[0-9])?$/i;
 /** Names that hold such a word and carry a cursor or a de-duplication id. */
 const NOT_CREDENTIALS = new Set(['pagetoken', 'nextpagetoken', 'nexttoken', 'continuationtoken', 'synctoken', 'paginationtoken', 'cursortoken', 'idempotencykey']);
 // between words: a separator, `aB`, or the last capital of a run that starts a word (`APIKey`)
@@ -19,11 +24,18 @@ const WORD_BREAK = /[^A-Za-z0-9]+|(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z]
 
 const joined = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
+const wordsOf = (name: string): string[] => name.split(WORD_BREAK).filter(Boolean).map((word) => word.toLowerCase());
+
 export function isCredentialName(name: string): boolean {
   const whole = joined(name);
   if (NOT_CREDENTIALS.has(whole)) return false;
-  return CREDENTIAL_NAMES.has(whole) || name.split(WORD_BREAK).some((word) => CREDENTIAL_WORDS.has(word.toLowerCase()));
+  const words = wordsOf(name);
+  if (CREDENTIAL_NAMES.has(whole) || words.some((word) => CREDENTIAL_WORDS.has(word))) return true;
+  return words.includes('key') && words.some((word) => KEY_OWNERS.has(word));
 }
+
+/** A password may be short and may hold any character, so under a name that ends in one any value counts. */
+export const isPassword = (name: string, value: string): boolean => PASSWORD_WORDS.has(wordsOf(name).at(-1) ?? '') && !SWITCH_VALUE.test(value);
 
 /** Hosts that Google's own scripts and embeds send a browser key to: Maps, YouTube, reCAPTCHA, Firebase. */
 export const isGoogleHost = (url: URL): boolean =>
@@ -56,13 +68,18 @@ export function signingParamsOf(url: URL): (name: string) => boolean {
 // 16 or more letters and digits with at least one of each, and no separator: an id of hyphenated words stays
 const OPAQUE_RUN = /(?<![A-Za-z0-9])(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{16,}/g;
 
+// a base64url token is split by its `-` and `_` into short runs: 24 or more of those characters with upper case, lower
+// case and a digit are one, while a UUID and a lower-case slug stay
+const TOKEN_SEGMENT = /^(?=[^A-Z]*[A-Z])(?=[^a-z]*[a-z])(?=[^0-9]*[0-9])[A-Za-z0-9_-]{24,}$/;
+const isWhole = (segment: string): boolean => (segment.length >= 20 && /:|%3a/i.test(segment)) || TOKEN_SEGMENT.test(segment);
+
 /**
  * A path as it may be shown: a webhook or bot path holds its secret with no known shape and no name, so long mixed runs
- * go, and so does a whole long segment with a `:` in it (`bot123456:AAH…`).
+ * go, and so does a whole long segment with a `:` in it (`bot123456:AAH…`) or one that reads as a base64url token.
  */
 export function shortenOpaque(path: string): string {
   return path
     .split('/')
-    .map((segment) => (segment.length >= 20 && /:|%3a/i.test(segment) ? 'REDACTED' : segment.replace(OPAQUE_RUN, 'REDACTED')))
+    .map((segment) => (isWhole(segment) ? 'REDACTED' : segment.replace(OPAQUE_RUN, 'REDACTED')))
     .join('/');
 }

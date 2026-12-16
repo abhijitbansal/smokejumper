@@ -5,7 +5,7 @@
  */
 import { capText, findSecrets, maskSecrets, redactText, SECRET_SHAPES, type SecretHit, type SecretKind } from '@smokejumper/core';
 import { MAX_SHOWN_HOST_CHARS, MAX_SHOWN_NAME_CHARS, MAX_SHOWN_PATH_CHARS, type SecurityIssue } from './security-audits';
-import { isCredentialName, isGoogleHost, isPublicValue, shortenOpaque, signingParamsOf } from './url-credentials';
+import { isCredentialName, isGoogleHost, isPassword, isPublicValue, shortenOpaque, signingParamsOf } from './url-credentials';
 
 export const MIN_CREDENTIAL_CHARS = 16;
 export const MAX_SCANNED_HTML_CHARS = 2_000_000;
@@ -41,7 +41,8 @@ function decodedPath(url: URL): string {
   try {
     return decodeURIComponent(url.pathname);
   } catch {
-    return url.pathname;
+    // one byte that is no UTF-8 must not hide a secret written with encoded characters further on
+    return url.pathname.replace(/%([0-9a-f]{2})/gi, (_m, hex: string) => String.fromCharCode(parseInt(hex, 16)));
   }
 }
 
@@ -110,7 +111,7 @@ function paramIssue(url: URL, path: () => string, [name, value]: [string, string
   const hit = inValue ?? shapeIn(url, name);
   const credentialName = isCredentialName(name);
   const elsewhere = !signing && !own && !scope.apiOrigins.includes(url.origin) && !REDIRECT_PARAMS.has(name);
-  const credential = elsewhere && credentialName && TOKEN_VALUE.test(value) && !isPublicValue(url, value);
+  const credential = elsewhere && credentialName && (isPassword(name, value) || TOKEN_VALUE.test(value)) && !isPublicValue(url, value);
   if (!hit && !credential) return null;
   const shownName = shownParam(name);
   const shownValue = inValue && !credentialName ? shownPart(inValue) : 'REDACTED';

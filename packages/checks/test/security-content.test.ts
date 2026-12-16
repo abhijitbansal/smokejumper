@@ -145,6 +145,42 @@ describe('secret-in-url', () => {
     expect(issue?.message).toContain(`${path}?api_key=REDACTED)`);
   });
 
+  // a base64url token is split by its `-` and `_` into runs too short to know
+  it.each([
+    ['a base64url token', '/api/webhooks/123456789012345678/aB3-dE6_gH9jK2-mN5pQ8_sT1vW4-yZ7bC0dF', '/api/webhooks/123456789012345678/REDACTED'],
+    ['one of exactly 24 characters', '/t/aB3-dE6_gH9-jK2_mN5-pQ8x', '/t/REDACTED'],
+  ])('drops a segment that is %s', (_name, path, shown) => {
+    const [issue] = auditRequestUrls([`https://third.example.test${path}?api_key=${value}`], scope);
+    expect(issue?.message).toContain(`(https://third.example.test${shown}?api_key=REDACTED)`);
+  });
+
+  it.each(['service_role_key', 'serviceKey', 'stripe_key', 'user_key', 'masterKey', 'tokens'])('reports a long value under %s', (name) => {
+    expect(targets(auditRequestUrls([`https://third.example.test/p?${name}=${value}`], scope))).toEqual([`third.example.test ${name}`]);
+  });
+
+  it.each([
+    ['password', 'hunter2'],
+    ['passwd', 'p%40ss!word'],
+    ['user[password]', 'x'],
+    ['userPwd', 'correct+horse+battery'],
+  ])('reports a short or punctuated value under %s', (name, secret) => {
+    const [issue] = auditRequestUrls([`https://third.example.test/p?${name}=${secret}`], scope);
+    expect(issue?.message).toContain(`${name}=REDACTED`);
+  });
+
+  it.each(['sort_key=created_at_descending', 'primary_key=customer-number-0042', 'reset_password=true', 'password=', 'forgot_password=1', 'max_tokens=4096'])(
+    'does not report %s',
+    (query) => {
+      expect(auditRequestUrls([`https://third.example.test/p?${query}`], scope)).toEqual([]);
+    },
+  );
+
+  it('finds a JWT with encoded dots in a path that also holds a byte that is no UTF-8', () => {
+    const [issue] = auditRequestUrls([`https://t.example.test/%FF/${jwt.replaceAll('.', '%2E')}`], scope);
+    expect(issue?.target).toBe('t.example.test/jwt');
+    expect(issue?.message).not.toContain('b'.repeat(12));
+  });
+
   it('keeps ids, slugs and words of a path', () => {
     const path = '/users/123e4567-e89b-12d3-a456-426614174000/internationalization/minimal-dark-theme-2026/a.png';
     expect(auditRequestUrls([`https://third.example.test${path}?api_key=${value}`], scope)[0]?.message).toContain(path);
