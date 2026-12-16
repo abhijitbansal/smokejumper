@@ -104,7 +104,7 @@ export interface PagePassInput {
   excludes: string[];
   runDir: string;
   key: string;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; traceMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
 
@@ -157,6 +157,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
   const settleMs = input.timeouts?.settleMs ?? 500;
   const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
   const phaseMs = input.timeouts?.phaseMs ?? PHASE_ROUNDS * readMs;
+  // saving a trace of a healthy page can take longer than one read, so it has a bound of its own
+  const traceMs = input.timeouts?.traceMs ?? Math.max(readMs, READ_TIMEOUT_MS);
   const viewport = viewportFor(input.width);
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
   const origin = new URL(input.url).origin;
@@ -503,14 +505,14 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
 
     await recorder.settle();
     await writeFile(join(input.runDir, requestLogRel), JSON.stringify(frozenLog ?? recorder.entries, null, 2) + '\n');
-    // bounded like every read of the page: a trace of a page that is stuck may never be written. Then no finding names it
+    // bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it
     let traceSaved = hasReal;
     try {
-      await bounded(context.tracing.stop(hasReal ? { path: join(input.runDir, traceRel) } : undefined), readMs);
+      await bounded(context.tracing.stop(hasReal ? { path: join(input.runDir, traceRel) } : undefined), traceMs);
     } catch (e) {
       if (!(e instanceof ReadTimeout)) throw e;
       traceSaved = false;
-      warnings.push(`the trace could not be saved: no answer within ${readMs / 1000} s`);
+      warnings.push(`the trace could not be saved: no answer within ${traceMs / 1000} s`);
       for (const finding of findings) delete finding.evidence.trace;
     }
 

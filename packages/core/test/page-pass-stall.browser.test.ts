@@ -241,8 +241,8 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
         },
       }),
     };
-    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs], timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: 200, phaseMs: 1000 } }));
-    expect(r.warnings).toEqual(['check broken-links failed during collect: the check did not finish within 1 s although the page answers']);
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [hangs], timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, phaseMs: 3 * READ_MS } }));
+    expect(r.warnings).toEqual(['check broken-links failed during collect: the check did not finish within 3 s although the page answers']);
     expect(r.page.incomplete).toEqual(['broken-links']);
     // its evaluate would have worked from half a collect
     expect(r.findings).toEqual([]);
@@ -253,7 +253,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       await blockNonLoopback(context);
       context.tracing.stop = () => new Promise<void>(() => undefined);
     };
-    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [pureCheck], onContext: hangingTrace }));
+    const r = await runPagePass(await input({ url: `${server.url}/basic.html`, checks: [pureCheck], onContext: hangingTrace, timeouts: { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, traceMs: READ_MS } }));
     expect(r.warnings).toEqual(['the trace could not be saved: no answer within 1 s']);
     expect(r.page.trace).toBeUndefined();
     expect(r.findings.map((f) => f.evidence.trace)).toEqual([undefined]);
