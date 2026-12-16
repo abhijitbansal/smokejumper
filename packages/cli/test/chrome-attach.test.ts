@@ -1,0 +1,432 @@
+// The folder and endpoint lookup, and the import against a fake CDP connection (ported from make-demo).
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fc, it as prop } from '@fast-check/vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import {
+  ALLOW_PROMPT,
+  CHROME_NOT_OPEN,
+  CHROME_PORT_UNREADABLE,
+  ChromeNotOpen,
+  chromeUserDataDir,
+  cookiesOf,
+  endpointOf,
+  ENDPOINT_HINT,
+  EndpointError,
+  importFromChrome,
+  NO_ANSWER,
+  NOT_ALLOWED,
+  NothingSaved,
+  PortFileUnreadable,
+  readActivePort,
+  READ_TOO_SLOW,
+  type CdpConnect,
+} from '../src/auth/chrome-attach';
+import { fakeChrome, type FakeChromeOptions, type FakeStage } from './fake-chrome';
+
+const ORIGIN = 'https://app.example.test';
+const OTHER = 'https://auth.example.test';
+const ENDPOINT = 'ws://127.0.0.1:1/devtools/browser/x';
+const MARKER = 'SJ-MARKER-7f3a9c';
+const cookie = (domain: string, value: string, name = 'sid') => ({
+  name,
+  value,
+  domain,
+  path: '/',
+  expires: -1,
+  httpOnly: true,
+  secure: false,
+  sameSite: 'Lax' as const,
+});
+
+/** importFromChrome against a connection, with the fields a test changes. */
+const run = (connect: CdpConnect, origins: readonly string[] = [ORIGIN]) =>
+  importFromChrome({ connect, endpoint: ENDPOINT, origins });
+
+/** The rejection of `promise` as a value; a promise that resolves fails the test. Attached at once, so fake timers can advance. */
+function rejectionOf(promise: Promise<unknown>): { error: Promise<Error>; settled: () => boolean } {
+  let settled = false;
+  const error = promise.then(
+    () => {
+      settled = true;
+      throw new Error('resolved instead of rejecting');
+    },
+    (e: Error) => {
+      settled = true;
+      return e;
+    },
+  );
+  return { error, settled: () => settled };
+}
+
+const failure = (options: FakeChromeOptions) => {
+  const fake = fakeChrome(options);
+  return { log: fake.log, error: rejectionOf(run(fake.connect)).error };
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the lookup', () => {
+  it('the fixed texts are the ones the spec gives', () => {
+    expect(ALLOW_PROMPT).toBe('Chrome will ask to allow remote debugging: choose Allow.');
+    expect(CHROME_NOT_OPEN).toBe(
+      'Chrome is not open for this, or remote debugging is off: open chrome://inspect/#remote-debugging in Chrome 144 or later, turn it on, then run this again.',
+    );
+    expect(CHROME_PORT_UNREADABLE).toBe(
+      "this program may not read Chrome's DevToolsActivePort (permission denied; on a Mac a privacy or security setting can do this): ask the user for the port shown at chrome://inspect/#remote-debugging (usually 9222), then run this again with --endpoint ws://127.0.0.1:<port>/devtools/browser",
+    );
+    expect(NO_ANSWER).toBe('no answer from Chrome: look for the Allow dialog in a Chrome window, then run this again');
+    expect(ENDPOINT_HINT).toBe(
+      '--endpoint is a port, or a ws:// or http:// address on this computer (127.0.0.1, localhost or [::1])',
+    );
+    expect(new NothingSaved(READ_TOO_SLOW).message).toBe('Chrome took too long to answer; nothing saved');
+  });
+
+  it.each([
+    ['darwin', { HOME: '/Users/m' }, join('/Users/m', 'Library', 'Application Support', 'Google', 'Chrome')],
+    ['linux', { HOME: '/home/m' }, join('/home/m', '.config', 'google-chrome')],
+    ['win32', { LOCALAPPDATA: 'C:\\Users\\m\\AppData\\Local' }, 'C:\\Users\\m\\AppData\\Local\\Google\\Chrome\\User Data'],
+    ['darwin', {}, null],
+    ['darwin', { HOME: '' }, null],
+    ['win32', { HOME: 'C:\\Users\\m' }, null],
+  ] as const)('chromeUserDataDir on %s with %j is %j', (platform, env, expected) => {
+    expect(chromeUserDataDir({ platform, env })).toBe(expected);
+  });
+
+  it.each([
+    ['9222\n/devtools/browser/abc-1\n', { port: 9222, path: '/devtools/browser/abc-1' }],
+    ['9222\r\n/devtools/browser/abc-1', { port: 9222, path: '/devtools/browser/abc-1' }],
+    ['1\n/devtools/browser/x\n', { port: 1, path: '/devtools/browser/x' }],
+    ['65535\n/devtools/browser/x\n', { port: 65535, path: '/devtools/browser/x' }],
+    ['0\n/devtools/browser/x\n', null],
+    ['65536\n/devtools/browser/x\n', null],
+    ['abc\n/devtools/browser/x\n', null],
+    ['92x2\n/devtools/browser/x\n', null],
+    ['9222\n', null],
+    ['9222', null],
+    ['9222\n/json/version\n', null],
+    ['', null],
+  ])('readActivePort of %j is %j', (text, expected) => {
+    expect(readActivePort('/d', () => text)).toEqual(expected);
+  });
+
+  it('readActivePort reads DevToolsActivePort of a real folder', async () => {
+    const dir = await makeTempDir('sj-chrome-');
+    await writeFile(join(dir, 'DevToolsActivePort'), '9222\n/devtools/browser/abc\n');
+
+    expect(readActivePort(dir)).toEqual({ port: 9222, path: '/devtools/browser/abc' });
+  });
+
+  it.each(['EPERM', 'EACCES'])('readActivePort: a file it may not read (%s) throws PortFileUnreadable with the fixed text', (code) => {
+    const failing = (): string => {
+      throw Object.assign(new Error('x'), { code });
+    };
+
+    expect(() => readActivePort('/d', failing)).toThrow(PortFileUnreadable);
+    expect(() => endpointOf({ dir: '/d', readFile: failing })).toThrow(CHROME_PORT_UNREADABLE);
+  });
+
+  it('readActivePort: a missing file is null (control for the test above)', () => {
+    const missing = (): string => {
+      throw Object.assign(new Error('x'), { code: 'ENOENT' });
+    };
+
+    expect(readActivePort('/d', missing)).toBeNull();
+  });
+
+  it.each([
+    [{ endpoint: '9333', dir: null }, 'http://127.0.0.1:9333'],
+    [{ endpoint: 'ws://127.0.0.1:9333/devtools/browser/x', dir: null }, 'ws://127.0.0.1:9333/devtools/browser/x'],
+    [{ endpoint: 'http://localhost:9333', dir: null }, 'http://localhost:9333'],
+    [{ endpoint: 'ws://[::1]:9333/devtools/browser/x', dir: null }, 'ws://[::1]:9333/devtools/browser/x'],
+    [{ dir: '/d', readFile: () => '9222\n/devtools/browser/abc\n' }, 'ws://127.0.0.1:9222/devtools/browser/abc'],
+    [{ dir: null }, null],
+  ])('endpointOf(%j) is %j', (input, expected) => {
+    expect(endpointOf(input)).toBe(expected);
+  });
+
+  it.each([
+    'ws://example.test:9222/devtools/browser/x',
+    'http://192.168.1.5:9222',
+    'https://127.0.0.1:9222',
+    'file:///etc/passwd',
+    'banana',
+    '',
+    '0',
+    '65536',
+    '9222.5',
+    'ws://127.0.0.1.evil.test:9222/x',
+  ])('endpointOf refuses %j with the hint', (endpoint) => {
+    expect(() => endpointOf({ endpoint, dir: '/d', readFile: () => '9222\n/devtools/browser/abc\n' })).toThrow(EndpointError);
+    expect(() => endpointOf({ endpoint, dir: null })).toThrow(ENDPOINT_HINT);
+  });
+});
+
+describe('cookiesOf', () => {
+  const c = (domain: string, path = '/') => ({ name: 'sid', value: domain + path, domain, path });
+
+  it.each([
+    ['a domain cookie of the parent covers the subdomain', [c('.example.test')], [ORIGIN], ['.example.test/']],
+    ['a domain cookie of the host itself is kept', [c('.app.example.test')], [ORIGIN], ['.app.example.test/']],
+    ['a host-only cookie of the parent host is not kept', [c('example.test')], [ORIGIN], []],
+    ['a host-only cookie of the exact host is kept', [c('app.example.test')], [ORIGIN], ['app.example.test/']],
+    [
+      'any path is kept',
+      [c('app.example.test', '/admin'), c('.example.test', '/wp-admin')],
+      [ORIGIN],
+      ['app.example.test/admin', '.example.test/wp-admin'],
+    ],
+    [
+      'another host, a lookalike suffix, a deeper host-only cookie, no domain and a lone dot are not kept',
+      [c('.ample.test'), c('www.example.test'), c('x.app.example.test'), c('.other.test'), c(''), c('.')],
+      [ORIGIN],
+      [],
+    ],
+    ['there is no port rule', [c('app.example.test')], ['http://app.example.test:3000'], ['app.example.test/']],
+    [
+      'a cookie of any kept origin is kept',
+      [c('.example.test'), c('.other.test')],
+      [ORIGIN, 'https://x.other.test'],
+      ['.example.test/', '.other.test/'],
+    ],
+    ['no origins keep nothing', [c('.example.test')], [], []],
+  ])('%s', (_name, cookies, origins, kept) => {
+    expect(cookiesOf(cookies, origins).map((x) => x.value)).toEqual(kept);
+  });
+
+  const label = fc.stringMatching(/^[a-z]{2,8}$/);
+  prop.prop([
+    fc.record({ a: label, b: label, x: label }).filter(({ a, b, x }) => x !== a && x !== b),
+    fc.shuffledSubarray([0, 1, 2, 3, 4]),
+    fc.constantFrom(0, 1, 2),
+    fc.nat({ max: 5 }),
+  ])("cookiesOf never keeps a foreign cookie and always keeps the site's own, in any order", ({ a, b, x }, foreign, own, at) => {
+    const foreignDomains = [`${b}.test`, `.${x}.test`, `${x}.${a}.${b}.test`, `.${b.slice(1)}.test`, ''];
+    const ownDomains = [`${a}.${b}.test`, `.${a}.${b}.test`, `.${b}.test`];
+    const mine = c(ownDomains[own] as string);
+    const mixed = foreign.map((i) => c(foreignDomains[i] as string));
+    mixed.splice(at, 0, mine);
+
+    expect(cookiesOf(mixed, [`https://${a}.${b}.test`])).toEqual([mine]);
+  });
+});
+
+describe('importFromChrome', () => {
+  it("keeps the kept origin's cookies and storage, opens and closes one tab, and disconnects once", async () => {
+    const { log, connect } = fakeChrome({
+      cookies: [cookie('.example.test', 'mine'), cookie('other.test', 'theirs')],
+      storage: { [ORIGIN]: [{ name: 'theme', value: 'dark' }], 'https://other.test': [{ name: 'x', value: 'y' }] },
+    });
+
+    const state = await run(connect);
+
+    expect(state.cookies.map((x) => x.value)).toEqual(['mine']);
+    expect(state.origins).toEqual([{ origin: ORIGIN, localStorage: [{ name: 'theme', value: 'dark' }] }]);
+    expect(log).toMatchObject({ pagesOpened: 1, pagesClosed: 1, userTabClosed: 0, browserClosed: 1 });
+  });
+
+  it('visits each kept origin once, in order, in its one tab', async () => {
+    const { log, connect } = fakeChrome({
+      storage: {
+        [ORIGIN]: [{ name: 'a', value: '1' }],
+        [OTHER]: [{ name: 'b', value: '2' }],
+        'https://third.test': [{ name: 'c', value: '3' }],
+      },
+    });
+
+    const state = await run(connect, [ORIGIN, OTHER]);
+
+    expect(log.visited).toEqual(['https://app.example.test/', 'https://auth.example.test/']);
+    expect(state.origins.map((o) => o.origin)).toEqual([ORIGIN, OTHER]);
+    expect(log.pagesOpened).toBe(1);
+  });
+
+  it('answers every request of its tab with an empty page', async () => {
+    const { log, connect } = fakeChrome();
+    await run(connect);
+    const answers: unknown[] = [];
+
+    await log.routeHandler?.({
+      fulfill: async (response) => {
+        answers.push(response);
+      },
+    });
+
+    expect(log.routes).toEqual(['**/*']);
+    expect(answers).toEqual([{ status: 200, contentType: 'text/html', body: '<!doctype html><title></title>' }]);
+  });
+
+  it('leaves out an origin with no storage', async () => {
+    const { connect } = fakeChrome({ storage: { [ORIGIN]: [{ name: 'a', value: '1' }] } });
+
+    const state = await run(connect, [ORIGIN, OTHER]);
+
+    expect(state.origins.map((o) => o.origin)).toEqual([ORIGIN]);
+  });
+
+  it('leaves out an origin whose storage cannot be read, and still resolves', async () => {
+    const { connect } = fakeChrome({ storage: { [ORIGIN]: [{ name: 'a', value: '1' }] }, failAt: 'evaluate' });
+
+    const state = await run(connect);
+
+    expect(state.origins).toEqual([]);
+  });
+
+  it("connects with Playwright's timeout off and its defaults off", async () => {
+    const { log, connect } = fakeChrome();
+
+    await run(connect);
+
+    expect(log.connectOptions).toEqual([{ timeout: 0, noDefaults: true }]);
+  });
+
+  it.each([
+    ['its message says so', Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), {})],
+    ['its code says so', Object.assign(new Error('x'), { code: 'ECONNREFUSED' })],
+  ])('a refused connection is ChromeNotOpen when %s', async (_how, refusal) => {
+    const error = await rejectionOf(run(() => Promise.reject(refusal))).error;
+
+    expect(error).toBeInstanceOf(ChromeNotOpen);
+    expect(error.message).toBe(CHROME_NOT_OPEN);
+  });
+
+  it('any other connect error is NothingSaved, not pending', async () => {
+    const error = await failure({ failAt: 'connect', failWith: 'socket hang up' }).error;
+
+    expect(error).toBeInstanceOf(NothingSaved);
+    expect(error.message).toBe('Chrome did not allow the connection; nothing saved');
+    expect((error as NothingSaved).pending).toBe(false);
+  });
+
+  it('a connect that never answers ends at timeoutMs, pending, and not before', async () => {
+    vi.useFakeTimers();
+    const { error, settled } = rejectionOf(run(fakeChrome({ hangAt: 'connect' }).connect));
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(settled()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(settled()).toBe(true);
+    expect((await error).message).toBe(`${NOT_ALLOWED}; nothing saved`);
+    expect(((await error) as NothingSaved).pending).toBe(true);
+  });
+
+  it('a browser that answers after the time ran out is disconnected and never read', async () => {
+    vi.useFakeTimers();
+    const { log, connect } = fakeChrome();
+    let release = (): void => {};
+    const late: CdpConnect = (endpoint, options) =>
+      new Promise((resolve) => {
+        release = () => resolve(connect(endpoint, options));
+      });
+    const { error } = rejectionOf(run(late));
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await error).toBeInstanceOf(NothingSaved);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(log).toMatchObject({ browserClosed: 1, pagesOpened: 0, visited: [] });
+  });
+
+  it('a navigation that never ends is cut at readTimeoutMs, with the tab closed and Chrome disconnected', async () => {
+    vi.useFakeTimers();
+    const { log, connect } = fakeChrome({ hangAt: 'goto' });
+    const { error, settled } = rejectionOf(run(connect));
+
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(settled()).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(settled()).toBe(true);
+    expect((await error).message).toBe('Chrome took too long to answer; nothing saved');
+    expect(log).toMatchObject({ pagesClosed: 1, userTabClosed: 0, browserClosed: 1 });
+  });
+
+  it('a tab that opens too late is cut at readTimeoutMs, and is closed when it does open', async () => {
+    vi.useFakeTimers();
+    const { log, connect } = fakeChrome();
+    let release = (): void => {};
+    const slowTab: CdpConnect = async (endpoint, options) => {
+      const browser = await connect(endpoint, options);
+      const context = browser.contexts()[0]!;
+      const slow = {
+        cookies: () => context.cookies(),
+        newPage: () =>
+          new Promise<Awaited<ReturnType<typeof context.newPage>>>((resolve) => {
+            release = () => resolve(context.newPage());
+          }),
+      };
+      return { contexts: () => [slow], close: () => browser.close() };
+    };
+    const { error } = rejectionOf(run(slowTab));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await error).message).toBe('Chrome took too long to answer; nothing saved');
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(log).toMatchObject({ pagesOpened: 1, pagesClosed: 1, visited: [], browserClosed: 1 });
+  });
+
+  it.each([
+    ['contexts', 'Chrome could not be read; nothing saved'],
+    ['newPage', 'Chrome did not open a tab for the page; nothing saved'],
+    ['route', 'Chrome could not be read; nothing saved'],
+    ['goto', 'the page did not open in Chrome; nothing saved'],
+    ['cookies', 'Chrome could not be read; nothing saved'],
+  ] as const)('a failure at %s gives its fixed sentence and still disconnects', async (failAt, message) => {
+    const { log, error } = failure({ failAt });
+
+    expect((await error).message).toBe(message);
+    expect(log.browserClosed).toBe(1);
+    expect(log.pagesClosed).toBe(log.pagesOpened);
+  });
+
+  it('a browser with no context ends with its fixed sentence', async () => {
+    let closed = 0;
+    const empty: CdpConnect = async () => ({
+      contexts: () => [],
+      close: async () => {
+        closed += 1;
+      },
+    });
+
+    const error = await rejectionOf(run(empty)).error;
+
+    expect(error.message).toBe('Chrome gave no profile to read; nothing saved');
+    expect(closed).toBe(1);
+  });
+
+  it('a disconnect that fails does not fail the import', async () => {
+    const { connect } = fakeChrome({ cookies: [cookie('.example.test', 'mine')], failAt: 'close' });
+
+    const state = await run(connect);
+
+    expect(state.cookies.map((x) => x.value)).toEqual(['mine']);
+  });
+
+  // control for the table below: the marker does travel where it belongs
+  it('a cookie value reaches the returned state', async () => {
+    const { connect } = fakeChrome({ cookies: [cookie('.example.test', MARKER)] });
+
+    const state = await run(connect);
+
+    expect(state.cookies[0]?.value).toBe(MARKER);
+  });
+
+  it.each(['connect', 'contexts', 'newPage', 'route', 'goto', 'cookies'] satisfies FakeStage[])(
+    "no error carries the text of the browser's error (%s)",
+    async (failAt) => {
+      const error = await failure({ failAt, failWith: `Protocol error cookie=${MARKER}` }).error;
+
+      expect(error).toBeInstanceOf(NothingSaved);
+      expect(error.message).not.toContain(MARKER);
+      expect(String(error.stack)).not.toContain(MARKER);
+      expect(error.cause).toBeUndefined();
+    },
+  );
+});
