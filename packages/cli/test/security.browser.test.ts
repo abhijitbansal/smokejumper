@@ -50,8 +50,14 @@ const MARK = {
   longJwt: ['eyJ' + 'sjmarkerlonghead', 'eyJ' + 'sjmarkerlongbody', 'sjmarkerlongsign'],
   // one character written as %4D, after enough characters to match the shape on their own
   partly: ['gh', `p_${'0'.repeat(36)}%4DARKERPART`],
+  // a key inside a message that also reads as a URL, so a parameter rule could take its header first
+  keyInUrl: ['-----BEGIN ' + 'PRIVATE KEY-----', 'MIIEsjmarkerpemurl0123456', '-----END ' + 'PRIVATE KEY-----'],
+  // and a key on one line, as a text snapshot writes it
+  keyOneLine: ['-----BEGIN ' + 'RSA PRIVATE KEY----- Proc-Type: 4,ENCRYPTED DEK-Info: AES-128-CBC,0F0F0F0F', 'MIIEsjmarkerpemline012345', '-----END ' + 'RSA PRIVATE KEY-----'],
+  // under a signature name of a signed URL, which alone would be left unreported
+  signature: ['gh', `p_sjmarkersig${'0'.repeat(25)}`],
 };
-const TAILS = ['SJMARKERHTML0001', 'SJMARKERSCRP0001', 'SJMARKERCONS0001', 'sjmarkerurl', 'sjmarkerenc', 'sjmarkerparam', 'sjmarkercookie', 'sjmarkerheader', 'sjmarkerlong', 'ARKERPART'];
+const TAILS = ['SJMARKERHTML0001', 'SJMARKERSCRP0001', 'SJMARKERCONS0001', 'sjmarkerurl', 'sjmarkerenc', 'sjmarkerparam', 'sjmarkercookie', 'sjmarkerheader', 'sjmarkerlong', 'ARKERPART', 'sjmarkerpem', 'sjmarkersig'];
 const BINARY = /\.(png|jpe?g|webp|zip)$/;
 
 /** A list of parts as a script expression that joins them, so the page's HTML never holds the whole value. */
@@ -90,6 +96,9 @@ describe('the security check never prints a secret', () => {
       `new Image().src = '${other.url}/pixel.png?api_key=' + ${joined(['sjmarker', 'param0123456789'])};`,
       `console.error('x '.repeat(232) + ${joined(MARK.longJwt, '.')} + ' y'.repeat(100));`,
       `new Image().src = '${other.url}/pixel.png?note=' + ${joined(MARK.partly)};`,
+      `console.error('POST https://h.test/sign?key=' + ${joined(MARK.keyInUrl, '\n')} + ' failed');`,
+      `console.error(${joined(MARK.keyOneLine, ' ')});`,
+      `new Image().src = '${other.url}/pixel.png?sv=1&sig=' + ${joined(MARK.signature)};`,
     ].join('\n');
     const body = page(`<p>${MARK.html}</p><script>${script}</script>`);
     site = await startServer({
@@ -114,6 +123,8 @@ describe('the security check never prints a secret', () => {
       `secret-in-url ${otherHost} data`,
       `secret-in-url ${otherHost} note`,
       `secret-in-url ${otherHost} payload`,
+      `secret-in-url ${otherHost} sig`,
+      'secret-in-page pem-private-key',
       'server-disclosure x-powered-by',
     ].sort();
 
@@ -134,6 +145,15 @@ describe('the security check never prints a secret', () => {
     expect(Object.keys(files)).toEqual(expect.arrayContaining(['report.json', 'report.html', 'summary.md', 'junit.xml']));
     // positive control: the request log did record the URL that carried the encoded marker
     expect(Object.entries(files).some(([name, text]) => name.startsWith('requests/') && text.includes('/pixel.png?payload='))).toBe(true);
+    expectNoTail({ ...files, stdout: r.stdout, stderr: r.stderr });
+  });
+
+  it('a baseline file, and the run that writes it, hold none either', async () => {
+    const cwd = await project(site.url);
+    const r = await runCli(['baseline'], { cwd });
+    const files = { ...(await textFiles(join(cwd, '.smokejumper'))), ...(await textFiles(join(cwd, 'smokejumper'))) };
+    // positive control: the findings that name the secrets were recorded
+    expect(files['baseline.json']).toContain('AKIA…REDACTED');
     expectNoTail({ ...files, stdout: r.stdout, stderr: r.stderr });
   });
 
