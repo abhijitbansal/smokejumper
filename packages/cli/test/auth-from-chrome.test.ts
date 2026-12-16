@@ -758,6 +758,25 @@ describe('ending the command', () => {
     expect(exits).toEqual([0]);
   });
 
+  it('a disconnect that never ends, after a state file that cannot be written, ends the process all the same', async () => {
+    const cwd = await project("{ user: { storageState: 'blocked/user.json' } }");
+    await writeFile(join(cwd, 'blocked'), 'a file where the folder of the state belongs');
+    const chrome = reached(fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')], hangAt: 'close' }).connect);
+    const exits: Array<[number, string]> = [];
+    const f = fakeIo(cwd);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect, exit: (c) => exits.push([c, f.stderr()]) }, f);
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(5_000);
+    const code = await done;
+
+    expect(code).not.toBe(0);
+    // once, with the code of the command and after the error was said
+    expect(exits).toEqual([[code, f.stderr()]]);
+    expect(f.stderr()).toMatch(/^error: .*blocked/m);
+  });
+
   it('without a stand-in the process is ended for real once the output is out', async () => {
     const cwd = await project();
     const chrome = reached(fakeChrome({ hangAt: 'connect' }).connect);

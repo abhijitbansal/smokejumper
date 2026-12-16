@@ -149,8 +149,10 @@ function readFailed(error: unknown, io: Io, deps: AuthDeps): number {
   return NOTHING_SAVED_EXIT;
 }
 
-export function runAuthFromChrome(name: string, options: FromChromeOptions, io: Io, deps: AuthDeps = {}): Promise<number> {
-  return guarded(io, options, async () => {
+export async function runAuthFromChrome(name: string, options: FromChromeOptions, io: Io, deps: AuthDeps = {}): Promise<number> {
+  /** the read succeeded and the socket to Chrome did not close */
+  let hung = false;
+  const code = await guarded(io, options, async () => {
     const target = await authSetup(name, options, io);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     if (debugIsSet(io.env)) return refuse(io, DEBUG_REFUSAL, USAGE_EXIT);
@@ -186,12 +188,14 @@ export function runAuthFromChrome(name: string, options: FromChromeOptions, io: 
     } finally {
       stopListening();
     }
+    hung = read.hung;
     io.err(`${TURN_OFF_HINT}\n`);
     if (read.unread > 0) io.err(`warning: the localStorage of ${read.unread} kept origin(s) could not be read\n`);
-    const code = await save(target, read, 'chrome', io, deps);
-    if (read.hung) (deps.exit ?? exitOnceDrained)(code);
-    return code;
+    return save(target, read, 'chrome', io, deps);
   });
+  // out here, so the process is also ended when the save failed, and only once `guarded` has said why
+  if (hung) (deps.exit ?? exitOnceDrained)(code);
+  return code;
 }
 
 /** Why no window may be opened here (exit 2), or null. */

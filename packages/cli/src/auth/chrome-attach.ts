@@ -428,8 +428,10 @@ export async function importFromChrome(input: {
   try {
     read = await readThroughTab(connection, origins, input.readTimeoutMs ?? READ_TIMEOUT_MS, signal);
   } catch (error) {
+    // an error that is not ours (a reply in another shape) may quote what Chrome sent, and says nothing of the socket
+    const failed = error instanceof NothingSaved ? error : new NothingSaved('Chrome could not be read');
     const hung = await disconnect(connection);
-    throw hung && error instanceof NothingSaved ? new NothingSaved(error.why, { pending: true }) : error;
+    throw hung ? new NothingSaved(failed.why, { pending: true }) : failed;
   }
   return { ...read, hung: await disconnect(connection) };
 }

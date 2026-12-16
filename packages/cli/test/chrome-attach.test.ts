@@ -520,6 +520,18 @@ describe('importFromChrome', () => {
     expect(failed.pending).toBe(true);
   });
 
+  it('a reply with no cookies in it gives the fixed sentence, pending when the disconnect never ends too', async () => {
+    vi.useFakeTimers();
+    const { connect } = fakeChrome({ cookies: null as never, hangAt: 'close' });
+    const { error } = rejectionOf(run(connect));
+
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    const failed = (await error) as NothingSaved;
+    expect(failed.message).toBe('Chrome could not be read; nothing saved');
+    expect(failed.pending).toBe(true);
+  });
+
   it('a disconnect that fails does not fail the import', async () => {
     const { connect } = fakeChrome({ cookies: [cookie('.example.test', 'mine')], failAt: 'close' });
 
