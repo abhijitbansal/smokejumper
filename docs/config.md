@@ -30,10 +30,10 @@ export default defineConfig({
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `perf` and `lighthouse`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf` and `lighthouse`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, perf, lighthouse, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -71,6 +71,8 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
 | `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
+| `checks.security.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: run the `security` check (see [`checks`](#checks)) |
+| `checks.security.rules` | `Record<rule id, boolean>` | every rule `true` | the same: a rule set to `false` reports nothing |
 | `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
 | `perf.oversizedImageMinKb` | number above 0, KB | `50` | `perf` check: an oversized image must also transfer more than this |
 | `perf.uncompressedTextMinKb` | number above 0, KB | `10` | `perf` check: a text response (HTML, CSS, JS, JSON, SVG) sent with no `content-encoding` must be larger than this |
@@ -226,6 +228,32 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 `capture.fullPage` (boolean, default `true`) saves a second screenshot with each page pass: `screenshots/<key>-full.png`, the whole page from the top, named by `pages[].screenshotFull` in `report.json` and linked as `full page` in `report.html`. The width is the page's scroll width and the height is its scroll height, at least the viewport height and at most 12,000 px (a longer page is cut there). It is saved only for a page that loaded and did not land on another origin or the login page, never for a flow pass, and a capture that fails is a warning (`full-page screenshot failed: ...`), not a failure. The request log is written as it stood before the capture, so a lazy image the capture would load is not in it. Set `capture: { fullPage: false }` to save only the viewport screenshot.
 
+### `checks`
+
+Switches for a check as a whole and for its single rules. Only the `security` check has them; its findings are advisory and never gate.
+
+```ts
+checks: {
+  security: {
+    enabled: true,
+    rules: { 'missing-headers': false },
+  },
+},
+```
+
+- `enabled` (boolean, default `true`): `false` removes the check from the run.
+- `rules` (rule id to boolean, every rule `true` by default): a rule set to `false` reports nothing, and the other rules still do. A rule you leave out stays on. The seven ids are `secret-in-url`, `secret-in-page`, `mixed-content`, `cookie-flags`, `missing-headers`, `open-cors` and `server-disclosure`.
+
+An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
+
+```text
+error: /app/smokejumper.config.ts: unknown config key "checks.perf"; accepted keys: security
+error: /app/smokejumper.config.ts: unknown config key "checks.security.rule"; accepted keys: enabled, rules
+error: /app/smokejumper.config.ts: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
+```
+
+The config switches a rule off for every page. To accept one finding on one route, use that spec's [`checks.security.ignore`](specs.md#securityignore-rule-ids), which keeps the finding in the report as suppressed.
+
 ### `perf`
 
 The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the eleven accepted names. 1 KB is 1,024 bytes.
@@ -280,6 +308,20 @@ export default defineConfig({
   baseline: { file: 'smokejumper/baseline.json' },
   impact: { ignore: ['storybook/**'], global: ['src/styles/tokens.ts'] },
   capture: { fullPage: true },
+  checks: {
+    security: {
+      enabled: true,
+      rules: {
+        'secret-in-url': true,
+        'secret-in-page': true,
+        'mixed-content': true,
+        'cookie-flags': true,
+        'missing-headers': true,
+        'open-cors': true,
+        'server-disclosure': true,
+      },
+    },
+  },
   perf: {
     oversizedImageRatio: 4,
     oversizedImageMinKb: 50,

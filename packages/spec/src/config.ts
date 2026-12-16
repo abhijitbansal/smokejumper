@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { ConfigError } from './errors';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
+import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
 
 export const FRAMEWORKS = ['nextjs-app', 'nextjs-pages', 'remix', 'react-router', 'generic', 'astro', 'vite'] as const;
 export type Framework = (typeof FRAMEWORKS)[number];
@@ -46,6 +47,12 @@ export interface HttpOptions {
   ignoreHTTPSErrors?: boolean;
 }
 
+/** `enabled: false` removes the `security` check from the run; a rule switched off only drops that rule's findings. */
+export interface SecurityCheckConfig {
+  enabled?: boolean;
+  rules?: Partial<Record<SecurityRuleId, boolean>>;
+}
+
 export interface SmokejumperConfig {
   baseURL: string;
   framework?: Framework;
@@ -71,6 +78,8 @@ export interface SmokejumperConfig {
   impact?: { ignore?: string[]; global?: string[] };
   /** What each page pass saves besides the viewport screenshot. */
   capture?: { fullPage?: boolean };
+  /** Switches for a check as a whole and for its rules; only `security` has them. Both default to on. */
+  checks?: { security?: SecurityCheckConfig };
   /**
    * Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). `gateBudgets`
    * (default false) makes a budget finding of an approved spec gate; timing budgets are noisy, so it is opt-in.
@@ -107,6 +116,7 @@ export interface ResolvedConfig {
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
+  checks: { security: { enabled: boolean; rules: SecurityRuleSwitches } };
   perf: PerfThresholds & { gateBudgets: boolean };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
   runsDir: string;
@@ -140,6 +150,7 @@ const TOP_KEYS = [
   'baseline',
   'impact',
   'capture',
+  'checks',
   'perf',
   'lighthouse',
   'runsDir',
@@ -154,9 +165,36 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
+  checks: ['security'],
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets'],
   lighthouse: ['enabled', 'formFactor'],
 };
+
+/** The keys under `checks.security`: `NESTED_KEYS` validates one level only, this is the second and the third. */
+function rejectUnknownSecurityKeys(checks: unknown, where: string): void {
+  const security = (checks as { security?: unknown } | undefined)?.security;
+  const levels: Array<[string, unknown, readonly string[]]> = [
+    ['checks.security', security, ['enabled', 'rules']],
+    ['checks.security.rules', (security as { rules?: unknown } | undefined)?.rules, SECURITY_RULES],
+  ];
+  for (const [path, value, accepted] of levels) {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue;
+    for (const key of Object.keys(value)) {
+      if (!accepted.includes(key)) {
+        throw new ConfigError(`${where}: unknown config key "${path}.${key}"; accepted keys: ${accepted.join(', ')}`);
+      }
+    }
+  }
+}
+
+const securityRulesSchema = z.object(
+  Object.fromEntries(SECURITY_RULES.map((rule) => [rule, z.boolean().default(true)])) as Record<SecurityRuleId, z.ZodDefault<z.ZodBoolean>>,
+);
+const checksSchema = z
+  .object({
+    security: z.object({ enabled: z.boolean().default(true), rules: securityRulesSchema.prefault({}) }).prefault({}),
+  })
+  .prefault({});
 
 const LOOPBACK_HOST = /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/;
 
@@ -340,6 +378,7 @@ const ConfigSchema = z.object({
     .object({ ignore: z.array(z.string()).default([]), global: z.array(z.string()).default([]) })
     .prefault({}),
   capture: z.object({ fullPage: z.boolean().default(true) }).prefault({}),
+  checks: checksSchema,
   perf: z
     .object({
       oversizedImageRatio: z.number().positive().default(DEFAULT_PERF.oversizedImageRatio),
@@ -388,7 +427,8 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
       }
     }
   }
-  const pricingEntries = (data.model as { pricing?: unknown } | undefined)?.pricing;
+  rejectUnknownSecurityKeys(data.checks, where);
+  const pricingEntries =(data.model as { pricing?: unknown } | undefined)?.pricing;
   if (typeof pricingEntries === 'object' && pricingEntries !== null) {
     for (const [model, entry] of Object.entries(pricingEntries)) {
       if (typeof entry !== 'object' || entry === null) continue;
