@@ -5,7 +5,8 @@
  * `redactText` too. Names are kept so a reader can still see which parameter carried a value. A secret that is known
  * by its shape is masked wherever it stands, in a URL or not (D283).
  */
-import { maskSecrets, REDACTED } from './secret-shapes';
+// with its extension: `scripts/eval-url.ts` loads this file with plain Node, which resolves no extensionless path
+import { maskSecrets, REDACTED } from './secret-shapes.ts';
 
 export { REDACTED };
 
