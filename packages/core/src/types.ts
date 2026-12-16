@@ -88,6 +88,13 @@ export interface CheckSession {
 export interface CheckPlugin {
   readonly id: CheckId;
   readonly listener: boolean;
+  /**
+   * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
+   * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and
+   * could not finish. A check that sets `false` is advisory: it reads what it can, says in its own warnings what it could not
+   * read, and reports from what it holds (the request log, the responses), so a stall never makes it `incomplete`.
+   */
+  readonly needsPage?: boolean;
   create(ctx: CheckContext): CheckSession;
 }
 

@@ -293,5 +293,7 @@ class SecuritySession implements CheckSession {
 export const security: CheckPlugin = {
   id: 'security',
   listener: false,
+  // advisory: its notes say what it could not read (D287), and what it reads from responses it holds without the page (D292)
+  needsPage: false,
   create: (ctx) => new SecuritySession(ctx),
 };

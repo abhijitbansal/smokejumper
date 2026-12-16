@@ -239,8 +239,9 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     /**
      * A page that gave no answer to a read within `readMs` is stuck (a loop on its main thread): every other read would
      * wait behind it too. It is closed, which ends what is pending, and the rest of the pass reads nothing from it. A
-     * warning says so. Every check that could not finish is `incomplete`, as one that threw is (D140, D291): the one that
-     * stalled, and each one that needs the page and runs after it. The exit code follows the rule for `incomplete`.
+     * warning says so. Every check that needs the page and could not finish is `incomplete`, as one that threw is (D140,
+     * D291, D292): the one that stalled, and each one that needs the page and runs after it. A check that says it needs no
+     * page (`needsPage: false`) is not, and is asked for what it holds. The exit code follows the rule for `incomplete`.
      */
     let stalled = false;
     /** Checks whose `collect` did not finish: their `evaluate` would work from half a read, so it is not called. */
@@ -249,8 +250,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       incomplete.add(checkId);
       unread.add(checkId);
     };
-    /** A check that reads the page itself. `security` is advisory and says in a note what it could not read (D287). */
-    const needsPage = (plugin: CheckPlugin): boolean => !plugin.listener && plugin.id !== 'security';
+    /** The check cannot finish without a live page: it reads the page itself, and does not say it can do without (D292). */
+    const needsPage = (plugin: CheckPlugin): boolean => plugin.needsPage ?? !plugin.listener;
     /**
      * `work` (a check's phase, a read), bounded by the page's answers and not by its own length: a check may take long
      * (it probes links, it waits to settle). When `work` is still pending after `readMs`, a trivial read of the page is
@@ -353,7 +354,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         } catch (e) {
           if (e instanceof ReadTimeout) {
             await stall(`check ${plugin.id}, collect`);
-            unfinished(plugin.id);
+            // one that needs no page answers from what it holds, and says in its warnings what it did not read (D292)
+            if (needsPage(plugin)) unfinished(plugin.id);
           } else {
             noteThrown(plugin.id, 'collect', e);
             if (e instanceof GaveUp) unread.add(plugin.id);
@@ -383,7 +385,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         } catch (e) {
           if (e instanceof ReadTimeout) {
             await stall(`check ${plugin.id}, evaluate`);
-            incomplete.add(plugin.id);
+            if (needsPage(plugin)) incomplete.add(plugin.id);
           } else noteThrown(plugin.id, 'evaluate', e);
         }
       }

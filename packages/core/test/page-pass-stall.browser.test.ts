@@ -142,6 +142,52 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
     expect(r.warnings).toHaveLength(1);
   }, TEST_MS);
 
+  // a check says whether it needs the page (D292); core knows no check id. This one reads the page, tells in its warnings what
+  // it could not read, and reports from what it already holds
+  const advisory = (id: 'perf' | 'security', over: { needsPage?: boolean } = { needsPage: false }): CheckPlugin => ({
+    id,
+    listener: false,
+    ...over,
+    create: () => {
+      const notes: string[] = [];
+      return {
+        async setup() {},
+        async collect(p) {
+          try {
+            await p.evaluate(() => document.title);
+          } catch (e) {
+            notes.push(`${id}: the page could not be read: ${(e as Error).message.split('\n')[0]}`);
+          }
+        },
+        async evaluate() {
+          return [{ ...found, checkId: id, message: `${id} from what it holds` }];
+        },
+        warnings: () => notes,
+      };
+    },
+  });
+
+  it('does not mark a check incomplete that needs no page, when the page stalled before it ran, and keeps what it reports', async () => {
+    const r = await runPagePass(await input({ checks: [readingCheck('collect'), advisory('perf')] }));
+    expect(r.page.incomplete).toEqual(['a11y']);
+    expect(r.findings.map((f) => f.message)).toEqual(['perf from what it holds']);
+    expect(r.warnings.filter((w) => w.startsWith('perf: the page could not be read'))).toHaveLength(1);
+  }, TEST_MS);
+
+  it('does not mark a check incomplete that needs no page, whose own read stalled, and still asks it for what it holds', async () => {
+    const r = await runPagePass(await input({ checks: [advisory('security')] }));
+    expect(r.warnings).toEqual([expect.stringMatching(/\(check security, collect\); it was closed/)]);
+    expect(r.page.incomplete).toBeUndefined();
+    expect(r.findings.map((f) => f.message)).toEqual(['security from what it holds']);
+  }, TEST_MS);
+
+  // the rule is the check's own, not a list of ids: a check named `security` that does not say it needs no page is incomplete
+  it('marks a check incomplete that does not say it needs no page, whatever its id', async () => {
+    const r = await runPagePass(await input({ checks: [readingCheck('collect'), advisory('security', {})] }));
+    expect(r.page.incomplete).toEqual(['a11y', 'security']);
+    expect(r.findings).toEqual([]);
+  }, TEST_MS);
+
   // the half of a read that arrived is not a result: an empty axe run would read as "no violations"
   it('does not evaluate a check whose collect did not finish', async () => {
     const partial: CheckPlugin = {
@@ -297,7 +343,7 @@ describe('runPagePass on a page whose main thread stops after it loads', () => {
       create: () => ({
         async setup() {},
         async collect(p) {
-          await p.evaluate(read);
+          await p.evaluate(read as () => unknown);
         },
         async evaluate() {
           return [];

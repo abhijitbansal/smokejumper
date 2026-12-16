@@ -185,5 +185,7 @@ class PerfSession implements CheckSession {
 export const perf: CheckPlugin = {
   id: 'perf',
   listener: false,
+  // advisory: a read that fails is a warning, and the audits of the request log stand without the page (D292)
+  needsPage: false,
   create: (ctx) => new PerfSession(ctx),
 };
