@@ -215,7 +215,7 @@ Seven rules about what a page gives away or leaves open. Advisory: every finding
 
 | Rule | Severity | Fires when | Does not fire on |
 | --- | --- | --- | --- |
-| `secret-in-url` | high | A request URL, to any origin, holds a secret of a known shape (the kinds of `secret-in-page`, or a JWT) in its path or in a parameter. Or a parameter with a credential name goes to an origin that is not the page's and not in `apiOrigins`, with a value that is one token of 16 characters or more. A credential name is a whole name such as `key`, `apikey`, `auth`, `sig` or `sessionid`, or has `token`, `secret`, `password`, `passwd`, `pwd`, `passcode`, `jwt`, `bearer`, `credential`, `apikey` or `signature` as a word (`access_token`, `clientSecret`). | A credential parameter sent to the app's own origin or an `apiOrigins` one; `code` and `state` of an OAuth redirect (their secret is reported only when it goes to another origin); values that are public by design (`code_challenge`, `nonce`, `sentry_key`, `id_token_hint`, a `pk_live_` or `pk_test_` key, a Google key sent to a Google host); the signature of a presigned URL (S3, Google Storage, CloudFront, Azure); page and idempotency tokens; names such as `author`, `design` or `keyword`. |
+| `secret-in-url` | high | A request URL, to any origin, holds a secret of a known shape (the kinds of `secret-in-page`, or a JWT) in its path or in a parameter. Or a parameter with a credential name goes to an origin that is not the page's and not in `apiOrigins`, with a value that is one token of 16 characters or more; under a name that ends in `password`, `passwd` or `pwd`, with any value but `true`, `false`, `yes`, `no`, `on`, `off` or one digit. A credential name is a whole name such as `key`, `apikey`, `auth`, `sig` or `sessionid`; or has `token`, `tokens`, `secret`, `password`, `passwd`, `pwd`, `passcode`, `jwt`, `bearer`, `credential`, `apikey` or `signature` as a word (`access_token`, `clientSecret`); or has `key` beside `service`, `role`, `master`, `stripe` or `user` (`service_role_key`). | A credential parameter sent to the app's own origin or an `apiOrigins` one; `code` and `state` of an OAuth redirect (a secret of a known shape in them is reported only when it goes to another origin); values that are public by design (`code_challenge`, `nonce`, `sentry_key`, a `pk_live_`, `pk_test_` or `phc_` key, a Mapbox `pk.` token sent to `mapbox.com`, a Google key sent to a Google host); the signature of a presigned URL (S3, Google Storage, CloudFront, Azure) when it is 16 characters or more, though a secret of a known shape in one is still reported; page and idempotency tokens; names such as `author`, `design` or `keyword`. |
 | `secret-in-page` | high, medium for a Google API key | The HTML of the loaded page, inline scripts included, or a console message holds a PEM private key with its body, an AWS access key id, a GitHub token, a Stripe live secret key, a Slack token or a Google API key. | A JWT; a publishable or test-mode key; a key id that also stands in a `code` or `pre` marked `data-smokejumper-ignore`; a private key header with no key after it. |
 | `mixed-content` | high | An `https` page loads an `http:` URL (`src`, `srcset`, `poster`, `data`, a stylesheet, or a request it made), or has a form that posts to one (`action` or `formaction`). | An `http` page; a page whose CSP holds `upgrade-insecure-requests`, under which the browser asks over `https`; a loopback host (`localhost`, `*.localhost`, `127.x`, `[::1]`); a navigation of the page itself. |
 | `cookie-flags` | medium | A response of the page's origin sets a cookie with no `Secure` on `https`; or a cookie named like a session (`session`, `sid`, `token`, `auth`, `oauth`, `jwt`, `sso`) with no `HttpOnly` or no `SameSite` (`Lax`, `Strict` or `None`). | `HttpOnly` and `SameSite` of other names, and of CSRF cookies (`csrf`, `xsrf`); a cookie being deleted; a cookie a load balancer or CDN sets (`AWSALB*`, `AWSELB*`, `ARRAffinity*`, `ApplicationGatewayAffinity*`, `GCLB`, `__cf_bm`, `_cfuvid`, `cf_clearance`); a cookie of another origin. |
@@ -239,7 +239,7 @@ Every finding has a target, which makes its fingerprint and its row, and a subje
 
 | Rule | Target after the rule id | Subject |
 | --- | --- | --- |
-| `secret-in-url` | the host and the parameter name, or the kind of secret for one in the path | the host |
+| `secret-in-url` | the host and the parameter name (`api.example.com token`), or, for a secret in the path, the host, `/` and the kind (`api.example.com/jwt`) | the host |
 | `secret-in-page` | the kind, for example `aws-access-key-id` | the same |
 | `mixed-content` | the host, after `form ` for forms | the host |
 | `cookie-flags` | the cookie name | the same |
@@ -251,9 +251,31 @@ Every finding has a target, which makes its fingerprint and its row, and a subje
 
 A message starts with the rule id: `secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED`, `cookie-flags: the cookie "sid" is set without HttpOnly and SameSite`. `details` is `{ ruleId, subject, devServer }`, plus `kind` for a secret and `missing` for a cookie.
 
-**What is printed.** The check keeps no header value and no cookie value. A URL in a message is its origin, its path and the one parameter at fault with the value removed; in the path, a run of 16 or more letters and digits becomes `REDACTED`, as does a segment of 20 or more characters with a `:`. A secret known by its shape (the kinds above, and JWTs) is masked to its first 4 characters and `…REDACTED` in the reports, the request logs and the progress and warning lines of the CLI, whichever check quotes it, also right after an escape such as `\n` and before a long message is cut short; a part of a URL that holds one only when percent-decoded becomes `REDACTED`. At most 8 MB of one string are searched, and the rest is not shown. Screenshots and traces show the page as it is, so a page whose only findings are `security` ones saves no trace. The forms that are not recognised are listed under [Known limitations](#known-limitations).
+**What is printed.** The check keeps no header value and no cookie value. A URL in a message is its origin, its path and the one parameter at fault with the value removed. In that path, a run of 16 or more letters and digits with at least one of each becomes `REDACTED`, as does a segment of 20 or more characters with a `:`, and a segment of 24 or more characters of `A-Z`, `a-z`, `0-9`, `-` and `_` that holds upper case, lower case and a digit.
 
-The check cannot fail a run: what it cannot read, and a page that gets in its way, is a warning.
+A secret of a known shape (the kinds above, and JWTs) is masked to its first 4 characters and `…REDACTED`, or its part of a URL becomes `REDACTED`, in the reports, the request logs and the progress and warning lines of the CLI, whichever check quotes it, when it is written in one of these forms:
+
+- as it is, also right after an escape such as `\n` and before a long message is cut short;
+- in a part of a URL, percent-encoded up to 3 times;
+- for a private key, with its line breaks real or written as `\n`, `\r`, `\u000a`, `\x0a`, `&#10;`, `%0A` or `<br>`, or with the whole key on one line.
+
+At most 8 MB of one string are searched, and the rest is not shown. Screenshots and traces show the page as it is, so a page whose only findings are `security` ones saves no trace.
+
+**Limits.** A page gets at most 20 `security` findings per rule and 60 in all; a warning says how many are not listed. A shown path is cut at 200 characters, a host at 260 and a parameter or cookie name at 80, and every string of `report.json` and of the request logs at 10,000. A cut string ends with `…[+<n> characters #<hash>]`, so two long names stay apart; a cookie name that was cut no longer matches a suppression that spells it out.
+
+The check does not fail a run. What it cannot read is a warning: a response, or a DOM read that gives no answer in 5 seconds or an unexpected one. A rule that throws is a warning that names it, and the other rules still report.
+
+### Not recognised
+
+A secret written in one of these forms is not masked and not reported:
+
+- a private key split over joined script strings, over one element per line (as a code highlighter writes it), in a JSON array of lines, quoted with `> `, spaced out, base64-encoded, with a header line other than `Proc-Type` and `DEK-Info`, or whose line breaks are percent-encoded twice;
+- a PGP private key block;
+- a JWT with its dots written as `.` or `&#46;`, wrapped over lines, split across strings, with an empty signature, right after a `_`, or with its dots percent-encoded 4 times or more;
+- a GitHub token, Stripe key or Google key right after a `_`; a Slack token with its dashes written as `-`; a `ghs_` token over 255 characters or with a JWT inside;
+- any other secret percent-encoded or base64-encoded in the page or in a console message.
+
+A secret with no known shape is recognised only by its name, as a parameter or as the user info of a URL. One written as JSON or as a header line (`Authorization: Bearer …`) is not recognised, and a token in the path of a URL is shortened only in the messages of `security` findings, not where another check or the request log quotes the URL.
 
 Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<rule> <subject glob>`, for example `secret-in-page google-api-key` ([specs.md](specs.md#securityignore-rule-ids)). Switch the whole check, or one rule, off for every page with `checks.security` in the config ([config.md](config.md#checks)). With `--dev-server` the check does not ask for a CSP or HSTS; `details.devServer` says so.
 
@@ -262,8 +284,8 @@ Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<
 - `security` sees page passes only: the cookies and responses of a sign-in flow are not read.
 - `mixed-content`, the `Secure` half of `cookie-flags` and `strict-transport-security` fire on `https` only, so a run against `http://localhost` cannot report them.
 - A key that is public by design (a Google browser key, a Firebase web config) still fires `secret-in-page`, at `medium`; suppress it in the spec.
-- `secret-in-page` scans the loaded DOM, not the bytes the server sent: a shadow root is not scanned, only the first 2 MB of HTML and the first 500 console messages are (20,000 characters of each, 2 MB in all), and an encoded secret in the page or the console (percent-encoded, base64) is not recognised.
-- Secrets are not recognised, and so not masked either, when written as a PGP private key block, as a private key in a JSON array of lines or quoted with `> `, as a JWT wrapped over lines, with an empty signature or right after a `_`, or split by spaces.
+- `secret-in-page` scans the loaded DOM, not the bytes the server sent: a shadow root is not scanned, only the first 2 MB of HTML and the first 500 console messages are (20,000 characters of each, 2 MB in all).
+- The forms of a secret that are neither masked nor reported are listed under [Not recognised](#not-recognised).
 - WebSocket URLs (`ws:`, `wss:`) are not read by `secret-in-url` or `mixed-content`.
 - Chromium asks over `https` for an `http:` image, audio or video by itself; `mixed-content` reports the URL in the page all the same.
 - A server that echoes the request's origin back with credentials is not reported by `open-cors`: a passive reader cannot tell it from an allow list.
