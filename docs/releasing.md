@@ -12,7 +12,7 @@ Publishing needs the owner. The name `smokejumper` is registered: `smokejumper@0
 
 - **Timing.** The owner decides when a release goes out.
 - **npm account.** The account that publishes needs two-factor authentication. Log in on your own machine with `npm login`. An agent never logs in to npm and never publishes.
-- **The rest of P1** (the GitHub org, a domain, a trademark search) is still listed in `docs/decisions-pending.md`. None of it is needed to publish the unscoped package, and the private libraries need no `@smokejumper` npm scope (P7).
+- **The rest of P1** (the `@smokejumper` npm scope, the GitHub org, a domain, a trademark search) is still listed in `docs/decisions-pending.md`. None of it is needed to publish the unscoped `smokejumper`: the scope would hold the library names (P7), and those libraries are private and never published.
 
 ## What the package contains
 
