@@ -28,6 +28,8 @@ beforeAll(async () => {
   ENDPOINT = `http://127.0.0.1:${inject('cdpPort')}`;
   chrome = await chromium.connectOverCDP(ENDPOINT, { noDefaults: true });
   person = chrome.contexts()[0]!;
+  // this client sees the tabs of every other file: without a listener it would dismiss the dialog chrome-read holds open
+  person.on('dialog', () => {});
 });
 afterAll(async () => {
   await chrome.close(); // over CDP this only disconnects
