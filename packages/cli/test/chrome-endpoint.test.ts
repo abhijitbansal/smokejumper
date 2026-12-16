@@ -6,7 +6,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { connectCdp } from '../src/auth/cdp';
-import { CHROME_NOT_OPEN, endpointOf, importFromChrome, NOT_ALLOWED, NOT_LOCAL } from '../src/auth/chrome-attach';
+import {
+  CHROME_NOT_OPEN,
+  endpointOf,
+  importFromChrome,
+  NOT_ALLOWED,
+  NOT_LOCAL,
+  NOT_THE_PORT_ASKED,
+} from '../src/auth/chrome-attach';
 
 interface Peer {
   port: number;
@@ -184,13 +191,27 @@ describe('the connection goes only where it was asked', () => {
     expect(elsewhere.upgrades).toEqual([]);
   });
 
-  it('an http endpoint that names a Chrome on this computer is connected to (control)', async () => {
-    const chrome = await peer();
-    const first = await peer(versionNaming(`ws://127.0.0.1:${chrome.port}/devtools/browser/x`));
+  it('an http endpoint that names itself on this computer is connected to (control)', async () => {
+    const chrome = await answeringVersion((port) => versionNaming(`ws://127.0.0.1:${port}/devtools/browser/x`));
 
-    await expect(read(`http://127.0.0.1:${first.port}`)).rejects.toThrow('nothing saved');
+    await expect(read(`http://127.0.0.1:${chrome.port}`)).rejects.toThrow('nothing saved');
 
     expect(chrome.upgrades).toEqual(['/devtools/browser/x']);
+  });
+
+  // a real Chrome names the port it was asked on: another port is a program that points at one it is not (F7)
+  it.each([
+    ['an http endpoint', (port: number) => `http://127.0.0.1:${port}`],
+    ['a bare port', (port: number) => endpointOf({ endpoint: String(port), dir: null })!],
+    ['an address without a browser id', (port: number) => `ws://127.0.0.1:${port}/devtools/browser`],
+  ])('%s whose answer names a Chrome on another port is refused without connecting to it', async (_how, endpoint) => {
+    const real = await peer();
+    const first = await peer(versionNaming(`ws://127.0.0.1:${real.port}/devtools/browser/x`));
+
+    await expect(read(endpoint(first.port))).rejects.toThrow(NOT_THE_PORT_ASKED);
+
+    expect(real.upgrades).toEqual([]);
+    expect(first.upgrades).toEqual([]);
   });
 });
 
@@ -229,11 +250,16 @@ describe('the version lookup is bounded', () => {
     expect(chrome.asked).toEqual(['/json/version']);
   });
 
-  it('an answer of 64 KiB is read (control for the two below)', async () => {
-    const chrome = await peer();
-    const first = await peer(sized(`ws://127.0.0.1:${chrome.port}/devtools/browser/x`, 65_536));
+  /** A server that names itself, in an answer of `length` characters. */
+  async function namingItself(length: number, ends = true): Promise<Peer> {
+    const chrome: Peer = await peer((req, res) => sized(`ws://127.0.0.1:${chrome.port}/devtools/browser/x`, length, ends)(req, res));
+    return chrome;
+  }
 
-    await expect(read(`http://127.0.0.1:${first.port}`)).rejects.toThrow('nothing saved');
+  it('an answer of 64 KiB is read (control for the two below)', async () => {
+    const chrome = await namingItself(65_536);
+
+    await expect(read(`http://127.0.0.1:${chrome.port}`)).rejects.toThrow('nothing saved');
 
     expect(chrome.upgrades).toEqual(['/devtools/browser/x']);
   });
@@ -242,10 +268,9 @@ describe('the version lookup is bounded', () => {
     ['ends', true],
     ['does not end', false],
   ])('a longer answer that %s is dropped with the fixed sentence, and nothing is connected to', async (_how, ends) => {
-    const chrome = await peer();
-    const first = await peer(sized(`ws://127.0.0.1:${chrome.port}/devtools/browser/x`, 65_537, ends));
+    const chrome = await namingItself(65_537, ends);
 
-    await expect(read(`http://127.0.0.1:${first.port}`)).rejects.toThrow(NOT_LOCAL);
+    await expect(read(`http://127.0.0.1:${chrome.port}`)).rejects.toThrow(NOT_LOCAL);
 
     expect(chrome.upgrades).toEqual([]);
   });

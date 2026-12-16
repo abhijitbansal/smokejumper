@@ -18,6 +18,7 @@ export const NO_ANSWER = 'no answer from Chrome: look for the Allow dialog in a 
 export const NOT_ALLOWED = 'Chrome did not allow the connection';
 export const READ_TOO_SLOW = 'Chrome took too long to answer';
 export const NOT_LOCAL = 'the endpoint did not give a Chrome address on this computer';
+export const NOT_THE_PORT_ASKED = 'the endpoint named a Chrome on another port than the one asked';
 export const ENDPOINT_HINT =
   '--endpoint is a port, or a ws:// or http:// address on this computer (127.0.0.1, localhost or [::1])';
 export const CONNECT_TIMEOUT_MS = 60_000;
@@ -196,9 +197,14 @@ const isRefused = (error: unknown): boolean => {
   return failed?.code === 'ECONNREFUSED' || String(failed?.message).includes('ECONNREFUSED');
 };
 
-/** `named`, the address a browser gave over http, or an error when it is not a ws: one on this computer. */
-function onThisComputer(named: string | undefined): string {
+/**
+ * `named`, the address a browser gave over http, or an error when it is not a ws: one on this computer, at the port that
+ * was asked. A Chrome names the port it was reached on (it takes it from the Host header), so another port is a program
+ * on this computer that points at a Chrome it is not, which could then show its Allow dialog (F7).
+ */
+function onThisComputer(named: string | undefined, asked: string): string {
   if (!named?.startsWith('ws:') || !isLoopbackAddress(named)) throw new NothingSaved(NOT_LOCAL);
+  if (new URL(named).port !== new URL(asked).port) throw new NothingSaved(NOT_THE_PORT_ASKED);
   return named;
 }
 
@@ -213,14 +219,15 @@ const PATH_WITHOUT_ID = '/devtools/browser';
  */
 async function openConnection(connect: CdpConnect, endpoint: string): Promise<CdpConnection> {
   const { protocol, host, pathname } = new URL(endpoint);
-  if (protocol === 'http:') return connect(onThisComputer(await browserAddressAt(endpoint)));
+  if (protocol === 'http:') return connect(onThisComputer(await browserAddressAt(endpoint), endpoint));
   if (pathname !== PATH_WITHOUT_ID) return connect(endpoint);
-  const named = await browserAddressAt(`http://${host}`).catch((error: unknown) => {
+  const asked = `http://${host}`;
+  const named = await browserAddressAt(asked).catch((error: unknown) => {
     // nothing listens: there is nothing to connect to either
     if (isRefused(error)) throw error;
     return undefined;
   });
-  return connect(named === undefined ? endpoint : onThisComputer(named));
+  return connect(named === undefined ? endpoint : onThisComputer(named, asked));
 }
 
 /** The connection raced against our own timer: a person may take a while to find the Allow dialog. */
