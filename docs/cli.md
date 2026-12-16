@@ -162,7 +162,7 @@ Both subcommands write the `storageState` file of one [`auth`](config.md) entry,
 - When the 30 s end while Chrome is still opening that tab, the command waits 5 s more for it and closes it. A tab that Chrome opens later than that may stay open as an empty tab: nothing can close it after the disconnect.
 - Before the file is written, `baseURL` is opened with the new state in the CLI's own browser. The sign-in counts as refused when that lands on a login page or on another origin, and then nothing is saved. When the page does not load, or that browser does not start, the state is saved with a `warning:` line. A state that the browser cannot load at all is not saved. When `baseURL` is itself a login path, there is nothing to check against and the state is saved.
 - `login` opens a Chromium window on `baseURL` with a fresh profile. Sign in, then close the window; it waits 15 minutes. IndexedDB is saved too. It needs a display: with `CI` set, or on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`, it exits 2, and so it does with `SMOKEJUMPER_BROWSER_WS` set.
-- For `auth`, `DEBUG` and `DEBUG_FILE` are cleared before the browser driver loads: with them set it would log every cookie it reads.
+- For `auth`, `DEBUG`, `DEBUG_FILE` and `PWDEBUG` are cleared before the browser driver loads: with them set it would log every cookie it reads, or open its inspector on your session.
 - stdout gets one line when the state was saved. Everything else goes to stderr:
 
 ```text

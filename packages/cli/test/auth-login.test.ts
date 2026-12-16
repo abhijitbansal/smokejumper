@@ -217,6 +217,7 @@ describe('runAuthLogin refuses before a window opens', () => {
     ['in CI', 'darwin', { CI: 'true' }, NO_DISPLAY],
     ['with DEBUG set', 'darwin', { DEBUG: 'pw:protocol' }, DEBUG_REFUSAL],
     ['with DEBUG_FILE set', 'darwin', { DEBUG_FILE: '/tmp/x' }, DEBUG_REFUSAL],
+    ['with PWDEBUG set', 'darwin', { PWDEBUG: '1' }, DEBUG_REFUSAL],
   ] as const)('%s it exits 2 and opens nothing', async (_when, platform, env, sentence) => {
     const window = fakeWindow();
     const f = fakeIo(await project(), env);

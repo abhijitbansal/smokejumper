@@ -105,7 +105,9 @@ describe('what is saved and printed', () => {
 
   it('the two hints read as the spec gives them', () => {
     expect(TURN_OFF_HINT).toBe('You can turn remote debugging off again at chrome://inspect/#remote-debugging');
-    expect(DEBUG_REFUSAL).toBe('unset DEBUG and DEBUG_FILE first: with them set, the browser driver would log every cookie it reads');
+    expect(DEBUG_REFUSAL).toBe(
+      'unset DEBUG, DEBUG_FILE and PWDEBUG first: with them set, the browser driver would log every cookie it reads or open its inspector on your session',
+    );
   });
 
   it.each([
@@ -294,8 +296,8 @@ describe('what exits 2', () => {
     expect(chrome.log.connectOptions).toEqual([]);
   });
 
-  it.each([{ DEBUG: 'pw:protocol' }, { DEBUG_FILE: '/tmp/x' }])(
-    'DEBUG or DEBUG_FILE in the environment exits 2 before Chrome is asked (%j)',
+  it.each([{ DEBUG: 'pw:protocol' }, { DEBUG_FILE: '/tmp/x' }, { PWDEBUG: '1' }])(
+    'DEBUG, DEBUG_FILE or PWDEBUG in the environment exits 2 before Chrome is asked (%j)',
     async (env) => {
       const chrome = signedIn();
       const f = fakeIo(await project(), env);

@@ -33,6 +33,7 @@ import {
   WINDOW_OPENED,
   WS_REFUSAL,
 } from '../auth/window';
+import { DEBUG_VARIABLES } from '../debug-env';
 import type { Io } from '../io';
 import { guarded, launchBrowser, type GlobalOptions } from './shared';
 
@@ -58,7 +59,8 @@ export interface AuthDeps {
 
 export const NOTHING_SAVED_EXIT = 1;
 const USAGE_EXIT = 2;
-export const DEBUG_REFUSAL = 'unset DEBUG and DEBUG_FILE first: with them set, the browser driver would log every cookie it reads';
+export const DEBUG_REFUSAL =
+  'unset DEBUG, DEBUG_FILE and PWDEBUG first: with them set, the browser driver would log every cookie it reads or open its inspector on your session';
 export const TURN_OFF_HINT = 'You can turn remote debugging off again at chrome://inspect/#remote-debugging';
 
 const exitOnceDrained = (code: number): void => void process.stderr.write('', () => process.exit(code));
@@ -70,7 +72,7 @@ function refuse(io: Io, message: string, code: number): number {
 
 const nothingSaved = (io: Io, why: string): number => refuse(io, `${why}; nothing saved`, NOTHING_SAVED_EXIT);
 
-const debugIsSet = (env: Io['env']): boolean => Boolean(env.DEBUG) || Boolean(env.DEBUG_FILE);
+const debugIsSet = (env: Io['env']): boolean => DEBUG_VARIABLES.some((name) => Boolean(env[name]));
 
 /** Cuts a sign-in to the kept origins, checks it and writes it. Both commands end here. */
 async function save(target: AuthTarget, read: StorageState, source: 'chrome' | 'window', io: Io, deps: AuthDeps): Promise<number> {
