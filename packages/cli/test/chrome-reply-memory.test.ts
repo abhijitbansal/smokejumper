@@ -41,13 +41,15 @@ async function read(hostile: 'Runtime.evaluate' | 'Storage.getCookies') {
       if (method === 'Page.navigate') say({ method: 'Page.lifecycleEvent', sessionId: 'S', params: { name: 'load', loaderId: 'L' } });
     },
   });
-  const before = process.memoryUsage().rss;
+  // the high-water mark, in KiB: a parse holds the event loop, so no timer sees the peak. It only rises, and on Linux a
+  // process starts with that of its parent: a mark the read did not move says nothing was held above it
+  const before = { rss: process.memoryUsage().rss, mark: process.resourceUsage().maxRSS };
   const why = await importFromChrome({ endpoint: peer.url, origins: [ORIGIN] }).then(
     () => undefined,
     (error: NothingSaved) => error.why,
   );
-  // the high-water mark, in KiB: a parse holds the event loop, so no timer sees the peak
-  return { why, growth: process.resourceUsage().maxRSS * 1024 - before };
+  const mark = process.resourceUsage().maxRSS;
+  return { why, growth: mark > before.mark ? mark * 1024 - before.rss : 0 };
 }
 
 describe('a 32 MiB reply of empty objects', () => {
