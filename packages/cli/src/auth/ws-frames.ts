@@ -1,5 +1,6 @@
 // The frames of a WebSocket (RFC 6455), for a client that asked for no extension. What the server sends is checked on each
-// header, before its payload is stored, so a peer that is not Chrome cannot make this process hold more than one message.
+// header, before its payload is stored, against the limits of one message and of the connection. They bound what is read,
+// not the memory that a parsed message takes (docs/decisions-pending.md, P24).
 import { randomFillSync } from 'node:crypto';
 
 /** The most that one message may hold, in bytes of payload. Chrome's reply to `Storage.getCookies` is a few MB for a large profile. */
