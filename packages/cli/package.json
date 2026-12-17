@@ -13,7 +13,12 @@
     "crawler",
     "ci",
     "pull-request",
-    "claude-code"
+    "claude-code",
+    "coding-agent",
+    "agent-skill",
+    "responsive",
+    "web-performance",
+    "broken-links"
   ],
   "homepage": "https://github.com/abhijitbansal/smokejumper#readme",
   "bugs": {
