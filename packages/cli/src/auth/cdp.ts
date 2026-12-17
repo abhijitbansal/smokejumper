@@ -17,8 +17,14 @@ export interface CdpConnection {
   close(): Promise<void>;
 }
 
-/** Opens the connection to a `ws:` address. */
-export type CdpConnect = (address: string) => Promise<CdpConnection>;
+/** Opens the connection to a `ws:` address; aborting `signal` ends the wait for it, not a connection that is made. */
+export type CdpConnect = (address: string, signal?: AbortSignal) => Promise<CdpConnection>;
+
+/**
+ * The most commands that may wait for an answer. A read has one of its own at a time and answers each paused request of
+ * one empty page; a peer that pauses requests and answers nothing would otherwise make this process keep them all.
+ */
+export const MAX_WAITING_COMMANDS = 256;
 
 interface Reply {
   id?: number;
@@ -46,7 +52,7 @@ interface Waiting {
 
 const closedError = (): Error => new Error('the connection is closed');
 
-export const connectCdp: CdpConnect = async (address) => {
+export const connectCdp: CdpConnect = async (address, signal) => {
   const waiting = new Map<number, Waiting>();
   const listeners = new Map<string, Array<(params: CdpMessage, sessionId?: string) => void>>();
   let lastId = 0;
@@ -63,17 +69,19 @@ export const connectCdp: CdpConnect = async (address) => {
     if (reply.error === undefined) request?.resolve(reply.result ?? {});
     else request?.reject(new Error('Chrome refused a command'));
   };
-  const socket = await openWebSocket(address, {
-    onText: receive,
-    onClose: () => {
-      for (const request of waiting.values()) request.reject(closedError());
-      waiting.clear();
-    },
-  });
+  const onClose = (): void => {
+    for (const request of waiting.values()) request.reject(closedError());
+    waiting.clear();
+  };
+  const socket = await openWebSocket(address, { onText: receive, onClose }, signal);
 
   return {
     send: (method, params = {}, sessionId) =>
       new Promise((resolve, reject) => {
+        if (waiting.size >= MAX_WAITING_COMMANDS) {
+          socket.cut();
+          return reject(closedError());
+        }
         lastId += 1;
         waiting.set(lastId, { resolve, reject });
         if (socket.send(JSON.stringify({ id: lastId, method, params, ...(sessionId ? { sessionId } : {}) }))) return;

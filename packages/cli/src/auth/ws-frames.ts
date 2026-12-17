@@ -6,6 +6,12 @@ import { randomFillSync } from 'node:crypto';
 export const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
 /** The most frames one message may have: without it, empty fragments would be stored without end. */
 export const MAX_FRAMES_PER_MESSAGE = 16_384;
+/**
+ * The most that all the messages of one connection may hold, and the most frames it may have, control frames included.
+ * They bound what a peer can make this process read in one `auth from-chrome`, whatever its messages say.
+ */
+export const MAX_CONNECTION_BYTES = 8 * MAX_MESSAGE_BYTES;
+export const MAX_CONNECTION_FRAMES = 100_000;
 
 export const OPCODE = { continuation: 0x0, text: 0x1, binary: 0x2, close: 0x8, ping: 0x9, pong: 0xa } as const;
 
@@ -95,10 +101,14 @@ function control(on: FrameHandlers, opcode: number, payload: Buffer): boolean {
 /** Joins the data frames of a message and tells `on` what the frames say. */
 function messages(on: FrameHandlers) {
   let open: Message | undefined;
+  let frames = 0;
+  let bytes = 0;
   return {
     /** False when no frame with `header` may come now. Said before its payload is read, or a byte of it stored. */
     admit(header: Header): boolean {
-      if (!isAllowed(header, open)) return false;
+      frames += 1;
+      bytes += header.length;
+      if (frames > MAX_CONNECTION_FRAMES || bytes > MAX_CONNECTION_BYTES || !isAllowed(header, open)) return false;
       if (!isControl(header.opcode)) {
         open ??= { parts: [], bytes: 0 };
         open.bytes += header.length;

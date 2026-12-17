@@ -1,6 +1,7 @@
 // The WebSocket client of the connection to Chrome, against servers made by hand: what it asks for, what it refuses,
 // how it answers and how it ends. No wall-clock margin: an event or a fake timer ends every wait.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CONNECT_TIMEOUT_MS } from '../src/auth/chrome-attach';
 import { CLOSE_WAIT_MS, failureCode, HANDSHAKE_TIMEOUT_MS, openWebSocket, type WebSocketClient } from '../src/auth/ws-client';
 import { OPCODE } from '../src/auth/ws-frames';
 import { accept, closePeers, serverFrame, startPeer, type Peer, type PeerOptions } from './ws-peer';
@@ -163,9 +164,47 @@ describe('the handshake', () => {
     await vi.advanceTimersByTimeAsync(1);
     await attempt;
 
-    expect(HANDSHAKE_TIMEOUT_MS).toBeGreaterThan(60_000);
+    expect(HANDSHAKE_TIMEOUT_MS).toBeGreaterThan(CONNECT_TIMEOUT_MS);
     expect(before).toBeUndefined();
     expect(failure).toBe('the connection failed');
+  });
+
+  it('gives up the wait for the reply when it is aborted, and lets go of the socket', async () => {
+    const peer = await startPeer({ reply: () => null });
+    const stop = new AbortController();
+    let failure: string | undefined;
+    void openWebSocket(peer.url, silent, stop.signal).catch((error: Error) => (failure = error.message));
+    const connection = await peer.connected;
+
+    stop.abort();
+
+    await expect.poll(() => failure).toBe('the connection failed');
+    await connection.gone;
+  });
+
+  it('connects nowhere when it is aborted already', async () => {
+    const peer = await startPeer();
+
+    const error = await openWebSocket(peer.url, silent, AbortSignal.abort()).then(
+      () => 'connected',
+      (failed: Error) => failed.message,
+    );
+
+    expect(error).toBe('the connection failed');
+    expect(peer.connections).toEqual([]);
+  });
+
+  // the tab of the read is closed over this connection after an interrupt
+  it('keeps the connection when it is aborted after the reply (control)', async () => {
+    const peer = await startPeer();
+    const stop = new AbortController();
+    const client = await openWebSocket(peer.url, silent, stop.signal);
+    const connection = await peer.connected;
+
+    stop.abort();
+
+    expect(client.send('still here')).toBe(true);
+    await expect.poll(() => connection.frames.length).toBe(1);
   });
 
   it('reads a frame that arrives in the same bytes as the reply', async () => {
@@ -267,6 +306,27 @@ describe('the end', () => {
     await connection.gone;
 
     expect(connection.frames).toEqual([{ opcode: OPCODE.close, isMasked: true, payload: Buffer.from([3, 233]) }]);
+  });
+
+  /** The status the client answers a close with that says `status`. */
+  async function answered(status: number): Promise<number> {
+    const payload = Buffer.from([status >> 8, status & 255]);
+    const { connection, closed } = await connected({ after: serverFrame({ opcode: OPCODE.close, payload }) });
+    await closed;
+    await connection.gone;
+    return connection.frames[0]!.payload.readUInt16BE(0);
+  }
+
+  // RFC 6455 section 7.4: these may not be sent by an endpoint, or are not defined
+  it.each([0, 999, 1004, 1005, 1006, 1012, 1015, 2000, 2999, 5000, 65_535])(
+    'a close that says %i is answered with 1000, not with that code',
+    async (status) => {
+      expect(await answered(status)).toBe(1000);
+    },
+  );
+
+  it.each([1000, 1003, 1007, 1011, 3000, 4999])('a close that says %i is answered with the same (control)', async (status) => {
+    expect(await answered(status)).toBe(status);
   });
 
   it('a server that ignores close is cut after CLOSE_WAIT_MS', async () => {

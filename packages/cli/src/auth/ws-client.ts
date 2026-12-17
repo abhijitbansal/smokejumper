@@ -31,6 +31,8 @@ export interface WebSocketClient {
   send(text: string): boolean;
   /** Sends a close frame and resolves once the socket is closed, within CLOSE_WAIT_MS. */
   close(): Promise<void>;
+  /** Destroys the socket, so that nothing more is read from it. */
+  cut(): void;
 }
 
 /**
@@ -61,10 +63,10 @@ function isAccepted({ statusCode, headers }: IncomingMessage, key: string): bool
 }
 
 /** The upgraded socket of `address`, and the bytes that came after the reply. */
-function handshake(address: string): Promise<{ socket: Socket; head: Buffer }> {
+function handshake(address: string, signal?: AbortSignal): Promise<{ socket: Socket; head: Buffer }> {
   const url = new URL(address);
   // Chrome's DevTools is plain ws: on this computer; there is no TLS here
-  if (url.protocol !== 'ws:') return Promise.reject(connectFailed(undefined));
+  if (url.protocol !== 'ws:' || signal?.aborted) return Promise.reject(connectFailed(undefined));
   url.protocol = 'http:';
   const key = randomBytes(KEY_BYTES).toString('base64');
   return new Promise((resolve, reject) => {
@@ -73,17 +75,23 @@ function handshake(address: string): Promise<{ socket: Socket; head: Buffer }> {
       agent: false,
       headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': key },
     });
-    const giveUp = (cause?: unknown): void => {
+    // the wait is over: an abort from here on is not for the handshake, and the socket is left as it is
+    const settled = (): void => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', giveUp);
+    };
+    const giveUp = (cause?: unknown): void => {
+      settled();
       reject(connectFailed(cause));
       attempt.destroy();
     };
     const timer = setTimeout(giveUp, HANDSHAKE_TIMEOUT_MS);
+    signal?.addEventListener('abort', giveUp);
     // any answer but the upgrade, a redirect included: its body is not read
     attempt.on('response', () => giveUp());
     attempt.on('error', giveUp);
     attempt.on('upgrade', (response, socket: Socket, head) => {
-      clearTimeout(timer);
+      settled();
       if (isAccepted(response, key)) return resolve({ socket, head });
       socket.destroy();
       reject(connectFailed(undefined));
@@ -127,6 +135,16 @@ function lifeOf(socket: Socket, onClose: () => void) {
   return { closed, write, sayClose, cut, state: () => state };
 }
 
+/** A close frame may say these statuses (RFC 6455 section 7.4): the rest are reserved, or are not to be sent. */
+const isSendable = (status: number): boolean =>
+  (status >= 1000 && status <= 1003) || (status >= 1007 && status <= 1011) || (status >= 3000 && status <= 4999);
+
+/** The status to answer the close that says `payload`: its own where that may be sent, else 1000; none for none. */
+function answerTo(payload: Buffer): Buffer {
+  if (payload.length === 0) return payload;
+  return isSendable(payload.readUInt16BE(0)) ? payload.subarray(0, NORMAL_CLOSURE.length) : NORMAL_CLOSURE;
+}
+
 /** The connection on an upgraded `socket`. */
 function clientOf(socket: Socket, head: Buffer, handlers: WebSocketHandlers): WebSocketClient {
   const life = lifeOf(socket, handlers.onClose);
@@ -137,7 +155,7 @@ function clientOf(socket: Socket, head: Buffer, handlers: WebSocketHandlers): We
     },
     ping: (payload) => life.write(OPCODE.pong, payload),
     close: (payload) => {
-      life.sayClose(payload.subarray(0, NORMAL_CLOSURE.length));
+      life.sayClose(answerTo(payload));
       socket.end();
     },
     fail: life.cut,
@@ -155,11 +173,12 @@ function clientOf(socket: Socket, head: Buffer, handlers: WebSocketHandlers): We
       life.sayClose(NORMAL_CLOSURE);
       return life.closed;
     },
+    cut: life.cut,
   };
 }
 
 /** Opens a WebSocket to a `ws:` address. Rejects with `the connection failed` and, where there is one, the error code. */
-export async function openWebSocket(address: string, handlers: WebSocketHandlers): Promise<WebSocketClient> {
-  const { socket, head } = await handshake(address);
+export async function openWebSocket(address: string, handlers: WebSocketHandlers, signal?: AbortSignal): Promise<WebSocketClient> {
+  const { socket, head } = await handshake(address, signal);
   return clientOf(socket, head, handlers);
 }

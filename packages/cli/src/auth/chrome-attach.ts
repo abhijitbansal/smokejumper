@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import type { StorageState } from '@smokejumper/core';
 import { browserAddressAt, connectCdp, type CdpConnect, type CdpConnection, type CdpMessage } from './cdp';
+import { isId, MAX_KEPT_LOADS, refusal, type Refusal } from './peer-values';
 import { failureCode } from './ws-client';
 
 export type { CdpConnect } from './cdp';
@@ -218,17 +219,17 @@ const PATH_WITHOUT_ID = '/devtools/browser';
  * first. An http: one is asked for its ws: address. A ws: one without a browser id is asked the same way, because a
  * browser started with --remote-debugging-port refuses it, and is used as it is when that gives nothing.
  */
-async function openConnection(connect: CdpConnect, endpoint: string): Promise<CdpConnection> {
+async function openConnection(connect: CdpConnect, endpoint: string, stop?: AbortSignal): Promise<CdpConnection> {
   const { protocol, host, pathname } = new URL(endpoint);
-  if (protocol === 'http:') return connect(onThisComputer(await browserAddressAt(endpoint), endpoint));
-  if (pathname !== PATH_WITHOUT_ID) return connect(endpoint);
+  if (protocol === 'http:') return connect(onThisComputer(await browserAddressAt(endpoint), endpoint), stop);
+  if (pathname !== PATH_WITHOUT_ID) return connect(endpoint, stop);
   const asked = `http://${host}`;
   const named = await browserAddressAt(asked).catch((error: unknown) => {
     // nothing listens: there is nothing to connect to either
     if (isRefused(error)) throw error;
     return undefined;
   });
-  return connect(named === undefined ? endpoint : onThisComputer(named, asked));
+  return connect(named === undefined ? endpoint : onThisComputer(named, asked), stop);
 }
 
 /** The connection raced against our own timer: a person may take a while to find the Allow dialog. */
@@ -239,7 +240,7 @@ async function connectWithin(
   stop?: AbortSignal,
 ): Promise<CdpConnection> {
   let gaveUp = false;
-  const pending = openConnection(connect, endpoint);
+  const pending = openConnection(connect, endpoint, stop);
   // An answer after we gave up is disconnected, never used.
   pending.then(
     (late) => (gaveUp ? late.close() : undefined),
@@ -280,10 +281,12 @@ const EMPTY_ANSWER = {
  * and every request of the tab is answered here with an empty document, so no script of the site runs and a redirect
  * never happens.
  */
-async function prepareTab(connection: CdpConnection, targetId: string): Promise<string> {
-  const { sessionId } = (await connection.send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
+async function prepareTab(connection: CdpConnection, targetId: string, peer: Refusal): Promise<string> {
+  const { sessionId } = await connection.send('Target.attachToTarget', { targetId, flatten: true });
+  if (!isId(sessionId)) throw new NothingSaved('Chrome could not be read');
   connection.on('Fetch.requestPaused', (paused, from) => {
     if (from !== sessionId) return;
+    if (!isId(paused.requestId)) return peer.refuse();
     // the tab may be closing: an answer that is no longer wanted is not an error
     connection.send('Fetch.fulfillRequest', { requestId: paused.requestId, ...EMPTY_ANSWER }, sessionId).catch(() => {});
   });
@@ -315,11 +318,13 @@ async function readStorage(
   connection: CdpConnection,
   sessionId: string,
   origins: readonly string[],
+  peer: Refusal,
 ): Promise<{ origins: StorageState['origins']; unread: number }> {
   const loads = new Set<unknown>();
   let wake = (): void => {};
   connection.on('Page.lifecycleEvent', (event, from) => {
     if (from !== sessionId || event.name !== 'load') return;
+    if (!isId(event.loaderId) || loads.size >= MAX_KEPT_LOADS) return peer.refuse();
     loads.add(event.loaderId);
     wake();
   });
@@ -332,6 +337,7 @@ async function readStorage(
     if (errorText) throw new NothingSaved('the page did not open in Chrome');
     // the load of this navigation, not one still on its way from the page before
     while (!loads.has(loaderId)) await new Promise<void>((done) => (wake = done));
+    loads.clear();
     const page = await connection.send('Runtime.evaluate', { expression: READ_STORAGE, returnByValue: true }, sessionId).then(
       (reply) => (reply.result as { value?: PageStorage }).value,
       () => undefined,
@@ -395,21 +401,24 @@ async function readThroughTab(
 ): Promise<ChromeRead> {
   let opening: Promise<string> | undefined;
   let over = false;
+  const peer = refusal(new NothingSaved('Chrome could not be read'));
+  const open = async (): Promise<string> => {
+    const { targetId } = await connection.send('Target.createTarget', { url: 'about:blank', background: true });
+    if (!isId(targetId)) throw new NothingSaved('Chrome did not open a tab for the page');
+    return targetId;
+  };
   const read = async (): Promise<ChromeRead> => {
-    const targetId = await orNothingSaved(
-      'Chrome did not open a tab for the page',
-      () => (opening = connection.send('Target.createTarget', { url: 'about:blank', background: true }).then((made) => made.targetId as string)),
-    );
+    const targetId = await orNothingSaved('Chrome did not open a tab for the page', () => (opening = open()));
     // a tab that opened after the time ran out is closed below, not used
     if (over) throw new NothingSaved(READ_TOO_SLOW);
-    const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId));
-    const storage = await readStorage(connection, sessionId, origins);
+    const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId, peer));
+    const storage = await readStorage(connection, sessionId, origins, peer);
     const { cookies } = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
     // without its key, or with one this code cannot read, a partitioned cookie would be taken for an ordinary one of its host
     const named = (cookies as CdpCookie[]).filter((cookie) => !cookie.partitionKeyOpaque && hasReadablePartition(cookie));
     return { ...storage, cookies: cookiesOf(named.map(toStateCookie), origins) };
   };
-  const work = read();
+  const work = Promise.race([read(), peer.refused]);
   work.catch(() => {}); // when the timer wins, closing the tab ends this too
   try {
     return await within(work, readTimeoutMs, (interrupted) => new NothingSaved(interrupted ? INTERRUPTED : READ_TOO_SLOW), stop);

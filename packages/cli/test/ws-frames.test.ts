@@ -2,7 +2,15 @@
 // straight into the reader, so a split at any boundary is exercised, which a socket cannot promise (TCP joins writes).
 import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { encodeFrame, frameReader, MAX_FRAMES_PER_MESSAGE, MAX_MESSAGE_BYTES, OPCODE } from '../src/auth/ws-frames';
+import {
+  encodeFrame,
+  frameReader,
+  MAX_CONNECTION_BYTES,
+  MAX_CONNECTION_FRAMES,
+  MAX_FRAMES_PER_MESSAGE,
+  MAX_MESSAGE_BYTES,
+  OPCODE,
+} from '../src/auth/ws-frames';
 import { serverFrame } from './ws-peer';
 
 const MIB = 1024 * 1024;
@@ -230,6 +238,45 @@ describe('the size of a message', () => {
     const half = Buffer.concat(emptyFrames(MAX_FRAMES_PER_MESSAGE));
 
     expect(read(half, half)).toEqual(['text:', 'text:']);
+  });
+});
+
+// a peer that stays under every limit of one message could still be kept reading without end
+describe('the size of a connection', () => {
+  /** What the reader says of `count` copies of `chunk`, then of `last`: how many texts and pings, and how often it failed. */
+  function counted(chunk: Buffer, count: number, last: Buffer) {
+    const told = { texts: 0, pings: 0, fails: 0 };
+    const push = frameReader({
+      text: () => void (told.texts += 1),
+      ping: () => void (told.pings += 1),
+      close: () => {},
+      fail: () => void (told.fails += 1),
+    });
+    for (let index = 0; index < count; index += 1) push(chunk);
+    const before = { ...told };
+    push(last);
+    return { before, after: told };
+  }
+
+  it('messages of the most bytes in all are read, and one byte more fails on its header', () => {
+    const messages = MAX_CONNECTION_BYTES / MAX_MESSAGE_BYTES;
+    const oneByteMore = serverFrame({ opcode: OPCODE.text, payload: Buffer.alloc(0), declared: 1 });
+
+    const { before, after } = counted(text(Buffer.alloc(MAX_MESSAGE_BYTES, 'x')), messages, oneByteMore);
+
+    expect(messages).toBe(8);
+    expect(before).toEqual({ texts: 8, pings: 0, fails: 0 });
+    expect(after).toEqual({ texts: 8, pings: 0, fails: 1 });
+  });
+
+  it('the most frames in all are read, control frames included, and one more fails', () => {
+    const ping = serverFrame({ opcode: OPCODE.ping, payload: Buffer.alloc(0) });
+    const thousand = Buffer.concat(new Array<Buffer>(1_000).fill(ping));
+
+    const { before, after } = counted(thousand, MAX_CONNECTION_FRAMES / 1_000, ping);
+
+    expect(before).toEqual({ texts: 0, pings: 100_000, fails: 0 });
+    expect(after).toEqual({ texts: 0, pings: 100_000, fails: 1 });
   });
 });
 
