@@ -162,6 +162,12 @@ h2{margin-top:12px}
 .tabs ul{width:max-content;min-width:100%}
 .tabs ul::after{content:"›";content:"›" / "";position:sticky;right:0;pointer-events:none;flex:none;display:flex;align-items:center;justify-content:center;width:28px;margin-left:-32px;border-left:1px solid transparent;background:transparent;color:transparent;font-size:22px;line-height:1}
 .tabs.more ul::after{border-left-color:var(--ink);background:var(--ground);color:var(--ink)}
+/* the search and the width stay on one line under the tabs: a wider fallback face (a computer with none of the named faces) put the width on a line of its own */
+.tools{flex-wrap:nowrap}
+.tools input{flex:1 1 0;max-width:none}
+.tools select{flex:none}
+/* the result of a gating row is its first three lines here, so the first row and its evidence links fit the first screen in any face; the whole text is one tap away in Findings */
+.g td small:first-of-type{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 /* the metrics keep their grid, so every heading stays over its values; the band cells shrink to nothing and draw nothing, and the table fits 358 px */
 #overview .m{min-width:0}
 #overview .m .b{width:0;min-width:0}

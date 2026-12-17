@@ -35,7 +35,7 @@ describe('the shell of report.html in a browser', () => {
     await passServer?.close();
   });
 
-  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; hash?: string; height?: number } = {}): Promise<{ page: Page; close(): Promise<void> }> {
+  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number } = {}): Promise<{ page: Page; close(): Promise<void> }> {
     const { hash = '', height = 900, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', ...contextOptions });
     await blockNonLoopback(context);
@@ -469,6 +469,26 @@ describe('the shell of report.html in a browser', () => {
       expect(found).not.toBeNull();
       expect(found!.y).toBeGreaterThanOrEqual(0);
       expect(found!.y + found!.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+    } finally {
+      await close();
+    }
+  });
+
+  // A Linux runner has none of the faces the page names and draws a wider fallback: the search box, the heading and the
+  // message of the row then wrap onto more lines (CI measured the row ending at 691 of 667). Verdana is about that wide
+  // on a computer that has it; where it is missing too, the fallback itself is the wide face.
+  it('at 375 the first gating result stays on the first screen in a wide fallback face', async () => {
+    const { page, close } = await open(failServer, 375, { height: PHONE_HEIGHT, bypassCSP: true });
+    try {
+      await page.addStyleTag({ content: '*{font-family:Verdana,"DejaVu Sans",sans-serif!important}' });
+      const found = await page.locator('#overview table.g tbody tr').first().boundingBox();
+      expect(found).not.toBeNull();
+      expect(found!.y + found!.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+      // the search and the width share one line under the tabs, whatever the face
+      const search = await box(page, '#q');
+      const width = await box(page, '#w');
+      expect(width.y).toBeLessThan(search.y + search.height);
+      expect(width.x).toBeGreaterThanOrEqual(search.x + search.width);
     } finally {
       await close();
     }
