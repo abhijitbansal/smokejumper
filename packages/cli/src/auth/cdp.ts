@@ -1,9 +1,10 @@
-// A connection to Chrome's DevTools endpoint over Node's own WebSocket. It attaches to nothing by itself, so the
-// person's other tabs are not touched (D275). A WebSocket handshake follows no redirect, and no error made here carries
-// what the other side sent (D276).
-import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+// A connection to Chrome's DevTools endpoint over a WebSocket client of our own (ws-client.ts, D296). It attaches to
+// nothing by itself, so the person's other tabs are not touched (D275). Neither the handshake nor the version lookup
+// follows a redirect or asks a proxy, and no error made here carries what the other side sent (D276).
 import { get } from 'node:http';
-import type { Socket } from 'node:net';
+import { openWebSocket } from './ws-client';
+
+export { MAX_MESSAGE_BYTES } from './ws-frames';
 
 export type CdpMessage = Record<string, unknown>;
 
@@ -19,12 +20,6 @@ export interface CdpConnection {
 /** Opens the connection to a `ws:` address. */
 export type CdpConnect = (address: string) => Promise<CdpConnection>;
 
-/** The error of a connection that could not be made: only whether anything listens is kept of what happened. */
-function connectFailed(cause: unknown): Error {
-  const failed = cause as { code?: string; errors?: Array<{ code?: string }> } | undefined;
-  return Object.assign(new Error('the connection failed'), { code: failed?.code ?? failed?.errors?.[0]?.code });
-}
-
 interface Reply {
   id?: number;
   method?: string;
@@ -35,134 +30,60 @@ interface Reply {
 }
 
 /** A frame as a protocol message, or undefined: a throw in the socket's listener would print what the frame holds. */
-function replyOf(data: unknown): Reply | undefined {
+function replyOf(data: string): Reply | undefined {
   try {
-    const reply: unknown = JSON.parse(String(data));
+    const reply: unknown = JSON.parse(data);
     return typeof reply === 'object' && reply !== null ? reply : undefined;
   } catch {
     return undefined;
   }
 }
 
-const PROXY_VARIABLES = ['HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy'];
-const PROXY_FLAG = '--use-env-proxy';
-
-/** Node takes `_` for `-` in the name of an option. */
-const asFlag = (option: string): string => option.replaceAll('_', '-');
-
-/**
- * Whether Node was told to send its own connections through a proxy of the environment. Its WebSocket then asks the
- * proxy even for an address on this computer. A NO_PROXY that would cover it is not read.
- */
-export function isProxiedByNode(env: Readonly<Record<string, string | undefined>>, execArgv = process.execArgv): boolean {
-  const isAsked =
-    env.NODE_USE_ENV_PROXY === '1' ||
-    execArgv.some((argument) => asFlag(argument) === PROXY_FLAG) ||
-    asFlag(env.NODE_OPTIONS ?? '').includes(PROXY_FLAG);
-  return isAsked && PROXY_VARIABLES.some((name) => env[name]);
+interface Waiting {
+  resolve: (result: CdpMessage) => void;
+  reject: (error: Error) => void;
 }
 
-/**
- * The most that one message may hold, in bytes read from the socket and in characters once it is a text. Chrome's reply
- * to `Storage.getCookies` is a few MB for a large profile. Node's WebSocket has no such limit of its own: it buffers every
- * frame of a message, however many there are, and a frame may declare 2 GiB (security review 3, F1).
- */
-export const MAX_MESSAGE_BYTES = 32 * 1024 * 1024;
-/** undici's diagnostics channel: it publishes the socket of each connection it makes (documented in undici's docs). */
-const CONNECTED_CHANNEL = 'undici:client:connected';
+const closedError = (): Error => new Error('the connection is closed');
 
-/**
- * Calls `onSocket` with the socket that Node's WebSocket opens to `port`, once. Node's WebSocket gives no way to reach its
- * socket, and so none to stop reading from a peer that never ends a message; this channel is the way to it. Returns what
- * stops the watch.
- */
-function watchSocketTo(port: number, onSocket: (socket: Socket) => void): () => void {
-  const listener = (message: unknown): void => {
-    const { socket } = message as { socket?: Socket };
-    if (socket?.remotePort !== port) return;
-    unsubscribe(CONNECTED_CHANNEL, listener);
-    onSocket(socket);
+export const connectCdp: CdpConnect = async (address) => {
+  const waiting = new Map<number, Waiting>();
+  const listeners = new Map<string, Array<(params: CdpMessage, sessionId?: string) => void>>();
+  let lastId = 0;
+
+  const receive = (text: string): void => {
+    const reply = replyOf(text);
+    if (!reply) return;
+    if (reply.id === undefined) {
+      for (const handler of listeners.get(reply.method ?? '') ?? []) handler(reply.params ?? {}, reply.sessionId);
+      return;
+    }
+    const request = waiting.get(reply.id);
+    waiting.delete(reply.id);
+    if (reply.error === undefined) request?.resolve(reply.result ?? {});
+    else request?.reject(new Error('Chrome refused a command'));
   };
-  subscribe(CONNECTED_CHANNEL, listener);
-  return () => unsubscribe(CONNECTED_CHANNEL, listener);
-}
-
-/** The port of a `ws:` or `wss:` address. */
-const portOf = (address: URL): number => Number(address.port || (address.protocol === 'wss:' ? 443 : 80));
-
-export const connectCdp: CdpConnect = (address) =>
-  new Promise((resolve, reject) => {
-    const socket = new WebSocket(address);
-    const waiting = new Map<number, { resolve: (result: CdpMessage) => void; reject: (error: Error) => void }>();
-    const listeners = new Map<string, Array<(params: CdpMessage, sessionId?: string) => void>>();
-    let lastId = 0;
-    let isOver = false;
-    let ended = (): void => {};
-    const closed = new Promise<void>((done) => (ended = done));
-    let raw: Socket | undefined;
-    // bytes read from the socket, and the count when the last message was delivered: the difference is what a message
-    // that has not ended holds
-    let received = 0;
-    let delivered = 0;
-
-    const over = (): void => {
-      isOver = true;
-      stopWatching();
-      for (const request of waiting.values()) request.reject(new Error('the connection is closed'));
+  const socket = await openWebSocket(address, {
+    onText: receive,
+    onClose: () => {
+      for (const request of waiting.values()) request.reject(closedError());
       waiting.clear();
-      ended();
-    };
-    // the peer is not Chrome, or not well: the socket is cut, which frees what Node's WebSocket holds, and the reads fail
-    const cut = (): void => {
-      if (raw) raw.destroy();
-      else socket.close();
-      over();
-    };
-    const stopWatching = watchSocketTo(portOf(new URL(address)), (opened) => {
-      raw = opened;
-      opened.on('data', (chunk: Buffer) => {
-        received += chunk.length;
-        if (received - delivered > MAX_MESSAGE_BYTES) cut();
-      });
-    });
-    socket.addEventListener('error', (event) => {
-      reject(connectFailed((event as unknown as { error?: { cause?: unknown } }).error?.cause));
-    });
-    socket.addEventListener('close', () => {
-      reject(connectFailed(undefined));
-      over();
-    });
-    socket.addEventListener('message', (event) => {
-      delivered = received;
-      if (typeof event.data === 'string' && event.data.length > MAX_MESSAGE_BYTES) return cut();
-      const reply = replyOf(event.data);
-      if (!reply) return;
-      if (reply.id === undefined) {
-        for (const handler of listeners.get(reply.method ?? '') ?? []) handler(reply.params ?? {}, reply.sessionId);
-        return;
-      }
-      const request = waiting.get(reply.id);
-      waiting.delete(reply.id);
-      if (reply.error === undefined) request?.resolve(reply.result ?? {});
-      else request?.reject(new Error('Chrome refused a command'));
-    });
-    socket.addEventListener('open', () =>
-      resolve({
-        send: (method, params = {}, sessionId) =>
-          new Promise((done, fail) => {
-            if (isOver) return fail(new Error('the connection is closed'));
-            lastId += 1;
-            waiting.set(lastId, { resolve: done, reject: fail });
-            socket.send(JSON.stringify({ id: lastId, method, params, ...(sessionId ? { sessionId } : {}) }));
-          }),
-        on: (method, handler) => void listeners.set(method, [...(listeners.get(method) ?? []), handler]),
-        close: () => {
-          socket.close();
-          return closed;
-        },
-      }),
-    );
+    },
   });
+
+  return {
+    send: (method, params = {}, sessionId) =>
+      new Promise((resolve, reject) => {
+        lastId += 1;
+        waiting.set(lastId, { resolve, reject });
+        if (socket.send(JSON.stringify({ id: lastId, method, params, ...(sessionId ? { sessionId } : {}) }))) return;
+        waiting.delete(lastId);
+        reject(closedError());
+      }),
+    on: (method, handler) => void listeners.set(method, [...(listeners.get(method) ?? []), handler]),
+    close: () => socket.close(),
+  };
+};
 
 /** The most of a `/json/version` answer that is read: Chrome's is a few hundred characters. */
 const MAX_VERSION_LENGTH = 64 * 1024;

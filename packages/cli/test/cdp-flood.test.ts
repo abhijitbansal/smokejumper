@@ -1,40 +1,29 @@
-// What a port that is not Chrome can do to the connection (security review 3, F1): Node's WebSocket buffers a whole
-// message, however many frames it has, and inflates permessage-deflate without a limit. A loopback server that sends
-// frames until the client goes away stands in for it. No wall-clock margin: the client's own answer ends each test.
-import { createHash } from 'node:crypto';
+// What a port that is not Chrome can do to the connection (security review 3, F1): send a message without end, declare a
+// huge frame, or send a small compressed frame that inflates to hundreds of MB. A loopback server that does so stands in
+// for it. No wall-clock margin: the client's own answer ends each test.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { constants, deflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectCdp, type CdpConnection } from '../src/auth/cdp';
+import { accept, serverFrame as frame } from './ws-peer';
 
 const MIB = 1024 * 1024;
 /** What the server is willing to send in all; more than the client may take, less than a CI machine can hold. */
 const SERVER_TOTAL = 512 * MIB;
 /** What the process may hold more than before the connection, for one message in flight (a limit, not a measurement). */
 const GROWTH_LIMIT = 256 * MIB;
-const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
+/** For a message that must not be inflated: nothing of its 256 MiB may be held. */
+const INFLATE_LIMIT = 64 * MIB;
 
 const OPCODE = { continuation: 0, text: 1 } as const;
-
-/** A server frame, unmasked. `declared` is the length the header claims, when it is not the length of the payload. */
-function frame(input: { fin: boolean; rsv1?: boolean; opcode: number; payload: Buffer; declared?: number }): Buffer {
-  const { fin, rsv1 = false, opcode, payload, declared = payload.length } = input;
-  const first = (fin ? 0x80 : 0) | (rsv1 ? 0x40 : 0) | opcode;
-  if (declared < 126) return Buffer.concat([Buffer.from([first, declared]), payload]);
-  if (declared < 65536) return Buffer.concat([Buffer.from([first, 126, declared >> 8, declared & 255]), payload]);
-  const head = Buffer.alloc(10);
-  head[0] = first;
-  head[1] = 127;
-  head.writeUInt32BE(Math.floor(declared / 2 ** 32), 2);
-  head.writeUInt32BE(declared % 2 ** 32, 6);
-  return Buffer.concat([head, payload]);
-}
 
 interface Hostile {
   url: string;
   /** bytes written to the client after the handshake */
   sent: () => number;
+  /** the extensions the client asked for */
+  offered: () => string | undefined;
   /** resolves when the client's socket is gone, whoever ended it */
   gone: Promise<void>;
 }
@@ -51,11 +40,12 @@ afterEach(async () => {
 
 /**
  * A WebSocket server that, when the first message arrives, writes `chunks` and goes on until they are all out or the client
- * has gone, then ends the socket. It ignores a close frame, as a hostile one would. `deflate` accepts the offer of the
- * extension.
+ * has gone, then ends the socket. It ignores a close frame, as a hostile one would, and it takes the compression that the
+ * client offers, as Chrome does.
  */
-async function hostile(chunks: () => Iterable<Buffer>, options: { deflate?: boolean; keepOpen?: boolean } = {}): Promise<Hostile> {
+async function hostile(chunks: () => Iterable<Buffer>, options: { keepOpen?: boolean } = {}): Promise<Hostile> {
   let sent = 0;
+  let offered: string | undefined;
   let isGone = (): void => {};
   const gone = new Promise<void>((resolve) => (isGone = resolve));
   const sockets = new Set<Socket>();
@@ -65,9 +55,10 @@ async function hostile(chunks: () => Iterable<Buffer>, options: { deflate?: bool
     sockets.add(socket);
     socket.on('error', () => {});
     socket.on('close', isGone);
-    const accept = createHash('sha1').update(`${req.headers['sec-websocket-key']}${GUID}`).digest('base64');
-    const extension = options.deflate ? 'Sec-WebSocket-Extensions: permessage-deflate\r\n' : '';
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n${extension}\r\n`);
+    offered = req.headers['sec-websocket-extensions'];
+    const header = (name: string) => req.headers[name] as string | undefined;
+    const extensions = offered?.includes('permessage-deflate') ? ['Sec-WebSocket-Extensions: permessage-deflate'] : [];
+    socket.write(accept({ header } as Parameters<typeof accept>[0], extensions));
     socket.once('data', () => {
       void (async () => {
         for (const chunk of chunks()) {
@@ -75,15 +66,15 @@ async function hostile(chunks: () => Iterable<Buffer>, options: { deflate?: bool
           sent += chunk.length;
           if (!socket.write(chunk)) await Promise.race([new Promise((done) => socket.once('drain', done)), gone]);
         }
-        // the client is told that nothing more comes, unless it must be left to inflate what it has (Node's WebSocket
-        // drops a message that is still being inflated when the socket closes)
+        // the client is told that nothing more comes, unless it must be left to work on what it has
         if (!options.keepOpen) socket.end();
       })();
     });
   });
   servers.push({ server, sockets });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  return { url: `ws://127.0.0.1:${(server.address() as AddressInfo).port}/devtools/browser/x`, sent: () => sent, gone };
+  const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/devtools/browser/x`;
+  return { url, sent: () => sent, offered: () => offered, gone };
 }
 
 /** Writes `count` pieces of `size` bytes, made one at a time. */
@@ -94,12 +85,18 @@ function* pieces(count: number, make: (index: number) => Buffer): Generator<Buff
 const spaces = Buffer.alloc(MIB, ' ');
 
 /** The client asks one thing, which the server answers with `chunks`; what the client says then and how much it holds. */
-async function flooded(chunks: () => Iterable<Buffer>, options: { deflate?: boolean } = {}) {
+async function flooded(chunks: () => Iterable<Buffer>, options: { keepOpen?: boolean } = {}) {
   const peer = await hostile(chunks, options);
-  const before = process.memoryUsage().arrayBuffers;
+  const before = process.memoryUsage();
   // the most the process held while the peer was sending: what it holds once the connection is gone says nothing
   let peak = 0;
-  const sampler = setInterval(() => (peak = Math.max(peak, process.memoryUsage().arrayBuffers - before)), 2);
+  let rssPeak = 0;
+  const sample = (): void => {
+    const now = process.memoryUsage();
+    peak = Math.max(peak, now.arrayBuffers - before.arrayBuffers);
+    rssPeak = Math.max(rssPeak, now.rss - before.rss);
+  };
+  const sampler = setInterval(sample, 2);
   try {
     const connection: CdpConnection = await connectCdp(peer.url);
     const asked = connection.send('Browser.getVersion');
@@ -107,11 +104,19 @@ async function flooded(chunks: () => Iterable<Buffer>, options: { deflate?: bool
       () => 'answered',
       (error: Error) => error.message,
     );
+    sample();
     await connection.close();
-    return { outcome, growth: peak, sent: peer.sent() };
+    return { outcome, growth: peak, rssGrowth: rssPeak, sent: peer.sent(), offered: peer.offered() };
   } finally {
     clearInterval(sampler);
   }
+}
+
+/** A raw deflate stream that inflates to `megabytes` MiB of spaces, made from one block of 1 MiB written many times. */
+function deflated(megabytes: number): Buffer {
+  const block = deflateRawSync(spaces, { finishFlush: constants.Z_FULL_FLUSH });
+  // without the 00 00 ff ff that ends it: permessage-deflate leaves it off the wire
+  return Buffer.concat(new Array<Buffer>(megabytes).fill(block)).subarray(0, -4);
 }
 
 describe('a peer that sends more than Chrome would', () => {
@@ -137,40 +142,16 @@ describe('a peer that sends more than Chrome would', () => {
     expect(run.sent).toBeLessThan(SERVER_TOTAL);
   });
 
-  it('a compressed message that inflates to 40 MiB, from 40 KB on the wire, ends the connection too', async () => {
-    const squeezed = deflateRawSync(Buffer.alloc(40 * MIB, ' '), { finishFlush: constants.Z_SYNC_FLUSH }).subarray(0, -4);
+  it('a compressed frame that inflates to 256 MiB, from 260 KB on the wire, is never inflated', async () => {
+    const squeezed = deflated(256);
     // not ended by the server: a text that was never delivered must not be what ends the wait
-    const peer = await hostile(() => [frame({ fin: true, rsv1: true, opcode: OPCODE.text, payload: squeezed })], {
-      deflate: true,
-      keepOpen: true,
-    });
-    const connection = await connectCdp(peer.url);
+    const run = await flooded(() => [frame({ rsv1: true, opcode: OPCODE.text, payload: squeezed })], { keepOpen: true });
 
-    await expect(connection.send('Storage.getCookies')).rejects.toThrow('the connection is closed');
-
+    expect(run.outcome).toBe('the connection is closed');
+    expect(run.growth).toBeLessThan(INFLATE_LIMIT);
+    expect(run.rssGrowth).toBeLessThan(GROWTH_LIMIT / 2);
+    expect(run.offered).toBeUndefined();
     expect(squeezed.length).toBeLessThan(MIB);
-    await connection.close();
-  });
-
-  // NOT COVERED, and not fixed (P22, D294): a compressed message. Its frames are small on the wire, so no limit on the bytes
-  // read sees them, and Node's WebSocket inflates every frame it holds before anything can be cut. Refusing the extension is
-  // no way out either: Chrome negotiates permessage-deflate (measured on the headless Chromium of the tests). This control
-  // only shows that the byte limit leaves a compressed reply alone.
-  it('a reply compressed with permessage-deflate, which Chrome negotiates, is read', async () => {
-    const body = Buffer.from(JSON.stringify({ id: 1, result: { cookies: 'x'.repeat(MIB) } }));
-    // a sync flush, and the 00 00 ff ff that ends it is left off the wire: the client adds it back
-    const squeezed = deflateRawSync(body, { finishFlush: constants.Z_SYNC_FLUSH }).subarray(0, -4);
-    const peer = await hostile(() => [frame({ fin: true, rsv1: true, opcode: OPCODE.text, payload: squeezed })], {
-      deflate: true,
-      keepOpen: true,
-    });
-    const connection = await connectCdp(peer.url);
-
-    const reply = await connection.send('Storage.getCookies');
-
-    // no close here: this server ignores a close frame, and the afterEach drops its sockets
-    expect((reply.cookies as string).length).toBe(MIB);
-    expect(squeezed.length).toBeLessThan(MIB / 100);
   });
 
   // positive controls: the limits do not cut a reply of the size Chrome gives for a large profile

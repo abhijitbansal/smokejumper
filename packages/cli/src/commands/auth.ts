@@ -22,7 +22,6 @@ import {
   type CdpConnect,
   type ChromeRead,
 } from '../auth/chrome-attach';
-import { isProxiedByNode } from '../auth/cdp';
 import { isExposedToGit } from '../auth/git-ignore';
 import { listenForInterrupt } from '../auth/interrupt';
 import { authSetup, type AuthTarget } from '../auth/setup';
@@ -82,9 +81,6 @@ export const DEBUG_REFUSAL =
 export const TURN_OFF_HINT = 'You can turn remote debugging off again at chrome://inspect/#remote-debugging';
 export const BROWSER_WS_REFUSAL =
   'auth from-chrome checks your sign-in in a browser it starts itself and does not hand it to the one of SMOKEJUMPER_BROWSER_WS: unset it';
-
-export const PROXY_REFUSAL =
-  'unset NODE_USE_ENV_PROXY and --use-env-proxy first: with them, Node sends the connection to Chrome, and your sign-in with it, through your proxy';
 
 /** Ends the process once both streams are written out: the socket to Chrome would keep it alive. */
 const exitOnceDrained = (code: number): void =>
@@ -217,7 +213,6 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     const target = await authSetup(name, options, io);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     if (debugIsSet(io.env)) return refuse(io, DEBUG_REFUSAL, USAGE_EXIT);
-    if (isProxiedByNode(io.env)) return refuse(io, PROXY_REFUSAL, USAGE_EXIT);
     // the check before saving would hand the sign-in to that browser, and the handshake to it follows a redirect: an
     // address on this computer can send it anywhere. So the check always launches its own.
     if (io.env.SMOKEJUMPER_BROWSER_WS) return refuse(io, BROWSER_WS_REFUSAL, USAGE_EXIT);

@@ -6,7 +6,6 @@ import { CommanderError } from 'commander';
 import type { Browser } from 'playwright';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { isProxiedByNode } from '../src/auth/cdp';
 import {
   ALLOW_PROMPT,
   CHROME_NOT_OPEN,
@@ -16,7 +15,7 @@ import {
   type CdpConnect,
 } from '../src/auth/chrome-attach';
 import { ORIGIN_RULE } from '../src/auth/state';
-import { BROWSER_WS_REFUSAL, DEBUG_REFUSAL, PROXY_REFUSAL, register, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
+import { BROWSER_WS_REFUSAL, DEBUG_REFUSAL, register, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
 import { runCli } from '../src/program';
 import { fakeChrome } from './fake-chrome';
 import { fakeIo, programWith, type FakeIo } from './fake-io';
@@ -501,41 +500,11 @@ describe('what exits 2', () => {
     expect(chrome.log.addresses).toEqual([]);
   });
 
+  // the connection to Chrome asks no proxy (chrome-endpoint.test.ts), so there is nothing to refuse (D296)
   it.each([
     ['NODE_USE_ENV_PROXY', { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://proxy.test:8080' }],
     ['--use-env-proxy in NODE_OPTIONS', { NODE_OPTIONS: '--use-env-proxy', http_proxy: 'http://proxy.test:8080' }],
-  ])('a Node that sends its connections through a proxy (%s) is refused before Chrome is asked', async (_how, env) => {
-    let connects = 0;
-    const f = fakeIo(await project(), env);
-
-    const code = await run(['user', '--endpoint', ENDPOINT], { connect: () => ((connects += 1), Promise.reject(new Error('no'))) }, f);
-
-    expect(code).toBe(2);
-    expect(f.stderr()).toBe(`error: ${PROXY_REFUSAL}\n`);
-    expect(connects).toBe(0);
-  });
-
-  // Node takes `_` for `-` in the name of an option
-  it.each([
-    [{ NODE_OPTIONS: '--use_env_proxy' }, []],
-    [{ NODE_OPTIONS: '--max-old-space-size=100 --use-env_proxy' }, []],
-    [{}, ['--use-env-proxy']],
-    [{}, ['--enable-source-maps', '--use_env_proxy']],
-  ])('isProxiedByNode sees the flag in %j and the process arguments %j', (env, execArgv) => {
-    expect(isProxiedByNode({ ...env, HTTPS_PROXY: 'http://proxy.test:8080' }, execArgv)).toBe(true);
-  });
-
-  it.each([
-    [{ NODE_OPTIONS: '--no-use-env-proxy' }, []],
-    [{ NODE_OPTIONS: '--no_use_env_proxy' }, ['--no-use-env-proxy']],
-  ])('isProxiedByNode is not set off by %j and the process arguments %j (control)', (env, execArgv) => {
-    expect(isProxiedByNode({ ...env, HTTPS_PROXY: 'http://proxy.test:8080' }, execArgv)).toBe(false);
-  });
-
-  it.each([
-    ['a proxy variable that Node does not read', { HTTP_PROXY: 'http://proxy.test:8080' }],
-    ['the Node setting with no proxy named', { NODE_USE_ENV_PROXY: '1' }],
-  ])('%s is no reason to refuse (control)', async (_what, env) => {
+  ])('a Node that sends its connections through a proxy (%s) is not refused', async (_how, env) => {
     const f = fakeIo(await project(), env);
 
     expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);

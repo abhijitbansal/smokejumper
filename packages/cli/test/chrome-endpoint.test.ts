@@ -64,6 +64,11 @@ const versionNaming = (address: string) => (_req: IncomingMessage, res: ServerRe
 
 const read = (endpoint: string) => importFromChrome({ endpoint, origins: ['http://127.0.0.1:1'] });
 
+/** For a child process of plain Node: the source names its neighbours without `.ts`, which only the hook resolves. */
+const RESOLVE_TS = `
+  const { registerHooks } = await import('node:module');
+  registerHooks({ resolve: (name, context, next) => next(name.startsWith('./') && !name.endsWith('.ts') ? name + '.ts' : name, context) });`;
+
 /** A server frame: final, text, unmasked, under 126 bytes. */
 const textFrame = (text: string): Buffer => Buffer.concat([Buffer.from([0x81, Buffer.byteLength(text)]), Buffer.from(text)]);
 
@@ -230,7 +235,7 @@ describe('the version lookup is bounded', () => {
     const chrome = await peer(versionNaming('ws://127.0.0.1:1/devtools/browser/x'));
     const module = new URL('../src/auth/cdp.ts', import.meta.url).href;
     // the first request is the control: it takes the default agent, and so the proxy
-    const code = `
+    const code = `${RESOLVE_TS}
       const { get } = await import('node:http');
       const { browserAddressAt } = await import(${JSON.stringify(module)});
       await new Promise((done) => get('http://127.0.0.1:${chrome.port}/control', (res) => res.resume().on('end', done)));
@@ -248,6 +253,36 @@ describe('the version lookup is bounded', () => {
     expect(printed).toBe('ws://127.0.0.1:1/devtools/browser/x\n');
     expect(proxy.asked).toEqual([`http://127.0.0.1:${chrome.port}/control`]);
     expect(chrome.asked).toEqual(['/json/version']);
+  });
+
+  // the same for the WebSocket itself, which is why from-chrome no longer refuses such a Node (D296)
+  it.skipIf(Number(process.versions.node.split('.')[0]) < 24).each([
+    ['NODE_USE_ENV_PROXY=1', { NODE_USE_ENV_PROXY: '1' }, []],
+    ['--use-env-proxy', {}, ['--use-env-proxy']],
+  ])('the connection asks no proxy either, in a Node told to use one with %s', async (_how, env, argv) => {
+    const proxy = await peer();
+    const chrome = await peer(undefined, () => 'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+    const module = new URL('../src/auth/cdp.ts', import.meta.url).href;
+    const code = `${RESOLVE_TS}
+      const { get } = await import('node:http');
+      const { connectCdp } = await import(${JSON.stringify(module)});
+      await new Promise((done) => get('http://127.0.0.1:${chrome.port}/control', (res) => res.resume().on('end', done)));
+      console.log(await connectCdp('ws://127.0.0.1:${chrome.port}/devtools/browser/x').then(() => 'connected', (e) => e.message));`;
+
+    const printed = await new Promise<string>((done, failed) =>
+      execFile(
+        process.execPath,
+        [...argv, '--input-type=module', '-e', code],
+        { env: { ...env, HTTP_PROXY: `http://127.0.0.1:${proxy.port}` } },
+        (error, stdout) => (error ? failed(error) : done(stdout)),
+      ),
+    );
+
+    expect(printed).toBe('the connection failed\n');
+    // the control request took the proxy, the upgrade went straight to the port
+    expect(proxy.asked).toEqual([`http://127.0.0.1:${chrome.port}/control`]);
+    expect(chrome.upgrades).toEqual(['/devtools/browser/x']);
+    expect(proxy.upgrades).toEqual([]);
   });
 
   /** A server that names itself, in an answer of `length` characters. */
