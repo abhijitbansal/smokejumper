@@ -1,7 +1,7 @@
 // The WebSocket client of the connection to Chrome, against servers made by hand: what it asks for, what it refuses,
 // how it answers and how it ends. No wall-clock margin: an event or a fake timer ends every wait.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CLOSE_WAIT_MS, HANDSHAKE_TIMEOUT_MS, openWebSocket, type WebSocketClient } from '../src/auth/ws-client';
+import { CLOSE_WAIT_MS, failureCode, HANDSHAKE_TIMEOUT_MS, openWebSocket, type WebSocketClient } from '../src/auth/ws-client';
 import { OPCODE } from '../src/auth/ws-frames';
 import { accept, closePeers, serverFrame, startPeer, type Peer, type PeerOptions } from './ws-peer';
 
@@ -125,6 +125,26 @@ describe('the handshake', () => {
     await closePeers();
 
     expect((await refusal(peer.url)).code).toBe('ECONNREFUSED');
+  });
+
+  // `localhost` is one address or two, by the machine: Node then gives a plain error or one that holds several
+  it('keeps that code for a name that has several addresses', async () => {
+    const peer = await startPeer();
+    await closePeers();
+
+    expect((await refusal(`ws://localhost:${peer.port}/x`)).code).toBe('ECONNREFUSED');
+  });
+
+  const coded = (code: string): Error => Object.assign(new Error(code), { code });
+  it.each([
+    ['a plain error', coded('ECONNREFUSED'), 'ECONNREFUSED'],
+    ['several attempts, refused, with no code on the whole', new AggregateError([coded('ECONNREFUSED'), coded('ECONNREFUSED')]), 'ECONNREFUSED'],
+    ['several attempts, only the second refused', Object.assign(new AggregateError([coded('EADDRNOTAVAIL'), coded('ECONNREFUSED')]), { code: 'EADDRNOTAVAIL' }), 'ECONNREFUSED'],
+    ['several attempts, none refused', new AggregateError([coded('ETIMEDOUT'), coded('EHOSTUNREACH')]), 'ETIMEDOUT'],
+    ['an error with no code', new Error('x'), undefined],
+    ['nothing', undefined, undefined],
+  ])('failureCode reads the code of %s', (_what, error, code) => {
+    expect(failureCode(error)).toBe(code);
   });
 
   // Chrome holds the reply while its Allow dialog is open, and the command waits 60 s for the person

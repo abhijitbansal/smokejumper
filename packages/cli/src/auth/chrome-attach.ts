@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import type { StorageState } from '@smokejumper/core';
 import { browserAddressAt, connectCdp, type CdpConnect, type CdpConnection, type CdpMessage } from './cdp';
+import { failureCode } from './ws-client';
 
 export type { CdpConnect } from './cdp';
 
@@ -193,8 +194,8 @@ async function within<T>(
 }
 
 const isRefused = (error: unknown): boolean => {
-  const failed = error as { code?: unknown; message?: unknown } | null | undefined;
-  return failed?.code === 'ECONNREFUSED' || String(failed?.message).includes('ECONNREFUSED');
+  const failed = error as { message?: unknown } | null | undefined;
+  return failureCode(error) === 'ECONNREFUSED' || String(failed?.message).includes('ECONNREFUSED');
 };
 
 /**

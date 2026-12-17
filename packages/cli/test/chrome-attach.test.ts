@@ -406,6 +406,12 @@ describe('importFromChrome', () => {
   it.each([
     ['its message says so', Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), {})],
     ['its code says so', Object.assign(new Error('x'), { code: 'ECONNREFUSED' })],
+    // Node gives one error for the attempts on every address of a name; its own code is that of the first attempt
+    ['the error of several attempts holds the codes only', new AggregateError([{ code: 'ECONNREFUSED' }, { code: 'ECONNREFUSED' }])],
+    [
+      'only the second of the attempts was refused',
+      Object.assign(new AggregateError([{ code: 'EADDRNOTAVAIL' }, { code: 'ECONNREFUSED' }]), { code: 'EADDRNOTAVAIL' }),
+    ],
   ])('a refused connection is ChromeNotOpen when %s', async (_how, refusal) => {
     const error = await rejectionOf(run(() => Promise.reject(refusal))).error;
 

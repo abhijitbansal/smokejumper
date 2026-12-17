@@ -33,10 +33,20 @@ export interface WebSocketClient {
   close(): Promise<void>;
 }
 
+/**
+ * The code of a failed connection. Node gives the attempts on the several addresses of a name (`localhost`) as one error
+ * that holds them all, and its own code is that of the first: a refusal of any of them is the answer, because it is how
+ * nothing listening is told.
+ */
+export function failureCode(cause: unknown): string | undefined {
+  const failed = cause as { code?: string; errors?: Array<{ code?: string }> } | null | undefined;
+  const codes = [failed?.code, ...(failed?.errors ?? []).map((attempt) => attempt.code)];
+  return codes.includes('ECONNREFUSED') ? 'ECONNREFUSED' : codes.find(Boolean);
+}
+
 /** The error of a connection that could not be made: only whether anything listens is kept of what happened. */
 function connectFailed(cause: unknown): Error {
-  const failed = cause as { code?: string; errors?: Array<{ code?: string }> } | undefined;
-  return Object.assign(new Error('the connection failed'), { code: failed?.code ?? failed?.errors?.[0]?.code });
+  return Object.assign(new Error('the connection failed'), { code: failureCode(cause) });
 }
 
 /** True for a reply that upgrades to WebSocket, shows it read `key`, and adds nothing that was not asked for. */
