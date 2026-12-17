@@ -73,6 +73,8 @@ describe('the cookies Chrome gives', () => {
     ['a kept cookie whose value is an object', [cookie('a', { value: { deep: 1 } })]],
     ['a kept cookie whose value is too long', [cookie('a', { value: 'v'.repeat(MAX_COOKIE_CHARS + 1) })]],
     ['a kept cookie whose path is too long', [cookie('a', { path: '/'.repeat(MAX_COOKIE_CHARS + 1) })]],
+    ['a kept cookie whose name is too long', [cookie('n'.repeat(MAX_COOKIE_CHARS + 1))]],
+    ['a kept cookie whose partition site is too long', [cookie('a', { partitionKey: { topLevelSite: `${ORIGIN}/${'s'.repeat(MAX_COOKIE_CHARS)}` } })]],
     ['a kept cookie whose expiry is a text', [cookie('a', { expires: '-1' })]],
     // 1e999 in a reply parses to this, and it would be saved as null
     ['a kept cookie whose expiry is no finite number', [cookie('a', { expires: Infinity })]],
