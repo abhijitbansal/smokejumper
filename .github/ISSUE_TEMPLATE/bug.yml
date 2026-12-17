@@ -1,0 +1,43 @@
+name: Bug or false positive
+description: The CLI did something wrong, or a check flagged a page that is fine (or missed one that is broken).
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a vulnerability, do not open an issue: see SECURITY.md.
+        Remove tokens, cookies and private URLs from anything you paste. The report redacts known secret shapes, not all of them.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: What `npx smokejumper --version` prints, your Node.js version and your operating system.
+      placeholder: smokejumper 0.2.0, Node 24.7, macOS 15
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command and what it printed
+      description: The exact command, its output and its exit code.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: finding
+    attributes:
+      label: The finding, for a false positive or a miss
+      description: The finding's entry from `report.json` (check, route, message, fingerprint), and a small page that shows it if you can make one.
+      render: json
+  - type: textarea
+    id: config
+    attributes:
+      label: Config and spec
+      description: The parts of `smokejumper.config.ts` and of the spec that matter.
+      render: text
