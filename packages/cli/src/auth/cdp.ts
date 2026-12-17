@@ -2,6 +2,7 @@
 // nothing by itself, so the person's other tabs are not touched (D275). Neither the handshake nor the version lookup
 // follows a redirect or asks a proxy, and no error made here carries what the other side sent (D276).
 import { get } from 'node:http';
+import { hasTooManyValues } from './chrome-reply';
 import { openWebSocket } from './ws-client';
 
 export { MAX_MESSAGE_BYTES } from './ws-frames';
@@ -57,9 +58,7 @@ export const connectCdp: CdpConnect = async (address, signal) => {
   const listeners = new Map<string, Array<(params: CdpMessage, sessionId?: string) => void>>();
   let lastId = 0;
 
-  const receive = (text: string): void => {
-    const reply = replyOf(text);
-    if (!reply) return;
+  const dispatch = (reply: Reply): void => {
     if (reply.id === undefined) {
       for (const handler of listeners.get(reply.method ?? '') ?? []) handler(reply.params ?? {}, reply.sessionId);
       return;
@@ -68,6 +67,13 @@ export const connectCdp: CdpConnect = async (address, signal) => {
     waiting.delete(reply.id);
     if (reply.error === undefined) request?.resolve(reply.result ?? {});
     else request?.reject(new Error('Chrome refused a command'));
+  };
+  /** False ends the connection: the message is not parsed. */
+  const receive = (text: string): boolean => {
+    if (hasTooManyValues(text)) return false;
+    const reply = replyOf(text);
+    if (reply) dispatch(reply);
+    return true;
   };
   const onClose = (): void => {
     for (const request of waiting.values()) request.reject(closedError());

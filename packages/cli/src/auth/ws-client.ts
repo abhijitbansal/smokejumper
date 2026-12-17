@@ -21,7 +21,8 @@ const KEY_BYTES = 16;
 const NORMAL_CLOSURE = Buffer.from([0x03, 0xe8]);
 
 export interface WebSocketHandlers {
-  onText(text: string): void;
+  /** A text message. False refuses it, and the socket is destroyed. */
+  onText(text: string): boolean | void;
   /** Called once, when the connection is over, whoever ended it. */
   onClose(): void;
 }
@@ -151,7 +152,7 @@ function clientOf(socket: Socket, head: Buffer, handlers: WebSocketHandlers): We
   const read = frameReader({
     text: (text) => {
       // a cut in the middle of a chunk ends the delivery too
-      if (life.state() !== 'closed') handlers.onText(text);
+      if (life.state() !== 'closed' && handlers.onText(text) === false) life.cut();
     },
     ping: (payload) => life.write(OPCODE.pong, payload),
     close: (payload) => {

@@ -5,10 +5,12 @@ import { readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import type { StorageState } from '@smokejumper/core';
 import { browserAddressAt, connectCdp, type CdpConnect, type CdpConnection, type CdpMessage } from './cdp';
+import { stateCookies, storageEntries } from './chrome-reply';
 import { isId, MAX_KEPT_LOADS, refusal, type Refusal } from './peer-values';
 import { failureCode } from './ws-client';
 
 export type { CdpConnect } from './cdp';
+export { cookiesOf } from './chrome-reply';
 
 export const CHROME_NOT_OPEN =
   'Chrome is not open for this, or remote debugging is off: open chrome://inspect/#remote-debugging in Chrome 144 or later, turn it on, then run this again.';
@@ -137,35 +139,6 @@ function checkEndpoint(endpoint: string): string {
   }
   if (!['ws:', 'http:'].includes(url.protocol) || !LOOPBACK.has(url.hostname)) throw new EndpointError();
   return endpoint;
-}
-
-/** Whether `origin` belongs to `site` (a partition key, `scheme://domain`): the same scheme, that host or one under it. */
-function isInSite(origin: URL, site: string): boolean {
-  if (!URL.canParse(site)) return false;
-  const { protocol, hostname } = new URL(site);
-  return origin.protocol === protocol && (origin.hostname === hostname || origin.hostname.endsWith(`.${hostname}`));
-}
-
-/**
- * The cookies the kept origins would be sent: a domain cookie (".example.test") covers that host and its subdomains, a
- * host-only cookie (no leading dot) only its exact host. No path rule (a sign-in cookie may sit under /admin) and no
- * port rule. A partitioned cookie is kept only when the site it was set in is that of a kept origin. Playwright's
- * context.cookies(urls) also lets a parent's host-only cookie through, so it is not used.
- */
-export function cookiesOf<C extends { domain?: string; partitionKey?: string }>(
-  cookies: readonly C[],
-  origins: readonly string[],
-): C[] {
-  const kept = origins.map((origin) => new URL(origin));
-  const hosts = kept.map((url) => url.hostname);
-  return cookies.filter((cookie) => {
-    if (cookie.partitionKey !== undefined && !kept.some((url) => isInSite(url, cookie.partitionKey as string))) return false;
-    const domain = cookie.domain ?? '';
-    if (domain === '' || domain === '.') return false;
-    if (!domain.startsWith('.')) return hosts.includes(domain);
-    const bare = domain.slice(1);
-    return hosts.some((host) => host === bare || host.endsWith(domain));
-  });
 }
 
 /**
@@ -305,9 +278,10 @@ const READ_STORAGE = `(() => {
   return { origin: location.origin, entries };
 })()`;
 
+/** What READ_STORAGE returns, or what a peer says it did. */
 interface PageStorage {
   origin: string;
-  entries: Array<{ name: string; value: string }> | null;
+  entries: unknown;
 }
 
 /**
@@ -342,36 +316,15 @@ async function readStorage(
       (reply) => (reply.result as { value?: PageStorage }).value,
       () => undefined,
     );
-    if (page?.origin !== origin || !page.entries) unread += 1;
-    else if (page.entries.length > 0) found.push({ origin, localStorage: page.entries });
+    if (page?.origin !== origin || !page.entries) {
+      unread += 1;
+      continue;
+    }
+    const entries = storageEntries(page.entries);
+    if (!entries) throw new NothingSaved('Chrome could not be read');
+    if (entries.length > 0) found.push({ origin, localStorage: entries });
   }
   return { origins: found, unread };
-}
-
-type StateCookie = StorageState['cookies'][number];
-type CdpCookie = Omit<StateCookie, 'sameSite' | 'partitionKey'> & {
-  sameSite?: StateCookie['sameSite'];
-  partitionKey?: { topLevelSite: string; hasCrossSiteAncestor: boolean };
-  /** the cookie is partitioned by a key the protocol cannot give, such as an opaque origin's */
-  partitionKeyOpaque?: boolean;
-};
-
-/**
- * True for a cookie with no partition key, and for one whose key has the shape this code reads. A key of another shape
- * (a string, as an older Chrome sent it, or a null) cannot be told from "partitioned", so its cookie is not kept (F6).
- */
-function hasReadablePartition({ partitionKey }: CdpCookie): boolean {
-  if (partitionKey === undefined) return true;
-  return typeof partitionKey === 'object' && partitionKey !== null && typeof partitionKey.topLevelSite === 'string';
-}
-
-/** A cookie of `Storage.getCookies` in the shape of a Playwright storage state. */
-function toStateCookie(read: CdpCookie): StateCookie {
-  const { name, value, domain, path, expires, httpOnly, secure, sameSite = 'Lax', partitionKey } = read;
-  const cookie = { name, value, domain, path, expires, httpOnly, secure, sameSite };
-  if (!partitionKey) return cookie;
-  const partitioned = { ...cookie, partitionKey: partitionKey.topLevelSite, _crHasCrossSiteAncestor: partitionKey.hasCrossSiteAncestor };
-  return partitioned;
 }
 
 /**
@@ -413,10 +366,10 @@ async function readThroughTab(
     if (over) throw new NothingSaved(READ_TOO_SLOW);
     const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId, peer));
     const storage = await readStorage(connection, sessionId, origins, peer);
-    const { cookies } = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
-    // without its key, or with one this code cannot read, a partitioned cookie would be taken for an ordinary one of its host
-    const named = (cookies as CdpCookie[]).filter((cookie) => !cookie.partitionKeyOpaque && hasReadablePartition(cookie));
-    return { ...storage, cookies: cookiesOf(named.map(toStateCookie), origins) };
+    const reply = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
+    const cookies = stateCookies(reply.cookies, origins);
+    if (!cookies) throw new NothingSaved('Chrome could not be read');
+    return { ...storage, cookies };
   };
   const work = Promise.race([read(), peer.refused]);
   work.catch(() => {}); // when the timer wins, closing the tab ends this too
