@@ -2,7 +2,7 @@
 // service worker. The "person's Chrome" is the default context of the shared browser.
 import { chromium, type Browser, type BrowserContext, type Dialog, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
-import { ATTACH_HOOK_MS } from '../../../test/helpers/browser';
+import { ATTACH_HOOK_MS, ATTACH_TIMEOUT_MS } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { connectCdp, type CdpConnect } from '../src/auth/cdp';
 import { endpointOf, importFromChrome } from '../src/auth/chrome-attach';
@@ -12,7 +12,7 @@ let person: BrowserContext;
 let endpoint: string;
 beforeAll(async () => {
   endpoint = `http://127.0.0.1:${inject('cdpPort')}`;
-  chrome = await chromium.connectOverCDP(endpoint, { noDefaults: true });
+  chrome = await chromium.connectOverCDP(endpoint, { noDefaults: true, timeout: ATTACH_TIMEOUT_MS });
   person = chrome.contexts()[0]!;
 }, ATTACH_HOOK_MS);
 afterAll(async () => {
