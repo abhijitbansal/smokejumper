@@ -16,6 +16,11 @@ export const MAX_COOKIE_CHARS = 8_192;
 export const MAX_STORAGE_ENTRIES = 100_000;
 /** The most of one name or value of localStorage; Chrome's quota for all of an origin is about 5 million characters. */
 export const MAX_STORAGE_CHARS = 8 * 1024 * 1024;
+/**
+ * The most characters one read keeps, over all origins and cookies together. The large synthetic profile keeps 28,251,140:
+ * five origins at Chrome's quota and 550 cookies of 4,000 characters.
+ */
+export const MAX_KEPT_CHARS = 64_000_000;
 
 const QUOTE = 0x22;
 const COMMA = 0x2c;
@@ -42,18 +47,37 @@ export function hasTooManyValues(text: string): boolean {
   return false;
 }
 
+/** The characters one read has kept so far; one of these for the whole read. */
+export class KeptChars {
+  private left = MAX_KEPT_CHARS;
+
+  /** Counts `texts` as kept. False once the read holds more than MAX_KEPT_CHARS. */
+  take(...texts: string[]): boolean {
+    for (const text of texts) this.left -= text.length;
+    return !this.isOver;
+  }
+
+  get isOver(): boolean {
+    return this.left < 0;
+  }
+}
+
 type Entry = StorageState['origins'][number]['localStorage'][number];
 type StateCookie = StorageState['cookies'][number];
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown, most: number): value is string => typeof value === 'string' && value.length <= most;
 
-/** The entries a page showed, as names and values alone; undefined when they are not of that shape or too many. */
-export function storageEntries(shown: unknown): Entry[] | undefined {
+/**
+ * The entries a page showed, as names and values alone; undefined when they are not of that shape or too many, or take
+ * the read past `kept`.
+ */
+export function storageEntries(shown: unknown, kept: KeptChars): Entry[] | undefined {
   if (!Array.isArray(shown) || shown.length > MAX_STORAGE_ENTRIES) return undefined;
   const entries: Entry[] = [];
   for (const entry of shown as unknown[]) {
     if (!isObject(entry) || !isText(entry.name, MAX_STORAGE_CHARS) || !isText(entry.value, MAX_STORAGE_CHARS)) return undefined;
+    if (!kept.take(entry.name, entry.value)) return undefined;
     entries.push({ name: entry.name, value: entry.value });
   }
   return entries;
@@ -135,22 +159,29 @@ function toStateCookie(read: CdpCookie): StateCookie {
   return partitioned;
 }
 
+/** Whether a cookie that is to be saved has the shape of one, and takes no more than `kept` has left. */
+function isKept(cookie: CdpCookie, kept: KeptChars): boolean {
+  if (!isWhole(cookie)) return false;
+  const { name, value, domain, path, partitionKey } = cookie;
+  return kept.take(name, value, domain, path, partitionKey?.topLevelSite ?? '');
+}
+
 /**
  * The cookies of a `Storage.getCookies` reply that the kept origins would be sent, as a storage state holds them.
- * Undefined when the reply is not a list of cookies, is too long, or one that would be saved is not of a cookie's shape.
- * The others are dropped before anything is built from them.
+ * Undefined when the reply is not a list of cookies, is too long, or one that would be saved is not of a cookie's shape
+ * or takes the read past `kept`. The others are dropped before anything is built from them.
  */
-export function stateCookies(reply: unknown, origins: readonly string[]): StateCookie[] | undefined {
+export function stateCookies(reply: unknown, origins: readonly string[], kept: KeptChars): StateCookie[] | undefined {
   if (!Array.isArray(reply) || reply.length > MAX_COOKIES) return undefined;
   const cookies = reply as unknown[];
   if (!cookies.every((cookie) => isObject(cookie) && typeof cookie.domain === 'string')) return undefined;
   const isSent = cookieFilter(origins);
   // without its key, or with one this code cannot read, a partitioned cookie would be taken for an ordinary one of its host
-  const kept = (cookies as CdpCookie[]).filter(
+  const sent = (cookies as CdpCookie[]).filter(
     (cookie) =>
       !cookie.partitionKeyOpaque &&
       hasReadablePartition(cookie) &&
       isSent({ domain: cookie.domain, partitionKey: cookie.partitionKey?.topLevelSite }),
   );
-  return kept.every(isWhole) ? kept.map(toStateCookie) : undefined;
+  return sent.every((cookie) => isKept(cookie, kept)) ? sent.map(toStateCookie) : undefined;
 }

@@ -6,6 +6,7 @@ import { connectCdp } from '../src/auth/cdp';
 import {
   MAX_COOKIE_CHARS,
   MAX_COOKIES,
+  MAX_KEPT_CHARS,
   MAX_MESSAGE_VALUES,
   MAX_STORAGE_CHARS,
   MAX_STORAGE_ENTRIES,
@@ -111,6 +112,72 @@ describe('a large honest profile', () => {
     expect(run.why).toBeUndefined();
     expect(run.value?.cookies).toHaveLength(1_100);
     expect(run.value?.origins.map((origin) => origin.localStorage.length)).toEqual([20_001, 20_001, 20_001, 20_001, 20_001]);
+  });
+});
+
+describe('all that one read keeps', () => {
+  const TOO_LARGE = 'the sign-in is too large to save';
+  const origins = many(3, (index) => `https://d${index}.example.test`);
+  // one string that every entry refers to, so these totals cost the test no memory
+  const mega = 'v'.repeat(1_000_000);
+  /** Entries whose names and values come to `chars` characters. */
+  const holding = (chars: number): Array<{ name: string; value: string }> => [
+    ...many(Math.floor(chars / mega.length), () => ({ name: '', value: mega })),
+    { name: '', value: mega.slice(0, chars % mega.length) },
+  ];
+  const HALF = MAX_KEPT_CHARS / 2;
+  const storage = (...chars: number[]): FakeChromeOptions['storage'] =>
+    Object.fromEntries(chars.map((count, index) => [origins[index] as string, holding(count)]));
+  // name 1, domain 15, path 1 and this value: 100 characters
+  const sid = (over: Record<string, unknown> = {}): FakeCookie => cookie('c', { domain: 'd0.example.test', value: 'v'.repeat(83), ...over });
+
+  it('is saved when two origins come to the most', async () => {
+    const run = await read({ storage: storage(HALF, HALF) }, origins);
+
+    expect(run.why).toBeUndefined();
+    expect(run.value?.origins.map((origin) => origin.origin)).toEqual(origins.slice(0, 2));
+  });
+
+  // the reason alone is compared: what was read is too long to print
+  it('is refused when two origins come to one character more, with nothing saved', async () => {
+    const run = await read({ storage: storage(HALF, HALF + 1) }, origins);
+
+    expect([run.why, run.pending]).toEqual([TOO_LARGE, false]);
+  });
+
+  it.each([
+    ['cookies that fill it', [sid()], undefined],
+    ['a cookie one character longer', [sid({ value: 'v'.repeat(84) })], TOO_LARGE],
+    ['a cookie that fills it but for its partition site', [sid({ partitionKey: { topLevelSite: 'https://example.test' } })], TOO_LARGE],
+    ['cookies of another site, which are not kept', [sid(), sid({ domain: 'other.test' })], undefined],
+  ])('counts the storage and the cookies together: %s', async (_what, cookies, why) => {
+    const run = await read({ storage: storage(MAX_KEPT_CHARS - 100), cookies }, origins);
+
+    expect(run.why).toBe(why);
+  });
+
+  it('stops at the origin that takes it past the most: no later page, no cookie, and its tab closed', async () => {
+    const { connect, log } = fakeChrome({ storage: storage(MAX_KEPT_CHARS, 1, 1) });
+
+    const why = await importFromChrome({ connect, endpoint: 'ws://127.0.0.1:9/devtools/browser/x', origins }).then(
+      () => undefined,
+      (error: NothingSaved) => error.why,
+    );
+
+    expect(why).toBe(TOO_LARGE);
+    expect(log.visited.map((url) => new URL(url).origin)).toEqual(origins.slice(0, 2));
+    expect(log.sent.map((sent) => sent.method)).not.toContain('Storage.getCookies');
+    expect(log.pagesClosed).toBe(1);
+  });
+
+  it('of the large profile is saved: 28,251,140 characters, as much as the profile that was measured', async () => {
+    const five = many(5, (index) => `https://d${index}.example.test`);
+    const cookies = many(550, (index) => cookie(`c${String(index).padStart(3, '0')}`, { domain: 'd0.example.test', value: 'v'.repeat(3_991) }));
+    const entries = Object.fromEntries(five.map((origin) => [origin, [{ name: '', value: 'v'.repeat(5_209_018) }]]));
+
+    const run = await read({ cookies, storage: entries }, five);
+
+    expect(run.why).toBeUndefined();
   });
 });
 

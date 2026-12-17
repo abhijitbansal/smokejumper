@@ -1,6 +1,6 @@
 // `auth from-chrome` against a fake CDP connection. The real CDP browser is in auth-from-chrome.browser.test.ts.
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CommanderError } from 'commander';
 import type { Browser } from 'playwright';
@@ -199,6 +199,22 @@ describe('what is saved and printed', () => {
     );
     expect(f.stdout()).toBe('');
     expect(await readFile(file, 'utf8')).toBe(OLD);
+  });
+
+  it('a sign-in too large to save says so, exits 1 and leaves an existing state file as it was', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = await withOldState(cwd);
+    // one string nine times: 72 million characters, past the most one read keeps
+    const value = 'v'.repeat(8_000_000);
+    const chrome = fakeChrome({ storage: { [ORIGIN]: Array.from({ length: 9 }, () => ({ name: 'k', value })) } });
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(1);
+
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: the sign-in is too large to save; nothing saved\n${TURN_OFF_HINT}\n`);
+    expect(f.stdout()).toBe('');
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+    expect(await readdir(dirname(file))).toEqual(['user.json']);
   });
 });
 

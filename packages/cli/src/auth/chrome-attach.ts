@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import type { StorageState } from '@smokejumper/core';
 import { browserAddressAt, connectCdp, type CdpConnect, type CdpConnection, type CdpMessage } from './cdp';
-import { stateCookies, storageEntries } from './chrome-reply';
+import { KeptChars, stateCookies, storageEntries } from './chrome-reply';
 import { isId, MAX_KEPT_LOADS, refusal, type Refusal } from './peer-values';
 import { failureCode } from './ws-client';
 
@@ -33,6 +33,7 @@ const TAB_CLOSE_WAIT_MS = 5_000;
 /** How long the disconnect may take before the process is ended by hand. */
 const DISCONNECT_WAIT_MS = 5_000;
 export const INTERRUPTED = 'interrupted';
+export const TOO_LARGE_TO_SAVE = 'the sign-in is too large to save';
 
 /** Nothing was saved. `message` is fixed text only. `pending`: the connection to Chrome may still be open. */
 export class NothingSaved extends Error {
@@ -284,6 +285,9 @@ interface PageStorage {
   entries: unknown;
 }
 
+/** Why entries or cookies were not taken: with them the read holds too much, or they are not of their shape. */
+const notTaken = (kept: KeptChars): NothingSaved => new NothingSaved(kept.isOver ? TOO_LARGE_TO_SAVE : 'Chrome could not be read');
+
 /**
  * localStorage of each kept origin, read in the tab of `sessionId`, which visits `<origin>/`. What a page says is another
  * origin is not filed under the one asked for. `unread` counts the origins that could not be read. IndexedDB is not read.
@@ -293,6 +297,7 @@ async function readStorage(
   sessionId: string,
   origins: readonly string[],
   peer: Refusal,
+  kept: KeptChars,
 ): Promise<{ origins: StorageState['origins']; unread: number }> {
   const loads = new Set<unknown>();
   let wake = (): void => {};
@@ -320,8 +325,8 @@ async function readStorage(
       unread += 1;
       continue;
     }
-    const entries = storageEntries(page.entries);
-    if (!entries) throw new NothingSaved('Chrome could not be read');
+    const entries = storageEntries(page.entries, kept);
+    if (!entries) throw notTaken(kept);
     if (entries.length > 0) found.push({ origin, localStorage: entries });
   }
   return { origins: found, unread };
@@ -365,10 +370,11 @@ async function readThroughTab(
     // a tab that opened after the time ran out is closed below, not used
     if (over) throw new NothingSaved(READ_TOO_SLOW);
     const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId, peer));
-    const storage = await readStorage(connection, sessionId, origins, peer);
+    const kept = new KeptChars();
+    const storage = await readStorage(connection, sessionId, origins, peer, kept);
     const reply = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
-    const cookies = stateCookies(reply.cookies, origins);
-    if (!cookies) throw new NothingSaved('Chrome could not be read');
+    const cookies = stateCookies(reply.cookies, origins, kept);
+    if (!cookies) throw notTaken(kept);
     return { ...storage, cookies };
   };
   const work = Promise.race([read(), peer.refused]);
