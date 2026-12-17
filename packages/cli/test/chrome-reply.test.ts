@@ -74,6 +74,8 @@ describe('the cookies Chrome gives', () => {
     ['a kept cookie whose value is too long', [cookie('a', { value: 'v'.repeat(MAX_COOKIE_CHARS + 1) })]],
     ['a kept cookie whose path is too long', [cookie('a', { path: '/'.repeat(MAX_COOKIE_CHARS + 1) })]],
     ['a kept cookie whose expiry is a text', [cookie('a', { expires: '-1' })]],
+    // 1e999 in a reply parses to this, and it would be saved as null
+    ['a kept cookie whose expiry is no finite number', [cookie('a', { expires: Infinity })]],
     ['a kept cookie whose httpOnly is a text', [cookie('a', { httpOnly: 'yes' })]],
     ['a kept cookie whose secure is missing', [cookie('a', { secure: undefined })]],
     ['a kept cookie with another sameSite', [cookie('a', { sameSite: 'Loose' })]],
@@ -98,7 +100,7 @@ describe('a large honest profile', () => {
     const cookies = many(3_300, (index) =>
       cookie(`c${index}`, { domain: index % 3 === 0 ? '.example.test' : 'other.test', value: 'v'.repeat(4_000) }),
     );
-    // an entry that holds JSON, as apps keep their state: more commas than a message may have values, all inside one text
+    // an entry that holds JSON, as apps keep their state
     const state = `[${'{},'.repeat(400_000)}{}]`;
     const entries = [...many(20_000, (index) => ({ name: `small-${index}`, value: 'x' })), { name: 'state', value: state }];
 
@@ -135,6 +137,8 @@ describe('the values of one message', () => {
   const zeros = (separators: number): string => `{"id":1,"result":{"a":[0${',0'.repeat(separators - 4)}]}}`;
 
   it.each([
+    // a literal, so that a lower cap is seen: the most in one message of a full cookie jar and of origins at their quota
+    ['as many values as a large profile gave', zeros(60_146), 'answered'],
     ['the most values', zeros(MAX_MESSAGE_VALUES), 'answered'],
     ['one value more', zeros(MAX_MESSAGE_VALUES + 1), 'the connection is closed'],
     ['that many commas inside a text', `{"id":1,"result":{"a":"${','.repeat(MAX_MESSAGE_VALUES)}"}}`, 'answered'],

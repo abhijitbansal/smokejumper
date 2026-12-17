@@ -117,7 +117,7 @@ function isWhole(cookie: CdpCookie): boolean {
   const { name, value, domain, path, expires, httpOnly, secure, sameSite, partitionKey } = cookie;
   return (
     [name, value, domain, path].every((field) => isText(field, MAX_COOKIE_CHARS)) &&
-    typeof expires === 'number' &&
+    Number.isFinite(expires) &&
     typeof httpOnly === 'boolean' &&
     typeof secure === 'boolean' &&
     SAME_SITE.has(sameSite) &&
