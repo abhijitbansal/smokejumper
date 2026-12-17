@@ -10,7 +10,7 @@ import { createServer as createTcpServer, type AddressInfo, type Server } from '
 import { dirname, join } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from 'vitest';
-import { connectBrowser } from '../../../test/helpers/browser';
+import { ATTACH_HOOK_MS, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { connectCdp, type CdpConnect } from '../src/auth/cdp';
@@ -34,9 +34,10 @@ beforeAll(async () => {
   person = chrome.contexts()[0]!;
   // this client sees the tabs of every other file: without a listener it would dismiss the dialog chrome-read holds open
   person.on('dialog', () => {});
-});
+}, ATTACH_HOOK_MS);
 afterAll(async () => {
-  await chrome.close(); // over CDP this only disconnects
+  // over CDP this only disconnects; there is nothing to close when the attach failed
+  await chrome?.close();
 });
 
 const servers: TestServer[] = [];
