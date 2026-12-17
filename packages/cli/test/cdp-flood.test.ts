@@ -6,13 +6,15 @@ import type { AddressInfo, Socket } from 'node:net';
 import { constants, deflateRawSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectCdp, type CdpConnection } from '../src/auth/cdp';
-import { accept, serverFrame as frame } from './ws-peer';
+import { accept, closePeers, serverFrame as frame, startPeer } from './ws-peer';
 
 const MIB = 1024 * 1024;
 /** What the server is willing to send in all; more than the client may take, less than a CI machine can hold. */
 const SERVER_TOTAL = 512 * MIB;
 /** What the process may hold more than before the connection, for one message in flight (a limit, not a measurement). */
 const GROWTH_LIMIT = 256 * MIB;
+/** For a frame refused on its header: what the socket had read by then, and no payload. */
+const HEADER_REFUSAL_LIMIT = 8 * MIB;
 /** For a message that must not be inflated: nothing of its 256 MiB may be held. */
 const INFLATE_LIMIT = 64 * MIB;
 
@@ -131,14 +133,14 @@ describe('a peer that sends more than Chrome would', () => {
     expect(run.sent).toBeLessThan(SERVER_TOTAL);
   });
 
-  it('a frame that declares 1 GiB ends the connection, and the process does not hold what came of it', async () => {
+  it('a frame that declares 1 GiB ends the connection on its header, and none of what follows is held', async () => {
     const run = await flooded(function* () {
       yield frame({ fin: true, opcode: OPCODE.text, payload: Buffer.alloc(0), declared: 1024 * MIB });
       yield* pieces(SERVER_TOTAL / MIB, () => spaces);
     });
 
     expect(run.outcome).toBe('the connection is closed');
-    expect(run.growth).toBeLessThan(GROWTH_LIMIT);
+    expect(run.growth).toBeLessThan(HEADER_REFUSAL_LIMIT);
     expect(run.sent).toBeLessThan(SERVER_TOTAL);
   });
 
@@ -152,6 +154,26 @@ describe('a peer that sends more than Chrome would', () => {
     expect(run.rssGrowth).toBeLessThan(GROWTH_LIMIT / 2);
     expect(run.offered).toBeUndefined();
     expect(squeezed.length).toBeLessThan(MIB);
+  });
+
+  // the budget of a connection is above what a large profile gives: every cookie in one reply, then each origin's storage
+  it('a 30 MiB reply and five of 10 MiB are read on one connection (control)', async () => {
+    const sizes = [30, 10, 10, 10, 10, 10];
+    let asked = 0;
+    const peer = await startPeer({
+      onFrame: (_frame, { socket }) => {
+        const body = JSON.stringify({ id: asked + 1, result: { pad: 'x'.repeat(sizes[asked]! * MIB) } });
+        asked += 1;
+        socket.write(frame({ opcode: OPCODE.text, payload: Buffer.from(body) }));
+      },
+    });
+    const connection = await connectCdp(peer.url);
+
+    const read: number[] = [];
+    for (const _size of sizes) read.push(((await connection.send('Storage.getCookies')).pad as string).length / MIB);
+
+    expect(read).toEqual(sizes);
+    await closePeers();
   });
 
   // positive controls: the limits do not cut a reply of the size Chrome gives for a large profile
