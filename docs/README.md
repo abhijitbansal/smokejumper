@@ -20,6 +20,8 @@
 | [action.md](action.md) | The planned GitHub Action (unreleased): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
 | [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package. |
+| [going-public.md](going-public.md) | Branch protection on `main`, and the owner's steps to make the repository public, in order. |
+| [launch/launch-posts.md](launch/launch-posts.md) | Draft announcement posts, with the only numbers they may quote. |
 | [DECISIONS.md](DECISIONS.md) | Every judgment call made while building v0.1, numbered D1 onward (binding). |
 | [decisions-pending.md](decisions-pending.md) | Owner-level questions with the default this build applied. |
 | [test-checklists/feat-v0.1-test-checklist.html](test-checklists/feat-v0.1-test-checklist.html) | Manual test checklist for what automation could not cover (Markdown twin and spec beside it). |
