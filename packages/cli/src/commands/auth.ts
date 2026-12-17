@@ -78,6 +78,8 @@ export const NOT_CONFIRMED_EXIT = 3;
 const USAGE_EXIT = 2;
 export const DEBUG_REFUSAL =
   'unset DEBUG, DEBUG_FILE and PWDEBUG first: with them set, the browser driver would log every cookie it reads or open its inspector on your session';
+/** Node reads NODE_DEBUG when it starts, so unlike the three above it cannot be cleared by `bin.ts` (P23). */
+export const NODE_DEBUG_REFUSAL = 'unset NODE_DEBUG first: with it set, Node may print parts of your cookies as they are read';
 export const TURN_OFF_HINT = 'You can turn remote debugging off again at chrome://inspect/#remote-debugging';
 export const BROWSER_WS_REFUSAL =
   'auth from-chrome checks your sign-in in a browser it starts itself and does not hand it to the one of SMOKEJUMPER_BROWSER_WS: unset it';
@@ -93,7 +95,11 @@ function refuse(io: Io, message: string, code: number): number {
 
 const nothingSaved = (io: Io, why: string): number => refuse(io, `${why}; nothing saved`, NOTHING_SAVED_EXIT);
 
-const debugIsSet = (env: Io['env']): boolean => DEBUG_VARIABLES.some((name) => Boolean(env[name]));
+/** Why the environment would have secrets printed (exit 2), or null. */
+function debugRefusal(env: Io['env']): string | null {
+  if (DEBUG_VARIABLES.some((name) => Boolean(env[name]))) return DEBUG_REFUSAL;
+  return env.NODE_DEBUG ? NODE_DEBUG_REFUSAL : null;
+}
 
 /** Whether something is at `path`. A link that points at nothing is something: a save would replace the link. */
 const isThere = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
@@ -212,7 +218,8 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
   const code = await guarded(io, options, async () => {
     const target = await authSetup(name, options, io);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
-    if (debugIsSet(io.env)) return refuse(io, DEBUG_REFUSAL, USAGE_EXIT);
+    const debugging = debugRefusal(io.env);
+    if (debugging) return refuse(io, debugging, USAGE_EXIT);
     // the check before saving would hand the sign-in to that browser, and the handshake to it follows a redirect: an
     // address on this computer can send it anywhere. So the check always launches its own.
     if (io.env.SMOKEJUMPER_BROWSER_WS) return refuse(io, BROWSER_WS_REFUSAL, USAGE_EXIT);
@@ -259,7 +266,7 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
 function noWindowHere(io: Io): string | null {
   if (io.env.SMOKEJUMPER_BROWSER_WS) return WS_REFUSAL;
   if (!canOpenWindow(io)) return NO_DISPLAY;
-  return debugIsSet(io.env) ? DEBUG_REFUSAL : null;
+  return debugRefusal(io.env);
 }
 
 export function runAuthLogin(name: string, options: AuthOptions, io: Io, deps: AuthDeps = {}): Promise<number> {

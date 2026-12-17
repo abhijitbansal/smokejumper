@@ -92,6 +92,20 @@ function freeLoopbackPort(): Promise<number> {
   });
 }
 
+/** The codes of a failed connection that may be printed. */
+const CONNECT_CODE = /\b(ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|ENOENT|ETIMEDOUT)\b/;
+const HTTP_STATUS = / ([1-5]\d\d) [A-Z]/;
+
+/**
+ * What is said of a failed `chromium.connect`. Playwright quotes the address in its error, and a remote browser's address
+ * often holds the account or a token, in shapes that redaction cannot all find: only a code or a status is kept (P23).
+ */
+function connectReason(message: string): string {
+  const first = firstLine(message);
+  const known = CONNECT_CODE.exec(first)?.[1] ?? HTTP_STATUS.exec(first)?.[1];
+  return known ?? (/Timeout \d+ms exceeded/.test(first) ? 'timed out' : 'no reason that can be shown');
+}
+
 /**
  * The browser of a run. With `wantCdpPort` (Lighthouse is on) Lighthouse must be able to attach to it: a browser the run
  * launches listens on a loopback DevTools port picked here, and a browser it connects to (`SMOKEJUMPER_BROWSER_WS`) is
@@ -107,8 +121,11 @@ export async function launchRunBrowser(io: Io, wantCdpPort: boolean): Promise<{ 
       : await chromium.launch({ headless: true, ...(cdpPort !== null ? { args: [`--remote-debugging-port=${cdpPort}`] } : {}) });
     return { browser, cdpPort };
   } catch (e) {
+    const { message } = e as Error;
     throw new InfraError(
-      `could not start the browser: ${firstLine((e as Error).message)}. Install it with: npx playwright install chromium`,
+      ws
+        ? `could not start the browser: could not connect to SMOKEJUMPER_BROWSER_WS (${connectReason(message)})`
+        : `could not start the browser: ${firstLine(message)}. Install it with: npx playwright install chromium`,
     );
   }
 }

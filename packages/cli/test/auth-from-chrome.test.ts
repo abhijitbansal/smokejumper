@@ -550,8 +550,19 @@ describe('what exits 2', () => {
     },
   );
 
-  it('an empty DEBUG is not set (control for the test above)', async () => {
-    const f = fakeIo(await project(), { DEBUG: '' });
+  // Node reads NODE_DEBUG when it starts, so it cannot be switched off from here: with `stream` it prints what a socket reads
+  it.each(['stream', '*', 'http'])('NODE_DEBUG=%s exits 2 before Chrome is asked', async (value) => {
+    const chrome = signedIn();
+    const f = fakeIo(await project(), { NODE_DEBUG: value });
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: unset NODE_DEBUG first: with it set, Node may print parts of your cookies as they are read\n');
+    expect(chrome.log.addresses).toEqual([]);
+  });
+
+  it('an empty DEBUG or NODE_DEBUG is not set (control for the tests above)', async () => {
+    const f = fakeIo(await project(), { DEBUG: '', NODE_DEBUG: '' });
 
     expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
   });

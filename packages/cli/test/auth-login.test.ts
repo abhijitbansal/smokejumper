@@ -15,7 +15,7 @@ import {
   WINDOW_OPENED,
   WS_REFUSAL,
 } from '../src/auth/window';
-import { DEBUG_REFUSAL, runAuthLogin, type AuthDeps } from '../src/commands/auth';
+import { DEBUG_REFUSAL, NODE_DEBUG_REFUSAL, runAuthLogin, type AuthDeps } from '../src/commands/auth';
 import { fakeIo, type FakeIo } from './fake-io';
 import { hangingCheck } from './hanging-check';
 
@@ -219,6 +219,7 @@ describe('runAuthLogin refuses before a window opens', () => {
     ['with DEBUG set', 'darwin', { DEBUG: 'pw:protocol' }, DEBUG_REFUSAL],
     ['with DEBUG_FILE set', 'darwin', { DEBUG_FILE: '/tmp/x' }, DEBUG_REFUSAL],
     ['with PWDEBUG set', 'darwin', { PWDEBUG: '1' }, DEBUG_REFUSAL],
+    ['with NODE_DEBUG set', 'darwin', { NODE_DEBUG: 'stream' }, NODE_DEBUG_REFUSAL],
   ] as const)('%s it exits 2 and opens nothing', async (_when, platform, env, sentence) => {
     const window = fakeWindow();
     const f = fakeIo(await project(), env);
