@@ -142,6 +142,8 @@ export async function startPeer(options: PeerOptions = {}): Promise<Peer> {
   let arrived = (_connection: Connection): void => {};
   const connected = new Promise<Connection>((done) => (arrived = done));
   const server = createServer((socket) => {
+    // as Chrome does: without it a peer that answers in two small writes waits about 40 ms on Linux for each (measured on CI: 1,000 round trips did not end in 3 s)
+    socket.setNoDelay(true);
     sockets.add(socket);
     serve(socket, options, (connection) => {
       connections.push(connection);

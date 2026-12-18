@@ -93,6 +93,8 @@ function handshake(address: string, signal?: AbortSignal): Promise<{ socket: Soc
     attempt.on('error', giveUp);
     attempt.on('upgrade', (response, socket: Socket, head) => {
       settled();
+      // a command is one small write that waits for its answer: held back by Nagle's algorithm, each would cost a delayed ACK
+      socket.setNoDelay(true);
       if (isAccepted(response, key)) return resolve({ socket, head });
       socket.destroy();
       reject(connectFailed(undefined));
