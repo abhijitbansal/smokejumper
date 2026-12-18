@@ -1,7 +1,7 @@
 # smokejumper
 
 **The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and desktop widths.
-It fails the build on what is broken. Code decides pass or fail: no model, no API key, the same verdict on every run.
+It fails the build on what is broken. Code decides pass or fail: no model and no API key in the verdict.
 
 [![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper)
 [![ci](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml)
@@ -24,7 +24,7 @@ It fails the build on what is broken. Code decides pass or fail: no model, no AP
 | `failed-requests` | Requests to your own origin that fail, answer 4xx or 5xx, or are blocked by CORS | yes |
 | `broken-links` | Links of your own site that answer 400 or more | yes |
 | `a11y` | axe-core violations (WCAG 2.2 AA) | critical and serious |
-| `duplicate-requests` | The same API call sent twice within a second | yes |
+| `duplicate-requests` | The same API call sent twice within a second | yes, except with `--dev-server` |
 | `perf` | Nine audits (heavy pages, large scripts, slow calls) and your own budgets | budgets, if you opt in |
 | `security` | Secrets in URLs and pages, weak cookies, missing headers, open CORS | never (advisory) |
 
