@@ -11,6 +11,9 @@ const ORIGIN = 'http://localhost:9';
 const REFUSED = 'Chrome could not be read';
 /** Ends a run that was not refused; a refused one ends on its own, long before. */
 const READ_LIMIT_MS = 3_000;
+/** For a run that must succeed after many round trips: a loaded CI runner took more than READ_LIMIT_MS for 1,000 of them. */
+const PATIENT_READ_LIMIT_MS = 30_000;
+const PATIENT_TEST_MS = 45_000;
 const MIB = 1024 * 1024;
 
 afterEach(closePeers);
@@ -46,7 +49,7 @@ const chrome: Script = {
   'Target.closeTarget': () => ({ success: true }),
 };
 
-async function read(script: Script = {}) {
+async function read(script: Script = {}, readTimeoutMs = READ_LIMIT_MS) {
   const commands: Command[] = [];
   const answers = { ...chrome, ...script };
   const onFrame = (frame: ClientFrame, { socket }: Connection): void => {
@@ -60,7 +63,7 @@ async function read(script: Script = {}) {
     if (result !== undefined) send({ id: command.id, result });
   };
   const peer = await startPeer({ onFrame });
-  const outcome = await importFromChrome({ endpoint: peer.url, origins: [ORIGIN], readTimeoutMs: READ_LIMIT_MS }).then(
+  const outcome = await importFromChrome({ endpoint: peer.url, origins: [ORIGIN], readTimeoutMs }).then(
     (value) => ({ value, why: undefined }),
     (error: NothingSaved) => ({ value: undefined, why: error.why }),
   );
@@ -140,11 +143,11 @@ describe('the commands it is made to send', () => {
         send(next < 1_000 ? paused(`r${next}`) : { id: asked, result: {} });
         return undefined;
       },
-    });
+    }, PATIENT_READ_LIMIT_MS);
 
     expect(run.why).toBeUndefined();
     expect(run.count('Fetch.fulfillRequest')).toBe(1_000);
-  });
+  }, PATIENT_TEST_MS);
 });
 
 describe('an interrupt while Chrome holds its reply, as it does while the Allow dialog is open', () => {
