@@ -291,9 +291,11 @@ describe('the skill reviews after every QA run (D316)', () => {
     expect(all).not.toMatch(/Claude Code's model/);
   });
 
-  it('the yes is per host, covers sub-agents, and leaves four other questions alone', () => {
+  // security review S2 changed "per host" (ambiguous: the agent's host or the site's) to "per site (origin)", on purpose
+  it('the yes is per site (origin), covers sub-agents, and leaves four other questions alone', () => {
     const para = consent();
-    expect(para).toContain('The yes is per host and covers sub-agents of this run.');
+    expect(para).toContain('The yes is per site (origin) and covers sub-agents of this run.');
+    expect(para).not.toContain('per host');
     expect(para).toContain('It does not cover `auth from-chrome`, an install, `--origin` or the drafting of specs with `plan --pack`; those keep their own question.');
     expect(para).toContain('up to 25 routes (the pack limit)');
     expect(para).not.toMatch(/about N pages/);
@@ -440,6 +442,90 @@ describe('the skill reviews after every QA run (D316)', () => {
   it('the spec drafting of step 7 keeps its own question', () => {
     const step7 = /^7\. .*(?:\n {2,}.*)*/m.exec(reviewQa)?.[0] ?? '';
     expect(step7).toContain('Without it, do not run `plan --pack`; tell the user which routes have no spec. With it:');
+  });
+
+  // security review S1: a signed-in run of a host anyone can reach is not "public"; its pages need the yes
+  describe('a run that signs in is never public (S1)', () => {
+    const SIGNED_IN = 'A run that signs in is never public for this rule: a spec of the run with `auth:`, `crawl --auth`, `crawl.auth` or `run.crawlAuth` in `report.json`, or `SMOKEJUMPER_HEADERS` set. Ask for it, also when the host is one anyone can reach.';
+    const beforeFirstRun = (): string => reviewQa.split('\n').find((l) => l.startsWith('**Before the first run**')) ?? '';
+    const item = (n: number): string => step6().split('\n').find((l) => l.startsWith(`   ${n}. `)) ?? '';
+
+    it('the consent paragraph defines what makes a run not public, with every sign-in trigger, and says to ask', () => {
+      expect(consent()).toContain(SIGNED_IN);
+    });
+
+    it('the list of sign-in triggers has one home: SKILL.md, once (the other files point at it)', () => {
+      expect(all.split('a spec of the run with `auth:`').length - 1).toBe(1);
+      expect(skill).toContain('a spec of the run with `auth:`');
+    });
+
+    it.each([
+      ['the paragraph before the first run', beforeFirstRun],
+      ['item 2 of step 6 (the consent)', () => item(2)],
+      ['item 3 of step 6 (the full pack)', () => item(3)],
+    ])('%s says a run that signs in never takes the public-site path', (_name, text) => {
+      const line = text();
+      expect(line, 'the line was found').not.toBe('');
+      expect(line).toMatch(/runs? that signs in (is|are) never (a )?public/);
+    });
+
+    // positive control: the anonymous public case is still allowed, so the exception was not made by deleting the rule
+    it('an anonymous public site with a person present still needs no question, and an unattended run still never reviews', () => {
+      expect(item(2)).toContain('A public site with a person present needs no question and counts as the yes.');
+      expect(beforeFirstRun()).toContain('A public site needs no question when a person is there');
+      expect(skill).toContain('With no person to ask, never review, not even a public site.');
+    });
+
+    it('review.md read on its own says a run that signs in is not public, and that with no person to ask it never reviews', () => {
+      const privacy = read('references/review.md').split('\n').find((l) => l.startsWith('Page text and screenshots go to the reviewing model')) ?? '';
+      expect(privacy).toMatch(/run that signs in is never public/);
+      expect(privacy).toContain('With no person to ask, never review.');
+    });
+  });
+
+  // security review S2: the yes covers the runs the question named, not every later run in the conversation
+  describe('the yes covers only the runs the question named (S2)', () => {
+    it('limits the yes to the named runs with their sign-in state and pack size, and says when to ask again', () => {
+      expect(consent()).toContain('It covers only the runs the question named, with their sign-in state and their pack size: ask again when a run signs in, or when its pack would hold more routes or pages than the question said.');
+    });
+
+    it('step 6 does not turn "do not ask again" into a yes for a different run', () => {
+      const item2 = step6().split('\n').find((l) => l.startsWith('   2. ')) ?? '';
+      expect(item2).toContain('do not ask again.');
+      expect(item2).toContain('Ask again only when this run is not the one the question named: it signs in, or its pack would hold more routes or pages than the question said.');
+      // the sentence that allows a repeat comes right after the one that forbids it
+      expect(item2.indexOf('do not ask again.')).toBeLessThan(item2.indexOf('Ask again only when this run is not the one the question named'));
+    });
+
+    it('the answer is remembered with the sign-in state and the pack size it covered', () => {
+      const line = reviewQa.split('\n').find((l) => l.startsWith('**Before the first run**')) ?? '';
+      expect(line).toContain('Remember the answer for step 6, with the sign-in state and the pack size it covered.');
+    });
+  });
+
+  // security review S3: the question must name every page the pack can send, including the pages of a pattern route
+  describe('the question names every page the pack can send (S3)', () => {
+    it('the question names the pages of each route as well as the routes', () => {
+      const para = consent();
+      expect(para).toContain('up to 25 routes (the pack limit), and up to 3 pages of each route that stands for many,');
+    });
+
+    it('the number of pages in the question is the number of --variants the skill uses, and no larger one appears', () => {
+      const asked = /up to (\d+) pages of each route/.exec(consent())?.[1];
+      expect(asked, 'the question names a number of pages').toBe('3');
+      const used = [...`${skill}\n${reviewQa}`.matchAll(/--variants (\d+)/g)].map((m) => m[1]);
+      expect(used.length, 'positive control: --variants is used').toBeGreaterThanOrEqual(1);
+      expect(used.filter((n) => n !== asked)).toEqual([]);
+    });
+
+    it('the skill says never to use a larger --variants or --max-pages than the question named', () => {
+      expect(consent()).toContain('Never use a larger `--variants` or `--max-pages` than the question named.');
+    });
+
+    it('the --variants hint of step 6 is tied to the question', () => {
+      const item3 = step6().split('\n').find((l) => l.startsWith('   3. ')) ?? '';
+      expect(item3).toContain('(add `--variants 3` when most pages of the run share one route, as the question named)');
+    });
   });
 });
 

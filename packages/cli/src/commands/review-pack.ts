@@ -312,7 +312,7 @@ function leftOutParagraph(pack: ReviewPack): string {
   const more = pack.leftOutRoutes.length - names.length;
   const total = pack.routes.length + pack.leftOutRoutes.length;
   const list = siteValue(names.join(', ')) + (more > 0 ? ` and ${more} more` : '');
-  return `${pack.leftOutRoutes.length} ${plural(pack.leftOutRoutes.length, 'route was', 'routes were')} left out to keep the review small: ${list}. Raise the number with --max-pages ${Math.min(total, LARGEST_MAX_PAGES)}.`;
+  return `${pack.leftOutRoutes.length} ${plural(pack.leftOutRoutes.length, 'route was', 'routes were')} left out to keep the review small: ${list}. Ask the user before sending more routes: the yes covered only the pack limit they were asked about. Raise the number with --max-pages ${Math.min(total, LARGEST_MAX_PAGES)}.`;
 }
 
 function routeSection(pack: ReviewPack, route: ReviewRoute): string {

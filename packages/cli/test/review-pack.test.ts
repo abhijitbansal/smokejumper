@@ -189,6 +189,16 @@ describe('the order of the routes of a review pack', () => {
     expect(md).toContain('Raise the number with --max-pages 3.');
   });
 
+  // security review S3: the pack is text the agent follows, so a hint to send more routes must say to ask the user first
+  it('tells the agent to ask the user before it raises the number of routes, and says nothing of the kind when no route was left out', () => {
+    const left = renderPackMarkdown(buildReviewPack(reportWith(['/a', '/b', '/c'], [gating('/c')]), RUN_DIR, { maxPages: 1 }));
+    expect(left).toContain('Ask the user before sending more routes: the yes covered only the pack limit they were asked about. Raise the number with --max-pages 3.');
+    // positive control: a pack that holds every route has no such paragraph and no --max-pages hint
+    const all = renderPackMarkdown(buildReviewPack(reportWith(['/a', '/b'], [gating('/b')]), RUN_DIR, { maxPages: 5 }));
+    expect(all).not.toContain('Ask the user before sending more routes');
+    expect(all).not.toContain('Raise the number with --max-pages');
+  });
+
   it('names at most 200 routes and counts the rest', () => {
     const routes = Array.from({ length: 205 }, (_, i) => `/r${String(i).padStart(3, '0')}`);
     const pack = buildReviewPack(reportWith(routes, []), RUN_DIR, { maxPages: 1 });
