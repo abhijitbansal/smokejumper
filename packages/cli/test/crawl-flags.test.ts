@@ -1,8 +1,20 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { prepareCrawl, type CrawlOptions } from '../src/commands/crawl';
+import { stateCoversOrigin } from '../src/commands/crawl-auth';
 import type { ExecuteArgs } from '../src/commands/shared';
 import { fakeIo } from './fake-io';
 import { tempProject } from './helpers';
+
+// The real reader, watched: stateCoversOrigin swallows every read error and prints nothing, so a refusal that came
+// after the read could not be seen in stderr. The spy makes "the state file is not read" something that can fail.
+vi.mock('../src/commands/crawl-auth', async (importActual) => {
+  const actual = await importActual<typeof import('../src/commands/crawl-auth')>();
+  return { ...actual, stateCoversOrigin: vi.fn(actual.stateCoversOrigin) };
+});
+
+beforeEach(() => {
+  vi.mocked(stateCoversOrigin).mockClear();
+});
 
 const BASE = 'http://127.0.0.1:4010';
 const SECRET = 'cookie-value-that-must-never-be-printed';
@@ -68,7 +80,7 @@ describe('crawl --auth', () => {
   });
 
   it('exits 2 for a URL on another origin and reads no state file', async () => {
-    const cwd = await projectWith({ auth: ['user'] }); // no state file: reading one would be an error of its own
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: ['127.0.0.1'] });
     const r = await prepare('http://127.0.0.1:9/', { auth: 'user' }, cwd);
     expect(r.result).toBe(2);
     expect(r.stderr).toContain(
@@ -76,6 +88,19 @@ describe('crawl --auth', () => {
     );
     expect(r.stderr).not.toContain('user.json');
     expect(r.stderr).not.toContain('running anonymously');
+    expect(stateCoversOrigin).not.toHaveBeenCalled();
+  });
+
+  it('exits 2 for an unknown auth name before any state file is read', async () => {
+    const r = await prepare('http://127.0.0.1:9/', { auth: 'root', project: true }, await projectWith({ auth: ['user'], cookieDomains: ['127.0.0.1'] }));
+    expect(r.result).toBe(2);
+    expect(stateCoversOrigin).not.toHaveBeenCalled();
+  });
+
+  it('does read the state file for another origin with --project (control: the spy sees a read when there is one)', async () => {
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: ['127.0.0.1'] });
+    await prepare('http://127.0.0.1:9/', { auth: 'user', project: true }, cwd);
+    expect(stateCoversOrigin).toHaveBeenCalledTimes(1);
   });
 
   it('is accepted for another origin with --project, and says when the state has no cookie for it', async () => {
