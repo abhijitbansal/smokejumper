@@ -1,0 +1,132 @@
+import { isDeepStrictEqual } from 'node:util';
+import { ownerOf, specFingerprint, type Spec, type SpecMarks, type SpecRefreshPatch, type SpecReviewed } from '@smokejumper/spec';
+import { UPDATE_FIELDS, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
+
+/**
+ * What each validated update does (v0.3). Pure: no file, clock or environment is read. An update is applied whole or
+ * proposed whole, so a draft update that changes one field of the user's and two of the tool's is one proposal with all
+ * three changes and nothing of it is written; the proposal's `base` is then the fingerprint of a file the ingest did not touch.
+ */
+
+export interface RefreshStamp {
+  at: string;
+  model?: string;
+  harness?: string;
+}
+export type SkipReason = 'changed-since-pack' | 'missing';
+/**
+ * Why an update is a proposal and not a write: the spec is approved; it would change a field of the user's; it changes
+ * `flows` (owner, 2026-12-19: every flow change is a proposal, even in a draft, because page text could steer the model to
+ * a harmful step that a later run performs, maybe signed in).
+ */
+export type ProposeWhy = 'approved' | 'yours' | 'flows';
+export interface RefreshChange {
+  field: RefreshField;
+  before: unknown;
+  after: unknown;
+}
+/**
+ * `base` is the fingerprint of the spec as it is now (the file a proposal is made against); for a spec that is gone it is
+ * the pack's. `patch` is what would be written: the changed fields and the `reviewed` stamp; `{}` when nothing is.
+ */
+export interface RefreshItem {
+  specId: string;
+  relFile: string;
+  status: 'draft' | 'approved';
+  outcome: 'refresh' | 'propose' | 'unchanged' | 'skipped';
+  reason?: SkipReason;
+  why?: ProposeWhy;
+  yours?: RefreshField[];
+  base: string;
+  changes: RefreshChange[];
+  patch: SpecRefreshPatch;
+}
+
+/** The value of a field as a refresh reads it: an absent `criticality` is `normal`, an absent list is `[]`. */
+function valueOf(spec: Spec, field: RefreshField): unknown {
+  const f = spec.frontmatter;
+  switch (field) {
+    case 'criticality':
+      return f.criticality ?? 'normal';
+    case 'tags':
+      return f.tags ?? [];
+    case 'purpose':
+      return f.purpose;
+    case 'summary':
+      return f.summary;
+    case 'flows':
+      return f.flows;
+    case 'invariants':
+      return f.invariants;
+  }
+}
+
+/** Whether the spec holds a value of its own for the field: a key it does not have, or an empty list, is nobody's. */
+function hasValue(spec: Spec, field: RefreshField): boolean {
+  const value = spec.frontmatter[field];
+  return value !== undefined && !(Array.isArray(value) && value.length === 0);
+}
+
+/** JSON-clean copy: drops undefined keys, so a flow with `expect: undefined` equals one without it. */
+const plain = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+
+const reviewedOf = (stamp: RefreshStamp): SpecReviewed => ({
+  at: stamp.at,
+  ...(stamp.model === undefined ? {} : { model: stamp.model }),
+  ...(stamp.harness === undefined ? {} : { harness: stamp.harness }),
+});
+
+function planOne(
+  update: SpecUpdate,
+  offered: OfferedSpec | undefined,
+  spec: Spec | undefined,
+  stamp: RefreshStamp,
+  marks: ReadonlyMap<string, SpecMarks>,
+): RefreshItem {
+  if (spec === undefined || offered === undefined) {
+    return {
+      specId: update.specId,
+      relFile: spec?.relFile ?? offered?.relFile ?? '',
+      status: spec?.frontmatter.status ?? offered?.status ?? 'draft',
+      outcome: 'skipped',
+      reason: 'missing',
+      base: offered?.fingerprint ?? '',
+      changes: [],
+      patch: {},
+    };
+  }
+  const now = specFingerprint(spec);
+  const item = { specId: spec.id, relFile: spec.relFile, status: spec.frontmatter.status, base: now };
+  const changes: RefreshChange[] = [];
+  for (const field of UPDATE_FIELDS) {
+    const after = update[field];
+    if (after === undefined) continue;
+    const before = valueOf(spec, field);
+    if (!isDeepStrictEqual(plain(before), plain(after))) changes.push({ field, before: spec.frontmatter[field], after: plain(after) });
+  }
+  if (changes.length === 0) return { ...item, outcome: 'unchanged', changes, patch: {} };
+  if (now !== offered.fingerprint) return { ...item, outcome: 'skipped', reason: 'changed-since-pack', changes: [], patch: {} };
+  const patch: SpecRefreshPatch = { ...Object.fromEntries(changes.map((c) => [c.field, c.after])), reviewed: reviewedOf(stamp) };
+  if (item.status === 'approved') return { ...item, outcome: 'propose', why: 'approved', changes, patch };
+  const specMarks = marks.get(spec.id);
+  const yours = changes.map((c) => c.field).filter((field) => ownerOf(specMarks?.[field], hasValue(spec, field)) === 'user');
+  if (yours.length > 0) return { ...item, outcome: 'propose', why: 'yours', yours, changes, patch };
+  if (changes.some((c) => c.field === 'flows')) return { ...item, outcome: 'propose', why: 'flows', changes, patch };
+  return { ...item, outcome: 'refresh', changes, patch };
+}
+
+/**
+ * Decides what each update does, in answer order. `marks`: the `# from:` marks of each spec's file by spec id, as read at
+ * ingest; a spec with no entry has no marks. `status` is the spec's status now, never the pack's.
+ */
+export function planRefresh(
+  offered: readonly OfferedSpec[],
+  current: readonly Spec[],
+  updates: readonly SpecUpdate[],
+  stamp: RefreshStamp,
+  marks: ReadonlyMap<string, SpecMarks>,
+): RefreshItem[] {
+  const offeredById = new Map(offered.map((o) => [o.specId, o]));
+  const currentById = new Map(current.map((s) => [s.id, s]));
+  return updates.map((update) => planOne(update, offeredById.get(update.specId), currentById.get(update.specId), stamp, marks));
+}

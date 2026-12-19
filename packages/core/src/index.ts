@@ -23,6 +23,7 @@ export {
   REVIEW_LEVELS,
   REVIEW_VERDICTS,
   MAX_COVERAGE_LEFT_OUT,
+  jsonPath,
   reviewAnswerJsonSchema,
   reviewAnswerSchema,
   reviewFindingSchema,

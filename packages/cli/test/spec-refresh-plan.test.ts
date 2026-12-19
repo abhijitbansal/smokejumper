@@ -1,0 +1,286 @@
+import type { Flow, Spec, SpecMarks } from '@smokejumper/spec';
+import { specFingerprint } from '@smokejumper/spec';
+import { describe, expect, it } from 'vitest';
+import type { OfferedSpec, SpecUpdate } from '../src/commands/spec-refresh-answer';
+import { planRefresh, type RefreshStamp } from '../src/commands/spec-refresh-plan';
+
+// What each update does (Task 3): one update is written whole or proposed whole, and a flow change is always a proposal.
+
+const STAMP: RefreshStamp = { at: '2026-12-19', model: 'claude-test', harness: 'claude-code' };
+const flow = (id: string, step = 'Click "Buy"'): Flow => ({ id, steps: [step] });
+
+function spec(id: string, over: Record<string, unknown> = {}): Spec {
+  return {
+    id,
+    file: `/p/specs/${id}.md`,
+    relFile: `specs/${id}.md`,
+    frontmatter: { route: `/${id}`, purpose: 'Home page.', sources: [], flows: [], invariants: [], checks: {}, status: 'draft', ...over } as Spec['frontmatter'],
+    body: 'Body text.\n',
+    lines: {},
+  };
+}
+/** What `plan --pack` stored for `s` when the pack was built. */
+const offeredOf = (s: Spec): OfferedSpec => {
+  const f = s.frontmatter;
+  return {
+    specId: s.id,
+    relFile: s.relFile,
+    route: f.route,
+    status: f.status,
+    fingerprint: specFingerprint(s),
+    fields: {
+      purpose: f.purpose,
+      flows: f.flows,
+      invariants: f.invariants,
+      ...(f.summary === undefined ? {} : { summary: f.summary }),
+      ...(f.criticality === undefined ? {} : { criticality: f.criticality }),
+      ...(f.tags === undefined ? {} : { tags: f.tags }),
+    },
+  };
+};
+/** The marks of a draft a refresh may write: every refreshable field it has is from the AI (criticality is absent: the drafts have none). */
+const aiMarks: SpecMarks = { purpose: { source: 'ai' }, flows: { source: 'ai' }, invariants: { source: 'ai' }, summary: { source: 'ai' }, tags: { source: 'ai' } };
+
+/** The spec as the pack saw it, the spec as it is now (default: the same), one update, and the marks of its file. */
+function plan(before: Spec, update: Omit<SpecUpdate, 'specId'>, opts: { now?: Spec | null; marks?: SpecMarks } = {}) {
+  const now = opts.now === undefined ? before : opts.now;
+  const marks = new Map<string, SpecMarks>(opts.marks === undefined ? [] : [[before.id, opts.marks]]);
+  const [item, ...rest] = planRefresh([offeredOf(before)], now === null ? [] : [now], [{ specId: before.id, ...update }], STAMP, marks);
+  expect(rest).toEqual([]);
+  if (item === undefined) throw new Error('no item');
+  return item;
+}
+
+const REVIEWED = { at: '2026-12-19', model: 'claude-test', harness: 'claude-code' };
+
+describe('planRefresh: a draft whose changed fields are the tool\'s', () => {
+  const draft = spec('home', { summary: 'Old.', flows: [flow('buy')], invariants: ['Prices in dollars'], tags: ['shop'] });
+
+  it('refreshes it: the changed fields and the stamp are the patch, and an unchanged field of the update is no change', () => {
+    const item = plan(draft, { summary: 'New.', purpose: 'Home page.', tags: ['shop', 'home'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ specId: 'home', relFile: 'specs/home.md', status: 'draft', outcome: 'refresh', base: specFingerprint(draft) });
+    expect(item.changes).toEqual([
+      { field: 'summary', before: 'Old.', after: 'New.' },
+      { field: 'tags', before: ['shop'], after: ['shop', 'home'] },
+    ]);
+    expect(item.patch).toEqual({ summary: 'New.', tags: ['shop', 'home'], reviewed: REVIEWED });
+    expect(item.why).toBeUndefined();
+    expect(item.reason).toBeUndefined();
+  });
+
+  it('a summary-only update of a draft with flows and invariants has no flows or invariants in its patch', () => {
+    const item = plan(draft, { summary: 'New.' }, { marks: aiMarks });
+    expect(item.outcome).toBe('refresh');
+    expect(Object.keys(item.patch)).toEqual(['summary', 'reviewed']);
+  });
+
+  it('a stamp with no model or harness has only its date', () => {
+    const [item] = planRefresh([offeredOf(draft)], [draft], [{ specId: 'home', summary: 'New.' }], { at: '2026-12-20' }, new Map([['home', aiMarks]]));
+    expect(item?.patch).toEqual({ summary: 'New.', reviewed: { at: '2026-12-20' } });
+  });
+
+  it('the patch holds its own copy of the update, not the update object', () => {
+    const tags = ['shop', 'home'];
+    const [item] = planRefresh([offeredOf(draft)], [draft], [{ specId: 'home', tags }], STAMP, new Map([['home', aiMarks]]));
+    tags.push('mutated');
+    expect(item?.patch.tags).toEqual(['shop', 'home']);
+  });
+
+  it('refreshes a draft whose flows the update leaves as they are (control for the flows rule)', () => {
+    const item = plan(draft, { summary: 'New.', flows: [flow('buy')] }, { marks: aiMarks });
+    expect(item.outcome).toBe('refresh');
+    expect(item.changes.map((c) => c.field)).toEqual(['summary']);
+  });
+});
+
+describe('planRefresh: an approved spec', () => {
+  const approved = spec('home', { status: 'approved', summary: 'Old.' });
+
+  it('is proposed to and nothing is planned to be written: why approved', () => {
+    const item = plan(approved, { summary: 'New.' }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'approved', status: 'approved' });
+    expect(item.changes).toEqual([{ field: 'summary', before: 'Old.', after: 'New.' }]);
+    expect(item.yours).toBeUndefined();
+  });
+
+  it('a spec approved after the pack was built gets a proposal, not a write: status is the spec\'s now', () => {
+    const draft = spec('home', { summary: 'Old.' });
+    const now = spec('home', { summary: 'Old.', status: 'approved' });
+    const offered = { ...offeredOf(draft), fingerprint: specFingerprint(now) }; // only its status changed since; the fingerprint is the one of now
+    const [item] = planRefresh([offered], [now], [{ specId: 'home', summary: 'New.' }], STAMP, new Map([['home', aiMarks]]));
+    expect(item).toMatchObject({ outcome: 'propose', why: 'approved', status: 'approved' });
+  });
+});
+
+describe('planRefresh: an update that would change a field of the user\'s', () => {
+  const draft = spec('home', { flows: [], invariants: [] });
+
+  it.each([
+    ['marked from: you', { purpose: { source: 'you' } }],
+    ['with no mark (a draft older than 0.3, or a deleted mark)', {}],
+  ] as const)('is proposed whole, also for a draft: purpose %s', (_what, marks) => {
+    const item = plan(draft, { purpose: 'Rewritten purpose.', summary: 'Shows the grid.' }, { marks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'yours', yours: ['purpose'] });
+    expect(item.changes).toEqual([
+      { field: 'purpose', before: 'Home page.', after: 'Rewritten purpose.' },
+      { field: 'summary', before: undefined, after: 'Shows the grid.' },
+    ]);
+    expect(item.patch).toEqual({ purpose: 'Rewritten purpose.', summary: 'Shows the grid.', reviewed: REVIEWED });
+    expect(item.base).toBe(specFingerprint(draft));
+  });
+
+  it('names every field of the user\'s, in the order of the update\'s fields', () => {
+    const owned = spec('home', { summary: 'Mine.', criticality: 'high', tags: ['a'] });
+    const marks: SpecMarks = { summary: { source: 'you' }, criticality: { source: 'you' }, tags: { source: 'you' } };
+    const item = plan(owned, { tags: ['b'], summary: 'Theirs.', criticality: 'low' }, { marks: { ...aiMarks, ...marks } });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'yours' });
+    expect([...(item.yours ?? [])].sort()).toEqual(['criticality', 'summary', 'tags']);
+  });
+
+  it('a key the draft does not have is nobody\'s and is written in place with no mark at all', () => {
+    const item = plan(draft, { summary: 'Shows the grid.', tags: ['shop'], criticality: 'high' }, { marks: { purpose: { source: 'ai' } } });
+    expect(item.outcome).toBe('refresh');
+    expect(item.patch).toEqual({ summary: 'Shows the grid.', tags: ['shop'], criticality: 'high', reviewed: REVIEWED });
+  });
+
+  it('a field marked from: you that the update does not change does not make a proposal', () => {
+    const item = plan(draft, { summary: 'Shows the grid.' }, { marks: { purpose: { source: 'you' } } });
+    expect(item.outcome).toBe('refresh');
+    expect(item.yours).toBeUndefined();
+  });
+
+  it('a field marked from: you that the update sets to what it already is does not make a proposal', () => {
+    const item = plan(draft, { purpose: 'Home page.', summary: 'Shows the grid.' }, { marks: { purpose: { source: 'you' } } });
+    expect(item.outcome).toBe('refresh');
+    expect(item.changes.map((c) => c.field)).toEqual(['summary']);
+  });
+
+  it('a field with a mark that the tool wrote (plan, plan skeleton) is the tool\'s', () => {
+    const item = plan(draft, { purpose: 'Better.' }, { marks: { purpose: { source: 'plan skeleton' } } });
+    expect(item.outcome).toBe('refresh');
+  });
+
+  it('a spec with flows of its own and no mark has them as the user\'s: a flow change is yours before it is flows', () => {
+    const withFlows = spec('home', { flows: [flow('buy')] });
+    const item = plan(withFlows, { flows: [flow('buy', 'Click "Pay"')] }, { marks: {} });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'yours', yours: ['flows'] });
+  });
+});
+
+describe('planRefresh: flows are never written in place (owner ruling, 2026-12-19)', () => {
+  const draft = spec('home', { flows: [flow('buy')] });
+
+  it('a refresh that changes the flows of a draft is a proposal, why flows, and nothing is written', () => {
+    const item = plan(draft, { flows: [flow('buy'), flow('delete-account', 'Click "Delete account"')] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'flows' });
+    expect(item.yours).toBeUndefined();
+    expect(item.patch.flows).toEqual([flow('buy'), flow('delete-account', 'Click "Delete account"')]);
+  });
+
+  it('a refresh that changes purpose and flows of a draft is one proposal with both', () => {
+    const item = plan(draft, { purpose: 'Buy things.', flows: [flow('buy', 'Click "Pay"')] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'flows' });
+    expect(item.changes.map((c) => c.field)).toEqual(['purpose', 'flows']);
+    expect(Object.keys(item.patch)).toEqual(['purpose', 'flows', 'reviewed']);
+  });
+
+  it('a draft with no flows that gets its first flow is a proposal too', () => {
+    const none = spec('home');
+    const item = plan(none, { flows: [flow('buy')] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'flows' });
+  });
+});
+
+describe('planRefresh: an update that changes nothing', () => {
+  it.each<[string, Omit<SpecUpdate, 'specId'>]>([
+    ['criticality normal for a spec with none', { criticality: 'normal' }],
+    ['tags none for a spec with no tags', { tags: [] }],
+    ['invariants none for a spec with none', { invariants: [] }],
+    ['flows none for a spec with none', { flows: [] }],
+  ])('%s is unchanged, also for an approved spec: nothing is written, proposed or stamped', (_what, update) => {
+    for (const status of ['draft', 'approved'] as const) {
+      const item = plan(spec('home', { status }), update, { marks: {} });
+      expect(item).toMatchObject({ outcome: 'unchanged', changes: [], patch: {}, status });
+    }
+  });
+
+  it('an update equal to the spec on every field it names is unchanged', () => {
+    const s = spec('home', { summary: 'Same.', criticality: 'high', tags: ['a'], invariants: ['i'], flows: [{ id: 'f', steps: ['s'], expect: 'e' }] });
+    const item = plan(s, { purpose: 'Home page.', summary: 'Same.', criticality: 'high', tags: ['a'], invariants: ['i'], flows: [{ id: 'f', steps: ['s'], expect: 'e' }] }, { marks: {} });
+    expect(item.outcome).toBe('unchanged');
+  });
+
+  it('criticality normal for a spec that has high is a change', () => {
+    const item = plan(spec('home', { criticality: 'high' }), { criticality: 'normal' }, { marks: { criticality: { source: 'ai' } } });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+    expect(item.changes).toEqual([{ field: 'criticality', before: 'high', after: 'normal' }]);
+  });
+
+  it('tags none for a spec that has tags is a change (the tags are removed)', () => {
+    const item = plan(spec('home', { tags: ['a'] }), { tags: [] }, { marks: { tags: { source: 'ai' } } });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+    expect(item.patch).toEqual({ tags: [], reviewed: REVIEWED });
+  });
+
+  it('an update equal to the spec is unchanged even when the fingerprint differs (the second ingest of one answer)', () => {
+    const before = spec('home', { summary: 'Old.' });
+    const written = spec('home', { summary: 'New.' }); // the first ingest wrote it
+    const item = plan(before, { summary: 'New.' }, { now: written, marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'unchanged', changes: [], patch: {} });
+  });
+});
+
+describe('planRefresh: a spec that is not what the pack saw', () => {
+  it('is skipped when its fingerprint differs from the pack\'s: changed-since-pack', () => {
+    const before = spec('home', { summary: 'Old.' });
+    const now = spec('home', { summary: 'Edited by the user.' });
+    const item = plan(before, { summary: 'New.' }, { now, marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'skipped', reason: 'changed-since-pack', patch: {}, changes: [], base: specFingerprint(now) });
+  });
+
+  it('is skipped when only its body changed: the fingerprint covers the body', () => {
+    const before = spec('home');
+    const now = { ...spec('home'), body: 'A new paragraph.\n' };
+    const item = plan(before, { summary: 'New.' }, { now, marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'skipped', reason: 'changed-since-pack' });
+  });
+
+  it('is skipped as missing when the spec is gone', () => {
+    const before = spec('home');
+    const item = plan(before, { summary: 'New.' }, { now: null });
+    expect(item).toMatchObject({ specId: 'home', relFile: 'specs/home.md', outcome: 'skipped', reason: 'missing', patch: {}, changes: [] });
+  });
+
+  it('is skipped as missing when the pack no longer offers it, and its spec is not touched', () => {
+    const home = spec('home');
+    const [item] = planRefresh([], [home], [{ specId: 'home', summary: 'New.' }], STAMP, new Map());
+    expect(item).toMatchObject({ specId: 'home', outcome: 'skipped', reason: 'missing' });
+  });
+});
+
+describe('planRefresh: a list of updates', () => {
+  it('gives one item per update, in answer order, each with its own outcome', () => {
+    const a = spec('a', { summary: 'A.' });
+    const b = spec('b', { status: 'approved' });
+    const c = spec('c');
+    const marks = new Map<string, SpecMarks>([['a', aiMarks], ['c', aiMarks]]);
+    const items = planRefresh(
+      [offeredOf(a), offeredOf(b), offeredOf(c)],
+      [a, b, c],
+      [
+        { specId: 'c', flows: [flow('x')] },
+        { specId: 'a', summary: 'A2.' },
+        { specId: 'b', summary: 'B2.' },
+        { specId: 'gone', summary: 'G.' },
+      ],
+      STAMP,
+      marks,
+    );
+    expect(items.map((i) => [i.specId, i.outcome, i.why ?? i.reason ?? null])).toEqual([
+      ['c', 'propose', 'flows'],
+      ['a', 'refresh', null],
+      ['b', 'propose', 'approved'],
+      ['gone', 'skipped', 'missing'],
+    ]);
+  });
+});
