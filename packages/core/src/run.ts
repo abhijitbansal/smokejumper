@@ -680,11 +680,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           const bounce = reprobeBounce(again, admitted);
           if (bounce !== null) {
             if (isStart) throw new InfraError(`cannot crawl ${url}: asked with its own sign-in, ${maskPath(landedPath)} ${bounce}`);
-            // the landing was asked, and nothing is visited: the safety list names it, so a signed-in page that is never crawled is not silent (F14)
+            // The landing was asked (with the session, so it is no "path not requested") and nothing is visited: the warning names
+            // it, so a signed-in page that is never crawled is not silent (F14). It is on neither path list: the safety list holds
+            // logout and delete paths, `excludedPaths` the ones an exclude glob names (B1, D354).
             const where = new URL(url);
             const note = `link ${where.origin}${maskPath(where.pathname)} not visited: asked with its own sign-in, ${maskPath(landedPath)} ${bounce}`;
             if (!warnings.includes(note)) warnings.push(note);
-            skippedByAdmission.add(maskPath(landedPath));
             return null;
           }
         }

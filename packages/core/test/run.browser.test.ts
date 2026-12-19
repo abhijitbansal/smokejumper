@@ -3243,7 +3243,9 @@ describe('executeRun', () => {
           expect(outcome.warnings).toContain(
             `link ${site.url}/go-settings not visited: asked with its own sign-in, /account/settings redirects to another origin (${idp.url})`,
           );
-          expect(outcome.skippedPaths).toEqual(['/account/settings']);
+          // /account/settings is no logout or delete path, and it was asked: the safety list is not where a bounce is named (B1)
+          expect(outcome.skippedPaths).toBeUndefined();
+          expect(outcome.excludedPaths).toBeUndefined();
         } finally {
           await site.close();
           await idp.close();
@@ -3260,7 +3262,8 @@ describe('executeRun', () => {
           expect(paths(outcome)).toEqual(['/', '/about']);
           expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
           expect(outcome.warnings).toContain(`link ${site.url}/go-settings not visited: asked with its own sign-in, /account/settings ${why}`);
-          expect(outcome.skippedPaths).toEqual(['/account/settings']);
+          expect(outcome.skippedPaths).toBeUndefined();
+          expect(outcome.excludedPaths).toBeUndefined();
         } finally {
           await site.close();
         }
