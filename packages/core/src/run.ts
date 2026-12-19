@@ -612,6 +612,22 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           skippedByAdmission.add(skippedPath);
           return null;
         }
+        // The page pass will request the landing with the landing spec's sign-in, which is not the one the probe above used
+        // when the requested path has another or none: an anonymous `/go` that leads to `/account/settings` was probed
+        // without the session, and the signed-in page may send the session on into a logout or delete path (a hop the
+        // browser does not route). So the landing is asked again, with its own sign-in, before it is admitted (R2, D304).
+        const landingAuth = specForPath(plan.specs, landedPath)?.frontmatter.auth ?? crawl.auth;
+        if (landingAuth !== undefined && landingAuth !== (spec?.frontmatter.auth ?? crawl.auth)) {
+          const again = await (await authFor(landingAuth, foundOnGuardedPage)).links.check(admitted);
+          if (again.skipped) {
+            const skippedPath = maskPath(new URL(again.finalUrl ?? admitted).pathname);
+            if (isStart) {
+              throw new InfraError(`cannot crawl ${url}: it redirects to ${skippedPath}, which a signed-in run never requests (logout and delete paths are skipped)`);
+            }
+            skippedByAdmission.add(skippedPath);
+            return null;
+          }
+        }
         if (isExcluded(landedPath)) {
           if (isStart) {
             throw new InfraError(`cannot crawl ${url}: it lands on ${maskPath(landedPath)}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);

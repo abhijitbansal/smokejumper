@@ -2774,6 +2774,58 @@ describe('executeRun', () => {
       });
     });
 
+    describe('a link whose landing a spec with auth covers, and that the signed-in session redirects into a destructive path (R2, D304)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      /** `/go-settings` leads anonymous visitors to `/account/settings`; with the session cookie that page sends the visitor to `/account/logout`. */
+      const signedRedirectSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go-settings">settings</a> <a href="/about">about</a>'),
+            '/go-settings': respond.redirect('/account/settings'),
+            '/account/settings': (req, res) => (String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect('/account/logout')(req, res) : page('Settings')(req, res)),
+            '/account/logout': page('Logged out'),
+            '/about': page('About'),
+          },
+        });
+      const crawlWith = async (site: TestServer, withSpec: boolean) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const specs = withSpec ? [mkSpec('account', 'route: /account/[section]\nurl: /account/settings\npurpose: p\nauth: user\nstatus: approved')] : [];
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+
+      it('is probed with the landing spec auth and stopped: the session never reaches /account/logout, the page is not visited, and the path is on the safety list', async () => {
+        const site = await signedRedirectSite();
+        try {
+          const outcome = await crawlWith(site, true);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0); // positive control: the landing was asked with the session
+          expect(cookieHits(site, '/account/logout')).toBe(0);
+          expect(site.requests.some((q) => q.url === '/account/logout')).toBe(false);
+          expect(outcome.skippedPaths).toEqual(['/account/logout']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('is visited where it lands, with no session, when no spec with auth covers the landing (control)', async () => {
+        const site = await signedRedirectSite();
+        try {
+          const outcome = await crawlWith(site, false);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about', '/account/settings']);
+          expect(cookieHits(site, '/account/settings')).toBe(0);
+          expect(outcome.skippedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
     it('a signed-in crawl whose start URL redirects into a destructive path is an InfraError that names it and requests nothing there', async () => {
       const site = await homeSite();
       try {
