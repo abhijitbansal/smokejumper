@@ -1,4 +1,4 @@
-import type { BrowserContext, Request } from 'playwright';
+import type { BrowserContext, Page, Request } from 'playwright';
 import { redactText } from './redact';
 import type { LinkStatusCache } from './types';
 
@@ -88,6 +88,69 @@ export function recordSkippedProbes(links: LinkStatusCache, skipped: SkippedPath
 /** The empty answer given to a request the guard stops: it ends the request without a failure the app did not cause. */
 const GUARDED_STATUS = 204;
 
+/** What a message that reports a stopped request starts with; a flow's finding that already says it adds no hint. */
+export const SAFETY_STOP_MARK = 'signed-in safety did not send a request to';
+
+/**
+ * A watch for the next top-level navigation of one page that the guard stops. A navigation answered with an empty 204
+ * never commits, so a click that starts it waits for it until its own timeout: the caller races its action against
+ * `stopped` and fails the step at once. `path` is the masked path once a navigation was stopped, else null.
+ */
+export interface StoppedNavigationWatch {
+  readonly stopped: Promise<string>;
+  readonly path: string | null;
+  close(): void;
+}
+
+interface Watcher {
+  page: Page;
+  stop(path: string): void;
+}
+/** The watchers of each context that has the guard, so a flow executor finds them from its page and no interface changes. */
+const watchers = new WeakMap<BrowserContext, Set<Watcher>>();
+
+/**
+ * Starts watching `page` for a navigation the guard stops, from now on; undefined when the page's context has no guard
+ * (an anonymous pass), so nothing changes there. Only a top-level navigation of this page counts: a prefetch or a script
+ * request that the guard stops is not what a click waits for.
+ */
+export function watchStoppedNavigation(page: Page): StoppedNavigationWatch | undefined {
+  const set = watchers.get(page.context());
+  if (set === undefined) return undefined;
+  let path: string | null = null;
+  let resolveStopped: (path: string) => void = () => undefined;
+  const stopped = new Promise<string>((resolve) => {
+    resolveStopped = resolve;
+  });
+  const watcher: Watcher = {
+    page,
+    stop: (stoppedPath) => {
+      if (path !== null) return;
+      path = stoppedPath;
+      resolveStopped(stoppedPath);
+    },
+  };
+  set.add(watcher);
+  return {
+    stopped,
+    get path() {
+      return path;
+    },
+    close: () => void set.delete(watcher),
+  };
+}
+
+/** The page of a top-level navigation request, or undefined for any other request. */
+function topLevelPageOf(request: Request): Page | undefined {
+  if (!request.isNavigationRequest()) return undefined;
+  try {
+    const frame = request.frame();
+    return frame.parentFrame() === null ? frame.page() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export interface GuardOptions {
   /**
    * The URL the pass itself navigates to (a spec route or a flow's start page). The spec author chose that page, so a
@@ -146,6 +209,8 @@ export async function guardDestructiveRequests(
   options: GuardOptions = {},
 ): Promise<void> {
   const own = options.allowNavigationTo === undefined ? undefined : withoutHash(options.allowNavigationTo);
+  const watching = watchers.get(context) ?? new Set<Watcher>();
+  watchers.set(context, watching);
   await context.route('**/*', async (route) => {
     const request = route.request();
     let url: URL;
@@ -158,6 +223,8 @@ export async function guardDestructiveRequests(
     if (url.origin !== origin && !(await cookieReaches(context, url))) return route.fallback();
     if (own !== undefined && request.isNavigationRequest() && withoutHash(url.href) === own) return route.fallback();
     skipped.add(url.pathname);
+    const navigating = topLevelPageOf(request);
+    if (navigating !== undefined) for (const watcher of [...watching]) if (watcher.page === navigating) watcher.stop(maskPath(url.pathname));
     return route.fulfill({ status: GUARDED_STATUS, headers: corsHeaders(request) });
   });
 }

@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto';
 import type { Locator as PwLocator, Page } from 'playwright';
-import { captureAriaSnapshot, guardOrigin, type FlowExecutor, type FlowResult, type Logger, type OriginGuard, type StepResult } from '@smokejumper/core';
+import {
+  captureAriaSnapshot,
+  guardOrigin,
+  SAFETY_STOP_MARK,
+  watchStoppedNavigation,
+  type FlowExecutor,
+  type FlowResult,
+  type Logger,
+  type OriginGuard,
+  type StepResult,
+} from '@smokejumper/core';
 import { resolveSpecUrl, type Flow, type Spec } from '@smokejumper/spec';
 import { ActionCache, cacheKey } from './cache';
 import type { ModelClient } from './model-client';
@@ -39,6 +49,16 @@ class OffOriginError extends Error {
   constructor(readonly origin: string) {
     super(`navigated off-origin to ${origin}`);
     this.name = 'OffOriginError';
+  }
+}
+/**
+ * A step's navigation was stopped by the signed-in guard (D304): a flow cannot sign out of a signed-in run. The step fails
+ * at once, is never retried, and is never healed (the click would be stopped again, after a paid model call).
+ */
+class SafetyStopError extends Error {
+  constructor(readonly path: string) {
+    super(`${SAFETY_STOP_MARK} ${path}: a flow cannot sign out of, or delete in, a signed-in run, so this step fails at once and is not retried or healed`);
+    this.name = 'SafetyStopError';
   }
 }
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] as string;
@@ -111,13 +131,25 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
   /** One action, then the origin check: a navigation the guard aborted, or a page that is not on the app origin, fails the step. */
   async function runAction(page: Page, action: Action, base: URL, guard: OriginGuard): Promise<string | undefined> {
     let fp: string | undefined;
+    // a navigation the signed-in guard stops never commits, so the action would wait for it until its own timeout
+    const watch = watchStoppedNavigation(page);
     try {
-      fp = await perform(page, action, base);
+      const performing = perform(page, action, base);
+      if (watch === undefined) fp = await performing;
+      else {
+        performing.catch(() => undefined); // the action that lost the race may still fail later: that is no news
+        fp = await Promise.race([performing, watch.stopped.then((path) => Promise.reject(new SafetyStopError(path)))]);
+      }
     } catch (e) {
+      if (e instanceof SafetyStopError) throw e;
+      if (watch?.path != null) throw new SafetyStopError(watch.path);
       const blocked = guard.takeBlocked();
       if (blocked !== null) throw new OffOriginError(blocked);
       throw e;
+    } finally {
+      watch?.close();
     }
+    if (watch?.path != null) throw new SafetyStopError(watch.path);
     const foreign = guard.foreignOrigin(page);
     if (foreign !== null) throw new OffOriginError(foreign);
     return fp;
@@ -219,6 +251,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     const route = spec.frontmatter.route;
     const steps: StepResult[] = [];
     let offOrigin = false;
+    let safetyStopped = false;
 
     async function resolveStep(index: number, text: string): Promise<StepResult> {
       const key = cacheKey(route, flow.id, index, text);
@@ -255,6 +288,12 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         return done('failed', resolvedBy, new OffOriginError(origin).message);
       };
 
+      // the signed-in guard stopped the step's navigation: deterministic, so no rules, no model, no retry
+      const stoppedBy = (e: SafetyStopError, resolvedBy: StepResult['resolvedBy']): StepResult => {
+        safetyStopped = true;
+        return done('failed', resolvedBy, e.message);
+      };
+
       // a page that drifted off the app (a timer, a late redirect) is never snapshotted or sent to the model
       const drifted = guard.foreignOrigin(page);
       if (drifted !== null) return leftApp(drifted);
@@ -268,6 +307,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
           return done('passed', 'cache');
         } catch (e) {
           if (e instanceof OffOriginError) return leftApp(e.origin, 'cache');
+          if (e instanceof SafetyStopError) return stoppedBy(e, 'cache');
           healedFrom = cached.actions;
           lastError = msg(e);
         }
@@ -283,6 +323,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
             return done(healedFrom ? 'healed' : 'passed', 'rules');
           } catch (e) {
             if (e instanceof OffOriginError) return leftApp(e.origin, 'rules');
+            if (e instanceof SafetyStopError) return stoppedBy(e, 'rules');
             lastError = msg(e);
           }
         }
@@ -315,6 +356,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         return done(healedFrom ? 'healed' : 'passed', 'model');
       } catch (e) {
         if (e instanceof OffOriginError) return leftApp(e.origin, 'model');
+        if (e instanceof SafetyStopError) return stoppedBy(e, 'model');
         return done('failed', 'model', msg(e));
       }
     }
@@ -328,7 +370,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       setPhase(`flow:${flow.id}:${index}`);
       const step = await resolveStep(index, text);
       steps.push(step);
-      if (step.status === 'failed') return { status: 'failed', retryable: !offOrigin, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` };
+      if (step.status === 'failed') return { status: 'failed', retryable: !offOrigin && !safetyStopped, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` };
       if (step.status === 'skipped-budget' || step.status === 'skipped-no-model') skipped = step.status;
       else await settle(page);
     }

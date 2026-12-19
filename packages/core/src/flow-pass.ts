@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
-import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, recordSkippedProbes } from './destructive-paths';
+import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, recordSkippedProbes, SAFETY_STOP_MARK } from './destructive-paths';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, saveJudgeInput } from './judge-input';
@@ -332,7 +332,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         checkId: 'flow',
         severity: 'high',
         gating: true,
-        message: `Flow "${flow.flowId}" failed: ${flow.error ?? 'unknown error'}${stopped ? ` ${safetyHint(stopped)}` : ''}`,
+        message: `Flow "${flow.flowId}" failed: ${flow.error ?? 'unknown error'}${stopped && !flow.error?.includes(SAFETY_STOP_MARK) ? ` ${safetyHint(stopped)}` : ''}`,
         target: `flow:${flow.flowId}:${index}`,
         details: { flowId: flow.flowId, stepIndex: index, attempts: flow.attempts, ...(flow.error ? { error: flow.error } : {}) },
         route,

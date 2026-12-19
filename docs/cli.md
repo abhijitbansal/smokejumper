@@ -396,7 +396,7 @@ A run that carries credentials never requests a logout or delete path (D304). Th
 
 Limits:
 
-- The list looks at the path, not at the method or the query: a logout behind `/session?end=1`, or behind a button, is not caught (a flow step that clicks it is the spec author's choice).
+- The list looks at the path, not at the method or the query: a logout behind `/session?end=1`, or behind a button, is not caught. A flow step of a signed-in run that clicks a link or button into such a path (`Click Sign out`) does not send the request and fails at once: the step error names the masked path, and the step is not retried and not sent to the model.
 - A browser request that the server redirects into a logout or delete path is not stopped; the link probe does stop before such a hop.
 - The guard looks at cookies, not at `localStorage` or a header a script adds: a bearer token that an app sends to its API on another host is not covered. A request of a service worker is routed like the page's (measured with Chromium on Playwright 1.64.1), so service workers are not blocked.
 - A sign-in copied from Chrome is your real session. The app can log it out or rotate it, and trace files (`traces/*.zip`) hold the session cookie. Use a test account, and do not share a run directory.

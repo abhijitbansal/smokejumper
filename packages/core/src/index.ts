@@ -62,6 +62,16 @@ export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } fr
 export { buildReport, exitCodeFor } from './report-builder';
 export { redactText, redactDeep, redactAndCut, capText } from './redact';
 export { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
-export { createSkippedPaths, DESTRUCTIVE_WORDS, guardDestructiveRequests, isDestructivePath, maskPath, type SkippedPaths } from './destructive-paths';
+export {
+  createSkippedPaths,
+  DESTRUCTIVE_WORDS,
+  guardDestructiveRequests,
+  isDestructivePath,
+  maskPath,
+  SAFETY_STOP_MARK,
+  watchStoppedNavigation,
+  type SkippedPaths,
+  type StoppedNavigationWatch,
+} from './destructive-paths';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

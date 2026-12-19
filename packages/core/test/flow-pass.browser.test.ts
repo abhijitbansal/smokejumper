@@ -551,6 +551,26 @@ describe('flow pass', () => {
       expect(finding.message).toContain('a flow cannot sign out of a signed-in run');
     });
 
+    it('adds no second hint to a flow whose own error already says the guard stopped the step', async () => {
+      const stoppedStep: FlowExecutor = {
+        async run(page, input) {
+          await Promise.all([page.waitForResponse((r) => r.url().endsWith('/users/sign_out')), page.click('#out', { noWaitAfter: true })]);
+          return flowResult(input.flow.id, 'failed', 'step 0 ("Click Sign out") failed: signed-in safety did not send a request to /users/sign_out: stopped');
+        },
+      };
+      const runDir = await makeTempDir('sj-fp-so2-');
+      const stateFile = join(runDir, 'state.json');
+      await writeFile(stateFile, SIGNED_IN);
+      const s = spec(SIGN_OUT_FLOW, 'auth: user\n');
+      const plan: RunPlan = {
+        mode: 'run', baseURL: site.url, targets: [{ spec: s, url: '/shop', viewports: [1440], flowViewport: null }],
+        specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
+      };
+      const outcome = await executeRun(plan, { checks: [], log: silentLogger, browser, flows: stoppedStep, auth: { storageStatePath: async () => stateFile } });
+      const finding = outcome.findings.find((f) => f.checkId === 'flow')!;
+      expect(finding.message).toBe('Flow "leave" failed: step 0 ("Click Sign out") failed: signed-in safety did not send a request to /users/sign_out: stopped');
+    });
+
     it('gives no hint when the same flow runs anonymously and nothing was stopped (control)', async () => {
       const outcome = await runSigned(false);
       expect(site.requests.map((q) => q.url)).toContain('/users/sign_out'); // the click went through
