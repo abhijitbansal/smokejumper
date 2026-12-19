@@ -762,10 +762,11 @@ describe('auditRequests properties', () => {
       method: fc.constantFrom('GET', 'POST'),
       url: fc.constantFrom(...urls),
       status: fc.integer({ min: 100, max: 599 }),
-      resourceType: fc.constantFrom('script', 'stylesheet', 'image', 'font', 'media', 'fetch', 'xhr', 'document'),
+      resourceType: fc.constantFrom('script', 'stylesheet', 'image', 'font', 'media', 'fetch', 'xhr', 'document', 'websocket', 'eventsource'),
       phase: fc.constant('load'),
       failure: fc.constant('net::ERR_FAILED'),
       ms: fc.integer({ min: 0, max: 60_000 }),
+      pendingMs: fc.integer({ min: 0, max: 60_000 }),
       transferBytes: fc.integer({ min: 0, max: 5_000_000 }),
       bodyBytes: fc.integer({ min: 0, max: 5_000_000 }),
       contentType: fc.constantFrom('application/json', 'text/css', 'image/png', 'text/event-stream'),
@@ -782,6 +783,44 @@ describe('auditRequests properties', () => {
     const ruleIds = auditRequests(log, { ...opts, devServer: true }).map((i) => i.ruleId);
     expect(ruleIds.filter((id) => skipped.includes(id))).toEqual([]);
   });
+
+  const neverCounted: Array<(e: RequestLogEntry) => RequestLogEntry> = [
+    (x) => ({ ...x, failure: 'net::ERR_FAILED' }),
+    (x) => ({ ...x, resourceType: 'media' }),
+    (x) => ({ ...x, resourceType: 'websocket' }),
+    (x) => ({ ...x, resourceType: 'eventsource' }),
+    (x) => ({ ...x, contentType: 'text/event-stream' }),
+  ];
+
+  test.prop([fc.array(fc.tuple(entry, fc.constantFrom(...neverCounted)), { maxLength: 12 })], { numRuns: 300 })(
+    'slow-request never reads a failed request, media, a stream or a path of perf.longRequests, finished or not',
+    (pairs) => {
+      const log = pairs.map(([x, never]) => never(x));
+      expect(auditRequests(log, opts).filter((i) => i.ruleId === 'slow-request')).toEqual([]);
+    },
+  );
+
+  test.prop([fc.array(entry, { maxLength: 12 })], { numRuns: 300 })('slow-request reads nothing when perf.longRequests lists every path', (log) => {
+    expect(auditRequests(log, { ...opts, longRequests: ['/**'] }).filter((i) => i.ruleId === 'slow-request')).toEqual([]);
+  });
+
+  test.prop([fc.array(entry, { maxLength: 12 }), fc.boolean()], { numRuns: 300 })(
+    'slow-request gates only for a finished own-origin request over the fail limit, and a pending one only warns',
+    (log, devServer) => {
+      const issues = auditRequests(log, { ...opts, devServer }).filter((i) => i.ruleId === 'slow-request');
+      for (const issue of issues) {
+        expect(issue.target.startsWith(`slow-request ${issue.band} `)).toBe(true);
+        if (issue.pending) expect([issue.band, issue.gates, issue.severity]).toEqual(['warn', undefined, 'medium']);
+        if (issue.gates) {
+          expect([issue.band, issue.severity, issue.pending]).toEqual(['fail', 'high', undefined]);
+          expect(issue.actual).toBeGreaterThan(opts.thresholds.slowFailMs);
+          expect([opts.origin, ...opts.apiOrigins]).toContain(new URL(issue.url as string).origin);
+        } else {
+          expect(issue.band).toBe('warn');
+        }
+      }
+    },
+  );
 
   test.prop([fc.array(entry, { maxLength: 12 }), fc.boolean()], { numRuns: 300 })('issues are unique by rule and target and ordered by PERF_AUDITS', (log, devServer) => {
     const issues = auditRequests(log, { ...opts, devServer });
