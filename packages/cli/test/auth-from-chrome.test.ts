@@ -9,7 +9,6 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import {
   ALLOW_PROMPT,
   CHROME_NOT_OPEN,
-  CHROME_PORT_UNREADABLE,
   ENDPOINT_HINT,
   NO_ANSWER,
   type AddressAt,
@@ -48,6 +47,10 @@ const USER = "{ user: { storageState: '.auth/user.json' } }";
 /** What a run without --default-port tells the agent when it found no Chrome of the port file, with the real default port. */
 const HINT_9222 =
   'If a browser with remote debugging listens on port 9222, ask the user, then run again with --default-port (that browser may copy the sign-in with no Allow dialog).';
+
+/** Why the file cannot be read, said beside the --default-port hint: no second route (--endpoint, 9222) that skips the user's yes. */
+const UNREADABLE_REASON =
+  "this program may not read Chrome's DevToolsActivePort (permission denied; on a Mac a privacy or security setting can do this).";
 
 /** A project with a config. The default base URL is a login path, so the check is skipped and no browser is needed. */
 async function project(auth = USER, baseURL = `${ORIGIN}/login`): Promise<string> {
@@ -680,7 +683,7 @@ describe('finding and reaching Chrome', () => {
 
   it.each([
     ['ENOENT', `DevToolsActivePort was not found. ${HINT_9222} ${CHROME_NOT_OPEN}`],
-    ['EACCES', `DevToolsActivePort could not be read. ${HINT_9222} Reason: ${CHROME_PORT_UNREADABLE}`],
+    ['EACCES', `DevToolsActivePort could not be read. ${HINT_9222} Reason: ${UNREADABLE_REASON}`],
   ])('a port file that fails with %s exits 1 with its text and names --default-port', async (errno, sentence) => {
     const f = fakeIo(await project(), { HOME: '/h' });
     const readFile = (): string => {
@@ -1060,6 +1063,16 @@ describe('--default-port', () => {
     expect(r.code).toBe(0);
   });
 
+  it('without --default-port an unreadable port file does not send the agent to 9222 by a typed --endpoint', async () => {
+    const r = await fromChrome({ readFile: eperm });
+
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('--default-port');
+    expect(r.stderr).not.toContain('--endpoint');
+    expect(r.stderr).not.toContain('usually 9222');
+    expect(r.asked).toEqual([]);
+  });
+
   it('with --default-port and no HOME there is no port file to read, which counts as missing', async () => {
     const f = fakeIo(await project(), {});
     const asked: string[] = [];
@@ -1088,9 +1101,11 @@ describe('--default-port', () => {
 
     expect(r.asked.map((a) => new URL(a).port)).toEqual(['51111', '45222']);
     expect(r.code).toBe(0);
+    // the port file's Chrome was asked first, so its prompt was printed; the line after it says that no dialog is coming
     expect(r.stderr).toContain(
-      'Chrome: nothing listens on port 51111 from DevToolsActivePort; using port 45222: HeadlessChrome/143.0. This browser may show no Allow dialog; the copy starts now.',
+      'Chrome: nothing listens on port 51111 from DevToolsActivePort, so no Allow dialog is coming from it; using port 45222: HeadlessChrome/143.0. This browser may show no Allow dialog; the copy starts now.',
     );
+    expect(r.stderr.indexOf(ALLOW_PROMPT)).toBeLessThan(r.stderr.indexOf('so no Allow dialog is coming from it'));
   });
 
   it('without --default-port a refused port of the file is final, and the hint names the flag', async () => {

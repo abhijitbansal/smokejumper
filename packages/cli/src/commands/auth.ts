@@ -8,7 +8,6 @@ import { browserVersionAt, type BrowserVersion } from '../auth/cdp';
 import {
   ALLOW_PROMPT,
   CHROME_NOT_OPEN,
-  CHROME_PORT_UNREADABLE,
   ChromeNotOpen,
   chromeUserDataDir,
   CONNECT_TIMEOUT_MS,
@@ -199,7 +198,13 @@ function unreplaceable(target: Extract<Awaited<ReturnType<typeof authSetup>>, { 
 /** Told to the agent when no Chrome was found of the port file: it asks the user, then adds the flag (D306). */
 const defaultPortHint = (port: number): string =>
   `If a browser with remote debugging listens on port ${port}, ask the user, then run again with --default-port (that browser may copy the sign-in with no Allow dialog).`;
-const NO_DIALOG = 'This browser may show no Allow dialog; the copy starts now.';
+/**
+ * Said beside that hint instead of CHROME_PORT_UNREADABLE, which sends the agent to `--endpoint` and "usually 9222": a typed
+ * endpoint on a debugging port would skip the user's yes and print "Chrome will ask" for a browser that shows no dialog.
+ */
+const UNREADABLE_REASON =
+  "this program may not read Chrome's DevToolsActivePort (permission denied; on a Mac a privacy or security setting can do this).";
+const NO_DIALOG ='This browser may show no Allow dialog; the copy starts now.';
 const MAX_PRODUCT_LENGTH = 80;
 
 /** The name a browser gave itself, for one line: redacted, cut, and with no line break. */
@@ -244,7 +249,7 @@ function findEndpoint(
     io,
     why === 'missing'
       ? `DevToolsActivePort was not found. ${hint} ${CHROME_NOT_OPEN}`
-      : `DevToolsActivePort could not be read. ${hint} Reason: ${CHROME_PORT_UNREADABLE}`,
+      : `DevToolsActivePort could not be read. ${hint} Reason: ${UNREADABLE_REASON}`,
     NOTHING_SAVED_EXIT,
   );
 }
@@ -295,7 +300,8 @@ async function readChrome(
     const named = Number(new URL(found.endpoint).port);
     if (!(e instanceof ChromeNotOpen) || found.via !== 'port-file' || named === port) return readFailed(e, io, deps);
     if (!useDefaultPort) return readFailed(e, io, deps, defaultPortHint(port));
-    const lead = `nothing listens on port ${named} from DevToolsActivePort; using port ${port}`;
+    // the prompt for the port file's Chrome was already printed: say that no dialog is coming from it
+    const lead = `nothing listens on port ${named} from DevToolsActivePort, so no Allow dialog is coming from it; using port ${port}`;
     const line = await defaultPortLine(deps.addressAt ?? browserVersionAt, port, lead);
     if (line === null) return readFailed(e, io, deps);
     io.err(`${line}\n`);
