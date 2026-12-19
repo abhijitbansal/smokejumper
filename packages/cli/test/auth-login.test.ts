@@ -372,6 +372,107 @@ describe('runAuthLogin with a window', () => {
     expect(checkClosed).toBe(1);
   });
 
+  // The check browser of the rows below counts the loads of the check (its context holds the saved state): a baseURL that the
+  // probe refuses must never be loaded with the new session.
+  const countingCheck = () => {
+    let loads = 0;
+    const launch = async () =>
+      ({
+        newContext: async (options: Record<string, unknown>) => ({
+          route: async () => {},
+          newPage: async () => ({
+            goto: async () => {
+              if ('storageState' in options) loads += 1;
+              return { status: () => 200 };
+            },
+            url: () => `${ORIGIN}/app`,
+            waitForLoadState: async () => {},
+          }),
+          storageState: async () => SIGNED_IN,
+          close: async () => {},
+        }),
+        close: async () => {},
+        isConnected: () => true,
+      }) as unknown as Browser;
+    return { launch, loads: () => loads };
+  };
+
+  // B7 (D352 F4, D354): a baseURL whose chain reaches a logout or delete path is not loaded, so the sign-in is not confirmed
+  describe('a baseURL whose redirect chain reaches a logout or delete path', () => {
+    const stopped = async (state: 'no file' | 'a file there') => {
+      const cwd = await project(`${ORIGIN}/app`);
+      const file = join(cwd, '.auth', 'user.json');
+      if (state === 'a file there') await withOldState(cwd);
+      const check = countingCheck();
+      const asked: string[] = [];
+      const f = onADisplay(cwd);
+      const code = await login(f, {
+        openWindow: fakeWindow().openWindow,
+        launch: check.launch,
+        refuseBeforeLoad: async (url) => {
+          asked.push(url);
+          return { kind: 'stopped', at: `${ORIGIN}/logout` };
+        },
+      });
+      return { code, f, file, loads: check.loads(), asked };
+    };
+
+    it('with no file there saves what the window held, says it was NOT confirmed, and exits 3', async () => {
+      const { code, f, file, loads, asked } = await stopped('no file');
+
+      expect(asked).toEqual([`${ORIGIN}/app`]); // positive control: the chain was asked
+      expect(loads).toBe(0);
+      expect(code).toBe(3);
+      expect(JSON.parse(await readFile(file, 'utf8'))).toEqual(SIGNED_IN);
+      expect(f.stderr()).toContain(
+        `warning: saved, but the sign-in at ${ORIGIN} was NOT confirmed: baseURL redirects to a logout or delete path, which a check with a saved sign-in never requests (exit 3)\n`,
+      );
+    });
+
+    it('with a file there leaves it as it was, names the cure, and exits 1', async () => {
+      const { code, f, file, loads, asked } = await stopped('a file there');
+
+      expect(asked).toEqual([`${ORIGIN}/app`]);
+      expect(loads).toBe(0);
+      expect(code).toBe(1);
+      expect(await readFile(file, 'utf8')).toBe(OLD);
+      expect(f.stdout()).toBe('');
+      expect(f.stderr()).toContain(
+        `error: could not confirm the sign-in for ${ORIGIN} (baseURL redirects to a logout or delete path, which is never requested), so .auth/user.json was left as it was: give --base-url a page behind the sign-in that does not, or delete the file; nothing saved\n`,
+      );
+    });
+
+    it('a chain the probe finds clean is loaded (control: the check runs when nothing is stopped)', async () => {
+      const check = countingCheck();
+
+      expect(await login(onADisplay(await project(`${ORIGIN}/app`)), { openWindow: fakeWindow().openWindow, launch: check.launch })).toBe(0);
+
+      expect(check.loads()).toBe(1);
+    });
+  });
+
+  // B5 (D354): a provider that --origin keeps is still refused, and the sentence does not ask for an --origin that is there
+  it('a baseURL that goes through a kept identity provider says so and points at --base-url', async () => {
+    const IDP = 'https://login.idp.test';
+    const cwd = await project(`${ORIGIN}/app`);
+    const check = countingCheck();
+    const f = onADisplay(cwd);
+
+    const code = await runAuthLogin('user', { origin: [IDP] }, f.io, {
+      launch: check.launch,
+      openWindow: fakeWindow().openWindow,
+      refuseBeforeLoad: async () => ({ kind: 'left-origin', landed: `${IDP}/authorize?client_id=abc` }),
+    });
+
+    expect(code).toBe(1);
+    expect(check.loads()).toBe(0);
+    expect(f.stderr()).toContain(
+      `error: not signed in to ${ORIGIN}: after the window closed it goes to ${IDP}, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there; nothing saved\n`,
+    );
+    expect(f.stderr()).not.toContain('add --origin');
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+  });
+
   // Playwright's own handlers of these signals only close the browser and leave the process running (security review 3, F2)
   it.each([
     ['SIGINT', 'no file'],

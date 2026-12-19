@@ -510,6 +510,126 @@ describe('a check that lands on another host', () => {
   });
 });
 
+/**
+ * A check browser that counts the loads of the check after the copy (its context holds the saved state): the preflight's own
+ * visit has none. A baseURL that the probe refuses must never be loaded with the person's session.
+ */
+function countingLoads(): { launch: () => Promise<Browser>; loads: () => number } {
+  let loads = 0;
+  return {
+    loads: () => loads,
+    launch: async () =>
+      ({
+        newContext: async (options: Record<string, unknown>) => ({
+          route: async () => {},
+          newPage: async () => ({
+            goto: async () => {
+              if ('storageState' in options) loads += 1;
+              return { status: () => 200 };
+            },
+            url: () => `${ORIGIN}/app`,
+            waitForLoadState: async () => {},
+          }),
+          storageState: async () => ({ cookies: [cookie('127.0.0.1', 'after')], origins: [] }),
+          close: async () => {},
+        }),
+        close: async () => {},
+        isConnected: () => true,
+      }) as unknown as Browser,
+  };
+}
+
+/** What the asks by hand of baseURL's chain answer when it reaches `/logout` (a hop the check never requests). */
+const stoppedAtLogout: AuthDeps['refuseBeforeLoad'] = async () => ({ kind: 'stopped', at: `${ORIGIN}/logout` });
+
+// B7 (D352 F4, D354): the chain of baseURL touches a logout or delete path. The check does not load the page, so it cannot
+// confirm the sign-in: a file that is there is kept, and with none the copy is saved with a warning and exit 3.
+describe('a baseURL whose redirect chain reaches a logout or delete path', () => {
+  const stoppedRun = async (state: 'no file' | 'a file there') => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = join(cwd, '.auth', 'user.json');
+    if (state === 'a file there') await withOldState(cwd);
+    const check = countingLoads();
+    const asked: string[] = [];
+    const refuseBeforeLoad: AuthDeps['refuseBeforeLoad'] = async (url, options) => {
+      asked.push(url);
+      return stoppedAtLogout(url, options);
+    };
+    const f = fakeIo(cwd);
+    const code = await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: check.launch, refuseBeforeLoad }, f);
+    return { code, f, file, loads: check.loads(), asked };
+  };
+
+  it('with no file there saves the copy as it was read, says it was NOT confirmed, and exits 3', async () => {
+    const { code, f, file, loads, asked } = await stoppedRun('no file');
+
+    expect(asked).toEqual([`${ORIGIN}/app`]); // positive control: the chain was asked, with the check's own call
+    expect(loads).toBe(0);
+    expect(code).toBe(3);
+    expect(JSON.parse(await readFile(file, 'utf8')).cookies.map((c: { value: string }) => c.value)).toEqual(['v1']);
+    expect(f.stderr()).toContain(
+      `warning: saved, but the sign-in at ${ORIGIN} was NOT confirmed: baseURL redirects to a logout or delete path, which a check with a saved sign-in never requests (exit 3)\n`,
+    );
+  });
+
+  it('with a file there leaves it as it was, names the cure, and exits 1', async () => {
+    const { code, f, file, loads, asked } = await stoppedRun('a file there');
+
+    expect(asked).toEqual([`${ORIGIN}/app`]);
+    expect(loads).toBe(0);
+    expect(code).toBe(1);
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+    expect(f.stdout()).toBe('');
+    expect(f.stderr()).toContain(
+      `error: could not confirm the sign-in for ${ORIGIN} (baseURL redirects to a logout or delete path, which is never requested), so .auth/user.json was left as it was: give --base-url a page behind the sign-in that does not, or delete the file; nothing saved\n`,
+    );
+  });
+
+  it('a chain the probe finds clean is loaded and passes (control: the check runs when nothing is stopped)', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const check = countingLoads();
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: check.launch }, f)).toBe(0);
+
+    expect(check.loads()).toBe(1);
+  });
+});
+
+// B5 (D354): a chain that leaves for an origin that --origin already keeps is still refused: the check never sends the sign-in
+// through a redirect to another origin. The sentence must not ask for an --origin that is there.
+describe('a baseURL that goes through an identity provider that --origin keeps', () => {
+  const IDP = 'https://login.idp.test';
+  const leavesForIdp: AuthDeps['refuseBeforeLoad'] = async () => ({ kind: 'left-origin', landed: `${IDP}/authorize?client_id=abc&state=xyz` });
+  const attempt = async (extraArgs: string[]) => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const check = countingLoads();
+    const f = fakeIo(cwd);
+    const code = await run(['user', '--endpoint', ENDPOINT, ...extraArgs], { connect: signedIn().connect, launch: check.launch, refuseBeforeLoad: leavesForIdp }, f);
+    return { code, stderr: f.stderr(), loads: check.loads(), saved: existsSync(join(cwd, '.auth', 'user.json')) };
+  };
+
+  it('says the origin is already kept, points at --base-url, asks for no --origin and prints nothing of the provider address', async () => {
+    const r = await attempt(['--origin', IDP]);
+
+    expect(r.code).toBe(1);
+    expect(r.saved).toBe(false);
+    expect(r.loads).toBe(0);
+    expect(r.stderr).toContain(
+      `error: not signed in to ${ORIGIN}: with the sign-in copied from Chrome it goes to ${IDP}, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there; nothing saved\n`,
+    );
+    expect(r.stderr).not.toContain('add --origin');
+    expect(r.stderr).not.toMatch(/authorize|client_id|state=/);
+  });
+
+  it('asks to add --origin when the provider is not kept (control)', async () => {
+    const r = await attempt([]);
+
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(`add --origin ${IDP}`);
+  });
+});
+
 /** A check browser whose page does not load. */
 const unreachable = async (): Promise<Browser> => {
   const page = {

@@ -49,6 +49,22 @@ describe('refusalSentence with a landing origin', () => {
     expect(refusalSentence('chrome', 'moved', 'http://app.test', 'https://app.test')).not.toMatch(/[Ss]ign in/);
   });
 
+  // B5: a baseURL that goes through an identity provider --origin already keeps is refused too (the check never sends the sign-in
+  // through another origin), and the sentence must not ask for an --origin that is there, nor for a sign-in that is not the cure
+  it.each([
+    ['chrome', 'not signed in to https://app.test: with the sign-in copied from Chrome it goes to https://login.idp.test, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there'],
+    ['window', 'not signed in to https://app.test: after the window closed it goes to https://login.idp.test, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there'],
+  ] as const)('%s: a landing on a kept origin says so, names --base-url, and neither asks for --origin nor for a sign-in', (source, sentence) => {
+    expect(refusalSentence(source, 'offsite', 'https://app.test', 'https://login.idp.test', ['https://app.test', 'https://login.idp.test'])).toBe(sentence);
+  });
+
+  it('a landing on an origin that is not kept still asks to add --origin, when another origin is kept (control)', () => {
+    const sentence = refusalSentence('chrome', 'offsite', 'https://app.test', 'https://login.idp.test', ['https://app.test', 'https://other.test']);
+
+    expect(sentence).toContain('add --origin https://login.idp.test');
+    expect(sentence).toMatch(/Sign in to it in Chrome, then run this again$/);
+  });
+
   it('an offsite refusal still ends by telling the person to sign in and run again', () => {
     expect(refusalSentence('chrome', 'offsite', 'https://app.test', 'https://login.idp.test')).toMatch(
       /Sign in to it in Chrome, then run this again$/,
