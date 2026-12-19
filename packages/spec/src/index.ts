@@ -2,6 +2,7 @@ export * from './schema';
 export * from './errors';
 export { parseSpec } from './parse';
 export { appendSpecEntries, changedYamlSpecIds, parseSpecsYaml, SPEC_ID_PATTERN } from './yaml-specs';
+export * from './refresh';
 export { listSpecIds, loadSpecs } from './load';
 export { serializeSpec, specEntry } from './serialize';
 export { routeMatches, specFileName, specIdForRoute, isDynamicRoute } from './routes';
