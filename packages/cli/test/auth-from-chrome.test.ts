@@ -28,6 +28,8 @@ const ORIGIN = 'http://127.0.0.1:1';
  */
 const ENDPOINT = 'ws://127.0.0.1:1/devtools/browser/x';
 const MARKER = 'SJ-MARKER-7f3a9c';
+/** How long a poll waits for a command, a state of a fake or an exit: vitest's default of 1 s is too short for a loaded CI runner. */
+const EVENT_WAIT_MS = 10_000;
 const OLD = '{"old":true}';
 const cookie = (domain: string, value: string, name = 'sid') => ({
   name,
@@ -800,7 +802,7 @@ describe('ending the command', () => {
       const before = listening();
       const own = process.listeners(signal);
       const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f);
-      await expect.poll(() => chrome.log.sent.some((c) => c.method === 'Page.navigate')).toBe(true);
+      await expect.poll(() => chrome.log.sent.some((c) => c.method === 'Page.navigate'), { timeout: EVENT_WAIT_MS }).toBe(true);
       const added = process.listeners(signal).filter((listener) => !own.includes(listener));
       expect(added).toHaveLength(1);
 
@@ -830,7 +832,7 @@ describe('ending the command', () => {
     const f = fakeIo(cwd);
     const own = process.listeners(signal);
     const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: check.launch }, f);
-    await expect.poll(() => check.log.visiting).toBe(true);
+    await expect.poll(() => check.log.visiting, { timeout: EVENT_WAIT_MS }).toBe(true);
     const added = process.listeners(signal).filter((listener) => !own.includes(listener));
     expect(added).toHaveLength(1);
 
@@ -860,7 +862,7 @@ describe('ending the command', () => {
         started = () => void check.launch().then(resolve);
       });
     const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f);
-    await expect.poll(() => starting).toBe(true);
+    await expect.poll(() => starting, { timeout: EVENT_WAIT_MS }).toBe(true);
     process.listeners('SIGTERM').filter((listener) => !own.includes(listener))[0]!('SIGTERM');
 
     started();
@@ -951,7 +953,7 @@ describe('ending the command', () => {
     await done;
     vi.useRealTimers();
 
-    await expect.poll(() => exit.mock.calls).toEqual([[1]]);
+    await expect.poll(() => exit.mock.calls, { timeout: EVENT_WAIT_MS }).toEqual([[1]]);
     exit.mockRestore();
   });
 });

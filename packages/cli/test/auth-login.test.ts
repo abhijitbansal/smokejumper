@@ -21,6 +21,8 @@ import { hangingCheck } from './hanging-check';
 
 const ORIGIN = 'http://127.0.0.1:1';
 const MARKER = 'SJ-MARKER-7f3a9c';
+/** How long a poll waits for a state of a fake: vitest's default of 1 s is too short for a loaded CI runner. */
+const EVENT_WAIT_MS = 10_000;
 const OLD = '{"old":true}';
 const SIGNED_IN = {
   cookies: [
@@ -383,7 +385,7 @@ describe('runAuthLogin with a window', () => {
     const f = onADisplay(cwd);
     const own = process.listeners(signal);
     const done = login(f, { openWindow: fakeWindow().openWindow, launch: check.launch });
-    await expect.poll(() => check.log.visiting).toBe(true);
+    await expect.poll(() => check.log.visiting, { timeout: EVENT_WAIT_MS }).toBe(true);
     const added = process.listeners(signal).filter((listener) => !own.includes(listener));
     expect(added).toHaveLength(1);
 

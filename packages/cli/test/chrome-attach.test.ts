@@ -29,6 +29,8 @@ const ORIGIN = 'https://app.example.test';
 const OTHER = 'https://auth.example.test';
 const ENDPOINT = 'ws://127.0.0.1:1/devtools/browser/x';
 const MARKER = 'SJ-MARKER-7f3a9c';
+/** How long a poll waits for a command or a state of a fake: vitest's default of 1 s is too short for a loaded CI runner. */
+const EVENT_WAIT_MS = 10_000;
 const cookie = (domain: string, value: string, name = 'sid') => ({
   name,
   value,
@@ -518,7 +520,7 @@ describe('importFromChrome', () => {
     const { log, connect } = fakeChrome({ hangAt: 'navigate' });
     const interrupt = new AbortController();
     const { error } = rejectionOf(importFromChrome({ connect, endpoint: ENDPOINT, origins: [ORIGIN], signal: interrupt.signal }));
-    await expect.poll(() => log.sent.some((c) => c.method === 'Page.navigate')).toBe(true);
+    await expect.poll(() => log.sent.some((c) => c.method === 'Page.navigate'), { timeout: EVENT_WAIT_MS }).toBe(true);
 
     interrupt.abort();
 
@@ -530,7 +532,7 @@ describe('importFromChrome', () => {
     const { log, connect } = fakeChrome({ hangAt: 'connect' });
     const interrupt = new AbortController();
     const { error } = rejectionOf(importFromChrome({ connect, endpoint: ENDPOINT, origins: [ORIGIN], signal: interrupt.signal }));
-    await expect.poll(() => log.addresses).toHaveLength(1);
+    await expect.poll(() => log.addresses, { timeout: EVENT_WAIT_MS }).toHaveLength(1);
 
     interrupt.abort();
 

@@ -24,8 +24,9 @@ export const MAX_STORAGE_CHARS = 8 * 1024 * 1024;
  */
 export const MAX_KEPT_BYTES = 64_000_000;
 /**
- * What each entry and each cookie costs besides its texts: the keys, quotes and indent of its JSON. An entry takes about
- * 55 bytes of the file so; a cookie, with its fixed fields, about 170, which is not counted in full.
+ * What each entry and each cookie costs besides its texts: the keys, quotes and indent of its JSON. An empty entry takes 65
+ * bytes of the file (measured by a review); a cookie, with its fixed fields, 182 to 272, of which this counts only 64. So the
+ * cap bounds the counted strings, not the file.
  */
 export const ENTRY_OVERHEAD_BYTES = 64;
 
