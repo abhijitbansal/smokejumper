@@ -12,6 +12,7 @@ import {
   CHROME_PORT_UNREADABLE,
   ENDPOINT_HINT,
   NO_ANSWER,
+  type AddressAt,
   type CdpConnect,
 } from '../src/auth/chrome-attach';
 import { ORIGIN_RULE } from '../src/auth/state';
@@ -44,6 +45,9 @@ const cookie = (domain: string, value: string, name = 'sid') => ({
 const signedIn = () => fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')] });
 
 const USER = "{ user: { storageState: '.auth/user.json' } }";
+/** What a run without --default-port tells the agent when it found no Chrome of the port file, with the real default port. */
+const HINT_9222 =
+  'If a browser with remote debugging listens on port 9222, ask the user, then run again with --default-port (that browser may copy the sign-in with no Allow dialog).';
 
 /** A project with a config. The default base URL is a login path, so the check is skipped and no browser is needed. */
 async function project(auth = USER, baseURL = `${ORIGIN}/login`): Promise<string> {
@@ -675,9 +679,9 @@ describe('finding and reaching Chrome', () => {
   });
 
   it.each([
-    ['ENOENT', CHROME_NOT_OPEN],
-    ['EACCES', CHROME_PORT_UNREADABLE],
-  ])('a port file that fails with %s exits 1 with its text', async (errno, sentence) => {
+    ['ENOENT', `DevToolsActivePort was not found. ${HINT_9222} ${CHROME_NOT_OPEN}`],
+    ['EACCES', `DevToolsActivePort could not be read. ${HINT_9222} Reason: ${CHROME_PORT_UNREADABLE}`],
+  ])('a port file that fails with %s exits 1 with its text and names --default-port', async (errno, sentence) => {
     const f = fakeIo(await project(), { HOME: '/h' });
     const readFile = (): string => {
       throw Object.assign(new Error('x'), { code: errno });
@@ -958,6 +962,200 @@ describe('ending the command', () => {
   });
 });
 
+// A browser on the default port may hand the session over with no Allow dialog, so the CLI uses it only with --default-port,
+// which the skill adds after the user's yes. No socket is opened: `connect` and `addressAt` are fakes that answer by port.
+describe('--default-port', () => {
+  const FAKE = 45222;
+  const PRODUCT = 'HeadlessChrome/143.0';
+  const enoent = (): string => {
+    throw Object.assign(new Error('x'), { code: 'ENOENT' });
+  };
+  const eperm = (): string => {
+    throw Object.assign(new Error('x'), { code: 'EPERM' });
+  };
+  const portFile = (port: number) => (): string => `${port}\n/devtools/browser/abc\n`;
+  const portOf = (address: string): number => Number(new URL(address).port);
+  const refusal = (port: number): Error => new Error(`connect ECONNREFUSED 127.0.0.1:${port}`);
+  /** A Chrome of the person, signed in, on `port` only; any other port refuses outright. */
+  const fakeChromeOn = (port: number): CdpConnect => {
+    const chrome = signedIn();
+    return (address) => (portOf(address) === port ? chrome.connect(address) : Promise.reject(refusal(portOf(address))));
+  };
+  const refusedOn = (port: number, inner: CdpConnect): CdpConnect => (address) =>
+    portOf(address) === port ? Promise.reject(refusal(port)) : inner(address);
+  /** A Deny, or a Chrome that never answered: not a refusal. Any other port is a Chrome that would allow. */
+  const deniedOn = (port: number, inner: CdpConnect = fakeChromeOn(FAKE)): CdpConnect => (address) =>
+    portOf(address) === port ? Promise.reject(new Error('denied')) : inner(address);
+  /** The `/json/version` lookup: a browser that names itself on the ports given, nothing to say on any other. */
+  const fakeAddressAt =
+    (products: Record<number, string>): AddressAt =>
+    async (origin) => {
+      const port = portOf(origin);
+      const product = products[port];
+      return product === undefined ? {} : { ws: `ws://127.0.0.1:${port}/devtools/browser/x`, product };
+    };
+  const refusingAddressAt: AddressAt = async (origin) => {
+    throw refusal(portOf(origin));
+  };
+  /** `auth from-chrome user`, with every port the fakes answer on recorded: `asked` for connections, `addressesAsked` for lookups. */
+  async function fromChrome(input: {
+    defaultPortFlag?: boolean;
+    endpoint?: string;
+    readFile?: (path: string) => string;
+    addressAt?: AddressAt;
+    connect?: CdpConnect;
+  }) {
+    const { addressAt = fakeAddressAt({ [FAKE]: PRODUCT }), connect = fakeChromeOn(FAKE) } = input;
+    const f = fakeIo(await project(), { HOME: '/h' });
+    f.io.platform = 'darwin';
+    const asked: string[] = [];
+    const addressesAsked: string[] = [];
+    const args = ['user', ...(input.endpoint ? ['--endpoint', input.endpoint] : []), ...(input.defaultPortFlag ? ['--default-port'] : [])];
+    const code = await run(
+      args,
+      {
+        readFile: input.readFile,
+        defaultPort: FAKE,
+        exit: () => {},
+        connect: (address) => {
+          asked.push(address);
+          return connect(address);
+        },
+        addressAt: (origin) => {
+          addressesAsked.push(origin);
+          return addressAt(origin);
+        },
+      },
+      f,
+    );
+    return { code, asked, addressesAsked, stderr: f.stderr() };
+  }
+
+  it('without --default-port a missing port file exits 1, names the flag, and asks no port', async () => {
+    const r = await fromChrome({ readFile: enoent });
+
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(
+      'DevToolsActivePort was not found. If a browser with remote debugging listens on port 45222, ask the user, then run again with --default-port',
+    );
+    expect(r.asked).toEqual([]);
+    expect(r.addressesAsked).toEqual([]);
+  });
+
+  it('with --default-port a missing port file uses the default port and says what will happen, not that Chrome will ask', async () => {
+    const r = await fromChrome({ defaultPortFlag: true, readFile: enoent });
+
+    expect(r.code).toBe(0);
+    expect(r.asked.map((a) => new URL(a).port)).toEqual(['45222']);
+    expect(r.stderr).toContain(
+      'Chrome: using port 45222 (DevToolsActivePort was not found): HeadlessChrome/143.0. This browser may show no Allow dialog; the copy starts now.',
+    );
+    expect(r.stderr).not.toContain(ALLOW_PROMPT);
+  });
+
+  it('with --default-port an unreadable port file uses the default port', async () => {
+    const r = await fromChrome({ defaultPortFlag: true, readFile: eperm });
+
+    expect(r.stderr).toContain('(DevToolsActivePort could not be read)');
+    expect(r.code).toBe(0);
+  });
+
+  it('with --default-port and no HOME there is no port file to read, which counts as missing', async () => {
+    const f = fakeIo(await project(), {});
+    const asked: string[] = [];
+
+    const code = await run(
+      ['user', '--default-port'],
+      {
+        defaultPort: FAKE,
+        addressAt: fakeAddressAt({ [FAKE]: PRODUCT }),
+        connect: (address) => (asked.push(address), fakeChromeOn(FAKE)(address)),
+      },
+      f,
+    );
+
+    expect(code).toBe(0);
+    expect(f.stderr()).toContain('(DevToolsActivePort was not found)');
+    expect(asked.map((a) => new URL(a).port)).toEqual(['45222']);
+  });
+
+  it('with --default-port a refused port of the file gives one more connection, at the default port, and says why', async () => {
+    const r = await fromChrome({
+      defaultPortFlag: true,
+      readFile: portFile(51111),
+      connect: refusedOn(51111, fakeChromeOn(FAKE)),
+    });
+
+    expect(r.asked.map((a) => new URL(a).port)).toEqual(['51111', '45222']);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(
+      'Chrome: nothing listens on port 51111 from DevToolsActivePort; using port 45222: HeadlessChrome/143.0. This browser may show no Allow dialog; the copy starts now.',
+    );
+  });
+
+  it('without --default-port a refused port of the file is final, and the hint names the flag', async () => {
+    const r = await fromChrome({ readFile: portFile(51111), connect: refusedOn(51111, fakeChromeOn(FAKE)) });
+
+    expect(r.asked.map((a) => new URL(a).port)).toEqual(['51111']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(`error: ${CHROME_NOT_OPEN}\nIf a browser with remote debugging listens on port 45222, ask the user, then run again with --default-port`);
+    expect(r.addressesAsked).toEqual([]);
+  });
+
+  it('a refused port of the file that is the default port is final, even with --default-port', async () => {
+    const r = await fromChrome({ defaultPortFlag: true, readFile: portFile(FAKE), connect: refusedOn(FAKE, fakeChromeOn(FAKE)) });
+
+    expect(r.asked).toHaveLength(1);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(CHROME_NOT_OPEN);
+    expect(r.stderr).not.toContain('--default-port');
+  });
+
+  it('does not try another port after a Deny, even with --default-port', async () => {
+    const r = await fromChrome({ defaultPortFlag: true, readFile: portFile(51111), connect: deniedOn(51111) });
+
+    expect(r.asked).toHaveLength(1);
+    expect(r.code).toBe(1);
+    expect(r.stderr).not.toContain('using port');
+  });
+
+  it('does not try another port when --endpoint was typed, even with --default-port', async () => {
+    const r = await fromChrome({
+      defaultPortFlag: true,
+      endpoint: 'ws://127.0.0.1:51111/devtools/browser',
+      connect: refusedOn(51111, fakeChromeOn(FAKE)),
+    });
+
+    expect(r.asked).toHaveLength(1);
+    expect(r.code).toBe(1);
+  });
+
+  it('a default port that answers nothing exits 1 with Chrome not open, and no connection is made', async () => {
+    const r = await fromChrome({ defaultPortFlag: true, readFile: enoent, addressAt: refusingAddressAt });
+
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(`error: ${CHROME_NOT_OPEN}\n`);
+    expect(r.asked).toEqual([]);
+    expect(r.stderr).not.toContain('using port');
+  });
+
+  it('a product name from the browser is cut and never printed raw past 80 characters', async () => {
+    const r = await fromChrome({ defaultPortFlag: true, readFile: enoent, addressAt: fakeAddressAt({ [FAKE]: 'x'.repeat(500) }) });
+
+    expect(r.stderr).toContain('x'.repeat(80));
+    expect(r.stderr).not.toContain('x'.repeat(81));
+  });
+
+  it('a product name has its secrets redacted and its line breaks removed', async () => {
+    const product = 'Evil/1\n::error::boo https://ci:pw@host/x';
+    const r = await fromChrome({ defaultPortFlag: true, readFile: enoent, addressAt: fakeAddressAt({ [FAKE]: product }) });
+
+    expect(r.stderr).not.toContain('pw@');
+    expect(r.stderr).not.toContain('\n::error::boo');
+    expect(r.stderr).toContain('Evil/1 ::error::boo');
+  });
+});
+
 describe('auth in the program', () => {
   it('an unknown flag exits 2 and lists the accepted ones', async () => {
     const f = fakeIo(await project());
@@ -965,7 +1163,7 @@ describe('auth in the program', () => {
     expect(await runCli(['auth', 'from-chrome', 'user', '--bogus'], f.io)).toBe(2);
 
     expect(f.stderr()).toContain(
-      'accepted options for auth from-chrome: --origin <origin>, --endpoint <address>, --base-url <url>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose',
+      'accepted options for auth from-chrome: --origin <origin>, --endpoint <address>, --default-port, --base-url <url>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose',
     );
   });
 

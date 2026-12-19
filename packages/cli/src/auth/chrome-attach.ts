@@ -4,13 +4,19 @@
 import { readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import type { StorageState } from '@smokejumper/core';
-import { browserAddressAt, connectCdp, type CdpConnect, type CdpConnection, type CdpMessage } from './cdp';
+import { browserVersionAt, connectCdp, type BrowserVersion, type CdpConnect, type CdpConnection, type CdpMessage } from './cdp';
 import { KeptBytes, stateCookies, storageEntries } from './chrome-reply';
 import { isId, MAX_KEPT_LOADS, refusal, type Refusal } from './peer-values';
 import { failureCode } from './ws-client';
 
 export type { CdpConnect } from './cdp';
 export { cookiesOf } from './chrome-reply';
+
+/** Asks `/json/version` of the browser at an http: origin for its WebSocket address and its name. Rejects when the request fails. */
+export type AddressAt = (httpOrigin: string) => Promise<BrowserVersion>;
+
+/** The port a browser started with `--remote-debugging-port=9222` listens on: tried only on `auth from-chrome --default-port`. */
+export const DEFAULT_DEBUG_PORT = 9222;
 
 export const CHROME_NOT_OPEN =
   'Chrome is not open for this, or remote debugging is off: open chrome://inspect/#remote-debugging in Chrome 144 or later, turn it on, then run this again.';
@@ -168,7 +174,7 @@ async function within<T>(
   }
 }
 
-const isRefused = (error: unknown): boolean => {
+export const isRefused = (error: unknown): boolean => {
   const failed = error as { message?: unknown } | null | undefined;
   return failureCode(error) === 'ECONNREFUSED' || String(failed?.message).includes('ECONNREFUSED');
 };
@@ -193,28 +199,37 @@ const PATH_WITHOUT_ID = '/devtools/browser';
  * first. An http: one is asked for its ws: address. A ws: one without a browser id is asked the same way, because a
  * browser started with --remote-debugging-port refuses it, and is used as it is when that gives nothing.
  */
-async function openConnection(connect: CdpConnect, endpoint: string, stop?: AbortSignal): Promise<CdpConnection> {
+async function openConnection(
+  connect: CdpConnect,
+  addressAt: AddressAt,
+  endpoint: string,
+  stop?: AbortSignal,
+): Promise<CdpConnection> {
   const { protocol, host, pathname } = new URL(endpoint);
-  if (protocol === 'http:') return connect(onThisComputer(await browserAddressAt(endpoint), endpoint), stop);
+  if (protocol === 'http:') return connect(onThisComputer((await addressAt(endpoint)).ws, endpoint), stop);
   if (pathname !== PATH_WITHOUT_ID) return connect(endpoint, stop);
   const asked = `http://${host}`;
-  const named = await browserAddressAt(asked).catch((error: unknown) => {
-    // nothing listens: there is nothing to connect to either
-    if (isRefused(error)) throw error;
-    return undefined;
-  });
+  const named = await addressAt(asked).then(
+    (version) => version.ws,
+    (error: unknown) => {
+      // nothing listens: there is nothing to connect to either
+      if (isRefused(error)) throw error;
+      return undefined;
+    },
+  );
   return connect(named === undefined ? endpoint : onThisComputer(named, asked), stop);
 }
 
 /** The connection raced against our own timer: a person may take a while to find the Allow dialog. */
 async function connectWithin(
   connect: CdpConnect,
+  addressAt: AddressAt,
   endpoint: string,
   timeoutMs: number,
   stop?: AbortSignal,
 ): Promise<CdpConnection> {
   let gaveUp = false;
-  const pending = openConnection(connect, endpoint, stop);
+  const pending = openConnection(connect, addressAt, endpoint, stop);
   // An answer after we gave up is disconnected, never used.
   pending.then(
     (late) => (gaveUp ? late.close() : undefined),
@@ -401,14 +416,16 @@ const disconnect = (connection: CdpConnection): Promise<boolean> =>
  */
 export async function importFromChrome(input: {
   connect?: CdpConnect;
+  /** the `/json/version` lookup; the default asks the port over http */
+  addressAt?: AddressAt;
   endpoint: string;
   origins: readonly string[];
   timeoutMs?: number;
   readTimeoutMs?: number;
   signal?: AbortSignal;
 }): Promise<ChromeRead & { hung: boolean }> {
-  const { connect = connectCdp, endpoint, origins, signal } = input;
-  const connection = await connectWithin(connect, endpoint, input.timeoutMs ?? CONNECT_TIMEOUT_MS, signal);
+  const { connect = connectCdp, addressAt = browserVersionAt, endpoint, origins, signal } = input;
+  const connection = await connectWithin(connect, addressAt, endpoint, input.timeoutMs ?? CONNECT_TIMEOUT_MS, signal);
   let read: ChromeRead;
   try {
     read = await readThroughTab(connection, origins, input.readTimeoutMs ?? READ_TIMEOUT_MS, signal);

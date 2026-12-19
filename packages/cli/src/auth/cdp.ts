@@ -104,12 +104,23 @@ const MAX_VERSION_LENGTH = 64 * 1024;
 /** How long `/json/version` may take to answer in full. */
 const VERSION_TIMEOUT_MS = 5_000;
 
+/** What `/json/version` says of a browser: the address of its WebSocket and its own name (the `Browser` field), each when given. */
+export interface BrowserVersion {
+  ws?: string;
+  product?: string;
+}
+
 /**
  * The `webSocketDebuggerUrl` that the `http:` address `endpoint` gives for its browser, or undefined when it gives none,
  * answers with more than MAX_VERSION_LENGTH or takes longer than VERSION_TIMEOUT_MS. A redirect is not followed and no
  * proxy is asked. Rejects only when the request itself fails.
  */
-export function browserAddressAt(endpoint: string): Promise<string | undefined> {
+export async function browserAddressAt(endpoint: string): Promise<string | undefined> {
+  return (await browserVersionAt(endpoint)).ws;
+}
+
+/** The same lookup as `browserAddressAt`, with the browser's name as well. `product` is as the browser wrote it: not cut or cleaned. */
+export function browserVersionAt(endpoint: string): Promise<BrowserVersion> {
   return new Promise((resolve, reject) => {
     // a new agent of its own: the global one may be set up to go through a proxy
     const request = get(new URL('/json/version', endpoint), { agent: false }, (response) => {
@@ -121,18 +132,21 @@ export function browserAddressAt(endpoint: string): Promise<string | undefined> 
       });
       response.on('error', reject);
       response.on('end', () => {
-        if (response.statusCode !== 200) return resolve(undefined);
+        if (response.statusCode !== 200) return resolve({});
         try {
-          const address = (JSON.parse(body) as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl;
-          resolve(typeof address === 'string' ? address : undefined);
+          const { webSocketDebuggerUrl: ws, Browser: product } = JSON.parse(body) as { webSocketDebuggerUrl?: unknown; Browser?: unknown };
+          resolve({
+            ...(typeof ws === 'string' ? { ws } : {}),
+            ...(typeof product === 'string' ? { product } : {}),
+          });
         } catch {
-          resolve(undefined);
+          resolve({});
         }
       });
     });
     // resolved first: what destroying the request raises then changes nothing
     const giveUp = (): void => {
-      resolve(undefined);
+      resolve({});
       request.destroy();
     };
     const timer = setTimeout(giveUp, VERSION_TIMEOUT_MS);

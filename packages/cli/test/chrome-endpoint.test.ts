@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectCdp } from '../src/auth/cdp';
+import { browserVersionAt, connectCdp } from '../src/auth/cdp';
 import {
   CHROME_NOT_OPEN,
   endpointOf,
@@ -217,6 +217,72 @@ describe('the connection goes only where it was asked', () => {
 
     expect(real.upgrades).toEqual([]);
     expect(first.upgrades).toEqual([]);
+  });
+});
+
+describe('the lookup that is handed in', () => {
+  const versionOf = (body: unknown) => (_req: IncomingMessage, res: ServerResponse) =>
+    void res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+
+  it('a bare port is looked up through it, not over a socket, and connected to at the address it names', async () => {
+    const connected: string[] = [];
+    const looked: string[] = [];
+
+    await expect(
+      importFromChrome({
+        endpoint: 'ws://127.0.0.1:45333/devtools/browser',
+        origins: ['http://127.0.0.1:1'],
+        addressAt: async (origin) => {
+          looked.push(origin);
+          return { ws: 'ws://127.0.0.1:45333/devtools/browser/named' };
+        },
+        connect: async (address) => {
+          connected.push(address);
+          throw new Error('stop here');
+        },
+      }),
+    ).rejects.toThrow('nothing saved');
+
+    expect(looked).toEqual(['http://127.0.0.1:45333']);
+    expect(connected).toEqual(['ws://127.0.0.1:45333/devtools/browser/named']);
+  });
+
+  it('the address it names is still held to the port that was asked', async () => {
+    const connected: string[] = [];
+
+    await expect(
+      importFromChrome({
+        endpoint: 'http://127.0.0.1:45333',
+        origins: ['http://127.0.0.1:1'],
+        addressAt: async () => ({ ws: 'ws://127.0.0.1:45444/devtools/browser/named' }),
+        connect: async (address) => {
+          connected.push(address);
+          throw new Error('stop here');
+        },
+      }),
+    ).rejects.toThrow(NOT_THE_PORT_ASKED);
+
+    expect(connected).toEqual([]);
+  });
+
+  it('the real lookup gives the address and the product name of a browser', async () => {
+    const chrome = await peer(versionOf({ webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/browser/x', Browser: 'Chrome/150.0.1' }));
+
+    await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual({
+      ws: 'ws://127.0.0.1:1/devtools/browser/x',
+      product: 'Chrome/150.0.1',
+    });
+    expect(chrome.asked).toEqual(['/json/version']);
+  });
+
+  it.each([
+    ['a Browser that is not text', { webSocketDebuggerUrl: 'ws://127.0.0.1:1/x', Browser: 7 }, { ws: 'ws://127.0.0.1:1/x' }],
+    ['no Browser', { webSocketDebuggerUrl: 'ws://127.0.0.1:1/x' }, { ws: 'ws://127.0.0.1:1/x' }],
+    ['no address', { Browser: 'Chrome/150' }, { product: 'Chrome/150' }],
+  ])('the real lookup of %s leaves out what is not there', async (_what, body, expected) => {
+    const chrome = await peer(versionOf(body));
+
+    await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual(expected);
   });
 });
 

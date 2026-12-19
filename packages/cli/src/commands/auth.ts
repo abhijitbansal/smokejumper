@@ -3,22 +3,27 @@
 import { lstatSync } from 'node:fs';
 import type { Command } from 'commander';
 import type { Browser, Page } from 'playwright';
-import { writeStorageState, type StorageState } from '@smokejumper/core';
+import { redactText, writeStorageState, type StorageState } from '@smokejumper/core';
+import { browserVersionAt, type BrowserVersion } from '../auth/cdp';
 import {
   ALLOW_PROMPT,
   CHROME_NOT_OPEN,
+  CHROME_PORT_UNREADABLE,
   ChromeNotOpen,
   chromeUserDataDir,
   CONNECT_TIMEOUT_MS,
+  DEFAULT_DEBUG_PORT,
   EndpointError,
   endpointOf,
   importFromChrome,
   INTERRUPTED,
+  isRefused,
   NO_ANSWER,
   NOT_ALLOWED,
   NothingSaved,
   PortFileUnreadable,
   READ_TIMEOUT_MS,
+  type AddressAt,
   type CdpConnect,
   type ChromeRead,
 } from '../auth/chrome-attach';
@@ -58,10 +63,15 @@ export interface AuthOptions extends GlobalOptions {
 }
 export interface FromChromeOptions extends AuthOptions {
   endpoint?: string;
+  defaultPort?: boolean;
 }
 /** Tests pass these; the defaults are the real browser, the real file and the real process. */
 export interface AuthDeps {
   connect?: CdpConnect;
+  /** the port `--default-port` uses (default DEFAULT_DEBUG_PORT): a test gives one no real browser holds */
+  defaultPort?: number;
+  /** the `/json/version` lookup (default: over http) */
+  addressAt?: AddressAt;
   /** reads DevToolsActivePort */
   readFile?: (path: string) => string;
   /** the browser of the check */
@@ -186,30 +196,115 @@ function unreplaceable(target: Extract<Awaited<ReturnType<typeof authSetup>>, { 
   return refuse(io, keptSentence({ kind: 'skipped' }, origin, plainLine(target.stateFile)), USAGE_EXIT);
 }
 
-/** Where Chrome listens, or the exit code after saying why it cannot be told. */
-function findEndpoint(typed: string | undefined, io: Io, deps: AuthDeps): string | number {
+/** Told to the agent when no Chrome was found of the port file: it asks the user, then adds the flag (D306). */
+const defaultPortHint = (port: number): string =>
+  `If a browser with remote debugging listens on port ${port}, ask the user, then run again with --default-port (that browser may copy the sign-in with no Allow dialog).`;
+const NO_DIALOG = 'This browser may show no Allow dialog; the copy starts now.';
+const MAX_PRODUCT_LENGTH = 80;
+
+/** The name a browser gave itself, for one line: redacted, cut, and with no line break. */
+function productName(product: string | undefined): string {
+  const name = product === undefined ? '' : plainLine(redactText(product).slice(0, MAX_PRODUCT_LENGTH)).trim();
+  return name === '' ? 'a browser that gave no name' : name;
+}
+
+/**
+ * What is said before the copy starts at the default port, which opens no Allow dialog that this program can count on, or
+ * null when nothing listens there. `lead` says why that port is used.
+ */
+async function defaultPortLine(addressAt: AddressAt, port: number, lead: string): Promise<string | null> {
+  const version = await addressAt(`http://127.0.0.1:${port}`).catch((error: unknown): BrowserVersion | null =>
+    isRefused(error) ? null : {},
+  );
+  return version === null ? null : `Chrome: ${lead}: ${productName(version.product)}. ${NO_DIALOG}`;
+}
+
+/** Where Chrome listens, and how that was found; or the exit code after saying why it cannot be told. */
+function findEndpoint(
+  typed: string | undefined,
+  io: Io,
+  deps: AuthDeps,
+  opts: { defaultPort: boolean },
+): { endpoint: string; via: 'typed' | 'port-file' | 'default-port'; why?: 'missing' | 'unreadable' } | number {
+  const port = deps.defaultPort ?? DEFAULT_DEBUG_PORT;
+  let why: 'missing' | 'unreadable' = 'missing';
   try {
     const dir = chromeUserDataDir({ platform: io.platform, env: io.env });
-    return endpointOf({ endpoint: typed, dir, readFile: deps.readFile }) ?? refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT);
+    const endpoint = endpointOf({ endpoint: typed, dir, readFile: deps.readFile });
+    if (endpoint !== null) return { endpoint, via: typed === undefined ? 'port-file' : 'typed' };
   } catch (e) {
     if (e instanceof EndpointError) return refuse(io, e.message, USAGE_EXIT);
-    if (e instanceof PortFileUnreadable) return refuse(io, e.message, NOTHING_SAVED_EXIT);
-    throw e;
+    if (!(e instanceof PortFileUnreadable)) throw e;
+    why = 'unreadable';
   }
+  // the form of a bare port (chrome-attach.ts checkEndpoint): it is asked for its address first
+  if (opts.defaultPort) return { endpoint: `ws://127.0.0.1:${port}/devtools/browser`, via: 'default-port', why };
+  const hint = defaultPortHint(port);
+  return refuse(
+    io,
+    why === 'missing'
+      ? `DevToolsActivePort was not found. ${hint} ${CHROME_NOT_OPEN}`
+      : `DevToolsActivePort could not be read. ${hint} Reason: ${CHROME_PORT_UNREADABLE}`,
+    NOTHING_SAVED_EXIT,
+  );
 }
 
 /**
  * The lines and the exit code of a read that failed. Only fixed texts: an unknown error is not looked at. A connection was
- * tried, so remote debugging is likely still on and the hint to turn it off is said here too.
+ * tried, so remote debugging is likely still on and the hint to turn it off is said here too. `hint`: one more line, for a
+ * Chrome that was not open at the port of the port file.
  */
-function readFailed(error: unknown, io: Io, deps: AuthDeps): number {
-  if (error instanceof ChromeNotOpen) io.err(`error: ${CHROME_NOT_OPEN}\n`);
+function readFailed(error: unknown, io: Io, deps: AuthDeps, hint?: string): number {
+  if (error instanceof ChromeNotOpen) io.err(`error: ${CHROME_NOT_OPEN}\n${hint === undefined ? '' : `${hint}\n`}`);
   else io.err(`error: ${error instanceof NothingSaved ? error.message : 'Chrome could not be read; nothing saved'}\n`);
   if (error instanceof NothingSaved && error.why === NOT_ALLOWED) io.err(`${NO_ANSWER}\n`);
   io.err(`${TURN_OFF_HINT}\n`);
   // the socket to Chrome is still open, waiting for its dialog or for the close, and would keep the process alive
   if (error instanceof NothingSaved && error.pending) (deps.exit ?? exitOnceDrained)(NOTHING_SAVED_EXIT);
   return NOTHING_SAVED_EXIT;
+}
+
+/**
+ * The read of Chrome, or the exit code after saying why it failed. With `--default-port`, a port file that named a port
+ * where nothing listens (refused outright, not a Deny or a silence) gives one more read at the default port, so one
+ * WebSocket is open at a time and no answer is ever asked for twice. A typed `--endpoint` never goes to another port.
+ */
+async function readChrome(
+  found: Exclude<ReturnType<typeof findEndpoint>, number>,
+  target: AuthTarget,
+  useDefaultPort: boolean,
+  io: Io,
+  deps: AuthDeps,
+  signal: AbortSignal,
+): Promise<(ChromeRead & { hung: boolean }) | number> {
+  const port = deps.defaultPort ?? DEFAULT_DEBUG_PORT;
+  const attempt = (endpoint: string) =>
+    importFromChrome({
+      connect: deps.connect,
+      addressAt: deps.addressAt,
+      endpoint,
+      origins: target.origins,
+      timeoutMs: deps.timeouts?.connectMs ?? CONNECT_TIMEOUT_MS,
+      readTimeoutMs: deps.timeouts?.readMs ?? READ_TIMEOUT_MS,
+      signal,
+    });
+  const defaultEndpoint = `ws://127.0.0.1:${port}/devtools/browser`;
+  try {
+    return await attempt(found.endpoint);
+  } catch (e) {
+    const named = Number(new URL(found.endpoint).port);
+    if (!(e instanceof ChromeNotOpen) || found.via !== 'port-file' || named === port) return readFailed(e, io, deps);
+    if (!useDefaultPort) return readFailed(e, io, deps, defaultPortHint(port));
+    const lead = `nothing listens on port ${named} from DevToolsActivePort; using port ${port}`;
+    const line = await defaultPortLine(deps.addressAt ?? browserVersionAt, port, lead);
+    if (line === null) return readFailed(e, io, deps);
+    io.err(`${line}\n`);
+  }
+  try {
+    return await attempt(defaultEndpoint);
+  } catch (e) {
+    return readFailed(e, io, deps);
+  }
 }
 
 export async function runAuthFromChrome(name: string, options: FromChromeOptions, io: Io, deps: AuthDeps = {}): Promise<number> {
@@ -225,28 +320,27 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     if (io.env.SMOKEJUMPER_BROWSER_WS) return refuse(io, BROWSER_WS_REFUSAL, USAGE_EXIT);
     const kept = unreplaceable(target, io);
     if (kept !== null) return kept;
-    const endpoint = findEndpoint(options.endpoint, io, deps);
-    if (typeof endpoint === 'number') return endpoint;
+    const useDefaultPort = options.defaultPort === true;
+    const found = findEndpoint(options.endpoint, io, deps, { defaultPort: useDefaultPort });
+    if (typeof found === 'number') return found;
+    // what Chrome will do, said as it is: a browser on the default port may show no Allow dialog (D306)
+    let expectation = ALLOW_PROMPT;
+    if (found.via === 'default-port') {
+      const port = deps.defaultPort ?? DEFAULT_DEBUG_PORT;
+      const why = found.why === 'unreadable' ? 'could not be read' : 'was not found';
+      const line = await defaultPortLine(deps.addressAt ?? browserVersionAt, port, `using port ${port} (DevToolsActivePort ${why})`);
+      if (line === null) return refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT);
+      expectation = line;
+    }
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
-    io.err(`${ALLOW_PROMPT}\n`);
+    io.err(`${expectation}\n`);
     // The first signal closes the tab the read opened, and later the check browser; a second one ends the process as
     // usual. The listeners stay until the save is over: a signal in the check must not end it as "did not load".
     const interrupt = listenForInterrupt();
     try {
-      let read: ChromeRead & { hung: boolean };
-      try {
-        read = await importFromChrome({
-          connect: deps.connect,
-          endpoint,
-          origins: target.origins,
-          timeoutMs: deps.timeouts?.connectMs ?? CONNECT_TIMEOUT_MS,
-          readTimeoutMs: deps.timeouts?.readMs ?? READ_TIMEOUT_MS,
-          signal: interrupt.signal,
-        });
-      } catch (e) {
-        return readFailed(e, io, deps);
-      }
+      const read = await readChrome(found, target, useDefaultPort, io, deps, interrupt.signal);
+      if (typeof read === 'number') return read;
       hung = read.hung;
       io.err(`${TURN_OFF_HINT}\n`);
       // a signal that arrived after the read, while the tab was closed or Chrome disconnected: no still means no
@@ -327,6 +421,10 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   const auth = program.command('auth').description('save a signed-in browser state for specs that set auth, with no setup script');
   subcommand(auth, 'from-chrome', "copy the sign-in of your running Chrome into an auth state's storageState file (Chrome asks you to allow it)")
     .option('--endpoint <address>', "Chrome's remote debugging port, or its ws:// or http:// address on this computer (default: Chrome's DevToolsActivePort file)")
+    .option(
+      '--default-port',
+      `when DevToolsActivePort gives no Chrome, use a browser on port ${DEFAULT_DEBUG_PORT}; such a browser may copy with no Allow dialog`,
+    )
     .option(...BASE_URL_FLAG)
     .action(async (name: string, _opts: FromChromeOptions, cmd: Command) => {
       setCode(await runAuthFromChrome(name, cmd.optsWithGlobals<FromChromeOptions>(), io, deps));

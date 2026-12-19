@@ -73,7 +73,7 @@ Options:
 
 ## auth from-chrome
 
-Copies the sign-in of the user's running Chrome into an auth state file; Chrome shows the user an Allow dialog. Only on the user's yes: the file is a credential. Add `--origin` for a sign-in on another origin.
+Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential). `--origin` adds an origin. `--default-port` only after the user's yes: that browser may copy with no Allow dialog.
 
 ```text
 Usage: smokejumper auth from-chrome [options] <name>
@@ -90,6 +90,9 @@ Options:
   --endpoint <address>  Chrome's remote debugging port, or its ws:// or http://
                         address on this computer (default: Chrome's
                         DevToolsActivePort file)
+  --default-port        when DevToolsActivePort gives no Chrome, use a browser
+                        on port 9222; such a browser may copy with no Allow
+                        dialog
   --base-url <url>      override baseURL from the config
   -h, --help            display help for command
 ```
