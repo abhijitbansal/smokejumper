@@ -82,6 +82,19 @@ function unrunFlow(spec: Spec, flow: Flow, viewport: number, error: string): Flo
   return { specId: spec.id, route: spec.frontmatter.route, flowId: flow.id, viewport, status: 'error', attempts: 0, steps: [], modelCalls: 0, durationMs: 0, error };
 }
 
+/** The most stopped paths a flow error names. */
+const HINT_PATHS = 5;
+
+/**
+ * Said on a failed flow of a signed-in pass that had a request stopped: the guard cannot tell a flow click from a script
+ * navigation, so a click on a sign-out link does nothing and the flow's expectation fails with no sign of why.
+ */
+function safetyHint(stopped: string[]): string {
+  const shown = stopped.slice(0, HINT_PATHS).join(', ');
+  const more = stopped.length > HINT_PATHS ? ` and ${stopped.length - HINT_PATHS} more` : '';
+  return `(signed-in safety did not send a request to ${shown}${more}: a flow cannot sign out of a signed-in run, so a step that clicks a logout or delete link does nothing)`;
+}
+
 export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult> {
   const started = Date.now();
   const warnings: string[] = [];
@@ -311,6 +324,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         noteThrown(plugin.id, 'warnings', e);
       }
     }
+    const stopped = skippedPaths.list();
     for (const flow of flows) {
       if (flow.status !== 'failed' && flow.status !== 'error') continue;
       const index = failedStepIndex(flow);
@@ -318,7 +332,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         checkId: 'flow',
         severity: 'high',
         gating: true,
-        message: `Flow "${flow.flowId}" failed: ${flow.error ?? 'unknown error'}`,
+        message: `Flow "${flow.flowId}" failed: ${flow.error ?? 'unknown error'}${stopped ? ` ${safetyHint(stopped)}` : ''}`,
         target: `flow:${flow.flowId}:${index}`,
         details: { flowId: flow.flowId, stepIndex: index, attempts: flow.attempts, ...(flow.error ? { error: flow.error } : {}) },
         route,

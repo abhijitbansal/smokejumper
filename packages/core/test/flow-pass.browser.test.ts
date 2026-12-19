@@ -500,6 +500,65 @@ describe('flow pass', () => {
     expect(outcome.budgetExhausted).toBe(false);
   });
 
+  describe('a flow that clicks a sign-out link in a signed-in pass (the guard stops it)', () => {
+    const SIGNED_IN = `${JSON.stringify({ cookies: [{ name: 'sj_session', value: 'abc', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`;
+    const SIGN_OUT_FLOW = '  - id: leave\n    steps: [Click Sign out]\n    expect: shows the login page\n';
+    let site: TestServer;
+    beforeAll(async () => {
+      site = await startServer({
+        routes: {
+          '/shop': respond.html('<!doctype html><html lang="en"><title>s</title><body><main><h1>Shop</h1><a id="out" href="/users/sign_out">Sign out</a></main></body></html>'),
+          '/users/sign_out': respond.html('<!doctype html><html lang="en"><title>login</title><body><h1>Login</h1></body></html>'),
+        },
+      });
+    });
+    afterAll(async () => {
+      await site.close();
+    });
+
+    /**
+     * A flow that clicks the sign-out link and, as a real executor does when the page did not change, fails its expectation.
+     * `noWaitAfter`: Playwright's click waits for a navigation that the 204 answer never commits, until its timeout.
+     */
+    const clickSignOut: FlowExecutor = {
+      async run(page, input) {
+        await Promise.all([page.waitForResponse((r) => r.url().endsWith('/users/sign_out')), page.click('#out', { noWaitAfter: true })]);
+        return flowResult(input.flow.id, 'failed', 'expectation "shows the login page" not met');
+      },
+    };
+
+    async function runSigned(auth: boolean) {
+      const runDir = await makeTempDir('sj-fp-so-');
+      const stateFile = join(runDir, 'state.json');
+      await writeFile(stateFile, SIGNED_IN);
+      const s = spec(SIGN_OUT_FLOW, auth ? 'auth: user\n' : '');
+      const plan: RunPlan = {
+        mode: 'run', baseURL: site.url, targets: [{ spec: s, url: '/shop', viewports: [1440], flowViewport: null }],
+        specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
+      };
+      site.requests.length = 0;
+      return executeRun(plan, { checks: [], log: silentLogger, browser, flows: clickSignOut, auth: { storageStatePath: async () => stateFile } });
+    }
+
+    it('says in the flow finding that signed-in safety did not send the click, and names the path', async () => {
+      const outcome = await runSigned(true);
+      expect(site.requests.map((q) => q.url)).not.toContain('/users/sign_out'); // the guard held
+      expect(site.requests.map((q) => q.url)).toContain('/shop'); // positive control: the pass ran
+      const finding = outcome.findings.find((f) => f.checkId === 'flow')!;
+      expect(finding.gating).toBe(true);
+      expect(finding.message).toContain('Flow "leave" failed: expectation "shows the login page" not met');
+      expect(finding.message).toContain('signed-in safety did not send a request to /users/sign_out');
+      expect(finding.message).toContain('a flow cannot sign out of a signed-in run');
+    });
+
+    it('gives no hint when the same flow runs anonymously and nothing was stopped (control)', async () => {
+      const outcome = await runSigned(false);
+      expect(site.requests.map((q) => q.url)).toContain('/users/sign_out'); // the click went through
+      const finding = outcome.findings.find((f) => f.checkId === 'flow')!;
+      expect(finding.message).toBe('Flow "leave" failed: expectation "shows the login page" not met');
+    });
+  });
+
   it('runs the judge once per spec after the flows, and records skipped-budget as an exhausted budget', async () => {
     const calls: string[] = [];
     const flows: FlowExecutor = { async run(_p, input) { calls.push(`flow:${input.flow.id}`); return flowResult(input.flow.id, 'skipped-budget'); } };
