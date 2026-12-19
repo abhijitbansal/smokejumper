@@ -299,6 +299,58 @@ describe('the check before saving', () => {
   });
 });
 
+/** A check browser whose page answers 200 and ends up at `landedUrl`, as when the app sends the visit on. */
+const landingAt =
+  (landedUrl: string) =>
+  async (): Promise<Browser> => {
+    const page = {
+      goto: async () => ({ status: () => 200 }),
+      url: () => landedUrl,
+      waitForLoadState: async () => {},
+    };
+    return {
+      newContext: async () => ({ newPage: async () => page, storageState: async () => ({ cookies: [], origins: [] }), close: async () => {} }),
+      close: async () => {},
+      isConnected: () => true,
+    } as unknown as Browser;
+  };
+
+describe('a check that lands on another host', () => {
+  const refused = async (landedUrl: string, baseURL = `${ORIGIN}/app`) => {
+    const cwd = await project(undefined, baseURL);
+    const f = fakeIo(cwd);
+    const code = await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: landingAt(landedUrl) }, f);
+    return { code, stderr: f.stderr(), saved: existsSync(join(cwd, '.auth', 'user.json')) };
+  };
+
+  it('names the identity provider by origin only, suggests --origin, and prints no path, query or state of its URL', async () => {
+    const r = await refused('https://login.idp.test/authorize?client_id=abc&state=xyz');
+
+    expect(r.code).toBe(1);
+    expect(r.saved).toBe(false);
+    // positive control: the origin is there, so the absence below is not an empty message
+    expect(r.stderr).toContain('it goes to https://login.idp.test, likely a sign-in there');
+    expect(r.stderr).toContain('add --origin https://login.idp.test');
+    expect(r.stderr).not.toMatch(/authorize|client_id|state=/);
+  });
+
+  it('a move of the same site to https names baseURL', async () => {
+    const r = await refused('https://127.0.0.1/app');
+
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(`the app answers at https://127.0.0.1, not at ${ORIGIN}: set baseURL to https://127.0.0.1`);
+  });
+
+  it('a move of the same site from https to http suggests no baseURL', async () => {
+    const r = await refused('http://127.0.0.1/app', 'https://127.0.0.1/app');
+
+    expect(r.code).toBe(1);
+    // positive control: the move was seen
+    expect(r.stderr).toContain('the app answers at http://127.0.0.1 over plain http: check the address');
+    expect(r.stderr).not.toContain('set baseURL');
+  });
+});
+
 /** A check browser whose page does not load. */
 const unreachable = async (): Promise<Browser> => {
   const page = {

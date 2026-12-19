@@ -90,10 +90,29 @@ describe('verifySignIn', () => {
     expect(await verify(server, '/after-load', STATE_OK)).toEqual({ kind: 'refused', why: 'login' });
   });
 
-  it('a redirect to another origin is refused as offsite', async () => {
+  it('a redirect to another origin is refused as offsite, and the outcome names the origin it landed on', async () => {
     const server = await startApp();
 
-    expect(await verify(server, '/away', STATE_OK)).toEqual({ kind: 'refused', why: 'offsite' });
+    expect(await verify(server, '/away', STATE_OK)).toEqual({
+      kind: 'refused',
+      why: 'offsite',
+      landed: `http://localhost:${server.port}`,
+    });
+  });
+
+  it('verifySignIn reports the origin it landed on when the app redirects to another host, and no path or query of it', async () => {
+    const idp = await startServer({ routes: { '/authorize': respond.html('<h1>idp</h1>') } });
+    servers.push(idp);
+    const app = await startServer({
+      routes: { '/app': respond.redirect(`${idp.url}/authorize?client_id=abc&state=xyz`) },
+    });
+    servers.push(app);
+
+    const outcome = await verify(app, '/app', STATE_OK);
+
+    // control: the idp was reached, so the landing was a real one
+    expect(idp.requests.map((r) => r.url)).toEqual(['/authorize?client_id=abc&state=xyz']);
+    expect(outcome).toEqual({ kind: 'refused', why: 'offsite', landed: idp.url });
   });
 
   it('a page that does not load is unconfirmed', async () => {

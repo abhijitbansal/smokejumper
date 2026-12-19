@@ -1,14 +1,17 @@
 // Checks a new sign-in before it is saved (D277): one visit of baseURL in the bundled Chromium, with the state held in
 // memory. Nothing thrown by the browser leaves this module (D276): Playwright's error for a bad state quotes its cookie.
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { classifyLanding, httpContextOptions, sendAccessTo, type StorageState } from '@smokejumper/core';
+import { classifyLanding, httpContextOptions, isSameSiteMove, sendAccessTo, type StorageState } from '@smokejumper/core';
 import { matchesPathGlobs, type HttpOptions } from '@smokejumper/spec';
+
+/** `landed` is the origin the visit ended at, for `offsite` and `moved`: never a path or a query. */
+type Refused = { kind: 'refused'; why: 'login' | 'offsite' | 'denied' | 'moved'; landed?: string };
 
 export type VerifyOutcome =
   /** `state` is what the context of the check held after the visit: a site may rotate its session on a visit */
   | { kind: 'ok'; state: StorageState }
   | { kind: 'skipped' }
-  | { kind: 'refused'; why: 'login' | 'offsite' | 'denied' }
+  | Refused
   | { kind: 'unloadable' }
   /** the browser of the check was closed or crashed under it: no answer, and so nothing is saved, file or not */
   | { kind: 'lost' }
@@ -78,7 +81,7 @@ export async function verifySignIn(input: {
       landing = classify();
     }
     if (landing === 'redirected-to-login') return { kind: 'refused', why: 'login' };
-    if (landing === 'redirected-offsite') return { kind: 'refused', why: 'offsite' };
+    if (landing === 'redirected-offsite') return { kind: 'refused', ...offsiteRefusal(baseURL, page.url()) };
     if (status !== undefined && DENIED.has(status)) return { kind: 'refused', why: 'denied' };
     if (status !== undefined && status >= FIRST_ERROR_STATUS) return { kind: 'unconfirmed', why: 'error-status' };
     try {
@@ -121,10 +124,35 @@ const AFTER = {
   denied: 'it answers 401 or 403',
 } as const;
 
-export function refusalSentence(source: 'chrome' | 'window', why: keyof typeof AFTER, origin: string): string {
-  return source === 'chrome'
-    ? `not signed in to ${origin}: with the sign-in copied from Chrome ${AFTER[why]}. Sign in to it in Chrome, then run this again`
-    : `not signed in to ${origin}: after the window closed ${AFTER[why]}. Sign in before you close the window, then run this again`;
+/**
+ * Where a visit that ended at another origin went: a same-site move (`www.` added or dropped, another scheme) or another
+ * host. `landed` is an origin and nothing more: the landing URL of an identity provider carries state, nonce and client_id.
+ */
+export function offsiteRefusal(baseURL: string, landedUrl: string): { why: 'offsite' | 'moved'; landed: string } {
+  return { why: isSameSiteMove(baseURL, landedUrl) ? 'moved' : 'offsite', landed: new URL(landedUrl).origin };
+}
+
+/** The part of a refusal after its lead-in: what the visit did, and for another host or a move, the one flag or key that cures it. */
+function afterLeadIn(why: Refused['why'], origin: string, landed: string | undefined): string {
+  if (landed === undefined) return AFTER[why === 'moved' ? 'offsite' : why];
+  if (why === 'offsite') {
+    return `it goes to ${landed}, likely a sign-in there. If the user confirms that host is part of their sign-in, add --origin ${landed}`;
+  }
+  if (why !== 'moved') return AFTER[why];
+  // `http://` as a baseURL would send http.headers in clear text (D198): no baseURL is suggested after a downgrade
+  return new URL(origin).protocol === 'https:' && new URL(landed).protocol === 'http:'
+    ? `the app answers at ${landed} over plain http: check the address`
+    : `the app answers at ${landed}, not at ${origin}: set baseURL to ${landed}`;
+}
+
+export function refusalSentence(source: 'chrome' | 'window', why: Refused['why'], origin: string, landed?: string): string {
+  const after = afterLeadIn(why, origin, landed);
+  // a move is cured in the config, not by signing in again
+  const isMove = why === 'moved' && landed !== undefined;
+  if (source === 'chrome') {
+    return `not signed in to ${origin}: with the sign-in copied from Chrome ${after}${isMove ? '' : '. Sign in to it in Chrome, then run this again'}`;
+  }
+  return `not signed in to ${origin}: after the window closed ${after}${isMove ? '' : '. Sign in before you close the window, then run this again'}`;
 }
 
 export const lostSentence = (origin: string): string =>
