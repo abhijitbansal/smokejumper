@@ -118,6 +118,13 @@ export type SpecUpdatesResult = { ok: true; updates: SpecUpdate[] } | { ok: fals
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+const MAX_LINE_CHARS = 300;
+/** An error line is one line of plain text of at most 300 characters: it may hold a key or a value the model wrote, of any length. */
+function errorLine(text: string): string {
+  const chars = Array.from(plainLine(text));
+  return chars.length > MAX_LINE_CHARS ? `${chars.slice(0, MAX_LINE_CHARS).join('')}...` : chars.join('');
+}
+
 /** The id of an entry when it has the shape of one (a string of 1 to 200 characters), else undefined: a bad id has its shape error. */
 function idOf(entry: unknown): string | undefined {
   const id = isRecord(entry) ? entry.specId : undefined;
@@ -145,16 +152,16 @@ export function validateSpecUpdates(raw: unknown, offered: readonly OfferedSpec[
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         if (issue.code === 'unrecognized_keys') {
-          for (const key of issue.keys) errors.push(`${at([...issue.path, key])}: unknown key; an update may set ${UPDATE_FIELDS_LINE}`);
+          for (const key of issue.keys) errors.push(errorLine(`${at([...issue.path, key])}: unknown key; an update may set ${UPDATE_FIELDS_LINE}`));
         } else {
-          errors.push(`${at(issue.path)}: ${issue.message}`);
+          errors.push(errorLine(`${at(issue.path)}: ${issue.message}`));
         }
       }
     }
     const specId = idOf(entry);
     if (specId !== undefined) {
-      if (!offeredIds.has(specId)) errors.push(`${at(['specId'])}: ${JSON.stringify(plainLine(specId))} is not a spec this pack offers`);
-      else if (first.has(specId)) errors.push(`${at()}: a second update for spec ${JSON.stringify(plainLine(specId))}`);
+      if (!offeredIds.has(specId)) errors.push(errorLine(`${at(['specId'])}: ${JSON.stringify(specId)} is not a spec this pack offers`));
+      else if (first.has(specId)) errors.push(errorLine(`${at()}: a second update for spec ${JSON.stringify(specId)}`));
       else first.add(specId);
     }
     if (parsed.success && errors.length === before) updates.push(parsed.data);

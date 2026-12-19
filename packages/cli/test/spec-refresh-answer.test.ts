@@ -50,8 +50,30 @@ describe('validateSpecUpdates: the error lines', () => {
     expect(errorsOf(raw, ...ids)).toEqual([line]);
   });
 
-  it('a spec id with a newline is shown on one line', () => {
-    expect(errorsOf([{ specId: 'a\n::error::pwned', summary: 's' }], 'a')).toEqual(['specUpdates[0].specId: "a ::error::pwned" is not a spec this pack offers']);
+  it('a spec id with a newline is shown on one line, the newline escaped', () => {
+    expect(errorsOf([{ specId: 'a\n::error::pwned', summary: 's' }], 'a')).toEqual(['specUpdates[0].specId: "a\\n::error::pwned" is not a spec this pack offers']);
+  });
+
+  it('an unknown key the model wrote is one line of plain text of at most 303 characters', () => {
+    const [line, ...rest] = errorsOf([{ specId: 'home', summary: 's', ['k'.repeat(5000) + '\n::error::x']: 1 }], 'home');
+    expect(rest).toEqual([]);
+    expect(line).toHaveLength(303);
+    expect(line?.startsWith(`specUpdates[0].${'k'.repeat(50)}`)).toBe(true);
+    expect(line?.endsWith('...')).toBe(true);
+    expect(line).not.toMatch(/[\u0000-\u001f]/);
+  });
+
+  it('an unknown key with a newline in it is one line', () => {
+    expect(errorsOf([{ specId: 'home', summary: 's', 'a\n::error::x': 1 }], 'home')).toEqual([
+      'specUpdates[0].a ::error::x: unknown key; an update may set purpose, summary, flows, invariants, criticality, tags',
+    ]);
+  });
+
+  it('a long tag listed twice is reported in one bounded line', () => {
+    const tag = 'T'.repeat(5000);
+    const lines = errorsOf([{ specId: 'home', tags: [tag, tag] }], 'home');
+    expect(lines.length).toBeGreaterThan(0);
+    expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(303);
   });
 
   it('a list of 200 updates is accepted and 201 is refused', () => {

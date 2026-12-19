@@ -39,7 +39,9 @@ const offeredOf = (s: Spec): OfferedSpec => {
   };
 };
 /** The marks of a draft a refresh may write: every refreshable field it has is from the AI (criticality is absent: the drafts have none). */
-const aiMarks: SpecMarks = { purpose: { source: 'ai' }, flows: { source: 'ai' }, invariants: { source: 'ai' }, summary: { source: 'ai' }, tags: { source: 'ai' } };
+const aiMarks: SpecMarks = { purpose: { source: 'ai' }, flows: { source: 'ai' }, invariants: { source: 'ai' } };
+/** `aiMarks` and a mark from the AI on a summary and tags too, for a draft that has them (a field with a value and no mark is the user's). */
+const aiMarksWithExtras: SpecMarks = { ...aiMarks, summary: { source: 'ai' }, tags: { source: 'ai' } };
 
 /** The spec as the pack saw it, the spec as it is now (default: the same), one update, and the marks of its file. */
 function plan(before: Spec, update: Omit<SpecUpdate, 'specId'>, opts: { now?: Spec | null; marks?: SpecMarks } = {}) {
@@ -57,7 +59,7 @@ describe('planRefresh: a draft whose changed fields are the tool\'s', () => {
   const draft = spec('home', { summary: 'Old.', flows: [flow('buy')], invariants: ['Prices in dollars'], tags: ['shop'] });
 
   it('refreshes it: the changed fields and the stamp are the patch, and an unchanged field of the update is no change', () => {
-    const item = plan(draft, { summary: 'New.', purpose: 'Home page.', tags: ['shop', 'home'] }, { marks: aiMarks });
+    const item = plan(draft, { summary: 'New.', purpose: 'Home page.', tags: ['shop', 'home'] }, { marks: aiMarksWithExtras });
     expect(item).toMatchObject({ specId: 'home', relFile: 'specs/home.md', status: 'draft', outcome: 'refresh', base: specFingerprint(draft) });
     expect(item.changes).toEqual([
       { field: 'summary', before: 'Old.', after: 'New.' },
@@ -69,25 +71,26 @@ describe('planRefresh: a draft whose changed fields are the tool\'s', () => {
   });
 
   it('a summary-only update of a draft with flows and invariants has no flows or invariants in its patch', () => {
-    const item = plan(draft, { summary: 'New.' }, { marks: aiMarks });
+    const noSummary = spec('home', { flows: [flow('buy')], invariants: ['Prices in dollars'] }); // a key the draft does not have is nobody's
+    const item = plan(noSummary, { summary: 'New.' }, { marks: aiMarks });
     expect(item.outcome).toBe('refresh');
     expect(Object.keys(item.patch)).toEqual(['summary', 'reviewed']);
   });
 
   it('a stamp with no model or harness has only its date', () => {
-    const [item] = planRefresh([offeredOf(draft)], [draft], [{ specId: 'home', summary: 'New.' }], { at: '2026-12-20' }, new Map([['home', aiMarks]]));
+    const [item] = planRefresh([offeredOf(draft)], [draft], [{ specId: 'home', summary: 'New.' }], { at: '2026-12-20' }, new Map([['home', aiMarksWithExtras]]));
     expect(item?.patch).toEqual({ summary: 'New.', reviewed: { at: '2026-12-20' } });
   });
 
   it('the patch holds its own copy of the update, not the update object', () => {
     const tags = ['shop', 'home'];
-    const [item] = planRefresh([offeredOf(draft)], [draft], [{ specId: 'home', tags }], STAMP, new Map([['home', aiMarks]]));
+    const [item] = planRefresh([offeredOf(draft)], [draft], [{ specId: 'home', tags }], STAMP, new Map([['home', aiMarksWithExtras]]));
     tags.push('mutated');
     expect(item?.patch.tags).toEqual(['shop', 'home']);
   });
 
   it('refreshes a draft whose flows the update leaves as they are (control for the flows rule)', () => {
-    const item = plan(draft, { summary: 'New.', flows: [flow('buy')] }, { marks: aiMarks });
+    const item = plan(draft, { summary: 'New.', flows: [flow('buy')] }, { marks: aiMarksWithExtras });
     expect(item.outcome).toBe('refresh');
     expect(item.changes.map((c) => c.field)).toEqual(['summary']);
   });
@@ -103,11 +106,21 @@ describe('planRefresh: an approved spec', () => {
     expect(item.yours).toBeUndefined();
   });
 
-  it('a spec approved after the pack was built gets a proposal, not a write: status is the spec\'s now', () => {
-    const draft = spec('home', { summary: 'Old.' });
+  it('a spec approved after the pack was built is not written: it is skipped, since status is part of the fingerprint', () => {
+    const before = spec('home', { summary: 'Old.' });
     const now = spec('home', { summary: 'Old.', status: 'approved' });
-    const offered = { ...offeredOf(draft), fingerprint: specFingerprint(now) }; // only its status changed since; the fingerprint is the one of now
-    const [item] = planRefresh([offered], [now], [{ specId: 'home', summary: 'New.' }], STAMP, new Map([['home', aiMarks]]));
+    const item = plan(before, { summary: 'New.' }, { now, marks: aiMarksWithExtras });
+    expect(item).toMatchObject({ outcome: 'skipped', reason: 'changed-since-pack', status: 'approved', patch: {} });
+  });
+
+  // With real files this row cannot happen: approving a spec changes its fingerprint, so step 3 skips it first. It pins
+  // that `status` is the spec's now and never the pack's: a pack that offers a draft cannot let a write through for a
+  // spec that reads approved, whatever fingerprint the pack holds.
+  it('a spec that reads approved now gets a proposal, whatever status the pack offered it with', () => {
+    const now = spec('home', { summary: 'Old.', status: 'approved' });
+    const offered: OfferedSpec = { ...offeredOf(spec('home', { summary: 'Old.' })), fingerprint: specFingerprint(now) };
+    const [item] = planRefresh([offered], [now], [{ specId: 'home', summary: 'New.' }], STAMP, new Map([['home', aiMarksWithExtras]]));
+    expect(offered.status).toBe('draft');
     expect(item).toMatchObject({ outcome: 'propose', why: 'approved', status: 'approved' });
   });
 });
@@ -192,16 +205,24 @@ describe('planRefresh: flows are never written in place (owner ruling, 2026-12-1
 });
 
 describe('planRefresh: an update that changes nothing', () => {
-  it.each<[string, Omit<SpecUpdate, 'specId'>]>([
-    ['criticality normal for a spec with none', { criticality: 'normal' }],
-    ['tags none for a spec with no tags', { tags: [] }],
-    ['invariants none for a spec with none', { invariants: [] }],
-    ['flows none for a spec with none', { flows: [] }],
-  ])('%s is unchanged, also for an approved spec: nothing is written, proposed or stamped', (_what, update) => {
-    for (const status of ['draft', 'approved'] as const) {
-      const item = plan(spec('home', { status }), update, { marks: {} });
-      expect(item).toMatchObject({ outcome: 'unchanged', changes: [], patch: {}, status });
-    }
+  it.each<[string, 'draft' | 'approved', Omit<SpecUpdate, 'specId'>]>([
+    ['criticality normal for a draft with none', 'draft', { criticality: 'normal' }],
+    ['criticality normal for an approved spec with none', 'approved', { criticality: 'normal' }],
+    ['tags none for a draft with no tags', 'draft', { tags: [] }],
+    ['tags none for an approved spec with no tags', 'approved', { tags: [] }],
+    ['invariants none for a draft with none', 'draft', { invariants: [] }],
+    ['invariants none for an approved spec with none', 'approved', { invariants: [] }],
+    ['flows none for a draft with none', 'draft', { flows: [] }],
+    ['flows none for an approved spec with none', 'approved', { flows: [] }],
+  ])('%s is unchanged: nothing is written, proposed or stamped', (_what, status, update) => {
+    const item = plan(spec('home', { status }), update, { marks: {} });
+    expect(item).toMatchObject({ outcome: 'unchanged', changes: [], patch: {}, status });
+  });
+
+  it('a key that the draft holds as an empty list is nobody\'s: a first tag is written in place even with no mark', () => {
+    const item = plan(spec('home', { tags: [] }), { tags: ['shop'] }, { marks: {} });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+    expect(item.patch).toEqual({ tags: ['shop'], reviewed: REVIEWED });
   });
 
   it('an update equal to the spec on every field it names is unchanged', () => {
@@ -263,7 +284,7 @@ describe('planRefresh: a list of updates', () => {
     const a = spec('a', { summary: 'A.' });
     const b = spec('b', { status: 'approved' });
     const c = spec('c');
-    const marks = new Map<string, SpecMarks>([['a', aiMarks], ['c', aiMarks]]);
+    const marks = new Map<string, SpecMarks>([['a', aiMarksWithExtras], ['c', aiMarks]]);
     const items = planRefresh(
       [offeredOf(a), offeredOf(b), offeredOf(c)],
       [a, b, c],
