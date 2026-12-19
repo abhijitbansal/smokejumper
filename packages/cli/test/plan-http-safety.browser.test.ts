@@ -78,3 +78,87 @@ describe('plan with http.headers never requests a logout or delete path', () => 
     expect(r.stderr).not.toContain(WHY);
   });
 });
+
+// A redirect hop is not handed to a browser route (D304 (8)), so a page that the server redirects into a logout or delete
+// path would reach it with the header. The visit asks the page by hand first, hop by hop, as the link probe of `run` does.
+describe('a page that redirects into a logout or delete path (R1)', () => {
+  const token = randomUUID();
+  const REDIRECT_WHY = (path: string) => `it redirects to a logout or delete path (${path}), which a run that sends http.headers or http.credentials never requests`;
+  let app: TestServer;
+  beforeAll(async () => {
+    app = await startServer({
+      routes: {
+        '/': respond.html(page('<a href="/bye">bye</a> <a href="/gone">gone</a> <a href="/ok/">ok</a>')),
+        '/ok/': respond.html(page('<p>Ok</p>')),
+        '/bye': (req, res) => respond.redirect('/logout')(req, res),
+        '/gone': (req, res) => respond.redirect(`/account/delete/${token}`)(req, res),
+        '/js-gone': respond.html(page("<p>One moment</p><script>setTimeout(() => { location.href = '/gone'; }, 50);</script>")),
+        '/logout': respond.html(page('<p>Logged out</p>')),
+        [`/account/delete/${token}`]: respond.html(page('<p>Deleted</p>')),
+      },
+    });
+  });
+  afterAll(() => app.close());
+  beforeEach(() => {
+    app.requests.length = 0;
+  });
+
+  const hits = (prefix: string) => app.requests.filter((q) => q.url.startsWith(prefix)).length;
+  const project = (http: string) =>
+    tempProject(
+      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440]${http} });\n` },
+      { linkCli: true },
+    );
+  const BEARER = ", http: { headers: { authorization: 'Bearer t' } }";
+
+  it('plan --all never sends the header to the path the redirect leads to, names the page, and plans the others', async () => {
+    const r = await runCli(['plan', '--all', '--no-model'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(0);
+    expect(hits('/logout')).toBe(0);
+    expect(hits('/account/delete')).toBe(0);
+    expect(app.requests.find((q) => q.url === '/bye')?.headers.authorization).toBe('Bearer t'); // positive control: the page itself was asked, with the header
+    expect(app.requests.find((q) => q.url === '/ok/')?.headers.authorization).toBe('Bearer t');
+    expect(r.stderr).toContain(`warning: skipped /bye: ${REDIRECT_WHY('/logout')}\n`);
+    expect(r.stderr).toContain(`warning: skipped /gone: ${REDIRECT_WHY('/account/delete/REDACTED')}\n`);
+    expect(r.stderr).not.toContain(token);
+  });
+
+  it('plan <route> refuses a route that redirects into one, exit 2', async () => {
+    const r = await runCli(['plan', '/bye', '--no-model'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: cannot plan /bye: ${REDIRECT_WHY('/logout')}\n`);
+    expect(hits('/logout')).toBe(0);
+    expect(app.requests.find((q) => q.url === '/bye')?.headers.authorization).toBe('Bearer t');
+  });
+
+  it('plan <route> does not take a page as the destructive path a script and a redirect left it on (a hop the probe could not see)', async () => {
+    const r = await runCli(['plan', '/js-gone', '--no-model'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: cannot plan /js-gone: ${REDIRECT_WHY('/account/delete/REDACTED')}\n`);
+    expect(r.stderr).not.toContain(token);
+  });
+
+  it('plan --pack <route> refuses it the same way', async () => {
+    const r = await runCli(['plan', '/bye', '--pack'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(REDIRECT_WHY('/logout'));
+    expect(hits('/logout')).toBe(0);
+  });
+
+  it('routes --crawl never requests it and does not list the path it leads to', async () => {
+    const r = await runCli(['routes', '--crawl', '--json'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(0);
+    expect(hits('/logout')).toBe(0);
+    expect(r.stdout).toContain('"/ok"'); // positive control: the crawl ran
+    expect(r.stdout).not.toContain('/logout');
+    expect(r.stderr).toContain(`warning: skipped /bye: ${REDIRECT_WHY('/logout')}\n`);
+  });
+
+  it('without a header or credential the same page is followed to its end as in 0.2 (control)', async () => {
+    // /gone, not /bye: the built-in exclude `**/logout*` refuses a page that lands on /logout in every run
+    const r = await runCli(['plan', '/gone', '--no-model'], { cwd: await project('') });
+    expect(r.code).toBe(0);
+    expect(hits('/account/delete')).toBeGreaterThan(0);
+    expect(r.stderr).not.toContain('it redirects to a logout or delete path');
+  });
+});

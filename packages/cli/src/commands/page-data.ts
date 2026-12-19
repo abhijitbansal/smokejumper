@@ -1,15 +1,18 @@
 import {
+  apiContextOptions,
   captureAriaSnapshot,
+  createLinkStatusCache,
   createSkippedPaths,
   guardDestructiveRequests,
   guardOrigin,
   hasHttpAccess,
   httpContextOptions,
   isDestructivePath,
+  maskPath,
   sendAccessTo,
 } from '@smokejumper/core';
 import type { HttpOptions } from '@smokejumper/spec';
-import type { Browser } from 'playwright';
+import { request as pwRequest, type Browser } from 'playwright';
 
 export interface Crawled {
   url: string;
@@ -29,6 +32,27 @@ export const OFF_ORIGIN_ERROR = 'redirected to another origin';
  */
 export const DESTRUCTIVE_WITH_ACCESS = 'it is a logout or delete path, which a run that sends http.headers or http.credentials never requests';
 
+/** The start of the `error` of a page whose redirect chain leads into a logout or delete path (R1); the path follows, masked. */
+export const REDIRECTS_INTO_DESTRUCTIVE = 'it redirects to a logout or delete path';
+const redirectsIntoDestructive = (pathname: string): string =>
+  `${REDIRECTS_INTO_DESTRUCTIVE} (${maskPath(pathname)}), which a run that sends http.headers or http.credentials never requests`;
+
+/**
+ * The path that a redirect from `url` leads into when it is a logout or delete path, else undefined. The browser does not
+ * hand a redirect hop to a route, so the guard of the context cannot stop it: the page is asked by hand first, hop by hop,
+ * with the same probe `run` uses for a link (`createLinkStatusCache` with the core list). The probe sends the page's
+ * origin its `http` options, never a request to a hop on the list, and leaves the chain at the first other origin.
+ */
+async function destructiveHopOf(url: string, http: HttpOptions | undefined): Promise<string | undefined> {
+  const api = await pwRequest.newContext(apiContextOptions(http, new URL(url).origin));
+  try {
+    const status = await createLinkStatusCache(api, { skip: (hop) => isDestructivePath(hop.pathname) }).check(url);
+    return status.skipped && status.finalUrl !== undefined ? new URL(status.finalUrl).pathname : undefined;
+  } finally {
+    await api.dispose();
+  }
+}
+
 /**
  * Loads `url` in a context of its own. With `http.headers` or `http.credentials` the page is never a logout or delete path
  * (the caller refuses it first, and it is refused here too) and the context never requests one for the page, as a pass of
@@ -42,6 +66,10 @@ export async function visit(
 ): Promise<Crawled | { status: number | null; error?: string }> {
   const carriesAccess = hasHttpAccess(http);
   if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
+  if (carriesAccess) {
+    const hop = await destructiveHopOf(url, http);
+    if (hop !== undefined) return { status: null, error: redirectsIntoDestructive(hop) };
+  }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...httpContextOptions(http) });
   try {
     // the protected preview's headers and credentials go to the visited page's origin only (D154)
@@ -67,6 +95,8 @@ export async function visit(
     const foreign = guard.foreignOrigin(page);
     if (foreign !== null) return elsewhere(foreign);
     const final = new URL(page.url());
+    // a script that moved the page into a redirect chain is not seen by the probe above: the page is at least never taken as that path
+    if (carriesAccess && isDestructivePath(final.pathname)) return { status: null, error: redirectsIntoDestructive(final.pathname) };
     return {
       url: page.url(),
       pathname: final.pathname.length > 1 ? final.pathname.replace(/\/+$/, '') : final.pathname,

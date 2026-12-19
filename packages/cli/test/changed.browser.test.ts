@@ -296,6 +296,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
         '/brand-new': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><html lang="en"><head><title>Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example</title></head><body><main><h1>Brand new</h1></main></body></html>'); },
         '/account/delete': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Delete your account</h1>')); },
         '/logout': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Logged out</h1>')); },
+        '/bye': (q, r) => respond.redirect('/logout')(q, r),
       },
     });
     fake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify({ purpose: 'Model drafted purpose.', flows: [], invariants: [] }), { prompt_tokens: 300, completion_tokens: 40 }) }));
@@ -358,6 +359,19 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       expect(site.requests.find((q) => q.url === '/brand-new')?.headers.authorization).toBe('Bearer t'); // positive control
       expect(report.warnings).toContain(`no draft for /account/delete: ${WHY}`);
       expect(report.warnings).toContain(`no draft for /logout: ${WHY}`);
+    });
+
+    it('a new route that the server redirects into one is not followed there when http.headers are sent: no draft, a warning that says why (R1)', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      for (const p of ['brand-new', 'bye']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/logout')).toBe(0);
+      expect(site.requests.find((q) => q.url === '/bye')?.headers.authorization).toBe('Bearer t'); // positive control: the page was asked
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+      expect(report.warnings).toContain('no draft for /bye: it redirects to a logout or delete path (/logout), which a run that sends http.headers or http.credentials never requests');
     });
 
     it('is visited and drafted as before when nothing is sent with the request (control, 0.2 behaviour)', async () => {
