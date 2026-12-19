@@ -11,6 +11,23 @@ export {
   type RefreshKey,
   type SpecRefreshPatch,
 } from './refresh';
+export {
+  cleanMarkDetail,
+  LEGEND_BEGIN,
+  LEGEND_END,
+  legendText,
+  MARKED_KEYS,
+  markText,
+  ownerOf,
+  readMarks,
+  withLegend,
+  writeMarks,
+  type FieldMark,
+  type FieldSource,
+  type FileKind,
+  type MarkedKey,
+  type SpecMarks,
+} from './spec-comments';
 export { listSpecIds, loadSpecs } from './load';
 export { serializeSpec, specEntry } from './serialize';
 export { routeMatches, specFileName, specIdForRoute, isDynamicRoute } from './routes';

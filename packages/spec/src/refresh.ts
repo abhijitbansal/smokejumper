@@ -29,8 +29,8 @@ export class SpecRefreshError extends SpecError {
 }
 
 const REFRESH_SET: ReadonlySet<string> = new Set(REFRESH_KEYS);
-const TO_STRING = { lineWidth: 0 } as const;
-const YAML_OPTIONS = { prettyErrors: false, uniqueKeys: true } as const;
+export const TO_STRING = { lineWidth: 0 } as const;
+export const YAML_OPTIONS = { prettyErrors: false, uniqueKeys: true } as const;
 
 const fail = (file: string, message: string): SpecRefreshError => new SpecRefreshError(message, { file });
 const wasNotWritten = (message: string): string => `${message}; nothing was written`;
@@ -98,7 +98,7 @@ const joinComments = (...parts: Array<string | null | undefined>): string => par
 
 // ---- the transform ---------------------------------------------------------------------------------------------
 
-const keyText = (pair: Pair): string | undefined => (isScalar(pair.key) ? (pair.key.source ?? String(pair.key.value)) : undefined);
+export const keyText = (pair: Pair): string | undefined => (isScalar(pair.key) ? (pair.key.source ?? String(pair.key.value)) : undefined);
 
 const toJS = (doc: Document, node: unknown): unknown => (isNode(node) ? node.toJS(doc) : node);
 
@@ -214,7 +214,7 @@ function render(doc: Document, file: string, id: string): string {
  * The comment lines of a document by text, counted. A blank comment line is not counted. The legend block and the
  * `# from:` marks of Task 2A are comments like the rest: a refresh never rewrites them, so they are counted too.
  */
-function commentCounts(doc: Document): Map<string, number> {
+export function commentCounts(doc: Document): Map<string, number> {
   const lines = [...commentLines(doc.commentBefore)];
   collectComments(doc.contents, lines);
   lines.push(...commentLines(doc.comment));
@@ -326,7 +326,7 @@ export function refreshSpecsYaml(text: string, id: string, patch: SpecRefreshPat
 
 // ---- .md -------------------------------------------------------------------------------------------------------
 
-interface MarkdownParts {
+export interface MarkdownParts {
   /** The BOM, the opening `---` line and its line ending, as they are. */
   head: string;
   eol: string;
@@ -337,7 +337,7 @@ interface MarkdownParts {
 }
 
 /** `parseSpec`'s rule for the frontmatter (a `---` first line, the first later `---` line closes it), on the bytes. */
-function splitMarkdown(text: string, file: string): MarkdownParts {
+export function splitMarkdown(text: string, file: string): MarkdownParts {
   const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
   const s = text.slice(bom.length);
   const spans: Array<{ start: number; end: number; next: number }> = [];

@@ -175,6 +175,65 @@ The write is a temp file, a check, then a rename: `plan` reads `specs.yaml`, wri
 
 A spec without `status`, or with `status: draft`, runs like any other and its findings are reported, but none of them gates, so a draft never fails CI. This applies in `run` and to crawled pages that match the spec. Because that is quiet, a `run` that includes drafts adds one warning to `report.warnings` (shown by `--verbose`, in `report.json` and in the PR comment's Warnings table): `N of M specs are status: draft, so their findings do not gate; set status: approved on the ones that should`. Set `status: approved` in a pull request once the spec and its suppressions are right; from then on its new findings gate.
 
+## Comments in a spec file
+
+Every spec file the tool writes or refreshes carries a legend, a block of comment lines at the top that says what each key is for, and a short `# from:` mark on each field a tool filled. Both are comments: no check reads them, and they change no value of the spec. The legend is the first lines of a compact file (then one empty line) and the first lines inside the front matter of a `.md` spec, the same text in both kinds of file. Its first line starts `# --- smokejumper legend:` and says the block is rewritten and your other comments are kept; its last line starts `# --- end of the` and closes it. Between the two lines it reads:
+
+```yaml
+# `# from: ai` and `# from: plan` mark a value a tool wrote: a refresh may change it in a draft.
+# `# from: you`, or no mark, marks a value of yours: a refresh proposes a change and never makes it.
+# route: the page's path. Filled by plan. A refresh never changes it.
+# url: the path and query to load. Filled by plan. A refresh never changes it.
+# purpose: what the page is for. Filled by plan or the AI review. A refresh may change it.
+# summary: what the page shows and does. Filled by plan or the AI review. A refresh may change it.
+# criticality: high, normal or low. Filled by plan or the AI review. A refresh may change it.
+# tags: labels that group routes. Filled by plan or the AI review. A refresh may change them.
+# auth: a key of the config's auth: the sign-in this page needs. Yours; no refresh changes it.
+# viewports: widths to test, when not the config default. Yours; no refresh changes it.
+# sources: code globs for the impact map. Filled by plan. A refresh never changes it.
+# flows: steps run on the page. Filled by plan or the AI review. A refresh may change them.
+# invariants: facts the judge checks. Filled by plan or the AI review. A refresh may change them.
+# checks: suppressions of findings for this page. Yours; no refresh changes it.
+# budgets: performance limits for this page. Yours; no refresh changes it.
+# status: draft or approved; only approved specs gate. Filled by plan. A refresh never changes it.
+# reviewed: written by the CLI when an AI refresh changed the spec. Do not edit.
+# notes: yours (a compact entry), or the text under the front matter. No refresh changes it.
+```
+
+**The block from the first marker line to the last is rewritten** each time the tool writes the file, so a line you change there is lost at the next write; put your own words anywhere else. The legend is found by the two marker lines, as text: the first line of the file that is not empty must be the begin line (in a `.md` spec, the first such line inside the front matter), and the end line is the first later one, with only `#` lines between. A begin line with no end line is not a legend, so the current one is added above it and no line is removed. Your comments above the first key stay where they are, under the legend.
+
+### The marks
+
+A mark is the comment on the field's value, because that is where the YAML library keeps a comment:
+
+```yaml
+home:
+  route: / # from: plan
+  purpose: Home page with the grid # the landing page # from: ai (claude-code, 2026-12-19)
+  tags: [ shop ] # from: plan skeleton
+  invariants:
+    # from: you
+    - The grid shows products
+```
+
+| Mark | Meaning |
+| --- | --- |
+| `# from: ai (claude-code, 2026-12-19)` | the AI review wrote the value; the text in brackets (the harness or model and the day) is for a reader and is cut to one line of 80 characters, with `#`, `(`, `)` and control characters turned into spaces |
+| `# from: plan` | `plan` wrote the value from the code or the pages |
+| `# from: plan skeleton` | `plan` wrote the value from its skeleton, with no AI |
+| `# from: you` | the value is yours; a detail may say how it became yours (`# from: you (accepted an AI proposal, 2026-12-19)`) |
+
+A one-line value (text, number, `[ a, b ]`, `{}`) keeps the mark on its own line. A block list or block map keeps it as the first line under the key, also when a person typed it on the key's line. Your words and the mark share one comment: the mark is the last ` # from: ...` part of its last line, and every word before it is yours and is never changed. In a block value the mark is a whole line of its own. A `# from:` text with another word after `from:` (`# from: the old wiki`) is your comment, not a mark, and so is a mark-looking text in the comment above a key or inside a quoted value. Two marks on one value that name different sources read as `you`.
+
+Only these keys carry a mark: `route`, `url`, `purpose`, `summary`, `criticality`, `tags`, `sources`, `flows`, `invariants`, `status`. `reviewed` is the stamp itself, and `auth`, `viewports`, `checks` and `budgets` are never filled by a tool, so none of them has one.
+
+### Who owns a field
+
+- A field marked `# from: ai`, `# from: plan` or `# from: plan skeleton` is the tool's: a refresh may change it in a draft.
+- A field marked `# from: you`, or with no mark, is yours: a refresh proposes a change and never makes it. A spec written before 0.3 has no marks, so every field it already has is yours; a refresh writes in place only the keys it does not have yet.
+- A key the spec does not have is nobody's.
+- To keep a field as it is, write `# from: you` on it, or delete the mark. To hand it back to the review, write `# from: ai`.
+
 ## Suppressions
 
 `checks` holds per-route suppressions, one list per check:
