@@ -294,6 +294,8 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       routes: {
         '/': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<p>home</p>')); },
         '/brand-new': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><html lang="en"><head><title>Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example</title></head><body><main><h1>Brand new</h1></main></body></html>'); },
+        '/account/delete': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Delete your account</h1>')); },
+        '/logout': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Logged out</h1>')); },
       },
     });
     fake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify({ purpose: 'Model drafted purpose.', flows: [], invariants: [] }), { prompt_tokens: 300, completion_tokens: 40 }) }));
@@ -333,6 +335,41 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(md.replace(/<pre>[\s\S]*?<\/pre>/, '')).not.toMatch(/https?:\/\/[^\u200B]/);
     expect(report.summary.exitCode).toBe(0);
     expect(report.summary.gating).toBe(0);
+  });
+
+  // D304: the visit of a new route sends http.headers like a run does, so it never asks for a logout or delete path with them
+  describe('a new route on a logout or delete path', () => {
+    const WHY = 'it is a logout or delete path, which a run that sends http.headers or http.credentials never requests';
+    const hits = (path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+    const newPages = async (dir: string) => {
+      for (const p of ['brand-new', 'account/delete', 'logout']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+    };
+
+    it('is not visited when http.headers are sent: no draft, a warning that says why, and the ordinary new route is drafted with the header', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      await newPages(dir);
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/account/delete')).toBe(0);
+      expect(hits('/logout')).toBe(0);
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+      expect(site.requests.find((q) => q.url === '/brand-new')?.headers.authorization).toBe('Bearer t'); // positive control
+      expect(report.warnings).toContain(`no draft for /account/delete: ${WHY}`);
+      expect(report.warnings).toContain(`no draft for /logout: ${WHY}`);
+    });
+
+    it('is visited and drafted as before when nothing is sent with the request (control, 0.2 behaviour)', async () => {
+      const dir = await make();
+      await newPages(dir);
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/account/delete')).toBeGreaterThan(0);
+      expect(report.drafts.map((d: { route: string }) => d.route)).toEqual(expect.arrayContaining(['/account/delete', '/brand-new']));
+      expect(report.warnings.filter((w: string) => w.includes(WHY))).toEqual([]);
+    });
   });
 
   it('a dynamic new route is listed as needing a concrete url and gets no draft', async () => {

@@ -1,10 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { draftSpec, type ModelClient } from '@smokejumper/ai';
-import type { ReportDraft } from '@smokejumper/core';
-import { resolveSpecUrl, serializeSpec, specFileName, type ResolvedConfig } from '@smokejumper/spec';
+import { DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
+import { matchesExcludeGlobs, resolveSpecUrl, serializeSpec, specFileName, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
-import { OFF_ORIGIN_ERROR, visit } from './page-data';
+import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, visit } from './page-data';
 
 /**
  * The URL a draft visits for a new route. The impact step reports a route as the browser sees it, with
@@ -58,8 +58,19 @@ export async function draftNewRoutes(opts: {
   const texts: Record<string, string> = {};
   const warnings: string[] = [];
   const taken = new Set<string>();
-  const concrete = opts.routes.filter((r) => !/\[.+\]/.test(r));
-  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route),opts.client !== null, opts.config.http) })));
+  // A visit that sends http.headers or http.credentials never asks for a logout or delete path, nor for an excluded one (D304)
+  const carriesAccess = hasHttpAccess(opts.config.http);
+  const excludes = [...DEFAULT_EXCLUDES, ...opts.config.crawl.exclude];
+  const concrete = opts.routes.filter((route) => {
+    if (/\[.+\]/.test(route)) return false;
+    if (!carriesAccess) return true;
+    const { pathname } = new URL(draftUrl(opts.baseURL, route));
+    if (isDestructivePath(pathname)) warnings.push(`no draft for ${route}: ${DESTRUCTIVE_WITH_ACCESS}`);
+    else if (matchesExcludeGlobs(excludes, pathname)) warnings.push(`no draft for ${route}: it matches an exclude glob (a built-in exclude or crawl.exclude), so it is not visited`);
+    else return true;
+    return false;
+  });
+  const visited = await Promise.all(concrete.map(async (route) => ({ route, page: await visit(opts.browser, draftUrl(opts.baseURL, route), opts.client !== null, opts.config.http) })));
   // a route that lands on another origin is not the app's page: no draft of it, and the reason is reported (D151)
   const pages = visited.filter(({ route, page }) => {
     const error = 'error' in page ? page.error : undefined;

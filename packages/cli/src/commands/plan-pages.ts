@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { DEFAULT_EXCLUDES, InfraError, redactText } from '@smokejumper/core';
+import { DEFAULT_EXCLUDES, hasHttpAccess, InfraError, isDestructivePath, maskPath, redactText } from '@smokejumper/core';
 import {
   applyEnvHeaders,
   loadConfig,
@@ -14,7 +14,7 @@ import type { Browser } from 'playwright';
 import type { Io } from '../io';
 import { plainLine, redactTyped } from '../text';
 import { draftSpecUrl, draftUrl } from './drafts';
-import { OFF_ORIGIN_ERROR, visit, type Crawled } from './page-data';
+import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, visit, type Crawled } from './page-data';
 import type { GlobalOptions } from './shared';
 
 // The part of `plan` that reads the app: which pages a route or `--all` selects and how each is visited. `plan` drafts
@@ -63,6 +63,9 @@ const excludingGlob = (excludes: readonly string[], pathname: string): string | 
 const excludedMessage = (pathname: string, glob: string): string =>
   `cannot plan ${redactText(pathname)}: it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited`;
 
+/** The refusal of a page on a logout or delete path when http.headers or http.credentials would go with the request (D304). */
+const destructiveMessage = (pathname: string): string => `cannot plan ${maskPath(pathname)}: ${DESTRUCTIVE_WITH_ACCESS}`;
+
 /** A page `plan` read is refused when it lies outside the base path or on an excluded path (a redirect can land there). */
 function refusal(prefix: string, excludes: readonly string[], pathname: string): string | null {
   if (!isInBase(prefix, pathname)) return redirectedOutside(prefix);
@@ -96,8 +99,12 @@ export async function crawlAll(
   const excludes = excludesOf(config);
   // a page outside the base path is not the app being planned (D230)
   const prefix = basePathOf(start.href);
+  // a crawl that sends http.headers or http.credentials never requests a logout or delete path, as a run does (D304)
+  const carriesAccess = hasHttpAccess(config.http);
+  if (carriesAccess && isDestructivePath(start.pathname)) throw new InfraError(destructiveMessage(start.pathname));
   const startGlob = excludingGlob(excludes, start.pathname);
   if (startGlob !== undefined) throw new InfraError(excludedMessage(start.pathname, startGlob));
+  const unrequested = new Map<string, SkippedPage>();
   // links are visited as written, so `/about` and `/about/` are two visits, and one page when they are the same page
   const seen = new Set<string>([start.href]);
   const pages: Crawled[] = [];
@@ -134,7 +141,13 @@ export async function crawlAll(
           continue;
         }
         if (u.origin !== start.origin || (u.protocol !== 'http:' && u.protocol !== 'https:')) continue;
-        if (!isInBase(prefix, u.pathname) || matchesExcludeGlobs(excludes, u.pathname) || seen.has(u.href)) continue;
+        if (!isInBase(prefix, u.pathname)) continue;
+        if (carriesAccess && isDestructivePath(u.pathname)) {
+          const target = maskPath(trimSlash(u.pathname));
+          unrequested.set(target, { target, why: DESTRUCTIVE_WITH_ACCESS });
+          continue;
+        }
+        if (matchesExcludeGlobs(excludes, u.pathname) || seen.has(u.href)) continue;
         seen.add(u.href);
         found.push(u.href);
       }
@@ -142,10 +155,9 @@ export async function crawlAll(
     frontier = found.sort();
   }
   // a form of a link that failed while the other form of the same page was read is not a lost page
-  const skipped = failed
-    .filter((f) => !pages.some((p) => p.pathname === f.path))
-    .map((f) => f.skip)
-    .sort((a, b) => a.target.localeCompare(b.target));
+  const skipped = [...failed.filter((f) => !pages.some((p) => p.pathname === f.path)).map((f) => f.skip), ...unrequested.values()].sort((a, b) =>
+    a.target.localeCompare(b.target),
+  );
   return { pages: pages.sort((a, b) => a.pathname.localeCompare(b.pathname)), skipped };
 }
 
@@ -317,6 +329,9 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
     return { error: `${redactTyped(typed)} is ${why}`, why };
   }
   const excludes = excludesOf(config);
+  if (hasHttpAccess(config.http) && isDestructivePath(url.pathname)) {
+    return { error: destructiveMessage(url.pathname), why: DESTRUCTIVE_WITH_ACCESS };
+  }
   const glob = excludingGlob(excludes, url.pathname);
   if (glob !== undefined) return { error: excludedMessage(url.pathname, glob), why: `it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited` };
   const visited = await visit(browser, url.href, withScreenshot, config.http);
