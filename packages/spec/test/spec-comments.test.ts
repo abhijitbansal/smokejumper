@@ -383,6 +383,38 @@ describe('the comment guard', () => {
     });
   });
 
+  describe('a .md spec that does not parse', () => {
+    // `criticality: bogus` makes parseSpec throw a SpecError whose message names a line; the legend and a mark shift it.
+    const BAD_MD = '---\nroute: /\npurpose: P\ncriticality: bogus\nstatus: draft\n---\nbody\n';
+    const BAD_MD_BLOCK = '---\nroute: /\npurpose: P\ninvariants:\n  - a\ncriticality: bogus\nstatus: draft\n---\nbody\n';
+    const badGuard = (before: string, next: string) => () => checkCommentChange(before, next, 'md', MD_FILE);
+
+    it('has a parse error that names a line (the setup is real)', () => {
+      expect(() => parseSpec(BAD_MD, MD_FILE, ROOT)).toThrow(/home\.md:\d+:/);
+    });
+
+    it('takes a legend whose lines move the error', () => {
+      const next = withLegend(BAD_MD, 'md', MD_FILE);
+      expect(next.startsWith(`---\n${LEGEND_BEGIN}\n`)).toBe(true);
+      expect(next).toContain('criticality: bogus');
+    });
+
+    it('takes a mark that adds a line above the error', () => {
+      const next = writeMarks(BAD_MD_BLOCK, 'md', { invariants: { source: 'you' } }, MD_FILE);
+      expect(next).toContain('# from: you');
+      expect(next.split('\n').length).toBeGreaterThan(BAD_MD_BLOCK.split('\n').length);
+    });
+
+    it('still refuses a result that changed the error', () => {
+      const next = withLegend(BAD_MD, 'md', MD_FILE);
+      expect(badGuard(BAD_MD, next.replace('criticality: bogus\n', ''))).toThrow('would change the spec; nothing was written');    });
+
+    it('positive control: a valid spec still takes the legend', () => {
+      const good = '---\nroute: /\npurpose: P\ncriticality: high\nstatus: draft\n---\nbody\n';
+      expect(() => withLegend(good, 'md', MD_FILE)).not.toThrow();
+    });
+  });
+
   it('refuses a .md result that changed the body', () => {
     const md = '---\nroute: /\npurpose: P\n---\nbody\n';
     const next = writeMarks(md, 'md', { purpose: { source: 'ai' } }, MD_FILE);

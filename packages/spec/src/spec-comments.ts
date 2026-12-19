@@ -1,6 +1,7 @@
 import { basename, dirname, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { type Document, isCollection, isMap, isNode, isScalar, type Node, parseDocument, type YAMLMap } from 'yaml';
+import { SpecError } from './errors';
 import { parseSpec } from './parse';
 import { commentCounts, keyText, splitMarkdown, SpecRefreshError, TO_STRING, YAML_OPTIONS } from './refresh';
 import { SPEC_KEY_ORDER } from './schema';
@@ -370,7 +371,7 @@ function parsedSpecs(text: string, kind: FileKind, file: string): Parsed {
     const r = parseSpecsYaml(text, file, dirname(resolve(file)));
     return { specs: r.specs.map((s) => ({ id: s.id, frontmatter: s.frontmatter, body: s.body })), errors: r.errors.map(withoutPosition) };
   } catch (e) {
-    return { failure: (e as Error).message };
+    return { failure: e instanceof SpecError ? withoutPosition(e) : (e as Error).message };
   }
 }
 
