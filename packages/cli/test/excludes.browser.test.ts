@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { latestRun, page, runCli, tempProject } from './helpers';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';import { latestRun, page, runCli, tempProject } from './helpers';
 
 describe('config crawl.exclude', () => {
   let server: TestServer;
@@ -94,5 +93,119 @@ describe('config crawl.exclude and a link written with a trailing slash (D230)',
     await runCli(['crawl', `${site.url}/links`, '--viewports', '1440'], { cwd });
     expect(requested()).toContain('/admin/');
     expect(requested()).toContain('/drafts/q1/');
+  });
+});
+
+describe('signed-in safety', () => {
+  const DESTRUCTIVE = ['/users/sign_out', '/Account/LogOff', '/account/delete', '/logout'];
+  /** An `InfraError` (the crawl cannot start) ends the CLI with exit code 2 (`guarded` in `commands/shared.ts`). */
+  const EXCLUDED_START_CODE = 2;
+  /** The saved sign-in: one cookie for 127.0.0.1 (cookies are not port-scoped, so it reaches every loopback server). */
+  const STATE = `${JSON.stringify({ cookies: [{ name: 'sj_session', value: 'abc', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`;
+
+  let app: TestServer;
+  let elsewhere: TestServer;
+  beforeAll(async () => {
+    elsewhere = await startServer({ routes: { '/pixel.png': respond.text(200, 'x', 'image/png') } });
+    app = await startServer({
+      routes: {
+        '/': respond.html(
+          page(
+            '<a href="/users/sign_out">out</a> <a href="/Account/LogOff">off</a> <a href="/account/delete">delete</a> <a href="/bye">bye</a> <a href="/blog/how-to-delete-x">post</a> <a href="/about">about</a>',
+          ),
+        ),
+        '/bye': respond.redirect('/logout'),
+        '/blog/how-to-delete-x': respond.html(page('<p>A post.</p>')),
+        '/about': respond.html(page('<p>About.</p>')),
+        '/prefetch': respond.html(
+          page(`<img src="${elsewhere.url}/pixel.png" alt="px"><script>fetch('/api/auth/signout?_rsc=1'); fetch('/api/ok');</script>`),
+        ),
+        '/api/ok': respond.json(200, { ok: true }),
+        '/api/auth/signout': respond.json(200, { signedOut: true }),
+      },
+    });
+  });
+  afterAll(async () => {
+    await app.close();
+    await elsewhere.close();
+  });
+  beforeEach(() => {
+    app.requests.length = 0;
+    elsewhere.requests.length = 0;
+  });
+
+  /** How many HEAD and GET requests the app saw for exactly `pathname` (query ignored). */
+  const hits = (pathname: string) => {
+    const seen = app.requests.filter((q) => q.url.split('?')[0] === pathname);
+    return { HEAD: seen.filter((q) => q.method === 'HEAD').length, GET: seen.filter((q) => q.method === 'GET').length };
+  };
+  const headersSeen = (server: TestServer, pathname: string) =>
+    server.requests.filter((q) => q.url.split('?')[0] === pathname).at(-1)?.headers ?? {};
+
+  /** A project with one spec for `spec`; `auth` makes the spec sign in with the saved state, `headers` go in `http.headers`. */
+  const project = (opts: { auth: boolean; headers?: Record<string, string>; spec: string }) =>
+    tempProject(
+      {
+        'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440], auth: { user: { storageState: 'auth/user.json' } }${opts.headers ? `, http: { headers: ${JSON.stringify(opts.headers)} }` : ''} });\n`,
+        'auth/user.json': STATE,
+        'smokejumper/specs/page.md': `---\nroute: ${opts.spec}\npurpose: page\nstatus: approved\n${opts.auth ? 'auth: user\n' : ''}---\n`,
+      },
+      { linkCli: true },
+    );
+
+  it('a signed-in spec run sends no request to a destructive path', async () => {
+    const cwd = await project({ auth: true, spec: '/' });
+    const r = await runCli(['run', '--json', '--no-model'], { cwd });
+    const report = JSON.parse(r.stdout);
+    for (const p of DESTRUCTIVE) expect(hits(p), p).toEqual({ HEAD: 0, GET: 0 });
+    const post = hits('/blog/how-to-delete-x'); // positive control: a path that only contains the word is still probed
+    expect(post.HEAD + post.GET).toBeGreaterThan(0);
+    expect(hits('/about').HEAD + hits('/about').GET).toBeGreaterThan(0);
+    expect(report.findings.filter((f: { source: string }) => f.source === 'broken-links')).toEqual([]);
+  });
+
+  it('a pass that sends http.headers skips destructive links', async () => {
+    const cwd = await project({ auth: false, headers: { authorization: 'Bearer t' }, spec: '/' });
+    await runCli(['run', '--json', '--no-model'], { cwd });
+    for (const p of DESTRUCTIVE) expect(hits(p), p).toEqual({ HEAD: 0, GET: 0 });
+    expect(hits('/about').HEAD + hits('/about').GET).toBeGreaterThan(0); // positive control: the check ran
+  });
+
+  it('an anonymous run still probes /account/delete (0.2 behaviour)', async () => {
+    const cwd = await project({ auth: false, spec: '/' });
+    await runCli(['run', '--json', '--no-model'], { cwd });
+    expect(hits('/account/delete').HEAD).toBe(1);
+  });
+
+  it('a signed-in pass aborts a script request to a destructive path on its own origin', async () => {
+    // the page runs fetch('/api/auth/signout?_rsc=1') and fetch('/api/ok') on load
+    const cwd = await project({ auth: true, spec: '/prefetch' });
+    await runCli(['run', '--json', '--no-model'], { cwd });
+    expect(hits('/api/auth/signout')).toEqual({ HEAD: 0, GET: 0 });
+    expect(hits('/api/ok').GET).toBe(1); // positive control: other requests continue
+  });
+
+  it('an anonymous pass lets the same script request through (0.2 behaviour)', async () => {
+    const cwd = await project({ auth: false, spec: '/prefetch' });
+    await runCli(['run', '--json', '--no-model'], { cwd });
+    expect(hits('/api/auth/signout').GET).toBe(1);
+  });
+
+  it('the guard leaves the http.headers route working: the header reaches the page origin and no other', async () => {
+    // /prefetch also loads an image from a second loopback server; both servers record the headers they saw
+    const cwd = await project({ auth: false, headers: { 'x-bypass': 't' }, spec: '/prefetch' });
+    await runCli(['run', '--json', '--no-model'], { cwd });
+    expect(headersSeen(app, '/api/ok')['x-bypass']).toBe('t');
+    expect(elsewhere.requests.map((q) => q.url)).toContain('/pixel.png'); // positive control: the image was requested
+    expect(headersSeen(elsewhere, '/pixel.png')['x-bypass']).toBeUndefined();
+    expect(hits('/api/auth/signout')).toEqual({ HEAD: 0, GET: 0 }); // and the guard is on for a headers-only run
+  });
+
+  it('a signed-in crawl whose start URL redirects to /logout stops with a clear error', async () => {
+    const cwd = await project({ auth: true, spec: '/bye' });
+    const r = await runCli(['crawl', `${app.url}/bye`, '--json'], { cwd });
+    expect(r.code).toBe(EXCLUDED_START_CODE);
+    expect(r.stderr).toContain(`cannot crawl ${app.url}/bye: it redirects to /logout, which a signed-in run never requests`);
+    expect(hits('/logout')).toEqual({ HEAD: 0, GET: 0 });
   });
 });

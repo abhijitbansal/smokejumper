@@ -58,6 +58,12 @@ export interface CheckContext {
   readonly phase: () => string;
   readonly links: LinkStatusCache;
   readonly excludes: readonly string[];
+  /**
+   * Whether a link to `pathname` is left alone: an exclude glob matches it, or the pass carries credentials (a saved
+   * sign-in, http access) and the path is a logout or delete path (`isDestructivePath`). A check that requests or
+   * follows links asks this before it requests one.
+   */
+  readonly isSkippedPath: (pathname: string) => boolean;
   /** Origins of an API on another host (config `apiOrigins`): failed fetch and XHR requests to them are reported like same-origin ones. */
   readonly apiOrigins?: readonly string[];
   /** `checks.duplicate-requests.crossOrigin: true`: duplicate-requests also counts requests to any other origin. */
@@ -271,6 +277,11 @@ export interface PageResult {
   /** The Lighthouse run of this route (`--lighthouse`), on the narrowest page entry for mobile and the widest for desktop. Advisory. */
   lighthouse?: LighthouseSummary;
   skipped?: 'time';
+  /**
+   * Pathnames (no query, masked by `maskPath`, sorted, distinct) this pass did not request because it carries
+   * credentials and they are logout or delete paths. Absent when none.
+   */
+  skippedPaths?: string[];
   /** Ids of the checks that threw in `collect` or `evaluate` on this pass (D140). Absent when every check completed. */
   incomplete?: string[];
 }

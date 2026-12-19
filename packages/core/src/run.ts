@@ -12,6 +12,7 @@ import {
   type HttpOptions,
   type Spec,
 } from '@smokejumper/spec';
+import { isDestructivePath, maskPath } from './destructive-paths';
 import { InfraError, RunInterruptedError } from './errors';
 import { apiContextOptions, httpContextOptions } from './http-access';
 import { createLinkStatusCache } from './link-status';
@@ -94,6 +95,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     return `${unique}@${width}`;
   };
 
+  const skipDestructive = (url: URL): boolean => isDestructivePath(url.pathname);
+
   const authFor = (name: string | undefined) => {
     const key = name ?? 'none';
     let p = caches.get(key);
@@ -107,8 +110,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // Probes of the app under test carry the http options; a probe of any other origin (a spec page on another
         // site, D154) goes through a context that has none, so a secret never reaches it.
         const plain = await pwRequest.newContext({ ...(storageState ? { storageState } : {}), ...httpContextOptions(plan.http) });
+        // A cache that carries credentials never requests a logout or delete path, nor a redirect hop into one: a saved
+        // sign-in (the state file is in `plain`, so the `without` cache below carries cookies too) or the http access of a
+        // `secured` cache. Only a cache with neither keeps its 0.2 requests.
+        const guardOptions = name !== undefined ? { skip: skipDestructive } : {};
         // With no header and no credential there is nothing to keep from another origin: one context serves them all.
-        if (!hasAccess) return { api: plain, links: createLinkStatusCache(plain) };
+        if (!hasAccess) return { api: plain, links: createLinkStatusCache(plain, guardOptions) };
         // One context per trusted origin: its Basic credentials are tied to that origin, so a crawl that moves to
         // `www.` or `https` needs its own (F9). The origin of `baseURL` is made now, so a failure ends the run here;
         // another trusted origin is made when its first probe asks.
@@ -118,7 +125,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           if (!entry) {
             entry = pwRequest
               .newContext({ ...(storageState ? { storageState } : {}), ...apiContextOptions(plan.http, origin) })
-              .then((context) => ({ context, cache: createLinkStatusCache(context) }));
+              .then((context) => ({ context, cache: createLinkStatusCache(context, { skip: skipDestructive }) }));
             secured.set(origin, entry);
           }
           return entry;
@@ -129,7 +136,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           await plain.dispose();
           throw e;
         }
-        const without = createLinkStatusCache(plain);
+        const without = createLinkStatusCache(plain, guardOptions);
         const links: LinkStatusCache = {
           check: async (url) => {
             // a URL that does not parse goes to the plain probe, which answers it as a failed request (F19)
@@ -167,6 +174,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const trustedOrigins = new Set([new URL(plan.baseURL).origin]);
   const httpFor = (url: string): HttpOptions | undefined =>
     plan.http !== undefined && trustedOrigins.has(new URL(url).origin) ? plan.http : undefined;
+  // Whether the pages of `url` get a header or a credential from `http`: the test `sendAccessTo` makes before it sends them.
+  const sendsAccessTo = (url: string): boolean => {
+    const http = httpFor(url);
+    return http !== undefined && (Object.keys(http.headers ?? {}).length > 0 || http.credentials !== undefined);
+  };
   // The origins a crawl moved away from (D145, D179): a link to one of them is the same app, so it is mapped onto the
   // crawl origin instead of being dropped as another origin.
   const movedFrom = new Set<string>();
@@ -271,6 +283,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(plan.security ? { security: plan.security } : {}),
         devServer: plan.devServer,
         links,
+        // a pass with a saved sign-in, or one that sends http access, never requests a logout or delete path
+        ...(state !== undefined || sendsAccessTo(job.url) ? { guardDestructive: true } : {}),
         excludes: plan.excludes,
         runDir: plan.runDir,
         key,
@@ -328,6 +342,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         devServer: plan.devServer,
         links,
+        ...(state !== undefined || sendsAccessTo(url) ? { guardDestructive: true } : {}),
         excludes: plan.excludes,
         runDir: plan.runDir,
         key,
@@ -425,6 +440,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       const widest = Math.max(...crawl.viewports);
       const visited = new Set<string>();
       let capped = 0;
+      // Pathnames (masked) that admission did not request: a destructive link, or a probe that stopped at a destructive hop.
+      // The pages' own `skippedPaths` join them in the outcome.
+      const skippedByAdmission = new Set<string>();
 
       const isExcluded = (pathname: string): boolean => matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
 
@@ -441,12 +459,23 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         const pathname = new URL(url).pathname;
         const spec = specForPath(plan.specs, pathname);
         const { links } = await authFor(spec?.frontmatter.auth);
+        // A link is probed and visited with the sign-in of its own spec, or the http access of the crawl's origin: when
+        // it carries credentials a logout or delete path is not requested, as in the page pass that found the link.
+        const guarded = spec?.frontmatter.auth !== undefined || (hasAccess && trustedOrigins.has(origin));
+        const destructive = guarded && isDestructivePath(pathname);
+        if (destructive && !isStart) {
+          skippedByAdmission.add(maskPath(pathname));
+          return null;
+        }
         if (isExcluded(pathname)) {
           if (isStart) {
             // a crawl that starts on an excluded path would visit nothing and read as a pass
             throw new InfraError(`cannot crawl ${url}: the start path ${pathname} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
           }
           return null;
+        }
+        if (destructive) {
+          throw new InfraError(`cannot crawl ${url}: the start path ${maskPath(pathname)} is a logout or delete path, which a signed-in run never requests`);
         }
         let res = await links.check(url);
         // A start URL that the probe saw leave its origin: another scheme or a `www.` change of the same site moves the
@@ -501,6 +530,18 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             // an origin the user typed stays trusted even when a chain comes back to it over http
             `crawl origin ${origin} was reached by a downgrade from https to http${hasAccess && !trustedOrigins.has(origin) ? '; http.headers and http.credentials are not sent to it' : ''}`,
           );
+        }
+        // A probe that stopped before a hop into a logout or delete path (`/bye` to `/logout`) has no body to judge, and
+        // nothing was requested at that hop: a link is not visited, a start URL has nothing to crawl.
+        if (res.skipped) {
+          const skippedPath = maskPath(new URL(res.finalUrl ?? url).pathname);
+          if (isStart) {
+            throw new InfraError(
+              `cannot crawl ${url}: it redirects to ${skippedPath}, which a signed-in run never requests (logout and delete paths are skipped)`,
+            );
+          }
+          skippedByAdmission.add(skippedPath);
+          return null;
         }
         const html = (res.contentType ?? '').toLowerCase().includes('html');
         // a probe that stopped at an off-origin redirect has no body to judge; the landing checks below decide

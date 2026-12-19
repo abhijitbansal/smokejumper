@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import type { ChecksConfig } from '@smokejumper/spec';
-import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
+import { createLinkStatusCache, isDestructivePath, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { frontHttps } from '../../../test/helpers/https-front';
 import { startServer, type ServerOptions, type TestServer } from '../../../test/helpers/static-server';
@@ -25,6 +25,8 @@ export interface RunOptions {
   /** Open the page as `https://localhost:<port>`, served from the same plain server (`frontHttps`). */
   https?: boolean;
   server?: TestServer;
+  /** The pass carries credentials (a saved sign-in, http access): destructive paths are never requested, and its link probe skips them as `run.ts` makes it do. */
+  guardDestructive?: boolean;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
 }
 
@@ -41,6 +43,7 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
   const server = await startServer({ dir: pagesDir, ...serverOpts });
   const api: APIRequestContext = await pwRequest.newContext();
   const links = createLinkStatusCache(api);
+  const guardedLinks = createLinkStatusCache(api, { skip: (u) => isDestructivePath(u.pathname) });
   return {
     browser,
     server,
@@ -56,7 +59,8 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         checks: opts.checks,
         ...(opts.checksConfig ? { checksConfig: opts.checksConfig } : {}),
         devServer: opts.devServer ?? false,
-        links,
+        links: opts.guardDestructive === true ? guardedLinks : links,
+        ...(opts.guardDestructive === true ? { guardDestructive: true } : {}),
         excludes: opts.excludes ?? [],
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
         ...(opts.perf ? { perf: opts.perf } : {}),

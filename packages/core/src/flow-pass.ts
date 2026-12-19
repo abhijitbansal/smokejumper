@@ -1,7 +1,8 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { DEFAULT_LOGIN_PATHS, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
+import { DEFAULT_LOGIN_PATHS, matchesExcludeGlobs, resolveSpecUrl, type ChecksConfig, type Flow, type HttpOptions, type Spec } from '@smokejumper/spec';
+import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, recordSkippedProbes } from './destructive-paths';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, saveJudgeInput } from './judge-input';
@@ -50,6 +51,8 @@ export interface FlowPassInput {
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
+  /** The pass carries credentials: see `PagePassInput.guardDestructive`. The flow pass collects no links, so the guard is the browser route and the checks' `isSkippedPath`. */
+  guardDestructive?: boolean;
   runDir: string;
   key: string;
   flows: FlowExecutor;
@@ -90,6 +93,10 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
   const settleMs = input.timeouts?.settleMs ?? 500;
   const viewport = viewportFor(input.width);
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
+  const guard = input.guardDestructive === true;
+  const skippedPaths = createSkippedPaths();
+  const links = recordSkippedProbes(input.links, skippedPaths);
+  const isSkippedPath = (pathname: string): boolean => matchesExcludeGlobs(excludes, pathname) || (guard && isDestructivePath(pathname));
   await Promise.all(['screenshots', 'requests', 'traces'].map((d) => mkdir(join(input.runDir, d), { recursive: true })));
 
   const context = await input.browser.newContext({
@@ -103,6 +110,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     // tracing first: sendAccessTo sets the credentials, and a trace writes the options it starts with out in clear
     await context.tracing.start({ screenshots: true, snapshots: true });
     await sendAccessTo(context, input.http, new URL(url).origin);
+    if (guard) await guardDestructiveRequests(context, new URL(url).origin, skippedPaths);
     await input.onContext?.(context);
     let phase = 'load';
     // Each attempt gets its own page and its own check sessions, so a request that failed during a
@@ -126,8 +134,9 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
             suppressions: suppressionsFor(input.checksConfig, plugin.id),
             devServer: input.devServer,
             phase: () => phase,
-            links: input.links,
+            links,
             excludes,
+            isSkippedPath,
             ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
             ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
           }),
@@ -372,6 +381,8 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     if (screenshot) result.screenshot = screenshot;
     if (hasReal) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
+    const skipped = skippedPaths.list();
+    if (skipped) result.skippedPaths = skipped;
     return { page: result, findings, flows: [...flows, ...unrun], judgments, judgeInputs, warnings };
   } finally {
     await context.close();

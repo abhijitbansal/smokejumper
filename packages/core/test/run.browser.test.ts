@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -2280,6 +2281,110 @@ describe('executeRun', () => {
       ).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(InfraError);
       expect((err as Error).message).toMatch(new RegExp(`${path}.*excluded`));
+    });
+  });
+
+  describe('signed-in safety: a pass with a saved sign-in never requests a destructive path', () => {
+    const DESTRUCTIVE = ['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out'];
+    const SIGNED_IN = `${JSON.stringify({ cookies: [{ name: 'sj_session', value: 'abc', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`;
+    /** A check that probes `/bye` through the link cache of the pass of `/`, as broken-links probes the links of a page. */
+    const probeBye: CheckPlugin = {
+      id: 'broken-links',
+      listener: false,
+      create: (ctx) => ({
+        async setup() {},
+        async collect() {
+          if (new URL(ctx.url).pathname === '/') await ctx.links.check(`${ctx.origin}/bye`);
+        },
+        async evaluate(): Promise<RawFinding[]> {
+          return [];
+        },
+      }),
+    };
+    const requestedPaths = (site: TestServer) => site.requests.map((q) => q.url.split('?')[0]);
+    const homeSite = () =>
+      startServer({
+        routes: {
+          '/': page('Home', '<a href="/users/sign_out">out</a> <a href="/Account/LogOff">off</a> <a href="/account/delete">delete</a> <a href="/bye">bye</a> <a href="/about">about</a>'),
+          '/bye': respond.redirect('/logout'),
+          '/about': page('About'),
+        },
+      });
+
+    /**
+     * A crawl of `site` from `startPath`; the page of each of `routes` has a spec that signs in with a state file when
+     * `signedIn`. A link is probed with the sign-in of the spec of its own path, so every path the test follows has one.
+     */
+    const crawl = async (site: TestServer, startPath: string, signedIn: boolean, routes: string[] = [startPath]) => {
+      await fresh();
+      const stateFile = join(root, 'state.json');
+      await writeFile(stateFile, SIGNED_IN);
+      const specs = routes.map((route, i) => mkSpec(`s${i}`, `route: ${route}\npurpose: p\n${signedIn ? 'auth: user\n' : ''}status: approved`));
+      return executeRun(
+        basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}${startPath}`, maxPages: 10, excludes: [], viewports: [1440] } }),
+        { checks: [probeBye], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+      );
+    };
+
+    it('visits /about, requests no destructive path, and records every path it did not request on the page', async () => {
+      const site = await homeSite();
+      try {
+        const outcome = await crawl(site, '/', true, ['/', '/about', '/bye']);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+        for (const p of DESTRUCTIVE) expect(requestedPaths(site), p).not.toContain(p);
+        expect(requestedPaths(site)).toContain('/about'); // positive control: the crawl ran
+        expect(requestedPaths(site)).toContain('/bye'); // the probe of the redirecting link ran, and stopped at its second hop
+        expect(outcome.pages[0]!.skippedPaths).toEqual(['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out']);
+        expect(outcome.pages[1]!.skippedPaths).toBeUndefined();
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('an anonymous crawl of the same site keeps its 0.2 requests and records nothing (control)', async () => {
+      const site = await homeSite();
+      try {
+        const outcome = await crawl(site, '/', false);
+        expect(requestedPaths(site)).toContain('/account/delete');
+        expect(requestedPaths(site)).toContain('/Account/LogOff');
+        for (const p of outcome.pages) expect(p.skippedPaths, p.url).toBeUndefined();
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('records /unsubscribe/<token> once as /unsubscribe/REDACTED and keeps both tokens out of the outcome', async () => {
+      const tokenA = `${randomUUID()}`.replace(/-/g, '');
+      const tokenB = `${randomUUID()}`.replace(/-/g, '');
+      expect([tokenA.length, tokenB.length]).toEqual([32, 32]);
+      const site = await startServer({
+        routes: { '/mail': page('Mail', `<a href="/unsubscribe/${tokenA}">a</a> <a href="/unsubscribe/${tokenB}">b</a>`) },
+      });
+      try {
+        const outcome = await crawl(site, '/mail', true);
+        expect(outcome.pages.map((p) => p.skippedPaths)).toEqual([['/unsubscribe/REDACTED']]);
+        expect(requestedPaths(site).some((p) => p.startsWith('/unsubscribe'))).toBe(false);
+        const text = JSON.stringify(outcome);
+        expect(text).not.toContain(tokenA);
+        expect(text).not.toContain(tokenB);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a signed-in crawl whose start URL redirects into a destructive path is an InfraError that names it and requests nothing there', async () => {
+      const site = await homeSite();
+      try {
+        const err = await crawl(site, '/bye', true).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(InfraError);
+        expect((err as Error).message).toBe(
+          `cannot crawl ${site.url}/bye: it redirects to /logout, which a signed-in run never requests (logout and delete paths are skipped)`,
+        );
+        expect(requestedPaths(site)).not.toContain('/logout');
+        expect(requestedPaths(site)).toContain('/bye'); // positive control: the start URL itself was probed
+      } finally {
+        await site.close();
+      }
     });
   });
 });

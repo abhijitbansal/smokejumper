@@ -1,6 +1,6 @@
 import type { Page } from 'playwright';
 import type { CheckContext, CheckPlugin, CheckSession, RawFinding } from '@smokejumper/core';
-import { matchesExcludeGlobs, matchesPathGlobs, type Suppression } from '@smokejumper/spec';
+import { matchesPathGlobs, type Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 
 const CONCURRENCY = 6;
@@ -47,20 +47,23 @@ class BrokenLinksSession implements CheckSession {
     const refs: LinkRef[] = [];
     for (const f of found) {
       const u = new URL(f.url);
-      if (matchesExcludeGlobs(this.ctx.excludes, u.pathname)) continue;
+      // an exclude glob, or (a pass with credentials) a logout or delete path: the link is not requested
+      if (this.ctx.isSkippedPath(u.pathname)) continue;
       refs.push({ url: f.url, path: u.pathname + u.search, selector: f.selector });
     }
-    const checked: Checked[] = new Array(refs.length);
+    const checked: Array<Checked | undefined> = new Array(refs.length);
     let next = 0;
     const worker = async (): Promise<void> => {
       for (let i = next++; i < refs.length; i = next++) {
         const ref = refs[i] as LinkRef;
         const res = await this.ctx.links.check(ref.url);
+        // a probe that stopped before a destructive hop did not check the link: no finding either way
+        if (res.skipped) continue;
         checked[i] = { ...ref, status: res.status, ...(res.error !== undefined ? { error: res.error } : {}) };
       }
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, refs.length) }, worker));
-    this.checked = checked;
+    this.checked = checked.filter((c): c is Checked => c !== undefined);
   }
 
   async evaluate(): Promise<RawFinding[]> {

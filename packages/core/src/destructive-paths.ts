@@ -1,4 +1,6 @@
+import type { BrowserContext } from 'playwright';
 import { redactText } from './redact';
+import type { LinkStatusCache } from './types';
 
 /** Path words a signed-in run never requests: a path segment that starts with one (after decoding) is destructive. */
 export const DESTRUCTIVE_WORDS = ['logout', 'logoff', 'signout', 'signoff', 'delete', 'destroy', 'deactivate', 'unsubscribe'] as const;
@@ -37,4 +39,54 @@ export function maskPath(pathname: string): string {
     .map((segment) => (TOKEN_RUN.test(segment) ? 'REDACTED' : segment))
     .join('/');
   return masked.slice(0, MAX_MASKED_PATH);
+}
+
+/** The pathnames a pass did not request because of the safety list: each masked when added, listed sorted and distinct. */
+export interface SkippedPaths {
+  add(pathname: string): void;
+  /** Absent (undefined) when nothing was skipped, so a pass that skipped nothing carries no field. */
+  list(): string[] | undefined;
+}
+
+export function createSkippedPaths(): SkippedPaths {
+  const seen = new Set<string>();
+  return {
+    add: (pathname) => void seen.add(maskPath(pathname)),
+    list: () => (seen.size === 0 ? undefined : [...seen].sort()),
+  };
+}
+
+/**
+ * `links` that notes the pathname of every probe the cache ended with `skipped`, whoever asked: a check that probes a
+ * link whose redirect leads into a destructive path gets the wrapped cache and the hop is recorded all the same.
+ */
+export function recordSkippedProbes(links: LinkStatusCache, skipped: SkippedPaths): LinkStatusCache {
+  return {
+    check: async (url) => {
+      const status = await links.check(url);
+      if (status.skipped && status.finalUrl !== undefined) skipped.add(new URL(status.finalUrl).pathname);
+      return status;
+    },
+  };
+}
+
+/**
+ * Ends every request of `context` to `origin` whose path is destructive (a framework prefetch of a sign-out link, a
+ * script navigation) and passes every other request on with `route.fallback()`, never `route.continue()`: the newest
+ * route runs first, and `continue()` would skip the header route of `sendAccessTo` and a test context's blocker.
+ * Playwright does not hand a redirect hop to a route, so a request the server redirects into a destructive path is not
+ * stopped. Playwright turns the browser's HTTP cache off for a context that has a route.
+ */
+export async function guardDestructiveRequests(context: BrowserContext, origin: string, skipped: SkippedPaths): Promise<void> {
+  await context.route('**/*', (route) => {
+    let url: URL;
+    try {
+      url = new URL(route.request().url());
+    } catch {
+      return route.fallback();
+    }
+    if (url.origin !== origin || !isDestructivePath(url.pathname)) return route.fallback();
+    skipped.add(url.pathname);
+    return route.abort('blockedbyclient');
+  });
 }

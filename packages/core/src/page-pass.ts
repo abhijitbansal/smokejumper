@@ -5,6 +5,7 @@ import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesExcludeGlobs,type ChecksConfig,
 import { captureAriaSnapshot } from './aria';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
+import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, recordSkippedProbes } from './destructive-paths';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import type { PerfContext } from './perf';
 import { STALL_WARNING_PREFIX } from './pass-warnings';
@@ -107,6 +108,12 @@ export interface PagePassInput {
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
+  /**
+   * The pass carries credentials (a saved sign-in, or `http.headers` or `http.credentials` sent to the page's origin): it
+   * requests no logout or delete path. Its link list leaves them out, its checks are told (`isSkippedPath`), and its
+   * browser context ends a request to one. Absent means off, the 0.2 behaviour.
+   */
+  guardDestructive?: boolean;
   runDir: string;
   key: string;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number };
@@ -169,6 +176,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
   const viewport = viewportFor(input.width);
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
   const origin = new URL(input.url).origin;
+  const guard = input.guardDestructive === true;
+  const skippedPaths = createSkippedPaths();
+  const links = recordSkippedProbes(input.links, skippedPaths);
+  const isSkippedPath = (pathname: string): boolean => matchesExcludeGlobs(excludes, pathname) || (guard && isDestructivePath(pathname));
 
   await Promise.all(
     ['screenshots', 'requests', 'traces'].map((d) => mkdir(join(input.runDir, d), { recursive: true })),
@@ -185,6 +196,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     // tracing first: sendAccessTo sets the credentials, and a trace writes the options it starts with out in clear
     await context.tracing.start({ screenshots: true, snapshots: true });
     await sendAccessTo(context, input.http, origin);
+    if (guard) await guardDestructiveRequests(context, origin, skippedPaths);
     await input.onContext?.(context);
     // Each attempt gets its own page and its own check sessions, so a request that failed during a
     // discarded attempt never reaches a check's findings or the request log (D139).
@@ -206,8 +218,9 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           suppressions: suppressionsFor(input.checksConfig, plugin.id),
           devServer: input.devServer,
           phase: () => 'load',
-          links: input.links,
+          links,
           excludes,
+          isSkippedPath,
           ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
           ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
           requests: () => attemptRecorder.entries,
@@ -402,7 +415,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       }
     }
 
-    let links: string[] = [];
+    let pageLinks: string[] = [];
     if (navigated && landing === null && !stalled) {
       try {
         const hrefs = await bounded(
@@ -422,9 +435,14 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
           u.hash = '';
           if (matchesExcludeGlobs(excludes, u.pathname)) continue;
+          // a link to a logout or delete path is neither probed nor crawled by a pass with credentials; the report names it
+          if (guard && isDestructivePath(u.pathname)) {
+            skippedPaths.add(u.pathname);
+            continue;
+          }
           seen.add(u.href);
         }
-        links = [...seen];
+        pageLinks = [...seen];
       } catch (e) {
         if (e instanceof ReadTimeout) await stall('the links');
         else if (!stalled) warnings.push(`could not read links: ${(e as Error).message.split('\n')[0]}`);
@@ -546,7 +564,9 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     if (snapshot) result.snapshot = snapshot;
     if (traceSaved) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
-    return { page: result, findings, links, warnings };
+    const skipped = skippedPaths.list();
+    if (skipped) result.skippedPaths = skipped;
+    return { page: result, findings, links: pageLinks, warnings };
   } finally {
     // a context of a page that is stuck may not close either: the pass ends without it rather than never
     await bounded(context.close(), readMs).catch((e: unknown) => {

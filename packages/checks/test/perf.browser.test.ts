@@ -555,6 +555,7 @@ describe('perf check', () => {
         phase: () => 'load',
         links: { check: async () => ({ status: 200, method: 'GET' as const }) },
         excludes: [],
+        isSkippedPath: () => false,
       };
       const logged: RequestLogEntry[] = [{ method: 'GET', url: `${url}.js`, status: 200, resourceType: 'script', phase: 'load', transferBytes: 400_000 }];
 
