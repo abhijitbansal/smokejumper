@@ -22,7 +22,7 @@ export function hangingCheck(): HangingCheck {
       }),
   };
   const browser = {
-    newContext: async () => ({ newPage: async () => page, close: async () => {} }),
+    newContext: async () => ({ route: async () => {}, newPage: async () => page, close: async () => {} }),
     close: async () => {
       log.closed += 1;
       release();

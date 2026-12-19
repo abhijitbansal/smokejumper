@@ -4,6 +4,7 @@ import type { Browser } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
+import { preflightSignIn } from '../src/auth/preflight';
 import { shouldVerify, verifyBeforeSave, verifySignIn } from '../src/auth/verify';
 
 const STATE_OK = {
@@ -163,6 +164,8 @@ describe('verifySignIn', () => {
       ({
         isConnected: () => connected,
         newContext: async () => ({
+          // the sign-out guard of the visit
+          route: async () => {},
           newPage: async () => ({
             goto: async () => ({ status: () => 200 }),
             url: () => 'http://127.0.0.1:1/app',
@@ -324,6 +327,46 @@ describe('verifyBeforeSave', () => {
     const outcome = await verifyBeforeSave({ launch, baseURL: 'http://127.0.0.1:1/app', state: STATE_OK, loginPaths });
 
     expect(outcome).toStrictEqual({ kind: 'unconfirmed', why: 'no-browser' });
+  });
+});
+
+// The check loads baseURL with the person's own session, and the preflight loads it with the config's access headers: a
+// page that fetches a sign-out path on load (a framework prefetch, a script) must not reach the server from either.
+describe('a visit of baseURL sends no request to a sign-out path', () => {
+  const SIGNOUT = '/api/auth/signout';
+  /** a page that asks for a sign-out path and, as a control, for an ordinary path, both as soon as it loads */
+  async function startPrefetching(): Promise<TestServer> {
+    const server = await startServer({
+      routes: {
+        '/app': respond.html(`<script>fetch('/ping'); fetch('${SIGNOUT}?_rsc=1'); fetch('${SIGNOUT}', { method: 'POST' })</script>`),
+        '/ping': respond.status(200, 'ok'),
+        [SIGNOUT]: respond.status(200, 'signed out'),
+      },
+    });
+    servers.push(server);
+    return server;
+  }
+  const paths = (server: TestServer): string[] => server.requests.map((r) => r.url.split('?')[0] as string);
+
+  it('the check after the copy asks the page and its ordinary request with the cookie, and the sign-out path never', async () => {
+    const server = await startPrefetching();
+
+    const outcome = await verify(server, '/app', STATE_OK);
+
+    expect(outcome.kind).toBe('ok');
+    // positive control: the page ran, and its own request carried the copied session
+    expect(server.requests.filter((r) => r.url === '/ping').map((r) => r.headers.cookie)).toEqual(['sid=ok']);
+    expect(paths(server)).not.toContain(SIGNOUT);
+  });
+
+  it('the preflight asks the page and its ordinary request, and the sign-out path never', async () => {
+    const server = await startPrefetching();
+
+    const found = await preflightSignIn({ baseURL: `${server.url}/app`, loginPaths, launch: connectBrowser });
+
+    expect(found).toEqual({ kind: 'open' });
+    expect(paths(server)).toContain('/ping');
+    expect(paths(server)).not.toContain(SIGNOUT);
   });
 });
 

@@ -1,7 +1,7 @@
 // The visit of baseURL with no cookie, before `auth from-chrome` asks Chrome for anything (D306). It is advice for the
 // person and the agent, never a gate: nothing thrown by the browser leaves this module, and nothing here changes what is saved.
 import type { Browser } from 'playwright';
-import { classifyLanding, httpContextOptions, sendAccessTo } from '@smokejumper/core';
+import { classifyLanding, createSkippedPaths, guardDestructiveRequests, httpContextOptions, sendAccessTo } from '@smokejumper/core';
 import type { HttpOptions } from '@smokejumper/spec';
 import { NETWORK_IDLE_MS, offsiteRefusal } from './verify';
 
@@ -53,6 +53,8 @@ export async function preflightSignIn(input: {
     const context = await browser.newContext(httpContextOptions(http));
     try {
       await sendAccessTo(context, http, new URL(baseURL).origin);
+      // no cookie here, but the config's headers go with every request to baseURL: the same guard as the check after the copy
+      await guardDestructiveRequests(context, new URL(baseURL).origin, createSkippedPaths(), { allowNavigationTo: baseURL });
       const page = await context.newPage();
       const response = await page.goto(baseURL, { waitUntil: 'load', timeout: timeoutMs });
       const status = response?.status();

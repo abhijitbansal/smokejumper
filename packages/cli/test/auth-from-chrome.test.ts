@@ -251,6 +251,7 @@ describe('the check before saving', () => {
     const lost = async (): Promise<Browser> =>
       ({
         newContext: async () => ({
+          route: async () => {},
           newPage: async () => ({
             goto: async () => {
               throw new Error(`Target closed ${MARKER}`);
@@ -313,7 +314,7 @@ function visiting(landedUrl: string, status = 200): { launch: () => Promise<Brow
       ({
         newContext: async (options: Record<string, unknown>) => {
           contexts.push(options);
-          return { newPage: async () => page, storageState: async () => ({ cookies: [], origins: [] }), close: async () => {} };
+          return { route: async () => {}, newPage: async () => page, storageState: async () => ({ cookies: [], origins: [] }), close: async () => {} };
         },
         close: async () => {},
         isConnected: () => true,
@@ -449,7 +450,12 @@ const landingAt =
       waitForLoadState: async () => {},
     };
     return {
-      newContext: async () => ({ newPage: async () => page, storageState: async () => ({ cookies: [], origins: [] }), close: async () => {} }),
+      newContext: async () => ({
+        route: async () => {},
+        newPage: async () => page,
+        storageState: async () => ({ cookies: [], origins: [] }),
+        close: async () => {},
+      }),
       close: async () => {},
       isConnected: () => true,
     } as unknown as Browser;
@@ -499,7 +505,7 @@ const unreachable = async (): Promise<Browser> => {
     },
   };
   return {
-    newContext: async () => ({ newPage: async () => page, close: async () => {} }),
+    newContext: async () => ({ route: async () => {}, newPage: async () => page, close: async () => {} }),
     close: async () => {},
     isConnected: () => true,
   } as unknown as Browser;
@@ -604,7 +610,7 @@ const answering =
       waitForLoadState: async () => {},
     };
     return {
-      newContext: async () => ({ newPage: async () => page, storageState: async () => held, close: async () => {} }),
+      newContext: async () => ({ route: async () => {}, newPage: async () => page, storageState: async () => held, close: async () => {} }),
       close: async () => {},
       isConnected: () => true,
     } as unknown as Browser;
@@ -1335,6 +1341,42 @@ describe('--default-port', () => {
     expect(r.stderr).not.toContain('using port');
   });
 
+  // A silence is not a refusal: the first Allow dialog may still be on screen, so a second WebSocket must never open.
+  it('does not try another port after a timeout, even with --default-port', async () => {
+    const asked: string[] = [];
+    const exits: number[] = [];
+    // the port of the file never answers; any other port is a Chrome that would allow
+    const silentOn51111 = reached((address) => (portOf(address) === 51111 ? new Promise<never>(() => {}) : fakeChromeOn(FAKE)(address)));
+    const f = fakeIo(await project(), { HOME: '/h' });
+    f.io.platform = 'darwin';
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let settled = false;
+    const done = run(
+      ['user', '--default-port'],
+      {
+        readFile: portFile(51111),
+        defaultPort: FAKE,
+        addressAt: fakeAddressAt({ [FAKE]: PRODUCT }),
+        exit: (code) => exits.push(code),
+        connect: (address) => (asked.push(address), silentOn51111.connect(address)),
+      },
+      f,
+    );
+    void done.then(() => (settled = true));
+
+    await silentOn51111.called;
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await done).toBe(1);
+    // positive control: it timed out waiting for the first port (the Allow dialog), not for lack of a second one to try
+    expect(f.stderr()).toContain(`error: Chrome did not allow the connection; nothing saved\n${NO_ANSWER}`);
+    expect(asked.map((a) => new URL(a).port)).toEqual(['51111']);
+    expect(f.stderr()).not.toContain('using port');
+    expect(exits).toEqual([1]);
+  });
+
   it('does not try another port when --endpoint was typed, even with --default-port', async () => {
     const r = await fromChrome({
       defaultPortFlag: true,
@@ -1353,6 +1395,55 @@ describe('--default-port', () => {
     expect(r.stderr).toContain(`error: ${CHROME_NOT_OPEN}\n`);
     expect(r.asked).toEqual([]);
     expect(r.stderr).not.toContain('using port');
+  });
+
+  // A typed --endpoint on a port that answers /json/version is a browser started with --remote-debugging-port: it copies the
+  // session with no Allow dialog, so the line before the copy must not promise one (D323).
+  const typedNoDialog = `Chrome: --endpoint answers at 127.0.0.1:${FAKE}: ${PRODUCT}. This browser may show no Allow dialog; the copy starts now.`;
+  it.each([
+    ['a bare port', String(FAKE)],
+    ['an http address', `http://127.0.0.1:${FAKE}`],
+    ['a ws address with no browser id', `ws://127.0.0.1:${FAKE}/devtools/browser`],
+  ])('a typed --endpoint (%s) that names its browser says no Allow dialog is coming, not "Chrome will ask"', async (_form, endpoint) => {
+    const r = await fromChrome({ endpoint });
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(typedNoDialog);
+    expect(r.stderr).not.toContain(ALLOW_PROMPT);
+    expect(r.asked.map((a) => new URL(a).port)).toEqual([String(FAKE)]);
+  });
+
+  it('a typed --endpoint whose port gives no address over http is the toggle: Chrome will ask, as before (control)', async () => {
+    const r = await fromChrome({ endpoint: String(FAKE), addressAt: fakeAddressAt({}) });
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(ALLOW_PROMPT);
+    expect(r.stderr).not.toContain('no Allow dialog');
+  });
+
+  it('a typed --endpoint with a browser id is connected to as it is and asks nothing over http: Chrome will ask (control)', async () => {
+    const r = await fromChrome({ endpoint: `ws://127.0.0.1:${FAKE}/devtools/browser/abc` });
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(ALLOW_PROMPT);
+    expect(r.addressesAsked).toEqual([]);
+  });
+
+  it('a typed --endpoint where nothing listens still says Chrome will ask, and then that Chrome is not open', async () => {
+    const r = await fromChrome({ endpoint: String(FAKE), addressAt: refusingAddressAt, connect: refusedOn(FAKE, fakeChromeOn(FAKE)) });
+
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(`${ALLOW_PROMPT}\nerror: ${CHROME_NOT_OPEN}`);
+  });
+
+  it('a typed --endpoint prints the browser name cut, redacted and on one line, as --default-port does', async () => {
+    const product = `Evil/1\n::error::boo https://ci:pw@host/x ${'x'.repeat(500)}`;
+    const r = await fromChrome({ endpoint: String(FAKE), addressAt: fakeAddressAt({ [FAKE]: product }) });
+
+    expect(r.stderr).toContain('Evil/1 ::error::boo');
+    expect(r.stderr).not.toContain('pw@');
+    expect(r.stderr).not.toContain('\n::error::boo');
+    expect(r.stderr).not.toContain('x'.repeat(81));
   });
 
   it('a product name from the browser is cut and never printed raw past 80 characters', async () => {

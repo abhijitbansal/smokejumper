@@ -194,6 +194,16 @@ function onThisComputer(named: string | undefined, asked: string): string {
 const PATH_WITHOUT_ID = '/devtools/browser';
 
 /**
+ * The address whose `/json/version` `openConnection` asks first for `endpoint`: an http: address as it is, a ws: one that
+ * names no browser id by its host. Null for a ws: address with an id, which is connected to as it is.
+ */
+export function versionAddress(endpoint: string): string | null {
+  const { protocol, host, pathname } = new URL(endpoint);
+  if (protocol === 'http:') return endpoint;
+  return pathname === PATH_WITHOUT_ID ? `http://${host}` : null;
+}
+
+/**
  * A connection to `endpoint`, with one WebSocket only: after a refusal there is no second one, because Chrome may show
  * its dialog again after a Deny, and a Deny cannot be told from a path that is not there. So an address is settled
  * first. An http: one is asked for its ws: address. A ws: one without a browser id is asked the same way, because a

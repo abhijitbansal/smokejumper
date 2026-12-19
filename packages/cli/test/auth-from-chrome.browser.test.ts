@@ -22,6 +22,8 @@ import { fakeIo, programWith } from './fake-io';
 import { runCli } from './helpers';
 
 const MARKER = 'SJ-MARKER-7f3a9c';
+/** said before the copy when the typed --endpoint is a browser that names itself over http */
+const NO_DIALOG = 'This browser may show no Allow dialog; the copy starts now.';
 const OLD = '{"old":true}';
 
 let chrome: Browser;
@@ -142,7 +144,10 @@ describe('auth from-chrome against a real browser', () => {
     expect(state.origins).toEqual([{ origin: server.url, localStorage: [{ name: 'sj_tok', value: MARKER }] }]);
     expect(state.cookies.filter((c: { domain: string }) => c.domain !== '127.0.0.1')).toEqual([]);
     expect((await stat(join(cwd, '.auth', 'user.json'))).mode & 0o777).toBe(0o600);
-    expect(result.stderr).toContain(ALLOW_PROMPT);
+    // the typed http address names its browser over /json/version, which only a --remote-debugging-port browser does: no
+    // dialog is promised (D323)
+    expect(result.stderr).toContain(NO_DIALOG);
+    expect(result.stderr).not.toContain(ALLOW_PROMPT);
     expect(result.stderr).toContain(TURN_OFF_HINT);
     expect(result.stdout + result.stderr).not.toContain(MARKER);
     // the preflight and the check asked for the page once each; the tab opened in Chrome sent nothing
@@ -251,7 +256,7 @@ describe('auth from-chrome says what baseURL does with no sign-in, before the Al
 
     const text = line();
     expect(result.stderr.indexOf(text)).toBeGreaterThanOrEqual(0);
-    expect(result.stderr.indexOf(text)).toBeLessThan(result.stderr.indexOf(ALLOW_PROMPT));
+    expect(result.stderr.indexOf(text)).toBeLessThan(result.stderr.indexOf(NO_DIALOG));
   });
 
   it('the preflight visit sends no cookie, though the person and the old state file have one; the check after the copy sends the copied one', async () => {

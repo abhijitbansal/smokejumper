@@ -1,7 +1,15 @@
 // Checks a new sign-in before it is saved (D277): one visit of baseURL in the bundled Chromium, with the state held in
 // memory. Nothing thrown by the browser leaves this module (D276): Playwright's error for a bad state quotes its cookie.
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { classifyLanding, httpContextOptions, isSameSiteMove, sendAccessTo, type StorageState } from '@smokejumper/core';
+import {
+  classifyLanding,
+  createSkippedPaths,
+  guardDestructiveRequests,
+  httpContextOptions,
+  isSameSiteMove,
+  sendAccessTo,
+  type StorageState,
+} from '@smokejumper/core';
 import { matchesPathGlobs, type HttpOptions } from '@smokejumper/spec';
 
 /** `landed` is the origin the visit ended at, for `offsite` and `moved`: never a path or a query. */
@@ -59,6 +67,8 @@ export async function verifySignIn(input: {
     try {
       context = await browser.newContext({ storageState: state, ...httpContextOptions(http) });
       await sendAccessTo(context, http, new URL(baseURL).origin);
+      // the page loads with the person's own session: a prefetch or a script of it must not log that session out (D323)
+      await guardDestructiveRequests(context, new URL(baseURL).origin, createSkippedPaths(), { allowNavigationTo: baseURL });
       page = await context.newPage();
     } catch {
       // the state itself could not be loaded: it is not saved (D277)

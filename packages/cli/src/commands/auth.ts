@@ -22,6 +22,7 @@ import {
   NothingSaved,
   PortFileUnreadable,
   READ_TIMEOUT_MS,
+  versionAddress,
   type AddressAt,
   type CdpConnect,
   type ChromeRead,
@@ -225,6 +226,20 @@ async function defaultPortLine(addressAt: AddressAt, port: number, lead: string)
   return version === null ? null : `Chrome: ${lead}: ${productName(version.product)}. ${NO_DIALOG}`;
 }
 
+/**
+ * What is said before the copy for a typed `--endpoint` that Chrome's remote-debugging toggle cannot be: a port that gives
+ * its address over http (`/json/version`) belongs to a browser started with `--remote-debugging-port`, which hands the
+ * session over with no Allow dialog. Null when the endpoint names a browser id, when nothing answers, or when the answer
+ * names no ws: address (the toggle's form).
+ */
+async function typedEndpointLine(addressAt: AddressAt, endpoint: string): Promise<string | null> {
+  const asked = versionAddress(endpoint);
+  if (asked === null) return null;
+  const version = await addressAt(asked).catch((): null => null);
+  if (!version?.ws?.startsWith('ws:')) return null;
+  return `Chrome: --endpoint answers at ${new URL(endpoint).host}: ${productName(version.product)}. ${NO_DIALOG}`;
+}
+
 /** Where Chrome listens, and how that was found; or the exit code after saying why it cannot be told. */
 function findEndpoint(
   typed: string | undefined,
@@ -338,6 +353,8 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
       const line = await defaultPortLine(deps.addressAt ?? browserVersionAt, port, `using port ${port} (DevToolsActivePort ${why})`);
       if (line === null) return refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT);
       expectation = line;
+    } else if (found.via === 'typed') {
+      expectation = (await typedEndpointLine(deps.addressAt ?? browserVersionAt, found.endpoint)) ?? ALLOW_PROMPT;
     }
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
