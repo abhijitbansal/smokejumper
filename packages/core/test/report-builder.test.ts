@@ -539,6 +539,22 @@ describe('what the run skipped (D304)', () => {
   });
 });
 
+describe('the sign-in a crawl used (D322)', () => {
+  const build = (over: Partial<RunOutcome>) => buildReport(outcome([], over), meta, { baseline: null, specs: [spec('a', 'approved')] });
+
+  it('writes run.crawlAuth with the name the outcome carries, and the schema keeps it', () => {
+    const report = build({ crawlAuth: 'user' });
+    expect(report.run.crawlAuth).toBe('user');
+    const parsed = ReportSchema.safeParse(report);
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.run.crawlAuth).toBe('user');
+  });
+
+  it('writes no run.crawlAuth when the outcome has none', () => {
+    expect('crawlAuth' in build({}).run).toBe(false);
+  });
+});
+
 const pageOf =(over: Partial<RunOutcome['pages'][number]> = {}): RunOutcome['pages'][number] => ({
   route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: {}, ...over,
 });

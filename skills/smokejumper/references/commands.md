@@ -116,7 +116,7 @@ Options:
 
 ## crawl
 
-For a site or a page with no spec. Add `--dev-server` against a development server, and use the origin of the config's `baseURL`, or the crawl runs anonymously.
+For a site or a page with no spec. Add `--dev-server` against a development server, and use the origin of the config's `baseURL`, or the crawl runs anonymously. Add `--auth <name>` to crawl signed in with a saved sign-in.
 
 ```text
 Usage: smokejumper crawl [options] <url>
@@ -137,6 +137,8 @@ Options:
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
+  --auth <name>      use this saved sign-in (a key of the config's auth) for
+                     every page
   --run-id <name>    file this run under <runsDir>/<name>/, a named group of
                      runs (also SMOKEJUMPER_RUN_ID)
   -h, --help         display help for command

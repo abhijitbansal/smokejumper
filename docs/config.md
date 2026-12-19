@@ -67,6 +67,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `crawl.maxPages` | integer | `50` | `crawl`, `plan`, `baseline --crawl` |
 | `crawl.sameOrigin` | `true` | `true` | validated only |
 | `crawl.exclude` | string[] | `[]` | `crawl`, `run`, `baseline`, `plan` |
+| `crawl.auth` | string | none | `crawl`, `baseline --crawl`: a key of `auth`; every crawled page is requested with that saved sign-in |
 | `baseline.file` | string | `'smokejumper/baseline.json'` | `baseline`, `run`, `crawl` |
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
@@ -215,6 +216,7 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 - `maxPages` (default 50, an integer from 1 to 1000): how many distinct URLs a crawl visits. `crawl --max-pages` overrides it for one crawl.
 - `sameOrigin`: only `true` is accepted. A crawl never leaves the origin it starts on; that is the start URL's origin, or the origin a scheme or `www.` redirect of the start URL moves it to.
+- `auth` (optional, a key of [`auth`](#auth); an unknown name is a config error that lists the accepted ones, `invalid config key "crawl.auth": unknown auth "x"; accepted: user`): every crawled page is requested with that saved sign-in, so a crawl of an app behind a login checks the pages and not the login page (D322). A page that a spec with its own `auth` covers keeps that spec's sign-in. It applies to a crawl of the config's `baseURL` origin, and to another origin only with `--project`; on any other crawl it is dropped and the anonymous notice says `(crawl.auth "<name>" is not used)`. `crawl --auth <name>` replaces it for one crawl. A crawl signed in this way follows the [signed-in safety](cli.md#signed-in-safety) list, writes `run.crawlAuth` in `report.json` and prints `crawling signed in as "<name>"` on stderr. The session can be logged out or rotated by the app mid-crawl (the pages after that gate as `redirected-to-login`), and the trace files hold the session cookie, so use a test account. See [cli.md](cli.md#crawl).
 - `exclude`: path globs added to the built-in `**/logout*`, `**/log-out*`, `**/signout*` and `**/sign-out*`. A path is matched with and without its leading slash, and `*` does not cross a `/`, so `**/logout*` matches `/logout` and `/account/logout` but not `/logout/now`. A link is matched as written and without its trailing slashes, so `/admin` excludes `/admin/` and `/admin/*` excludes `/admin/x/` (D230). A glob matches the full path of the page, base path included: under a `baseURL` of `https://host/app`, `/app/admin` or `**/admin` excludes `/app/admin/`, and `/admin` does not. A glob matches in any letter case, so `**/logout*` matches `/Logout` and `/admin/**` matches `/Admin/users` (changes D230). Excluded paths are never visited by a crawl and never requested by the broken-links check, in `crawl` and in `run`. A crawl names the links it did not visit for this reason in one warning, `excluded: N path(s) matched an exclude glob and were not visited: ...`.
 
 ### `baseline`

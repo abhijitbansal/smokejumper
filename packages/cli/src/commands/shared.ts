@@ -181,7 +181,7 @@ export interface ExecuteArgs {
   projectOrigin?: string;
   /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
   notices?: string[];
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
 }

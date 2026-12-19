@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest';
+import { prepareCrawl, type CrawlOptions } from '../src/commands/crawl';
+import type { ExecuteArgs } from '../src/commands/shared';
+import { fakeIo } from './fake-io';
+import { tempProject } from './helpers';
+
+const BASE = 'http://127.0.0.1:4010';
+const SECRET = 'cookie-value-that-must-never-be-printed';
+
+interface ProjectSpec {
+  /** names of the config's `auth` entries; each saves its state in `.auth/<name>.json` */
+  auth?: string[];
+  crawlAuth?: string;
+  /** cookie domains of the state file of every auth entry; absent writes no state file */
+  cookieDomains?: string[];
+  /** origins of the `localStorage` part of the state file */
+  storageOrigins?: string[];
+  /** written as the state file instead of JSON built from the two above */
+  rawState?: string;
+}
+
+/** A project directory with a config (plain `.mjs`, no CLI link needed) and, per auth name, a state file. */
+async function projectWith(p: ProjectSpec = {}): Promise<string> {
+  const names = p.auth ?? [];
+  const auth = Object.fromEntries(names.map((n) => [n, { storageState: `.auth/${n}.json` }]));
+  const config = { baseURL: BASE, ...(names.length > 0 ? { auth } : {}), ...(p.crawlAuth !== undefined ? { crawl: { auth: p.crawlAuth } } : {}) };
+  const files: Record<string, string> = { 'smokejumper.config.mjs': `export default ${JSON.stringify(config)};\n` };
+  for (const n of names) {
+    if (p.rawState !== undefined) files[`.auth/${n}.json`] = p.rawState;
+    else if (p.cookieDomains !== undefined || p.storageOrigins !== undefined) {
+      const cookies = (p.cookieDomains ?? []).map((domain) => ({ name: 'sid', value: SECRET, domain, path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }));
+      const origins = (p.storageOrigins ?? []).map((origin) => ({ origin, localStorage: [{ name: 'token', value: SECRET }] }));
+      files[`.auth/${n}.json`] = JSON.stringify({ cookies, origins });
+    }
+  }
+  return tempProject(files);
+}
+
+/** Calls prepareCrawl in `cwd` with a fake io. `result` is the exit code or what `executeAndReport` would run. */
+async function prepare(url: string, options: CrawlOptions, cwd: string): Promise<{ result: ExecuteArgs | number; stderr: string }> {
+  const f = fakeIo(cwd);
+  const result = await prepareCrawl(url, options, f.io);
+  return { result, stderr: f.stderr() };
+}
+
+const planOf = (r: { result: ExecuteArgs | number }): ExecuteArgs => {
+  if (typeof r.result === 'number') throw new Error(`prepareCrawl exited ${r.result}`);
+  return r.result;
+};
+
+describe('crawl --auth', () => {
+  it('exits 2 and lists the accepted names for an unknown auth', async () => {
+    const r = await prepare(`${BASE}/`, { auth: 'root' }, await projectWith({ auth: ['user', 'admin'] }));
+    expect(r.result).toBe(2);
+    expect(r.stderr).toBe('error: --auth "root": unknown auth; accepted: user, admin\n');
+  });
+
+  it('exits 2 and says no auth is configured when the config has none', async () => {
+    const r = await prepare(`${BASE}/`, { auth: 'user' }, await projectWith());
+    expect(r.result).toBe(2);
+    expect(r.stderr).toBe('error: --auth "user": unknown auth; no auth is configured\n');
+  });
+
+  it('exits 2 when there is no config at all', async () => {
+    const r = await prepare(`${BASE}/`, { auth: 'user' }, await tempProject());
+    expect(r.result).toBe(2);
+    expect(r.stderr).toBe('error: --auth "user": unknown auth; no auth is configured\n');
+  });
+
+  it('exits 2 for a URL on another origin and reads no state file', async () => {
+    const cwd = await projectWith({ auth: ['user'] }); // no state file: reading one would be an error of its own
+    const r = await prepare('http://127.0.0.1:9/', { auth: 'user' }, cwd);
+    expect(r.result).toBe(2);
+    expect(r.stderr).toContain(
+      `--auth is refused: http://127.0.0.1:9 is not the origin of baseURL (${BASE}), and a saved sign-in is only sent to its own site; pass --project if this URL is the project's own app`,
+    );
+    expect(r.stderr).not.toContain('user.json');
+    expect(r.stderr).not.toContain('running anonymously');
+  });
+
+  it('is accepted for another origin with --project, and says when the state has no cookie for it', async () => {
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: ['app.test'] });
+    const r = await prepare('http://127.0.0.1:9/', { auth: 'user', project: true }, cwd);
+    expect(typeof r.result).toBe('object');
+    expect(r.stderr).toBe('crawl: the saved sign-in "user" has no cookies for http://127.0.0.1:9; pages there are requested without it\n');
+    // the plan carries no sign-in, so the run does not name one in its report
+    expect(planOf(r).crawl?.auth).toBeUndefined();
+  });
+
+  it('with --project and a cookie for the start host, signs in and names it', async () => {
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: ['127.0.0.1'] });
+    const r = await prepare('http://127.0.0.1:9/', { auth: 'user', project: true }, cwd);
+    expect(planOf(r).crawl?.auth).toBe('user');
+    expect(r.stderr).toBe('crawling signed in as "user"\n');
+  });
+
+  it('puts the name in the plan for the project origin', async () => {
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: ['127.0.0.1'] });
+    const r = await prepare(`${BASE}/`, { auth: 'user' }, cwd);
+    expect(planOf(r).crawl?.auth).toBe('user');
+    expect(r.stderr).toBe('crawling signed in as "user"\n');
+  });
+
+  it('never prints a value of the state file, even when it says the cookie is missing', async () => {
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: ['app.test'] });
+    const r = await prepare('http://127.0.0.1:9/', { auth: 'user', project: true }, cwd);
+    expect(r.stderr).not.toContain(SECRET);
+    expect(r.stderr).not.toContain('.auth');
+  });
+
+  it.each([
+    ['a cookie for the host itself', 'app.test', 'http://app.test/', true],
+    ['a host-only cookie does not reach a subdomain', 'app.test', 'http://www.app.test/', false],
+    ['a domain cookie reaches a subdomain', '.app.test', 'http://www.app.test/', true],
+    ['a domain cookie reaches its own host', '.app.test', 'http://app.test/', true],
+    ['a domain cookie does not reach a host that only ends the same way', '.app.test', 'http://badapp.test/', false],
+    ['a domain is read in any letter case', '.APP.test', 'http://www.app.test/', true],
+    ['a cookie of an IPv6 host', '::1', 'http://[::1]:9/', true],
+  ])('cookie domains: %s', async (_name, domain, url, matches) => {
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: [domain] });
+    const r = await prepare(url, { auth: 'user', project: true }, cwd);
+    expect(planOf(r).crawl?.auth).toBe(matches ? 'user' : undefined);
+    expect(r.stderr).toContain(matches ? 'crawling signed in as "user"' : 'has no cookies for');
+  });
+
+  it('counts localStorage of the start origin as state for it, since no cookie is needed to sign in with it', async () => {
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: [], storageOrigins: ['http://127.0.0.1:9'] });
+    const r = await prepare('http://127.0.0.1:9/', { auth: 'user', project: true }, cwd);
+    expect(planOf(r).crawl?.auth).toBe('user');
+    expect(r.stderr).toBe('crawling signed in as "user"\n');
+  });
+
+  it.each([
+    ['does not exist yet', undefined],
+    ['is not JSON', 'not json at all'],
+    ['is JSON of another shape', '{"cookies": "none"}'],
+  ])('skips the cookie check when the state file %s, and prints no path', async (_name, rawState) => {
+    const cwd = await projectWith({ auth: ['user'], ...(rawState !== undefined ? { rawState } : {}) });
+    const r = await prepare('http://127.0.0.1:9/', { auth: 'user', project: true }, cwd);
+    expect(planOf(r).crawl?.auth).toBe('user');
+    expect(r.stderr).toBe('crawling signed in as "user"\n');
+  });
+
+  it('does not check the cookies of a crawl of the baseURL origin (its state may sign in with localStorage or a setup script)', async () => {
+    const cwd = await projectWith({ auth: ['user'], cookieDomains: ['app.test'] });
+    const r = await prepare(`${BASE}/`, { auth: 'user' }, cwd);
+    expect(planOf(r).crawl?.auth).toBe('user');
+    expect(r.stderr).toBe('crawling signed in as "user"\n');
+  });
+});
+
+describe('crawl.auth from the config', () => {
+  it('applies to a crawl of the baseURL origin and is named', async () => {
+    const r = await prepare(`${BASE}/`, {}, await projectWith({ auth: ['user'], crawlAuth: 'user' }));
+    expect(planOf(r).crawl?.auth).toBe('user');
+    expect(r.stderr).toBe('crawling signed in as "user"\n');
+  });
+
+  it('is replaced by --auth', async () => {
+    const r = await prepare(`${BASE}/`, { auth: 'admin' }, await projectWith({ auth: ['user', 'admin'], crawlAuth: 'user' }));
+    expect(planOf(r).crawl?.auth).toBe('admin');
+    expect(r.stderr).toBe('crawling signed in as "admin"\n');
+  });
+
+  it('is dropped for a foreign crawl, and the anonymous notice says so', async () => {
+    const r = await prepare('http://127.0.0.1:9/', {}, await projectWith({ auth: ['user'], crawlAuth: 'user' }));
+    const plan = planOf(r);
+    expect(plan.crawl?.auth).toBeUndefined();
+    const notice = `crawl: http://127.0.0.1:9 is not this project's baseURL; running anonymously (crawl.auth "user" is not used)`;
+    expect(r.stderr).toBe(`${notice}\n`);
+    expect(plan.notices).toEqual([notice]);
+  });
+
+  it('keeps the plain anonymous notice when the config has no crawl.auth (control)', async () => {
+    const r = await prepare('http://127.0.0.1:9/', {}, await projectWith({ auth: ['user'] }));
+    const notice = `crawl: http://127.0.0.1:9 is not this project's baseURL; running anonymously`;
+    expect(r.stderr).toBe(`${notice}\n`);
+    expect(planOf(r).notices).toEqual([notice]);
+  });
+
+  it('applies to another origin with --project, as a spec auth does', async () => {
+    const cwd = await projectWith({ auth: ['user'], crawlAuth: 'user', cookieDomains: ['127.0.0.1'] });
+    const r = await prepare('http://127.0.0.1:9/', { project: true }, cwd);
+    expect(planOf(r).crawl?.auth).toBe('user');
+    expect(r.stderr).toBe('crawling signed in as "user"\n');
+  });
+
+  it('a crawl with no auth prints no sign-in line and carries none (control)', async () => {
+    const r = await prepare(`${BASE}/`, {}, await projectWith({ auth: ['user'] }));
+    expect(planOf(r).crawl?.auth).toBeUndefined();
+    expect(r.stderr).toBe('');
+  });
+});

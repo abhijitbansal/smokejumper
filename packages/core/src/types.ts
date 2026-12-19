@@ -391,6 +391,8 @@ export interface Report {
     judge: 'off' | 'advisory';
     /** The paths a run with credentials did not request (D304): at most 50, sorted; `more` counts the rest. Absent when none. */
     safety?: { skippedPaths: string[]; more: number };
+    /** The key of the config's `auth` that a crawl requested its pages with (D322). Absent when it used none. */
+    crawlAuth?: string;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;

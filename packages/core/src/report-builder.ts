@@ -246,6 +246,7 @@ export function buildReport(
       ...(skippedPaths.length > 0
         ? { safety: { skippedPaths: skippedPaths.slice(0, MAX_SAFETY_PATHS), more: Math.max(0, skippedPaths.length - MAX_SAFETY_PATHS) } }
         : {}),
+      ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
     },
     summary: {
       exitCode: 0,
