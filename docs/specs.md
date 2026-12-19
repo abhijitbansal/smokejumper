@@ -234,6 +234,24 @@ Only these keys carry a mark: `route`, `url`, `purpose`, `summary`, `criticality
 - A key the spec does not have is nobody's.
 - To keep a field as it is, write `# from: you` on it, or delete the mark. To hand it back to the review, write `# from: ai`.
 
+## Refreshing specs
+
+A spec describes a page, and the page changes. The AI review (D332, [review.md](review.md#spec-updates)) can bring a spec back in line with what an agent saw on the page. The loop:
+
+1. `smokejumper review` writes a pack that offers the specs of the routes it covers.
+2. The agent's answer carries a `specUpdates` list, and `smokejumper review --ingest` applies what may be applied without you and writes the rest to `spec-proposals.json` in the run folder.
+3. `smokejumper spec proposals` shows each proposal as now and proposed, and `smokejumper spec accept` applies the ones you say yes to ([review.md](review.md#reading-and-accepting-a-proposal)). A proposal you do not accept is never applied.
+
+**What a refresh may change.** Only `purpose`, `summary`, `flows`, `invariants`, `criticality`, `tags` and the `reviewed` stamp. Every other key (`route`, `url`, `sources`, `auth`, `viewports`, `checks`, `budgets`, `status`, the notes and the body) is never changed, by a refresh or by an accept: an approved spec stays approved and a draft stays a draft.
+
+**What changes in place, and what is a proposal.** A field changes in place only in a draft and only when a tool wrote it (a `# from: ai`, `# from: plan` or `# from: plan skeleton` mark, or a key the spec does not have yet). Everything else is a proposal that waits for your yes: any change to an approved spec, any change to a field that is yours (a `# from: you` mark, or a value with no mark), and any change to `flows`, in a draft too, because a flow is a step that a later run performs. One update is applied whole or proposed whole.
+
+**Your comments are kept.** Every comment in the file stays, in a `specs.yaml` with other entries and in the front matter of a `.md` spec alike. A comment inside a list that is replaced stays on its item when the item stays in the new list, and moves to the lines directly above the key when the item goes; a refresh that would lose a comment is refused and writes nothing.
+
+**The file may be written in the YAML library's form.** After a refresh or an accept the block it wrote is in the library's style, with no value changed: 2-space indentation, long lines not folded, and `[a, b]` written `[ a, b ]`. This holds for `specs.yaml` and for the front matter of a `.md` spec; the text under the front matter is not touched.
+
+**A refreshed spec is a changed file.** It shows in `git status` and in the pull request, and the next `run --changed` selects it: a `.md` spec file in the diff selects its spec, and a `specs.yaml` selects the ids whose entries changed ([impact.md](impact.md)). Review the change as you review any edit, and commit it.
+
 ## Suppressions
 
 `checks` holds per-route suppressions, one list per check:

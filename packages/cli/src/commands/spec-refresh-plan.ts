@@ -44,7 +44,7 @@ export interface RefreshItem {
 }
 
 /** The value of a field as a refresh reads it: an absent `criticality` is `normal`, an absent list is `[]`. */
-function valueOf(spec: Spec, field: RefreshField): unknown {
+export function valueOf(spec: Spec, field: RefreshField): unknown {
   const f = spec.frontmatter;
   switch (field) {
     case 'criticality':

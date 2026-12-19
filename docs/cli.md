@@ -53,6 +53,8 @@ Commands:
                               pack for an agent to find anomalies
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
+  spec                        show or accept the spec edits that a review
+                              proposed
   comment [options]           create or update the smokejumper comment on a pull
                               request from a report.json (token from
                               GITHUB_TOKEN)
@@ -606,6 +608,65 @@ Writes a review pack for a run, so an agent (or a person) can review the pages l
   - `report.html` is written again with an "AI review (advisory)" section in its Review tab, and with the network summary of the run and the reference ranges, purposes and gate line that the project's config and specs give (this imports the config, which runs it: see the trust note under [Run references](#run-references)). When the run has a `summary.md` (the PR comment body), one line is spliced into it right after the summary sentence, between `<!-- smokejumper:review:start -->` and `<!-- smokejumper:review:end -->` (for example `AI review (advisory): 25 routes in the pack, 4 suggestions`, see [review.md](review.md); D317), and every other byte of the file stays; a `summary.md` that is a symbolic link makes the command exit 2 with nothing written, and a run with no `summary.md` gets none. `junit.xml` is not touched: a review never gates and never changes an exit code. `--not-run` splices its line (`not run (...)`) into `summary.md` the same way.
   - It prints the absolute path of `report.html` on stdout (also with `--quiet`) and exits 0. With `--max-pages`, `--widths` or `--variants` it exits 2: they shape a pack, and `--ingest` writes none.
 
+## spec
+
+```text
+Usage: smokejumper spec [options] [command]
+
+show or accept the spec edits that a review proposed
+
+Options:
+  -h, --help                        display help for command
+
+Commands:
+  proposals [options] [run]         list the spec edits a review proposed, each
+                                    as now and proposed, with the command that
+                                    accepts it (never writes)
+  accept [options] <run> <spec-id>  apply one proposed spec edit to the spec
+                                    file, after the user said yes to what spec
+                                    proposals showed
+  help [command]                    display help for command
+```
+
+```text
+Usage: smokejumper spec proposals [options] [run]
+
+list the spec edits a review proposed, each as now and proposed, with the
+command that accepts it (never writes)
+
+Arguments:
+  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
+              (default)
+
+Options:
+  --json      print the result as JSON on stdout
+  -h, --help  display help for command
+```
+
+```text
+Usage: smokejumper spec accept [options] <run> <spec-id>
+
+apply one proposed spec edit to the spec file, after the user said yes to what
+spec proposals showed
+
+Arguments:
+  run                  a run directory, a run id, <name>, <name>/<id>, or
+                       "latest"
+  spec-id              the spec whose proposal to apply
+
+Options:
+  --proposal <digest>  the digest of the proposal, as spec proposals prints it
+                       (required)
+  -h, --help           display help for command
+```
+
+Shows and applies the spec edits that a review proposed (D332, see [review.md](review.md#reading-and-accepting-a-proposal)): an edit of an approved spec, of a field of a draft that is yours, or of the `flows` of any spec. They read the run folder and the project's config and specs, and `accept` writes at most one spec file. They make no browser run, no network call and no model call, and no run, so they write no run log and print plain lines. `[run]` is a run reference ([Run references](#run-references)); the run must hold a `spec-proposals.json`. The config is found from `--cwd` and `--config` and is loaded, which runs it (see the trust note under [Run references](#run-references)); `proposals` of a run with no proposal needs no project.
+
+- **`spec proposals [run] [--json]`** lists the proposals of the run (default `latest`), by spec id. Each starts with `spec <id> (<spec file>): <state> (<why>)`. `<state>` is read from the project now: `accepted` (the spec holds every proposed value), `pending` (the spec is the one the proposal was made against) or `stale` (neither, or the spec is gone). `<why>` is `approved spec`, `draft, <fields> marked as yours` or `draft, a flow changes; every flow change needs your yes`. A `pending` proposal lists each change as `now:` and `proposed:` (a value of a spec is shown as inline code, whole: a list item and a flow step too) and ends with the line `accept: smokejumper spec accept <run> <id> --proposal <64 hex>`; a `stale` one says `the spec changed since this proposal; review again`. No proposal is `no proposals in this run` (exit 0). `--json` prints `{ source, stamp, proposals: [{ specId, relFile, status, why, yours?, state, digest, changes, acceptCommand? }] }`; `digest` is the sha256 of the specId, the `base` fingerprint, the changes and the stamp of the proposal, computed from the file at each call and never stored, and `acceptCommand` is there for `pending` only.
+- **`spec accept <run> <spec-id> --proposal <digest>`** applies exactly that one proposal, in this order: no proposal for the id exits 2 and lists the ids that have one; a `--proposal` that is not the digest of the proposal now exits 2 (`the proposal changed since it was shown; run smokejumper spec proposals <run> again`), so what was shown is what is applied; the project's specs are loaded, and a spec that is gone exits 2; a spec that already holds every proposed value is `spec <id>: already applied` (exit 0, nothing written); a spec that is not the one the proposal was made against exits 2 (`spec <id> changed since the proposal was made; nothing was written. Review again.`); then the write, which prints `spec <id>: accepted (<spec file>)`. The file written is always the one `loadSpecs` returned for the id, never a name from the proposal file. Every field of the proposal is written, the legend and the `reviewed` stamp are added, the mark of a field that is yours stays `# from: you (accepted an AI proposal, <day>)` and any other becomes `# from: ai (<harness>, <day>, accepted)`, and `status` is never changed: an approved spec stays approved and a draft stays a draft. A spec file that is a link, a file that changed while it was written, or one that cannot be rewritten without losing text exits 2 with `spec <id>: not written: <why>`. `--proposal` is required: without it the command exits 2 and says where the digest is printed.
+- There is no reject command and no memory of a rejection: a proposal that is not accepted is never applied, and the next review writes a new `spec-proposals.json`, in which the same proposal can stand again. A user who never wants a proposal for a spec builds the pack with `review --no-spec-refresh`.
+- Exit 0, or 2 for an unknown subcommand or flag (the accepted ones are listed), no run, a run directory whose path holds a control character, a run without a readable `spec-proposals.json`, a project that cannot be loaded, and each refusal above.
+
 ## analyze
 
 ```text
@@ -792,7 +853,7 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
     llm.jsonl                     every model call, when a model was used (images as hashes)
     drafts/                       the draft specs of new routes, written by `run --changed`
     review/                       pack.md, pack.json and findings.schema.json, written by `smokejumper review`; the agent's `answer.json` goes here
-    spec-proposals.json           the spec edits that a review answer proposed (an approved spec, a field of yours, a flow change), written by `smokejumper review --ingest` when the pack offered specs (D332)
+    spec-proposals.json           the spec edits that a review answer proposed (an approved spec, a field of yours, a flow change), written by `smokejumper review --ingest` when the pack offered specs, and read by `smokejumper spec proposals` and `smokejumper spec accept` (D332)
     analysis/                     stats.json, pack.md, pack.json and anomalies.schema.json, written by `smokejumper analyze`; the agent's `answer.json` goes here
     plan/                         pack.md, pack.json, drafts.schema.json, <n>.png and <n>.yml, written by `smokejumper plan --pack` (a run directory of its own, with no report); the agent's `answer.json` goes here
 ```
@@ -847,7 +908,7 @@ Anything else (`Nope`, an empty string) is an unknown run.
 
 | Code | Meaning | Typical causes |
 | --- | --- | --- |
-| 0 | Pass | No gating findings. `impact`, `init`, `auth`, `report`, `runs`, `review`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
+| 0 | Pass | No gating findings. `impact`, `init`, `auth`, `report`, `runs`, `review`, `spec`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
 | 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. For `auth from-chrome` and `auth login`: nothing was saved (the sign-in is missing, was not allowed or did not carry over). |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
 | 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page or its page stopped answering (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. For `auth from-chrome` and `auth login`: the state was saved, but the check could not confirm the sign-in (D293). |

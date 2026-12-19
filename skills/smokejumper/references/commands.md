@@ -47,6 +47,8 @@ Commands:
                               pack for an agent to find anomalies
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
+  spec                        show or accept the spec edits that a review
+                              proposed
   comment [options]           create or update the smokejumper comment on a pull
                               request from a report.json (token from
                               GITHUB_TOKEN)
@@ -368,6 +370,46 @@ Options:
                         specs.yaml (default: specs.yaml, and .md for a draft
                         with flows) (choices: "md", "yaml")
   -h, --help            display help for command
+```
+
+## spec proposals
+
+Lists the spec edits a review proposed (an approved spec, a field the user wrote, a flow change) as now and proposed. It writes nothing. Show every one to the user.
+
+```text
+Usage: smokejumper spec proposals [options] [run]
+
+list the spec edits a review proposed, each as now and proposed, with the
+command that accepts it (never writes)
+
+Arguments:
+  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
+              (default)
+
+Options:
+  --json      print the result as JSON on stdout
+  -h, --help  display help for command
+```
+
+## spec accept
+
+Applies one proposal, only after the user said yes to what `spec proposals` showed; pass the digest from its `accept:` line as `--proposal`. A spec that changed since is refused, and `status` never changes.
+
+```text
+Usage: smokejumper spec accept [options] <run> <spec-id>
+
+apply one proposed spec edit to the spec file, after the user said yes to what
+spec proposals showed
+
+Arguments:
+  run                  a run directory, a run id, <name>, <name>/<id>, or
+                       "latest"
+  spec-id              the spec whose proposal to apply
+
+Options:
+  --proposal <digest>  the digest of the proposal, as spec proposals prints it
+                       (required)
+  -h, --help           display help for command
 ```
 
 ## comment

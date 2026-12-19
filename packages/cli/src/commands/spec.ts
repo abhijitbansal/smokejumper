@@ -1,0 +1,246 @@
+import { isDeepStrictEqual } from 'node:util';
+import { resolve } from 'node:path';
+import type { Command } from 'commander';
+import { redactDeep, redactText } from '@smokejumper/core';
+import { loadConfig, loadSpecs, specFingerprint, type Spec } from '@smokejumper/spec';
+import type { Io } from '../io';
+import { firstLine, plainLine } from '../text';
+import { siteValue } from './review-paths';
+import { shellQuote } from './review-pack';
+import { resolveRunArg } from './run-ref';
+import { runDirProblem, usageError } from './run-files';
+import { guarded, type GlobalOptions } from './shared';
+import { valueOf as specFieldValue, type RefreshChange } from './spec-refresh-plan';
+import { patchOf, proposalDigest, PROPOSALS_FILE, readProposals, writeSpecRefresh, type SpecProposal, type SpecProposalsFile } from './spec-refresh-write';
+
+/**
+ * `spec proposals` and `spec accept` (v0.3, D332): the user's yes to a spec edit that a review proposed. They read a run
+ * folder (`spec-proposals.json`) and the project's specs, and `accept` writes at most one spec file. They make no run, so they
+ * write no run log. The only path a write takes is the `file` of the spec `loadSpecs` returned: the `relFile` of the proposal
+ * file is text to show, never a path. What `accept` applies is the proposal the digest names, so what was shown is what is written.
+ */
+
+export interface SpecOptions extends GlobalOptions {
+  json?: boolean;
+  proposal?: string;
+}
+
+type State = 'accepted' | 'pending' | 'stale';
+
+const NONE = '(none)';
+const RESHOW = (dir: string): string => `run smokejumper spec proposals ${shellQuote(dir)} again`;
+
+/** JSON-clean copy, so a flow with `expect: undefined` equals one without it. */
+const plain = <T>(value: T): T => (value === undefined ? value : (JSON.parse(JSON.stringify(value)) as T));
+
+/** Whether the spec holds the proposed value of a change. The text of a proposal is redacted, so the spec's value is compared as it is and redacted. */
+function holds(spec: Spec, change: RefreshChange): boolean {
+  const now = plain(specFieldValue(spec, change.field));
+  const after = plain(change.after);
+  return isDeepStrictEqual(now, after) || isDeepStrictEqual(redactDeep(now), after);
+}
+
+const isApplied = (spec: Spec, proposal: SpecProposal): boolean => proposal.changes.every((change) => holds(spec, change));
+
+/** `accepted`: every proposed value is in the spec; `pending`: the spec is the one the proposal was made against; else `stale` (also a spec that is gone). */
+function stateOf(proposal: SpecProposal, spec: Spec | undefined): State {
+  if (spec === undefined) return 'stale';
+  if (isApplied(spec, proposal)) return 'accepted';
+  return specFingerprint(spec) === proposal.base ? 'pending' : 'stale';
+}
+
+const naturalList = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
+function whyText(proposal: SpecProposal): string {
+  if (proposal.why === 'approved') return 'approved spec';
+  if (proposal.why === 'flows') return 'draft, a flow changes; every flow change needs your yes';
+  return `draft, ${proposal.yours === undefined ? 'fields' : naturalList(proposal.yours)} marked as yours`;
+}
+
+interface FlowText {
+  id: string;
+  steps: string[];
+  expect?: string;
+}
+
+/** The lines of one value of a change, every text through `siteValue` and none cut: the yes covers what is shown. */
+function valueLines(field: RefreshChange['field'], value: unknown, label: string): string[] {
+  const pad = label === 'now:' ? '      ' : ' ';
+  if (field === 'purpose' || field === 'summary' || field === 'criticality') {
+    const text = value === undefined ? (field === 'criticality' ? 'normal' : undefined) : String(value);
+    return [`    ${label}${pad}${text === undefined ? NONE : siteValue(text)}`];
+  }
+  const list = (Array.isArray(value) ? value : []) as unknown[];
+  if (list.length === 0) return [`    ${label}${pad}${NONE}`];
+  const items =
+    field === 'flows'
+      ? (list as FlowText[]).flatMap((flow) => [
+          `      - flow ${siteValue(flow.id)}`,
+          ...flow.steps.map((step, i) => `        ${i + 1}. ${siteValue(step)}`),
+          ...(flow.expect === undefined ? [] : [`        expect: ${siteValue(flow.expect)}`]),
+        ])
+      : list.map((item) => `      - ${siteValue(String(item))}`);
+  return [`    ${label}`, ...items];
+}
+
+const changeLines = (change: RefreshChange): string[] => [`  ${change.field}`, ...valueLines(change.field, change.before, 'now:'), ...valueLines(change.field, change.after, 'proposed:')];
+
+interface Listed {
+  proposal: SpecProposal;
+  relFile: string;
+  state: State;
+  digest: string;
+  acceptCommand?: string;
+}
+
+function listed(dir: string, file: SpecProposalsFile, specs: ReadonlyMap<string, Spec>): Listed[] {
+  return file.proposals.map((proposal) => {
+    const spec = specs.get(proposal.specId);
+    const state = stateOf(proposal, spec);
+    const digest = proposalDigest(file, proposal);
+    return {
+      proposal,
+      // the spec's own file name when the project has the spec: the name in the proposal file is only what the review saw
+      relFile: spec?.relFile ?? proposal.relFile,
+      state,
+      digest,
+      ...(state === 'pending' ? { acceptCommand: `smokejumper spec accept ${shellQuote(dir)} ${shellQuote(proposal.specId)} --proposal ${digest}` } : {}),
+    };
+  });
+}
+
+function textOf(items: readonly Listed[]): string {
+  const blocks = items.map(({ proposal, relFile, state, acceptCommand }) => {
+    const head = `spec ${plainLine(proposal.specId)} (${plainLine(relFile)}): ${state} (${whyText(proposal)})`;
+    if (state === 'accepted') return [head];
+    if (state === 'stale') return [head, '  the spec changed since this proposal; review again'];
+    return [head, ...proposal.changes.flatMap(changeLines), `  accept: ${acceptCommand}`];
+  });
+  return blocks.map((lines) => `${lines.join('\n')}\n`).join('\n');
+}
+
+type Project = { ok: true; specs: Map<string, Spec> } | { ok: false; message: string };
+
+/** The specs of the project the command runs in. A config or spec folder that cannot be read is a message, not a throw. */
+async function loadProject(io: Io, options: GlobalOptions): Promise<Project> {
+  const cwd = resolve(io.cwd, options.cwd ?? '.');
+  try {
+    const config = await loadConfig(cwd, options.config);
+    if (config === null) return { ok: false, message: `no smokejumper.config.{ts,mts,mjs,js} found in ${plainLine(cwd)}: run this command in the project the run was made for` };
+    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
+    if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read\n`);
+    return { ok: true, specs: new Map(loaded.specs.map((s) => [s.id, s])) };
+  } catch (e) {
+    return { ok: false, message: plainLine(redactText(firstLine((e as Error).message))) };
+  }
+}
+
+type Opened = { ok: true; dir: string; file: SpecProposalsFile } | { ok: false; code: number };
+
+/** The run a command works on and its proposals, or the exit code of the error it printed. */
+async function openRun(io: Io, options: SpecOptions, runArg: string | undefined): Promise<Opened> {
+  const run = await resolveRunArg(io, options, runArg, PROPOSALS_FILE);
+  if (!run.ok) return { ok: false, code: usageError(io, run.message) };
+  // the accept command is printed to be pasted into a shell: a newline in the path would break it
+  const problem = runDirProblem(run.dir);
+  if (problem !== null) return { ok: false, code: usageError(io, problem) };
+  const file = await readProposals(run.dir);
+  if ('error' in file) return { ok: false, code: usageError(io, file.error) };
+  return { ok: true, dir: run.dir, file };
+}
+
+/**
+ * `smokejumper spec proposals [run] [--json]`: the proposals of a run (default `latest`), each with its live state against the
+ * project's specs, what changes as now and proposed, and the command that accepts it. Reads only. Exit 0 (also with no
+ * proposal), or 2 for a run or a file that cannot be read.
+ */
+export async function runSpecProposals(runArg: string | undefined, options: SpecOptions, io: Io): Promise<number> {
+  return guarded(io, options, async () => {
+    const opened = await openRun(io, options, runArg);
+    if (!opened.ok) return opened.code;
+    const { dir, file } = opened;
+    let items: Listed[] = [];
+    if (file.proposals.length > 0) {
+      const project = await loadProject(io, options);
+      if (!project.ok) return usageError(io, project.message);
+      items = listed(dir, file, project.specs);
+    }
+    if (options.json === true) {
+      const proposals = items.map(({ proposal, relFile, state, digest, acceptCommand }) => ({
+        specId: proposal.specId,
+        relFile,
+        status: proposal.status,
+        why: proposal.why,
+        ...(proposal.yours === undefined ? {} : { yours: proposal.yours }),
+        state,
+        digest,
+        changes: proposal.changes,
+        ...(acceptCommand === undefined ? {} : { acceptCommand }),
+      }));
+      io.out(`${JSON.stringify({ source: file.source, stamp: file.stamp, proposals }, null, 2)}\n`);
+      return 0;
+    }
+    io.out(items.length === 0 ? 'no proposals in this run\n' : textOf(items));
+    return 0;
+  });
+}
+
+/**
+ * `smokejumper spec accept <run> <spec-id> --proposal <digest>`: applies exactly the one proposal that the digest names, after
+ * a yes the user gave to what `spec proposals` showed. Refused (exit 2, nothing written) when the digest is not the one of the
+ * proposal now, when the spec is not the one the proposal was made against, or when the writer refuses. The spec's `status` is
+ * never changed. A proposal whose values the spec already holds is `already applied`, exit 0, and nothing is written.
+ */
+export async function runSpecAccept(runArg: string | undefined, specId: string, options: SpecOptions, io: Io): Promise<number> {
+  return guarded(io, options, async () => {
+    const opened = await openRun(io, options, runArg);
+    if (!opened.ok) return opened.code;
+    const { dir, file } = opened;
+    if (options.proposal === undefined) {
+      return usageError(io, `--proposal <digest> is required: it is the digest on the accept line of \`smokejumper spec proposals ${shellQuote(dir)}\` (also the digest key of --json)`);
+    }
+    const proposal = file.proposals.find((p) => p.specId === specId);
+    if (proposal === undefined) {
+      const ids = file.proposals.map((p) => plainLine(p.specId));
+      return usageError(io, `no proposal for spec ${plainLine(specId)} in this run; specs with a proposal: ${ids.join(', ') || 'none'}`);
+    }
+    if (options.proposal !== proposalDigest(file, proposal)) {
+      return usageError(io, `the proposal changed since it was shown; ${RESHOW(dir)}`);
+    }
+    const project = await loadProject(io, options);
+    if (!project.ok) return usageError(io, project.message);
+    const name = plainLine(proposal.specId);
+    const spec = project.specs.get(proposal.specId);
+    if (spec === undefined) return usageError(io, `spec ${name}: the project has no spec with that id now; nothing was written`);
+    if (isApplied(spec, proposal)) {
+      io.out(`spec ${name}: already applied\n`);
+      return 0;
+    }
+    if (specFingerprint(spec) !== proposal.base) return usageError(io, `spec ${name} changed since the proposal was made; nothing was written. Review again.`);
+    const [result] = await writeSpecRefresh([{ spec, patch: patchOf(file, proposal), base: proposal.base }], { mode: 'accept', stamp: file.stamp });
+    if (result === undefined || !result.written) return usageError(io, `spec ${name}: not written: ${result === undefined ? 'no result' : plainLine(result.detail)}`);
+    io.out(`spec ${name}: accepted (${plainLine(spec.relFile)})\n`);
+    return 0;
+  });
+}
+
+export function register(program: Command, io: Io, setCode: (code: number) => void): void {
+  const spec = program.command('spec').description('show or accept the spec edits that a review proposed');
+  spec
+    .command('proposals')
+    .description("list the spec edits a review proposed, each as now and proposed, with the command that accepts it (never writes)")
+    .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
+    .option('--json', 'print the result as JSON on stdout')
+    .action(async (run: string | undefined, _opts: SpecOptions, cmd: Command) => {
+      setCode(await runSpecProposals(run, cmd.optsWithGlobals<SpecOptions>(), io));
+    });
+  spec
+    .command('accept')
+    .description('apply one proposed spec edit to the spec file, after the user said yes to what spec proposals showed')
+    .argument('<run>', 'a run directory, a run id, <name>, <name>/<id>, or "latest"')
+    .argument('<spec-id>', 'the spec whose proposal to apply')
+    .option('--proposal <digest>', 'the digest of the proposal, as spec proposals prints it (required)')
+    .action(async (run: string, specId: string, _opts: SpecOptions, cmd: Command) => {
+      setCode(await runSpecAccept(run, specId, cmd.optsWithGlobals<SpecOptions>(), io));
+    });
+}
