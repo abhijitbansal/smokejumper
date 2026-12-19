@@ -1,4 +1,4 @@
-import type { BrowserContext } from 'playwright';
+import type { BrowserContext, Request } from 'playwright';
 import { redactText } from './redact';
 import type { LinkStatusCache } from './types';
 
@@ -97,14 +97,47 @@ export interface GuardOptions {
 }
 
 /**
- * Ends every request of `context` to `origin` whose path is destructive (a framework prefetch of a sign-out link, a
- * script navigation) and passes every other request on with `route.fallback()`, never `route.continue()`: the newest
- * route runs first, and `continue()` would skip the header route of `sendAccessTo` and a test context's blocker.
+ * Whether the context holds a cookie that a request to `url` would carry. Cookies are not scoped by port, a non-Secure
+ * cookie is not scoped by scheme, and a `Domain` cookie reaches every subdomain, so another origin can receive the
+ * session of the page: Playwright does the domain, path and Secure matching, and sees a cookie set during the pass too.
+ */
+async function cookieReaches(context: BrowserContext, url: URL): Promise<boolean> {
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  try {
+    return (await context.cookies(url.href)).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The headers that let a page read the empty answer to a cross-origin request: the answer is the tool's, not the other
+ * server's, so it carries no CORS headers of its own and a `fetch` of it would reject, a defect the tool itself caused.
+ */
+function corsHeaders(request: Request): Record<string, string> {
+  const headers = request.headers();
+  const origin = headers['origin'];
+  if (origin === undefined) return {};
+  return {
+    'access-control-allow-origin': origin,
+    'access-control-allow-credentials': 'true',
+    vary: 'origin',
+    ...(headers['access-control-request-method'] ? { 'access-control-allow-methods': headers['access-control-request-method'] } : {}),
+    ...(headers['access-control-request-headers'] ? { 'access-control-allow-headers': headers['access-control-request-headers'] } : {}),
+  };
+}
+
+/**
+ * Ends every request of `context` whose path is destructive (a framework prefetch of a sign-out link, a script
+ * navigation) and that goes to `origin` or to any other origin that the context's cookies reach, and passes every other
+ * request on with `route.fallback()`, never `route.continue()`: the newest route runs first, and `continue()` would skip
+ * the header route of `sendAccessTo` and a test context's blocker.
  * A stopped request is answered with an empty 204 and never reaches the server. An abort would show up in the run as
  * `net::ERR_BLOCKED_BY_CLIENT` and a rejected `fetch`, a defect the tool itself caused. A 204 to a navigation leaves
  * the page where it is.
  * Playwright does not hand a redirect hop to a route, so a request the server redirects into a destructive path is not
- * stopped. Playwright turns the browser's HTTP cache off for a context that has a route.
+ * stopped. Playwright turns the browser's HTTP cache off for a context that has a route. A request of a service worker
+ * is routed too (measured on Playwright 1.64.1 with Chromium: `destructive-guard.browser.test.ts`).
  */
 export async function guardDestructiveRequests(
   context: BrowserContext,
@@ -113,7 +146,7 @@ export async function guardDestructiveRequests(
   options: GuardOptions = {},
 ): Promise<void> {
   const own = options.allowNavigationTo === undefined ? undefined : withoutHash(options.allowNavigationTo);
-  await context.route('**/*', (route) => {
+  await context.route('**/*', async (route) => {
     const request = route.request();
     let url: URL;
     try {
@@ -121,10 +154,11 @@ export async function guardDestructiveRequests(
     } catch {
       return route.fallback();
     }
-    if (url.origin !== origin || !isDestructivePath(url.pathname)) return route.fallback();
+    if (!isDestructivePath(url.pathname)) return route.fallback();
+    if (url.origin !== origin && !(await cookieReaches(context, url))) return route.fallback();
     if (own !== undefined && request.isNavigationRequest() && withoutHash(url.href) === own) return route.fallback();
     skipped.add(url.pathname);
-    return route.fulfill({ status: GUARDED_STATUS });
+    return route.fulfill({ status: GUARDED_STATUS, headers: corsHeaders(request) });
   });
 }
 
