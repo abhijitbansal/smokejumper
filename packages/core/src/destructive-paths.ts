@@ -103,7 +103,8 @@ export interface StoppedNavigationWatch {
 }
 
 interface Watcher {
-  page: Page;
+  /** the one page this watcher hears, or null for every page of the context */
+  page: Page | null;
   stop(path: string): void;
 }
 /** The watchers of each context that has the guard, so a flow executor finds them from its page and no interface changes. */
@@ -113,8 +114,11 @@ const watchers = new WeakMap<BrowserContext, Set<Watcher>>();
  * Starts watching `page` for a navigation the guard stops, from now on; undefined when the page's context has no guard
  * (an anonymous pass), so nothing changes there. Only a top-level navigation of this page counts: a prefetch or a script
  * request that the guard stops is not what a click waits for.
+ * `anyPage`: hears a top-level navigation of any page of the context, not only of `page`. A flow keeps one open for its
+ * whole run, because a navigation can start after an action returned (a timer, an `await` in the page's handler) and a
+ * `target=_blank` link opens a page that no action watches (B6).
  */
-export function watchStoppedNavigation(page: Page): StoppedNavigationWatch | undefined {
+export function watchStoppedNavigation(page: Page, options: { anyPage?: boolean } = {}): StoppedNavigationWatch | undefined {
   const set = watchers.get(page.context());
   if (set === undefined) return undefined;
   let path: string | null = null;
@@ -123,7 +127,7 @@ export function watchStoppedNavigation(page: Page): StoppedNavigationWatch | und
     resolveStopped = resolve;
   });
   const watcher: Watcher = {
-    page,
+    page: options.anyPage === true ? null : page,
     stop: (stoppedPath) => {
       if (path !== null) return;
       path = stoppedPath;
@@ -140,14 +144,18 @@ export function watchStoppedNavigation(page: Page): StoppedNavigationWatch | und
   };
 }
 
-/** The page of a top-level navigation request, or undefined for any other request. */
-function topLevelPageOf(request: Request): Page | undefined {
+/**
+ * The page of a top-level navigation request, undefined for any other request, and null for a navigation request whose
+ * frame is not there yet: the first request of a tab that a click opened (`target=_blank`). No watch of one page can say
+ * that tab is its own; a watch of any page of the context hears it.
+ */
+function topLevelPageOf(request: Request): Page | null | undefined {
   if (!request.isNavigationRequest()) return undefined;
   try {
     const frame = request.frame();
     return frame.parentFrame() === null ? frame.page() : undefined;
   } catch {
-    return undefined;
+    return null;
   }
 }
 
@@ -224,7 +232,7 @@ export async function guardDestructiveRequests(
     if (own !== undefined && request.isNavigationRequest() && withoutHash(url.href) === own) return route.fallback();
     skipped.add(url.pathname);
     const navigating = topLevelPageOf(request);
-    if (navigating !== undefined) for (const watcher of [...watching]) if (watcher.page === navigating) watcher.stop(maskPath(url.pathname));
+    if (navigating !== undefined) for (const watcher of [...watching]) if (watcher.page === null || watcher.page === navigating) watcher.stop(maskPath(url.pathname));
     return route.fulfill({ status: GUARDED_STATUS, headers: corsHeaders(request) });
   });
 }

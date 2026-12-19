@@ -246,12 +246,18 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     guard: OriginGuard,
     setPhase: (p: string) => void,
     counters: { calls: number },
+    stoppedPath: () => string | null,
   ): Promise<Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean }> {
     const cache = await cacheFor(spec);
     const route = spec.frontmatter.route;
     const steps: StepResult[] = [];
     let offOrigin = false;
     let safetyStopped = false;
+    // a navigation the guard stopped after an action had returned (B6): a flow-wide fact, read before every model call and retry
+    const lateStop = (): SafetyStopError | null => {
+      const path = stoppedPath();
+      return path === null ? null : new SafetyStopError(path);
+    };
 
     async function resolveStep(index: number, text: string): Promise<StepResult> {
       const key = cacheKey(route, flow.id, index, text);
@@ -337,6 +343,9 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       // an earlier attempt (cached or rule actions) can have left the app without the guard seeing it: a redirect hop is not routed
       const strayed = guard.foreignOrigin(page);
       if (strayed !== null) return leftApp(strayed, healedFrom ? 'cache' : lastError ? 'rules' : undefined);
+      // a stopped navigation leaves the page half-navigating: it is not snapshotted, and no paid call is made for a flow that cannot go on
+      const halted = lateStop();
+      if (halted !== null) return stoppedBy(halted, healedFrom ? 'cache' : lastError ? 'rules' : undefined);
       const prompt = buildResolverPrompt({
         mode: 'step',
         text,
@@ -370,9 +379,17 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       setPhase(`flow:${flow.id}:${index}`);
       const step = await resolveStep(index, text);
       steps.push(step);
-      if (step.status === 'failed') return { status: 'failed', retryable: !offOrigin && !safetyStopped, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` };
+      if (step.status === 'failed') return { status: 'failed', retryable: !offOrigin && !safetyStopped && stoppedPath() === null, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` };
       if (step.status === 'skipped-budget' || step.status === 'skipped-no-model') skipped = step.status;
-      else await settle(page);
+      else {
+        await settle(page);
+        // the navigation that the step started after its action returned lands here, or in the next step
+        const late = lateStop();
+        if (late !== null) {
+          steps[steps.length - 1] = { ...step, status: 'failed', error: late.message };
+          return { status: 'failed', retryable: false, steps, error: `step ${index} ("${text}") failed: ${late.message}` };
+        }
+      }
     }
 
     // a redirect or timer that lands during the last settle is seen here when no expectation checks the origin (D151)
@@ -388,7 +405,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         expectResult = { text: expectText, status: skipped };
       } else {
         setPhase(`flow:${flow.id}:${steps.length}`);
-        expectResult = await resolveExpect(spec, flow, steps.length, expectText, page, base, guard, cache, counters);
+        expectResult = await resolveExpect(spec, flow, steps.length, expectText, page, base, guard, cache, counters, lateStop);
         if (expectResult.status === 'skipped-budget' || expectResult.status === 'skipped-no-model') skipped = expectResult.status;
       }
     }
@@ -409,10 +426,14 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     guard: OriginGuard,
     cache: ActionCache,
     counters: { calls: number },
+    lateStop: () => SafetyStopError | null,
   ): Promise<NonNullable<FlowResult['expect']>> {
     const route = spec.frontmatter.route;
     const drifted = guard.foreignOrigin(page);
     if (drifted !== null) return { text, status: 'failed', error: new OffOriginError(drifted).message };
+    // a stopped navigation leaves the page half-navigating: nothing is checked on it, and no model is asked about it (B6)
+    const halted = lateStop();
+    if (halted !== null) return { text, status: 'failed', error: halted.message };
     const key = cacheKey(route, flow.id, index, text);
     const remember = (assertions: Assertion[], by: 'rules' | 'model'): void =>
       cache.set({
@@ -430,7 +451,9 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       if (!client) return { skipped: 'skipped-no-model' as const };
       // the cached assertions poll, so a redirect can land after the check at the top: the page is looked at again before it is snapshotted
       const strayed = guard.foreignOrigin(page);
-      if (strayed !== null) return { offOrigin: new OffOriginError(strayed).message };
+      if (strayed !== null) return { refused: new OffOriginError(strayed).message };
+      const late = lateStop();
+      if (late !== null) return { refused: late.message };
       const prompt = buildResolverPrompt({
         mode: 'expect',
         text,
@@ -453,7 +476,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         // D34: a cached assertion never heals; the model may only propose a replacement for a person to review.
         const error = msg(e);
         const proposal = await ask(error);
-        if ('offOrigin' in proposal) return { text, status: 'failed', error: proposal.offOrigin };
+        if ('refused' in proposal) return { text, status: 'failed', error: proposal.refused };
         return { text, status: 'failed', error, ...('assertions' in proposal ? { proposed: proposal.assertions } : {}) };
       }
     }
@@ -468,7 +491,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       return { text, status: 'passed' };
     }
     const answer = await ask();
-    if ('offOrigin' in answer) return { text, status: 'failed', error: answer.offOrigin };
+    if ('refused' in answer) return { text, status: 'failed', error: answer.refused };
     if ('skipped' in answer) return { text, status: answer.skipped as Skip };
     if ('error' in answer) return { text, status: 'failed', error: `the model gave no usable assertions (${answer.error})` };
     try {
@@ -492,26 +515,33 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       const guard = await guardOrigin(page.context(), base.origin);
       let attempts = 0;
       let outcome: Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean } = { status: 'error', steps: [] };
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        attempts = attempt;
-        try {
-          setPhase(`flow:${flow.id}:0`);
-          guard.takeBlocked();
+      // For the whole run, any page of the context: a navigation that starts after an action returned (a timer, an `await`
+      // in the page's handler, a `target=_blank` tab) is stopped by the guard later than the per-action watch of runAction (B6).
+      const flowWatch = watchStoppedNavigation(page, { anyPage: true });
+      try {
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          attempts = attempt;
           try {
-            await page.goto(startUrl, { waitUntil: 'load', timeout: 30_000 });
+            setPhase(`flow:${flow.id}:0`);
+            guard.takeBlocked();
+            try {
+              await page.goto(startUrl, { waitUntil: 'load', timeout: 30_000 });
+            } catch (e) {
+              const blocked = guard.takeBlocked();
+              throw blocked !== null ? new OffOriginError(blocked) : e;
+            }
+            outcome = await runFlow(page, spec, flow, base, guard, setPhase, counters, () => flowWatch?.path ?? null);
           } catch (e) {
-            const blocked = guard.takeBlocked();
-            throw blocked !== null ? new OffOriginError(blocked) : e;
+            if ((e as Error).name === 'CacheError') throw e;
+            outcome = { status: 'error', steps: [], error: msg(e) };
+            break;
           }
-          outcome = await runFlow(page, spec, flow, base, guard, setPhase, counters);
-        } catch (e) {
-          if ((e as Error).name === 'CacheError') throw e;
-          outcome = { status: 'error', steps: [], error: msg(e) };
-          break;
+          // only a failed step is retried; an unmet expectation is a result, not flakiness
+          if (outcome.status !== 'failed' || !outcome.retryable) break;
+          log.debug(`flow ${flow.id} failed on attempt ${attempt}: ${outcome.error ?? ''}`);
         }
-        // only a failed step is retried; an unmet expectation is a result, not flakiness
-        if (outcome.status !== 'failed' || !outcome.retryable) break;
-        log.debug(`flow ${flow.id} failed on attempt ${attempt}: ${outcome.error ?? ''}`);
+      } finally {
+        flowWatch?.close();
       }
       await (await cacheFor(spec)).save();
       const viewport = page.viewportSize()?.width ?? 0;

@@ -513,6 +513,8 @@ describe('flow executor', () => {
   describe('a click that the signed-in safety guard stops (D304)', () => {
     // the click waits for a navigation that the guard's empty answer never commits, until actionMs: long enough to tell
     const LONG_ACTION_MS = 10_000;
+    /** how long the late page waits for its answer before it navigates */
+    const LATE_MS = 1200;
     const SIGN_OUT_STEP = 'Click Sign out';
     const SESSION = [{ name: 'sj_session', value: 'abc', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' as const }];
     const HEAL_REPLY = { actions: [{ kind: 'click', target: { role: 'link', name: 'Sign out' } }] };
@@ -524,6 +526,16 @@ describe('flow executor', () => {
         routes: {
           '/shop': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><a href="/users/sign_out">Sign out</a></main></body></html>'),
           '/users/sign_out': respond.html('<!doctype html><html lang="en"><title>login</title><body><main><h1>Login</h1></main></body></html>'),
+          // a button and a form post: the step is not a link
+          '/shop-button': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><button onclick="location.href = \'/users/sign_out\'">Sign out</button></main></body></html>'),
+          '/shop-form': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><form method="post" action="/users/sign_out"><button>Sign out</button></form></main></body></html>'),
+          // the navigation starts after the click has returned: the handler waits for an answer first (1.2 s), then navigates
+          '/shop-late': respond.html(
+            '<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><button onclick="fetch(\'/api/late\').then(() => { location.href = \'/users/sign_out\'; })">Sign out</button></main></body></html>',
+          ),
+          '/api/late': respond.delay(LATE_MS, respond.json(200, { ok: true })),
+          // the navigation happens in a tab of its own, which no action watches
+          '/shop-blank': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><a href="/users/sign_out" target="_blank">Sign out</a></main></body></html>'),
         },
       });
     });
@@ -531,12 +543,18 @@ describe('flow executor', () => {
       await site.close();
     });
 
-    const signOutSpec = (): Spec =>
-      parseSpec(`---\nroute: /shop\nurl: /shop\npurpose: p\nflows:\n  - id: leave\n    steps: [${SIGN_OUT_STEP}]\nstatus: approved\n---\n`, '/r/specs/shop.md', '/r').spec;
+    const signOutSpec = (url = '/shop', steps = [SIGN_OUT_STEP]): Spec =>
+      parseSpec(`---\nroute: /shop\nurl: ${url}\npurpose: p\nflows:\n  - id: leave\n    steps: [${steps.join(', ')}]\nstatus: approved\n---\n`, '/r/specs/shop.md', '/r').spec;
     const slowExecutor = (cacheDir: string, c: ModelClient | null) =>
       createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, actionMs: LONG_ACTION_MS } });
+    // a short settle and a locator wait that outlasts the late page: its navigation lands while the next step looks for its element
+    const patientSlowExecutor = (cacheDir: string, c: ModelClient | null) =>
+      createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, idleMs: 100, resolveMs: 2500, actionMs: LONG_ACTION_MS } });
+    // a settle that outlasts the late page: its navigation lands while the step that started it is settling
+    const settlingSlowExecutor = (cacheDir: string, c: ModelClient | null) =>
+      createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, settleMs: LATE_MS * 2, actionMs: LONG_ACTION_MS } });
 
-    async function runSigned(ex: ReturnType<typeof executor>, signedIn: boolean) {
+    async function runSigned(ex: ReturnType<typeof executor>, signedIn: boolean, s: Spec = signOutSpec()) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       await blockNonLoopback(context);
       if (signedIn) {
@@ -544,11 +562,16 @@ describe('flow executor', () => {
         await guardDestructiveRequests(context, new URL(site.url).origin, createSkippedPaths());
       }
       const page = await context.newPage();
-      const s = signOutSpec();
-      await page.goto(`${site.url}/shop`);
+      await page.goto(`${site.url}${s.frontmatter.url}`);
       const result = await ex.run(page, { spec: s, flow: s.frontmatter.flows[0]!, baseURL: site.url, setPhase: () => undefined, runDir: '/unused' });
       return { result, page, close: () => context.close() };
     }
+    /** The step keys that the flow left in its cache file: none when it wrote no file. */
+    const cachedSteps = (dir: string) =>
+      readFile(join(dir, 'shop.json'), 'utf8').then(
+        (text) => Object.keys((JSON.parse(text) as { entries: Record<string, unknown> }).entries),
+        () => [] as string[],
+      );
 
     it('fails the step at once, names the path, and neither retries nor asks the model', async () => {
       const dir = await makeTempDir('sj-flow-');
@@ -584,6 +607,106 @@ describe('flow executor', () => {
       expect(hits()).toBe(0);
       expect(result.durationMs).toBeLessThan(LONG_ACTION_MS / 2);
       await close();
+    });
+
+    it.each([
+      ['a button that navigates', '/shop-button'],
+      ['a button that posts a form', '/shop-form'],
+    ])('fails %s the same way: at once, with no model call and no retry', async (_what, url) => {
+      const dir = await makeTempDir('sj-flow-');
+      const fake = fakeModel([{ when: SIGN_OUT_STEP, reply: HEAL_REPLY }]);
+      site.requests.length = 0;
+      const { result, close } = await runSigned(slowExecutor(dir, client(fake)), true, signOutSpec(url));
+      expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+      expect(fake.requests).toHaveLength(0);
+      expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'rules' })]);
+      expect(result.error).toContain('step 0 ("Click Sign out") failed: signed-in safety did not send a request to /users/sign_out');
+      expect(hits()).toBe(0);
+      expect(site.requests.map((q) => q.url)).toContain(url); // positive control: the pass ran
+      expect(result.durationMs).toBeLessThan(LONG_ACTION_MS / 2);
+      await close();
+    });
+
+    it('fails a step that the model resolved the same way: one model call, no retry, no cache entry for the click', async () => {
+      const dir = await makeTempDir('sj-flow-');
+      const STEP = 'Leave the application';
+      const fake = fakeModel([{ when: STEP, reply: HEAL_REPLY }]);
+      site.requests.length = 0;
+      const { result, close } = await runSigned(slowExecutor(dir, client(fake)), true, signOutSpec('/shop', [STEP]));
+      expect(fake.requests).toHaveLength(1); // positive control: the rules could not resolve it, so the model did
+      expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 1 });
+      expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'model' })]);
+      expect(result.error).toContain(`step 0 ("${STEP}") failed: signed-in safety did not send a request to /users/sign_out`);
+      expect(hits()).toBe(0);
+      expect(await cachedSteps(dir)).toEqual([]);
+      expect(result.durationMs).toBeLessThan(LONG_ACTION_MS / 2);
+      await close();
+    });
+
+    // B6: the click returns, and the navigation starts later. The step passes, the guard stops it during the next step, and
+    // the flow must not go on to a paid model call or a second attempt.
+    describe('a navigation that starts after the click has returned', () => {
+      const NEXT_STEP = 'Click Sign in again';
+      const NEXT_REPLY = { actions: [{ kind: 'click', target: { role: 'button', name: 'Sign in again' } }] };
+
+      it('after an await in the page: the next step is not sent to the model, the flow is not retried, and the error names the path', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        const fake = fakeModel([{ when: NEXT_STEP, reply: NEXT_REPLY }]);
+        site.requests.length = 0;
+        const { result, close } = await runSigned(patientSlowExecutor(dir, client(fake)), true, signOutSpec('/shop-late', [SIGN_OUT_STEP, NEXT_STEP]));
+        expect(fake.requests).toHaveLength(0);
+        expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+        // the stop lands while step 1 looks for its element, so step 1 fails before it reaches the model
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'failed']]);
+        expect(result.error).toContain(`step 1 ("${NEXT_STEP}") failed: signed-in safety did not send a request to /users/sign_out`);
+        expect(hits()).toBe(0);
+        expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the page's handler ran and asked for its answer
+        await close();
+      });
+
+      it('during the settle of the step that started it: that step fails, and the next one is not tried', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        const fake = fakeModel([{ when: NEXT_STEP, reply: NEXT_REPLY }]);
+        site.requests.length = 0;
+        const { result, close } = await runSigned(settlingSlowExecutor(dir, client(fake)), true, signOutSpec('/shop-late', [SIGN_OUT_STEP, NEXT_STEP]));
+        expect(fake.requests).toHaveLength(0);
+        expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'failed']]);
+        expect(result.error).toContain(`step 0 ("${SIGN_OUT_STEP}") failed: signed-in safety did not send a request to /users/sign_out`);
+        expect(hits()).toBe(0);
+        expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the page's handler ran
+        await close();
+      });
+
+      it('lets the same page navigate when the pass is not signed in (control: it does navigate after the click)', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        site.requests.length = 0;
+        const { result, close } = await runSigned(patientSlowExecutor(dir, null), false, signOutSpec('/shop-late', [SIGN_OUT_STEP, NEXT_STEP]));
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'skipped-no-model']]);
+        expect(hits()).toBe(1);
+        await close();
+      });
+
+      it('in a tab the click opened: the same, though no action watches that tab', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        const fake = fakeModel([{ when: NEXT_STEP, reply: NEXT_REPLY }]);
+        site.requests.length = 0;
+        const { result, close } = await runSigned(patientSlowExecutor(dir, client(fake)), true, signOutSpec('/shop-blank', [SIGN_OUT_STEP, NEXT_STEP]));
+        expect(fake.requests).toHaveLength(0);
+        expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+        expect(result.error).toMatch(/^step [01] \(".+"\) failed: signed-in safety did not send a request to \/users\/sign_out/);
+        expect(hits()).toBe(0);
+        await close();
+      });
+
+      it('lets the same link open its tab when the pass is not signed in (control: the tab does request the path)', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        site.requests.length = 0;
+        const { result, close } = await runSigned(patientSlowExecutor(dir, null), false, signOutSpec('/shop-blank', [SIGN_OUT_STEP, NEXT_STEP]));
+        expect(result.steps.map((s) => s.status)).toEqual(['passed', 'skipped-no-model']);
+        expect(hits()).toBe(1);
+        await close();
+      });
     });
 
     it('lets the same click through when the pass is not signed in (control)', async () => {

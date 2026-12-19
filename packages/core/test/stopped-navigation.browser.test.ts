@@ -80,6 +80,24 @@ describe('watchStoppedNavigation: what a flow step learns of a navigation the gu
     await ctx.close();
   });
 
+  // B6: a link with target=_blank opens a page that nobody watches, and the navigation there is the one the guard stops
+  it('with anyPage, reports a stopped navigation of another page of the same context', async () => {
+    const ctx = await context(true);
+    const [mine, theirs] = [await ctx.newPage(), await ctx.newPage()];
+    await mine.goto(`${site.url}/shop`);
+    await theirs.goto(`${site.url}/shop`);
+    const watch = watchStoppedNavigation(mine, { anyPage: true })!;
+    const own = watchStoppedNavigation(mine)!;
+    const answered = theirs.waitForResponse((r) => r.url().includes('/users/sign_out/'));
+    theirs.click('#out', { timeout: 3000 }).catch(() => undefined);
+    await answered;
+    expect(watch.path).toBe('/users/sign_out/REDACTED');
+    expect(own.path).toBeNull(); // positive control: the page's own watch still ignores another page
+    watch.close();
+    own.close();
+    await ctx.close();
+  });
+
   it('is undefined on a context without the guard, and a closed watch hears nothing', async () => {
     const open = await context(false);
     const anonymous = await open.newPage();
