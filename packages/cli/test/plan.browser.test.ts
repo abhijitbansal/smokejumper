@@ -213,6 +213,16 @@ describe('plan command', () => {
     expect(fake.requests).toHaveLength(0);
   });
 
+  it('without a key, the no-model warning says specs are drafted as skeletons, not the run wording about flows and judgment', async () => {
+    const cwd = await project();
+    const r = await runCli(['plan', '--all'], { cwd, env: { SMOKEJUMPER_API_KEY: '' } });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('warning: no model: SMOKEJUMPER_API_KEY is not set, so the CLI calls no model: specs are drafted as skeletons\n');
+    expect(r.stderr).not.toContain('flows replay');
+    expect(r.stderr).not.toContain('coding agent');
+    expect(r.stderr).toContain('plan: drafted 2 specs (skeletons)'); // positive control: the run reached the drafts
+  });
+
   it('plans one route given as a path or a full URL', async () => {
     const byPath = await project();
     expect((await runCli(['plan', '/contact', '--no-model'], { cwd: byPath })).code).toBe(0);

@@ -205,6 +205,9 @@ export function modelAvailable(io: Io, config: ResolvedConfig, opts: { model?: b
   return Boolean(io.env[config.model.apiKeyEnv]) || LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
 }
 
+/** What the no-model warning says follows from having no model, for a run; `plan` swaps it for its own consequence. */
+export const NO_MODEL_RUN_CONSEQUENCE = 'flows replay from the action cache, and spec rules that need judgment are left to your coding agent';
+
 /** The model client when there is a key, or a loopback endpoint; otherwise null and a warning. */
 export function clientFromConfig(
   io: Io,
@@ -217,7 +220,7 @@ export function clientFromConfig(
   const key = io.env[config.model.apiKeyEnv];
   const loopback = LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
   if (!key && !loopback) {
-    warnings.push(`no model: ${config.model.apiKeyEnv} is not set, so the CLI calls no model: flows replay from the action cache, and spec rules that need judgment are left to your coding agent`);
+    warnings.push(`no model: ${config.model.apiKeyEnv} is not set, so the CLI calls no model: ${NO_MODEL_RUN_CONSEQUENCE}`);
     return { client: null, warnings };
   }
   const client = createModelClient({

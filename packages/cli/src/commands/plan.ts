@@ -11,7 +11,7 @@ import { runPlanIngest } from './plan-ingest';
 import { runPlanPack } from './plan-pack';
 import { runNameFrom } from './run-name';
 import { draftLabel, writeDrafts, type DraftFormat } from './plan-write';
-import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable } from './shared';
+import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
 
 export interface PlanOptions extends PlanFlags {
   /** false with --no-model */
@@ -107,7 +107,7 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
     if (options.pack === true) return runPlanPack(io, setup, requests, options, runName);
     const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
-    for (const w of warnings) io.err(`warning: ${w.replace('flows run from the action cache and rules only and the judge is skipped', 'specs are drafted as skeletons')}\n`);
+    for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);
 
     const browser = await launchBrowser(io);
     let crawled: Crawled[];
