@@ -162,6 +162,8 @@ describe('signed-in safety', () => {
     expect(post.HEAD + post.GET).toBeGreaterThan(0);
     expect(hits('/about').HEAD + hits('/about').GET).toBeGreaterThan(0);
     expect(report.findings.filter((f: { source: string }) => f.source === 'broken-links')).toEqual([]);
+    // report.json carries them (pages[].skippedPaths, see docs/report-schema.md): /logout is the hop of /bye
+    expect(report.pages[0].skippedPaths).toEqual(['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out']);
   });
 
   it('a pass that sends http.headers skips destructive links', async () => {
@@ -180,9 +182,10 @@ describe('signed-in safety', () => {
   it('a signed-in pass aborts a script request to a destructive path on its own origin', async () => {
     // the page runs fetch('/api/auth/signout?_rsc=1') and fetch('/api/ok') on load
     const cwd = await project({ auth: true, spec: '/prefetch' });
-    await runCli(['run', '--json', '--no-model'], { cwd });
+    const r = await runCli(['run', '--json', '--no-model'], { cwd });
     expect(hits('/api/auth/signout')).toEqual({ HEAD: 0, GET: 0 });
     expect(hits('/api/ok').GET).toBe(1); // positive control: other requests continue
+    expect(JSON.parse(r.stdout).pages[0].skippedPaths).toEqual(['/api/auth/signout']); // the abort is recorded without its query
   });
 
   it('an anonymous pass lets the same script request through (0.2 behaviour)', async () => {

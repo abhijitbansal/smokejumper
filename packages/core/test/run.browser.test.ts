@@ -2329,6 +2329,8 @@ describe('executeRun', () => {
     it('visits /about, requests no destructive path, and records every path it did not request on the page', async () => {
       const site = await homeSite();
       try {
+        // every followed path has a spec that signs in: a link whose own path has none is probed anonymously (no sign-in is sent to it, so it
+        // cannot log anyone out) until a crawl-wide sign-in exists
         const outcome = await crawl(site, '/', true, ['/', '/about', '/bye']);
         expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
         for (const p of DESTRUCTIVE) expect(requestedPaths(site), p).not.toContain(p);
@@ -2367,6 +2369,20 @@ describe('executeRun', () => {
         const text = JSON.stringify(outcome);
         expect(text).not.toContain(tokenA);
         expect(text).not.toContain(tokenB);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a signed-in crawl that starts on a destructive path is an InfraError and requests nothing', async () => {
+      const site = await homeSite();
+      try {
+        const err = await crawl(site, '/account/delete', true).catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(InfraError);
+        expect((err as Error).message).toBe(
+          `cannot crawl ${site.url}/account/delete: the start path /account/delete is a logout or delete path, which a signed-in run never requests`,
+        );
+        expect(site.requests).toEqual([]);
       } finally {
         await site.close();
       }

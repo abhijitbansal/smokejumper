@@ -14,6 +14,7 @@ describe('broken-links check', () => {
         '/digest-auth': respond.status(401),
         '/logout': respond.status(404),
         '/bye': respond.redirect('/logout'),
+        '/only-here': respond.html('<!doctype html><html lang="en"><title>ok</title><main><h1>ok</h1></main></html>'),
         '/account/sign-out': respond.status(404),
       },
     });
@@ -80,7 +81,7 @@ describe('broken-links check', () => {
       const guarded = await run('clean-destructive-link.html', { guardDestructive: true });
       expect(guarded.warnings).toEqual([]);
       expect(guarded.findings).toEqual([]);
-      expect(requested()).toContain('/ok'); // the other link was probed
+      expect(requested()).toContain('/only-here'); // positive control: the other link was probed (no other test uses this path)
       expect(requested()).not.toContain('/account/delete');
       expect(requested()).not.toContain('/users/sign_out');
       expect(guarded.page.skippedPaths).toEqual(['/account/delete', '/users/sign_out']);

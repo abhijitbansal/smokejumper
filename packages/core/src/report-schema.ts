@@ -78,6 +78,7 @@ const pageResult = z.object({
   requestLog: z.string().optional(),
   lighthouse: lighthouseSummary.optional(),
   skipped: z.literal('time').optional(),
+  skippedPaths: z.array(z.string()).optional(),
   incomplete: z.array(z.string()).optional(),
 });
 
