@@ -47,6 +47,10 @@ Three limits to know:
 8. **List the skill.** From an empty temporary folder, run `npx skills add abhijitbansal/smokejumper` once: the first install is what creates the skills.sh page. Read every provider's audit on that page, then remove the "planned" wording from [quickstart.md](quickstart.md#start-from-the-agent-skill) and [the docs index](README.md).
 9. **Announce.** Drafts are in [launch/launch-posts.md](launch/launch-posts.md).
 
+## Status (2026-12-18)
+
+Steps 4 to 8 are done. A gitleaks run over 315 commits found 18 hits: all are made-up values in test files and one checklist key. The repository is public. Secret scanning, push protection, private vulnerability reporting and Dependabot alerts are on. The topics and the homepage are set. `npx skills add abhijitbansal/smokejumper --skill smokejumper` installed the skill into an empty project. The skills.sh audits for the first install were still pending: read them on the skill's skills.sh page. Still open: the social preview image (step 7) and the announcement (step 9).
+
 ## After the flip
 
 - The README's picture and its `ci` badge load from public URLs, so they show only from this point on.
