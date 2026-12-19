@@ -285,7 +285,8 @@ const EXAMPLE_ANSWER = `{
       "evidence": "heading \\"Pricng that scales\\"",
       "suggestion": "Change \\"Pricng\\" to \\"Pricing\\"."
     }
-  ]
+  ],
+  "reviewed": [{ "route": "/pricing", "viewports": [375] }]
 }`;
 
 const CHECKLIST: Array<[string, string]> = [
@@ -404,6 +405,7 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string): s
     '```',
     '',
     '- `route` is one of the routes in this pack, written as below. `viewport` (optional) is a width of this run: ' + pack.runWidths.join(', ') + '. The screenshots of this pack are at ' + pack.widths.join(' and ') + '.',
+    '- `reviewed` (optional) lists what you looked at: `{ route, url?, viewports? }`, each a route, a URL and widths of this pack. A finding may also carry `url`, the page it was seen on: a URL this pack lists under its route.',
     '- `category` is one of ' + CHECKLIST.map(([name]) => name).join(', ') + ', other. `severity` and `confidence` are high, medium or low.',
     '- `title` is 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
     '',

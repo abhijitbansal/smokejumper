@@ -612,6 +612,78 @@ describe('review --ingest', () => {
     expect(JSON.parse(await reportText(dir)).review.findings).toHaveLength(1);
   });
 
+  describe('the URL of a finding and the reviewed list, against review/pack.json', () => {
+    const OFFERED = 'http://localhost:3100/pricing';
+    /** `ingestProject()` with the pack written first, as `smokejumper review <run>` writes it. */
+    async function packedProject() {
+      const p = await ingestProject();
+      expect((await review(p.cwd, [p.dir])).code).toBe(0);
+      return p;
+    }
+
+    it('refuses a URL the pack did not offer: exit 2, the JSON path on stderr, report.json byte for byte', async () => {
+      const { cwd, dir, original } = await packedProject();
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf({ ...GOOD_FINDING, url: 'http://localhost:3100/pricing?other=1' }))]);
+      expect(r.code).toBe(2);
+      expect(r.stdout).toBe('');
+      expect(r.stderr).toContain('findings[0].url: not a URL the pack offered for route /pricing');
+      expect(await reportText(dir)).toBe(original);
+    });
+
+    it('stores the finding with its URL, and takes a reviewed list, when the pack offered them (control for the refusal)', async () => {
+      const { cwd, dir } = await packedProject();
+      const answer = { ...answerOf({ ...GOOD_FINDING, url: OFFERED }), reviewed: [{ route: '/pricing', url: OFFERED, viewports: [375] }, { route: '/about' }] };
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answer)]);
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(await reportText(dir)).review.findings).toEqual([{ ...GOOD_FINDING, url: OFFERED }]);
+    });
+
+    it('refuses a reviewed width the pack does not hold, and says which widths it holds', async () => {
+      const { cwd, dir, original } = await packedProject();
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerOf(), reviewed: [{ route: '/pricing', viewports: [768] }] })]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('reviewed[0].viewports[0]: not a width of the pack (375, 1440)');
+      expect(await reportText(dir)).toBe(original);
+    });
+
+    it('reads the pack as the run left it: a route the pack left out is not a route of the pack', async () => {
+      const p = await ingestProject();
+      expect((await review(p.cwd, [p.dir, '--max-pages', '1'])).code).toBe(0);
+      const r = await review(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, { ...answerOf(), reviewed: [{ route: '/about' }] })]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('reviewed[0].route: not a route of the pack');
+    });
+
+    it('without a pack.json, an answer that names a url or reviewed exits 2 and says to run review first; one that names neither is taken', async () => {
+      const { cwd, dir, original } = await ingestProject();
+      const named = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf({ ...GOOD_FINDING, url: OFFERED }))]);
+      expect(named.code).toBe(2);
+      expect(named.stderr).toContain('the answer names url or reviewed, and this run has no review pack; run smokejumper review <run> first');
+      expect(await reportText(dir)).toBe(original);
+      const plain = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING), 'plain.json')]);
+      expect(plain.code).toBe(0);
+    });
+
+    it('a pack.json that is not JSON gives no pack', async () => {
+      const { cwd, dir } = await ingestProject();
+      await mkdir(join(dir, 'review'), { recursive: true });
+      await writeFile(join(dir, 'review', 'pack.json'), '{ not json');
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerOf(), reviewed: [{ route: '/pricing' }] })]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('this run has no review pack');
+    });
+
+    it('the answer example in pack.md has one reviewed entry and no url, and the pack of this run accepts it as written', async () => {
+      const { cwd, dir } = await packedProject();
+      const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+      const example = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(md)?.[1] ?? '');
+      expect(example.reviewed).toHaveLength(1);
+      expect(example.findings.some((f: Record<string, unknown>) => 'url' in f)).toBe(false);
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, example)]);
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+    });
+  });
+
   describe('an answer that is not accepted', () => {
     async function rejected(answer: unknown) {
       const p = await ingestProject();

@@ -88,7 +88,12 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
     return usageError(io, `run "smokejumper review" for this run first: ${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge`);
   }
   const invariants = (packed?.entries ?? []).map((e) => ({ specId: e.specId, count: e.invariants.length }));
-  const checked = validateReviewAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), invariants });
+  const checked = validateReviewAnswer(redactDeep(answer), {
+    routes: runRoutes(report),
+    widths: runWidths(report),
+    invariants,
+    ...(packed === undefined ? {} : { pack: packed.offered }),
+  });
   const problems: string[] = checked.ok ? [] : [...checked.errors];
   if (checked.ok && packed?.judgeOnly === true && checked.answer.findings.length > 0) {
     problems.push('findings: a judge-only pack has no routes to review; write "findings": []');

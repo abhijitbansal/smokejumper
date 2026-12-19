@@ -58,6 +58,7 @@ const withoutJudgmentKey = (key: string) => {
   const { [key]: _gone, ...rest } = judgment as Record<string, unknown>;
   return { ...valid, judgments: [rest] };
 };
+const withReviewed = (reviewed: unknown) => ({ ...valid, reviewed });
 const without = (key: string) => {
   const { [key]: _gone, ...rest } = finding as Record<string, unknown>;
   return { ...valid, findings: [rest] };
@@ -127,6 +128,30 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['201 judgments', { ...valid, judgments: Array.from({ length: 201 }, () => judgment) }, false],
   ['judgments given as an object', { ...valid, judgments: judgment }, false],
   ['an answer with no findings and a judgment (judge-only)', { reviewer: {}, findings: [], judgments: [judgment] }, true],
+  ['a finding with a url', withFinding({ url: 'http://localhost:3100/p/7' }), true],
+  ['a finding url of 2000 characters', withFinding({ url: 'u'.repeat(2000) }), true],
+  ['a finding url of 2001 characters', withFinding({ url: 'u'.repeat(2001) }), false],
+  ['an empty finding url', withFinding({ url: '' }), false],
+  ['a finding url given as a number', withFinding({ url: 7 }), false],
+  ['a reviewed list with one full entry', withReviewed([{ route: '/pricing', url: 'http://localhost:3100/pricing', viewports: [375, 1440] }]), true],
+  ['a reviewed entry with a route only', withReviewed([{ route: '/pricing' }]), true],
+  ['an empty reviewed list', withReviewed([]), true],
+  ['500 reviewed entries', withReviewed(Array.from({ length: 500 }, () => ({ route: '/pricing' }))), true],
+  ['501 reviewed entries', withReviewed(Array.from({ length: 501 }, () => ({ route: '/pricing' }))), false],
+  ['an unknown key in a reviewed entry', withReviewed([{ route: '/pricing', extra: 1 }]), false],
+  ['a reviewed entry without a route', withReviewed([{ url: 'http://localhost:3100/pricing' }]), false],
+  ['an empty reviewed route', withReviewed([{ route: '' }]), false],
+  ['a reviewed route of 500 characters', withReviewed([{ route: `/${'r'.repeat(499)}` }]), true],
+  ['a reviewed route of 501 characters', withReviewed([{ route: `/${'r'.repeat(500)}` }]), false],
+  ['a reviewed url of 2000 characters', withReviewed([{ route: '/pricing', url: 'u'.repeat(2000) }]), true],
+  ['a reviewed url of 2001 characters', withReviewed([{ route: '/pricing', url: 'u'.repeat(2001) }]), false],
+  ['an empty reviewed url', withReviewed([{ route: '/pricing', url: '' }]), false],
+  ['10 reviewed viewports', withReviewed([{ route: '/pricing', viewports: Array.from({ length: 10 }, (_, i) => 300 + i) }]), true],
+  ['11 reviewed viewports', withReviewed([{ route: '/pricing', viewports: Array.from({ length: 11 }, (_, i) => 300 + i) }]), false],
+  ['a fractional reviewed viewport', withReviewed([{ route: '/pricing', viewports: [375.5] }]), false],
+  ['a reviewed viewport of 0', withReviewed([{ route: '/pricing', viewports: [0] }]), false],
+  ['a reviewed viewport given as text', withReviewed([{ route: '/pricing', viewports: ['375'] }]), false],
+  ['reviewed given as an object', { ...valid, reviewed: { route: '/pricing' } }, false],
   ['a finding without evidence', without('evidence'), false],
   ['an answer without reviewer', { findings: [] }, false],
   ['an answer without findings', { reviewer: {} }, false],
@@ -157,7 +182,8 @@ describe('reviewAnswerJsonSchema', () => {
 
   it('closes every object and lists the categories', () => {
     const text = JSON.stringify(jsonSchema);
-    expect(text.match(/"additionalProperties":false/g)).toHaveLength(4);
+    // the answer, the reviewer, a finding, a judgment and a reviewed entry
+    expect(text.match(/"additionalProperties":false/g)).toHaveLength(5);
     expect(text).toContain('"enum":["wording","visual","layout","ux","content","consistency","accessibility","other"]');
   });
 });
@@ -186,6 +212,12 @@ describe('the review stored in a report', () => {
   ])('parses a stored review whose finding has %s', (_name, over) => {
     const parsed = ReportSchema.shape.review.parse({ ...stored, findings: [{ ...finding, ...over }] });
     expect(parsed?.findings[0]).toMatchObject(over);
+  });
+
+  it('keeps the url of a stored finding, whatever its length, and reads a finding without one', () => {
+    const url = `http://localhost:3100/p/${'x'.repeat(2500)}`;
+    expect(ReportSchema.shape.review.parse({ ...stored, findings: [{ ...finding, url }] })?.findings[0]).toMatchObject({ url });
+    expect(ReportSchema.shape.review.parse({ ...stored, findings: [finding] })?.findings[0]).not.toHaveProperty('url');
   });
 
   it('stays strict for an answer that is being ingested', () => {
@@ -357,8 +389,119 @@ describe('validateReviewAnswer', () => {
     expect((r as { errors: string[] }).errors).toEqual([expect.stringMatching(/^findings: /)]);
   });
 
+  describe('the URLs and the reviewed list, against the pack', () => {
+    const base = 'http://localhost:3100';
+    const pctx = {
+      routes: ['/p/[id]', '/a'],
+      widths: [375, 1440],
+      invariants: [],
+      pack: { routes: [{ route: '/p/[id]', urls: [`${base}/p/1`, `${base}/p/7`] }], widths: [375, 1440] },
+    };
+    const found = (over: Record<string, unknown>) => ({ ...finding, route: '/p/[id]', ...over });
+    const errorsOf = (raw: unknown, c: Parameters<typeof validateReviewAnswer>[1] = pctx) => {
+      const r = validateReviewAnswer(raw, c);
+      expect(r.ok).toBe(false);
+      return (r as { errors: string[] }).errors;
+    };
+
+    it('accepts a finding whose url the pack offered, and a reviewed list, and returns them', () => {
+      const answer = {
+        reviewer: {},
+        findings: [found({ url: `${base}/p/7` })],
+        reviewed: [{ route: '/p/[id]', url: `${base}/p/7`, viewports: [375] }],
+      };
+      expect(validateReviewAnswer(answer, pctx)).toEqual({ ok: true, answer });
+    });
+
+    it('accepts any of the urls the pack offered for the route, not only the first', () => {
+      expect(validateReviewAnswer({ reviewer: {}, findings: [found({ url: `${base}/p/1` }), found({ url: `${base}/p/7` })] }, pctx).ok).toBe(true);
+    });
+
+    it('accepts a reviewed entry that names a route only', () => {
+      expect(validateReviewAnswer({ reviewer: {}, findings: [], reviewed: [{ route: '/p/[id]' }] }, pctx).ok).toBe(true);
+    });
+
+    it.each([
+      ['a finding url the pack did not offer', { findings: [found({ url: `${base}/p/999` })] }, 'findings[0].url: not a URL the pack offered for route /p/[id]'],
+      ['a finding url offered for another route', { findings: [found({ route: '/a', url: `${base}/p/7` })] }, 'findings[0].url: not a URL the pack offered for route /a'],
+      ['a reviewed route that is not a route of the pack', { reviewed: [{ route: '/a' }] }, 'reviewed[0].route: not a route of the pack'],
+      ['a reviewed url the pack did not offer', { reviewed: [{ route: '/p/[id]', url: `${base}/p/999` }] }, 'reviewed[0].url: not a URL the pack offered for route /p/[id]'],
+      ['a reviewed viewport that is not a width of the pack', { reviewed: [{ route: '/p/[id]', viewports: [375, 768] }] }, 'reviewed[0].viewports[1]: not a width of the pack (375, 1440)'],
+    ])('refuses %s, with exactly one error', (_name, part, message) => {
+      expect(errorsOf({ reviewer: {}, findings: [], ...part })).toEqual([message]);
+    });
+
+    it('gives the url error once per finding and keeps finding order', () => {
+      const answer = { reviewer: {}, findings: [found({ url: `${base}/x` }), found({}), found({ url: `${base}/y` })] };
+      expect(errorsOf(answer)).toEqual([
+        'findings[0].url: not a URL the pack offered for route /p/[id]',
+        'findings[2].url: not a URL the pack offered for route /p/[id]',
+      ]);
+    });
+
+    it('lists the url problems of findings before those of the reviewed list, then the verdict problems', () => {
+      const jctx = { ...pctx, invariants: [{ specId: 'x', count: 1 }] };
+      const answer = {
+        reviewer: {},
+        findings: [found({ url: `${base}/x` })],
+        reviewed: [{ route: '/a' }],
+        judgments: [],
+      };
+      expect(errorsOf(answer, jctx)).toEqual([
+        'findings[0].url: not a URL the pack offered for route /p/[id]',
+        'reviewed[0].route: not a route of the pack',
+        'judgments: no verdict for spec x invariant 0',
+      ]);
+    });
+
+    it('does not also report a url for a finding whose route is already wrong', () => {
+      expect(errorsOf({ reviewer: {}, findings: [found({ route: '/nowhere', url: `${base}/p/7` })] })).toEqual([
+        'routes of this run: /p/[id], /a',
+        'findings[0].route: "/nowhere" is not a route of this run',
+      ]);
+    });
+
+    it('does not check the url of a finding that already failed the shape', () => {
+      const errors = errorsOf({ reviewer: {}, findings: [found({ url: 7 })] });
+      expect(errors).toEqual([expect.stringMatching(/^findings\[0\]\.url: /)]);
+    });
+
+    it('refuses a reviewed list of 501 entries and a url of 2001 characters, each with its path', () => {
+      const many = { reviewer: {}, findings: [], reviewed: Array.from({ length: 501 }, () => ({ route: '/p/[id]' })) };
+      expect(errorsOf(many)).toEqual([expect.stringMatching(/^reviewed: .*500/)]);
+      const long = { reviewer: {}, findings: [found({ url: `${base}/p/${'x'.repeat(2001)}` })] };
+      expect(errorsOf(long)).toEqual([expect.stringMatching(/^findings\[0\]\.url: /)]);
+    });
+
+    it('lists every problem of a reviewed entry in one pass', () => {
+      expect(errorsOf({ reviewer: {}, findings: [], reviewed: [{ route: '/p/[id]', url: `${base}/p/999`, viewports: [768, 1440, 900] }] })).toEqual([
+        'reviewed[0].url: not a URL the pack offered for route /p/[id]',
+        'reviewed[0].viewports[0]: not a width of the pack (375, 1440)',
+        'reviewed[0].viewports[2]: not a width of the pack (375, 1440)',
+      ]);
+    });
+
+    it('says there is no pack when the answer names a url and the context has none', () => {
+      const message = 'the answer names url or reviewed, and this run has no review pack; run smokejumper review <run> first';
+      expect(errorsOf({ reviewer: {}, findings: [found({ url: `${base}/p/7` })] }, { ...pctx, pack: undefined })).toEqual([message]);
+      expect(errorsOf({ reviewer: {}, findings: [], reviewed: [{ route: '/p/[id]' }] }, { ...pctx, pack: undefined })).toEqual([message]);
+    });
+
+    it('an answer without url or reviewed validates exactly as in 0.2 when there is no pack', () => {
+      const answer = { reviewer: {}, findings: [found({})] };
+      expect(validateReviewAnswer(answer, { ...pctx, pack: undefined })).toEqual({ ok: true, answer });
+      // an empty list names nothing
+      expect(validateReviewAnswer({ ...answer, reviewed: [] }, { ...pctx, pack: undefined }).ok).toBe(true);
+    });
+
+    it('a pack with no routes (judge-only) offers no url and no route', () => {
+      const judgeOnly = { ...pctx, pack: { routes: [], widths: [] } };
+      expect(errorsOf({ reviewer: {}, findings: [], reviewed: [{ route: '/p/[id]' }] }, judgeOnly)).toEqual(['reviewed[0].route: not a route of the pack']);
+    });
+  });
+
   describe('judgments', () => {
-    const jctx = { ...ctx, invariants: [{ specId: 'x', count: 2 }, { specId: 'y', count: 1 }] };
+    const jctx ={ ...ctx, invariants: [{ specId: 'x', count: 2 }, { specId: 'y', count: 1 }] };
     const verdict = (specId: string, index: number, over: Record<string, unknown> = {}) => ({ specId, index, verdict: 'pass', reason: 'Looks right.', ...over });
     const full = [verdict('x', 0), verdict('x', 1), verdict('y', 0)];
     const answerWith = (judgments: unknown[], findings: unknown[] = []) => ({ reviewer: {}, findings, judgments });

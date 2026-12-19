@@ -198,10 +198,26 @@ export function renderJudgeMarkdown(section: JudgeSection, opts: { judgeOnly?: b
   return out;
 }
 
-/** What the ingest reads back from `review/pack.json`: the invariants the pack asked verdicts for, and whether it was a judge-only pack. */
+/**
+ * What the ingest reads back from `review/pack.json`: the invariants the pack asked verdicts for, whether it was a
+ * judge-only pack, and what it offered to review: each route with its URLs (the first and the variants) and the widths of its screenshots.
+ */
 export interface PackedJudge {
   judgeOnly: boolean;
   entries: Array<{ specId: string; route: string; invariants: string[] }>;
+  offered: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
+}
+
+/** The routes with their URLs and the widths of a pack.json, in the shape the pack writes; an entry of another shape is dropped. */
+function offeredOf(pack: Record<string, unknown>): PackedJudge['offered'] {
+  const routes: PackedJudge['offered']['routes'] = [];
+  for (const item of Array.isArray(pack.routes) ? pack.routes : []) {
+    if (!isRecord(item) || typeof item.route !== 'string' || typeof item.url !== 'string') continue;
+    const variants = (Array.isArray(item.variants) ? item.variants : []).flatMap((v: unknown) => (isRecord(v) && typeof v.url === 'string' ? [v.url] : []));
+    routes.push({ route: item.route, urls: [item.url, ...variants] });
+  }
+  const widths = (Array.isArray(pack.widths) ? pack.widths : []).filter((w: unknown): w is number => typeof w === 'number');
+  return { routes, widths };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -233,5 +249,5 @@ export async function readPackedJudge(runDir: string): Promise<PackedJudge | und
     if (!Array.isArray(item.invariants) || !item.invariants.every((text) => typeof text === 'string')) continue;
     entries.push({ specId: item.specId, route: item.route, invariants: item.invariants as string[] });
   }
-  return { judgeOnly: pack.judgeOnly === true, entries };
+  return { judgeOnly: pack.judgeOnly === true, entries, offered: offeredOf(pack) };
 }
