@@ -4,7 +4,7 @@ import { draftSpec, type ModelClient } from '@smokejumper/ai';
 import { DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
 import { matchesExcludeGlobs, resolveSpecUrl, serializeSpec, specFileName, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
-import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, REDIRECTS_INTO_DESTRUCTIVE, visit } from './page-data';
+import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, REDIRECT_CHAIN_NOT_FOLLOWED, REDIRECTS_INTO_DESTRUCTIVE, visit } from './page-data';
 
 /**
  * The URL a draft visits for a new route. The impact step reports a route as the browser sees it, with
@@ -75,7 +75,7 @@ export async function draftNewRoutes(opts: {
   // one that the server redirects into a logout or delete path while http.headers or http.credentials are sent (D304)
   const pages = visited.filter(({ route, page }) => {
     const error = 'error' in page ? page.error : undefined;
-    if (!error?.startsWith(OFF_ORIGIN_ERROR) && !error?.startsWith(REDIRECTS_INTO_DESTRUCTIVE)) return true;
+    if (!error?.startsWith(OFF_ORIGIN_ERROR) && !error?.startsWith(REDIRECTS_INTO_DESTRUCTIVE) && !error?.startsWith(REDIRECT_CHAIN_NOT_FOLLOWED)) return true;
     warnings.push(`no draft for ${route}: ${error}`);
     return false;
   });

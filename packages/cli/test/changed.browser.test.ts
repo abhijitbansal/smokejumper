@@ -297,6 +297,8 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
         '/account/delete': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Delete your account</h1>')); },
         '/logout': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Logged out</h1>')); },
         '/bye': (q, r) => respond.redirect('/logout')(q, r),
+        // seven redirects to /logout: more than the probe follows to the end (B1)
+        ...Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`/long${i + 1}`, respond.redirect(i === 6 ? '/logout' : `/long${i + 2}`)])),
       },
     });
     fake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify({ purpose: 'Model drafted purpose.', flows: [], invariants: [] }), { prompt_tokens: 300, completion_tokens: 40 }) }));
@@ -372,6 +374,22 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       expect(site.requests.find((q) => q.url === '/bye')?.headers.authorization).toBe('Bearer t'); // positive control: the page was asked
       expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
       expect(report.warnings).toContain('no draft for /bye: it redirects to a logout or delete path (/logout), which a run that sends http.headers or http.credentials never requests');
+    });
+
+    it('a new route whose redirect chain the probe cannot follow to its end is not loaded when http.headers are sent: no draft, a warning that says why (B1)', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      for (const p of ['brand-new', 'long1']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/logout')).toBe(0);
+      expect(hits('/long7')).toBe(0);
+      expect(site.requests.find((q) => q.url === '/long1')?.headers.authorization).toBe('Bearer t'); // positive control: the chain was asked
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+      expect(report.warnings).toContain(
+        'no draft for /long1: its redirect chain could not be followed to its end, and a run that sends http.headers or http.credentials never loads a page it cannot see the end of',
+      );
     });
 
     it('is visited and drafted as before when nothing is sent with the request (control, 0.2 behaviour)', async () => {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { page, runCli, tempProject } from './helpers';
 
 // D304: `plan` carries the config's http.headers and http.credentials like `run` does, so it never requests a logout or
@@ -85,7 +85,13 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
   const token = randomUUID();
   const REDIRECT_WHY = (path: string) => `it redirects to a logout or delete path (${path}), which a run that sends http.headers or http.credentials never requests`;
   let app: TestServer;
+  let idp: TestServer;
+  /** `/<name>1` to `/<name><last>`, each redirecting to the next, the last to `end` */
+  const chain = (name: string, last: number, end: string): Record<string, RouteHandler> =>
+    Object.fromEntries(Array.from({ length: last }, (_, i) => [`/${name}${i + 1}`, respond.redirect(i + 1 === last ? end : `/${name}${i + 2}`)]));
   beforeAll(async () => {
+    // another origin (another port): an identity provider that sends the visitor back to the app's logout path
+    idp = await startServer({ routes: { '/x': (req, res) => respond.redirect(`${app.url}/logout`)(req, res) } });
     app = await startServer({
       routes: {
         '/': respond.html(page('<a href="/bye">bye</a> <a href="/gone">gone</a> <a href="/ok/">ok</a>')),
@@ -95,12 +101,21 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
         '/js-gone': respond.html(page("<p>One moment</p><script>setTimeout(() => { location.href = '/gone'; }, 50);</script>")),
         '/logout': respond.html(page('<p>Logged out</p>')),
         [`/account/delete/${token}`]: respond.html(page('<p>Deleted</p>')),
+        // seven redirects to /logout: more than the probe follows (5), so it cannot see the end
+        ...chain('long', 7, '/logout'),
+        // five redirects to a plain page: the most the probe follows to the end
+        ...chain('five', 5, '/ok/'),
+        '/sso': (req, res) => respond.redirect(`${idp.url}/x`)(req, res),
       },
     });
   });
-  afterAll(() => app.close());
+  afterAll(async () => {
+    await app.close();
+    await idp.close();
+  });
   beforeEach(() => {
     app.requests.length = 0;
+    idp.requests.length = 0;
   });
 
   const hits = (prefix: string) => app.requests.filter((q) => q.url.startsWith(prefix)).length;
@@ -136,6 +151,9 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(`error: cannot plan /js-gone: ${REDIRECT_WHY('/account/delete/REDACTED')}\n`);
     expect(r.stderr).not.toContain(token);
+    // the documented limit (D304 (8)): a redirect hop the browser follows after a script moved the page is not routed, so
+    // the request is sent with the header before the page is refused by its final path. The day that is closed, change this.
+    expect(app.requests.find((q) => q.url === `/account/delete/${token}`)?.headers.authorization).toBe('Bearer t');
   });
 
   it('plan --pack <route> refuses it the same way', async () => {
@@ -143,6 +161,52 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toContain(REDIRECT_WHY('/logout'));
     expect(hits('/logout')).toBe(0);
+    expect(app.requests.find((q) => q.url === '/bye')?.headers.authorization).toBe('Bearer t'); // positive control: the page itself was asked, with the header
+  });
+
+  it('plan <route> refuses a redirect into a logout path with http.credentials too, and the page is asked with them', async () => {
+    const r = await runCli(['plan', '/bye', '--no-model'], { cwd: await project(", http: { credentials: { username: 'u', password: 'p' } }") });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: cannot plan /bye: ${REDIRECT_WHY('/logout')}\n`);
+    expect(hits('/logout')).toBe(0);
+    expect(app.requests.find((q) => q.url === '/bye')?.headers.authorization).toBe(`Basic ${Buffer.from('u:p').toString('base64')}`);
+  });
+
+  // B1: a chain the probe cannot follow to its end (more than 5 same-origin redirects, a timeout, a network error) is not
+  // loaded: the browser would follow it into /logout with the header on every hop.
+  const UNFINISHED_WHY =
+    'its redirect chain could not be followed to its end, and a run that sends http.headers or http.credentials never loads a page it cannot see the end of';
+
+  it('plan <route> refuses a page whose seven redirects the probe cannot follow, and the logout path at their end is never requested', async () => {
+    const r = await runCli(['plan', '/long1', '--no-model'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: cannot plan /long1: ${UNFINISHED_WHY}\n`);
+    expect(app.requests.find((q) => q.url === '/long1')?.headers.authorization).toBe('Bearer t'); // positive control: the chain was asked, with the header
+    expect(hits('/long7')).toBe(0);
+    expect(hits('/logout')).toBe(0);
+  });
+
+  it('plan <route> follows five redirects to a plain page, the most the probe sees to the end (control for the row above)', async () => {
+    const r = await runCli(['plan', '/five1', '--no-model'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(0);
+    expect(r.stderr).not.toContain(UNFINISHED_WHY);
+    expect(app.requests.find((q) => q.url === '/ok/')?.headers.authorization).toBe('Bearer t');
+  });
+
+  // B2: a chain that leaves the origin and comes back into /logout: the browser re-applies the header on the later hops
+  it('plan <route> refuses a page that redirects to another origin, which sends it back to /logout, and asks neither', async () => {
+    const r = await runCli(['plan', '/sso', '--no-model'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: cannot plan /sso: redirected to another origin (${idp.url})`);
+    expect(app.requests.find((q) => q.url === '/sso')?.headers.authorization).toBe('Bearer t'); // positive control: the page itself was asked
+    expect(idp.requests).toEqual([]);
+    expect(hits('/logout')).toBe(0);
+  });
+
+  it('plan <route> with no header or credential still follows the page through another origin as in 0.2 (control)', async () => {
+    const r = await runCli(['plan', '/sso', '--no-model'], { cwd: await project('') });
+    expect(idp.requests.map((q) => q.url)).toEqual(['/x']);
+    expect(r.stderr).not.toContain('could not be followed to its end');
   });
 
   it('routes --crawl never requests it and does not list the path it leads to', async () => {
