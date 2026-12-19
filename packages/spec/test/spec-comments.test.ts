@@ -349,6 +349,40 @@ describe('the comment guard', () => {
     expect(guard('home: [\n')).toThrow(/does not parse/);
   });
 
+  describe('a file with one broken entry', () => {
+    // The `bad` entry fails to parse; its error text names a line, and any write above it shifts that line.
+    const BROKEN = 'bad: 3\nhome:\n  route: /\n  purpose: P\n  status: draft\n';
+    const brokenGuard = (next: string) => () => checkCommentChange(BROKEN, next, 'yaml', YAML_FILE);
+
+    it('has errors that name a line (the setup is real)', () => {
+      const r = parseSpecsYaml(BROKEN, YAML_FILE, ROOT);
+      expect(r.errors).toHaveLength(1);
+      expect(r.errors[0]?.message).toMatch(/specs\.yaml:\d+:/);
+    });
+
+    it('takes a legend whose lines move the error', () => {
+      const next = withLegend(BROKEN, 'yaml', YAML_FILE);
+      const [before] = parseSpecsYaml(BROKEN, YAML_FILE, ROOT).errors;
+      const [after] = parseSpecsYaml(next, YAML_FILE, ROOT).errors;
+      expect(after?.line).not.toBe(before?.line);
+      expect(next.startsWith(LEGEND_BEGIN)).toBe(true);
+    });
+
+    it('takes a mark that adds a line above the broken entry', () => {
+      const text = 'home:\n  route: /\n  purpose: P\n  invariants:\n    - a\n  status: draft\nbad: 3\n';
+      const next = writeMarks(text, 'yaml', { invariants: { source: 'you' } }, YAML_FILE, 'home');
+      const [before] = parseSpecsYaml(text, YAML_FILE, ROOT).errors;
+      const [after] = parseSpecsYaml(next, YAML_FILE, ROOT).errors;
+      expect(after?.line).not.toBe(before?.line);
+      expect(next).toContain('# from: you');
+    });
+
+    it('still refuses a result that dropped or changed the broken entry', () => {
+      expect(brokenGuard(BROKEN.replace('bad: 3\n', ''))).toThrow('would change the spec; nothing was written');
+      expect(brokenGuard(BROKEN.replace('bad: 3', 'worse: 3'))).toThrow('would change the spec; nothing was written');
+    });
+  });
+
   it('refuses a .md result that changed the body', () => {
     const md = '---\nroute: /\npurpose: P\n---\nbody\n';
     const next = writeMarks(md, 'md', { purpose: { source: 'ai' } }, MD_FILE);

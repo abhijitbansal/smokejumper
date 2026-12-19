@@ -353,7 +353,13 @@ function userComments(yamlText: string): Map<string, number> {
   return counts;
 }
 
-type Parsed = { specs: Array<{ id: string; frontmatter: unknown; body: string }>; errors: string[] } | { failure: string };
+/** A parse error's message without its `file:line: ` lead: a legend or a mark moves the line, and that is no change. */
+function withoutPosition(error: { message: string; file: string; line?: number }): string {
+  const lead = error.line === undefined ? `${error.file}: ` : `${error.file}:${error.line}: `;
+  return error.message.startsWith(lead) ? error.message.slice(lead.length) : error.message;
+}
+
+type Parsed ={ specs: Array<{ id: string; frontmatter: unknown; body: string }>; errors: string[] } | { failure: string };
 
 function parsedSpecs(text: string, kind: FileKind, file: string): Parsed {
   try {
@@ -362,7 +368,7 @@ function parsedSpecs(text: string, kind: FileKind, file: string): Parsed {
       return { specs: [{ id: spec.id, frontmatter: spec.frontmatter, body: spec.body }], errors: [] };
     }
     const r = parseSpecsYaml(text, file, dirname(resolve(file)));
-    return { specs: r.specs.map((s) => ({ id: s.id, frontmatter: s.frontmatter, body: s.body })), errors: r.errors.map((e) => e.message) };
+    return { specs: r.specs.map((s) => ({ id: s.id, frontmatter: s.frontmatter, body: s.body })), errors: r.errors.map(withoutPosition) };
   } catch (e) {
     return { failure: (e as Error).message };
   }
