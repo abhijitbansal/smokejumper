@@ -1,6 +1,7 @@
 import { chmod, lstat, mkdir, readdir, readFile, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { legendText, loadSpecs, type Spec, type SpecMarks, type SpecRefreshPatch } from '@smokejumper/spec';
+import { fc, it as prop } from '@fast-check/vitest';
+import { legendText, loadSpecs, specFingerprint, type Spec, type SpecMarks, type SpecRefreshPatch } from '@smokejumper/spec';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { commitSpecsYaml, type SpecsYamlSnapshot } from '../src/commands/plan-write';
@@ -251,6 +252,42 @@ describe('writeSpecRefresh: whose field it is', () => {
     expect(written).toContain('tags:\n    # from: ai (claude-code, 2026-12-19, accepted)\n    - shop');
   });
 
+  it('a comment of the user on a rewritten line stays in front of the mark', async () => {
+    const p = await project({ 'specs.yaml': 'home:\n  route: /\n  purpose: Home # the landing page\n  status: draft\n' });
+    const specs = await load(p);
+
+    await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New' }) }], withMode('accept'));
+
+    expect(await text(p, 'specs.yaml')).toBe(`${LEGEND}
+
+home:
+  route: /
+  purpose: New # the landing page # from: ai (claude-code, 2026-12-19, accepted)
+  status: draft
+  reviewed:
+    at: 2026-12-19
+    model: claude-test
+    harness: claude-code
+`);
+  });
+
+  it.each([
+    ['refresh', 'purpose: New # from: ai (' + 'h'.repeat(50) + ', 2026-12-19)'],
+    ['accept', 'purpose: New # from: ai (' + 'h'.repeat(50) + ', 2026-12-19, accepted)'],
+  ] as const)('a 100-character harness name keeps the date (and the word accepted) in the mark in mode %s', async (mode, line) => {
+    const p = await project({ 'specs.yaml': 'home:\n  route: /\n  purpose: Home # from: ai (claude-code, 2026-01-01)\n  status: draft\n' });
+    const specs = await load(p);
+    const harness = 'h'.repeat(100);
+
+    const results = await writeSpecRefresh(
+      [{ spec: pick(specs, 'home'), patch: { purpose: 'New', reviewed: { at: '2026-12-19', harness } } }],
+      { mode, stamp: { at: '2026-12-19', harness } },
+    );
+
+    expect(results).toEqual([{ specId: 'home', written: true }]);
+    expect(await text(p, 'specs.yaml')).toContain(line);
+  });
+
   it('a removed key (an empty list) gets no mark and does not fail the write', async () => {
     const p = await project({ 'specs.yaml': SPECS_YAML });
     const specs = await load(p);
@@ -452,12 +489,6 @@ describe('writeSpecRefresh: links, conflicts and failures', () => {
   it.each([
     ['a write', undefined],
     ['a conflict', async (snapshot: SpecsYamlSnapshot) => writeFile(snapshot.file, 'other: 1\n')],
-    [
-      'a failure',
-      async () => {
-        throw new Error('boom');
-      },
-    ],
   ])('no temp file is left behind after %s', async (_what, before) => {
     const p = await project({ 'specs.yaml': SPECS_YAML });
     const specs = await load(p);
@@ -470,6 +501,26 @@ describe('writeSpecRefresh: links, conflicts and failures', () => {
 
     await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New' }) }], withMode('refresh'), io);
 
+    expect(await readdir(p.specsDir)).toEqual(['specs.yaml']);
+  });
+
+  it('a failure inside the real commit is write-failed and leaves no temp file', async () => {
+    const p = await project({ 'specs.yaml': SPECS_YAML });
+    const specs = await load(p);
+    const specsFile = join(p.specsDir, 'specs.yaml');
+    // the temp file is created, then the compare read fails (a folder is where the file was): the real cleanup runs
+    const io = {
+      commit: async (snapshot: SpecsYamlSnapshot, next: string): Promise<void> => {
+        await unlink(snapshot.file);
+        await mkdir(snapshot.file);
+        return commitSpecsYaml(snapshot, next);
+      },
+    };
+
+    const results = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New' }) }], withMode('refresh'), io);
+
+    expect(results.map((r) => (r.written ? 'written' : r.reason))).toEqual(['write-failed']);
+    expect((await lstat(specsFile)).isDirectory()).toBe(true);
     expect(await readdir(p.specsDir)).toEqual(['specs.yaml']);
   });
 
@@ -652,6 +703,54 @@ describe('readProposals', () => {
     if ('error' in read) throw new Error(read.error);
     const [proposal] = read.proposals;
     expect(proposalDigest(read, proposal as SpecProposal)).toBe(proposalDigest(written, written.proposals[0] as SpecProposal));
+  });
+
+  it('reads a real spec fingerprint as the base unchanged (redaction leaves a hash alone)', async () => {
+    const dir = await runDir();
+    const base = specFingerprint({
+      frontmatter: { route: '/', purpose: 'Home', sources: [], flows: [], invariants: [], checks: {}, status: 'draft' },
+      body: '',
+    });
+    await writeFile(join(dir, PROPOSALS_FILE), proposalsText(proposalsFileOf('review', STAMP, [item('home', { base })])));
+
+    const read = await readProposals(dir);
+
+    if ('error' in read) throw new Error(read.error);
+    expect(read.proposals.map((p) => p.base)).toEqual([base]);
+  });
+
+  prop.prop(
+    [
+      fc.uniqueArray(fc.constantFrom('home', 'cart', 'about', 'team', 'faq'), { minLength: 1 }),
+      fc.array(fc.constantFrom('alpha', 'beta', 'gamma', 'delta'), { minLength: 1, maxLength: 30 }).map((words) => words.join(' ')),
+      fc.uniqueArray(fc.constantFrom('shop', 'cart', 'admin', 'docs'), { maxLength: 4 }),
+      fc.boolean(),
+    ],
+    { numRuns: 25 },
+  )('whatever proposalsText wrote, readProposals reads back, with the same digest of every proposal', async (ids, purpose, tags, isApproved) => {
+    const dir = await runDir();
+    const written = proposalsFileOf(
+      'review',
+      STAMP,
+      ids.map((id) =>
+        item(id, {
+          status: isApproved ? 'approved' : 'draft',
+          why: isApproved ? 'approved' : 'yours',
+          ...(isApproved ? {} : { yours: ['purpose' as const] }),
+          changes: [
+            { field: 'purpose', before: 'Old', after: purpose },
+            { field: 'tags', before: undefined, after: tags },
+          ],
+        }),
+      ),
+    );
+    await writeFile(join(dir, PROPOSALS_FILE), proposalsText(written));
+
+    const read = await readProposals(dir);
+
+    if ('error' in read) throw new Error(read.error);
+    expect(read).toEqual(JSON.parse(proposalsText(written)));
+    expect(read.proposals.map((p) => proposalDigest(read, p))).toEqual(written.proposals.map((p) => proposalDigest(written, p)));
   });
 
   it('redacts a secret shape that a hand-edited file holds', async () => {

@@ -82,9 +82,13 @@ function hasValue(frontmatter: SpecFrontmatter | null | undefined, field: Refres
   return value !== undefined && !isEmptyList(value);
 }
 
+/** 80 (the length of a mark detail) less `, 2026-12-19, accepted` (22), rounded down. */
+const MAX_WHO_CHARS = 50;
+
 /** The mark a field gets (see the rules of `writeSpecRefresh`). */
 function markFor(mode: WriteMode, stamp: RefreshStamp, old: FieldMark | undefined): FieldMark {
-  const who = cleanMarkDetail(stamp.harness ?? stamp.model ?? 'an agent') || 'an agent';
+  // a mark detail is cut at 80 characters: the name is cut first so that the date and the word `accepted` after it stay
+  const who = Array.from(cleanMarkDetail(stamp.harness ?? stamp.model ?? 'an agent')).slice(0, MAX_WHO_CHARS).join('').trimEnd() || 'an agent';
   if (mode === 'refresh') return { source: 'ai', detail: `${who}, ${stamp.at}` };
   if (old?.source === 'you') return { source: 'you', detail: `accepted an AI proposal, ${stamp.at}` };
   return { source: 'ai', detail: `${who}, ${stamp.at}, accepted` };
