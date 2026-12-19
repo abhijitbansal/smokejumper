@@ -2826,6 +2826,133 @@ describe('executeRun', () => {
       });
     });
 
+    // The re-probe of R2 sends the landing spec's session to the landing, so it must come after the checks that refuse a
+    // landing, and a re-probe that cannot finish must refuse as the first probe does (B4, B5).
+    describe('the re-probe of a landing that a spec with auth covers (B4, B5)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      const hits = (site: TestServer, path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+      /** `/go` leads anonymous visitors to `/admin/reset-db`, a path of the spec's route that `crawl.exclude` may name. */
+      const adminSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go">go</a> <a href="/about">about</a>'),
+            '/go': respond.redirect('/admin/reset-db'),
+            '/admin/reset-db': page('Reset'),
+            '/about': page('About'),
+          },
+        });
+      /** `/go-long` leads to `/account/long`: anonymous it is a page, with the session it is seven redirects away from `/account/logout`. */
+      const chainSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go-long">long</a> <a href="/about">about</a>'),
+            '/go-long': respond.redirect('/account/long'),
+            '/account/long': (req, res) => (String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect('/c1')(req, res) : page('Long')(req, res)),
+            ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`/c${i + 1}`, respond.redirect(i === 5 ? '/account/logout' : `/c${i + 2}`)])),
+            '/account/logout': page('Logged out'),
+            '/about': page('About'),
+          },
+        });
+      const crawlSpec = async (site: TestServer, spec: { route: string; url: string }, startPath: string, excludes: string[] = []) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const specs = [mkSpec('guarded', `route: ${spec.route}\nurl: ${spec.url}\npurpose: p\nauth: user\nstatus: approved`)];
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}${startPath}`, maxPages: 10, excludes, viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+      const ADMIN = { route: '/admin/[page]', url: '/admin/reset-db' };
+      const ACCOUNT = { route: '/account/[section]', url: '/account/long' };
+
+      it('an excluded landing is not asked with the session: the cookie never reaches it, and it is named as excluded', async () => {
+        const site = await adminSite();
+        try {
+          const outcome = await crawlSpec(site, ADMIN, '/', ['/admin/reset*']);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(hits(site, '/go')).toBeGreaterThan(0); // positive control: the link was asked
+          expect(cookieHits(site, '/admin/reset-db')).toBe(0);
+          expect(outcome.excludedPaths).toEqual(['/admin/reset-db']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('the same landing, not excluded, is asked with the session and visited (control for the row above)', async () => {
+        const site = await adminSite();
+        try {
+          const outcome = await crawlSpec(site, ADMIN, '/');
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about', '/admin/reset-db']);
+          expect(cookieHits(site, '/admin/reset-db')).toBeGreaterThan(0);
+          expect(outcome.excludedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL whose landing is excluded is an InfraError and its landing is never asked with the session', async () => {
+        const site = await adminSite();
+        try {
+          const err = await crawlSpec(site, ADMIN, '/go', ['/admin/reset*']).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go: it lands on /admin/reset-db, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          expect(hits(site, '/go')).toBeGreaterThan(0);
+          expect(cookieHits(site, '/admin/reset-db')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a re-probe that cannot finish (seven redirects with the session) does not admit the link, and the session never reaches /account/logout', async () => {
+        const site = await chainSite();
+        try {
+          const outcome = await crawlSpec(site, ACCOUNT, '/');
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/long')).toBeGreaterThan(0); // positive control: the landing was asked with the session
+          expect(cookieHits(site, '/c5')).toBeGreaterThan(0);
+          expect(hits(site, '/c6')).toBe(0);
+          expect(hits(site, '/account/logout')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL whose re-probe cannot finish is an InfraError that says why', async () => {
+        const site = await chainSite();
+        try {
+          const err = await crawlSpec(site, ACCOUNT, '/go-long').catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(`cannot crawl ${site.url}/go-long: too many redirects (more than 5) from ${site.url}/account/long`);
+          expect(hits(site, '/account/logout')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL whose re-probe is stopped before a destructive hop is an InfraError that names it', async () => {
+        const site = await startServer({
+          routes: {
+            '/go-settings': respond.redirect('/account/settings'),
+            '/account/settings': (req, res) => (String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect('/account/logout')(req, res) : page('Settings')(req, res)),
+            '/account/logout': page('Logged out'),
+          },
+        });
+        try {
+          const err = await crawlSpec(site, { route: '/account/[section]', url: '/account/settings' }, '/go-settings').catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(`cannot crawl ${site.url}/go-settings: it redirects to /account/logout, which a signed-in run never requests (logout and delete paths are skipped)`);
+          expect(hits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(hits(site, '/account/logout')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
     it('a signed-in crawl whose start URL redirects into a destructive path is an InfraError that names it and requests nothing there', async () => {
       const site = await homeSite();
       try {
