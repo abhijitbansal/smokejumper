@@ -492,6 +492,22 @@ describe('review with invariants to judge (D236)', () => {
       expect(stored).not.toHaveProperty('coverage');
     });
 
+    // D315: a judge-only review looked at no page, so a recorded "no page review" status still holds; a full ingest drops it
+    it('keeps the reviewStatus a --not-run recorded, and a full ingest after it removes it (D315)', async () => {
+      const { cwd, dir } = await judgeProject();
+      expect((await review(cwd, [dir, '--not-run', 'declined'])).code).toBe(0);
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      const kept = await readJson(join(dir, 'report.json'));
+      expect(kept.reviewStatus).toMatchObject({ state: 'not-run', reason: 'declined' });
+      expect(kept.review.kind).toBe('judge-only');
+      await review(cwd, [dir]);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]), 'full.json')])).code).toBe(0);
+      const full = await readJson(join(dir, 'report.json'));
+      expect(full).not.toHaveProperty('reviewStatus');
+      expect(full.review.kind).toBe('pages');
+    });
+
     it('rejects findings in the answer, since the pack has no routes, and writes nothing', async () => {
       const { cwd, dir } = await judgeProject();
       await review(cwd, [dir, '--judge-only']);

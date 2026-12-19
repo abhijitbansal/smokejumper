@@ -281,7 +281,7 @@ Options:
 
 ## review
 
-No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer. Add `--variants <n>` when most pages share one pattern route.
+No browser or model call: it writes a pack for your own model. `--judge-only` packs only invariants; `--ingest <file>` attaches your answer; `--variants <n>` for pattern routes. `--not-run unattended|declined` records why no review ran.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -290,21 +290,23 @@ write a review pack for a run: screenshots, page text and what the code checks
 found, for an agent to review like a manual tester
 
 Arguments:
-  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
-                   (default)
+  run                 a run directory, a run id, <name>, <name>/<id>, or
+                      "latest" (default)
 
 Options:
-  --max-pages <n>  review at most this many routes (default 25)
-  --widths <w,w>   viewport widths to review, comma-separated (default: the
-                   smallest and the largest of the run)
-  --variants <n>   offer up to this many URLs of a route that has several, 1 to
-                   5 (default 1)
-  --judge-only     write a pack of the invariants the run could not judge with a
-                   model, with no routes to review
-  --ingest <file>  attach an agent's answer file to the run's report as an
-                   advisory review (replaces an earlier one), instead of writing
-                   a pack
-  -h, --help       display help for command
+  --max-pages <n>     review at most this many routes (default 25)
+  --widths <w,w>      viewport widths to review, comma-separated (default: the
+                      smallest and the largest of the run)
+  --variants <n>      offer up to this many URLs of a route that has several, 1
+                      to 5 (default 1)
+  --judge-only        write a pack of the invariants the run could not judge
+                      with a model, with no routes to review
+  --ingest <file>     attach an agent's answer file to the run's report as an
+                      advisory review (replaces an earlier one), instead of
+                      writing a pack
+  --not-run <reason>  record why no AI review ran (unattended or declined) in
+                      the run's report, instead of writing a pack
+  -h, --help          display help for command
 ```
 
 ## analyze

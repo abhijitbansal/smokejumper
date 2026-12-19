@@ -21,7 +21,13 @@ export interface ReviewOptions extends GlobalOptions {
   ingest?: string;
   judgeOnly?: boolean;
   variants?: string;
+  notRun?: string;
 }
+
+/** The reasons `--not-run` takes (D315), in the order the error lists them. */
+const NOT_RUN_REASONS = ['unattended', 'declined'] as const;
+type NotRunReason = (typeof NOT_RUN_REASONS)[number];
+const isNotRunReason = (value: string): value is NotRunReason => (NOT_RUN_REASONS as readonly string[]).includes(value);
 
 const DEFAULT_MAX_PAGES = 25;
 const MAX_MAX_PAGES = 1000;
@@ -139,11 +145,20 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
     ...(coverage === undefined ? {} : { coverage }),
     ...(packed !== undefined && packed.entries.length > 0 ? { judgments: storedJudgments(checked.answer.judgments ?? [], packed) } : {}),
   };
-  const next = { ...raw, review };
-  // the page keeps its Network tab and its reference bands: the extras are read again from the run folder and the project as they are now
+  const next: Record<string, unknown> = { ...raw, review };
+  // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
+  if (!judgeOnly) delete next.reviewStatus;
+  return writeReport(dir, next, io, options);
+}
+
+/**
+ * Writes `next` as `report.json` and renders `report.html` again from it: the page keeps its Network tab and its reference
+ * bands, because the extras are read again from the run folder and the project as they are now. `report.json` goes last: it is
+ * the report, and the file that is replaced only after the other one was. Prints the path of `report.html`.
+ */
+async function writeReport(dir: string, next: Record<string, unknown>, io: Io, options: ReviewOptions): Promise<number> {
   const parsed = ReportSchema.parse(next) as Report;
   const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
-  // report.json last: it is the report, and the file that is replaced only after the other one was
   const written = await writeRunFiles(dir, '', [
     ['report.html', html],
     ['report.json', `${JSON.stringify(next, null, 2)}\n`],
@@ -151,6 +166,18 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   if (!written.ok) return usageError(io, written.message);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
+}
+
+/**
+ * `review --not-run <reason>` (D315): records in `report.json` as `reviewStatus` why this run has no AI page review, and renders
+ * `report.html` again. It reads no pack and writes none. The skill writes it; the CLI never detects CI. A run that already has a
+ * page review (`kind: pages`, or a review stored before 0.3.0 with no kind) refuses: the status would contradict it.
+ */
+async function recordNotRun(dir: string, report: Report, raw: Record<string, unknown>, reason: NotRunReason, io: Io, options: ReviewOptions): Promise<number> {
+  if (report.review !== undefined && report.review.kind !== 'judge-only') {
+    return usageError(io, 'this run already has an AI page review; --not-run records nothing');
+  }
+  return writeReport(dir, { ...raw, reviewStatus: { state: 'not-run', reason, recordedAt: new Date().toISOString() } }, io, options);
 }
 
 /**
@@ -186,7 +213,13 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     let maxPages = DEFAULT_MAX_PAGES;
     let widths: number[] | undefined;
     let variants = 1;
-    if (options.judgeOnly === true) {
+    if (options.notRun !== undefined) {
+      if (!isNotRunReason(options.notRun)) flagProblems.push(`--not-run "${plainLine(options.notRun)}": accepted reasons: ${NOT_RUN_REASONS.join(', ')}`);
+      const shaping = [['--ingest', options.ingest], ['--judge-only', options.judgeOnly === true ? 'set' : undefined], ['--variants', options.variants], ['--max-pages', options.maxPages], ['--widths', options.widths]] as const;
+      for (const [flag, value] of shaping) {
+        if (value !== undefined) flagProblems.push(`--not-run cannot be used with ${flag}`);
+      }
+    } else if (options.judgeOnly === true) {
       for (const [flag, value] of [['--max-pages', options.maxPages], ['--widths', options.widths], ['--ingest', options.ingest]] as const) {
         if (value !== undefined) flagProblems.push(`--judge-only cannot be combined with ${flag}: ${flag === '--ingest' ? 'it builds a pack, the ingest reads the kind of pack from pack.json' : 'it builds a pack with no routes to review'}`);
       }
@@ -232,6 +265,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const read = await readReport(dir);
     if ('error' in read) return usageError(io, read.error);
     const { report } = read;
+    if (options.notRun !== undefined) return recordNotRun(dir, report, read.raw, options.notRun as NotRunReason, io, options);
     if (options.ingest !== undefined) return ingestAnswer(dir, report, read.raw, options.ingest, io, options);
 
     const inRun = runWidths(report);
@@ -286,6 +320,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack")
+    .option('--not-run <reason>', `record why no AI review ran (${NOT_RUN_REASONS.join(' or ')}) in the run's report, instead of writing a pack`)
     .action(async (run: string | undefined, _opts: ReviewOptions, cmd: Command) => {
       setCode(await runReview(run, cmd.optsWithGlobals<ReviewOptions>(), io));
     });

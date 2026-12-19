@@ -1,6 +1,6 @@
 import { copyFile, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -985,6 +985,153 @@ describe('review --ingest stores what the review covered (D314)', () => {
     await review(cwd, [dir]);
     await ingest(cwd, dir, { reviewer, findings: [] });
     expect((await review(cwd, [dir])).code).toBe(0);
+  });
+});
+
+describe('review --not-run records why no AI review ran (D315)', () => {
+  const NOW = new Date('2026-12-19T10:00:00.000Z');
+  const answerOf = (title = 'Typo in the pricing heading') => ({
+    reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' },
+    findings: [{ route: '/pricing', category: 'wording', severity: 'medium', confidence: 'high', title, detail: 'd', evidence: 'e' }],
+  });
+  /** A run as `run` writes it: report.json in the renderJson format, so a byte comparison means something. */
+  async function notRunProject(extra: Record<string, unknown> = {}) {
+    const p = await project();
+    const original = `${JSON.stringify({ ...TWO_ROUTES(), ...extra }, null, 2)}\n`;
+    await writeFile(join(p.dir, 'report.json'), original);
+    return { ...p, original };
+  }
+  const stored = async (dir: string) => JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'));
+  const fakeNow = () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  };
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each(['unattended', 'declined'] as const)('--not-run %s records the reason with the time, builds no pack and says nothing else changed', async (reason) => {
+    const { cwd, dir, original } = await notRunProject();
+    fakeNow();
+    const r = await review(cwd, [dir, '--not-run', reason]);
+    expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'report.html')}\n` });
+    const after = await stored(dir);
+    expect(after.reviewStatus).toEqual({ state: 'not-run', reason, recordedAt: NOW.toISOString() });
+    // every other key of the report is as it was
+    const { reviewStatus: _status, ...rest } = after;
+    expect(rest).toEqual(JSON.parse(original));
+    expect(await readdir(dir)).not.toContain('review');
+    // the page was rendered again: the placeholder the fixture wrote is gone
+    expect(await readFile(join(dir, 'report.html'), 'utf8')).not.toBe('<html></html>');
+  });
+
+  it('a second --not-run replaces the first reason', async () => {
+    const { cwd, dir } = await notRunProject();
+    fakeNow();
+    await review(cwd, [dir, '--not-run', 'unattended']);
+    expect((await review(cwd, [dir, '--not-run', 'declined'])).code).toBe(0);
+    expect((await stored(dir)).reviewStatus.reason).toBe('declined');
+  });
+
+  it('reads latest when no run is given, and --quiet still prints the path of report.html', async () => {
+    const { cwd, dir } = await notRunProject();
+    const r = await review(cwd, ['--not-run', 'declined', '--quiet']);
+    expect(r).toMatchObject({ code: 0, stdout: `${join(dir, 'report.html')}\n` });
+  });
+
+  it.each([['ci'], ['Unattended'], [''], ['unattended,declined']])('--not-run %j exits 2, lists the accepted reasons and writes nothing', async (value) => {
+    const { cwd, dir, original } = await notRunProject();
+    const r = await review(cwd, [dir, '--not-run', value]);
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toBe(`error: --not-run "${value}": accepted reasons: unattended, declined\n`);
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
+  });
+
+  it.each([
+    ['--ingest', ['--ingest', 'answer.json']],
+    ['--judge-only', ['--judge-only']],
+    ['--variants', ['--variants', '2']],
+    ['--max-pages', ['--max-pages', '3']],
+    ['--widths', ['--widths', '375']],
+  ])('--not-run with %s exits 2 and writes nothing', async (flag, args) => {
+    const { cwd, dir, original } = await notRunProject();
+    const r = await review(cwd, [dir, '--not-run', 'declined', ...args]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe(`error: --not-run cannot be used with ${flag}\n`);
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
+    expect(await readdir(dir)).not.toContain('review');
+  });
+
+  it('names every flag it was combined with, in one run', async () => {
+    const { cwd, dir } = await notRunProject();
+    const r = await review(cwd, [dir, '--not-run', 'ci', '--max-pages', '3', '--widths', '375']);
+    expect(r.code).toBe(2);
+    expect(r.stderr.trimEnd().split('\n')).toEqual([
+      'error: --not-run "ci": accepted reasons: unattended, declined',
+      'error: --not-run cannot be used with --max-pages',
+      'error: --not-run cannot be used with --widths',
+    ]);
+  });
+
+  it('exits 2 and records nothing on a run that already has an AI page review', async () => {
+    const { cwd, dir } = await notRunProject();
+    const answer = join(dir, 'review', 'answer.json');
+    await mkdir(join(dir, 'review'), { recursive: true });
+    await writeFile(answer, JSON.stringify(answerOf()));
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    const before = await readFile(join(dir, 'report.json'));
+    const r = await review(cwd, [dir, '--not-run', 'declined']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toBe('error: this run already has an AI page review; --not-run records nothing\n');
+    expect((await readFile(join(dir, 'report.json'))).equals(before)).toBe(true);
+  });
+
+  it('exits 2 on a review stored before 0.3.0 (no kind), and records nothing', async () => {
+    const legacy = { reviewer: { model: 'old' }, ingestedAt: '2026-12-01T09:00:00.000Z', findings: [] };
+    const { cwd, dir, original } = await notRunProject({ review: legacy });
+    const r = await review(cwd, [dir, '--not-run', 'unattended']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('this run already has an AI page review; --not-run records nothing');
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
+  });
+
+  it('records the reason on a run that has only a judge-only review, and keeps that review', async () => {
+    const judgeOnly = { reviewer: { model: 'm' }, ingestedAt: '2026-12-01T09:00:00.000Z', kind: 'judge-only', findings: [] };
+    const { cwd, dir } = await notRunProject({ review: judgeOnly });
+    fakeNow();
+    expect((await review(cwd, [dir, '--not-run', 'declined'])).code).toBe(0);
+    const after = await stored(dir);
+    expect(after.reviewStatus).toEqual({ state: 'not-run', reason: 'declined', recordedAt: NOW.toISOString() });
+    expect(after.review).toEqual(judgeOnly);
+  });
+
+  it('a full ingest removes reviewStatus and a second ingest of another answer still works', async () => {
+    const { cwd, dir } = await notRunProject();
+    await review(cwd, [dir, '--not-run', 'declined']);
+    expect(await stored(dir)).toHaveProperty('reviewStatus');
+    const answer = join(dir, 'review', 'answer.json');
+    await mkdir(join(dir, 'review'), { recursive: true });
+    await writeFile(answer, JSON.stringify(answerOf()));
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    const after = await stored(dir);
+    expect(after).not.toHaveProperty('reviewStatus');
+    expect(after.review.kind).toBe('pages');
+  });
+
+  it('keeps reading a report that has a reviewStatus: the next pack builds', async () => {
+    const { cwd, dir } = await notRunProject();
+    await review(cwd, [dir, '--not-run', 'unattended']);
+    expect((await review(cwd, [dir])).code).toBe(0);
+    expect(await stored(dir)).toHaveProperty('reviewStatus');
+  });
+
+  it('a reviewStatus with a reason the schema does not know makes the report unreadable, and says so', async () => {
+    const { cwd, dir } = await notRunProject({ reviewStatus: { state: 'not-run', reason: 'ci', recordedAt: NOW.toISOString() } });
+    const r = await review(cwd, [dir, '--not-run', 'declined']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('does not match the report schema');
+    expect(r.stderr).toContain('reviewStatus.reason');
   });
 });
 

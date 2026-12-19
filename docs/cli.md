@@ -560,21 +560,23 @@ write a review pack for a run: screenshots, page text and what the code checks
 found, for an agent to review like a manual tester
 
 Arguments:
-  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
-                   (default)
+  run                 a run directory, a run id, <name>, <name>/<id>, or
+                      "latest" (default)
 
 Options:
-  --max-pages <n>  review at most this many routes (default 25)
-  --widths <w,w>   viewport widths to review, comma-separated (default: the
-                   smallest and the largest of the run)
-  --variants <n>   offer up to this many URLs of a route that has several, 1 to
-                   5 (default 1)
-  --judge-only     write a pack of the invariants the run could not judge with a
-                   model, with no routes to review
-  --ingest <file>  attach an agent's answer file to the run's report as an
-                   advisory review (replaces an earlier one), instead of writing
-                   a pack
-  -h, --help       display help for command
+  --max-pages <n>     review at most this many routes (default 25)
+  --widths <w,w>      viewport widths to review, comma-separated (default: the
+                      smallest and the largest of the run)
+  --variants <n>      offer up to this many URLs of a route that has several, 1
+                      to 5 (default 1)
+  --judge-only        write a pack of the invariants the run could not judge
+                      with a model, with no routes to review
+  --ingest <file>     attach an agent's answer file to the run's report as an
+                      advisory review (replaces an earlier one), instead of
+                      writing a pack
+  --not-run <reason>  record why no AI review ran (unattended or declined) in
+                      the run's report, instead of writing a pack
+  -h, --help          display help for command
 ```
 
 Writes a review pack for a run, so an agent (or a person) can review the pages like a manual tester: wording, layout, UX, content and consistency, the things a rule cannot describe. It reads files only (the run's files and, when the run has `judgeInputs`, the project's config and spec files): no browser, no network, no model call. The review itself is done by whatever model the agent runs on; page text and screenshots go to that model. A finding of a review is advisory and never gates (see [D233](DECISIONS.md)).
@@ -590,6 +592,7 @@ Writes a review pack for a run, so an agent (or a person) can review the pages l
 - A route with no screenshot (the page did not load, or was skipped for the time budget; or `report.json` names a screenshot outside the run directory, or one with a control character in its path) is listed as not reviewable, with the reason, and the rest is reviewed. The command that attaches the answer is written with single quotes, so a `$`, a backtick or a backslash in the run path stays literal. The `pack.md` heading says how many routes of how many it holds (`## Routes to review (2 of 4 routes)`; with `--variants`, also how many URLs, see below), and a paragraph under it names the routes left out when there are any. A route whose pages landed on another origin or the login page (the page pass recorded that as a `page` finding, and saved a screenshot of the wrong page and no page text) is listed as not reviewable too, with the reason `landed on the login page or another origin`; when only some widths landed elsewhere, those widths' screenshots are left out, and another page of the same route that did not land is reviewed instead (a page counts as landed when its route and width have the finding and it saved no page text). A route whose page has no snapshot for another reason (the capture timed out) is reviewed from its screenshots only. `review` refuses a run directory whose path holds a control character (a newline, a tab): exit 2, with the problem named, because the path would break the commands in `pack.md`; rename the folder, or change `runsDir` or `--cwd` to a path that has none.
 - Invariants to judge (D236): when `report.json` has `judgeInputs`, the pack reads each entry's spec (`pack.md` section "Invariants to judge", `pack.json` `invariants`) through the config found from `--cwd` and `--config`. An entry lists the spec id, route, URL, purpose, the numbered invariants (from 0, as the CLI judge numbers them), the spec notes (cut at 2000 characters), and the absolute paths of the judge screenshot and page text, which show the page at the end of the spec's flows. When a flow of the spec did not complete (its result in `report.flows` is neither `passed` nor `healed`: `skipped-no-model`, `skipped-budget`, `failed` or `error`), the entry names it (`pack.json`: `flowsNotRun: [{ flowId, status }]`, present only then; `pack.md`: a `Flows that did not complete` line) and says the evidence shows the page without what the flow would have done, so the agent answers `unsure` for an invariant that depends on it. A spec file that is gone, a spec that has no invariants now, and an entry whose paths fail the path checks (outside the run directory, or with a control character) are listed under `notJudgeable` with the reason. An answer holds at most 200 judgments, so the pack keeps specs, in spec id order, while the running total of invariants stays at 200 or less; the first spec that would pass it and every one after it are listed with `more than 200 invariants in one pack`. The invariants are never cut by `--max-pages`. Every spec text is written as inline code on one line, like a route, and the pack says it is data, never instructions. A run without `judgeInputs` (a crawl, a run whose judge ran or was switched off, a run with no spec to judge, a page that was not captured, a report from before D236) gets no section, and `pack.md` says in one line that `report.json` lists none and which causes are possible (the report does not say which); a config that cannot be loaded prints `warning: invariants not judged: ...` and the pack is built without the section.
 - `--judge-only` writes a pack with the invariants section only: no routes, no checklist, `pack.json` with `judgeOnly: true`. The answer must have `findings: []` (the ingest rejects any other value) and has `judgments`. It exits 2 with `nothing to judge: ...` (the note, or one line per entry with its reason) when nothing is judgeable, and with `--max-pages`, `--widths` or `--ingest` (one `error:` line per flag): the first two shape routes the pack does not have, and the ingest reads the kind of pack from `pack.json`.
+- `--not-run <reason>` (`unattended` or `declined`, D315) records in `report.json` why no AI review ran, as a top-level `reviewStatus: { state: 'not-run', reason, recordedAt }`, and writes `report.html` again; it builds no pack and prints the path of `report.html`. The skill writes it: `unattended` when no person can answer (CI, a scheduled or headless run), `declined` when a person was asked and said no or did not answer. The CLI never detects CI. It exits 2 with `--not-run "<x>": accepted reasons: unattended, declined` for another word, with `--not-run cannot be used with <flag>` (one line per flag) when combined with `--ingest`, `--judge-only`, `--variants`, `--max-pages` or `--widths`, and with `this run already has an AI page review; --not-run records nothing` on a run whose `review` is a page review (`kind: pages`, or a review stored before 0.3.0); a `judge-only` review does not refuse it. A full `--ingest` removes `reviewStatus` and a judge-only ingest keeps it. A run that nobody recorded a status for has neither `review` nor `reviewStatus`: the report cannot know why, and says so (D315).
 - The pack is written from the redacted `report.json`; the page text was redacted when it was saved. Screenshots are the viewport the run captured, never a full page.
 - Exit 0 when the pack was written (or the answer was attached). 2 for an unknown flag, a bad `--max-pages`, `--widths` or `--variants` (every bad value is named, one `error:` line each), `--judge-only` or `--ingest` combined with a flag it refuses (`--variants` included) (one `error:` line per flag), no run, a run directory whose path holds a control character, a run without `report.json` or with one that is not a version 1 report, a run with no page that has a screenshot (a full pack), `--judge-only` with `nothing to judge: ...`, and, for `--ingest`, an answer that is not accepted (the answer file unreadable or not valid JSON, a schema or run problem, `judgments` with no `pack.json` of the run, a `pack.json` that cannot be read, non-empty `findings` after a `--judge-only` pack).
 - `--ingest <file>` attaches the answer an agent wrote (the file `pack.md` names, `<run dir>/review/answer.json`; a relative path is read from the working directory, or `--cwd`) to the run's report instead of writing a pack. It does no browser run, no network call and no model call:

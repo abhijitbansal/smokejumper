@@ -203,6 +203,7 @@ export const ReportSchema = z.object({
       judgments: z.array(storedReviewJudgmentSchema).optional(),
     })
     .optional(),
+  reviewStatus: z.object({ state: z.literal('not-run'), reason: z.enum(['unattended', 'declined']), recordedAt: z.string() }).optional(),
   analysis: z
     .object({
       reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),

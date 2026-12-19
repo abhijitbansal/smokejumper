@@ -448,6 +448,17 @@ export interface Report {
     judgments?: StoredReviewJudgment[];
   };
   /**
+   * why this run has no AI page review, recorded by `smokejumper review --not-run <reason>` (D315): `unattended` when no person could
+   * answer (CI, a scheduled or headless run), `declined` when a person was asked and said no or did not answer. Absent when nobody
+   * recorded a status. A full `review --ingest` removes it; a judge-only ingest keeps it. Never gates.
+   */
+  reviewStatus?: {
+    state: 'not-run';
+    reason: 'unattended' | 'declined';
+    /** ISO time */
+    recordedAt: string;
+  };
+  /**
    * an agent's advisory analysis of the run statistics, attached by `smokejumper analyze --ingest`; never gates (D269).
    * `compare` is the run the statistics were compared with (a run reference or a run id), null when there was none.
    */

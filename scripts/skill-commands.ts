@@ -24,7 +24,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   report: 'Opens `report.html` for the user; `--print` prints its path and opens nothing.',
   runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',
   review:
-    'No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer. Add `--variants <n>` when most pages share one pattern route.',
+    'No browser or model call: it writes a pack for your own model. `--judge-only` packs only invariants; `--ingest <file>` attaches your answer; `--variants <n>` for pattern routes. `--not-run unattended|declined` records why no review ran.',
   analyze:
     'No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.',
   plan: 'Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`.',
