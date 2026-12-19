@@ -1,6 +1,6 @@
 {
   "name": "smokejumper",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A QA agent for web apps: it crawls or spec-runs your app in Chromium, lets code checks decide pass or fail, calls a model only for cache misses and advisory judgments, and on a pull request tests only what the diff touched.",
   "keywords": [
     "qa",
