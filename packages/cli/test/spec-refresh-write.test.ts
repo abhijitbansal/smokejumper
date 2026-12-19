@@ -300,6 +300,119 @@ home:
   });
 });
 
+describe('writeSpecRefresh: what a refresh may write at all (the choke point holds the rules of planRefresh)', () => {
+  const DRAFT = 'home:\n  route: /\n  purpose: Home # from: ai (claude-code, 2026-01-01)\n  status: draft\n';
+  const FLOWS = [{ id: 'delete', steps: ['Click "Delete account"'] }];
+
+  it('a patch that sets flows is refused in mode refresh and writes no byte, and the same patch in mode accept is written (control)', async () => {
+    const p = await project({ 'specs.yaml': DRAFT });
+    const specs = await load(p);
+
+    const refused = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New', flows: FLOWS }) }], withMode('refresh'));
+
+    expect(refused.map((r) => (r.written ? 'written' : r.reason))).toEqual(['needs-yes']);
+    expect(await text(p, 'specs.yaml')).toBe(DRAFT);
+
+    const accepted = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New', flows: FLOWS }) }], withMode('accept'));
+
+    expect(accepted).toEqual([{ specId: 'home', written: true }]);
+    expect(pick(await load(p), 'home').frontmatter.flows).toEqual(FLOWS);
+  });
+
+  it('an empty flows list is a set of flows too: it is refused in mode refresh', async () => {
+    const p = await project({ 'specs.yaml': DRAFT });
+    const specs = await load(p);
+
+    const results = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ flows: [] }) }], withMode('refresh'));
+
+    expect(results.map((r) => (r.written ? 'written' : r.reason))).toEqual(['needs-yes']);
+    expect(await text(p, 'specs.yaml')).toBe(DRAFT);
+  });
+
+  it('a spec approved between the plan and the write is not refreshed, though its mark still says ai; in mode accept it is written (control)', async () => {
+    const p = await project({ 'specs.yaml': DRAFT });
+    const specs = await load(p); // planned while it was a draft
+    const approved = DRAFT.replace('status: draft', 'status: approved');
+    await writeFile(join(p.specsDir, 'specs.yaml'), approved);
+
+    const refused = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New' }) }], withMode('refresh'));
+
+    expect(refused.map((r) => (r.written ? 'written' : r.reason))).toEqual(['needs-yes']);
+    expect(await text(p, 'specs.yaml')).toBe(approved);
+
+    const [approvedSpec] = (await load(p)).filter((s) => s.id === 'home');
+    const accepted = await writeSpecRefresh(
+      [{ spec: approvedSpec as Spec, patch: patchOfFields({ purpose: 'New' }) }],
+      withMode('accept'),
+    );
+
+    expect(accepted).toEqual([{ specId: 'home', written: true }]);
+    expect(await text(p, 'specs.yaml')).toContain('purpose: New # from: ai (claude-code, 2026-12-19, accepted)');
+    expect(pick(await load(p), 'home').frontmatter.status).toBe('approved');
+  });
+
+  it('a spec approved in a .md file between the plan and the write is not refreshed', async () => {
+    const p = await project({ 'about.md': ABOUT_MD });
+    const specs = await load(p);
+    const approved = ABOUT_MD.replace('status: draft', 'status: approved');
+    await writeFile(join(p.specsDir, 'about.md'), approved);
+
+    const results = await writeSpecRefresh([{ spec: pick(specs, 'about'), patch: patchOfFields({ purpose: 'New' }) }], withMode('refresh'));
+
+    expect(results.map((r) => (r.written ? 'written' : r.reason))).toEqual(['needs-yes']);
+    expect(await text(p, 'about.md')).toBe(approved);
+  });
+
+  it.each(['refresh', 'accept'] as const)('a spec whose fields changed since the plan is a write-conflict in mode %s', async (mode) => {
+    const p = await project({ 'specs.yaml': DRAFT });
+    const specs = await load(p);
+    const edited = DRAFT.replace('  status: draft', '  tags:\n    - mine\n  status: draft');
+    await writeFile(join(p.specsDir, 'specs.yaml'), edited); // a field the patch does not set, so the marks do not see it
+
+    const results = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New' }) }], withMode(mode));
+
+    expect(results.map((r) => (r.written ? 'written' : r.reason))).toEqual(['write-conflict']);
+    expect(await text(p, 'specs.yaml')).toBe(edited);
+  });
+
+  it('an edit of a comment only, since the plan, is not a conflict (the fingerprint ignores comments; control)', async () => {
+    const p = await project({ 'specs.yaml': DRAFT });
+    const specs = await load(p);
+    await writeFile(join(p.specsDir, 'specs.yaml'), DRAFT.replace('  route: /', '  route: / # the landing page'));
+
+    const results = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New' }) }], withMode('refresh'));
+
+    expect(results).toEqual([{ specId: 'home', written: true }]);
+  });
+
+  it.each(['refresh', 'accept'] as const)('an item whose base is not the spec in the file is a write-conflict in mode %s, and one whose base is, is written', async (mode) => {
+    const p = await project({ 'specs.yaml': DRAFT });
+    const specs = await load(p);
+    const home = pick(specs, 'home');
+
+    const stale = await writeSpecRefresh([{ spec: home, patch: patchOfFields({ purpose: 'New' }), base: 'a'.repeat(64) }], withMode(mode));
+
+    expect(stale.map((r) => (r.written ? 'written' : r.reason))).toEqual(['write-conflict']);
+    expect(await text(p, 'specs.yaml')).toBe(DRAFT);
+
+    const fresh = await writeSpecRefresh([{ spec: home, patch: patchOfFields({ purpose: 'New' }), base: specFingerprint(home) }], withMode(mode));
+
+    expect(fresh).toEqual([{ specId: 'home', written: true }]);
+  });
+
+  it('a file that no longer parses is refused in mode refresh', async () => {
+    const p = await project({ 'specs.yaml': DRAFT });
+    const specs = await load(p);
+    const broken = 'home:\n  route: /\n  purpose: [unclosed\n';
+    await writeFile(join(p.specsDir, 'specs.yaml'), broken);
+
+    const results = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New' }) }], withMode('refresh'));
+
+    expect(results.map((r) => (r.written ? 'written' : r.reason))).toEqual(['write-conflict']);
+    expect(await text(p, 'specs.yaml')).toBe(broken);
+  });
+});
+
 describe('writeSpecRefresh: hostile and secret text', () => {
   // built from parts at run time (D283): no committed file holds a secret-shaped string
   const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');

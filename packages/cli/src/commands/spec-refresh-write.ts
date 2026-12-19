@@ -14,6 +14,7 @@ import {
   refreshSpecsYaml,
   ReviewedSchema,
   SpecError,
+  specFingerprint,
   withLegend,
   writeMarks,
   CRITICALITIES,
@@ -37,18 +38,27 @@ import type { ProposeWhy, RefreshChange, RefreshItem, RefreshStamp } from './spe
  * review ingest, the `plan --refresh` ingest and `spec accept`.
  */
 
-export type WriteFailure = 'linked-file' | 'write-conflict' | 'cannot-rewrite' | 'write-failed' | 'marked-yours';
+export type WriteFailure = 'linked-file' | 'write-conflict' | 'cannot-rewrite' | 'write-failed' | 'marked-yours' | 'needs-yes';
 export type WriteResult = { specId: string; written: true } | { specId: string; written: false; reason: WriteFailure; detail: string };
 /**
- * 'refresh': a write with no yes (a draft); it is refused for a field that is the user's in the bytes it replaces.
- * 'accept': the user said yes to this edit (`spec accept`); no field is refused.
+ * 'refresh': a write with no yes. In the bytes it replaces, the spec must still be a draft, the patch must not set `flows`
+ * (a flow is a step a later run performs, so it always needs a yes), and no field it sets may be the user's.
+ * 'accept': the user said yes to this edit (`spec accept`); no field, status or flow is refused.
+ * In both modes the spec in those bytes must still be the one the item was made from (`base`).
  */
 export type WriteMode = 'refresh' | 'accept';
 
-interface Entry {
+/**
+ * One spec and what to write to it. `base`: the fingerprint of the spec the patch was made from (a plan's `base`, a
+ * proposal's); default the fingerprint of `spec`, the spec the caller loaded. A write is refused with `write-conflict`
+ * when the spec in the file now fingerprints differently (comments are not part of a fingerprint).
+ */
+export interface RefreshWrite {
   spec: Spec;
   patch: SpecRefreshPatch;
+  base?: string;
 }
+type Entry = RefreshWrite;
 
 const kindOf = (file: string): FileKind | undefined => (/\.md$/.test(file) ? 'md' : /\.ya?ml$/.test(file) ? 'yaml' : undefined);
 const failed = (specId: string, reason: WriteFailure, detail: string): WriteResult => ({ specId, written: false, reason, detail });
@@ -59,24 +69,24 @@ const isEmptyList = (v: unknown): boolean => Array.isArray(v) && v.length === 0;
 const fieldsOf = (patch: SpecRefreshPatch): RefreshField[] => UPDATE_FIELDS.filter((field) => patch[field] !== undefined);
 
 /**
- * The frontmatter the text holds for the spec now, read as the spec parser reads it, to tell which fields hold a value.
+ * The spec the text holds now, read as the spec parser reads it: its status and fields (who owns a field, whether it is
+ * still a draft) and its fingerprint (whether it is still the spec the item was made from).
  * `null`: the file parses and has no such entry (the transform refuses it with its own message). `undefined`: the text,
- * or that entry, does not parse; every field then reads as holding a value, because an unknown owner is the user.
+ * or that entry, does not parse; nothing is written then.
  */
-function parsedFrontmatter(text: string, kind: FileKind, file: string, id: string): SpecFrontmatter | null | undefined {
+function parsedSpec(text: string, kind: FileKind, file: string, id: string): Pick<Spec, 'frontmatter' | 'body'> | null | undefined {
   try {
-    if (kind === 'md') return parseSpec(text, file, dirname(file)).spec.frontmatter;
+    if (kind === 'md') return parseSpec(text, file, dirname(file)).spec;
     const parsed = parseSpecsYaml(text, file, dirname(file));
     const found = parsed.specs.find((s) => s.id === id);
-    if (found !== undefined) return found.frontmatter;
+    if (found !== undefined) return found;
     return parsed.errors.length === 0 ? null : undefined;
   } catch {
     return undefined;
   }
 }
 
-function hasValue(frontmatter: SpecFrontmatter | null | undefined, field: RefreshField): boolean {
-  if (frontmatter === undefined) return true;
+function hasValue(frontmatter: SpecFrontmatter | null, field: RefreshField): boolean {
   if (frontmatter === null) return false;
   const value = frontmatter[field];
   return value !== undefined && !isEmptyList(value);
@@ -104,13 +114,26 @@ function applyItem(text: string, kind: FileKind, entry: Entry, how: { mode: Writ
   const stamp = redactDeep(how.stamp);
   const fields = fieldsOf(patch);
   const marks = readMarks(text, kind, spec.id);
+  const refuse = (reason: WriteFailure, detail: string): Applied => ({ ok: false, result: failed(spec.id, reason, detail) });
+  if (how.mode === 'refresh' && patch.flows !== undefined) {
+    return refuse('needs-yes', 'a refresh does not write flows; a flow is a step a later run performs, so a change to it needs the yes of `spec accept`');
+  }
+  // the spec as the bytes hold it now, not as the caller loaded it: what was planned from can have changed since
+  const now = parsedSpec(text, kind, file, spec.id);
+  if (now === undefined) return refuse('write-conflict', `${entry.spec.relFile} does not parse any more; nothing was written`);
   if (how.mode === 'refresh') {
-    const now = parsedFrontmatter(text, kind, file, spec.id);
-    const yours = fields.filter((field) => ownerOf(marks[field], hasValue(now, field)) === 'user');
+    if (now !== null && now.frontmatter.status !== 'draft') {
+      return refuse('needs-yes', `${spec.id} is ${now.frontmatter.status} now; a refresh changes a draft only, so this change needs the yes of \`spec accept\``);
+    }
+    const yours = fields.filter((field) => ownerOf(marks[field], hasValue(now?.frontmatter ?? null, field)) === 'user');
     if (yours.length > 0) {
       const list = yours.join(' and ');
-      return { ok: false, result: failed(spec.id, 'marked-yours', `${list} ${yours.length > 1 ? 'are' : 'is'} marked as yours, or has no mark; a refresh does not change ${yours.length > 1 ? 'them' : 'it'}`) };
+      return refuse('marked-yours', `${list} ${yours.length > 1 ? 'are' : 'is'} marked as yours, or has no mark; a refresh does not change ${yours.length > 1 ? 'them' : 'it'}`);
     }
+  }
+  // `null`: the file has no such entry, and the transform below refuses it with its own message
+  if (now !== null && specFingerprint(now) !== (entry.base ?? specFingerprint(spec))) {
+    return refuse('write-conflict', `${spec.id} is not what the change was made from; nothing was written`);
   }
   try {
     const refreshed = kind === 'md' ? refreshSpecMarkdown(text, patch, file) : refreshSpecsYaml(text, spec.id, patch, file);
@@ -181,7 +204,7 @@ async function writeOneFile(entries: readonly Entry[], how: { mode: WriteMode; s
  * `io.commit` is the one seam: a test passes a function that changes the file and then calls the real `commitSpecsYaml`.
  */
 export async function writeSpecRefresh(
-  items: ReadonlyArray<{ spec: Spec; patch: SpecRefreshPatch }>,
+  items: readonly RefreshWrite[],
   how: { mode: WriteMode; stamp: RefreshStamp },
   io: { commit: typeof commitSpecsYaml } = { commit: commitSpecsYaml },
 ): Promise<WriteResult[]> {
