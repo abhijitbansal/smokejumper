@@ -79,8 +79,15 @@ const noBrowser = async (): Promise<Browser> => {
   throw new Error('no browser in a unit test');
 };
 
+/**
+ * The `/json/version` lookup of a browser that answers over http with no address: what Chrome's own remote-debugging toggle
+ * does, and so the browser that asks for the Allow dialog. A typed `--endpoint` asks it before the copy (D323), and no
+ * test asks a real port.
+ */
+const toggleAddressAt: AddressAt = async () => ({});
+
 const run = (args: string[], deps: AuthDeps, f: FakeIo): Promise<number> =>
-  programWith((program, io, setCode) => register(program, io, setCode, { launch: noBrowser, ...deps }), f.io).run([
+  programWith((program, io, setCode) => register(program, io, setCode, { launch: noBrowser, addressAt: toggleAddressAt, ...deps }), f.io).run([
     'auth',
     'from-chrome',
     ...args,
@@ -1421,19 +1428,59 @@ describe('--default-port', () => {
     expect(r.stderr).not.toContain('no Allow dialog');
   });
 
-  it('a typed --endpoint with a browser id is connected to as it is and asks nothing over http: Chrome will ask (control)', async () => {
-    const r = await fromChrome({ endpoint: `ws://127.0.0.1:${FAKE}/devtools/browser/abc` });
+  // A browser id in the address is what a --remote-debugging-port browser publishes at /json/version: an agent that read it
+  // there connects straight to it, with no dialog. The line asks /json/version of the same host and port for the line only;
+  // the connection stays one WebSocket to the typed address.
+  const ID_ENDPOINT = `ws://127.0.0.1:${FAKE}/devtools/browser/abc`;
+  const UNKNOWN = `Chrome: --endpoint at 127.0.0.1:${FAKE}: This browser did not say whether it shows an Allow dialog; the copy starts now.`;
+
+  it('a typed --endpoint with a browser id on a port that names its browser says no Allow dialog is coming, and connects once to the typed address', async () => {
+    const r = await fromChrome({ endpoint: ID_ENDPOINT });
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(typedNoDialog);
+    expect(r.stderr).not.toContain(ALLOW_PROMPT);
+    expect(r.addressesAsked).toEqual([`http://127.0.0.1:${FAKE}`]);
+    expect(r.asked).toEqual([ID_ENDPOINT]);
+  });
+
+  it('a typed --endpoint with a browser id whose port gives no address over http is the toggle: Chrome will ask (control)', async () => {
+    const r = await fromChrome({ endpoint: ID_ENDPOINT, addressAt: fakeAddressAt({}) });
 
     expect(r.code).toBe(0);
     expect(r.stderr).toContain(ALLOW_PROMPT);
-    expect(r.addressesAsked).toEqual([]);
+    expect(r.stderr).not.toContain('no Allow dialog');
+    expect(r.asked).toEqual([ID_ENDPOINT]);
   });
 
-  it('a typed --endpoint where nothing listens still says Chrome will ask, and then that Chrome is not open', async () => {
+  it('a typed --endpoint with a browser id that cannot be asked does not promise a dialog, and the copy goes on to the typed address', async () => {
+    const r = await fromChrome({ endpoint: ID_ENDPOINT, addressAt: refusingAddressAt });
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(UNKNOWN);
+    expect(r.stderr).not.toContain(ALLOW_PROMPT);
+    expect(r.asked).toEqual([ID_ENDPOINT]);
+  });
+
+  it.each([
+    ['another port', (port: number) => `ws://127.0.0.1:${port + 1}/devtools/browser/x`],
+    ['another host', (port: number) => `ws://203.0.113.9:${port}/devtools/browser/x`],
+  ])('a typed --endpoint whose browser answers over http with %s does not promise a dialog or say none is coming', async (_why, named) => {
+    const addressAt: AddressAt = async (origin) => ({ ws: named(portOf(origin)), product: PRODUCT });
+    const r = await fromChrome({ endpoint: ID_ENDPOINT, addressAt });
+
+    expect(r.stderr).toContain(UNKNOWN);
+    expect(r.stderr).not.toContain(ALLOW_PROMPT);
+    expect(r.stderr).not.toContain('no Allow dialog');
+  });
+
+  it('a typed --endpoint where nothing listens does not promise a dialog, and then says that Chrome is not open', async () => {
     const r = await fromChrome({ endpoint: String(FAKE), addressAt: refusingAddressAt, connect: refusedOn(FAKE, fakeChromeOn(FAKE)) });
 
     expect(r.code).toBe(1);
-    expect(r.stderr).toContain(`${ALLOW_PROMPT}\nerror: ${CHROME_NOT_OPEN}`);
+    expect(r.stderr).toContain(`${UNKNOWN}\n`);
+    expect(r.stderr).not.toContain(ALLOW_PROMPT);
+    expect(r.stderr).toContain(`error: ${CHROME_NOT_OPEN}`);
   });
 
   it('a typed --endpoint prints the browser name cut, redacted and on one line, as --default-port does', async () => {

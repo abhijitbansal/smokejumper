@@ -17,6 +17,7 @@ import {
   importFromChrome,
   INTERRUPTED,
   isRefused,
+  namesThisBrowser,
   NO_ANSWER,
   NOT_ALLOWED,
   NothingSaved,
@@ -202,7 +203,8 @@ const defaultPortHint = (port: number): string =>
   `If a browser with remote debugging listens on port ${port}, ask the user, then run again with --default-port (that browser may copy the sign-in with no Allow dialog).`;
 /**
  * Said beside that hint instead of CHROME_PORT_UNREADABLE, which sends the agent to `--endpoint` and "usually 9222": a typed
- * endpoint on a debugging port would skip the user's yes and print "Chrome will ask" for a browser that shows no dialog.
+ * endpoint on a debugging port would skip the user's yes, and the copy would start with no Allow dialog (the line before
+ * it now says so, `typedEndpointLine`).
  */
 const UNREADABLE_REASON =
   "this program may not read Chrome's DevToolsActivePort (permission denied; on a Mac a privacy or security setting can do this).";
@@ -226,18 +228,25 @@ async function defaultPortLine(addressAt: AddressAt, port: number, lead: string)
   return version === null ? null : `Chrome: ${lead}: ${productName(version.product)}. ${NO_DIALOG}`;
 }
 
+const UNKNOWN_DIALOG = 'This browser did not say whether it shows an Allow dialog; the copy starts now.';
+
 /**
- * What is said before the copy for a typed `--endpoint` that Chrome's remote-debugging toggle cannot be: a port that gives
- * its address over http (`/json/version`) belongs to a browser started with `--remote-debugging-port`, which hands the
- * session over with no Allow dialog. Null when the endpoint names a browser id, when nothing answers, or when the answer
- * names no ws: address (the toggle's form).
+ * What is said before the copy for a typed `--endpoint`, in every form (a port, an http: or ws: address, with or without a
+ * browser id): `/json/version` of its host and port is asked, for this line only (the connection stays one WebSocket to the
+ * typed address). A port that gives a `ws:` address on this computer at that port belongs to a browser started with
+ * `--remote-debugging-port`, which hands the session over with no Allow dialog: the line says so. A browser that answers over
+ * http with no address is Chrome's own remote-debugging toggle, which asks: null, and the caller prints ALLOW_PROMPT. Every
+ * other case (nothing answered, an address on another host or port) is not known to go through that dialog, so the line says
+ * that and promises none.
  */
 async function typedEndpointLine(addressAt: AddressAt, endpoint: string): Promise<string | null> {
   const asked = versionAddress(endpoint);
-  if (asked === null) return null;
+  const host = new URL(endpoint).host;
   const version = await addressAt(asked).catch((): null => null);
-  if (!version?.ws?.startsWith('ws:')) return null;
-  return `Chrome: --endpoint answers at ${new URL(endpoint).host}: ${productName(version.product)}. ${NO_DIALOG}`;
+  if (version === null) return `Chrome: --endpoint at ${host}: ${UNKNOWN_DIALOG}`;
+  if (version.ws === undefined) return null;
+  if (!namesThisBrowser(version.ws, asked)) return `Chrome: --endpoint at ${host}: ${UNKNOWN_DIALOG}`;
+  return `Chrome: --endpoint answers at ${host}: ${productName(version.product)}. ${NO_DIALOG}`;
 }
 
 /** Where Chrome listens, and how that was found; or the exit code after saying why it cannot be told. */

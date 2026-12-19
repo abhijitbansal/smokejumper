@@ -190,17 +190,27 @@ function onThisComputer(named: string | undefined, asked: string): string {
   return named;
 }
 
+/** Whether `named`, the address a browser gave over http at `asked`, is a `ws:` address on this computer at the port asked. */
+export function namesThisBrowser(named: string, asked: string): boolean {
+  try {
+    onThisComputer(named, asked);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The path of a `ws:` address that names no browser: what a bare port stands for (checkEndpoint). */
 const PATH_WITHOUT_ID = '/devtools/browser';
 
 /**
- * The address whose `/json/version` `openConnection` asks first for `endpoint`: an http: address as it is, a ws: one that
- * names no browser id by its host. Null for a ws: address with an id, which is connected to as it is.
+ * The address whose `/json/version` tells what a typed `endpoint` is: an http: address as it is, a ws: one by its host and
+ * port. `openConnection` asks it first for an address with no browser id and connects to one with an id as it is; the line
+ * said before the copy asks it for every form (F1 of the review of D323), for the line only.
  */
-export function versionAddress(endpoint: string): string | null {
-  const { protocol, host, pathname } = new URL(endpoint);
-  if (protocol === 'http:') return endpoint;
-  return pathname === PATH_WITHOUT_ID ? `http://${host}` : null;
+export function versionAddress(endpoint: string): string {
+  const { protocol, host } = new URL(endpoint);
+  return protocol === 'http:' ? endpoint : `http://${host}`;
 }
 
 /**
