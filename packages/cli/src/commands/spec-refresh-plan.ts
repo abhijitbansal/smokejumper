@@ -77,6 +77,24 @@ const reviewedOf = (stamp: RefreshStamp): SpecReviewed => ({
   ...(stamp.harness === undefined ? {} : { harness: stamp.harness }),
 });
 
+const ISO_TIME = /^(\d{4})-(\d{2})-(\d{2})T([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+/**
+ * The UTC day (`YYYY-MM-DD`) of an ISO 8601 time with a zone, or `null` for any other text and for a day the calendar does
+ * not have. `run.startedAt` of a report is only a string in its schema, and a hand-edited report must not put a non-date into a
+ * spec; the date of a spec's `reviewed` stamp is this day.
+ */
+export function reviewDay(text: string): string | null {
+  const match = ISO_TIME.exec(text);
+  if (match === null) return null;
+  const [, year, month, day] = match as unknown as [string, string, string, string];
+  // the date part on its own must be a day of the calendar: `Date.parse` may carry 30 February over to March
+  const calendar = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (calendar.toISOString().slice(0, 10) !== `${year}-${month}-${day}`) return null;
+  const instant = Date.parse(text);
+  return Number.isNaN(instant) ? null : new Date(instant).toISOString().slice(0, 10);
+}
+
 function planOne(
   update: SpecUpdate,
   offered: OfferedSpec | undefined,

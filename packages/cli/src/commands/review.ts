@@ -11,9 +11,12 @@ import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
-import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { readPackedRefresh, refreshSpecs } from './review-refresh';
+import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { guarded, type GlobalOptions } from './shared';
+import { specUpdatesJsonSchema, validateSpecUpdates } from './spec-refresh-answer';
+import { PROPOSALS_FILE, readSpecMarks } from './spec-refresh-write';
 
 export interface ReviewOptions extends GlobalOptions {
   maxPages?: string;
@@ -22,6 +25,8 @@ export interface ReviewOptions extends GlobalOptions {
   judgeOnly?: boolean;
   variants?: string;
   notRun?: string;
+  /** commander's key for `--no-spec-refresh`: `true` unless the flag was given */
+  specRefresh?: boolean;
 }
 
 /** The reasons `--not-run` takes (D315), in the order the error lists them. */
@@ -88,6 +93,11 @@ function storedCoverage(packed: PackedJudge, reviewed: ReviewedEntry[] | undefin
  * was read, `report.html` is rendered again with the advisory section, and `summary.md` gets the one AI review line between its
  * markers (D317) and nothing else; `junit.xml` and the exit code of the run are not touched: the review never gates (D233).
  * Nothing is written when the answer is not accepted.
+ *
+ * The answer may also carry `specUpdates` (D332): they are checked with the rest (the review's errors first, then theirs) against
+ * the specs the pack offered, and applied only after the review is stored and every file of the report can be written: a draft's
+ * tool-written fields are rewritten in place, every other change is a proposal in `spec-proposals.json` (`refreshSpecs`). A spec
+ * that cannot be refreshed is a line on stderr and never changes the exit code.
  */
 async function ingestAnswer(dir: string, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: ReviewOptions): Promise<number> {
   const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
@@ -116,17 +126,22 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
     return usageError(io, `run "smokejumper review" for this run first: ${plainLine(join(dir, 'review'))} has no pack.json with the invariants to judge`);
   }
   const invariants = (packed?.entries ?? []).map((e) => ({ specId: e.specId, count: e.invariants.length }));
-  const checked = validateReviewAnswer(redactDeep(answer), {
+  // `specUpdates` is not part of the review: it is taken out and checked against the specs the pack offered (read back from pack.json)
+  const { rest, specUpdates } = splitSpecUpdates(redactDeep(answer));
+  const checked = validateReviewAnswer(rest, {
     routes: runRoutes(report),
     widths: runWidths(report),
     invariants,
     ...(packed === undefined ? {} : { pack: packed.offered }),
   });
+  const refresh = await readPackedRefresh(dir);
+  const updates = validateSpecUpdates(specUpdates, refresh.refreshable);
   const problems: string[] = checked.ok ? [] : [...checked.errors];
   if (checked.ok && packed?.judgeOnly === true && checked.answer.findings.length > 0) {
     problems.push('findings: a judge-only pack has no routes to review; write "findings": []');
   }
-  if (!checked.ok || problems.length > 0) {
+  if (!updates.ok) problems.push(...updates.errors);
+  if (!checked.ok || !updates.ok || problems.length > 0) {
     const shown = problems.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
     const more = problems.length - MAX_ERRORS_SHOWN;
     return usageError(io, `${plainLine(answerFile)} is not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
@@ -149,7 +164,31 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   const next: Record<string, unknown> = { ...raw, review };
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
-  return writeReport(dir, next, io, options);
+  // the review above is built from the pack's own invariant texts, so a spec this ingest rewrites cannot change a stored judgment
+  const refreshing = {
+    names: refresh.refreshable.length > 0 ? [PROPOSALS_FILE] : [],
+    run: async (): Promise<Array<readonly [string, string]>> => {
+      const proposals = await refreshSpecs({ dir, report, packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options });
+      return proposals === null ? [] : [[PROPOSALS_FILE, proposals]];
+    },
+  };
+  return writeReport(dir, next, io, options, refreshing);
+}
+
+/**
+ * The JSON Schema of an answer for `findings.schema.json`: the review answer's, and, for a pack that offers specs, the
+ * `specUpdates` property of D332. A pack that offers none does not list it: the ingest refuses `specUpdates` for it.
+ */
+function answerJsonSchema(offersSpecs: boolean): object {
+  const schema = reviewAnswerJsonSchema() as { properties?: Record<string, unknown> };
+  return offersSpecs ? { ...schema, properties: { ...schema.properties, specUpdates: specUpdatesJsonSchema() } } : schema;
+}
+
+/** An answer with `specUpdates` taken out, and the list; any other value is left as it is for the answer schema to judge. */
+function splitSpecUpdates(answer: unknown): { rest: unknown; specUpdates: unknown } {
+  if (typeof answer !== 'object' || answer === null || Array.isArray(answer) || !('specUpdates' in answer)) return { rest: answer, specUpdates: undefined };
+  const { specUpdates, ...rest } = answer as Record<string, unknown>;
+  return { rest, specUpdates };
 }
 
 /**
@@ -157,8 +196,18 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
  * bands, because the extras are read again from the run folder and the project as they are now. When the run has a `summary.md`
  * the AI review line is spliced into it (D317). `report.json` goes last: it is the report, and the file that is replaced only
  * after the others were. Prints the path of `report.html`.
+ *
+ * `refreshing` (the spec refresh of an ingest, D332) runs once every check of the write has passed and before the page is
+ * rendered, so the page shows what it changed: it may rewrite spec files, and returns the files of the run it adds (`names`
+ * are those it may add, checked first). A spec file is never written before the report can be.
  */
-async function writeReport(dir: string, next: Record<string, unknown>, io: Io, options: ReviewOptions): Promise<number> {
+async function writeReport(
+  dir: string,
+  next: Record<string, unknown>,
+  io: Io,
+  options: ReviewOptions,
+  refreshing?: { names: string[]; run: () => Promise<Array<readonly [string, string]>> },
+): Promise<number> {
   const parsed = ReportSchema.parse(next) as Report;
   // summary.md is read before anything is written, so a summary that cannot be read stops the command with nothing changed
   let summary: string | null = null;
@@ -167,11 +216,15 @@ async function writeReport(dir: string, next: Record<string, unknown>, io: Io, o
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
   }
+  // a name that is a folder would make the write fail half way, after the spec files were rewritten: refuse it first
+  const folder = await folderAmong(dir, ['report.html', 'report.json', ...(summary === null ? [] : ['summary.md']), ...(refreshing?.names ?? [])]);
+  if (folder !== null) return usageError(io, `${plainLine(join(dir, folder))} is a folder; smokejumper cannot replace it with a file`);
+  const added = (await refreshing?.run()) ?? [];
   const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
   const files: Array<readonly [string, string]> = [];
   // the one AI review line (D317); a run with no summary.md gets none, and no summary.md is created
   if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
-  files.push(['report.html', html], ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
+  files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
   const written = await writeRunFiles(dir, '', files);
   if (!written.ok) return usageError(io, written.message);
   io.out(`${join(dir, 'report.html')}\n`);
@@ -190,29 +243,44 @@ async function recordNotRun(dir: string, report: Report, raw: Record<string, unk
   return writeReport(dir, { ...raw, reviewStatus: { state: 'not-run', reason, recordedAt: new Date().toISOString() } }, io, options);
 }
 
+interface PackSpecs {
+  specs: Spec[] | null;
+  configPath: string | null;
+  /** the resolved specs folder; undefined when the specs were not loaded */
+  specsDir?: string;
+}
+
 /**
- * The specs the pack reads the invariant texts from, through the config found from `--cwd` and `--config`. A config or a spec
- * folder that cannot be read is a warning and `specs: null`: the pack is still built, without the invariants section.
+ * The specs the pack reads the invariant texts and the specs on offer from, through the config found from `--cwd` and `--config`.
+ * A config or a spec folder that cannot be read is a warning and `specs: null`: the pack is still built, without the invariants
+ * section and with no spec on offer. `judging`: the run has `judgeInputs`, so the invariants are what the specs are read for;
+ * without it a folder with no config is not a problem and says nothing (the pack then offers no spec), and the warnings name the refresh.
  */
-async function loadPackSpecs(io: Io, options: ReviewOptions): Promise<{ specs: Spec[] | null; configPath: string | null }> {
+async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): Promise<PackSpecs> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   try {
     const config = await loadConfig(cwd, options.config);
-    if (config === null) throw new Error(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}`);
-    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
-    if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read: their invariants are not judgeable\n`);
-    return { specs: loaded.specs, configPath: config.file };
+    if (config === null) {
+      if (!judging) return { specs: null, configPath: null };
+      throw new Error(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}`);
+    }
+    const specsDir = resolve(config.root, config.specsDir);
+    const loaded = await loadSpecs(specsDir, config.root);
+    const effect = judging ? 'their invariants are not judgeable' : 'they are not offered for refresh';
+    if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read: ${effect}\n`);
+    return { specs: loaded.specs, configPath: config.file, specsDir };
   } catch (e) {
     // redacted: a config error can name a URL with user info or a token (the same text of report.json goes through redactText)
-    io.err(`warning: invariants not judged: ${plainLine(redactText(firstLine((e as Error).message)))}\n`);
+    io.err(`warning: ${judging ? 'invariants not judged' : 'no spec offered for refresh'}: ${plainLine(redactText(firstLine((e as Error).message)))}\n`);
     return { specs: null, configPath: null };
   }
 }
 
 /**
  * `smokejumper review [run]`: writes `<run>/review/pack.md`, `pack.json` and `findings.schema.json` from the run's
- * `report.json` and prints the path of `pack.md`. It reads files only (the run's and, when the run has `judgeInputs`, the
- * project's config and spec files, which it loads and runs): no browser, no network, no model (D233, D236).
+ * `report.json` and prints the path of `pack.md`. It reads files only (the run's and the project's config and spec files, which it
+ * loads and runs whenever it finds a config, to read the invariants to judge and to offer the specs of its routes for refresh;
+ * with `--no-spec-refresh` and no `judgeInputs` it loads none): no browser, no network, no model (D233, D236, D332).
  * Exit 0, or 2 for a bad flag, a missing or invalid report, or a run with no page that has a screenshot.
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnswer`); exit 0, or 2 for an answer that is not accepted.
  */
@@ -225,7 +293,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     let variants = 1;
     if (options.notRun !== undefined) {
       if (!isNotRunReason(options.notRun)) flagProblems.push(`--not-run "${plainLine(options.notRun)}": accepted reasons: ${NOT_RUN_REASONS.join(', ')}`);
-      const shaping = [['--ingest', options.ingest], ['--judge-only', options.judgeOnly === true ? 'set' : undefined], ['--variants', options.variants], ['--max-pages', options.maxPages], ['--widths', options.widths]] as const;
+      const shaping = [['--ingest', options.ingest], ['--judge-only', options.judgeOnly === true ? 'set' : undefined], ['--variants', options.variants], ['--max-pages', options.maxPages], ['--widths', options.widths], ['--no-spec-refresh', options.specRefresh === false ? 'set' : undefined]] as const;
       for (const [flag, value] of shaping) {
         if (value !== undefined) flagProblems.push(`--not-run cannot be used with ${flag}`);
       }
@@ -239,6 +307,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
         if (value !== undefined) flagProblems.push(`--ingest cannot be combined with ${flag}: it attaches an answer, it does not build a pack`);
       }
       if (options.variants !== undefined) flagProblems.push('--variants cannot be used with --ingest');
+      if (options.specRefresh === false) flagProblems.push('--no-spec-refresh cannot be used with --ingest');
     } else {
       if (options.variants !== undefined) {
         if (!/^\d+$/.test(options.variants) || Number(options.variants) < 1 || Number(options.variants) > MAX_VARIANTS) {
@@ -287,9 +356,22 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     // a file that is a link out of the run is never named in the pack: the agent is told to open every file it names (D270)
     const linked = await withoutLinkedFiles(report, dir);
     for (const text of linked.warnings) io.err(`warning: ${plainLine(text)}\n`);
-    const judge = (report.judgeInputs ?? []).length > 0 ? await loadPackSpecs(io, options) : { specs: null, configPath: null };
     const judgeOnly = options.judgeOnly === true;
-    const pack = buildReviewPack(linked.report, dir, { maxPages, variants, ...(widths ? { widths } : {}), specs: judge.specs, configPath: judge.configPath, judgeOnly });
+    // the specs are read for the invariants to judge, and (D332) to offer the specs of the pack's routes for refresh: a judge-only
+    // pack and a crawl offer none, and with --no-spec-refresh a run with no judgeInputs reads no config at all
+    const judging = (report.judgeInputs ?? []).length > 0;
+    const refreshing = options.specRefresh !== false && !judgeOnly && report.run.mode !== 'crawl';
+    const judge: PackSpecs = judging || refreshing ? await loadPackSpecs(io, options, judging) : { specs: null, configPath: null };
+    const pack = buildReviewPack(linked.report, dir, {
+      maxPages,
+      variants,
+      ...(widths ? { widths } : {}),
+      specs: judge.specs,
+      configPath: judge.configPath,
+      ...(judge.specsDir === undefined ? {} : { specsDir: judge.specsDir }),
+      refresh: refreshing,
+      judgeOnly,
+    });
     // why there is no invariants section, when that is not a spec's reason: it goes to pack.md and the error, not to pack.json
     const note = buildJudgeSection(linked.report, dir, judge.specs).note;
     if (judgeOnly && pack.invariants.length === 0) {
@@ -301,15 +383,17 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       return usageError(io, `no page with a screenshot to review in ${dir}${why}`);
     }
 
+    // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
+    const marks = pack.refreshable.length > 0 && judge.specs !== null ? await readSpecMarks(judge.specs) : undefined;
     // a run folder is input: the files go through temporary files and renames, never through a link (D270)
     // the pack tells the agent to write review/answer.json: a link planted there would make that write leave the run (D272)
     const written = await writeRunFiles(
       pack.runDir,
       'review',
       [
-        ['pack.md', renderPackMarkdown(pack, note)],
+        ['pack.md', renderPackMarkdown(pack, note, marks)],
         ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
-        ['findings.schema.json', JSON.stringify(reviewAnswerJsonSchema(), null, 2)],
+        ['findings.schema.json', JSON.stringify(answerJsonSchema(pack.refreshable.length > 0), null, 2)],
       ],
       ['answer.json'],
     );
@@ -331,6 +415,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack")
     .option('--not-run <reason>', `record why no AI review ran (${NOT_RUN_REASONS.join(' or ')}) in the run's report, instead of writing a pack`)
+    .option('--no-spec-refresh', 'offer no spec to refresh in the pack, so an answer that updates a spec is refused')
     .action(async (run: string | undefined, _opts: ReviewOptions, cmd: Command) => {
       setCode(await runReview(run, cmd.optsWithGlobals<ReviewOptions>(), io));
     });

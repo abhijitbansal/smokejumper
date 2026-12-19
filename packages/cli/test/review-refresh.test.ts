@@ -1,0 +1,693 @@
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { PageResult, Report } from '@smokejumper/core';
+import { legendText, loadSpecs } from '@smokejumper/spec';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { shellQuote } from '../src/commands/review-pack';
+import { runCli } from '../src/program';
+import { fakeIo } from './fake-io';
+import { richReport } from './report-fixture';
+
+// The review pass refreshes specs (D332, Task 5): the pack offers the specs of its routes, and `review --ingest` applies the
+// `specUpdates` of an answer to the drafts the tool wrote, proposes the rest, and never lets a skipped update fail the review.
+// No browser: the run directory is built by hand, the commands run in process on a temp project.
+
+const RUN_ID = '20261206-090000-abcd';
+const STARTED_DAY = '2026-12-06';
+const TODAY = new Date('2027-01-15T10:00:00.000Z');
+const TINY_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+const REVIEWER = { model: 'claude-haiku-5-5', harness: 'claude-code' };
+const SPECS_REL = join('smokejumper', 'specs');
+const YAML_REL = join(SPECS_REL, 'specs.yaml');
+const MD_REL = join(SPECS_REL, 'contact.md');
+const LEGEND = legendText();
+
+/** What 0.3 writes for a draft: purpose, flows and invariants carry a mark of the tool. `about` is a draft with no mark at all. */
+const SPECS_YAML = `pricing:
+  route: /pricing
+  purpose: Show the plans and their prices # from: ai (claude-code, 2026-01-01)
+  flows:
+    # from: ai (claude-code, 2026-01-01)
+    - id: buy
+      steps:
+        - Click "Choose Pro"
+        - Click "Pay now"
+      expect: shows "Thanks"
+    - id: compare
+      steps:
+        - Click "Compare plans"
+  invariants:
+    # from: ai (claude-code, 2026-01-01)
+    - Prices are in dollars
+    - The plan cards line up
+    - The Pro card says "Best value"
+  status: draft
+about:
+  route: /about
+  purpose: Who we are
+  status: draft
+`;
+
+const CONTACT_MD = '---\nroute: /contact\npurpose: How to reach us\nstatus: approved\n---\nKeep me.\n';
+
+function pg(route: string, viewport: number): PageResult {
+  const slug = route.slice(1);
+  return {
+    route,
+    url: `http://localhost:3100${route}`,
+    viewport,
+    kind: 'page',
+    status: 200,
+    durationMs: 100,
+    metrics: {},
+    screenshot: `screenshots/${slug}@${viewport}.png`,
+    snapshot: `snapshots/${slug}@${viewport}.yml`,
+  };
+}
+
+const ROUTES = ['/pricing', '/about', '/contact'];
+const pagesOf = (routes: string[]): PageResult[] => routes.flatMap((r) => [pg(r, 375), pg(r, 1440)]);
+
+interface Fixture {
+  cwd: string;
+  dir: string;
+  specsDir: string;
+  yamlPath: string;
+  mdPath: string;
+}
+
+interface FixtureOptions {
+  report?: Partial<Report>;
+  specs?: boolean;
+  config?: boolean;
+  startedAt?: string;
+}
+
+/** A project with a config, three specs and a run directory built from a report and tiny PNG files. */
+async function fixture(opts: FixtureOptions = {}): Promise<Fixture> {
+  const cwd = await makeTempDir('sj-review-refresh-');
+  const runsDir = join(cwd, '.smokejumper', 'runs');
+  const dir = join(runsDir, RUN_ID);
+  const base = richReport();
+  const report: Report = { ...base, run: { ...base.run, id: RUN_ID, startedAt: opts.startedAt ?? base.run.startedAt }, pages: pagesOf(ROUTES), findings: [], ...opts.report };
+  await mkdir(join(dir, 'screenshots'), { recursive: true });
+  await mkdir(join(dir, 'snapshots'), { recursive: true });
+  await writeFile(join(dir, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
+  await writeFile(join(dir, 'report.html'), '<html></html>');
+  await writeFile(join(dir, 'summary.md'), '# Run\n');
+  for (const p of report.pages) {
+    if (p.screenshot) await writeFile(join(dir, p.screenshot), TINY_PNG);
+    if (p.snapshot) await writeFile(join(dir, p.snapshot), `- heading "${p.route}"\n`);
+  }
+  await writeFile(join(runsDir, 'latest.txt'), `${RUN_ID}\n`);
+  const specsDir = join(cwd, SPECS_REL);
+  if (opts.config !== false) await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+  if (opts.specs !== false) {
+    await mkdir(specsDir, { recursive: true });
+    await writeFile(join(specsDir, 'specs.yaml'), SPECS_YAML);
+    await writeFile(join(specsDir, 'contact.md'), CONTACT_MD);
+  }
+  return { cwd, dir, specsDir, yamlPath: join(specsDir, 'specs.yaml'), mdPath: join(specsDir, 'contact.md') };
+}
+
+async function review(cwd: string, args: string[]) {
+  const f = fakeIo(cwd);
+  const code = await runCli(['review', ...args], f.io);
+  return { code, stdout: f.stdout(), stderr: f.stderr() };
+}
+
+const answerOf = (specUpdates?: unknown[], over: Record<string, unknown> = {}) => ({
+  reviewer: REVIEWER,
+  findings: [],
+  ...(specUpdates === undefined ? {} : { specUpdates }),
+  ...over,
+});
+
+async function ingest(fx: Fixture, answer: unknown, extra: string[] = [], cwd: string = fx.cwd) {
+  const file = join(fx.dir, 'review', 'answer.json');
+  await mkdir(join(fx.dir, 'review'), { recursive: true });
+  await writeFile(file, JSON.stringify(answer));
+  return review(cwd, [fx.dir, '--ingest', file, ...extra]);
+}
+
+const read = (file: string): Promise<string> => readFile(file, 'utf8');
+const readJson = async (file: string) => JSON.parse(await read(file));
+const readOptional = (file: string): Promise<string | null> => read(file).catch(() => null);
+const packJson = (fx: Fixture) => readJson(join(fx.dir, 'review', 'pack.json'));
+const packMd = (fx: Fixture) => read(join(fx.dir, 'review', 'pack.md'));
+const proposalsOf = async (fx: Fixture) => (await readJson(join(fx.dir, 'spec-proposals.json'))) as { stamp: unknown; proposals: Array<Record<string, unknown>> };
+const showWith = (fx: Fixture): string => `show it with: smokejumper spec proposals ${shellQuote(fx.dir)}`;
+
+/** A pack for the fixture's run, built by the command, so every test starts from what a real `review` writes. */
+async function withPack(opts: FixtureOptions = {}, args: string[] = []): Promise<Fixture> {
+  const fx = await fixture(opts);
+  expect((await review(fx.cwd, [fx.dir, ...args])).code).toBe(0);
+  return fx;
+}
+
+const sameText = async (files: string[]): Promise<Array<string | null>> => Promise.all(files.map(readOptional));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the pack offers the specs of its routes', () => {
+  it('lists the specs of the routes of the pack in pack.json with the project, and names them in pack.md', async () => {
+    const fx = await withPack();
+    const pack = await packJson(fx);
+
+    expect(pack.refreshable.map((s: { specId: string }) => s.specId)).toEqual(['about', 'contact', 'pricing']);
+    expect(pack.refreshable.map((s: { status: string }) => s.status)).toEqual(['draft', 'approved', 'draft']);
+    expect(pack.project).toEqual({ configPath: join(fx.cwd, 'smokejumper.config.mjs'), specsDir: fx.specsDir });
+    const md = await packMd(fx);
+    expect(md).toContain('## Specs you may refresh');
+    expect(md.indexOf('## Specs you may refresh')).toBeGreaterThan(md.indexOf('## Routes to review'));
+  });
+
+  it('puts the section after the routes and before the invariants to judge', async () => {
+    const judgeInput = { specId: 'pricing', route: '/pricing', url: 'http://localhost:3100/pricing', viewport: 1440, screenshot: 'screenshots/pricing@1440.png', snapshot: 'snapshots/pricing@1440.yml', reason: 'no model' as const };
+    const fx = await withPack({ report: { judgeInputs: [judgeInput] } });
+    const md = await packMd(fx);
+
+    const routes = md.indexOf('## `/pricing`');
+    const section = md.indexOf('## Specs you may refresh');
+    const invariants = md.indexOf('## Invariants to judge');
+    expect(routes).toBeGreaterThan(-1);
+    expect(section).toBeGreaterThan(routes);
+    expect(invariants).toBeGreaterThan(section);
+  });
+
+  it('offers no spec in a judge-only pack, and writes no section', async () => {
+    const judgeInput = { specId: 'pricing', route: '/pricing', url: 'http://localhost:3100/pricing', viewport: 1440, screenshot: 'screenshots/pricing@1440.png', snapshot: 'snapshots/pricing@1440.yml', reason: 'no model' as const };
+    const fx = await withPack({ report: { judgeInputs: [judgeInput] } }, ['--judge-only']);
+    const pack = await packJson(fx);
+
+    expect(pack.judgeOnly).toBe(true);
+    expect(pack.invariants.map((e: { specId: string }) => e.specId)).toEqual(['pricing']);
+    expect(pack.refreshable).toEqual([]);
+    expect(pack.project).toBeUndefined();
+    expect(await packMd(fx)).not.toContain('Specs you may refresh');
+  });
+
+  it('offers no spec for a crawl, even when a spec has the route of a page it visited', async () => {
+    const base = richReport();
+    const fx = await withPack({ report: { run: { ...base.run, id: RUN_ID, mode: 'crawl' } } });
+
+    expect((await packJson(fx)).refreshable).toEqual([]);
+    expect(await packMd(fx)).not.toContain('Specs you may refresh');
+  });
+
+  it('offers only the routes the pack holds when --max-pages cuts the list', async () => {
+    const fx = await withPack({}, ['--max-pages', '1']);
+
+    // routes are in string order when no finding ranks them: /about only
+    expect((await packJson(fx)).refreshable.map((s: { specId: string }) => s.specId)).toEqual(['about']);
+  });
+
+  it('offers no spec when the project has none for the routes, and a pack with no section', async () => {
+    const fx = await withPack({ specs: false });
+
+    expect((await packJson(fx)).refreshable).toEqual([]);
+    expect(await packMd(fx)).not.toContain('Specs you may refresh');
+    // the schema file says what the ingest accepts: a pack with no spec does not list specUpdates
+    expect((await readJson(join(fx.dir, 'review', 'findings.schema.json'))).properties.specUpdates).toBeUndefined();
+  });
+
+  it('prints every flow step and every invariant of an offered spec in a code span, and names the fields that are the user\'s', async () => {
+    const fx = await withPack();
+    const md = await packMd(fx);
+    const section = md.slice(md.indexOf('## Specs you may refresh'));
+
+    expect(section).toContain('2. `Click "Pay now"`');
+    expect(section).toContain('- `The Pro card says "Best value"`');
+    expect(section).toContain('`buy`');
+    expect(section).toContain('expect: `shows "Thanks"`');
+    expect(section).toContain('- Yours (an update that changes one becomes a proposal): none');
+    expect(section).toContain('- Yours (an update that changes one becomes a proposal): `purpose`');
+    expect(section).toContain('- Status: `approved`');
+  });
+
+  it('holds no secret of a spec\'s text in pack.json or pack.md, and a model that repeats the masked text changes nothing', async () => {
+    // built from parts at run time (D283): no committed file holds a secret-shaped string
+    const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+    const fx = await fixture();
+    await writeFile(fx.yamlPath, SPECS_YAML.replace('Who we are', `Sign in with ${awsKey}`));
+    expect((await review(fx.cwd, [fx.dir])).code).toBe(0);
+
+    expect(await read(join(fx.dir, 'review', 'pack.json'))).not.toContain(awsKey);
+    expect(await packMd(fx)).not.toContain(awsKey);
+    expect(await packMd(fx)).toContain('Sign in with AKIA…REDACTED');
+    const before = await read(fx.yamlPath);
+    const r = await ingest(fx, answerOf([{ specId: 'about', purpose: 'Sign in with AKIA…REDACTED' }]));
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('spec about: already up to date\n');
+    expect(await read(fx.yamlPath)).toBe(before);
+  });
+
+  it('shows the example answer with one specUpdates entry for an offered spec only when the pack offers specs', async () => {
+    const withSpecs = await packMd(await withPack());
+    const without = await packMd(await withPack({ specs: false }));
+
+    expect(withSpecs).toContain('"specUpdates": [');
+    expect(withSpecs).toContain('"specId": "about"');
+    expect(without).not.toContain('specUpdates');
+  });
+
+  it('writes review/findings.schema.json with the specUpdates property: a list of at most 200 closed updates', async () => {
+    const fx = await withPack();
+    const schema = await readJson(join(fx.dir, 'review', 'findings.schema.json'));
+
+    expect(schema.properties.specUpdates).toMatchObject({ type: 'array', maxItems: 200, items: { type: 'object', additionalProperties: false } });
+    expect(Object.keys(schema.properties.specUpdates.items.properties).sort()).toEqual(['criticality', 'flows', 'invariants', 'purpose', 'specId', 'summary', 'tags']);
+    expect(schema.properties.findings).toMatchObject({ type: 'array' });
+    expect(schema.required).toEqual(expect.arrayContaining(['reviewer', 'findings']));
+    expect(schema.required).not.toContain('specUpdates');
+  });
+});
+
+describe('review --no-spec-refresh', () => {
+  it('offers no spec: the pack has no section, and an answer with specUpdates exits 2', async () => {
+    const fx = await withPack({}, ['--no-spec-refresh']);
+    const pack = await packJson(fx);
+
+    expect(pack.refreshable).toEqual([]);
+    expect(pack.project).toBeUndefined();
+    expect(await packMd(fx)).not.toContain('Specs you may refresh');
+    const before = await sameText([fx.yamlPath, fx.mdPath, join(fx.dir, 'report.json')]);
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'A pricing page.' }]));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('specUpdates: this pack offers no specs to refresh');
+    expect(await sameText([fx.yamlPath, fx.mdPath, join(fx.dir, 'report.json')])).toEqual(before);
+  });
+
+  it('still offers the invariants to judge of a run with judgeInputs, and no spec to refresh', async () => {
+    const judgeInput = { specId: 'pricing', route: '/pricing', url: 'http://localhost:3100/pricing', viewport: 1440, screenshot: 'screenshots/pricing@1440.png', snapshot: 'snapshots/pricing@1440.yml', reason: 'no model' as const };
+    const fx = await withPack({ report: { judgeInputs: [judgeInput] } }, ['--no-spec-refresh']);
+    const pack = await packJson(fx);
+
+    expect(pack.invariants.map((e: { specId: string }) => e.specId)).toEqual(['pricing']);
+    expect(pack.refreshable).toEqual([]);
+    expect(pack.project).toBeUndefined();
+    const md = await packMd(fx);
+    expect(md).toContain('## Invariants to judge');
+    expect(md).not.toContain('Specs you may refresh');
+  });
+
+  it.each([
+    ['--ingest', ['--ingest', 'a.json'], 'error: --no-spec-refresh cannot be used with --ingest\n'],
+    ['--not-run', ['--not-run', 'declined'], 'error: --not-run cannot be used with --no-spec-refresh\n'],
+  ])('with %s exits 2', async (_flag, args, message) => {
+    const fx = await fixture();
+    const r = await review(fx.cwd, [fx.dir, ...args, '--no-spec-refresh']);
+
+    expect(r).toEqual({ code: 2, stdout: '', stderr: message });
+  });
+});
+
+describe('the pack loads the project config and specs on every run', () => {
+  const BROKEN = '---\nroute: [unclosed\n---\nbody\n';
+
+  it('warns about a spec file that does not parse for a run with no judgeInputs, and still builds the pack', async () => {
+    const fx = await fixture();
+    await writeFile(join(fx.specsDir, 'broken.md'), BROKEN);
+    const r = await review(fx.cwd, [fx.dir]);
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`warning: 1 spec file(s) in ${SPECS_REL} are invalid and were not read: they are not offered for refresh\n`);
+    expect((await packJson(fx)).refreshable.map((s: { specId: string }) => s.specId)).toEqual(['about', 'contact', 'pricing']);
+  });
+
+  it('loads no config with --no-spec-refresh and no judgeInputs, so the same broken file gives no warning', async () => {
+    const fx = await fixture();
+    await writeFile(join(fx.specsDir, 'broken.md'), BROKEN);
+    const r = await review(fx.cwd, [fx.dir, '--no-spec-refresh']);
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('');
+  });
+
+  it('says nothing and offers nothing for a run in a folder with no config', async () => {
+    const fx = await fixture({ config: false, specs: false });
+    const r = await review(fx.cwd, [fx.dir]);
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('');
+    const pack = await packJson(fx);
+    expect(pack.refreshable).toEqual([]);
+    expect(pack.configPath).toBeNull();
+  });
+});
+
+describe('review --ingest refreshes specs', () => {
+  it('rewrites a draft in place, stamps reviewed with the day the run started, and keeps status draft', async () => {
+    const fx = await withPack();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', purpose: 'Show the plans with monthly prices', summary: 'The pricing page lists three plans.' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(`${join(fx.dir, 'report.html')}\n`);
+    expect(r.stderr).toBe(`spec pricing: refreshed purpose, summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
+    const mark = '# from: ai (claude-code, 2026-12-06)';
+    expect(await read(fx.yamlPath)).toBe(`${LEGEND}
+
+pricing:
+  route: /pricing
+  purpose: Show the plans with monthly prices ${mark}
+  summary: The pricing page lists three plans. ${mark}
+  flows:
+    # from: ai (claude-code, 2026-01-01)
+    - id: buy
+      steps:
+        - Click "Choose Pro"
+        - Click "Pay now"
+      expect: shows "Thanks"
+    - id: compare
+      steps:
+        - Click "Compare plans"
+  invariants:
+    # from: ai (claude-code, 2026-01-01)
+    - Prices are in dollars
+    - The plan cards line up
+    - The Pro card says "Best value"
+  status: draft
+  reviewed:
+    at: ${STARTED_DAY}
+    model: claude-haiku-5-5
+    harness: claude-code
+about:
+  route: /about
+  purpose: Who we are
+  status: draft
+`);
+    const report = await readJson(join(fx.dir, 'report.json'));
+    expect(report.review.reviewer).toEqual(REVIEWER);
+  });
+
+  it('leaves the two flows and three invariants of a draft as they were when an update names only the summary', async () => {
+    const fx = await withPack();
+    const before = (await loadSpecs(fx.specsDir, fx.cwd)).specs.find((s) => s.id === 'pricing');
+
+    expect((await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Only the summary changes.' }]))).code).toBe(0);
+
+    const after = (await loadSpecs(fx.specsDir, fx.cwd)).specs.find((s) => s.id === 'pricing');
+    expect(before?.frontmatter.flows).toHaveLength(2);
+    expect(before?.frontmatter.invariants).toHaveLength(3);
+    expect(after?.frontmatter.flows).toEqual(before?.frontmatter.flows);
+    expect(after?.frontmatter.invariants).toEqual(before?.frontmatter.invariants);
+    expect(after?.frontmatter.summary).toBe('Only the summary changes.');
+    expect(after?.frontmatter.status).toBe('draft');
+  });
+
+  it('leaves an approved spec byte for byte and writes one proposal', async () => {
+    const fx = await withPack();
+    const before = await sameText([fx.mdPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'contact', purpose: 'How to reach the support team' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec contact: proposal for an approved spec (purpose); ${showWith(fx)}\n`);
+    expect(await sameText([fx.mdPath])).toEqual(before);
+    const file = await proposalsOf(fx);
+    expect(file.proposals).toEqual([
+      expect.objectContaining({ specId: 'contact', relFile: MD_REL, status: 'approved', why: 'approved', changes: [{ field: 'purpose', before: 'How to reach us', after: 'How to reach the support team' }] }),
+    ]);
+    expect(file.stamp).toEqual({ at: STARTED_DAY, model: 'claude-haiku-5-5', harness: 'claude-code' });
+  });
+
+  it('keeps the bytes of a draft whose purpose is marked from: you, and proposes the update', async () => {
+    const fx = await fixture();
+    await writeFile(fx.yamlPath, SPECS_YAML.replace('# from: ai (claude-code, 2026-01-01)\n  flows', '# from: you\n  flows'));
+    expect((await review(fx.cwd, [fx.dir])).code).toBe(0);
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', purpose: 'A new purpose', summary: 'A new summary' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec pricing: proposal (purpose, summary): purpose is marked as yours (# from: you, or no mark); ${showWith(fx)}\n`);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'pricing', status: 'draft', why: 'yours', yours: ['purpose'] })]);
+  });
+
+  it('keeps the bytes of a draft whose purpose has no mark, and proposes the update', async () => {
+    const fx = await withPack();
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'about', purpose: 'About our company' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec about: proposal (purpose): purpose is marked as yours (# from: you, or no mark); ${showWith(fx)}\n`);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'about', why: 'yours', yours: ['purpose'] })]);
+  });
+
+  it('proposes a refreshed flow that says "Click Delete account", and the draft keeps its bytes', async () => {
+    const fx = await withPack();
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', flows: [{ id: 'buy', steps: ['Click Delete account'] }] }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec pricing: proposal (flows): it changes the flows, and a flow change always needs your yes; ${showWith(fx)}\n`);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    const [proposal] = (await proposalsOf(fx)).proposals;
+    expect(proposal).toMatchObject({ specId: 'pricing', why: 'flows' });
+    expect(proposal?.changes).toEqual([expect.objectContaining({ field: 'flows', after: [{ id: 'buy', steps: ['Click Delete account'] }] })]);
+  });
+
+  it('refreshes nothing for an answer attached from another project, with a line, and still stores the review', async () => {
+    const fx = await withPack();
+    const other = await fixture();
+    const before = await sameText([other.yamlPath, other.mdPath, fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Text for the wrong project' }]), [], other.cwd);
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec pricing: not refreshed: this pack was built for another project (${join(fx.cwd, 'smokejumper.config.mjs')})\n`);
+    expect(await sameText([other.yamlPath, other.mdPath, fx.yamlPath])).toEqual(before);
+    expect((await readJson(join(fx.dir, 'report.json'))).review.reviewer).toEqual(REVIEWER);
+    expect((await proposalsOf(fx)).proposals).toEqual([]);
+  });
+
+  it('refreshes nothing when another config file of the same folder, with the same specs folder, is given with --config', async () => {
+    const fx = await withPack();
+    await writeFile(join(fx.cwd, 'alt.config.mjs'), CONFIG);
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Text for the other config' }]), ['--config', 'alt.config.mjs']);
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec pricing: not refreshed: this pack was built for another project (${join(fx.cwd, 'smokejumper.config.mjs')})\n`);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('refreshes nothing when the pack recorded another specs folder than the one the config resolves to', async () => {
+    const fx = await withPack();
+    const pack = await packJson(fx);
+    await writeFile(join(fx.dir, 'review', 'pack.json'), JSON.stringify({ ...pack, project: { ...pack.project, specsDir: join(fx.cwd, 'elsewhere', 'specs') } }));
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Text for another folder' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('spec pricing: not refreshed: this pack was built for another project');
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('refreshes nothing when the specs folder cannot be read now, says so, and still stores the review', async () => {
+    const fx = await withPack();
+    await rm(fx.specsDir, { recursive: true });
+    await writeFile(fx.specsDir, 'this is a file where the specs folder was');
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Text for a folder that is gone' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toMatch(/^warning: spec refresh skipped: .*\nspec pricing: not refreshed: the project's specs could not be loaded\n$/);
+    expect((await readJson(join(fx.dir, 'report.json'))).review.reviewer).toEqual(REVIEWER);
+  });
+
+  it('stamps today and warns when the start time of the run is not a date', async () => {
+    const fx = await withPack({ startedAt: 'last tuesday' });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(TODAY);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'A summary.' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`warning: the run's start time is not a date; reviewed.at is today's date\nspec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
+    expect(await read(fx.yamlPath)).toContain('  reviewed:\n    at: 2027-01-15\n');
+  });
+
+  it('writes every file an ingest without specUpdates wrote before, and spec-proposals.json beside them', async () => {
+    const plain = await withPack({}, ['--no-spec-refresh']);
+    const refreshing = await withPack();
+
+    expect((await ingest(plain, answerOf())).code).toBe(0);
+    expect((await ingest(refreshing, answerOf())).code).toBe(0);
+
+    const namesOf = async (fx: Fixture) => (await readdir(fx.dir)).sort();
+    const before = await namesOf(plain);
+    expect(before).toEqual(expect.arrayContaining(['report.html', 'report.json', 'summary.md', 'review']));
+    expect(before).not.toContain('spec-proposals.json');
+    expect(await namesOf(refreshing)).toEqual([...before, 'spec-proposals.json'].sort());
+  });
+
+  it('writes an empty proposal list for an answer without specUpdates, and says nothing on stderr', async () => {
+    const fx = await withPack();
+    const specsBefore = await sameText([fx.yamlPath, fx.mdPath]);
+
+    const r = await ingest(fx, answerOf());
+
+    expect(r).toEqual({ code: 0, stdout: `${join(fx.dir, 'report.html')}\n`, stderr: '' });
+    expect((await proposalsOf(fx)).proposals).toEqual([]);
+    expect(await sameText([fx.yamlPath, fx.mdPath])).toEqual(specsBefore);
+  });
+
+  it('prints the report path alone on stdout, whatever the updates did', async () => {
+    const fx = await withPack();
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'S' }, { specId: 'contact', purpose: 'P' }, { specId: 'about', purpose: 'Q' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(`${join(fx.dir, 'report.html')}\n`);
+  });
+
+  it('writes a secret shape in an update redacted', async () => {
+    // built from parts at run time (D283): no committed file holds a secret-shaped string
+    const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+    const fx = await withPack();
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: `Use the key ${awsKey} to sign in` }, { specId: 'contact', purpose: `Ask for ${awsKey}` }]));
+
+    expect(r.code).toBe(0);
+    const files = [await read(fx.yamlPath), await read(join(fx.dir, 'spec-proposals.json')), await read(join(fx.dir, 'report.json')), r.stderr];
+    for (const text of files) expect(text).not.toContain(awsKey);
+    expect(files[0]).toContain('Use the key AKIA…REDACTED to sign in');
+    expect(files[1]).toContain('Ask for AKIA…REDACTED');
+  });
+});
+
+describe('review --ingest stores the review before it touches a spec', () => {
+  it('stores a judgment of invariant 0 with the text the pack froze when the same answer replaces the invariants', async () => {
+    const judgeInput = { specId: 'pricing', route: '/pricing', url: 'http://localhost:3100/pricing', viewport: 1440, screenshot: 'screenshots/pricing@1440.png', snapshot: 'snapshots/pricing@1440.yml', reason: 'no model' as const };
+    const fx = await withPack({ report: { judgeInputs: [judgeInput] } });
+    const judgments = [0, 1, 2].map((index) => ({ specId: 'pricing', index, verdict: 'pass', reason: `Reason ${index}` }));
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', invariants: ['Totals include tax', 'The page has a heading'] }], { judgments }));
+
+    expect(r.code).toBe(0);
+    const stored = (await readJson(join(fx.dir, 'report.json'))).review.judgments;
+    expect(stored.map((j: { invariant: string }) => j.invariant)).toEqual(['Prices are in dollars', 'The plan cards line up', 'The Pro card says "Best value"']);
+    const specs = (await loadSpecs(fx.specsDir, fx.cwd)).specs.find((s) => s.id === 'pricing');
+    expect(specs?.frontmatter.invariants).toEqual(['Totals include tax', 'The page has a heading']);
+  });
+
+  it('does not overwrite a spec edited after the pack, and still stores the review', async () => {
+    const fx = await withPack();
+    const edited = SPECS_YAML.replace('Show the plans and their prices', 'Show the plans, edited by hand');
+    await writeFile(fx.yamlPath, edited);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'A summary of the old spec' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec pricing: not refreshed: the spec changed since the pack was built; run smokejumper review ${shellQuote(fx.dir)} again\n`);
+    expect(await read(fx.yamlPath)).toBe(edited);
+    expect((await readJson(join(fx.dir, 'report.json'))).review.reviewer).toEqual(REVIEWER);
+  });
+
+  it('reports a spec file that is gone since the pack, and never fails the review', async () => {
+    const fx = await withPack();
+    await writeFile(fx.yamlPath, 'about:\n  route: /about\n  purpose: Who we are\n  status: draft\n');
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'A summary.' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('spec pricing: not refreshed: the pack offered this spec and the project has no spec with that id now\n');
+  });
+});
+
+describe('review --ingest with an answer that is not accepted', () => {
+  it('exits 2 and writes nothing when an update names a spec the pack did not offer, naming the JSON path', async () => {
+    const fx = await withPack();
+    const files = [fx.yamlPath, fx.mdPath, join(fx.dir, 'report.json'), join(fx.dir, 'report.html'), join(fx.dir, 'summary.md'), join(fx.dir, 'spec-proposals.json')];
+    const before = await sameText(files);
+    const bad = answerOf([{ specId: 'pricing', summary: 'Fine.' }, { specId: 'ghost', summary: 'No such spec.' }]);
+
+    const r = await ingest(fx, bad);
+
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('specUpdates[1].specId: "ghost" is not a spec this pack offers');
+    expect(r.stderr).toContain(join(fx.dir, 'review', 'answer.json'));
+    expect(await sameText(files)).toEqual(before);
+    // positive control: the same answer with the id of an offered spec is accepted, so the refusal above came from the id
+    const good = answerOf([{ specId: 'pricing', summary: 'Fine.' }, { specId: 'about', summary: 'Also fine.' }]);
+    expect((await ingest(fx, good)).code).toBe(0);
+  });
+
+  it.each([
+    ['spec-proposals.json is a folder', async (dir: string) => mkdir(join(dir, 'spec-proposals.json'))],
+    ['summary.md is a link', async (dir: string) => rm(join(dir, 'summary.md')).then(() => symlink(join(dir, 'report.html'), join(dir, 'summary.md')))],
+  ])('exits 2 before it rewrites a spec when %s', async (_name, spoil) => {
+    const fx = await withPack();
+    await spoil(fx.dir);
+    const before = await sameText([fx.yamlPath, fx.mdPath, join(fx.dir, 'report.json')]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'A summary that must not be written.' }]));
+
+    expect(r.code).toBe(2);
+    expect(r.stderr).not.toContain('spec pricing');
+    expect(await sameText([fx.yamlPath, fx.mdPath, join(fx.dir, 'report.json')])).toEqual(before);
+  });
+
+  it('exits 2 and writes nothing for an update with a field outside the six, and for an invalid value', async () => {
+    const fx = await withPack();
+    const files = [fx.yamlPath, join(fx.dir, 'report.json'), join(fx.dir, 'spec-proposals.json')];
+    const before = await sameText(files);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', status: 'approved' }, { specId: 'about', criticality: 'urgent' }]));
+
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('specUpdates[0].status: unknown key');
+    expect(r.stderr).toContain('specUpdates[1].criticality');
+    expect(await sameText(files)).toEqual(before);
+  });
+
+  it('lists the errors of the review before the errors of specUpdates', async () => {
+    const fx = await withPack();
+    const badFinding = { route: '/nowhere', category: 'wording', severity: 'low', confidence: 'low', title: 'T', detail: 'd', evidence: 'e' };
+
+    const r = await ingest(fx, answerOf([{ specId: 'ghost', summary: 'S' }], { findings: [badFinding] }));
+
+    expect(r.code).toBe(2);
+    const at = (text: string) => r.stderr.indexOf(text);
+    expect(at('findings[0]')).toBeGreaterThan(-1);
+    expect(at('specUpdates[0]')).toBeGreaterThan(at('findings[0]'));
+  });
+
+  it('exits 2 for an answer with specUpdates when the project has no spec for the routes of the pack', async () => {
+    const fx = await withPack({ specs: false });
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'S' }]));
+
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('specUpdates: this pack offers no specs to refresh');
+  });
+});
+
+describe('review --ingest twice', () => {
+  it('changes nothing the second time and says already up to date', async () => {
+    const fx = await withPack();
+    const answer = answerOf([{ specId: 'pricing', summary: 'A summary.' }, { specId: 'contact', purpose: 'How to reach the team' }]);
+
+    const first = await ingest(fx, answer);
+    const afterFirst = await sameText([fx.yamlPath, fx.mdPath, join(fx.dir, 'spec-proposals.json')]);
+    const second = await ingest(fx, answer);
+
+    expect(first.stderr).toBe(`spec pricing: refreshed summary (draft, ${YAML_REL})\nspec contact: proposal for an approved spec (purpose); ${showWith(fx)}\n1 spec file changed in your repository: ${YAML_REL}\n`);
+    expect(second.code).toBe(0);
+    expect(second.stderr).toBe(`spec pricing: already up to date\nspec contact: proposal for an approved spec (purpose); ${showWith(fx)}\n`);
+    expect(await sameText([fx.yamlPath, fx.mdPath, join(fx.dir, 'spec-proposals.json')])).toEqual(afterFirst);
+  });
+});

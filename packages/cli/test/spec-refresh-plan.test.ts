@@ -2,7 +2,7 @@ import type { Flow, Spec, SpecMarks } from '@smokejumper/spec';
 import { specFingerprint } from '@smokejumper/spec';
 import { describe, expect, it } from 'vitest';
 import type { OfferedSpec, SpecUpdate } from '../src/commands/spec-refresh-answer';
-import { planRefresh, type RefreshStamp } from '../src/commands/spec-refresh-plan';
+import { planRefresh, reviewDay, type RefreshStamp } from '../src/commands/spec-refresh-plan';
 
 // What each update does (Task 3): one update is written whole or proposed whole, and a flow change is always a proposal.
 
@@ -342,5 +342,34 @@ describe('planRefresh: a list of updates', () => {
       ['b', 'propose', 'approved'],
       ['gone', 'skipped', 'missing'],
     ]);
+  });
+});
+
+// run.startedAt is only a string in the report schema, and a hand-edited report must not put a non-date into a spec (Task 5)
+describe('reviewDay', () => {
+  it.each([
+    ['a UTC time', '2026-12-06T09:00:00.000Z', '2026-12-06'],
+    ['the last millisecond of a UTC day', '2026-12-06T23:59:59.999Z', '2026-12-06'],
+    ['a time with no seconds', '2026-12-06T00:00Z', '2026-12-06'],
+    ['a time at a positive offset, which is the day before in UTC', '2026-12-06T01:30:00+02:00', '2026-12-05'],
+    ['a time at a negative offset, which is the day after in UTC', '2026-12-06T23:30:00-05:00', '2026-12-07'],
+    ['a leap day', '2028-02-29T12:00:00Z', '2028-02-29'],
+  ])('gives the UTC day of %s', (_name, text, day) => {
+    expect(reviewDay(text)).toBe(day);
+  });
+
+  it.each([
+    ['an empty string', ''],
+    ['words', 'yesterday'],
+    ['a date with no time', '2026-12-06'],
+    ['a day that does not exist', '2026-02-30T10:00:00Z'],
+    ['a leap day of a year that is not one', '2027-02-29T10:00:00Z'],
+    ['an hour of 24', '2026-12-06T24:00:00Z'],
+    ['a time with no zone', '2026-12-06T09:00:00'],
+    ['a date with text after it', '2026-12-06T09:00:00Z; status: approved'],
+    ['a date with a line break in it', '2026-12-06T09:00:00Z\nstatus: approved'],
+    ['a number', '1765000000000'],
+  ])('gives null for %s', (_name, text) => {
+    expect(reviewDay(text)).toBeNull();
   });
 });

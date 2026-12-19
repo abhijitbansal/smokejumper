@@ -173,7 +173,7 @@ describe('review with invariants to judge (D236)', () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await review(cwd, [dir]);
       expect(Object.keys(await readJson(join(dir, 'review', 'pack.json'))).sort()).toEqual([
-        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
+        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
       ]);
       expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
         'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
@@ -181,11 +181,21 @@ describe('review with invariants to judge (D236)', () => {
     });
 
     // the control for the two tests above: with judgeInputs there, a loadable config is read and its specs are used
-    it('stays quiet and loads no config for a run without judgeInputs, even when the config is broken', async () => {
+    // (moved by D332: the pack loads the config to offer specs for refresh, so only --no-spec-refresh reads none)
+    it('stays quiet and loads no config for a run without judgeInputs with --no-spec-refresh, even when the config is broken', async () => {
+      const { cwd, dir } = await judgeProject(TWO_ROUTES());
+      await writeFile(join(cwd, 'smokejumper.config.mjs'), 'this is not javascript (');
+      const r = await review(cwd, [dir, '--no-spec-refresh']);
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+    });
+
+    it('builds the pack and warns that no spec is offered when the config of a run without judgeInputs is not valid JavaScript', async () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await writeFile(join(cwd, 'smokejumper.config.mjs'), 'this is not javascript (');
       const r = await review(cwd, [dir]);
-      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(r.code).toBe(0);
+      expect(r.stderr).toMatch(/^warning: no spec offered for refresh: could not load .*smokejumper\.config\.mjs: .*\n$/);
+      expect((await readJson(join(dir, 'review', 'pack.json'))).refreshable).toEqual([]);
     });
 
     it('redacts a token that a spec holds, in pack.json and pack.md', async () => {

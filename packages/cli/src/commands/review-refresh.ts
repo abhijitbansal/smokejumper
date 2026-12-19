@@ -1,0 +1,198 @@
+import { join, resolve } from 'node:path';
+import { redactText, type Report } from '@smokejumper/core';
+import { loadConfig, loadSpecs, ownerOf, type Spec } from '@smokejumper/spec';
+import { z } from 'zod';
+import type { Io } from '../io';
+import { firstLine, plainLine } from '../text';
+import { shellQuote } from './review-pack';
+import { readRunFile } from './run-files';
+import type { GlobalOptions } from './shared';
+import { OfferedSpecSchema, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
+import { planRefresh, reviewDay, type RefreshItem, type RefreshStamp } from './spec-refresh-plan';
+import { proposalsFileOf, proposalsText, readSpecMarks, writeSpecRefresh, type WriteFailure } from './spec-refresh-write';
+
+/**
+ * The spec refresh of `review --ingest` (v0.3, D332). The answer's `specUpdates` were validated against the specs the pack
+ * offered before this runs; what is checked here is the project (the pack must be of this one), what each update does
+ * (`planRefresh`) and, for a draft whose changed fields are the tool's, the guarded write (`writeSpecRefresh`, mode 'refresh',
+ * which refuses flows, a spec that is no longer a draft and a spec that is no longer the one the pack saw). The only path
+ * a spec write takes is the `file` of a spec `loadSpecs` returned: nothing of the answer is a path.
+ */
+
+/** What the ingest reads back from `review/pack.json` for the refresh: the specs the pack offered and the project it was built for. */
+export interface PackedRefresh {
+  refreshable: OfferedSpec[];
+  project?: { configPath: string; specsDir: string };
+}
+
+const PackedProjectSchema = z.strictObject({ configPath: z.string(), specsDir: z.string() });
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * `refreshable` and `project` of `<run>/review/pack.json`. The file may be a downloaded artifact or a hand edit, so both are
+ * checked against closed schemas: a list with one bad item, a pack of another tool version or a missing key is no list (`[]`,
+ * so every update is refused with "this pack offers no specs to refresh"), never a partly trusted one.
+ */
+export async function readPackedRefresh(runDir: string): Promise<PackedRefresh> {
+  const none: PackedRefresh = { refreshable: [] };
+  let pack: unknown;
+  try {
+    pack = JSON.parse(await readRunFile(runDir, join('review', 'pack.json')));
+  } catch {
+    return none;
+  }
+  if (!isRecord(pack)) return none;
+  const list = z.array(OfferedSpecSchema).safeParse(pack.refreshable);
+  if (!list.success || list.data.length === 0) return none;
+  const project = PackedProjectSchema.safeParse(pack.project);
+  return { refreshable: list.data, ...(project.success ? { project: project.data } : {}) };
+}
+
+const OTHER_PROJECT = (where: string): string => `this pack was built for another project (${where})`;
+const UNLOADABLE = "the project's specs could not be loaded";
+const MISSING = 'the pack offered this spec and the project has no spec with that id now';
+const NOT_DATE_WARNING = "warning: the run's start time is not a date; reviewed.at is today's date\n";
+
+/** The specs of the project the command runs in, when it is the project the pack was built for; else why not (one line, no secret). */
+async function currentProject(packed: PackedRefresh, io: Io, options: GlobalOptions): Promise<{ specs: Spec[] } | { problem: string }> {
+  const { project } = packed;
+  const where = plainLine(project?.configPath ?? 'none recorded');
+  if (project === undefined) return { problem: OTHER_PROJECT(where) };
+  try {
+    const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+    // the config file, then the specs folder, as `plan --ingest` compares them
+    if (config === null || (config.file ?? '') !== project.configPath) return { problem: OTHER_PROJECT(where) };
+    const specsDir = resolve(config.root, config.specsDir);
+    if (specsDir !== project.specsDir) return { problem: OTHER_PROJECT(where) };
+    const loaded = await loadSpecs(specsDir, config.root);
+    if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read: they are not refreshed\n`);
+    return { specs: loaded.specs };
+  } catch (e) {
+    io.err(`warning: spec refresh skipped: ${plainLine(redactText(firstLine((e as Error).message)))}\n`);
+    return { problem: UNLOADABLE };
+  }
+}
+
+const valueOf = (spec: Spec, field: RefreshField): boolean => {
+  const value = spec.frontmatter[field];
+  return value !== undefined && !(Array.isArray(value) && value.length === 0);
+};
+
+/** The fields of an item that are the user's in the file as it is now, for an update the write refused as `marked-yours`; all its fields when a race leaves none. */
+async function yoursNow(spec: Spec, item: RefreshItem): Promise<RefreshField[]> {
+  const fields = item.changes.map((c) => c.field);
+  const marks = (await readSpecMarks([spec])).get(spec.id);
+  const yours = fields.filter((field) => ownerOf(marks?.[field], valueOf(spec, field)) === 'user');
+  return yours.length > 0 ? yours : fields;
+}
+
+const fieldList = (item: RefreshItem): string => item.changes.map((c) => c.field).join(', ');
+
+/** Why a write was refused or failed, as the sentence of the stderr line. */
+function notRefreshed(reason: WriteFailure, detail: string, rerun: string): string {
+  switch (reason) {
+    case 'write-conflict':
+      return `the spec changed since the pack was built; ${rerun}`;
+    case 'needs-yes':
+      return `the spec is not a draft any more, so a change needs your yes; ${rerun}`;
+    case 'linked-file':
+      return detail;
+    case 'cannot-rewrite':
+      return `the spec file cannot be rewritten without losing text: ${detail}`;
+    case 'marked-yours':
+      return detail;
+    case 'write-failed':
+      return `the spec file could not be written: ${detail}`;
+  }
+}
+
+interface Context {
+  rerun: string;
+  show: string;
+}
+
+/** The stderr text of an item that was not written by this ingest: a proposal, an update that changes nothing, or one that was skipped. */
+function describe(item: RefreshItem, ctx: Context): string {
+  if (item.outcome === 'unchanged') return 'already up to date';
+  if (item.outcome === 'skipped') return `not refreshed: ${item.reason === 'missing' ? MISSING : `the spec changed since the pack was built; ${ctx.rerun}`}`;
+  const fields = fieldList(item);
+  if (item.why === 'approved') return `proposal for an approved spec (${fields}); ${ctx.show}`;
+  if (item.why === 'flows') return `proposal (${fields}): it changes the flows, and a flow change always needs your yes; ${ctx.show}`;
+  const yours = (item.yours ?? []).join(' and ');
+  return `proposal (${fields}): ${yours} ${(item.yours ?? []).length > 1 ? 'are' : 'is'} marked as yours (# from: you, or no mark); ${ctx.show}`;
+}
+
+export interface RefreshInput {
+  dir: string;
+  report: Report;
+  packed: PackedRefresh;
+  updates: SpecUpdate[];
+  reviewer: { model?: string | undefined; harness?: string | undefined };
+  io: Io;
+  options: GlobalOptions;
+}
+
+const proposalsOnly = (stamp: RefreshStamp, items: readonly RefreshItem[]): string => proposalsText(proposalsFileOf('review', stamp, items));
+
+/**
+ * Applies the validated `specUpdates` of an answer: writes the drafts whose changed fields are the tool's, proposes the rest,
+ * prints one line per update on stderr and returns the text of `spec-proposals.json` for the ingest to write with the report
+ * (`null` when the pack offered no spec: there is no proposal file then). A spec that cannot be refreshed is a line, never an
+ * error: the review is stored whatever happened here.
+ */
+export async function refreshSpecs(input: RefreshInput): Promise<string | null> {
+  const { dir, report, packed, updates, reviewer, io, options } = input;
+  if (packed.refreshable.length === 0) return null;
+  const day = reviewDay(report.run.startedAt);
+  if (day === null && updates.length > 0) io.err(NOT_DATE_WARNING);
+  const stamp: RefreshStamp = {
+    at: day ?? new Date().toISOString().slice(0, 10),
+    ...(reviewer.model === undefined ? {} : { model: reviewer.model }),
+    ...(reviewer.harness === undefined ? {} : { harness: reviewer.harness }),
+  };
+  if (updates.length === 0) return proposalsOnly(stamp, []);
+
+  const ctx: Context = { rerun: `run smokejumper review ${shellQuote(dir)} again`, show: `show it with: smokejumper spec proposals ${shellQuote(dir)}` };
+  const say = (id: string, text: string): void => void io.err(`spec ${plainLine(id)}: ${text}\n`);
+  const project = await currentProject(packed, io, options);
+  if ('problem' in project) {
+    for (const update of updates) say(update.specId, `not refreshed: ${project.problem}`);
+    return proposalsOnly(stamp, []);
+  }
+
+  const specs = new Map(project.specs.map((s) => [s.id, s]));
+  const items = planRefresh(packed.refreshable, project.specs, updates, stamp, await readSpecMarks(project.specs));
+  const doWrite = items.filter((item) => item.outcome === 'refresh');
+  const results = await writeSpecRefresh(
+    doWrite.map((item) => ({ spec: specs.get(item.specId) as Spec, patch: item.patch, base: item.base })),
+    { mode: 'refresh', stamp },
+  );
+
+  const lines = new Map<RefreshItem, string>();
+  const changed: string[] = [];
+  const finals: RefreshItem[] = [];
+  for (const item of items) {
+    const at = doWrite.indexOf(item);
+    const result = at < 0 ? undefined : results[at];
+    if (result === undefined) {
+      lines.set(item, describe(item, ctx));
+      finals.push(item);
+    } else if (result.written) {
+      lines.set(item, `refreshed ${fieldList(item)} (draft, ${plainLine(item.relFile)})`);
+      if (!changed.includes(item.relFile)) changed.push(item.relFile);
+      finals.push(item);
+    } else if (result.reason === 'marked-yours') {
+      // a field became the user's between the plan and the write: not lost, it is proposed against the file as it is (this write did not touch it)
+      const proposed: RefreshItem = { ...item, outcome: 'propose', why: 'yours', yours: await yoursNow(specs.get(item.specId) as Spec, item) };
+      lines.set(item, describe(proposed, ctx));
+      finals.push(proposed);
+    } else {
+      lines.set(item, `not refreshed: ${notRefreshed(result.reason, result.detail, ctx.rerun)}`);
+      finals.push(item);
+    }
+  }
+  for (const item of items) say(item.specId, lines.get(item) as string);
+  if (changed.length > 0) io.err(`${changed.length} spec ${changed.length === 1 ? 'file' : 'files'} changed in your repository: ${changed.map(plainLine).join(', ')}\n`);
+  return proposalsOnly(stamp, finals);
+}

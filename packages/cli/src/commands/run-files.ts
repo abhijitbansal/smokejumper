@@ -118,7 +118,7 @@ async function runSubdir(runDir: string, realRun: string, subdir: string): Promi
 }
 
 /** A name of `files` that is a folder: a rename over it fails half way, so it is refused before anything is written. */
-async function folderAmong(dir: string, names: readonly string[]): Promise<string | null> {
+export async function folderAmong(dir: string, names: readonly string[]): Promise<string | null> {
   for (const name of names) {
     const info = await lstat(join(dir, name)).catch(() => null);
     if (info?.isDirectory() === true) return name;

@@ -281,7 +281,7 @@ Options:
 
 ## review
 
-No browser or model call: it writes a pack for your own model. `--judge-only` packs only invariants; `--ingest <file>` attaches your answer; `--variants <n>` for pattern routes. `--not-run unattended|declined` records why no review ran.
+No browser or model call: it writes a pack for your model. `--judge-only`: invariants only; `--ingest <file>` attaches your answer; `--variants <n>`: pattern routes; `--not-run <reason>`: why none ran; `--no-spec-refresh`: no spec edits.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -306,6 +306,8 @@ Options:
                       writing a pack
   --not-run <reason>  record why no AI review ran (unattended or declined) in
                       the run's report, instead of writing a pack
+  --no-spec-refresh   offer no spec to refresh in the pack, so an answer that
+                      updates a spec is refused
   -h, --help          display help for command
 ```
 

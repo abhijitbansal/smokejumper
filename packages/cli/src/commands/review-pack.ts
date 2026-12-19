@@ -1,9 +1,11 @@
 import { join, resolve } from 'node:path';
 import { fingerprint, type Report } from '@smokejumper/core';
-import type { Spec } from '@smokejumper/spec';
+import type { Spec, SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
 import { checkRunPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, type PathProblem } from './review-paths';
+import { offeredSpecs, type OfferedSpec } from './spec-refresh-answer';
+import { renderRefreshMarkdown } from './review-pack-refresh';
 
 export interface ReviewRoute {
   route: string;
@@ -46,6 +48,14 @@ export interface ReviewPack {
   judgeOnly: boolean;
   /** the config the spec texts were read through; null when there was none, or it could not be loaded */
   configPath: string | null;
+  /**
+   * The specs whose route is in `routes`, which an answer's `specUpdates` may name (v0.3, D332), with the fingerprint of each and
+   * a redacted copy of its refreshable fields. `[]` for a judge-only pack, a crawl, a project whose specs could not be loaded and
+   * a pack built with `--no-spec-refresh`. Additive in `pack.json`.
+   */
+  refreshable: OfferedSpec[];
+  /** the project `refreshable` was read from, as `plan --pack` records its own (`config.file ?? ''`, the resolved specs folder); set with it */
+  project?: { configPath: string; specsDir: string };
   /** absolute: where the agent writes its answer */
   answerPath: string;
   ingestCommand: string;
@@ -57,6 +67,10 @@ export interface PackOptions {
   /** the specs of the project; null (the default) when the config could not be loaded */
   specs?: Spec[] | null;
   configPath?: string | null;
+  /** the resolved specs folder the specs were loaded from; `refreshable` is empty without it */
+  specsDir?: string;
+  /** `false` (`--no-spec-refresh`): offer no spec; any other value offers the specs of the routes when the specs are known */
+  refresh?: boolean;
   judgeOnly?: boolean;
   /** how many URLs of one route to offer, 1 to 5 (default 1) */
   variants?: number;
@@ -252,13 +266,17 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const leftOut = reviewable.slice(opts.maxPages).map((r) => r.route);
   const judge = buildJudgeSection(report, absDir, opts.specs ?? null);
   const answerPath = join(absDir, 'review', 'answer.json');
+  const kept = reviewable.slice(0, opts.maxPages);
+  // a crawl visits URLs that stand for a route (`/p/1` for `/p/[id]`), and a judge-only pack reviews no route: neither offers a spec
+  const refresh = opts.refresh !== false && !opts.judgeOnly && report.run.mode !== 'crawl' && opts.specs != null && opts.specsDir !== undefined;
+  const refreshable = refresh ? offeredSpecs(opts.specs ?? [], new Set(kept.map((r) => r.route))) : [];
   return {
     schemaVersion: 1,
     runDir: absDir,
     run: { id: report.run.id, mode: report.run.mode, baseURL: report.run.baseURL },
     widths,
     runWidths: all,
-    routes: reviewable.slice(0, opts.maxPages),
+    routes: kept,
     notReviewable,
     leftOutRoutes: leftOut,
     omittedRoutes: leftOut.length,
@@ -266,10 +284,20 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     notJudgeable: judge.notJudgeable,
     judgeOnly: opts.judgeOnly === true,
     configPath: opts.configPath ?? null,
+    refreshable,
+    ...(refresh ? { project: { configPath: opts.configPath ?? '', specsDir: opts.specsDir as string } } : {}),
     answerPath,
     ingestCommand: `smokejumper review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };
 }
+
+/** The example answer; with specs on offer it also shows one `specUpdates` entry, for the first spec the pack offers (an id that the ingest accepts). */
+const exampleAnswer = (pack: ReviewPack): string => {
+  const first = pack.refreshable[0];
+  if (first === undefined) return EXAMPLE_ANSWER;
+  const update = `{ "specId": ${JSON.stringify(plainLine(first.specId))}, "summary": "One sentence on what the page is for." }`;
+  return `${EXAMPLE_ANSWER.slice(0, -2)},\n  "specUpdates": [\n    ${update}\n  ]\n}`;
+};
 
 const EXAMPLE_ANSWER = `{
   "reviewer": { "model": "claude-haiku-5-5", "harness": "claude-code" },
@@ -375,9 +403,10 @@ const judgeSection = (pack: ReviewPack, note: string | undefined): JudgeSection 
  * `pack.md`: everything an agent needs to do the review, with no other file of this tool in hand. `invariantsNote` is why
  * the pack has no invariants section, when that is not a spec's reason (`buildJudgeSection(...).note`); it is not in `pack.json`.
  */
-export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string): string {
+export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, marks: ReadonlyMap<string, SpecMarks> = new Map()): string {
   if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote);
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
+  const refreshing = pack.refreshable.length > 0;
   /** the URLs the pack offers over all its routes: a route's own and its variants */
   const urls = pack.routes.reduce((sum, r) => sum + 1 + (r.variants?.length ?? 0), 0);
   const out: string[] = [];
@@ -398,10 +427,10 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string): s
   out.push(
     '## Answer',
     '',
-    `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid) and \`findings\`${pack.invariants.length > 0 ? ' (and \`judgments\`, see "Invariants to judge" at the end)' : ''}. At most 200 findings; unknown keys are rejected. One finding:`,
+    `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`reviewer\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid) and \`findings\`${pack.invariants.length > 0 ? ' (and \`judgments\`, see "Invariants to judge" at the end)' : ''}${refreshing ? ' (and \`specUpdates\`, see "Specs you may refresh" below)' : ''}. At most 200 findings; unknown keys are rejected. One finding${refreshing ? ' and one spec update' : ''}:`,
     '',
     '```json',
-    EXAMPLE_ANSWER,
+    exampleAnswer(pack),
     '```',
     '',
     '- `route` is one of the routes in this pack, written as below. `viewport` (optional) is a width of this run: ' + pack.runWidths.join(', ') + '. The screenshots of this pack are at ' + pack.widths.join(' and ') + '.',
@@ -433,6 +462,7 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string): s
     out.push('');
   }
   for (const route of pack.routes) out.push(routeSection(pack, route), '');
+  out.push(...renderRefreshMarkdown(pack.refreshable, marks));
   out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote)));
   return `${out.join('\n').trimEnd()}\n`;
 }
