@@ -1,9 +1,9 @@
 // The visit of baseURL with no cookie, before `auth from-chrome` asks Chrome for anything (D306). It is advice for the
 // person and the agent, never a gate: nothing thrown by the browser leaves this module, and nothing here changes what is saved.
 import type { Browser } from 'playwright';
-import { classifyLanding, createSkippedPaths, guardDestructiveRequests, httpContextOptions, sendAccessTo } from '@smokejumper/core';
+import { classifyLanding, createSkippedPaths, guardDestructiveRequests, httpContextOptions, NETWORK_IDLE_MS, sendAccessTo } from '@smokejumper/core';
 import type { HttpOptions } from '@smokejumper/spec';
-import { NETWORK_IDLE_MS, offsiteRefusal } from './verify';
+import { offsiteRefusal } from './verify';
 
 /**
  * What baseURL does for a visitor with no sign-in. `landed` is an origin and nothing more: the landing URL of an

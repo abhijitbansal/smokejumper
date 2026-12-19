@@ -9,6 +9,7 @@ import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, maskPa
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import type { PerfContext } from './perf';
 import { STALL_WARNING_PREFIX } from './pass-warnings';
+import { NETWORK_IDLE_MS } from './timeouts';
 import { redactText } from './redact';
 import { recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
 import type { SecurityContext } from './security';
@@ -175,7 +176,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
   const started = Date.now();
   const warnings: string[] = [];
   const navigationMs = input.timeouts?.navigationMs ?? 30_000;
-  const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
+  const networkIdleMs = input.timeouts?.networkIdleMs ?? NETWORK_IDLE_MS;
   const settleMs = input.timeouts?.settleMs ?? 500;
   const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
   const phaseMs = input.timeouts?.phaseMs ?? PHASE_ROUNDS * readMs;

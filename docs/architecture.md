@@ -87,7 +87,7 @@ sequenceDiagram
   R->>B: goto the URL, once more on a fresh page when it fails
   B-->>R: load, or no page: gating page finding (no collect)
   R->>R: landed on a login path or another origin? gating page finding, no collect or evaluate
-  R->>B: wait for network idle, at most 5 s
+  R->>B: wait for network idle, at most 10 s
   R->>B: settle 500 ms
   R->>R: landing checked again: a script may have sent the page on
   R->>C: collect(page): in-page scans, overflow measures twice and keeps what is stable

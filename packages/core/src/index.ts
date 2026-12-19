@@ -35,6 +35,7 @@ export {
   type ReviewJudgment,
   type StoredReviewJudgment,
 } from './review-schema';
+export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
 export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, type PagePassInput, type PagePassResult } from './page-pass';

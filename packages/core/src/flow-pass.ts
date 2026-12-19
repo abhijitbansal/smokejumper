@@ -16,6 +16,7 @@ import {
   suppressionsFor,
 } from './page-pass';
 import { recordRequests, type RequestRecorder } from './request-log';
+import { NETWORK_IDLE_MS } from './timeouts';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -102,7 +103,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
   const route = spec.frontmatter.route;
   const url = resolveSpecUrl(input.baseURL, spec.frontmatter.url ?? route);
   const navigationMs = input.timeouts?.navigationMs ?? 30_000;
-  const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
+  const networkIdleMs = input.timeouts?.networkIdleMs ?? NETWORK_IDLE_MS;
   const settleMs = input.timeouts?.settleMs ?? 500;
   const viewport = viewportFor(input.width);
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];

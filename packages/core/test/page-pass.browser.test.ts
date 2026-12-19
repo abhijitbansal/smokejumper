@@ -58,7 +58,17 @@ describe('runPagePass', () => {
     browser = await connectBrowser();
     server = await startServer({
       dir: pagesDir,
-      routes: { '/api/tick': respond.json(200, { ok: true }) },
+      routes: {
+        '/api/tick': respond.json(200, { ok: true }),
+        '/api/busy-tick': respond.json(200, { ok: true }),
+        // a page that polls every 200 ms for 6500 ms and then goes quiet
+        '/busy-6500': respond.html(
+          '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Busy</title></head>' +
+            '<body><main><h1>Busy for a while</h1></main>' +
+            "<script>const t = setInterval(() => fetch('/api/busy-tick').catch(() => {}), 200); setTimeout(() => clearInterval(t), 6500);</script>" +
+            '</body></html>',
+        ),
+      },
     });
   });
   afterAll(async () => {
@@ -184,6 +194,19 @@ describe('runPagePass', () => {
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(r.page.status).toBe(200);
     expect(r.warnings.join(' ')).toMatch(/network did not go idle within 1500 ms/);
+  });
+
+  // reason for the duration: the page is busy for 6.5 s on purpose, between the old 5 s wait and the new 10 s wait
+  it('a page that goes quiet after 6.5 s is waited for, with the default idle wait', async () => {
+    server.requests.length = 0;
+    // no networkIdleMs: the default wait applies
+    const r = await runPagePass(
+      await input({ url: `${server.url}/busy-6500`, checks: [stubCheck({})], timeouts: { settleMs: 50 } }),
+    );
+    expect(r.warnings.filter((w) => /idle|still loading/.test(w))).toEqual([]);
+    // positive control: the page really polled for about 6.5 s
+    const ticksSeen = server.requests.filter((q) => q.url === '/api/busy-tick').length;
+    expect(ticksSeen).toBeGreaterThanOrEqual(25);
   });
 
   it('applies the storageState cookie to the page', async () => {
