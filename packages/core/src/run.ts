@@ -23,7 +23,7 @@ import { pageKey } from './page-key';
 import { pageLimitSentence } from './page-limit';
 import { redactText } from './redact';
 import { mergePassWarnings, STALL_WARNING_PREFIX, type PassWarning } from './pass-warnings';
-import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
+import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatus, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
 const MAX_ORIGIN_MOVES = 3;
@@ -487,6 +487,24 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         return null;
       };
 
+      /**
+       * What a re-probe of `admitted` found, when it did not end on `admitted` itself: it could not finish, left the origin,
+       * or landed on another URL (the login page, another path, a different query). Null when it ended on the landing. Origins
+       * and paths only, the paths masked: the server chose them, and an identity provider's address carries state (F13, D178).
+       */
+      const reprobeBounce = (again: LinkStatus, admitted: string): string | null => {
+        if (again.status === null) {
+          const masked = `${new URL(admitted).origin}${maskPath(new URL(admitted).pathname)}`;
+          return `cannot be followed to its end (${(again.error ?? 'network error').split(admitted).join(masked)})`;
+        }
+        const to = normalizeUrl(again.finalUrl ?? admitted);
+        if (again.leftOrigin !== true && to === admitted) return null;
+        const problem = classifyLanding(admitted, to, { loginPaths: plan.loginPaths ?? DEFAULT_LOGIN_PATHS, signedIn: true });
+        if (again.leftOrigin === true || problem === 'redirected-offsite') return `redirects to another origin (${new URL(to).origin})`;
+        const where = maskPath(new URL(to).pathname);
+        return problem === 'redirected-to-login' ? `redirects to the login page (${where})` : `redirects to ${where}`;
+      };
+
       const admit = async (link: string, isStart: boolean, foundOnGuardedPage = false): Promise<string | null> => {
         // A link that names an origin the crawl moved away from is the same page on the current origin; any other
         // origin is dropped below and never probed (R6).
@@ -655,8 +673,16 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         if (landingAuth !== undefined && landingAuth !== (spec?.frontmatter.auth ?? crawl.auth)) {
           const again = await (await authFor(landingAuth, foundOnGuardedPage)).links.check(admitted);
           if (again.skipped) return refuseStoppedHop(new URL(again.finalUrl ?? admitted), url, isStart);
-          if (again.status === null) {
-            if (isStart) throw new InfraError(`cannot crawl ${url}: ${again.error ?? 'network error'}`);
+          // The answer is read in full (F3, D352): a re-probe that cannot finish, leaves the origin or ends anywhere but on the
+          // landing is a bounce the first probe never saw, and the page pass would follow it with the landing's session.
+          const bounce = reprobeBounce(again, admitted);
+          if (bounce !== null) {
+            if (isStart) throw new InfraError(`cannot crawl ${url}: asked with its own sign-in, ${maskPath(landedPath)} ${bounce}`);
+            // the landing was asked, and nothing is visited: the safety list names it, so a signed-in page that is never crawled is not silent (F14)
+            const where = new URL(url);
+            const note = `link ${where.origin}${maskPath(where.pathname)} not visited: asked with its own sign-in, ${maskPath(landedPath)} ${bounce}`;
+            if (!warnings.includes(note)) warnings.push(note);
+            skippedByAdmission.add(maskPath(landedPath));
             return null;
           }
         }

@@ -3025,7 +3025,34 @@ describe('executeRun', () => {
         try {
           const err = await crawlSpec(site, ACCOUNT, '/go-long').catch((e: unknown) => e);
           expect(err).toBeInstanceOf(InfraError);
-          expect((err as Error).message).toBe(`cannot crawl ${site.url}/go-long: too many redirects (more than 5) from ${site.url}/account/long`);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go-long: asked with its own sign-in, /account/long cannot be followed to its end (too many redirects (more than 5) from ${site.url}/account/long)`,
+          );
+          expect(hits(site, '/account/logout')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      // F13: the landing is a path the server chose, so the message that names it masks it like every other admission message
+      it('a start URL whose re-probe cannot finish names the landing masked: a token in its path is not printed', async () => {
+        const token = randomUUID();
+        const site = await startServer({
+          routes: {
+            '/go-long': respond.redirect(`/account/long/${token}`),
+            [`/account/long/${token}`]: (req, res) =>
+              String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect('/c1')(req, res) : page('Long')(req, res),
+            ...Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`/c${i + 1}`, respond.redirect(i === 5 ? '/account/logout' : `/c${i + 2}`)])),
+            '/account/logout': page('Logged out'),
+          },
+        });
+        try {
+          const err = await crawlSpec(site, { route: '/account/long/[token]', url: `/account/long/${token}` }, '/go-long').catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go-long: asked with its own sign-in, /account/long/REDACTED cannot be followed to its end (too many redirects (more than 5) from ${site.url}/account/long/REDACTED)`,
+          );
+          expect((err as Error).message).not.toContain(token);
           expect(hits(site, '/account/logout')).toBe(0);
         } finally {
           await site.close();
@@ -3162,6 +3189,121 @@ describe('executeRun', () => {
           expect(hits(site, '/admin/reset')).toBe(0);
         } finally {
           await site.close();
+        }
+      });
+    });
+
+    // F3, F14: the re-probe asks the landing with the landing's own sign-in, so its answer can be a bounce the first probe never
+    // saw. Any answer that is not the landing itself refuses the link, which the report names, and a start URL exits 2.
+    describe('a link whose signed-in re-probe does not end on the landing (F3, F14, D352)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      const hits = (site: TestServer, path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+      const SETTINGS = { route: '/account/[section]', url: '/account/settings' };
+      /** An anonymous visitor reads `/account/settings`; with the session it is sent to `bounceTo` (nowhere when null). */
+      const bounceSite = (bounceTo: string | null) =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go-settings">settings</a> <a href="/about">about</a>'),
+            '/go-settings': respond.redirect('/account/settings'),
+            '/account/settings': (req, res) =>
+              bounceTo !== null && String(req.headers.cookie ?? '').includes('sj_session') ? respond.redirect(bounceTo)(req, res) : page('Settings')(req, res),
+            '/account/overview': page('Overview'),
+            '/account/logout': page('Logged out'),
+            '/login': page('Login'),
+            '/admin/reset-db': page('Reset db'),
+            '/about': page('About'),
+          },
+        });
+      const crawlSigned = async (site: TestServer, startPath: string, excludes: string[] = []) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const specs = [mkSpec('settings', `route: ${SETTINGS.route}\nurl: ${SETTINGS.url}\npurpose: p\nauth: user\nstatus: approved`)];
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}${startPath}`, maxPages: 10, excludes, viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+      const paths = (outcome: { pages: Array<{ url: string }> }) => outcome.pages.map((p) => new URL(p.url).pathname).sort();
+
+      it('a re-probe that leaves the origin refuses the link: the identity provider is never asked, the page is not visited, and the report names it', async () => {
+        let siteUrl = '';
+        const idp = await startServer({ routes: { '/authorize': (req, res) => respond.redirect(`${siteUrl}/account/logout`)(req, res) } });
+        const site = await bounceSite(`${idp.url}/authorize`);
+        siteUrl = site.url;
+        try {
+          const outcome = await crawlSigned(site, '/');
+          expect(paths(outcome)).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0); // positive control: the landing was asked with the session
+          expect(hits(site, '/account/logout')).toBe(0);
+          expect(idp.requests).toEqual([]);
+          expect(outcome.warnings).toContain(
+            `link ${site.url}/go-settings not visited: asked with its own sign-in, /account/settings redirects to another origin (${idp.url})`,
+          );
+          expect(outcome.skippedPaths).toEqual(['/account/settings']);
+        } finally {
+          await site.close();
+          await idp.close();
+        }
+      });
+
+      it.each([
+        ['the login page', '/login', 'redirects to the login page (/login)'],
+        ['another path of the app', '/account/overview', 'redirects to /account/overview'],
+      ])('a re-probe that lands on %s refuses the link and names it', async (_name, bounceTo, why) => {
+        const site = await bounceSite(bounceTo);
+        try {
+          const outcome = await crawlSigned(site, '/');
+          expect(paths(outcome)).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(outcome.warnings).toContain(`link ${site.url}/go-settings not visited: asked with its own sign-in, /account/settings ${why}`);
+          expect(outcome.skippedPaths).toEqual(['/account/settings']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a re-probe that lands on an excluded path never asks it with the session, and the link is named as excluded', async () => {
+        const site = await bounceSite('/admin/reset-db');
+        try {
+          const outcome = await crawlSigned(site, '/', ['/admin/reset*']);
+          expect(paths(outcome)).toEqual(['/', '/about']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(hits(site, '/admin/reset-db')).toBe(0);
+          expect(outcome.excludedPaths).toEqual(['/admin/reset-db']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a re-probe that ends on the landing admits the link and visits it with the session (control)', async () => {
+        const site = await bounceSite(null);
+        try {
+          const outcome = await crawlSigned(site, '/');
+          expect(paths(outcome)).toEqual(['/', '/about', '/account/settings']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(outcome.warnings).toEqual([]);
+          expect(outcome.skippedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL whose re-probe leaves the origin is an InfraError that names the origin only, and nothing is asked there', async () => {
+        const idp = await startServer({ routes: { '/authorize': respond.status(200) } });
+        const site = await bounceSite(`${idp.url}/authorize?state=secret-state-value`);
+        try {
+          const err = await crawlSigned(site, '/go-settings').catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go-settings: asked with its own sign-in, /account/settings redirects to another origin (${idp.url})`,
+          );
+          expect((err as Error).message).not.toContain('secret-state-value');
+          expect(idp.requests).toEqual([]);
+        } finally {
+          await site.close();
+          await idp.close();
         }
       });
     });
