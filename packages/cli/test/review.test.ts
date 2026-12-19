@@ -2,6 +2,7 @@ import { copyFile, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } fro
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import { renderMarkdown, REVIEW_END, REVIEW_START } from '@smokejumper/report';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry } from './analyze-fixture';
@@ -444,7 +445,7 @@ describe('review --ingest', () => {
     expect(after.findings).toEqual(JSON.parse(JSON.stringify(TWO_ROUTES().findings)));
   });
 
-  it('rewrites report.html with the advisory section and leaves summary.md and junit.xml untouched', async () => {
+  it('rewrites report.html with the advisory section, adds only the review line to summary.md and leaves junit.xml untouched', async () => {
     const { cwd, dir } = await ingestProject();
     await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
     const html = await readFile(join(dir, 'report.html'), 'utf8');
@@ -452,8 +453,63 @@ describe('review --ingest', () => {
     expect(html).toContain('Advisory only; never gating.');
     expect(html).toContain('claude-haiku-5-5');
     expect(html).toContain('Typo in the pricing heading');
-    expect(await readFile(join(dir, 'summary.md'), 'utf8')).toBe(SUMMARY_MD);
+    // D317: the one line is the only change to summary.md (this file has no summary sentence, so the block goes at the end)
+    expect(await readFile(join(dir, 'summary.md'), 'utf8')).toBe(`${SUMMARY_MD}\n${REVIEW_START}\nAI review (advisory): 1 suggestion\n${REVIEW_END}\n`);
     expect(await readFile(join(dir, 'junit.xml'), 'utf8')).toBe(JUNIT);
+  });
+
+  describe('the review line in summary.md (D317)', () => {
+    /** A run whose summary.md is the comment body `run` writes, and a pack built for it, so the answer has a coverage to count. */
+    async function packedWithSummary() {
+      const p = await project();
+      const summary = renderMarkdown(TWO_ROUTES());
+      await writeFile(join(p.dir, 'summary.md'), summary);
+      expect((await review(p.cwd, [p.dir])).code).toBe(0);
+      return { ...p, summary };
+    }
+    const summaryOf = (dir: string) => readFile(join(dir, 'summary.md'), 'utf8');
+
+    it('a full ingest splices the line after the summary sentence and changes no other byte', async () => {
+      const { cwd, dir, summary } = await packedWithSummary();
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))])).code).toBe(0);
+      const after = await summaryOf(dir);
+      expect(after).toContain(`\n\n${REVIEW_START}\nAI review (advisory): 2 routes in the pack, 1 suggestion\n${REVIEW_END}\n\n`);
+      // the counts above the line are the run's own and unchanged
+      const head = summary.split('\n\n').slice(0, 2).join('\n\n');
+      expect(head).toMatch(/^<!-- smokejumper:report -->\n## smokejumper: FAIL\n\n\*\*5 gating findings\.\*\* .*7 findings \(5 new, 1 baseline, 1 suppressed\)/);
+      expect(after.startsWith(`${head}\n\n${REVIEW_START}\n`)).toBe(true);
+      expect(after.replace(`\n\n${REVIEW_START}\nAI review (advisory): 2 routes in the pack, 1 suggestion\n${REVIEW_END}`, '')).toBe(summary);
+    });
+
+    it('a second ingest replaces the line, so the file holds one block', async () => {
+      const { cwd, dir } = await packedWithSummary();
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf())]);
+      const after = await summaryOf(dir);
+      expect(after).toContain('AI review (advisory): 2 routes in the pack, 0 suggestions');
+      expect(after.split(REVIEW_START)).toHaveLength(2);
+    });
+
+    it('a run with no summary.md gets none and no warning', async () => {
+      const { cwd, dir } = await ingestProject();
+      await rm(join(dir, 'summary.md'));
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+      expect(r).toMatchObject({ code: 0, stderr: '' });
+      expect(await readdir(dir)).not.toContain('summary.md');
+    });
+
+    it('a summary.md that is a link: exit 2 and nothing is written', async () => {
+      const { cwd, dir, original } = await ingestProject();
+      const outside = join(await makeTempDir('sj-review-outside-'), 'summary.md');
+      await writeFile(outside, SUMMARY_MD);
+      await rm(join(dir, 'summary.md'));
+      await symlink(outside, join(dir, 'summary.md'));
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+      expect(r).toMatchObject({ code: 2, stdout: '' });
+      expect(r.stderr).toBe(`error: cannot read ${join(dir, 'summary.md')}: it is a symbolic link; smokejumper does not read through links in a run folder\n`);
+      expect(await readFile(outside, 'utf8')).toBe(SUMMARY_MD);
+      expect(await reportText(dir)).toBe(original);
+    });
   });
 
   /** The text of one tab section of a page: from its opening tag to the next section. */
@@ -1023,6 +1079,18 @@ describe('review --not-run records why no AI review ran (D315)', () => {
     expect(await readdir(dir)).not.toContain('review');
     // the page was rendered again: the placeholder the fixture wrote is gone
     expect(await readFile(join(dir, 'report.html'), 'utf8')).not.toBe('<html></html>');
+  });
+
+  it('--not-run splices its line into summary.md after the summary sentence, and a second one replaces it (D317)', async () => {
+    const { cwd, dir } = await notRunProject();
+    const summary = renderMarkdown(TWO_ROUTES());
+    await writeFile(join(dir, 'summary.md'), summary);
+    await review(cwd, [dir, '--not-run', 'unattended']);
+    const line = (text: string) => `\n\n${REVIEW_START}\nAI review (advisory): ${text}\n${REVIEW_END}`;
+    expect(await readFile(join(dir, 'summary.md'), 'utf8')).toContain(line('not run (no one to approve sending pages)'));
+    await review(cwd, [dir, '--not-run', 'declined']);
+    const after = await readFile(join(dir, 'summary.md'), 'utf8');
+    expect(after.replace(line('not run (declined)'), '')).toBe(summary);
   });
 
   it('a second --not-run replaces the first reason', async () => {

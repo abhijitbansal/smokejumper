@@ -4,6 +4,7 @@ import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
 import { incompleteCauses, joinCauses } from './incomplete';
+import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
 
 export interface MarkdownOptions {
   /** the text of each draft spec by its `drafts[].file`; page-controlled, so escaped */
@@ -306,6 +307,13 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
   blocks.push([summary]);
+  const reviewLine = renderReviewLine(report);
+  if (reviewLine !== null) {
+    // one block, dropped whole by a size cut: one marker without the other would break `spliceReview`
+    const block = [REVIEW_START, reviewLine, REVIEW_END];
+    blocks.push(block);
+    whole.add(block);
+  }
   if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
 
   const fresh = report.findings.filter((f) => f.status === 'new');

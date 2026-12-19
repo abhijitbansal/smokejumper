@@ -37,6 +37,8 @@ Fingerprints are `sha256(source NUL route NUL normalizeTarget(target))` (D18); v
 
 `smokejumper analyze --ingest` adds `analysis` and changes no other key: `summary`, `findings`, `review` and the rest are written back as they were read. It also rewrites `report.html` and, when the run has one, splices the anomalies block into `summary.md`; `junit.xml` and the exit code are never touched. An earlier `analysis` is replaced, and `smokejumper review --ingest` keeps it.
 
+`smokejumper review --ingest` adds `review` (and removes `reviewStatus` for a page review) and `smokejumper review --not-run` adds `reviewStatus`; each changes no other key of `report.json`, rewrites `report.html` and, when the run has a `summary.md`, splices one line between the markers `<!-- smokejumper:review:start -->` and `<!-- smokejumper:review:end -->` right after the summary sentence (D317, which changes D233; the line is described in [review.md](review.md)). No other byte of `summary.md` changes, a run with no `summary.md` gets none, and `junit.xml` and the exit code are never touched. A report with neither `review` nor `reviewStatus` gets no line and no markers.
+
 `smokejumper analyze --print` adds `analysisStats` (a second `--print` replaces it) and changes no other key. It rewrites `report.html`; `summary.md`, `junit.xml` and the exit code are never touched. `analyze --ingest` keeps `analysisStats` as it was read.
 
 ## Migration notes

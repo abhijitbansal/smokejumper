@@ -149,6 +149,22 @@ describe('smokejumper comment', () => {
     expect(ours[0]?.body.split('\n')[1]).toBe('## smokejumper: PASS');
   });
 
+  it('says why there is no AI review when the report records it, and nothing when it does not (D317)', async () => {
+    const line = '<!-- smokejumper:review:start -->\nAI review (advisory): not run (declined)\n<!-- smokejumper:review:end -->';
+    const withStatus = await workspace({ report: JSON.stringify({ ...sampleReport(), reviewStatus: { state: 'not-run', reason: 'declined', recordedAt: '2026-12-19T10:00:00.000Z' } }) });
+    const gh = fakeGitHub();
+    expect((await comment(withStatus.dir, { report: 'report.json', fetch: gh.fetch }, withStatus.env)).code).toBe(0);
+    const posted = gh.comments[0]?.body ?? '';
+    // right after the summary sentence, above the findings table
+    expect(posted.indexOf(line)).toBeGreaterThan(posted.indexOf('0 suppressed).'));
+    expect(posted.indexOf(line)).toBeLessThan(posted.indexOf('| Gates |'));
+    // control: a report with neither review nor status has no line
+    const plain = await workspace();
+    const gh2 = fakeGitHub();
+    await comment(plain.dir, { report: 'report.json', fetch: gh2.fetch }, plain.env);
+    expect(gh2.comments[0]?.body ?? '').not.toContain('AI review');
+  });
+
   it('lets --repo and --pr win over the environment', async () => {
     const { dir, env } = await workspace();
     const gh = fakeGitHub();

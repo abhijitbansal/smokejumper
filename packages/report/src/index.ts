@@ -6,3 +6,4 @@ export { COMMENT_MARKER, GitHubError, upsertPrComment, readPullRequestContext, t
 export { renderJunit } from './junit';
 export { renderMarkdown, renderAnomaliesMarkdown, type MarkdownOptions } from './markdown';
 export { ANOMALIES_START, ANOMALIES_END, spliceAnomalies } from './anomalies';
+export { REVIEW_START, REVIEW_END, renderReviewLine, spliceReview } from './review-line';

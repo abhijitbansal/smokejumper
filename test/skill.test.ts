@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { Report } from '../packages/core/src/types';
+import { renderReviewLine } from '../packages/report/src/review-line';
 // The root has no `yaml` dependency of its own (D10 gave it to @smokejumper/spec), so take that copy.
 import { parse } from '../packages/spec/node_modules/yaml';
 
@@ -364,6 +366,27 @@ describe('the skill reviews after every QA run (D316)', () => {
     /^AI page review: spec rules judged, pages not reviewed$/m,
   ])('the QA reply ends with a status line: %s', (line) => {
     expect(reviewQa).toMatch(line);
+  });
+
+  // D317: the skill's status lines and the line smokejumper writes into summary.md use the same words
+  it.each([
+    ['not run (no one to approve sending pages)', { reviewStatus: { state: 'not-run', reason: 'unattended', recordedAt: 't' } }],
+    ['not run (declined)', { reviewStatus: { state: 'not-run', reason: 'declined', recordedAt: 't' } }],
+    ['spec rules judged, pages not reviewed', { review: { reviewer: {}, ingestedAt: 't', kind: 'judge-only', findings: [] } }],
+  ])('the skill status line and the summary.md line agree on "%s"', (tail, part) => {
+    expect(renderReviewLine(part as unknown as Report)).toBe(`AI review (advisory): ${tail}`);
+    expect(reviewQa).toContain(`AI page review: ${tail}`);
+  });
+
+  it('the skill status line and the summary.md line count in routes and suggestions', () => {
+    const line = renderReviewLine({
+      review: {
+        reviewer: {}, ingestedAt: 't', kind: 'pages', findings: [{ route: '/a', category: 'wording', severity: 'low', confidence: 'low', title: 't', detail: 'd', evidence: 'e' }],
+        coverage: { offered: [{ route: '/a', urls: ['u'] }], widths: [], runWidths: [], notReviewable: [], leftOut: [], leftOutMore: 0, reviewed: [{ route: '/a' }] },
+      },
+    } as unknown as Report);
+    expect(line).toBe('AI review (advisory): 1 of 1 route in the pack reviewed (as reported by the reviewer), 1 suggestion');
+    expect(reviewQa).toMatch(/^AI page review: <R> of <O> routes in the pack reviewed, <K> suggestions$/m);
   });
 
   it('says report.html updates when the review is attached', () => {

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
 import { MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
-import { renderHtml } from '@smokejumper/report';
+import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
@@ -11,7 +11,7 @@ import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
-import { notJson, readReport, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -85,8 +85,9 @@ function storedCoverage(packed: PackedJudge, reviewed: ReviewedEntry[] | undefin
  * `review/pack.json` froze (not the spec files, which may have changed since), so the limits apply to the text as it is
  * stored, and adds it to `report.json` as `review`, in place of any earlier one, with its `kind` and the `coverage` of the
  * pack (D314). A judge-only pack (D236) keeps the findings, the coverage and the kind of an earlier review and replaces only the judgments. Every other key of `report.json` is written back as it
- * was read, `report.html` is rendered again with the advisory section, and `summary.md`, `junit.xml` and the exit code of
- * the run are not touched: the review never gates (D233). Nothing is written when the answer is not accepted.
+ * was read, `report.html` is rendered again with the advisory section, and `summary.md` gets the one AI review line between its
+ * markers (D317) and nothing else; `junit.xml` and the exit code of the run are not touched: the review never gates (D233).
+ * Nothing is written when the answer is not accepted.
  */
 async function ingestAnswer(dir: string, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: ReviewOptions): Promise<number> {
   const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
@@ -153,16 +154,25 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
 
 /**
  * Writes `next` as `report.json` and renders `report.html` again from it: the page keeps its Network tab and its reference
- * bands, because the extras are read again from the run folder and the project as they are now. `report.json` goes last: it is
- * the report, and the file that is replaced only after the other one was. Prints the path of `report.html`.
+ * bands, because the extras are read again from the run folder and the project as they are now. When the run has a `summary.md`
+ * the AI review line is spliced into it (D317). `report.json` goes last: it is the report, and the file that is replaced only
+ * after the others were. Prints the path of `report.html`.
  */
 async function writeReport(dir: string, next: Record<string, unknown>, io: Io, options: ReviewOptions): Promise<number> {
   const parsed = ReportSchema.parse(next) as Report;
+  // summary.md is read before anything is written, so a summary that cannot be read stops the command with nothing changed
+  let summary: string | null = null;
+  try {
+    summary = await readRunFile(dir, 'summary.md');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
+  }
   const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
-  const written = await writeRunFiles(dir, '', [
-    ['report.html', html],
-    ['report.json', `${JSON.stringify(next, null, 2)}\n`],
-  ]);
+  const files: Array<readonly [string, string]> = [];
+  // the one AI review line (D317); a run with no summary.md gets none, and no summary.md is created
+  if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
+  files.push(['report.html', html], ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
+  const written = await writeRunFiles(dir, '', files);
   if (!written.ok) return usageError(io, written.message);
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;

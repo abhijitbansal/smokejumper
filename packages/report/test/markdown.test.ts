@@ -1,8 +1,10 @@
 import { fc } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { findingId, type Finding, type FlowResult, type ImpactSummary, type Judgment, type Report } from '@smokejumper/core';
+import { ANOMALIES_START } from '../src/anomalies';
 import { COMMENT_MARKER } from '../src/github';
 import { renderMarkdown } from '../src/markdown';
+import { renderReviewLine, REVIEW_END, REVIEW_START, spliceReview } from '../src/review-line';
 import { finding, report } from './helpers';
 
 const TRUNCATED = '\n\n_(truncated: the full report lists everything)_\n';
@@ -727,5 +729,111 @@ describe('renderMarkdown draft size limit', () => {
         for (const pre of preBlocks(md)) expect(pre.length).toBeLessThanOrEqual(8000);
       }),
     );
+  });
+});
+
+describe('the AI review line (D317)', () => {
+  type Review = NonNullable<Report['review']>;
+  const reviewer = { model: 'm', harness: 'h' };
+  const suggestions = (n: number): Review['findings'] =>
+    Array.from({ length: n }, (_, i) => ({ route: '/a', category: 'wording', severity: 'low', confidence: 'low', title: `t${i}`, detail: 'd', evidence: 'e' }));
+  /** A page review whose pack offered `offered` routes with `urls` URLs in all (default one each); `reviewedRoutes` makes the reviewer's own list. */
+  function pagesReview(o: { offered: number; urls?: number; leftOut?: number; leftOutMore?: number; suggestions: number; reviewedRoutes?: number }): Review {
+    const total = o.urls ?? o.offered;
+    const offered = Array.from({ length: o.offered }, (_, i) => ({
+      route: `/r${i}`,
+      urls: Array.from({ length: Math.floor(total / o.offered) + (i < total % o.offered ? 1 : 0) }, (_, j) => `http://x/r${i}?v=${j}`),
+    }));
+    const leftOut = Array.from({ length: o.leftOut ?? 0 }, (_, i) => `/out${i}`);
+    return {
+      reviewer,
+      ingestedAt: '2026-12-19T10:00:00.000Z',
+      kind: 'pages',
+      findings: suggestions(o.suggestions),
+      coverage: {
+        offered, widths: [375], runWidths: [375], notReviewable: [], leftOut, leftOutMore: o.leftOutMore ?? 0,
+        // the same route twice must count once
+        ...(o.reviewedRoutes === undefined ? {} : { reviewed: [...offered.slice(0, o.reviewedRoutes), ...offered.slice(0, 1)].map((e) => ({ route: e.route })) }),
+      },
+    };
+  }
+  const oldReview = (n: number): Review => ({ reviewer, ingestedAt: '2026-12-01T10:00:00.000Z', findings: suggestions(n) });
+  const judgeOnlyReview = (): Review => ({ reviewer, ingestedAt: '2026-12-19T10:00:00.000Z', kind: 'judge-only', findings: [] });
+  const notRun = (reason: 'unattended' | 'declined'): NonNullable<Report['reviewStatus']> => ({ state: 'not-run', reason, recordedAt: '2026-12-19T10:00:00.000Z' });
+  const reportWith = (part: Partial<Report>): Report => report([], part);
+
+  it.each([
+    [{ review: pagesReview({ offered: 25, leftOut: 8, suggestions: 4 }) }, 'AI review (advisory): 25 routes in the pack, 4 suggestions; 8 more routes were not in the pack'],
+    [{ review: pagesReview({ offered: 25, leftOut: 0, suggestions: 1, reviewedRoutes: 23 }) }, 'AI review (advisory): 23 of 25 routes in the pack reviewed (as reported by the reviewer), 1 suggestion'],
+    [{ review: pagesReview({ offered: 4, urls: 12, leftOut: 1, suggestions: 0 }) }, 'AI review (advisory): 4 routes in the pack (12 URLs), 0 suggestions; 1 more route was not in the pack'],
+    [{ review: pagesReview({ offered: 4, urls: 12, suggestions: 2, reviewedRoutes: 3 }) }, 'AI review (advisory): 3 of 4 routes in the pack (12 URLs) reviewed (as reported by the reviewer), 2 suggestions'],
+    [{ review: pagesReview({ offered: 3, leftOut: 2, leftOutMore: 5, suggestions: 1 }) }, 'AI review (advisory): 3 routes in the pack, 1 suggestion; 7 more routes were not in the pack'],
+    [{ review: pagesReview({ offered: 1, suggestions: 1 }) }, 'AI review (advisory): 1 route in the pack, 1 suggestion'],
+    [{ review: oldReview(3) }, 'AI review (advisory): 3 suggestions'],
+    [{ review: judgeOnlyReview() }, 'AI review (advisory): spec rules judged, pages not reviewed'],
+    [{ review: judgeOnlyReview(), reviewStatus: notRun('declined') }, 'AI review (advisory): spec rules judged, pages not reviewed'],
+    [{ reviewStatus: notRun('unattended') }, 'AI review (advisory): not run (no one to approve sending pages)'],
+    [{ reviewStatus: notRun('declined') }, 'AI review (advisory): not run (declined)'],
+  ])('renderReviewLine(%j) is %s', (part, line) => expect(renderReviewLine(reportWith(part))).toBe(line));
+
+  it('a report with no review and no status has no line and no markers', () => {
+    expect(renderReviewLine(reportWith({}))).toBeNull();
+    const md = renderMarkdown(reportWith({}));
+    expect(md).not.toContain(REVIEW_START);
+    expect(md).not.toContain(REVIEW_END);
+  });
+
+  it('the line never claims a count the reviewer did not report', () => {
+    const line = renderReviewLine(reportWith({ review: pagesReview({ offered: 25, leftOut: 0, suggestions: 4 }) }))!;
+    expect(line).not.toMatch(/reviewed|\d+ of \d+/);
+  });
+
+  it('renderMarkdown puts the markers and the line right after the summary sentence, before the table', () => {
+    const md = renderMarkdown(reportWith({ review: pagesReview({ offered: 2, suggestions: 1 }) }), { runUrl: 'https://ci.example/run/1' });
+    const lines = md.split('\n');
+    const start = lines.indexOf(REVIEW_START);
+    expect(lines[start - 2]).toMatch(/^\*\*No gating findings\.\*\* Crawl of /);
+    expect(lines.slice(start, start + 3)).toEqual([REVIEW_START, 'AI review (advisory): 2 routes in the pack, 1 suggestion', REVIEW_END]);
+    expect(lines.findIndex((l) => l.startsWith('Full report,'))).toBeGreaterThan(start);
+  });
+
+  it('a size cut never keeps one marker without the other', () => {
+    const md = renderMarkdown(reportWith({ review: pagesReview({ offered: 2, suggestions: 1 }), warnings: Array.from({ length: 400 }, (_, i) => `warning ${i} ${'x'.repeat(200)}`) }), { maxRows: 400 });
+    expect(md.split(REVIEW_START).length).toBe(md.split(REVIEW_END).length);
+  });
+
+  describe('spliceReview', () => {
+    const between = /<!-- smokejumper:review:start -->[\s\S]*<!-- smokejumper:review:end -->/;
+    it('replaces only what is between the markers', () => {
+      const before = renderMarkdown(reportWith({ reviewStatus: notRun('declined') }));
+      const after = spliceReview(before, 'AI review (advisory): 2 routes in the pack, 0 suggestions');
+      expect(after.replace(between, '')).toBe(before.replace(between, ''));
+      expect(after).toContain('2 routes in the pack, 0 suggestions');
+      expect(after).not.toContain('not run (declined)');
+    });
+    it('inserts the markers where renderMarkdown writes them, so a render and a splice agree byte for byte', () => {
+      const plain = renderMarkdown(reportWith({}), { runUrl: 'https://ci.example/run/1' });
+      const rich = reportWith({ review: pagesReview({ offered: 3, suggestions: 2 }) });
+      expect(spliceReview(plain, renderReviewLine(rich))).toBe(renderMarkdown(rich, { runUrl: 'https://ci.example/run/1' }));
+    });
+    it('removes both markers and the line for null, and the rest is byte for byte the same', () => {
+      const plain = renderMarkdown(reportWith({}));
+      const withLine = renderMarkdown(reportWith({ reviewStatus: notRun('declined') }));
+      expect(spliceReview(withLine, null)).toBe(plain);
+      expect(spliceReview(plain, null)).toBe(plain);
+    });
+    it('twice with different lines is the same as once with the last', () => {
+      const plain = renderMarkdown(reportWith({}));
+      expect(spliceReview(spliceReview(plain, 'AI review (advisory): a'), 'AI review (advisory): b')).toBe(spliceReview(plain, 'AI review (advisory): b'));
+    });
+    it('leaves an anomalies block and a draft untouched', () => {
+      const withAnomalies = renderMarkdown(reportWith({ analysis: { reviewer, ingestedAt: '2026-12-19T10:00:00.000Z', compare: null, anomalies: [] } }));
+      const after = spliceReview(withAnomalies, 'AI review (advisory): x');
+      expect(spliceReview(after, null)).toBe(withAnomalies);
+      expect(after.indexOf(REVIEW_START)).toBeLessThan(after.indexOf(ANOMALIES_START));
+    });
+    it('a summary with no summary sentence (not written by smokejumper) gets the block at the end', () => {
+      expect(spliceReview('<!-- the PR comment body -->\n', 'L')).toBe(`<!-- the PR comment body -->\n\n${REVIEW_START}\nL\n${REVIEW_END}\n`);
+    });
   });
 });
