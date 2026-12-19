@@ -210,24 +210,17 @@ function render(doc: Document, file: string, id: string): string {
 
 // ---- the guard -------------------------------------------------------------------------------------------------
 
-const LEGEND_BEGIN = '--- smokejumper legend';
-const LEGEND_END = '--- end of the smokejumper legend';
-const FROM_MARK = /(?:^|\s#)\s*from: (?:ai|plan skeleton|plan|you)(?: \(.*\))?\s*$/;
-
-/** The comment lines of a document by text, with the legend block and the `# from:` marks left out (Task 2A rewrites those). */
+/**
+ * The comment lines of a document by text, counted. A blank comment line is not counted. The legend block and the
+ * `# from:` marks of Task 2A are comments like the rest: a refresh never rewrites them, so they are counted too.
+ */
 function commentCounts(doc: Document): Map<string, number> {
   const lines = [...commentLines(doc.commentBefore)];
   collectComments(doc.contents, lines);
   lines.push(...commentLines(doc.comment));
   const counts = new Map<string, number>();
-  let inLegend = false;
   for (const raw of lines) {
-    const line = raw.trim();
-    if (line.startsWith(LEGEND_BEGIN)) inLegend = true;
-    const wasLegend = inLegend;
-    if (inLegend && line.startsWith(LEGEND_END)) inLegend = false;
-    if (wasLegend) continue;
-    const text = raw.replace(FROM_MARK, '').trimEnd();
+    const text = raw.trimEnd();
     if (text.trim() === '') continue;
     counts.set(text, (counts.get(text) ?? 0) + 1);
   }

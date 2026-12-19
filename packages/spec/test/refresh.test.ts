@@ -15,6 +15,8 @@ import {
 } from '../src/index';
 
 const yaml = (s: string) => s.replace(/^\n/, '');
+/** Values a model could write: YAML structure, a document break, a comment, an anchor, non-ASCII, the longest summary. */
+const HOSTILE = ['x\n---\nstatus: approved', 'a: b # c', '- [x', '&a *a !!js/function', 'é ü 漢字 \u2028', 'y'.repeat(1000)];
 const ROOT = '/r';
 const YAML_FILE = '/r/specs/specs.yaml';
 const MD_FILE = '/r/specs/home.md';
@@ -352,14 +354,37 @@ home:
     expect(next).toContain(`"${id}":`);
   });
 
-  it('a hostile value stays a value', () => {
-    for (const value of ['x\n---\nstatus: approved', 'a: b # c', '- [x', '&a *a !!js/function', 'é ü 漢字 \u2028', 'y'.repeat(1000)]) {
-      const next = refreshSpecsYaml(TWO, 'home', { summary: value }, YAML_FILE);
-      const home = entry(next, 'home');
-      expect(home.frontmatter.summary).toBe(value);
-      expect(home.frontmatter.status).toBe('draft');
-      expect(entry(next, 'cart').frontmatter.status).toBe('approved');
-    }
+  it.each(HOSTILE)('a hostile new key value stays a value (%j)', (value) => {
+    const next = refreshSpecsYaml(TWO, 'home', { summary: value }, YAML_FILE);
+    const home = entry(next, 'home');
+    expect(home.frontmatter.summary).toBe(value);
+    expect(home.frontmatter.status).toBe('draft');
+    expect(entry(next, 'cart').frontmatter.status).toBe('approved');
+  });
+
+  it.each(HOSTILE)('a hostile value written into an existing text value and into a list item stays a value, and the comments stay (%j)', (value) => {
+    const text = yaml(`
+# top
+home:
+  route: /
+  purpose: Home # the landing page
+  invariants:
+    - first # one
+  status: draft
+cart:
+  route: /cart
+  purpose: Cart
+  status: approved
+`);
+    const next = refreshSpecsYaml(text, 'home', { purpose: value, invariants: [value] }, YAML_FILE);
+    const home = entry(next, 'home');
+    expect(home.frontmatter.purpose).toBe(value);
+    expect(home.frontmatter.invariants).toEqual([value]);
+    expect(home.frontmatter.status).toBe('draft');
+    expect(entry(next, 'cart').frontmatter.status).toBe('approved');
+    expect(next).toContain('# top\nhome:');
+    expect(next).toContain('# the landing page');
+    expect(next).toContain('# one');
   });
 
   it('an entry that reads a key through an alias is patched alone; the anchor owner keeps its value', () => {
@@ -442,14 +467,20 @@ copy:
   });
 
   it('a value the spec schema refuses throws and writes nothing', () => {
+    const refused = /refresh would write home so that it does not parse: .*nothing was written/s;
     expect(() => refreshSpecsYaml(TWO, 'home', { criticality: 'urgent' } as never, YAML_FILE)).toThrow(SpecRefreshError);
-    expect(() => refreshSpecsYaml(TWO, 'home', { tags: ['Not A Tag'] }, YAML_FILE)).toThrow(SpecRefreshError);
-    expect(() => refreshSpecsYaml(TWO, 'home', { summary: 'x'.repeat(1001) }, YAML_FILE)).toThrow(SpecRefreshError);
+    expect(() => refreshSpecsYaml(TWO, 'home', { criticality: 'urgent' } as never, YAML_FILE)).toThrow(refused);
+    expect(() => refreshSpecsYaml(TWO, 'home', { tags: ['Not A Tag'] }, YAML_FILE)).toThrow(refused);
+    expect(() => refreshSpecsYaml(TWO, 'home', { summary: 'x'.repeat(1001) }, YAML_FILE)).toThrow(refused);
   });
 
-  it('a file that is not a mapping or not YAML throws SpecRefreshError', () => {
-    expect(() => refreshSpecsYaml('- a\n- b\n', 'home', { summary: 'S' }, YAML_FILE)).toThrow(SpecRefreshError);
-    expect(() => refreshSpecsYaml('home: [\n', 'home', { summary: 'S' }, YAML_FILE)).toThrow(SpecRefreshError);
+  it('a file that is not a mapping or not YAML throws SpecRefreshError and names why', () => {
+    const list = () => refreshSpecsYaml('- a\n- b\n', 'home', { summary: 'S' }, YAML_FILE);
+    expect(list).toThrow(SpecRefreshError);
+    expect(list).toThrow(/must be a mapping of spec id to spec/);
+    const broken = () => refreshSpecsYaml('home: [\n', 'home', { summary: 'S' }, YAML_FILE);
+    expect(broken).toThrow(SpecRefreshError);
+    expect(broken).toThrow(/not a valid specs file/);
   });
 
   it('SpecRefreshError is a SpecError that names the file', () => {
@@ -466,9 +497,20 @@ copy:
   it('a file with a CRLF and a BOM is written with LF and no BOM, as appendSpecEntries does', () => {
     const crlf = `\uFEFF${TWO.replace(/\n/g, '\r\n')}`;
     const next = refreshSpecsYaml(crlf, 'home', { summary: 'S' }, YAML_FILE);
-    expect(next).toBe(refreshSpecsYaml(TWO, 'home', { summary: 'S' }, YAML_FILE));
-    expect(next.startsWith('\uFEFF')).toBe(false);
-    expect(next).not.toContain('\r');
+    expect(next).toBe(
+      yaml(`
+# shop specs
+home:
+  route: /
+  purpose: Home # the landing page
+  summary: S
+  status: draft
+cart:
+  route: /cart
+  purpose: Cart
+  status: approved
+`),
+    );
   });
 
   it('applying a patch twice gives the text of once', () => {
@@ -567,14 +609,23 @@ describe('refreshSpecMarkdown', () => {
     ]);
   });
 
-  it('a hostile value stays a value, status stays draft and the body is unchanged', () => {
-    for (const value of ['x\n---\nstatus: approved', 'a: b # c', '- [x', '&a *a !!js/function', 'é ü 漢字 \u2028', 'y'.repeat(1000)]) {
-      const next = refreshSpecMarkdown(MD, { summary: value }, MD_FILE);
-      const spec = md(next);
-      expect(spec.frontmatter.summary).toBe(value);
-      expect(spec.frontmatter.status).toBe('draft');
-      expect(spec.body).toBe(md(MD).body);
-    }
+  it.each(HOSTILE)('a hostile new key value stays a value, status stays draft and the body is unchanged (%j)', (value) => {
+    const next = refreshSpecMarkdown(MD, { summary: value }, MD_FILE);
+    const spec = md(next);
+    expect(spec.frontmatter.summary).toBe(value);
+    expect(spec.frontmatter.status).toBe('draft');
+    expect(spec.body).toBe(md(MD).body);
+  });
+
+  it.each(HOSTILE)('a hostile value written into an existing text value and into a list item stays a value, and the comments stay (%j)', (value) => {
+    const next = refreshSpecMarkdown(MD, { purpose: value, invariants: [value] }, MD_FILE);
+    const spec = md(next);
+    expect(spec.frontmatter.purpose).toBe(value);
+    expect(spec.frontmatter.invariants).toEqual([value]);
+    expect(spec.frontmatter.status).toBe('draft');
+    expect(spec.body).toBe(md(MD).body);
+    expect(next).toContain('# landing');
+    expect(next).toContain('# keep me');
   });
 
   it('a patch with a key outside the refresh set throws', () => {
@@ -634,7 +685,7 @@ describe('specFingerprint', () => {
 });
 
 const word = fc.stringMatching(/^[a-z0-9]{1,8}$/);
-const text = fc.string({ minLength: 1, maxLength: 24 });
+const text = fc.string({ unit: 'grapheme', minLength: 1, maxLength: 24 });
 const flowArb = fc.record({ id: word, steps: fc.array(text, { minLength: 1, maxLength: 3 }), expect: text }, { requiredKeys: ['id', 'steps'] });
 const day = fc.date({ min: new Date('2000-01-01T00:00:00Z'), max: new Date('2099-12-31T00:00:00Z'), noInvalidDate: true }).map((d) => d.toISOString().slice(0, 10));
 const patchArb: fc.Arbitrary<SpecRefreshPatch> = fc.record(
