@@ -290,11 +290,9 @@ async function addLighthouse(input: {
   args: ExecuteArgs;
   run: LighthouseRun;
   blockedByHttp: boolean;
-  browser: Browser;
   cdpPort: number | null;
   runDir: string;
   deadline: number;
-  auth: AuthStates;
   log: Logger;
   outcome: RunOutcome;
 }): Promise<RunOutcome> {
@@ -308,16 +306,12 @@ async function addLighthouse(input: {
   try {
     const { byKey, warnings } = await runLighthouse({
       run: input.run,
-      browser: input.browser,
       port: input.cdpPort,
       targets,
       formFactor,
       runDir: input.runDir,
       deadline: input.deadline,
-      storageStateFor: async (specId) => {
-        const name = specId === undefined ? undefined : args.specs.find((s) => s.id === specId)?.frontmatter.auth;
-        return name === undefined ? undefined : input.auth.storageStatePath(name);
-      },
+      isSignedIn: (specId) => specId !== undefined && args.specs.find((s) => s.id === specId)?.frontmatter.auth !== undefined,
       progress: (route) => input.log.info(`lighthouse: ${route}`),
     });
     const pages = outcome.pages.map((p) => {
@@ -390,8 +384,8 @@ export async function buildRunReport(
       },
     );
     // after the checks and before the browser closes: Lighthouse attaches to the browser the run used
-    if (lighthouse && launched && auth) {
-      outcome = await addLighthouse({ args, run: lighthouse, blockedByHttp, browser, cdpPort: launched.cdpPort, runDir, deadline, auth, log, outcome });
+    if (lighthouse && launched) {
+      outcome = await addLighthouse({ args, run: lighthouse, blockedByHttp, cdpPort: launched.cdpPort, runDir, deadline, log, outcome });
     }
     }
   } catch (e) {

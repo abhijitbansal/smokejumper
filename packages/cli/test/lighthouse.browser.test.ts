@@ -37,11 +37,13 @@ describe('run --lighthouse', { timeout: 120_000 }, () => {
         '/': respond.html(CLEAN_PAGE),
         '/tokens': respond.html(page('<p>Loads a script</p><script src="/app.js?token=abc123"></script>')),
         '/app.js': respond.text(200, '/* nothing */', 'text/javascript'),
-        '/me': (req, res) => {
-          if ((req.headers.cookie ?? '').includes('sid=1')) return respond.html(page('<p>Signed in</p>'))(req, res);
+        '/login': respond.html(page('<p>Sign in</p>')),
+        '/prefetch': respond.html(page(`<p>Prefetches</p><script>fetch('/api/auth/signout?_rsc=1');</script>`)),
+        '/prefetch-me': (req, res) => {
+          if ((req.headers.cookie ?? '').includes('sid=1')) return respond.html(page(`<p>Signed in</p><script>fetch('/api/auth/signout?_rsc=1');</script>`))(req, res);
           return respond.redirect('/login')(req, res);
         },
-        '/login': respond.html(page('<p>Sign in</p>')),
+        '/api/auth/signout': respond.json(200, { signedOut: true }),
       },
     });
   });
@@ -98,29 +100,40 @@ describe('run --lighthouse', { timeout: 120_000 }, () => {
     expect(report.pages.map((p: LighthousePage) => p.viewport)).toEqual([375, 768]);
   });
 
-  it('a route that needs sign-in gets its cookie in the Lighthouse run', async () => {
-    const cwd = await project('/me', ", auth: { user: { storageState: 'auth/user.json' } }", 'auth: user\n', { 'auth/user.json': STATE });
-    const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
-    expect(r.code).toBe(0);
-    const { report, dir } = await latestRun(cwd);
-    expect(report.warnings).toEqual([]);
-    const held = withLighthouse(report);
-    expect(held.map((p) => [p.route, p.viewport])).toEqual([['/me', 375]]);
-    const lhr = JSON.parse(await readFile(join(dir, 'lighthouse', 'me@375.json'), 'utf8')) as { finalDisplayedUrl: string };
-    // without the cookie the server sends Lighthouse to /login
-    expect(lhr.finalDisplayedUrl).toBe(`${server.url}/me`);
-    // control: Lighthouse's own tab (it emulates a phone; the page passes send the plain headless user agent) reached the server with the cookie
-    expect(server.requests.some((q) => q.url === '/me' && q.headers.cookie === 'sid=1' && String(q.headers['user-agent']).includes('Android'))).toBe(true);
+  // D304: Lighthouse loads a page in the browser's default context, out of reach of the guard of a page pass, so a route
+  // that a spec signs in is not measured: a script of the page could sign the account out with the session
+  describe('a page whose script fetches the sign-out path', () => {
+    const lighthouseRequestsOfSignout = () =>
+      server.requests.filter((q) => q.url.split('?')[0] === '/api/auth/signout' && String(q.headers['user-agent']).includes('Android'));
 
-    // the cookie was put in the browser's default context for the route only: it is gone after the run
-    const browser = await connectBrowser();
-    try {
-      const cdp = await browser.newBrowserCDPSession();
-      const { cookies } = await cdp.send('Storage.getCookies');
-      expect(cookies.map((c) => c.name)).not.toContain('sid');
-    } finally {
-      await browser.close();
-    }
+    it('an anonymous route is measured, and the Lighthouse tab does request that path (the control of the next test)', async () => {
+      server.requests.length = 0;
+      const cwd = await project('/prefetch');
+      const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(cwd);
+      expect(withLighthouse(report).map((p) => [p.route, p.viewport])).toEqual([['/prefetch', 375]]);
+      expect(lighthouseRequestsOfSignout()).toHaveLength(1);
+    });
+
+    it('a route that a spec signs in is skipped with a warning: nothing carries the session to that path, and the page pass still ran', async () => {
+      server.requests.length = 0;
+      const cwd = await project('/prefetch-me', ", auth: { user: { storageState: 'auth/user.json' } }", 'auth: user\n', { 'auth/user.json': STATE });
+      const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
+      expect(r.code).toBe(0);
+      const { report, dir } = await latestRun(cwd);
+      const signout = server.requests.filter((q) => q.url.split('?')[0] === '/api/auth/signout');
+      expect(signout.filter((q) => q.headers.cookie !== undefined)).toEqual([]); // no request with the session reached it
+      expect(lighthouseRequestsOfSignout()).toEqual([]);
+      expect(report.warnings).toContain(
+        'lighthouse: skipped /prefetch-me: its page is signed in, and the requests of a Lighthouse run cannot be kept from a logout or delete path',
+      );
+      expect(withLighthouse(report)).toEqual([]);
+      expect(await exists(join(dir, 'lighthouse'))).toBe(false);
+      // positive controls: the page pass loaded the page with the session and stopped the request, and said so
+      expect(server.requests.some((q) => q.url === '/prefetch-me' && q.headers.cookie === 'sid=1')).toBe(true);
+      expect(report.run.safety.skippedPaths).toEqual(['/api/auth/signout']);
+    });
   });
 
   it('http.headers set in the config skips Lighthouse', async () => {
