@@ -8,6 +8,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { npmReadme, REPO_FILES } from '../../../scripts/npm-readme';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const execFileAsync = promisify(execFile);
@@ -160,8 +161,11 @@ describe('files the build copies into the package', () => {
     expect(await hashOf(join(cliDir, 'LICENSE'))).toBe(await hashOf(LICENSE_FILE));
   });
 
-  it('packages/cli/README.md is the root README, byte for byte', async () => {
-    expect(await hashOf(join(cliDir, 'README.md'))).toBe(await hashOf(README_FILE));
+  it('packages/cli/README.md is the root README with its repository links made absolute', async () => {
+    const packed = await readFile(join(cliDir, 'README.md'), 'utf8');
+    expect(packed).toBe(npmReadme(await readFile(README_FILE, 'utf8')));
+    expect(packed).toContain(`](${REPO_FILES}docs/quickstart.md)`);
+    expect(packed).not.toMatch(/\]\(docs\//);
   });
 
   it('the bundle carries the version, not the whole package.json (no workspace: protocol, no devDependencies)', async () => {
