@@ -74,14 +74,18 @@ export async function preflightSignIn(input: {
   }
 }
 
-/** The one line said before the Allow prompt for what the visit found. */
-export function preflightLine(found: Preflight, baseURL: string): string {
+/**
+ * The one line said before the Allow prompt for what the visit found. `kept` are the origins the copy keeps: a sign-in page
+ * on one of them is no question for the user, who has already said yes to it.
+ */
+export function preflightLine(found: Preflight, baseURL: string, kept: readonly string[]): string {
   switch (found.kind) {
     case 'asks':
       return 'baseURL asks for a sign-in: the copy can be checked';
     case 'open':
       return 'baseURL opens without a sign-in: the check after the copy cannot prove the sign-in works';
     case 'elsewhere':
+      if (kept.includes(found.landed)) return `the sign-in page is on ${found.landed}, which --origin already keeps`;
       return `the sign-in page is on ${found.landed}: ask the user whether to add --origin ${found.landed}`;
     case 'moved':
       // `http://` as a baseURL would send http.headers in clear text (D198): no baseURL is suggested after a downgrade

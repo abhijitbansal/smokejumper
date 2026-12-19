@@ -1,6 +1,6 @@
 // `auth from-chrome` against a real browser over CDP. The "person's Chrome" is the default context of the shared
-// browser, reached through its DevTools port. No test seeds a cookie: another file (the Lighthouse run) clears that
-// context's cookies, so the app of these tests signs in through localStorage.
+// browser, reached through its DevTools port. Only one test seeds a cookie, on `localhost`: another file (the Lighthouse
+// run) clears the cookies of that context, so the app of these tests signs in through localStorage.
 // A read that reaches the sign-in check runs in this process, with the shared browser as the check browser: the command
 // refuses SMOKEJUMPER_BROWSER_WS, so the built CLI would launch a second Chromium. The built CLI has only the rows that
 // launch none.
@@ -69,12 +69,12 @@ async function seed(origin: string, key: string, value: string): Promise<void> {
   await tab.close();
 }
 
-/** `extra`: more keys of the config (`http: { ... }, `), written before `auth`. `path`: the path of baseURL. */
-async function project(server: TestServer, extra = '', path = '/app'): Promise<string> {
+/** `extra`: more keys of the config (`http: { ... }, `), written before `auth`. `path`: the path of baseURL. `base`: its origin. */
+async function project(server: TestServer, extra = '', path = '/app', base = server.url): Promise<string> {
   const cwd = await makeTempDir('sj-auth-');
   await writeFile(
     join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: '${server.url}${path}', ${extra}auth: { user: { storageState: '.auth/user.json' } } };\n`,
+    `export default { baseURL: '${base}${path}', ${extra}auth: { user: { storageState: '.auth/user.json' } } };\n`,
   );
   return cwd;
 }
@@ -227,7 +227,6 @@ async function startOpenApp(): Promise<TestServer> {
 describe('auth from-chrome says what baseURL does with no sign-in, before the Allow prompt', () => {
   const asks = 'baseURL asks for a sign-in: the copy can be checked';
   const opens = 'baseURL opens without a sign-in: the check after the copy cannot prove the sign-in works';
-  const cookieOf = (server: TestServer) => server.requests.map((r) => r.headers.cookie);
   /** the origin of the identity provider that the row "a login on another host" started */
   let idpBase = '';
 
@@ -255,14 +254,29 @@ describe('auth from-chrome says what baseURL does with no sign-in, before the Al
     expect(result.stderr.indexOf(text)).toBeLessThan(result.stderr.indexOf(ALLOW_PROMPT));
   });
 
-  it('the preflight visit sends no cookie', async () => {
+  it('the preflight visit sends no cookie, though the person and the old state file have one; the check after the copy sends the copied one', async () => {
     const server = await startApp();
+    // `localhost`, not 127.0.0.1: the Lighthouse file resets the storage of 127.0.0.1 pages in this shared browser
+    const base = `http://localhost:${server.port}`;
+    const cwd = await project(server, '', '/app', base);
+    const file = join(cwd, '.auth', 'user.json');
+    await mkdir(dirname(file), { recursive: true });
+    const old = { name: 'sj_old', value: '1', domain: 'localhost', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' };
+    await writeFile(file, JSON.stringify({ cookies: [old], origins: [] }));
+    await seed(base, 'sj_tok', MARKER);
+    await person.addCookies([{ name: 'sj_person', value: '1', domain: 'localhost', path: '/' }]);
 
-    await fromChrome(await project(server));
+    try {
+      await fromChrome(cwd);
+    } finally {
+      await person.clearCookies({ name: 'sj_person' });
+    }
 
-    // positive control: the preflight did ask for the page
-    expect(server.requests.some((r) => r.url === '/app')).toBe(true);
-    expect(cookieOf(server).filter((c) => c !== undefined)).toEqual([]);
+    const asked = server.requests.filter((r) => r.url === '/app');
+    // the preflight and the check each asked once; only the check, whose state is the copy, carries a cookie
+    expect(asked).toHaveLength(2);
+    expect(asked[0]!.headers.cookie).toBeUndefined();
+    expect(asked[1]!.headers.cookie).toContain('sj_person=1');
   });
 
   it('an app that loads and then sends the browser to another host by script is "elsewhere", not "open"', async () => {

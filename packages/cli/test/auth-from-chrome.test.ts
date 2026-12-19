@@ -322,10 +322,10 @@ function visiting(landedUrl: string, status = 200): { launch: () => Promise<Brow
 }
 
 describe('the preflight visit of baseURL, before the Allow prompt', () => {
-  const lineBeforePrompt = async (landedUrl: string, status: number, baseURL = `${ORIGIN}/app`) => {
+  const lineBeforePrompt = async (landedUrl: string, status: number, baseURL = `${ORIGIN}/app`, extraArgs: string[] = []) => {
     const cwd = await project(undefined, baseURL);
     const f = fakeIo(cwd);
-    await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: visiting(landedUrl, status).launch }, f);
+    await run(['user', '--endpoint', ENDPOINT, ...extraArgs], { connect: signedIn().connect, launch: visiting(landedUrl, status).launch }, f);
     return f.stderr().slice(0, f.stderr().indexOf(ALLOW_PROMPT));
   };
 
@@ -388,7 +388,23 @@ describe('the preflight visit of baseURL, before the Allow prompt', () => {
     expect(before).not.toMatch(/authorize|client_id|state=/);
   });
 
-  it('the visit holds no saved state: the first context has none, the check after the copy has it', async () => {
+  it('another host that --origin already keeps is said plainly: the user is not asked to add it again', async () => {
+    const before = await lineBeforePrompt('https://login.idp.test/authorize?client_id=abc', 200, `${ORIGIN}/app`, [
+      '--origin',
+      'https://login.idp.test',
+    ]);
+
+    expect(before).toContain('the sign-in page is on https://login.idp.test, which --origin already keeps\n');
+    expect(before).not.toContain('ask the user');
+  });
+
+  it('a host that --origin does not keep is still asked about, when --origin keeps another one', async () => {
+    const before = await lineBeforePrompt('https://login.idp.test/authorize', 200, `${ORIGIN}/app`, ['--origin', 'https://other.test']);
+
+    expect(before).toContain('the sign-in page is on https://login.idp.test: ask the user whether to add --origin https://login.idp.test\n');
+  });
+
+  it('the visit holds no saved state:the first context has none, the check after the copy has it', async () => {
     const cwd = await project(undefined, `${ORIGIN}/app`);
     const browser = visiting(`${ORIGIN}/app`);
 

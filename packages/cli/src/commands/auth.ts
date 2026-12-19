@@ -349,7 +349,7 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
       // advice only, before the Allow dialog: what baseURL does with no sign-in (D306). A baseURL that is itself a login
       // page is not visited, as the check after the copy does not visit it either.
       if (shouldVerify(target.baseURL, target.config.loginPaths)) {
-        const found = await preflightSignIn({
+        const preflight = await preflightSignIn({
           baseURL: target.baseURL,
           loginPaths: target.config.loginPaths,
           http: target.config.http,
@@ -357,7 +357,7 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
         });
         // no still means no: a signal in the preflight ends the command before Chrome is asked
         if (interrupt.signal.aborted) return nothingSaved(io, INTERRUPTED);
-        io.err(`${preflightLine(found, target.baseURL)}\n`);
+        io.err(`${preflightLine(preflight, target.baseURL, target.origins)}\n`);
       }
       io.err(`${expectation}\n`);
       const read = await readChrome(found, target, useDefaultPort, io, deps, interrupt.signal);
