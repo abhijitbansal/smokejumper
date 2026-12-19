@@ -3,7 +3,7 @@
 import { lstatSync } from 'node:fs';
 import type { Command } from 'commander';
 import type { Browser, Page } from 'playwright';
-import { redactText, writeStorageState, type StorageState } from '@smokejumper/core';
+import { redactText, writeStorageState, type refuseBeforeLoad, type StorageState } from '@smokejumper/core';
 import { browserVersionAt, type BrowserVersion } from '../auth/cdp';
 import {
   ALLOW_PROMPT,
@@ -78,6 +78,8 @@ export interface AuthDeps {
   readFile?: (path: string) => string;
   /** the browser of the check */
   launch?: () => Promise<Browser>;
+  /** the asks by hand of baseURL's redirect chain before the check and the preflight load it (default: real requests) */
+  refuseBeforeLoad?: typeof refuseBeforeLoad;
   openWindow?: () => Promise<Browser>;
   untilDone?: (page: Page) => Promise<void>;
   exit?: (code: number) => void;
@@ -158,6 +160,7 @@ async function save(
     http: config.http,
     // `login` reads IndexedDB and `from-chrome` does not (D278)
     indexedDB: source === 'window',
+    ...(deps.refuseBeforeLoad ? { refuse: deps.refuseBeforeLoad } : {}),
   });
   // "no" still means "no": a check that ended because the browser was closed under it is not an answer, and with no file
   // there it would be saved as "could not confirm". No await lies between this line and the write.
@@ -387,6 +390,7 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
           loginPaths: target.config.loginPaths,
           http: target.config.http,
           launch: launchedUntil(interrupt.signal, deps.launch ?? launchCheckBrowser),
+          ...(deps.refuseBeforeLoad ? { refuse: deps.refuseBeforeLoad } : {}),
         });
         // no still means no: a signal in the preflight ends the command before Chrome is asked
         if (interrupt.signal.aborted) return nothingSaved(io, INTERRUPTED);

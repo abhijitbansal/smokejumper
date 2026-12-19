@@ -1,7 +1,17 @@
 // The visit of baseURL with no cookie, before `auth from-chrome` asks Chrome for anything (D306). It is advice for the
 // person and the agent, never a gate: nothing thrown by the browser leaves this module, and nothing here changes what is saved.
 import type { Browser } from 'playwright';
-import { classifyLanding, createSkippedPaths, guardDestructiveRequests, httpContextOptions, NETWORK_IDLE_MS, sendAccessTo } from '@smokejumper/core';
+import {
+  classifyLanding,
+  createSkippedPaths,
+  guardDestructiveRequests,
+  hasHttpAccess,
+  httpContextOptions,
+  NETWORK_IDLE_MS,
+  refuseBeforeLoad,
+  sendAccessTo,
+  skipDestructiveHop,
+} from '@smokejumper/core';
 import type { HttpOptions } from '@smokejumper/spec';
 import { offsiteRefusal } from './verify';
 
@@ -45,10 +55,23 @@ export async function preflightSignIn(input: {
   http?: HttpOptions;
   launch: () => Promise<Browser>;
   timeoutMs?: number;
+  /** The probe of the redirect chain (default `refuseBeforeLoad`): a unit test with a fake browser has no app to ask. */
+  refuse?: typeof refuseBeforeLoad;
 }): Promise<Preflight> {
-  const { baseURL, loginPaths, http, launch, timeoutMs = PREFLIGHT_NAVIGATION_MS } = input;
+  const { baseURL, loginPaths, http, launch, timeoutMs = PREFLIGHT_NAVIGATION_MS, refuse = refuseBeforeLoad } = input;
   let browser: Browser | undefined;
   try {
+    // With the config's headers or credentials the visit carries access: asked by hand first, as a run asks its pages (F4, D352).
+    // A chain that leaves the origin is where the sign-in page is, and it is not loaded; one that touches a logout or delete
+    // path, or cannot be followed to its end, says nothing, as an unreachable page does.
+    if (hasHttpAccess(http)) {
+      const refusal = await refuse(baseURL, { ...(http ? { http } : {}), skip: skipDestructiveHop(baseURL), timeoutMs });
+      if (refusal?.kind === 'left-origin') {
+        const { why, landed } = offsiteRefusal(baseURL, refusal.landed);
+        return { kind: why === 'moved' ? 'moved' : 'elsewhere', landed };
+      }
+      if (refusal !== undefined) return { kind: 'unreachable' };
+    }
     browser = await launch();
     const context = await browser.newContext(httpContextOptions(http));
     try {

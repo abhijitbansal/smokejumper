@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cutState, emptyStateSentence, hasSignIn, keptOrigins, ORIGIN_RULE, savedLine } from '../src/auth/state';
-import { lostSentence, refusalSentence, unloadableSentence, warningSentence } from '../src/auth/verify';
+import { keptSentence, lostSentence, refusalSentence, unloadableSentence, warningSentence } from '../src/auth/verify';
 
 const cookie = (domain: string, value: string) => ({
   name: 'sid',
@@ -174,8 +174,18 @@ describe('the lines', () => {
       'saved, but the sign-in at https://a.test was NOT confirmed: the browser for the check did not start (npx playwright install chromium)',
     ],
     ['unreadable', 'saved, but the sign-in at https://a.test was NOT confirmed: it could not be read back after the check'],
+    [
+      'unsafe-redirect',
+      'saved, but the sign-in at https://a.test was NOT confirmed: baseURL redirects to a logout or delete path, which a check with a saved sign-in never requests',
+    ],
   ] as const)('warningSentence(%s)', (why, sentence) => {
     expect(warningSentence({ kind: 'unconfirmed', why }, 'https://a.test')).toBe(sentence);
+  });
+
+  it('keptSentence of an unsafe redirect names the file kept and the cure', () => {
+    expect(keptSentence({ kind: 'unconfirmed', why: 'unsafe-redirect' }, 'https://a.test', 'user.json')).toBe(
+      'could not confirm the sign-in for https://a.test (baseURL redirects to a logout or delete path, which is never requested), so user.json was left as it was: give --base-url a page behind the sign-in that does not, or delete the file',
+    );
   });
 
   it('lostSentence names the origin and says the check did not finish', () => {

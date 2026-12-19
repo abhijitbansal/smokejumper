@@ -41,6 +41,15 @@ export {
 export { NETWORK_IDLE_MS } from './timeouts';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
+export {
+  refuseBeforeLoad,
+  refuseGuardedLoad,
+  REFUSED_CHAIN_UNSEEN,
+  refusedAtDestructive,
+  skipDestructiveHop,
+  type GuardedLoadRefusal,
+  type PreLoadRefusal,
+} from './pre-load-probe';
 export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, type PagePassInput, type PagePassResult } from './page-pass';
 export {
   isLongRequest,

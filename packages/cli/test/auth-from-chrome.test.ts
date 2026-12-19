@@ -89,7 +89,11 @@ const noBrowser = async (): Promise<Browser> => {
 const toggleAddressAt: AddressAt = async () => ({});
 
 const run = (args: string[], deps: AuthDeps, f: FakeIo): Promise<number> =>
-  programWith((program, io, setCode) => register(program, io, setCode, { launch: noBrowser, addressAt: toggleAddressAt, ...deps }), f.io).run([
+  programWith(
+    // no app to ask by hand in a unit test: the redirect chain is asked in auth-verify.browser.test.ts (F4)
+    (program, io, setCode) => register(program, io, setCode, { launch: noBrowser, addressAt: toggleAddressAt, refuseBeforeLoad: async () => undefined, ...deps }),
+    f.io,
+  ).run([
     'auth',
     'from-chrome',
     ...args,

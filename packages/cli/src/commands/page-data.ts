@@ -1,7 +1,5 @@
 import {
-  apiContextOptions,
   captureAriaSnapshot,
-  createLinkStatusCache,
   createSkippedPaths,
   guardDestructiveRequests,
   guardOrigin,
@@ -10,10 +8,11 @@ import {
   isDestructivePath,
   maskPath,
   redactText,
+  refuseBeforeLoad,
   sendAccessTo,
 } from '@smokejumper/core';
 import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
-import { request as pwRequest, type Browser } from 'playwright';
+import type { Browser } from 'playwright';
 
 export interface Crawled {
   url: string;
@@ -59,21 +58,17 @@ const REDIRECT_CHAIN_UNSEEN = `${REDIRECT_CHAIN_NOT_FOLLOWED}, and a run that se
  * so it could come back into a logout path through a hop the probe never sees (B2). A probe that cannot finish refuses.
  */
 async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, excludes: readonly string[]): Promise<string | undefined> {
-  const api = await pwRequest.newContext(apiContextOptions(http, new URL(url).origin));
-  try {
-    // an exclude glob is the user's never-visit list: the chain stops before such a hop as before a logout path (D352)
-    const skip = (hop: URL): boolean => isDestructivePath(hop.pathname) || matchesExcludeGlobs(excludes, hop.pathname);
-    const status = await createLinkStatusCache(api, { skip }).check(url);
-    if (status.skipped && status.finalUrl !== undefined) {
-      const stopped = new URL(status.finalUrl).pathname;
-      return isDestructivePath(stopped) ? redirectsIntoDestructive(stopped) : redirectsIntoExcluded(stopped);
-    }
-    // the origin only: an identity provider's address carries state, nonce and client_id (D178)
-    if (status.leftOrigin === true && status.finalUrl !== undefined) return `${OFF_ORIGIN_ERROR} (${new URL(status.finalUrl).origin})`;
-    return status.status === null ? REDIRECT_CHAIN_UNSEEN : undefined;
-  } finally {
-    await api.dispose();
+  // an exclude glob is the user's never-visit list: the chain stops before such a hop as before a logout path (D352)
+  const skip = (hop: URL): boolean => isDestructivePath(hop.pathname) || matchesExcludeGlobs(excludes, hop.pathname);
+  const refusal = await refuseBeforeLoad(url, { ...(http ? { http } : {}), skip });
+  if (refusal === undefined) return undefined;
+  if (refusal.kind === 'stopped') {
+    const stopped = new URL(refusal.at).pathname;
+    return isDestructivePath(stopped) ? redirectsIntoDestructive(stopped) : redirectsIntoExcluded(stopped);
   }
+  // the origin only: an identity provider's address carries state, nonce and client_id (D178)
+  if (refusal.kind === 'left-origin') return `${OFF_ORIGIN_ERROR} (${new URL(refusal.landed).origin})`;
+  return REDIRECT_CHAIN_UNSEEN;
 }
 
 /**

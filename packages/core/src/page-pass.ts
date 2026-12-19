@@ -7,6 +7,7 @@ import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, maskPath, recordSkippedProbes } from './destructive-paths';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { refuseGuardedLoad } from './pre-load-probe';
 import type { PerfContext } from './perf';
 import { STALL_WARNING_PREFIX } from './pass-warnings';
 import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
@@ -120,6 +121,12 @@ export interface PagePassInput {
    * browser context ends a request to one. Absent means off, the 0.2 behaviour.
    */
   guardDestructive?: boolean;
+  /**
+   * With `guardDestructive`, ask the page by hand before loading it: refuse it when its redirect chain leads into a logout or
+   * delete path, leaves the origin, or cannot be followed to its end (F4, D352). False when a caller already did, as the
+   * admission of a crawl does for a page it found. Absent means on.
+   */
+  preLoadProbe?: boolean;
   runDir: string;
   key: string;
   timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number };
@@ -314,7 +321,21 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     let status: number | null = null;
     let navigated = false;
     let navigationError: string | null = null;
-    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
+    // A pass that carries credentials asks its page by hand first, hop by hop: the browser does not hand a redirect hop to the
+    // guard, so a chain into a logout path, or off the origin and back, would otherwise run with the credentials (F4, D352).
+    const refused =
+      guard && input.preLoadProbe !== false
+        ? await refuseGuardedLoad(input.url, {
+            ...(input.http ? { http: input.http } : {}),
+            ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
+            ...(input.crawl === true ? {} : { ownUrl: input.url }),
+          })
+        : undefined;
+    if (refused?.kind === 'unreachable') {
+      navigationError = refused.message;
+      if (refused.stoppedPath !== undefined) skippedPaths.add(refused.stoppedPath);
+    }
+    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated && refused === undefined; attempt++) {
       try {
         const response = await page.goto(input.url, { waitUntil: 'load', timeout: navigationMs });
         status = response?.status() ?? null;
@@ -334,7 +355,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         }
       }
     }
-    if (!navigated) warnings.push(`navigation failed for ${input.url}: ${navigationError}`);
+    if (!navigated && refused === undefined) warnings.push(`navigation failed for ${input.url}: ${navigationError}`);
 
     // A page that landed on another origin, or on the login page for a spec that signs in, is not the page
     // the spec asked for: record that and run no check on it (D141).
@@ -400,7 +421,9 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     const raw: Array<{ finding: RawFinding }> = [];
-    if (!navigated) {
+    if (refused?.kind === 'redirected-offsite') {
+      raw.push({ finding: landingFinding('redirected-offsite', input.url, refused.landed, { crawl: input.crawl === true, signInAgain: input.signInAgain }) });
+    } else if (!navigated) {
       raw.push({
         finding: {
           checkId: 'page',

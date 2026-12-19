@@ -307,6 +307,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         links,
         // a pass with a saved sign-in, or one that sends http access, never requests a logout or delete path
         ...(state !== undefined || sendsAccessTo(job.url) ? { guardDestructive: true } : {}),
+        // a page a crawl found was asked by hand at admission, with these credentials; a spec page was not (F4, D352)
+        ...(plan.mode === 'crawl' && job.spec === undefined ? { preLoadProbe: false } : {}),
         excludes: plan.excludes,
         runDir: plan.runDir,
         key,

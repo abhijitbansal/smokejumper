@@ -150,8 +150,8 @@ describe('auth from-chrome against a real browser', () => {
     expect(result.stderr).not.toContain(ALLOW_PROMPT);
     expect(result.stderr).toContain(TURN_OFF_HINT);
     expect(result.stdout + result.stderr).not.toContain(MARKER);
-    // the preflight and the check asked for the page once each; the tab opened in Chrome sent nothing
-    expect(server.requests.filter((r) => r.url === '/app')).toHaveLength(2);
+    // the preflight asked for the page once and the check twice (by hand first, F4, then loaded); the tab opened in Chrome sent nothing
+    expect(server.requests.filter((r) => r.url === '/app').map((r) => r.method)).toEqual(['GET', 'HEAD', 'GET']);
     expect(server.requests.filter((r) => r.url === '/seed')).toHaveLength(2);
     expect(own.isClosed()).toBe(false);
     expect(own.url()).toBe(`${server.url}/seed`);
@@ -278,10 +278,11 @@ describe('auth from-chrome says what baseURL does with no sign-in, before the Al
     }
 
     const asked = server.requests.filter((r) => r.url === '/app');
-    // the preflight and the check each asked once; only the check, whose state is the copy, carries a cookie
-    expect(asked).toHaveLength(2);
+    // the preflight asked once; the check asked twice (by hand first, F4, then loaded); only the check, whose state is the copy, carries a cookie
+    expect(asked.map((r) => r.method)).toEqual(['GET', 'HEAD', 'GET']);
     expect(asked[0]!.headers.cookie).toBeUndefined();
     expect(asked[1]!.headers.cookie).toContain('sj_person=1');
+    expect(asked[2]!.headers.cookie).toContain('sj_person=1');
   });
 
   it('an app that loads and then sends the browser to another host by script is "elsewhere", not "open"', async () => {

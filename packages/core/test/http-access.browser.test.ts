@@ -175,32 +175,35 @@ describe('protected previews: http headers and credentials (D154)', () => {
     expect(sent(other).filter((r) => r.bypass !== undefined || r.authorization !== undefined)).toEqual([]);
   });
 
-  // KNOWN LIMIT (D154, D156, docs/config.md): Playwright routes only the first request of a redirect chain and
-  // re-applies the headers that route continued with onto each hop, so a redirect from the app to another origin
-  // delivers them there.
-  // This pins today's behaviour; when it fails because the leak is gone, change the limit in the docs and this test.
-  it('KNOWN LIMIT: an app redirect to another origin carries the headers (not the Basic password) to the redirect target', async () => {
+  // A page whose own redirect chain leaves the app origin is no longer loaded (F4, D352): the pass asks it by hand first, and
+  // stops at the first hop that leaves the origin without requesting it. Playwright routes only the first request of a chain
+  // and re-applies the headers onto each hop (D154, D156), so the browser would have delivered them to the target and to every
+  // origin after it; now nothing reaches either. An image or a fetch the page itself redirects off the origin is still the
+  // known limit below.
+  it('an app redirect to another origin is refused before the page loads: the redirect target gets nothing, with the headers or the password', async () => {
     await fresh();
-    await run(mkSpec('/to-other'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
-    expect(sent(app).map((r) => r.url)).toContain('/to-other');
-    expect(sent(other).filter((r) => r.url === '/pixel.svg')).toEqual([{ url: '/pixel.svg', bypass: BYPASS, authorization: undefined }]);
-    expect(sent(other).map((r) => r.url)).toEqual(['/pixel.svg']); // and nothing else from the page reached it with them
+    const outcome = await run(mkSpec('/to-other'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
+    // positive control: the app was asked (by the probe, with the headers) and answered the redirect
+    expect(sent(app).filter((r) => r.url === '/to-other').map((r) => r.bypass)).toEqual([BYPASS]);
+    expect(other.requests).toEqual([]);
+    expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-offsite', true]]);
   });
 
-  // KNOWN LIMIT (D156): every hop of a redirect chain inherits the route of its first request, so the headers reach
-  // each origin the chain passes through, not only the first one the app sends it to.
-  it('KNOWN LIMIT: the headers stay on every later hop of a chain the app sends to another origin, whatever its origin', async () => {
+  it('a chain the app sends to another origin is refused at its first hop: no origin of it is requested', async () => {
     await fresh();
-    await run(mkSpec('/to-chain'), { headers: { 'X-Bypass': BYPASS } });
+    const outcome = await run(mkSpec('/to-chain'), { headers: { 'X-Bypass': BYPASS } });
     expect(sent(app).map((r) => [r.url, r.bypass])).toEqual([['/to-chain', BYPASS]]);
-    expect(sent(other).map((r) => [r.url, r.bypass])).toEqual([['/hop', BYPASS]]);
-    expect(sent(third).map((r) => [r.url, r.bypass])).toEqual([['/end.svg', BYPASS]]);
+    expect(other.requests).toEqual([]);
+    expect(third.requests).toEqual([]);
+    expect(outcome.findings.map((f) => f.target)).toEqual(['redirected-offsite']);
   });
 
   it('KNOWN LIMIT: an image or a fetch the app redirects to another origin carries the headers there too', async () => {
     await fresh();
     await run(mkSpec('/sub-to-other'), { headers: { 'X-Bypass': BYPASS } });
-    expect(sent(app).map((r) => [r.url, r.bypass]).sort()).toEqual([
+    // the page itself is asked first by hand (a HEAD, F4); what the browser asked is the GETs
+    expect(app.requests.filter((r) => r.method === 'HEAD').map((r) => r.url)).toEqual(['/sub-to-other']);
+    expect(app.requests.filter((r) => r.method !== 'HEAD').map((r) => [r.url, r.headers['x-bypass']]).sort()).toEqual([
       ['/fetch-to-other', BYPASS],
       ['/img-to-other', BYPASS],
       ['/sub-to-other', BYPASS],
@@ -211,20 +214,20 @@ describe('protected previews: http headers and credentials (D154)', () => {
     ]);
   });
 
-  it('a Basic password goes to the app origin only after the app challenges, so an app redirect to another origin never carries it', async () => {
+  it('an app redirect to another origin never carries the Basic password: the page is refused before the redirect target is asked', async () => {
     await fresh();
-    await run(mkSpec('/basic-to-other'), { credentials: { username: USER, password: PASSWORD } });
-    // positive controls: the app first answered 401, then got the password; the redirect target was requested
-    expect(sent(app).filter((r) => r.url === '/basic-to-other').map((r) => r.authorization)).toEqual([undefined, BASIC]);
-    expect(sent(other).map((r) => [r.url, r.authorization])).toEqual([['/pixel.svg', undefined]]);
+    const outcome = await run(mkSpec('/basic-to-other'), { credentials: { username: USER, password: PASSWORD } });
+    // positive control: the probe offered the password to the app origin (which answered with the redirect), and to nobody else
+    expect(sent(app).filter((r) => r.url === '/basic-to-other').map((r) => r.authorization)).toEqual([BASIC]);
+    expect(other.requests).toEqual([]);
+    expect(outcome.findings.map((f) => f.target)).toEqual(['redirected-offsite']);
   });
 
   it('a Basic password also stays off the redirect target when headers are configured too', async () => {
     await fresh();
     await run(mkSpec('/basic-to-other'), { headers: { 'X-Bypass': BYPASS }, credentials: { username: USER, password: PASSWORD } });
-    // exactly one unauthenticated request, then the challenge-answered one: a password sent up front would not give [undefined, BASIC]
-    expect(sent(app).filter((r) => r.url === '/basic-to-other').map((r) => r.authorization)).toEqual([undefined, BASIC]);
-    expect(sent(other).map((r) => r.authorization)).toEqual([undefined]);
+    expect(sent(app).filter((r) => r.url === '/basic-to-other').map((r) => [r.bypass, r.authorization])).toEqual([[BYPASS, BASIC]]);
+    expect(other.requests).toEqual([]);
   });
 
   // 5.1 M-16: the header route replaces the headers of a request with `{ ...request.headers(), ...configured }`; a version
@@ -317,7 +320,8 @@ describe('protected previews: http headers and credentials (D154)', () => {
   it.each([
     // with no header or credential one probe context serves every origin (D205); with one, the plain context and the app's
     ['ignoreHTTPSErrors alone', { ignoreHTTPSErrors: true }, 1],
-    ['ignoreHTTPSErrors and a header', { ignoreHTTPSErrors: true, headers: { 'X-Bypass': BYPASS } }, 2],
+    // plus one before-load probe context for each of the two passes, which carry the header (F4)
+    ['ignoreHTTPSErrors and a header', { ignoreHTTPSErrors: true, headers: { 'X-Bypass': BYPASS } }, 4],
   ] as const)('ignoreHTTPSErrors reaches every browser context and every link-probe context (%s)', async (_name, http, probeContexts) => {
     await fresh();
     const contexts: Array<{ ignoreHTTPSErrors?: boolean }> = [];

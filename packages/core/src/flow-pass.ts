@@ -7,6 +7,7 @@ import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { agentJudgeReason, saveJudgeInput } from './judge-input';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import { refuseGuardedLoad } from './pre-load-probe';
 import {
   cropFinding,
   DEFAULT_EXCLUDES,
@@ -179,7 +180,20 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     let status: number | null = null;
     let navigated = false;
     let navigationError = '';
-    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated; attempt++) {
+    // The flows' start page is this page: it is asked by hand before any load, as in the page pass (F4, D352). A flow's own
+    // later navigations are stopped by the executor (a stop on record) and the guard.
+    const refused = guard
+      ? await refuseGuardedLoad(url, {
+          ...(input.http ? { http: input.http } : {}),
+          ...(input.storageState !== undefined ? { storageState: input.storageState } : {}),
+          ownUrl: url,
+        })
+      : undefined;
+    if (refused?.kind === 'unreachable') {
+      navigationError = refused.message;
+      if (refused.stoppedPath !== undefined) skippedPaths.add(refused.stoppedPath);
+    }
+    for (let attempt = 1; attempt <= NAVIGATION_ATTEMPTS && !navigated && refused === undefined; attempt++) {
       try {
         status = (await page.goto(url, { waitUntil: 'load', timeout: navigationMs }))?.status() ?? null;
         navigated = true;
@@ -196,7 +210,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
         }
       }
     }
-    if (!navigated) warnings.push(`navigation failed for ${url}: ${navigationError}`);
+    if (!navigated && refused === undefined) warnings.push(`navigation failed for ${url}: ${navigationError}`);
 
     // Another origin, or the login page for a spec that signs in: no check or flow runs there (D141).
     const classify = (): LandingProblem | null =>
@@ -301,7 +315,11 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     // A page that did not load, or loaded somewhere else, ran no flow: each flow is an error result, so it
     // never reads as passed or vanishes. The page finding below gates; the flows add none of their own.
     const unrun: FlowResult[] = [];
-    if (!navigated) {
+    if (refused?.kind === 'redirected-offsite') {
+      const finding = landingFinding('redirected-offsite', url, refused.landed, { signInAgain: input.signInAgain });
+      raw.push({ ...finding, route, url, viewport: input.width, specId: spec.id, evidence: {} });
+      unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${finding.message}`)));
+    } else if (!navigated) {
       const message = `Page did not load: ${navigationError}`;
       raw.push({ checkId: 'page', target: 'unreachable', severity: 'high', gating: true, message, details: { kind: 'unreachable' }, route, url, viewport: input.width, specId: spec.id, evidence: {} });
       unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${message}`)));

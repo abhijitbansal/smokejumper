@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, request as pwRequest, type Browser, type BrowserContext } from 'playwright';
-import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from 'vitest';
 import { parseSpec, resolveConfig, ConfigError, DEFAULT_PERF, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
@@ -497,15 +497,16 @@ describe('executeRun', () => {
       expect(created[0]?.extraHTTPHeaders).toBeUndefined();
     });
 
-    it('makes two when there is a header (the app origin gets it, any other origin goes through the plain one)', async () => {
+    // the last context of each is the before-load probe of the one page pass, which carries the access too (F4, D352)
+    it('makes two when there is a header (the app origin gets it, any other origin goes through the plain one), and one for the page pass probe', async () => {
       const created = await contextsOf({ headers: { 'x-a': '1' } });
-      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, { 'x-a': '1' }]);
+      expect(created.map((o) => o.extraHTTPHeaders)).toEqual([undefined, { 'x-a': '1' }, { 'x-a': '1' }]);
     });
 
-    it('makes two when there is a credential', async () => {
+    it('makes two when there is a credential, and one for the page pass probe', async () => {
       const created = await contextsOf({ credentials: { username: 'u', password: 'p' } });
-      expect(created).toHaveLength(2);
-      expect(created.map((o) => o.httpCredentials !== undefined)).toEqual([false, true]);
+      expect(created).toHaveLength(3);
+      expect(created.map((o) => o.httpCredentials !== undefined)).toEqual([false, true, true]);
     });
 
     // F19: `new URL(url)` threw inside the dispatcher, so a check that asked about a URL that does not parse (an anchor
@@ -1636,7 +1637,8 @@ describe('executeRun', () => {
         ...(opts.flows ? { flows } : {}),
         auth: createAuthStates(config, { browser, baseURL: server.url }),
       });
-      const hits = (path: string) => server.requests.filter((q) => q.url === path).length;
+      // the loads of the browser: the before-load probe of a signed-in pass asks each page once by hand with a HEAD first (F4)
+      const hits = (path: string) => server.requests.filter((q) => q.url === path && q.method !== 'HEAD').length;
       return { outcome, hits, flowCalls };
     };
 
@@ -3304,6 +3306,200 @@ describe('executeRun', () => {
         } finally {
           await site.close();
           await idp.close();
+        }
+      });
+    });
+
+    // F4: a pass that carries credentials asks its page by hand first, hop by hop, as `plan` does. The browser does not hand a
+    // redirect hop to a route, so the guard cannot stop a chain into a logout path, or one that leaves the origin and comes back.
+    describe('a pass that carries credentials never loads a page whose redirect chain it cannot follow or that leaves the origin (F4, D352)', () => {
+      const getsOf = (site: TestServer, path: string) => site.requests.filter((q) => q.method === 'GET' && q.url.split('?')[0] === path).length;
+      const hits = (site: TestServer, path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+      const chain = (name: string, last: number, end: string): Record<string, RouteHandler> =>
+        Object.fromEntries(Array.from({ length: last }, (_, i) => [`/${name}${i + 1}`, respond.redirect(i + 1 === last ? end : `/${name}${i + 2}`)]));
+      let idp: TestServer;
+      let appUrl = '';
+      /** `/sso` and `/sso2` lead to an identity provider that sends the visitor back to `/logout`; `/bye` goes there at once. */
+      const appSite = async () => {
+        const site = await startServer({
+          routes: {
+            '/': page('Home', '<a href="/sso2">sso</a> <a href="/ok">ok</a>'),
+            '/sso': respond.redirect(`${idp.url}/authorize`),
+            '/sso2': respond.redirect(`${idp.url}/authorize`),
+            '/bye': respond.redirect('/logout'),
+            '/logout': page('Logged out'),
+            '/deleted-items': page('Deleted items'),
+            '/ok': page('Ok'),
+            ...chain('long', 7, '/logout'),
+            ...chain('five', 5, '/ok'),
+          },
+        });
+        appUrl = site.url;
+        return site;
+      };
+      const specRun = async (site: TestServer, route: string, opts: { auth?: boolean; headers?: boolean; flows?: boolean } = {}) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const flowCalls: string[] = [];
+        const flows: FlowExecutor = {
+          async run(_page, input): Promise<FlowResult> {
+            flowCalls.push(input.flow.id);
+            return { specId: input.spec.id, route, flowId: input.flow.id, viewport: 1440, status: 'passed', attempts: 1, steps: [], modelCalls: 0, durationMs: 1 };
+          },
+        };
+        const spec = mkSpec(
+          'guarded',
+          `route: ${route}\npurpose: p\n${opts.auth === false ? '' : 'auth: user\n'}${opts.flows ? 'flows:\n  - id: buy\n    steps: [Click buy]\n' : ''}status: approved`,
+        );
+        const outcome = await executeRun(
+          basePlan({
+            baseURL: site.url,
+            targets: [{ spec, url: route, viewports: opts.flows ? [] : [1440], flowViewport: opts.flows ? 1440 : null }],
+            ...(opts.headers ? { http: { headers: { 'x-bypass': 'k1' } } } : {}),
+          }),
+          { checks: [], log: silentLogger, browser, ...(opts.flows ? { flows } : {}), auth: { storageStatePath: async () => stateFile } },
+        );
+        return { outcome, flowCalls };
+      };
+      beforeAll(async () => {
+        idp = await startServer({ routes: { '/authorize': (req, res) => respond.redirect(`${appUrl}/logout`)(req, res) } });
+      });
+      afterAll(async () => {
+        await idp.close();
+      });
+      beforeEach(() => {
+        idp.requests.length = 0;
+      });
+
+      it('a page that sends the saved sign-in to another origin is refused before it is loaded: redirected-offsite, no request there or back into /logout', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/sso');
+          expect(site.requests.find((q) => q.url === '/sso')?.headers.cookie).toContain('sj_session'); // positive control: the page was asked, with the session
+          expect(getsOf(site, '/sso')).toBe(0); // by hand only: the browser never loaded it
+          expect(idp.requests).toEqual([]);
+          expect(hits(site, '/logout')).toBe(0);
+          expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-offsite', true]]);
+          expect(outcome.pages.map((p) => p.status)).toEqual([null]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a page whose chain leads into /logout is refused: the logout path is never requested, the report names it, and the page gates', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/bye');
+          expect(site.requests.find((q) => q.url === '/bye')?.headers.cookie).toContain('sj_session');
+          expect(hits(site, '/logout')).toBe(0);
+          expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'unreachable', true]]);
+          expect(outcome.findings[0]!.message).toContain('it redirects to a logout or delete path (/logout)');
+          expect(outcome.pages[0]!.skippedPaths).toEqual(['/logout']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a page whose chain the probe cannot follow to its end (seven redirects) is refused, and the path at its end is never requested', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/long1');
+          expect(hits(site, '/long5')).toBeGreaterThan(0); // positive control: the chain was followed as far as the probe goes
+          expect(hits(site, '/long7')).toBe(0);
+          expect(hits(site, '/logout')).toBe(0);
+          expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'unreachable', true]]);
+          expect(outcome.findings[0]!.message).toContain('its redirect chain could not be followed to its end');
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a chain of five redirects to a plain page is loaded (the most the probe follows, control)', async () => {
+        const site = await appSite();
+        try {
+          // http.headers, not a sign-in: a spec with auth reports a landing on another path as a problem of its own (D181)
+          const { outcome } = await specRun(site, '/five1', { auth: false, headers: true });
+          expect(outcome.findings).toEqual([]);
+          expect(site.requests.find((q) => q.url === '/ok')?.headers['x-bypass']).toBe('k1');
+          expect(getsOf(site, '/ok')).toBeGreaterThan(0);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a spec whose own route looks like a logout path is still loaded: the author chose that page (control)', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/deleted-items');
+          expect(outcome.findings).toEqual([]);
+          expect(getsOf(site, '/deleted-items')).toBeGreaterThan(0);
+          expect(outcome.pages.map((p) => p.status)).toEqual([200]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('http.headers alone are enough: the chain into /logout is refused and the header goes only to the page', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/bye', { auth: false, headers: true });
+          expect(site.requests.find((q) => q.url === '/bye')?.headers['x-bypass']).toBe('k1');
+          expect(hits(site, '/logout')).toBe(0);
+          expect(outcome.findings[0]!.message).toContain('it redirects to a logout or delete path (/logout)');
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a flow pass refuses the same page: the flows are errors, the page gates, and nothing is requested at /logout', async () => {
+        const site = await appSite();
+        try {
+          const { outcome, flowCalls } = await specRun(site, '/bye', { flows: true });
+          expect(site.requests.find((q) => q.url === '/bye')?.headers.cookie).toContain('sj_session'); // positive control
+          expect(hits(site, '/logout')).toBe(0);
+          expect(flowCalls).toEqual([]);
+          expect(outcome.flows.map((f) => [f.flowId, f.status])).toEqual([['buy', 'error']]);
+          expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'unreachable', true]]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a pass with no sign-in and no http access keeps its 0.2 requests: the same page is loaded and no probe is sent (control)', async () => {
+        const site = await appSite();
+        try {
+          const { outcome } = await specRun(site, '/bye', { auth: false });
+          expect(getsOf(site, '/logout')).toBeGreaterThan(0);
+          expect(site.requests.some((q) => q.method === 'HEAD')).toBe(false);
+          expect(outcome.findings).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a crawl that sends http.headers and finds a link to a spec page that leaves the origin refuses it before the load (keepRequested)', async () => {
+        const site = await appSite();
+        try {
+          await fresh();
+          const spec = mkSpec('sso', 'route: /sso2\npurpose: p\nstatus: approved');
+          const outcome = await executeRun(
+            basePlan({
+              mode: 'crawl',
+              baseURL: site.url,
+              specs: [spec],
+              http: { headers: { 'x-bypass': 'k1' } },
+              crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: [], viewports: [1440] },
+            }),
+            { checks: [], log: silentLogger, browser },
+          );
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/ok', '/sso2']); // positive control: the page was crawled
+          expect(site.requests.find((q) => q.url === '/sso2')?.headers['x-bypass']).toBe('k1');
+          expect(getsOf(site, '/sso2')).toBe(0);
+          expect(idp.requests).toEqual([]);
+          expect(outcome.findings.map((f) => [f.target, f.url.endsWith('/sso2')])).toEqual([['redirected-offsite', true]]);
+        } finally {
+          await site.close();
         }
       });
     });

@@ -96,7 +96,8 @@ const noBrowser = async (): Promise<Browser> => {
 };
 
 const login = (f: FakeIo, deps: AuthDeps, name = 'user'): Promise<number> =>
-  runAuthLogin(name, {}, f.io, { launch: noBrowser, ...deps });
+  // no app to ask by hand in a unit test: the redirect chain is asked in auth-verify.browser.test.ts (F4)
+  runAuthLogin(name, {}, f.io, { launch: noBrowser, refuseBeforeLoad: async () => undefined, ...deps });
 
 afterEach(() => {
   vi.useRealTimers();

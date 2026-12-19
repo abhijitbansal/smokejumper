@@ -8,7 +8,9 @@ import {
   httpContextOptions,
   isSameSiteMove,
   NETWORK_IDLE_MS,
+  refuseBeforeLoad,
   sendAccessTo,
+  skipDestructiveHop,
   type StorageState,
 } from '@smokejumper/core';
 import { matchesPathGlobs, type HttpOptions } from '@smokejumper/spec';
@@ -24,7 +26,7 @@ export type VerifyOutcome =
   | { kind: 'unloadable' }
   /** the browser of the check was closed or crashed under it: no answer, and so nothing is saved, file or not */
   | { kind: 'lost' }
-  | { kind: 'unconfirmed'; why: 'did-not-load' | 'error-status' | 'no-browser' | 'unreadable' };
+  | { kind: 'unconfirmed'; why: 'did-not-load' | 'error-status' | 'no-browser' | 'unreadable' | 'unsafe-redirect' };
 
 /** The outcomes that neither pass nor refuse a sign-in. */
 export type NotConfirmed = Extract<VerifyOutcome, { kind: 'skipped' | 'unconfirmed' }>;
@@ -48,6 +50,32 @@ export function shouldVerify(baseURL: string, loginPaths: readonly string[]): bo
   return !matchesPathGlobs(loginPaths, path, { nocase: true });
 }
 
+/**
+ * Null when baseURL's redirect chain, asked with `state` and `http`, ends on its own origin with no logout or delete hop;
+ * else why the page is not loaded. A probe that cannot be made at all is `unseen`, as one that cannot see the chain's end.
+ */
+async function probeBeforeLoad(
+  baseURL: string,
+  state: StorageState,
+  http: HttpOptions | undefined,
+  timeoutMs: number | undefined,
+  refuse: typeof refuseBeforeLoad,
+): Promise<null | 'unsafe-redirect' | 'unseen' | { landed: string }> {
+  try {
+    const refusal = await refuse(baseURL, {
+      ...(http ? { http } : {}),
+      storageState: state,
+      skip: skipDestructiveHop(baseURL),
+      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    });
+    if (refusal === undefined) return null;
+    if (refusal.kind === 'stopped') return 'unsafe-redirect';
+    return refusal.kind === 'left-origin' ? { landed: refusal.landed } : 'unseen';
+  } catch {
+    return 'unseen';
+  }
+}
+
 /** One visit of baseURL in a fresh context of `browser` that holds `state`. */
 export async function verifySignIn(input: {
   browser: Browser;
@@ -58,8 +86,10 @@ export async function verifySignIn(input: {
   /** whether the returned state carries IndexedDB, for a state that was read with it */
   indexedDB?: boolean;
   timeouts?: { navigationMs?: number; networkIdleMs?: number };
+  /** The probe of the redirect chain (default `refuseBeforeLoad`): a unit test with a fake browser has no app to ask. */
+  refuse?: typeof refuseBeforeLoad;
 }): Promise<VerifyOutcome> {
-  const { browser, baseURL, state, loginPaths, http, indexedDB = false, timeouts } = input;
+  const { browser, baseURL, state, loginPaths, http, indexedDB = false, timeouts, refuse = refuseBeforeLoad } = input;
   let context: BrowserContext | undefined;
   try {
     let page: Page;
@@ -73,6 +103,12 @@ export async function verifySignIn(input: {
       // the state itself could not be loaded: it is not saved (D277)
       return { kind: 'unloadable' };
     }
+    // The person's session goes only to a page whose redirect chain was seen to its end: asked by hand first, it never leaves the
+    // origin and never reaches a logout or delete path (F4, D352). The browser would not hand a redirect hop to the guard.
+    const before = await probeBeforeLoad(baseURL, state, http, timeouts?.navigationMs, refuse);
+    if (before === 'unsafe-redirect') return { kind: 'unconfirmed', why: 'unsafe-redirect' };
+    if (before === 'unseen') return wentAway(browser, undefined) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
+    if (before !== null) return { kind: 'refused', ...offsiteRefusal(baseURL, before.landed) };
     let status: number | undefined;
     try {
       status = (await page.goto(baseURL, { waitUntil: 'load', timeout: timeouts?.navigationMs }))?.status();
@@ -111,6 +147,7 @@ export async function verifyBeforeSave(input: {
   loginPaths: readonly string[];
   http?: HttpOptions;
   indexedDB?: boolean;
+  refuse?: typeof refuseBeforeLoad;
 }): Promise<VerifyOutcome> {
   const { launch, ...visit } = input;
   if (!shouldVerify(visit.baseURL, visit.loginPaths)) return { kind: 'skipped' };
@@ -180,6 +217,7 @@ export function warningSentence(outcome: NotConfirmed, origin: string): string {
     'error-status': `saved, but the sign-in was NOT confirmed: ${origin} answered with an HTTP error`,
     'no-browser': `saved, but the sign-in at ${origin} was NOT confirmed: the browser for the check did not start (npx playwright install chromium)`,
     unreadable: `saved, but the sign-in at ${origin} was NOT confirmed: it could not be read back after the check`,
+    'unsafe-redirect': `saved, but the sign-in at ${origin} was NOT confirmed: baseURL redirects to a logout or delete path, which a check with a saved sign-in never requests`,
   };
   return why[outcome.why];
 }
@@ -193,6 +231,7 @@ const NOT_CONFIRMED = {
   ],
   'no-browser': ['the browser for the check did not start', 'install it with: npx playwright install chromium'],
   unreadable: ['the sign-in could not be read back', 'run this again'],
+  'unsafe-redirect': ['baseURL redirects to a logout or delete path, which is never requested', 'give --base-url a page behind the sign-in that does not'],
 } as const;
 
 /** Why a state file that is there was not replaced. */

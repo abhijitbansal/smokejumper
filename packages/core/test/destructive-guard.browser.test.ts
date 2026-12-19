@@ -68,7 +68,11 @@ describe('the destructive-path guard of a pass', () => {
     it('a pass of a spec route that looks destructive loads it: the spec author chose that page', async () => {
       app.requests.length = 0;
       const result = await pass(`${app.url}/deleted-items`, { storageState: stateFile, guardDestructive: true });
-      expect(paths(app)).toEqual(['/deleted-items']);
+      // asked once by hand first (F4, D352: the probe lets the page the pass was given through), then loaded
+      expect(app.requests.map((q) => [q.method, q.url])).toEqual([
+        ['HEAD', '/deleted-items'],
+        ['GET', '/deleted-items'],
+      ]);
       expect(result.page.status).toBe(200);
       expect(result.page.skippedPaths).toBeUndefined();
     });
