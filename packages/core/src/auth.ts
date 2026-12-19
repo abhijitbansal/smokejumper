@@ -1,16 +1,14 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, rename, writeFile } from 'node:fs/promises';
-import { dirname, resolve } from 'node:path';
+import { chmod } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { ConfigError, type ResolvedConfig } from '@smokejumper/spec';
+import { STATE_FILE_MODE, writeStorageState } from './auth-state';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import type { AuthStates } from './types';
 
 type SetupFn = (input: { page: Page; context: BrowserContext; baseURL: string }) => Promise<void>;
-
-/** A saved sign-in is a credential: readable by the owner only (D141). */
-const STATE_FILE_MODE = 0o600;
 
 export function createAuthStates(
   config: Pick<ResolvedConfig, 'auth' | 'root'> & Partial<Pick<ResolvedConfig, 'http'>>,
@@ -52,12 +50,7 @@ export function createAuthStates(
       await sendAccessTo(context, config.http, origin);
       const page = await context.newPage();
       await mod.default({ page, context, baseURL: opts.baseURL });
-      await mkdir(dirname(statePath), { recursive: true });
-      const partial = `${statePath}.${process.pid}.tmp`;
-      // written by us with the final mode, not by Playwright at the process umask and tightened afterwards (F12)
-      const json = JSON.stringify(await context.storageState(), null, 2);
-      await writeFile(partial, json, { mode: STATE_FILE_MODE });
-      await rename(partial, statePath);
+      await writeStorageState(statePath, await context.storageState());
     } finally {
       await context.close();
     }
@@ -84,7 +77,7 @@ export function createAuthStates(
     }
     if (!entry.setup) {
       throw new ConfigError(
-        `auth state "${name}": ${entry.storageState} does not exist and no setup script is configured`,
+        `auth state "${name}": ${entry.storageState} does not exist and no setup script is configured. Run smokejumper auth from-chrome ${name} to save one, or add a setup script`,
       );
     }
     createdThisRun.add(name);
@@ -93,6 +86,7 @@ export function createAuthStates(
   }
 
   return {
+    hasSetup: (name: string): boolean => entryFor(name).setup !== undefined,
     storageStatePath(name: string): Promise<string> {
       let p = pending.get(name);
       if (!p) {

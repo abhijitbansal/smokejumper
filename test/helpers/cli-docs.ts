@@ -9,8 +9,10 @@ export const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 type Program = ReturnType<typeof buildProgram>;
 
 export interface CliSurface {
-  /** Command name -> every flag it accepts: its own, help and the global ones, long and short forms. */
+  /** Command path -> every flag it accepts: its own, help and the global ones, long and short forms. `run`, `skills` (the group) and `skills install` are paths. */
   commands: Map<string, Set<string>>;
+  /** Group name -> its subcommand names, without Commander's implicit help. */
+  groups: Map<string, Set<string>>;
   /** Flags accepted before the command name. */
   global: Set<string>;
   /** Global flags that take a value (`--cwd <dir>`): the next word is the value, not the command. */
@@ -38,8 +40,35 @@ export function cliSurface(): CliSurface {
       .flatMap((option) => [option.long, option.short])
       .filter((flag): flag is string => flag !== undefined);
   const global = new Set(flagsOf(program));
-  const commands = new Map(help.visibleCommands(program).map((cmd) => [cmd.name(), new Set([...flagsOf(cmd), ...global])]));
-  return { commands, global, valued: new Set(flagsOf(program, true)) };
+  const commands = new Map<string, Set<string>>();
+  const groups = new Map<string, Set<string>>();
+  for (const cmd of help.visibleCommands(program)) {
+    commands.set(cmd.name(), new Set([...flagsOf(cmd), ...global]));
+    const subcommands = help.visibleCommands(cmd).filter((sub) => sub.name() !== 'help');
+    if (subcommands.length === 0) continue;
+    groups.set(cmd.name(), new Set(subcommands.map((sub) => sub.name())));
+    for (const sub of subcommands) commands.set(`${cmd.name()} ${sub.name()}`, new Set([...flagsOf(sub), ...global]));
+  }
+  return { commands, groups, global, valued: new Set(flagsOf(program, true)) };
+}
+
+export interface CommandHelp {
+  path: string;
+  help: string;
+}
+
+/**
+ * `--help` at `width` columns of the program (path `''`) and of every command and subcommand but `help`,
+ * in registration order, a group before its subcommands. A path is the words after `smokejumper`: `skills install`.
+ */
+export function commandHelps(width = 80): CommandHelp[] {
+  const helps: CommandHelp[] = [];
+  const walk = (cmd: Program, path: string): void => {
+    helps.push({ path, help: cmd.configureHelp({ helpWidth: width }).helpInformation().trimEnd() });
+    for (const sub of cmd.commands.filter((c) => c.name() !== 'help')) walk(sub, path === '' ? sub.name() : `${path} ${sub.name()}`);
+  };
+  walk(buildProgram(silentIo, () => {}), '');
+  return helps;
 }
 
 export interface Invocation {
@@ -126,13 +155,24 @@ export function checkMarkdown(text: string, file: string, cli: CliSurface): DocC
           i++;
         }
       }
-      const command = words[i];
+      let command = words[i];
       if (command === undefined || !COMMAND_WORD.test(command)) continue;
-      const accepted = cli.commands.get(command);
-      if (accepted === undefined) {
+      if (cli.commands.get(command) === undefined) {
         unknownCommand(line, command, '');
         continue;
       }
+      // A group (`skills`) is followed by a subcommand, whose flags are then checked against the subcommand's own.
+      const subcommands = cli.groups.get(command);
+      const next = words[i + 1];
+      if (subcommands !== undefined && next !== undefined && COMMAND_WORD.test(next)) {
+        if (!subcommands.has(next)) {
+          problem(line, 'command', `${command} ${next}`, `"smokejumper ${command} ${next}" names no subcommand of ${command}; subcommands: ${[...subcommands].join(', ')}.`);
+          continue;
+        }
+        i++;
+        command = `${command} ${next}`;
+      }
+      const accepted = cli.commands.get(command) as Set<string>;
       const flags = words
         .slice(i + 1)
         .map(flagIn)

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A page that gives every object and array a then method after load</title>
+  </head>
+  <body>
+    <main>
+      <h1>Poisoned then</h1>
+      <a href="/basic.html">basic</a>
+    </main>
+    <script>
+      // After the load event, so that navigation succeeds. Playwright awaits a value that a page function returns when it
+      // has a `then` function, so from here on every read that returns an object (or an array) waits for this method to call
+      // back, which it never does. A read that returns a plain value (`true`) is not affected.
+      window.addEventListener('load', () => {
+        setTimeout(() => {
+          const kind = new URLSearchParams(location.search).get('on') === 'array' ? Array : Object;
+          kind.prototype.then = function () {};
+        }, 0);
+      });
+    </script>
+  </body>
+</html>

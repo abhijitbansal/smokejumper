@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { gate, lintManifest, scoreCliRun, scoreRun, type EvalFinding, type ManifestItem, type ScorePage } from '../scripts/eval-score.ts';
+import { PERF_RULES } from '../packages/spec/src/perf.ts';
+import { PERF_RULE_IDS, gate, gatePerf, lintHeldOutPerf, lintManifest, scoreCliRun, scorePerf, scoreRun, type EvalFinding, type ManifestItem, type ScorePage } from '../scripts/eval-score.ts';
 
 const bug = (over: Partial<ManifestItem> = {}): ManifestItem => ({
   id: 'bug-overflow',
@@ -50,6 +51,12 @@ const report = (findings: EvalFinding[], exitCode = 1, pages: ScorePage[] = ROUT
   summary: { exitCode, budgetExhausted },
 });
 const opts = { mode: 'crawl' as const, flows: false, model: false };
+// perf findings are advisory: never gating, never carrying a selector; the rule id is in details
+const perfFinding = (over: Partial<EvalFinding> = {}): EvalFinding =>
+  finding({ source: 'perf', gating: false, selector: undefined, message: 'x', details: { ruleId: 'large-js' }, ...over });
+const perfBug = (over: Partial<ManifestItem> = {}): ManifestItem => bug({ id: 'bug-perf', check: 'perf', match: { rule: 'large-js' }, ...over });
+const perfTrap = (over: Partial<ManifestItem> = {}): ManifestItem =>
+  trap({ id: 'trap-perf', route: '/', check: 'perf', match: { rule: 'unused-js' }, ...over });
 
 describe('scoreRun', () => {
   it('counts a finding that matches a bug toward recall', () => {
@@ -556,8 +563,147 @@ describe('lintManifest', () => {
     });
   });
 
+  describe('perf items', () => {
+    const rules =
+      'oversized-image, uncompressed-text, no-cache-static, large-js, heavy-page, slow-api, render-blocking, lazy-offscreen, unused-js, budget-lcp, budget-cls, budget-transfer, budget-requests';
+
+    it.each([
+      ['no match.rule', perfBug({ match: { messageIncludes: 'x' } })],
+      ['an unknown rule', perfBug({ match: { rule: 'huge-js' } })],
+      ['a trap with no match.rule', perfTrap({ id: 'bug-perf', match: {} })],
+    ])('rejects a perf item with %s', (_name, item) => {
+      expect(lintManifest([item])).toEqual([`manifest item bug-perf: a perf item needs match.rule, one of ${rules}`]);
+    });
+
+    it('lists exactly the rule ids the perf check can report, in the order of the spec package', () => {
+      expect(PERF_RULE_IDS).toEqual([...PERF_RULES]);
+    });
+
+    it('accepts a perf bug and a perf trap that name one of the 13 rules, and a clean control', () => {
+      const budget = perfBug({ id: 'bug-budget', match: { rule: 'budget-requests' } });
+      expect(lintManifest([perfBug(), perfTrap(), budget, clean()])).toEqual([]);
+    });
+  });
+
   it('accepts the buggy-shop manifest, as eval lints it at run time', () => {
     const file = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'buggy-shop', 'manifest.json');
     expect(lintManifest(JSON.parse(readFileSync(file, 'utf8')) as ManifestItem[])).toEqual([]);
+  });
+});
+
+describe('lintHeldOutPerf', () => {
+  it('names every perf item of the held-out manifest, and nothing else', () => {
+    expect(lintHeldOutPerf([bug(), perfBug({ id: 'bug-perf' }), clean(), perfTrap({ id: 'trap-perf' })])).toEqual([
+      'held-out-vite does not score perf; remove bug-perf',
+      'held-out-vite does not score perf; remove trap-perf',
+    ]);
+    expect(lintHeldOutPerf([bug(), trap(), clean()])).toEqual([]);
+  });
+});
+
+describe('perf findings are scored apart from the gate', () => {
+  it('scoreRun leaves a perf finding out of false positives and of clean-route findings', () => {
+    const s = scoreRun(report([finding(), perfFinding({ route: '/login' })]), [bug(), clean()], opts);
+    expect(s).toMatchObject({ falsePositives: [], cleanRouteFindings: 0, cleanRouteHits: [] });
+    expect(gate(s).pass).toBe(true);
+  });
+
+  it('scoreRun does not count a perf manifest item toward recall', () => {
+    const s = scoreRun(report([finding()]), [bug(), perfBug()], opts);
+    expect(s).toMatchObject({ applicable: 1, found: ['bug-overflow'], missed: [], recall: 1 });
+  });
+
+  it('scoreRun does not list a perf trap or bug as unvisited', () => {
+    const pages = ROUTES.filter((r) => r !== '/').map((r) => pass(r));
+    const s = scoreRun(report([finding()], 1, pages), [bug(), perfTrap({ route: '/perf/ok' })], opts);
+    expect(s.unvisited).toEqual([]);
+  });
+
+  describe('scorePerf', () => {
+    it('counts a non-gating perf finding on the planted route as found', () => {
+      const s = scorePerf(report([perfFinding()]), [perfBug()], 'crawl');
+      expect(s).toMatchObject({ applicable: 1, found: ['bug-perf'], missed: [], recall: 1, falsePositives: [], trapHits: [], unreached: [] });
+    });
+
+    it('counts a baseline finding on any viewport set as found: only content decides', () => {
+      const s = scorePerf(report([perfFinding({ status: 'baseline', viewports: [1440] })]), [perfBug({ viewports: [375] })], 'crawl');
+      expect(s).toMatchObject({ found: ['bug-perf'], recall: 1 });
+    });
+
+    it.each([
+      ['a suppressed finding', perfFinding({ status: 'suppressed' }), 0],
+      ['a wrong rule', perfFinding({ details: { ruleId: 'unused-js' } }), 1],
+      ['a wrong route', perfFinding({ route: '/cart' }), 1],
+    ])('does not count %s', (_name, f, falsePositives) => {
+      const s = scorePerf(report([f]), [perfBug()], 'crawl');
+      expect(s).toMatchObject({ applicable: 1, found: [], missed: ['bug-perf'], recall: 0 });
+      expect(s.falsePositives).toHaveLength(falsePositives);
+    });
+
+    it('reports an unplanted perf finding as a false positive and names the trap it hit', () => {
+      const f = perfFinding({ route: '/', details: { ruleId: 'unused-js' } });
+      const s = scorePerf(report([f]), [perfTrap()], 'crawl');
+      expect(s.falsePositives).toEqual([f]);
+      expect(s.trapHits).toEqual(['trap-perf']);
+    });
+
+    it('reports a perf finding on a clean control route as a false positive', () => {
+      const f = perfFinding({ route: '/login' });
+      const s = scorePerf(report([f]), [perfBug(), clean()], 'crawl');
+      expect(s.falsePositives).toEqual([f]);
+      expect(s.trapHits).toEqual([]);
+    });
+
+    it('ignores findings of other checks and items of other modes', () => {
+      const s = scorePerf(report([finding()]), [bug(), perfBug({ modes: ['run'] })], 'crawl');
+      expect(s).toMatchObject({ applicable: 0, found: [], missed: [], recall: 1, falsePositives: [], trapHits: [] });
+    });
+
+    it('does not treat a finding that matches a planted item of another mode as planted', () => {
+      const s = scorePerf(report([perfFinding()]), [perfBug({ modes: ['run'] })], 'crawl');
+      expect(s.falsePositives).toHaveLength(1);
+    });
+
+    it('lists a perf bug and a perf trap whose route no completed page pass reached', () => {
+      const pages = [pass('/'), pass('/perf/bug', { status: null }), pass('/perf/skip', { skipped: 'time' }), pass('/perf/threw', { incomplete: ['perf'] })];
+      const items = [
+        perfTrap({ id: 'trap-null', route: '/perf/bug' }),
+        perfBug({ id: 'bug-skipped', route: '/perf/skip' }),
+        perfTrap({ id: 'trap-threw', route: '/perf/threw' }),
+        perfTrap({ id: 'trap-ok', route: '/' }),
+        perfTrap({ id: 'trap-other-mode', route: '/perf/elsewhere', modes: ['run'] }),
+      ];
+      expect(scorePerf(report([], 1, pages), items, 'crawl').unreached).toEqual(['trap-null', 'bug-skipped', 'trap-threw']);
+    });
+  });
+
+  describe('gatePerf', () => {
+    it('passes a run that found every planted item with no false positive', () => {
+      expect(gatePerf(scorePerf(report([perfFinding()]), [perfBug(), perfTrap()], 'crawl'))).toEqual({ pass: true, reasons: [] });
+    });
+
+    it('fails on a miss and on a false positive, with the reasons in order', () => {
+      const f = perfFinding({ route: '/', details: { ruleId: 'unused-js' } });
+      const g = gatePerf(scorePerf(report([f]), [perfBug(), perfTrap()], 'crawl'));
+      expect(g).toEqual({
+        pass: false,
+        reasons: ['perf recall 0%, missed: bug-perf', '1 perf false positive(s), trap hits: trap-perf: unused-js / x'],
+      });
+    });
+
+    it('names a false positive that hit no trap without a trap list', () => {
+      const f = perfFinding({ route: '/cart' });
+      expect(gatePerf(scorePerf(report([f]), [], 'crawl')).reasons).toEqual(['1 perf false positive(s): large-js /cart x']);
+    });
+
+    it('lists a perf trap whose route no page pass completed, and fails on it', () => {
+      const trapOnOk = perfTrap({ route: '/perf/ok' });
+      const unreached = scorePerf(report([]), [trapOnOk], 'crawl');
+      expect(unreached.unreached).toEqual(['trap-perf']);
+      expect(gatePerf(unreached)).toEqual({ pass: false, reasons: ['perf item(s) not reached: trap-perf'] });
+      const reached = scorePerf(report([], 1, [pass('/perf/ok')]), [trapOnOk], 'crawl');
+      expect(reached.unreached).toEqual([]);
+      expect(gatePerf(reached).pass).toBe(true);
+    });
   });
 });

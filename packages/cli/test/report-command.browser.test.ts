@@ -51,13 +51,13 @@ describe('report command', () => {
     expect(listed).toEqual([many[6], many[5], many[4], many[3], many[2]]);
   });
 
-  it('a run directory without report.html is unknown too (a path in the id is rejected)', async () => {
+  it('a run directory without report.html is unknown, and a typed path without one says so', async () => {
     const cwd = await projectWithRuns(ids, ids[2]);
     await mkdir(join(cwd, '.smokejumper', 'runs', 'empty'), { recursive: true });
     expect((await runCli(['report', 'empty', '--print'], { cwd })).code).toBe(2);
     const traversal = await runCli(['report', '../..', '--print'], { cwd });
     expect(traversal.code).toBe(2);
-    expect(traversal.stderr).toContain('unknown run');
+    expect(traversal.stderr).toContain('no report.html in ');
   });
 
   it('exits 2 when there are no runs yet', async () => {

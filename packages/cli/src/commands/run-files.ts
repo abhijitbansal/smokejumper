@@ -1,0 +1,172 @@
+import { randomUUID } from 'node:crypto';
+import { lstat, mkdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { ReportSchema, type Report } from '@smokejumper/core';
+import type { Io } from '../io';
+import { firstLine, plainLine } from '../text';
+import { isInside } from './review-paths';
+
+const SCHEMA_ISSUES_SHOWN = 5;
+
+// C0 controls (newline and ESC included) and DEL: a run directory that holds one breaks the commands a pack prints
+const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+
+export const usageError = (io: Io, message: string): number => {
+  io.err(`error: ${message}\n`);
+  return 2;
+};
+
+/**
+ * `is not valid JSON`, with the line and column of the first problem when the parser says where it is. Never the parser's
+ * own message: it quotes a snippet of the file, and a file given by mistake (a `.env`) must not be echoed to a log (D233).
+ */
+export function notJson(text: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  // anchored to the end: the snippet form of the message quotes the file, which may itself say "JSON at position 2"
+  const at = /JSON at position (\d+)(?: \(line \d+ column \d+\))?$/.exec(message);
+  const position = at !== null ? Number(at[1]) : /^Unexpected end of JSON input$/.test(message) ? text.length : undefined;
+  if (position === undefined || position > text.length) return 'is not valid JSON';
+  const before = text.slice(0, position);
+  return `is not valid JSON (line ${before.split('\n').length}, column ${position - before.lastIndexOf('\n')})`;
+}
+
+/** The largest file of a run folder that `readRunFile` reads (the limit `analyze` puts on a request log). */
+export const MAX_RUN_FILE_BYTES = 20 * 1024 * 1024;
+
+/**
+ * The text of the file `rel` of the run `runDir`, which may be a downloaded artifact or a hand edit (D270): refused, with an
+ * error that says why, when the file is a symbolic link or not a regular file, is over `MAX_RUN_FILE_BYTES`, or has a real
+ * path outside the real path of `runDir` (a link in a folder above it). A missing file throws the `ENOENT` of `lstat`, so
+ * a caller can tell "missing" from "refused". Never reads through a link, so what a link points at is not copied into an output.
+ */
+export async function readRunFile(runDir: string, rel: string): Promise<string> {
+  const file = join(runDir, rel);
+  const info = await lstat(file);
+  if (info.isSymbolicLink()) throw new Error('it is a symbolic link; smokejumper does not read through links in a run folder');
+  if (!info.isFile()) throw new Error('it is not a regular file');
+  if (info.size > MAX_RUN_FILE_BYTES) throw new Error('it is larger than 20 MB');
+  const real = await realpath(file);
+  if (!isInside(await realpath(runDir), real)) throw new Error('it is not inside the run folder');
+  return readFile(real, 'utf8');
+}
+
+export async function readReport(dir: string): Promise<{ report: Report; raw: Record<string, unknown> } | { error: string }> {
+  const file = join(dir, 'report.json');
+  let text: string;
+  try {
+    text = await readRunFile(dir, 'report.json');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { error: `no report.json in ${dir}` };
+    return { error: `cannot read ${plainLine(file)}: ${plainLine(firstLine((e as Error).message))}` };
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return { error: `${plainLine(file)} ${notJson(text, e)}` };
+  }
+  const parsed = ReportSchema.safeParse(raw);
+  if (parsed.success) return { report: parsed.data, raw: raw as Record<string, unknown> };
+  const issues = parsed.error.issues.slice(0, SCHEMA_ISSUES_SHOWN).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);
+  const more = parsed.error.issues.length - issues.length;
+  return { error: `${file} does not match the report schema: ${issues.join('; ')}${more > 0 ? `; and ${more} more` : ''}` };
+}
+
+/**
+ * Writes every text to a temporary file in `dir`, then renames each over its file, so a failed write (a full disk)
+ * never leaves a half-written `report.json`; a temporary file that is left over is removed. The renames are one after
+ * the other: a failure at the second leaves the first replaced, and the same `--ingest` again repairs it.
+ */
+export async function replaceFiles(dir: string, files: ReadonlyArray<readonly [name: string, text: string]>): Promise<void> {
+  const temps = files.map(([name]) => join(dir, `.${name}.${randomUUID()}.tmp`));
+  try {
+    // `wx`: a temporary file is always new; an entry already at that name (a link included) is an error, not written through
+    await Promise.all(files.map(([, text], i) => writeFile(temps[i] as string, text, { flag: 'wx' })));
+    for (const [i, [name]] of files.entries()) await rename(temps[i] as string, join(dir, name));
+  } finally {
+    await Promise.all(temps.map((temp) => rm(temp, { force: true })));
+  }
+}
+
+/** The stderr line for each answer file `writeRunFiles` removed. */
+export const removedAnswerWarning = (path: string): string =>
+  `warning: ${plainLine(path)} was a symbolic link, a pipe or a hard link, not a plain file of this run; it was removed, so an answer written there stays in the run folder\n`;
+
+/** `removed`: the paths of the answer files (`writeRunFiles`' last argument) that were not plain files and were taken away. */
+export type RunFilesWrite = { ok: true; removed: string[] } | { ok: false; message: string };
+
+/** The folder `subdir` of a run, made when it is missing, or why it cannot be written to: a link, not a folder, or a real path outside the run. */
+async function runSubdir(runDir: string, realRun: string, subdir: string): Promise<{ ok: true; dir: string } | { ok: false; message: string }> {
+  if (subdir === '') return { ok: true, dir: realRun };
+  const target = join(runDir, subdir);
+  try {
+    await mkdir(target);
+  } catch (e) {
+    // an existing entry (a folder, a file or a link) is checked below; any other failure is a real one
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+  }
+  const info = await lstat(target);
+  if (info.isSymbolicLink()) return { ok: false, message: `${plainLine(target)} is a symbolic link; smokejumper does not write through links in a run folder` };
+  if (!info.isDirectory()) return { ok: false, message: `${plainLine(target)} is not a folder; smokejumper cannot write its files there` };
+  // A second guard: `subdir` is one name that `lstat` just showed to be a real folder, so its real path is under the real path of
+  // the run and this cannot fail today (no test reaches it). It keeps the rule if `subdir` ever has several names.
+  const real = await realpath(target);
+  if (!isInside(realRun, real)) {
+    return { ok: false, message: `${plainLine(target)} is outside the run folder ${plainLine(runDir)}; smokejumper does not write there` };
+  }
+  return { ok: true, dir: real };
+}
+
+/** A name of `files` that is a folder: a rename over it fails half way, so it is refused before anything is written. */
+async function folderAmong(dir: string, names: readonly string[]): Promise<string | null> {
+  for (const name of names) {
+    const info = await lstat(join(dir, name)).catch(() => null);
+    if (info?.isDirectory() === true) return name;
+  }
+  return null;
+}
+
+/**
+ * Writes `files` into the folder `subdir` of the run `runDir` (`''` for the run folder itself) without following a symbolic
+ * link (D270): the run folder may be a downloaded artifact or a hand edit. `subdir` is made when it is missing; it is refused
+ * when it is a link, is not a folder, or has a real path outside the real path of `runDir`, and a file name that is a folder is
+ * refused too; then nothing is written. Each file is written to a temporary file and renamed over its name (`replaceFiles`),
+ * so a file that is a link is replaced by a regular file and what it pointed at is not written. A `runDir` that is itself a
+ * link is followed: the user named it, and every check is against its real path.
+ *
+ * `answerFiles` are names in the folder that smokejumper does not write but tells an agent to write (`answer.json`, D272). An
+ * entry there that is a symbolic link, a pipe or another special file, or a regular file with a second hard link, is removed
+ * (removing it touches nothing outside the run), so the agent's `writeFile` makes a new file of the run and never follows a
+ * planted link out of it; a plain file stays (it may be the agent's earlier answer) and a folder is refused like a file name
+ * that is a folder.
+ */
+export async function writeRunFiles(
+  runDir: string,
+  subdir: string,
+  files: ReadonlyArray<readonly [name: string, text: string]>,
+  answerFiles: readonly string[] = [],
+): Promise<RunFilesWrite> {
+  const target = await runSubdir(runDir, await realpath(runDir), subdir);
+  if (!target.ok) return target;
+  const folder = await folderAmong(target.dir, [...files.map(([name]) => name), ...answerFiles]);
+  if (folder !== null) return { ok: false, message: `${plainLine(join(runDir, subdir, folder))} is a folder; smokejumper cannot replace it with a file` };
+  await replaceFiles(target.dir, files);
+  const removed: string[] = [];
+  for (const name of answerFiles) {
+    const info = await lstat(join(target.dir, name)).catch(() => null);
+    if (info === null || (info.isFile() && info.nlink === 1)) continue;
+    await unlink(join(target.dir, name));
+    removed.push(join(runDir, subdir, name));
+  }
+  return { ok: true, removed };
+}
+
+/**
+ * The message `review` prints for a run directory that holds a control character, or null. A pack names the path in a shell
+ * block and in lines of its Markdown: a newline would break them.
+ */
+export function runDirProblem(dir: string): string | null {
+  return CONTROL_CHARACTER.test(dir)
+    ? `the run directory ${plainLine(dir)} holds a control character (a newline, a tab or similar); rename it, or change runsDir or --cwd to a path that has none`
+    : null;
+}

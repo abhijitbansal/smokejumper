@@ -271,12 +271,14 @@ describe('action.yml shape', () => {
     }
   });
 
-  it('exposes the exit code, the run id and the report path as outputs of the run step', () => {
+  // GitHub expressions have no replace function, so a later job cannot derive the artifact name from run-id.
+  it('exposes the exit code, the run id, the artifact name and the report path as outputs of the run step', () => {
     const { action } = loadAction() as { action: Action & { outputs?: Record<string, { description?: string; value?: string }> } };
-    expect(Object.keys(action.outputs ?? {}).sort()).toEqual(['exit-code', 'report', 'run-id']);
+    expect(Object.keys(action.outputs ?? {}).sort()).toEqual(['artifact-name', 'exit-code', 'report', 'run-id']);
     expect(Object.fromEntries(Object.entries(action.outputs ?? {}).map(([k, v]) => [k, v.value]))).toEqual({
       'exit-code': '${{ steps.run.outputs.exit-code }}',
       'run-id': '${{ steps.run.outputs.run-id }}',
+      'artifact-name': '${{ steps.run.outputs.artifact-name }}',
       report: '${{ steps.run.outputs.report }}',
     });
     for (const [name, output] of Object.entries(action.outputs ?? {})) expect(output.description, `outputs.${name}.description`).toMatch(/\S/);
@@ -347,15 +349,15 @@ describe('pull_request_target warning', () => {
   });
 });
 
-// docs/releasing.md tags v0.1.0 before publish, and that tag holds the untested action/ folder (D196): an example that
-// pinned the Action to it would point users at code that never ran on a runner.
+// docs/releasing.md tags each release before publish (v0.1.0, then v0.2.0), and those tags hold the untested action/
+// folder (D196): an example that pinned the Action to one would point users at code that never ran on a runner.
 describe('Action examples', () => {
   it.each([
     ['docs/action.md', join(root, 'docs', 'action.md')],
     ['action/README.md', join(root, 'action', 'README.md')],
-  ])('%s pins no example to the v0.1.0 release tag and says a later tag will carry the tested Action', (_name, file) => {
+  ])('%s pins no example to the v0.1.0 or v0.2.0 release tag and says a later tag will carry the tested Action', (_name, file) => {
     const text = readFileSync(file, 'utf8');
-    expect(text).not.toMatch(/smokejumper\/action@v0\.1\.0/);
+    expect(text).not.toMatch(/smokejumper\/action@v0\.[12]\.0/);
     expect(text).toContain('smokejumper/action@<release-tag>');
     expect(text).toMatch(/first tested Action will ship under a later tag/);
   });
@@ -436,6 +438,8 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
         '  printf "{\\"schemaVersion\\":1}\\n" > "$runs/$FAKE_RUN_ID/report.json"',
         '  printf "%s\\n" "$FAKE_RUN_ID" > "$runs/latest.txt"',
         'fi',
+        // a latest.txt of the test's own making (a pointer the CLI would never write), over the one above
+        'if [ -n "${FAKE_LATEST:-}" ]; then printf "%s\\n" "$FAKE_LATEST" > "${FAKE_RUNS_DIR:-.smokejumper/runs}/latest.txt"; fi',
         'if [ -n "${FAKE_STDOUT:-}" ]; then printf "{\\"schemaVersion\\":1}\\n"; fi',
         'echo "smokejumper (fake) exit ${FAKE_EXIT:-0}" >&2',
         'exit "${FAKE_EXIT:-0}"',
@@ -591,8 +595,40 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(parseOutputs(outputFile)).toEqual({
         'exit-code': '1',
         'run-id': '20261203-150000-ab12',
+        'artifact-name': 'smokejumper-20261203-150000-ab12',
         report: join(work, '.smokejumper/runs/20261203-150000-ab12/report.json'),
       });
+    });
+
+    it('finds a named run, whose latest.txt holds <name>/<id>, and names an artifact without a slash', async () => {
+      const ref = 'pr-42/20261213-101500-a1b2';
+      const ran = await runStepScript('run', { extraEnv: { FAKE_RUN_ID: ref } });
+      expect(ran.code).toBe(0);
+      expect(parseOutputs(outputFile)).toEqual({
+        'exit-code': '0',
+        'run-id': ref,
+        'artifact-name': 'smokejumper-pr-42-20261213-101500-a1b2',
+        report: join(work, `.smokejumper/runs/${ref}/report.json`),
+      });
+    });
+
+    it.each([
+      ['a path out of the group', 'pr-42/../x'],
+      ['three segments', 'pr-42/20261213-101500-a1b2/x'],
+      ['an absolute path', '/etc'],
+      ['a trailing slash', 'pr-42/'],
+      ['a leading slash on the id', '/20261213-101500-a1b2'],
+      ['a dot group', './x'],
+      ['a space', 'pr 42/x'],
+    ])('records no run id for a latest.txt that holds %s, however a report sits there', async (_what, latest) => {
+      // a report where each hostile pointer would lead, so only the pointer check stands between it and an output
+      for (const d of ['x', 'pr-42/x', 'pr-42/20261213-101500-a1b2']) {
+        mkdirSync(join(work, '.smokejumper/runs', d), { recursive: true });
+        writeFileSync(join(work, '.smokejumper/runs', d, 'report.json'), '{}\n');
+      }
+      const ran = await runStepScript('run', { extraEnv: { FAKE_LATEST: latest, FAKE_RUNS_DIR: '.smokejumper/runs' } });
+      expect(ran.code).toBe(0);
+      expect(parseOutputs(outputFile)).toEqual({ 'exit-code': '0' });
     });
 
     it('finds the run in the runs-dir input, not in a hardcoded folder', async () => {
@@ -604,6 +640,7 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       expect(parseOutputs(outputFile)).toEqual({
         'exit-code': '0',
         'run-id': '20261204-100000-cd34',
+        'artifact-name': 'smokejumper-20261204-100000-cd34',
         report: join(work, 'out/runs/20261204-100000-cd34/report.json'),
       });
     });
@@ -965,7 +1002,8 @@ describe('steps (scripts executed with bash, no network beyond loopback)', () =>
       const lines = String(upload.with?.path).split('\n').filter((l) => l.trim() !== '');
       expect(lines[0]).toBe('${{ inputs.working-directory }}/${{ inputs.runs-dir }}/${{ steps.run.outputs.run-id }}/');
       expect(String(upload.with?.['include-hidden-files'])).toBe('true');
-      expect(upload.with?.name).toBe('smokejumper-${{ steps.run.outputs.run-id }}');
+      // the artifact name has no `/`, which a named run's id (`<name>/<id>`) has
+      expect(upload.with?.name).toBe('${{ steps.run.outputs.artifact-name }}');
       expect(upload.with?.['retention-days']).toBe('${{ inputs.retention-days }}');
     });
 

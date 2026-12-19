@@ -1,0 +1,445 @@
+import { redactText, type PerfFindingDetails, type RequestLogEntry } from '@smokejumper/core';
+import { DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfAuditId, type PerfBudgets, type PerfRuleId, type PerfThresholds } from '@smokejumper/spec';
+
+export interface PerfIssue {
+  ruleId: PerfRuleId;
+  severity: 'info' | 'low' | 'medium';
+  target: string;
+  message: string;
+  actual: number;
+  threshold: number;
+  unit: PerfFindingDetails['unit'];
+  url?: string;
+  /** pathname and search of the resource, for `checks.perf.ignore` globs */
+  path?: string;
+  selector?: string;
+}
+
+/** What one page pass measured, for the budgets. `lcpMs` is null when the browser reported no Largest Contentful Paint. */
+export interface BudgetMeasured {
+  lcpMs: number | null;
+  cls: number;
+  transferBytes: number;
+  requests: number;
+}
+
+export interface AuditOptions {
+  origin: string;
+  apiOrigins: readonly string[];
+  devServer: boolean;
+  thresholds: PerfThresholds;
+}
+
+const BYTES_PER_KB = 1024;
+const TEXT_TYPES = new Set([
+  'application/javascript',
+  'application/x-javascript',
+  'application/json',
+  'application/xml',
+  'application/manifest+json',
+  'image/svg+xml',
+]);
+const STATIC_TYPES = new Set(['script', 'stylesheet', 'image', 'font', 'media']);
+
+const kb = (bytes: number): string => (bytes / BYTES_PER_KB).toFixed(1);
+
+/** An entry with its URL read: `path` for globs, `label` for targets and messages (the D211 convention). */
+interface Located {
+  entry: RequestLogEntry;
+  url: URL;
+  /** the page's origin or one of `apiOrigins` */
+  own: boolean;
+  path: string;
+  label: string;
+}
+
+function locate(entry: RequestLogEntry, opts: Pick<AuditOptions, 'origin' | 'apiOrigins'>): Located | null {
+  let url: URL;
+  try {
+    url = new URL(entry.url);
+  } catch {
+    return null;
+  }
+  const path = url.pathname + url.search;
+  return {
+    entry,
+    url,
+    own: url.origin === opts.origin || opts.apiOrigins.includes(url.origin),
+    path,
+    // another origin names its host, without the scheme: `normalizeTarget` strips a leading `scheme://host`, which
+    // would give it the fingerprint of the same path on the page's own origin (D211)
+    label: (url.origin === opts.origin ? '' : url.host) + path,
+  };
+}
+
+const succeeded = (e: RequestLogEntry): boolean => e.status !== undefined && e.status >= 200 && e.status <= 299;
+
+function mediaType(contentType: string): string {
+  return (contentType.split(';')[0] ?? '').trim().toLowerCase();
+}
+
+function isTextType(contentType: string): boolean {
+  const type = mediaType(contentType);
+  if (type === 'text/event-stream') return false;
+  return type.startsWith('text/') || TEXT_TYPES.has(type) || type.endsWith('+json') || type.endsWith('+xml');
+}
+
+function isUncompressed(contentEncoding: string | undefined): boolean {
+  const encoding = (contentEncoding ?? '').trim().toLowerCase();
+  return encoding === '' || encoding === 'identity';
+}
+
+function hasDirective(cacheControl: string, directive: string): boolean {
+  return cacheControl.split(',').some((part) => (part.split('=')[0] ?? '').trim().toLowerCase() === directive);
+}
+
+type Audit = (located: Located[], all: readonly RequestLogEntry[], opts: AuditOptions) => PerfIssue[];
+
+const uncompressedText: Audit = (located, _all, { thresholds }) => {
+  const threshold = thresholds.uncompressedTextMinKb * BYTES_PER_KB;
+  const issues: PerfIssue[] = [];
+  for (const { entry, own, path, label } of located) {
+    if (!own || !succeeded(entry) || entry.fromCache === true) continue;
+    if (entry.bodyBytes === undefined || entry.bodyBytes <= threshold) continue;
+    if (entry.contentType === undefined || !isTextType(entry.contentType) || !isUncompressed(entry.contentEncoding)) continue;
+    issues.push({
+      ruleId: 'uncompressed-text',
+      severity: 'low',
+      target: `uncompressed-text ${label}`,
+      message: `${label} (${mediaType(entry.contentType)}, ${kb(entry.bodyBytes)} KB) was sent without compression`,
+      actual: entry.bodyBytes,
+      threshold,
+      unit: 'bytes',
+      url: entry.url,
+      path,
+    });
+  }
+  return issues;
+};
+
+const noCacheStatic: Audit = (located) => {
+  const issues: PerfIssue[] = [];
+  for (const { entry, own, path, label } of located) {
+    if (!own || !succeeded(entry) || entry.method !== 'GET' || !STATIC_TYPES.has(entry.resourceType)) continue;
+    const header = (entry.cacheControl ?? '').trim();
+    const missing = header === '';
+    if (!missing && !hasDirective(header, 'no-store')) continue;
+    issues.push({
+      ruleId: 'no-cache-static',
+      severity: 'info',
+      target: `no-cache-static ${label}`,
+      message: missing ? `${label} has no Cache-Control header` : `${label} is served with Cache-Control: no-store`,
+      actual: entry.transferBytes ?? entry.bodyBytes ?? 0,
+      threshold: 0,
+      unit: 'bytes',
+      url: entry.url,
+      path,
+    });
+  }
+  return issues;
+};
+
+const largeJs: Audit = (located, _all, { thresholds }) => {
+  const threshold = thresholds.largeJsKb * BYTES_PER_KB;
+  const issues: PerfIssue[] = [];
+  for (const { entry, path, label } of located) {
+    if (!succeeded(entry) || entry.resourceType !== 'script') continue;
+    if (entry.transferBytes === undefined || entry.transferBytes <= threshold) continue;
+    issues.push({
+      ruleId: 'large-js',
+      severity: 'low',
+      target: `large-js ${label}`,
+      message: `${label} transfers ${kb(entry.transferBytes)} KB of JavaScript (over ${thresholds.largeJsKb} KB)`,
+      actual: entry.transferBytes,
+      threshold,
+      unit: 'bytes',
+      url: entry.url,
+      path,
+    });
+  }
+  return issues;
+};
+
+/** Counts every entry, whatever its status or origin: the page's cost is what the browser downloaded. */
+const heavyPage: Audit = (_located, all, { thresholds }) => {
+  const threshold = thresholds.heavyPageKb * BYTES_PER_KB;
+  const total = all.reduce((sum, e) => sum + (e.transferBytes ?? 0), 0);
+  if (total <= threshold) return [];
+  return [
+    {
+      ruleId: 'heavy-page',
+      severity: 'low',
+      target: 'heavy-page',
+      message: `The page transfers ${kb(total)} KB in ${all.length} requests (over ${thresholds.heavyPageKb} KB)`,
+      actual: total,
+      threshold,
+      unit: 'bytes',
+    },
+  ];
+};
+
+const slowApi: Audit = (located, _all, { thresholds }) => {
+  const issues: PerfIssue[] = [];
+  for (const { entry, own, path, label } of located) {
+    if (!own || (entry.resourceType !== 'fetch' && entry.resourceType !== 'xhr')) continue;
+    if (entry.failure !== undefined || entry.status === undefined) continue;
+    if (entry.ms === undefined || entry.ms <= thresholds.slowApiMs) continue;
+    issues.push({
+      ruleId: 'slow-api',
+      severity: 'low',
+      target: `slow-api ${entry.method} ${label}`,
+      message: `${entry.method} ${label} took ${entry.ms} ms (over ${thresholds.slowApiMs} ms)`,
+      actual: entry.ms,
+      threshold: thresholds.slowApiMs,
+      unit: 'ms',
+      url: entry.url,
+      path,
+    });
+  }
+  return issues;
+};
+
+const renderBlocking: Audit = (located, _all, { thresholds }) => {
+  const cssThreshold = thresholds.renderBlockingCssKb * BYTES_PER_KB;
+  const issues: PerfIssue[] = [];
+  for (const { entry, path, label } of located) {
+    if (!succeeded(entry) || entry.renderBlocking !== true) continue;
+    const base = { ruleId: 'render-blocking', severity: 'info', target: `render-blocking ${label}`, unit: 'bytes', url: entry.url, path } as const;
+    if (entry.resourceType === 'script') {
+      issues.push({ ...base, message: `${label} is a render-blocking script in the head`, actual: entry.transferBytes ?? 0, threshold: 0 });
+    } else if (entry.resourceType === 'stylesheet' && entry.transferBytes !== undefined && entry.transferBytes > cssThreshold) {
+      issues.push({
+        ...base,
+        message: `${label} is a render-blocking stylesheet of ${kb(entry.transferBytes)} KB (over ${thresholds.renderBlockingCssKb} KB)`,
+        actual: entry.transferBytes,
+        threshold: cssThreshold,
+      });
+    }
+  }
+  return issues;
+};
+
+/** The audits that read the request log, by rule id. The image and coverage audits read the page and live elsewhere. */
+const AUDITS: ReadonlyArray<readonly [PerfAuditId, Audit]> = [
+  ['uncompressed-text', uncompressedText],
+  ['no-cache-static', noCacheStatic],
+  ['large-js', largeJs],
+  ['heavy-page', heavyPage],
+  ['slow-api', slowApi],
+  ['render-blocking', renderBlocking],
+];
+
+export interface ImageSample {
+  src: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  renderedWidth: number;
+  renderedHeight: number;
+  top: number;
+  lazy: boolean;
+  selector: string;
+}
+
+const byTarget = (a: PerfIssue, b: PerfIssue): number => (a.target < b.target ? -1 : a.target > b.target ? 1 : 0);
+
+/** The same target twice gives one issue, the one with the larger `actual`; the result is ordered by target. */
+function uniqueByTarget(issues: readonly PerfIssue[]): PerfIssue[] {
+  const unique = new Map<string, PerfIssue>();
+  for (const issue of issues) {
+    const seen = unique.get(issue.target);
+    if (!seen || issue.actual > seen.actual) unique.set(issue.target, issue);
+  }
+  return [...unique.values()].sort(byTarget);
+}
+
+/** The log entry an image was loaded through: a 2xx answer for the redacted source; a `data:` or `blob:` source has none. */
+function imageEntry(src: string, log: readonly RequestLogEntry[]): RequestLogEntry | undefined {
+  if (src.startsWith('data:') || src.startsWith('blob:')) return undefined;
+  const logged = redactText(src);
+  return log.find((e) => e.url === logged && succeeded(e));
+}
+
+const isVector = (contentType: string | undefined): boolean => mediaType(contentType ?? '').startsWith('image/svg');
+
+/**
+ * The image audits over what the page showed: `oversized-image` (more than `oversizedImageRatio` times the pixels the
+ * screen needs) and `lazy-offscreen` (no `loading="lazy"` and more than two viewport heights down). An image counts
+ * only when the log has a 2xx answer for it with a body size; a vector image, a `data:` or `blob:` source, an image
+ * that never loaded (natural width 0) and an image with no log entry give nothing. Pure.
+ */
+export function auditImages(
+  images: readonly ImageSample[],
+  log: readonly RequestLogEntry[],
+  opts: { origin: string; viewportHeight: number; devicePixelRatio: number; thresholds: PerfThresholds },
+): PerfIssue[] {
+  const { thresholds } = opts;
+  const lazyLimit = 2 * opts.viewportHeight;
+  const oversized: PerfIssue[] = [];
+  const offscreen: PerfIssue[] = [];
+  for (const image of images) {
+    if (image.naturalWidth <= 0) continue;
+    const entry = imageEntry(image.src, log);
+    if (entry === undefined || entry.bodyBytes === undefined || isVector(entry.contentType)) continue;
+    const found = locate(entry, { origin: opts.origin, apiOrigins: [] });
+    if (found === null) continue;
+    const { path, label } = found;
+    const base = { url: entry.url, path, selector: image.selector };
+
+    const renderedArea = image.renderedWidth * image.renderedHeight;
+    const neededPixels = renderedArea * opts.devicePixelRatio ** 2;
+    const naturalArea = image.naturalWidth * image.naturalHeight;
+    if (renderedArea > 0 && naturalArea > thresholds.oversizedImageRatio * neededPixels && entry.bodyBytes > thresholds.oversizedImageMinKb * BYTES_PER_KB) {
+      const ratio = naturalArea / neededPixels;
+      oversized.push({
+        ...base,
+        ruleId: 'oversized-image',
+        severity: 'low',
+        target: `oversized-image ${label}`,
+        message: `Image ${label} is ${image.naturalWidth}x${image.naturalHeight} but shown at ${image.renderedWidth}x${image.renderedHeight} (${ratio.toFixed(1)} times the pixels needed), ${kb(entry.bodyBytes)} KB`,
+        actual: Math.round(ratio * 10) / 10,
+        threshold: thresholds.oversizedImageRatio,
+        unit: 'ratio',
+      });
+    }
+    if (!image.lazy && image.top > lazyLimit && entry.bodyBytes > thresholds.lazyImageMinKb * BYTES_PER_KB) {
+      offscreen.push({
+        ...base,
+        ruleId: 'lazy-offscreen',
+        severity: 'info',
+        target: `lazy-offscreen ${label}`,
+        message: `Image ${label} starts ${Math.round(image.top)} px down the page and has no loading="lazy"`,
+        actual: Math.round(image.top),
+        threshold: lazyLimit,
+        unit: 'px',
+      });
+    }
+  }
+  return [...uniqueByTarget(oversized), ...uniqueByTarget(offscreen)];
+}
+
+export interface CoverageFunction {
+  ranges: Array<{ startOffset: number; endOffset: number; count: number }>;
+}
+
+/**
+ * How many of the `sourceLength` offsets of a script no function ran. The ranges are applied in the order given and a
+ * later one overwrites an earlier one (V8 lists the whole script first, then the nested functions); an offset no range
+ * covers counts as unused.
+ */
+export function unusedBytes(sourceLength: number, functions: readonly CoverageFunction[]): number {
+  const used = new Uint8Array(sourceLength);
+  for (const fn of functions) {
+    for (const { startOffset, endOffset, count } of fn.ranges) {
+      used.fill(count > 0 ? 1 : 0, Math.max(0, startOffset), Math.min(sourceLength, endOffset));
+    }
+  }
+  return sourceLength - used.reduce((sum, flag) => sum + flag, 0);
+}
+
+/**
+ * `unused-js` over scripts of the page (`url` already redacted): the share of unused bytes must exceed `unusedJsPercent`
+ * and the unused bytes themselves `unusedJsMinKb`, so a large framework chunk that is mostly unused on a small page
+ * stays silent. Pure.
+ */
+export function auditUnusedJs(
+  scripts: ReadonlyArray<{ url: string; sourceLength: number; unused: number }>,
+  opts: { origin: string; thresholds: PerfThresholds },
+): PerfIssue[] {
+  const { thresholds } = opts;
+  const floor = thresholds.unusedJsMinKb * BYTES_PER_KB;
+  const issues: PerfIssue[] = [];
+  for (const { url, sourceLength, unused } of scripts) {
+    // integers on both sides, so exactly 60 percent is not over 60 percent
+    if (unused * 100 <= thresholds.unusedJsPercent * sourceLength || unused <= floor) continue;
+    const found = locate({ method: 'GET', url, resourceType: 'script', phase: 'load' }, { origin: opts.origin, apiOrigins: [] });
+    if (found === null) continue;
+    const percent = Math.round((unused / sourceLength) * 100);
+    issues.push({
+      ruleId: 'unused-js',
+      severity: 'low',
+      target: `unused-js ${found.label}`,
+      message: `${found.label} is ${percent}% unused on this page (${kb(unused)} KB of ${kb(sourceLength)} KB)`,
+      actual: percent,
+      threshold: thresholds.unusedJsPercent,
+      unit: 'percent',
+      url,
+      path: found.path,
+    });
+  }
+  return uniqueByTarget(issues);
+}
+
+/** At most four decimals, with no trailing zeros: `0.1235`, `0.5`, `0`. */
+const fourDecimals = (n: number): number => Math.round(n * 10_000) / 10_000;
+
+/**
+ * The budget findings of one page pass, in the order LCP, CLS, transfer, requests. A budget counts only when it is set
+ * and the measured value is strictly over it; an LCP the browser did not report is never over. The LCP is compared
+ * rounded to a whole millisecond, as the report shows it. Pure. A budget finding is `medium`; whether it gates is the
+ * check's decision, not this function's.
+ */
+export function auditBudgets(budgets: PerfBudgets, measured: BudgetMeasured): PerfIssue[] {
+  const issues: PerfIssue[] = [];
+  if (budgets.lcpMs !== undefined && measured.lcpMs !== null && Math.round(measured.lcpMs) > budgets.lcpMs) {
+    const actual = Math.round(measured.lcpMs);
+    issues.push({
+      ruleId: 'budget-lcp',
+      severity: 'medium',
+      target: 'budget:lcpMs',
+      message: `LCP ${actual} ms is over the budget of ${budgets.lcpMs} ms`,
+      actual,
+      threshold: budgets.lcpMs,
+      unit: 'ms',
+    });
+  }
+  if (budgets.cls !== undefined && measured.cls > budgets.cls) {
+    issues.push({
+      ruleId: 'budget-cls',
+      severity: 'medium',
+      target: 'budget:cls',
+      message: `CLS ${fourDecimals(measured.cls)} is over the budget of ${budgets.cls}`,
+      actual: measured.cls,
+      threshold: budgets.cls,
+      unit: 'score',
+    });
+  }
+  if (budgets.transferKb !== undefined && measured.transferBytes > budgets.transferKb * BYTES_PER_KB) {
+    issues.push({
+      ruleId: 'budget-transfer',
+      severity: 'medium',
+      target: 'budget:transferKb',
+      message: `The page transfers ${kb(measured.transferBytes)} KB, over the budget of ${budgets.transferKb} KB`,
+      actual: measured.transferBytes,
+      threshold: budgets.transferKb * BYTES_PER_KB,
+      unit: 'bytes',
+    });
+  }
+  if (budgets.requests !== undefined && measured.requests > budgets.requests) {
+    issues.push({
+      ruleId: 'budget-requests',
+      severity: 'medium',
+      target: 'budget:requests',
+      message: `The page makes ${measured.requests} requests, over the budget of ${budgets.requests}`,
+      actual: measured.requests,
+      threshold: budgets.requests,
+      unit: 'count',
+    });
+  }
+  return issues;
+}
+
+/**
+ * The audits over one page's request log. Pure: an entry that lacks a field an audit needs is skipped. The same rule
+ * and target twice gives one issue, the one with the larger `actual`; the order is `PERF_AUDITS`, then target.
+ */
+export function auditRequests(log: readonly RequestLogEntry[], opts: AuditOptions): PerfIssue[] {
+  const located = log.flatMap((entry) => locate(entry, opts) ?? []);
+  const skipped: readonly PerfRuleId[] = opts.devServer ? DEV_SERVER_SKIPPED : [];
+  const out: PerfIssue[] = [];
+  for (const rule of PERF_AUDITS) {
+    const audit = AUDITS.find(([id]) => id === rule)?.[1];
+    if (!audit || skipped.includes(rule)) continue;
+    out.push(...uniqueByTarget(audit(located, log, opts)));
+  }
+  return out;
+}

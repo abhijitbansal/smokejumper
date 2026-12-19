@@ -1,4 +1,5 @@
 import { redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
@@ -141,6 +142,31 @@ function table(header: readonly string[], rows: ReadonlyArray<readonly unknown[]
     `| ${header.map(() => '---').join(' | ')} |`,
     ...rows.slice(0, maxRows).map((row) => `| ${row.map((value) => (isRawCell(value) ? value.raw : cell(value))).join(' | ')} |`),
   ];
+}
+
+/**
+ * The block of an agent's analysis (D269), from `ANOMALIES_START` to `ANOMALIES_END`, lines joined with a newline and no
+ * final one. Every text of the model goes through `cell()`, so none can hold a marker; at most `maxRows` rows, then a
+ * line that says how many more `report.json` holds.
+ */
+export function renderAnomaliesMarkdown(analysis: NonNullable<Report['analysis']>, maxRows: number = DEFAULT_MAX_ROWS): string {
+  if (!Number.isSafeInteger(maxRows) || maxRows < 1) {
+    throw new RangeError(`renderAnomaliesMarkdown: maxRows must be a positive integer, got ${maxRows}`);
+  }
+  const by = [analysis.reviewer.model, analysis.reviewer.harness].filter((x): x is string => x !== undefined).map(cell);
+  const who = by.length === 0 ? '' : ` (${by.join(', ')})`;
+  const lines = [ANOMALIES_START, '### Anomalies (advisory)', '', `An agent analysed the network and performance statistics of this run${who}. Advisory: never gating.`, ''];
+  const found = analysis.anomalies;
+  if (found.length === 0) {
+    lines.push('The analysis found no anomalies.');
+  } else {
+    lines.push(
+      ...table(['Severity', 'Kind', 'Route', 'Anomaly', 'Evidence', 'Suggestion'], found.map((a) => [a.severity, a.kind, a.route, a.title, a.evidence, a.suggestion]), maxRows),
+    );
+    if (found.length > maxRows) lines.push(`…and ${found.length - maxRows} more in report.json.`);
+  }
+  lines.push(ANOMALIES_END);
+  return lines.join('\n');
 }
 
 /** The route of a finding row; a defect on several routes says so and folds the route list away. */
@@ -305,7 +331,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   if (baseline + suppressed > 0) blocks.push([`Not listed: ${unlisted.filter((p) => p !== null).join(', ')}.`]);
 
   if (incompletePages.length > 0) {
-    blocks.push(['### Checks that did not complete'], ['A check that threw never counts as passed. The warnings below say why.']);
+    blocks.push(['### Checks that did not complete'], ['A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.']);
     blocks.push(table(['Route', 'Viewport', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
     more(incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
   }
@@ -381,6 +407,13 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   if (warnings.length > 0) {
     blocks.push(['### Warnings'], table(['Warning'], warnings.map((w) => [w]), maxRows));
     more(warnings.length, 'more warning');
+  }
+
+  if (report.analysis !== undefined) {
+    // one block, dropped whole by a size cut: one marker without the other would break `spliceAnomalies`
+    const block = renderAnomaliesMarkdown(report.analysis, maxRows).split('\n');
+    blocks.push(block);
+    whole.add(block);
   }
 
   blocks.push([`<sub>smokejumper ${cell(report.tool.version)} · run ${cell(report.run.id)}</sub>`]);

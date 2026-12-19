@@ -171,6 +171,34 @@ describe('landingFinding', () => {
     expect(f.message).toContain('redirected to the login page (/login)');
     expect(f.message).not.toContain('token');
   });
+
+  const SENT_TO_LOGIN =
+    'Page was redirected to the login page (/login) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)';
+
+  it('names the command that signs in again when the state has no setup script', () => {
+    const f = landingFinding('redirected-to-login', `${base}/members`, `${base}/login`, { signInAgain: 'user' });
+    expect(f.message).toBe(`${SENT_TO_LOGIN}. Run smokejumper auth from-chrome user to sign in again.`);
+    expect(f).toMatchObject({ checkId: 'page', target: 'redirected-to-login', severity: 'high', gating: true });
+  });
+
+  it('keeps the message it had without signInAgain (control)', () => {
+    expect(landingFinding('redirected-to-login', `${base}/members`, `${base}/login`).message).toBe(SENT_TO_LOGIN);
+  });
+
+  // a name is a config key, which may hold anything: it must stay one line in a terminal and a CI log
+  it('keeps a name with a newline on the one line of the message', () => {
+    const f = landingFinding('redirected-to-login', `${base}/members`, `${base}/login`, { signInAgain: 'a\n::error::b' });
+    expect(f.message).toBe(`${SENT_TO_LOGIN}. Run smokejumper auth from-chrome a ::error::b to sign in again.`);
+  });
+
+  it.each([
+    ['redirected-offsite', 'https://idp.example.com/authorize'],
+    ['redirected-elsewhere', `${base}/sso/start`],
+  ] as const)('adds no sentence to %s', (problem, landed) => {
+    const f = landingFinding(problem, `${base}/members`, landed, { signInAgain: 'user' });
+    expect(f.message).toContain('not checked there');
+    expect(f.message).not.toContain('smokejumper auth');
+  });
 });
 
 describe('isSameSiteMove', () => {

@@ -1,6 +1,6 @@
 import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { mergePassWarnings, type PassWarning } from '../src/pass-warnings';
+import { mergePassWarnings, STALL_WARNING_PREFIX, type PassWarning } from '../src/pass-warnings';
 
 const page = (route: string, width: number, message: string): PassWarning => ({ route, kind: 'page', width, message });
 const flows = (route: string, width: number, message: string): PassWarning => ({ route, kind: 'flows', width, message });
@@ -31,6 +31,17 @@ describe('mergePassWarnings', () => {
 
   it('counts a width once when a route that two URLs share gives the same message at it', () => {
     expect(mergePassWarnings([page('/p/[id]', 375, 'm'), page('/p/[id]', 375, 'm')])).toEqual(['/p/[id]@375: m']);
+  });
+
+  // the report cuts its warnings table at 20 rows: the cause of an exit code 3 is not the one to push under "N more"
+  it('puts the stall warnings first, then the rest in order', () => {
+    const stall = `${STALL_WARNING_PREFIX} within 20 s (the links); it was closed and its other reads were skipped`;
+    expect(mergePassWarnings([page('/a', 375, 'm'), page('/z', 375, stall), page('/b', 375, 'm'), page('/y', 1440, stall)])).toEqual([
+      `/y@1440: ${stall}`,
+      `/z@375: ${stall}`,
+      '/a@375: m',
+      '/b@375: m',
+    ]);
   });
 
   it('gives nothing for nothing', () => {

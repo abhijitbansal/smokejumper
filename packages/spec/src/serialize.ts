@@ -5,8 +5,10 @@ function plainSuppression(s: Suppression): string | Suppression {
   return s.reason === undefined ? s.pattern : { pattern: s.pattern, reason: s.reason };
 }
 
-export function serializeSpec(frontmatter: SpecFrontmatter, body: string): string {
-  const checks: Record<string, Record<string, Array<string | Suppression> | boolean>> = {};
+type PlainChecks = Record<string, Record<string, Array<string | Suppression> | boolean>>;
+
+function plainChecks(frontmatter: SpecFrontmatter): PlainChecks {
+  const checks: PlainChecks = {};
   for (const [id, cfg] of Object.entries(frontmatter.checks)) {
     if (!cfg) continue;
     const out: Record<string, Array<string | Suppression> | boolean> = {};
@@ -16,7 +18,11 @@ export function serializeSpec(frontmatter: SpecFrontmatter, body: string): strin
     }
     checks[id] = out;
   }
-  const ordered = {
+  return checks;
+}
+
+function orderedKeys(frontmatter: SpecFrontmatter): Record<string, unknown> {
+  return {
     route: frontmatter.route,
     url: frontmatter.url,
     purpose: frontmatter.purpose,
@@ -25,10 +31,27 @@ export function serializeSpec(frontmatter: SpecFrontmatter, body: string): strin
     sources: frontmatter.sources,
     flows: frontmatter.flows,
     invariants: frontmatter.invariants,
-    checks,
+    checks: plainChecks(frontmatter),
+    budgets: frontmatter.budgets,
     status: frontmatter.status,
   };
-  const yaml = stringify(ordered, { lineWidth: 0 });
+}
+
+export function serializeSpec(frontmatter: SpecFrontmatter, body: string): string {
+  const yaml = stringify(orderedKeys(frontmatter), { lineWidth: 0 });
   const trimmed = body.trim();
   return `---\n${yaml}---\n${trimmed === '' ? '' : `\n${trimmed}\n`}`;
+}
+
+const isEmptyValue = (v: unknown): boolean =>
+  v === undefined || (Array.isArray(v) && v.length === 0) || (typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length === 0);
+
+/** A spec as a YAML entry value, keys in the order of serializeSpec plus `notes` last. Leaves out undefined keys, empty lists, an empty `checks` and empty notes; always writes `status`. */
+export function specEntry(frontmatter: SpecFrontmatter, notes: string): Record<string, unknown> {
+  const entry: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(orderedKeys(frontmatter))) {
+    if (key === 'status' || !isEmptyValue(value)) entry[key] = value;
+  }
+  if (notes !== '') entry.notes = notes;
+  return entry;
 }

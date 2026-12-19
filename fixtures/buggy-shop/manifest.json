@@ -161,5 +161,293 @@
     "expected": "clean",
     "modes": ["crawl", "run"],
     "match": {}
+  },
+  {
+    "id": "bug-perf-oversized-image",
+    "route": "/perf/oversized-image",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "oversized-image" }
+  },
+  {
+    "id": "bug-perf-uncompressed-text",
+    "route": "/perf/uncompressed-text",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "uncompressed-text" }
+  },
+  {
+    "id": "bug-perf-no-cache-static",
+    "route": "/perf/no-cache-static",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "no-cache-static" }
+  },
+  {
+    "id": "bug-perf-large-js",
+    "route": "/perf/large-js",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "large-js" }
+  },
+  {
+    "id": "bug-perf-heavy-page",
+    "route": "/perf/heavy-page",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "heavy-page" }
+  },
+  {
+    "id": "bug-perf-budget-transfer",
+    "route": "/perf/heavy-page",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "budget-transfer" }
+  },
+  {
+    "id": "bug-perf-slow-api",
+    "route": "/perf/slow-api",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-api" }
+  },
+  {
+    "id": "bug-perf-render-blocking",
+    "route": "/perf/render-blocking",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "render-blocking" }
+  },
+  {
+    "id": "bug-perf-lazy-offscreen",
+    "route": "/perf/lazy-offscreen",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "lazy-offscreen" }
+  },
+  {
+    "id": "bug-perf-unused-js",
+    "route": "/perf/unused-js",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unused-js" }
+  },
+  {
+    "id": "trap-perf-oversized-image",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "oversized-image" }
+  },
+  {
+    "id": "trap-perf-uncompressed-text",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "uncompressed-text" }
+  },
+  {
+    "id": "trap-perf-no-cache-static",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "no-cache-static" }
+  },
+  {
+    "id": "trap-perf-large-js",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "large-js" }
+  },
+  {
+    "id": "trap-perf-heavy-page",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "heavy-page" }
+  },
+  {
+    "id": "trap-perf-slow-api",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-api" }
+  },
+  {
+    "id": "trap-perf-render-blocking",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "render-blocking" }
+  },
+  {
+    "id": "trap-perf-lazy-offscreen",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "lazy-offscreen" }
+  },
+  {
+    "id": "trap-perf-unused-js",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "unused-js" }
+  },
+  {
+    "id": "trap-perf-budget-transfer",
+    "route": "/perf/ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "budget-transfer" }
+  },
+  {
+    "id": "bug-security-missing-csp",
+    "route": "/security/missing-headers",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers", "messageIncludes": "no Content-Security-Policy" }
+  },
+  {
+    "id": "bug-security-missing-frame-protection",
+    "route": "/security/missing-headers",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers", "messageIncludes": "no clickjacking protection" }
+  },
+  {
+    "id": "bug-security-missing-content-type-options",
+    "route": "/security/missing-headers",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers", "messageIncludes": "no X-Content-Type-Options" }
+  },
+  {
+    "id": "bug-security-missing-referrer-policy",
+    "route": "/security/missing-headers",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers", "messageIncludes": "no Referrer-Policy" }
+  },
+  {
+    "id": "bug-security-server-disclosure",
+    "route": "/security/server-disclosure",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "server-disclosure" }
+  },
+  {
+    "id": "bug-security-cookie-httponly",
+    "route": "/security/cookie-flags",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "cookie-flags", "messageIncludes": "HttpOnly" }
+  },
+  {
+    "id": "bug-security-cookie-samesite",
+    "route": "/security/cookie-flags",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "cookie-flags", "messageIncludes": "SameSite" }
+  },
+  {
+    "id": "bug-security-open-cors",
+    "route": "/security/open-cors",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "open-cors" }
+  },
+  {
+    "id": "bug-security-secret-in-page",
+    "route": "/security/secret-in-page",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "secret-in-page" }
+  },
+  {
+    "id": "bug-security-secret-in-url",
+    "route": "/security/secret-in-url",
+    "check": "security",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "secret-in-url" }
+  },
+  {
+    "id": "trap-security-missing-headers",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "missing-headers" }
+  },
+  {
+    "id": "trap-security-server-disclosure",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "server-disclosure" }
+  },
+  {
+    "id": "trap-security-cookie-flags",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "cookie-flags" }
+  },
+  {
+    "id": "trap-security-open-cors",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "open-cors" }
+  },
+  {
+    "id": "trap-security-secret-in-page",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "secret-in-page" }
+  },
+  {
+    "id": "trap-security-secret-in-url",
+    "route": "/security/ok",
+    "check": "security",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "secret-in-url" }
   }
 ]

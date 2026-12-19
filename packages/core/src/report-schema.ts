@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { storedAnomalySchema } from './analysis-schema';
 import { storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
 import type { Report } from './types';
 
@@ -11,6 +12,8 @@ const source = z.enum([
   'a11y',
   'broken-links',
   'vitals',
+  'perf',
+  'security',
   'flow',
   'page',
 ]);
@@ -51,6 +54,14 @@ const finding = z.object({
   details: details.optional(),
 });
 
+const score = z.number().nullable();
+const lighthouseSummary = z.object({
+  formFactor: z.enum(['mobile', 'desktop']),
+  scores: z.object({ performance: score, accessibility: score, bestPractices: score, seo: score }),
+  opportunities: z.array(z.object({ id: z.string(), title: z.string(), savingsMs: z.number() })),
+  report: z.string(),
+});
+
 const pageResult = z.object({
   route: z.string(),
   url: z.string(),
@@ -61,9 +72,11 @@ const pageResult = z.object({
   durationMs: z.number(),
   metrics: z.record(z.string(), z.number().nullable()),
   screenshot: z.string().optional(),
+  screenshotFull: z.string().optional(),
   snapshot: z.string().optional(),
   trace: z.string().optional(),
   requestLog: z.string().optional(),
+  lighthouse: lighthouseSummary.optional(),
   skipped: z.literal('time').optional(),
   incomplete: z.array(z.string()).optional(),
 });
@@ -135,7 +148,9 @@ export const ReportSchema = z.object({
   tool: z.object({ name: z.literal('smokejumper'), version: z.string() }),
   run: z.object({
     id: z.string(),
+    runName: z.string().nullable().optional(),
     mode: z.enum(['crawl', 'run']),
+    command: z.enum(['run', 'crawl', 'baseline']).optional(),
     startedAt: z.string(),
     durationMs: z.number(),
     baseURL: z.string(),
@@ -179,6 +194,14 @@ export const ReportSchema = z.object({
       ingestedAt: z.string(),
       findings: z.array(storedReviewFindingSchema),
       judgments: z.array(storedReviewJudgmentSchema).optional(),
+    })
+    .optional(),
+  analysis: z
+    .object({
+      reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
+      ingestedAt: z.string(),
+      compare: z.string().nullable(),
+      anomalies: z.array(storedAnomalySchema),
     })
     .optional(),
 }) satisfies z.ZodType<Report>;

@@ -1,7 +1,7 @@
 # GitHub Action
 
 > [!NOTE]
-> **Status: unreleased, and not part of 0.1.0.** The Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). This page is the design reference for that work. The `v0.1.0` tag holds the untested `action/` folder, so the examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
+> **Status: unreleased.** The Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). This page is the design reference for that work. A release tag, `v0.1.0` or any later one, holds the `action/` folder untested until the Action ships, so no release tag may be referenced as a GitHub action. The examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
 
 The composite action in [action/](../action/README.md) runs the CLI on a pull request: it checks its inputs, restores the action cache, installs Chromium, waits for your app, runs the specs, saves the cache, uploads the run directory as an artifact, upserts one pull request comment, and exits with the CLI's exit code. [action/README.md](../action/README.md) is the reference for its inputs, its steps and its exit codes; this page adds a complete workflow and notes on preview URLs.
 
@@ -12,7 +12,7 @@ The run step calls `npx --no-install smokejumper run --base-url ... --json`, add
 
 ## A complete workflow
 
-A workflow like this one is the design for CI (`init` does not write it in 0.1.0). This version starts a production build in the job and tests it:
+A workflow like this one is the design for CI (`init` does not write it). This version starts a production build in the job and tests it:
 
 ```yaml
 name: smokejumper
@@ -46,9 +46,9 @@ jobs:
 
 - `fetch-depth: 0` gives the impact map the base branch. With a shallow clone git cannot diff, so every spec runs.
 - `start-command` is run in `working-directory`, in the background, before the action waits for `base-url`, and stopped (with its child processes) after the run, even a failing one. Its output goes to a file and is printed, last 50 lines, only when `base-url` never answers. Leave it out when you start the app in an earlier step or test a preview deploy.
-- The design references `abhijitbansal/smokejumper/action@<release-tag>`: a release tag of this repository, or a commit SHA. No tag carries a tested Action yet, and `v0.1.0` must not be used as one.
+- The design references `abhijitbansal/smokejumper/action@<release-tag>`: a release tag of this repository, or a commit SHA. No tag carries a tested Action yet, so no release tag may be referenced until the Action ships.
 - Install your dependencies before the action. It runs `npx --no-install smokejumper` from `working-directory`, so it resolves to your project's install; a CLI that is not installed is never downloaded: the run step checks `npx --no-install smokejumper --version` first, prints an error that names the missing install (`npm i -D smokejumper`) and ends the job with exit code 2. Chromium is installed with `npx playwright@1.64.1 install chromium`, the version the CLI uses, so a pnpm or Yarn project needs no `playwright` of its own. The browser folder `~/.cache/ms-playwright` is cached under a key made of the runner OS, the runner CPU architecture and that version. The install passes no `--with-deps`, so Chromium's system libraries must already be on the runner (see [action/README.md](../action/README.md#notes)).
-- The action's outputs are `exit-code`, `run-id` and `report`; give the step an `id` to read them in a later step.
+- The action's outputs are `exit-code`, `run-id`, `artifact-name` and `report`; give the step an `id` to read them in a later step.
 - `base-ref` is a branch name (`main`) in the usual case and the action diffs against `origin/<base-ref>`. A value that already starts with `origin/`, or a full commit SHA, is used as given.
 - In a monorepo, set `working-directory` to the folder that holds `smokejumper.config.ts`; the workflow file itself must live in the repository root's `.github/workflows/`.
 - Set `runs-dir` and `specs-dir` when the config's `runsDir` or `specsDir` differ from the defaults: `runs-dir` is where the run step reads `latest.txt` and what the artifact upload collects, `specs-dir` is part of the cache key. The cache folder is still `.smokejumper/cache` under `working-directory`.
@@ -123,6 +123,6 @@ A preview behind Vercel's Deployment Protection answers 401 until a request carr
 
 ## Results
 
-- The run directory this job wrote (`report.json`, `report.html`, screenshots, request logs) is uploaded as the artifact `smokejumper-<run id>`, even when the run fails, and kept for `retention-days` (default 7). Earlier runs in `runs-dir` are never uploaded. Traces hold cookies and authorization headers, so they are left out unless you set `upload-traces: 'true'`.
+- The run directory this job wrote (`report.json`, `report.html`, screenshots, request logs) is uploaded as the artifact `smokejumper-<run-id>` (`<id>`, or `<name>/<id>` for a named run, with `/` written as `-`; the `artifact-name` output has it), even when the run fails, and kept for `retention-days` (default 7). Earlier runs in `runs-dir` are never uploaded. Traces hold cookies and authorization headers, so they are left out unless you set `upload-traces: 'true'`.
 - On `pull_request` events the comment step creates or updates one comment, found by the marker `<!-- smokejumper:report -->` at the start of a comment the job's own token wrote (a comment that quotes the marker is ignored). On a pull request from a fork the token is read-only: the comment step fails without failing the job.
 - The job's result is the CLI's exit code: 0 passes; 1, 2 and 3 fail with an annotation that says which.

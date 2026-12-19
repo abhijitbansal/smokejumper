@@ -18,6 +18,35 @@ export function finding(over: Partial<Finding> = {}): Finding {
   };
 }
 
+/** The text of one tab section: from `<section id="<id>" class="tab"` to the next tab section, or to `</main>` for the last. */
+export function tab(html: string, id: string): string {
+  const start = html.indexOf(`<section id="${id}" class="tab"`);
+  if (start === -1) throw new Error(`no tab section "${id}" in the page`);
+  const after = start + 1;
+  const next = /<section id="[a-z]+" class="tab"/g;
+  next.lastIndex = after;
+  const hit = next.exec(html);
+  const end = hit ? hit.index : html.indexOf('</main>', after);
+  return html.slice(start, end === -1 ? undefined : end);
+}
+
+/** The executable scripts of a page, its JSON data blocks by id, and the page without any script element. */
+export function pageScripts(html: string): { code: string[]; data: Record<string, string>; rest: string } {
+  const code: string[] = [];
+  const data: Record<string, string> = {};
+  const rest = html.replace(/<script\b([^>]*)>([\s\S]*?)<\/script>/g, (_element, attrs: string, body: string) => {
+    if (!/\btype="application\/json"/.test(attrs)) {
+      code.push(body);
+      return '';
+    }
+    const id = /\bid="([^"]*)"/.exec(attrs)?.[1];
+    if (id === undefined) throw new Error(`a JSON data block with no id: <script${attrs}>`);
+    data[id] = body;
+    return '';
+  });
+  return { code, data, rest };
+}
+
 export function report(findings: Finding[] = [finding()], over: Partial<Report> = {}): Report {
   const gating = findings.filter((f) => f.gating).length;
   return {

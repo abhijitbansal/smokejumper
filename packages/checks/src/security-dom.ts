@@ -1,0 +1,95 @@
+/** What the `security` check reads from the loaded page. The result is plain data; the scan runs in Node (D286). */
+
+export interface SecurityDomRead {
+  /** The document as HTML with every `code` and `pre` marked `data-smokejumper-ignore` removed, cut at `maxChars`. */
+  html: string;
+  truncated: boolean;
+  /** The text of the removed blocks, joined with newlines and cut at `maxChars`. */
+  ignoredText: string;
+  metaCsp: boolean;
+  /** A CSP `meta` of the head holds `upgrade-insecure-requests`. */
+  metaUpgrades: boolean;
+  metaReferrer: boolean;
+  /** The `http:` URLs of what the page loads, each once, at most 500. */
+  subresources: string[];
+  /** The `http:` URLs a form of the page posts to, each once, at most 500. */
+  formActions: string[];
+}
+
+/** The most URLs of one list that the read returns. */
+export const MAX_DOM_URLS = 500;
+/** The most characters of one of those URLs. A longer one is left out in the page, and a read that holds one is refused. */
+export const MAX_DOM_URL_CHARS = 8192;
+
+const isTextList = (value: unknown): boolean =>
+  Array.isArray(value) && value.length <= MAX_DOM_URLS && value.every((item) => typeof item === 'string' && item.length <= MAX_DOM_URL_CHARS);
+
+/**
+ * The read runs in the page's own world, so a page can change what comes back, `slice` included: nothing is used
+ * unchecked, and `maxChars` is the length each text was to be cut to.
+ */
+export function isDomRead(value: unknown, maxChars: number): value is SecurityDomRead {
+  if (typeof value !== 'object' || value === null) return false;
+  const read = value as Record<keyof SecurityDomRead, unknown>;
+  return (
+    [read.html, read.ignoredText].every((text) => typeof text === 'string' && text.length <= maxChars) &&
+    [read.truncated, read.metaCsp, read.metaUpgrades, read.metaReferrer].every((flag) => typeof flag === 'boolean') &&
+    isTextList(read.subresources) &&
+    isTextList(read.formActions)
+  );
+}
+
+/** Runs in the page, so it refers to nothing outside itself. */
+export function readSecurityDom(arg: { maxChars: number; maxUrls: number; maxUrlChars: number }): SecurityDomRead {
+  // an inert document: a copied `img` or `script` in it fetches and runs nothing
+  const copy = document.implementation.createHTMLDocument('').importNode(document.documentElement, true);
+  const marked = Array.from(copy.querySelectorAll('code[data-smokejumper-ignore], pre[data-smokejumper-ignore]'));
+  const ignoredText = marked.map((el) => el.textContent ?? '').join('\n');
+  for (const el of marked) el.remove();
+  const html = copy.outerHTML;
+
+  const attributes = (selector: string, attribute: string): string[] =>
+    Array.from(document.querySelectorAll(selector), (el) => el.getAttribute(attribute) ?? '');
+  // a candidate list: the URLs that name http themselves, less the comma that ends one
+  const candidates = attributes('img[srcset], source[srcset]', 'srcset').flatMap((srcset) =>
+    Array.from(srcset.match(/http:\/\/\S+/gi) ?? [], (url) => {
+      let end = url.length;
+      while (url[end - 1] === ',') end -= 1;
+      return url.slice(0, end);
+    }),
+  );
+  // only an http URL can be mixed content, so nothing else (a `data:` image of megabytes) is sent back
+  const httpUrls = (values: string[]): string[] => {
+    const urls = new Set<string>();
+    for (const value of values) {
+      if (urls.size >= arg.maxUrls) break;
+      try {
+        const url = new URL(value, document.baseURI);
+        // a URL past the limit is left out: this page would otherwise have its whole read refused
+        if (url.protocol === 'http:' && url.href.length <= arg.maxUrlChars) urls.add(url.href);
+      } catch {
+        // not a URL: the browser loads nothing for it
+      }
+    }
+    return Array.from(urls);
+  };
+  const policies = attributes('head meta[http-equiv="content-security-policy" i][content]', 'content');
+
+  return {
+    html: html.slice(0, arg.maxChars),
+    truncated: html.length > arg.maxChars,
+    ignoredText: ignoredText.slice(0, arg.maxChars),
+    // a browser honours a CSP `meta` in the head only
+    metaCsp: policies.some((policy) => policy !== ''),
+    metaUpgrades: policies.some((policy) => policy.split(';').some((part) => part.trim().toLowerCase() === 'upgrade-insecure-requests')),
+    metaReferrer: document.querySelector('meta[name="referrer" i][content]:not([content=""])') !== null,
+    subresources: httpUrls([
+      ...attributes('script[src], img[src], iframe[src], audio[src], video[src], source[src], embed[src], track[src], input[type="image" i][src]', 'src'),
+      ...attributes('video[poster]', 'poster'),
+      ...attributes('link[rel~="stylesheet" i][href]', 'href'),
+      ...attributes('object[data]', 'data'),
+      ...candidates,
+    ]),
+    formActions: httpUrls([...attributes('form[action]', 'action'), ...attributes('button[formaction], input[formaction]', 'formaction')]),
+  };
+}

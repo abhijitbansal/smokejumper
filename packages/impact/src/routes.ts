@@ -1,6 +1,6 @@
 import { routeMatches, type Spec } from '@smokejumper/spec';
 
-function trimSlash(route: string): string {
+export function trimSlash(route: string): string {
   return route.length > 1 ? route.replace(/\/+$/, '') || '/' : route;
 }
 

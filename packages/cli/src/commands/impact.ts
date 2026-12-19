@@ -16,7 +16,7 @@ export interface ImpactOptions extends GlobalOptions {
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** Indented rows with every column but the last padded to its widest cell. */
-function rows(cells: string[][]): string[] {
+export function rows(cells: string[][]): string[] {
   const widths: number[] = [];
   for (const row of cells) row.forEach((cell, i) => (widths[i] = Math.max(widths[i] ?? 0, cell.length)));
   return cells.map((row) => `  ${row.map((cell, i) => (i === row.length - 1 ? cell : cell.padEnd(widths[i] ?? 0))).join('  ')}`.trimEnd());

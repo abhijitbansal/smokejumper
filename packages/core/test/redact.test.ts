@@ -1,6 +1,332 @@
 import { describe, expect, it } from 'vitest';
 import { fc, it as prop } from '@fast-check/vitest';
-import { redactDeep, redactText } from '../src/index';
+import { createHash } from 'node:crypto';
+import { capText, redactAndCut, redactDeep, redactText } from '../src/index';
+import { isSensitiveQueryName } from '../src/redact';
+
+// built from parts, so no committed file holds a secret-shaped string
+const AWS = 'AK' + 'IA' + 'A1B2C3D4E5F6G7H8';
+const JWT = ['eyJ' + 'a'.repeat(12), 'eyJ' + 'b'.repeat(12), 'c'.repeat(12)].join('.');
+
+describe('redactText on secret shapes', () => {
+  it('masks an AWS key id in text that holds none of ? @ # ;', () => {
+    expect(redactText(`console: key ${AWS} leaked`)).toBe('console: key AKIA…REDACTED leaked');
+  });
+
+  it('masks a JWT under a harmless parameter name, keeping the name', () => {
+    expect(redactText(`/a?data=${JWT}`)).toBe('/a?data=eyJa…REDACTED');
+  });
+
+  it('redacts a JWT under a sensitive parameter name whole', () => {
+    expect(redactText(`/a?token=${JWT}`)).toBe('/a?token=REDACTED');
+  });
+
+  it('gives the same text on a second pass', () => {
+    const once = redactText(`/a?data=${JWT} and ${AWS}`);
+    expect(redactText(once)).toBe(once);
+  });
+
+  it('masks a shape inside a nested details object', () => {
+    expect(redactDeep({ details: { list: [`x ${AWS}`] } })).toEqual({ details: { list: ['x AKIA…REDACTED'] } });
+  });
+});
+
+describe('redactText on a percent-encoded secret', () => {
+  const ENCODED_JWT = JWT.replaceAll('.', '%2E');
+  const KEY = `-----BEGIN ${'PRIVATE'} KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcw+Zx/AB==\n`;
+
+  it.each([
+    ['a harmless parameter', `http://h/p.png?payload=${ENCODED_JWT}&x=1`, 'http://h/p.png?payload=REDACTED&x=1'],
+    ['a path segment', `http://h/reset/${ENCODED_JWT}/done`, 'http://h/reset/REDACTED/done'],
+    ['encoded twice', `/a?d=${JWT.replaceAll('.', '%252E')}`, '/a?d=REDACTED'],
+    ['after a byte that is no UTF-8', `/a?d=%FF${'%3D'}${ENCODED_JWT}`, '/a?d=REDACTED'],
+    ['an AWS key id glued to an encoded character', `/a?d=x%3D${AWS}`, '/a?d=REDACTED'],
+    ['a private key', `/a?d=${encodeURIComponent(KEY)}`, '/a?d=REDACTED'],
+    ['a private key in a form body, spaces as +', `d=${encodeURIComponent(KEY).replaceAll('%20', '+')}`, 'd=REDACTED'],
+    ['in a sentence', `GET /p/${ENCODED_JWT} failed`, 'GET /p/REDACTED failed'],
+  ])('replaces the run that decodes to one: %s', (_name, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  // a browser leaves `/`, `+` and `=` of a key raw in a URL and encodes only the spaces and line breaks
+  const BEGIN = `-----BEGIN ${'PRIVATE'} KEY-----`;
+  const SLASH_EARLY = `${BEGIN}\nMIIE/vQIBADANBgkqhkiG9w0BAQEFAASC\n`;
+  const PLUS_EARLY = `${BEGIN}\nMIIE+vQIBADANBgkqhkiG9w0BAQEFAASC\n`;
+
+  it.each([
+    ['as encodeURI writes it', `/a?d=${encodeURI(KEY)}&x=1`, '/a?d=REDACTED&x=1'],
+    ['as a URL object writes it', new URL(`http://h/a?d=${KEY}`).href, 'http://h/a?d=REDACTED'],
+    ['with a / early in its body', `/a?d=${encodeURI(SLASH_EARLY)}`, '/a?d=REDACTED'],
+    ['with a + early in its body', `/a?d=${encodeURI(PLUS_EARLY)}`, '/a?d=REDACTED'],
+    ['in a path', `http://h/p/${encodeURI(SLASH_EARLY)}`, 'REDACTED'],
+  ])('leaves nothing of a private key %s', (_name, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  it.each([
+    ['percent-encoded text with no secret', '/search?q=100%25%20sure&next=%2Fa%2Fb&ok=%E2%9C%93'],
+    ['a lone percent sign', 'loaded 50% of 100%'],
+    ['a shape already masked beside an encoded space', '/a?q=AKIA…REDACTED%20x'],
+  ])('leaves %s as it is', (_name, text) => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  it('keeps the masked form of a plain shape that sits beside an encoded character', () => {
+    expect(redactText(`/a?q=${AWS}%20x`)).toBe('/a?q=AKIA…REDACTED%20x');
+  });
+
+  // a token whose plain start already has its shape: masking it as written would leave the encoded rest
+  const SLACK = 'xo' + 'xb-' + '1234567890';
+  const STRIPE = 'sk' + '_live_' + 'a1B2'.repeat(6);
+
+  it.each([
+    ['a Slack token with encoded dashes', `/a?d=${SLACK}%2D9876543210%2DSECRETPART`, '/a?d=REDACTED'],
+    ['a JWT with one encoded letter in its signature', `/a?d=${JWT.slice(0, -3)}%63${JWT.slice(-2)}`, '/a?d=REDACTED'],
+    ['a Stripe key that goes on encoded', `/a?d=${STRIPE}%41TAILTAIL`, '/a?d=REDACTED'],
+    ['the same in prose', `failed for ${STRIPE}%41TAILTAIL today`, 'failed for REDACTED today'],
+  ])('leaves no tail of %s', (_name, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  it('masks a private key written as it is, with an encoded character in its body, to its end', () => {
+    const block = `${BEGIN}\nMIIEvQIBADANBgkqhkiG9w0B%2BQEFAASCBKcwggSj\nQmFzQmFzQmFz%2FQmFz\n`;
+    expect(redactText(block)).toBe('----…REDACTED');
+  });
+});
+
+// The header of a key holds spaces and a parameter value ends at one, so a rule that replaces the value of `key=` must
+// not run before the key is masked: it would take the header away and leave the body with nothing to know it by
+describe('redactText on a private key that stands as a parameter value', () => {
+  const LINES = [`-----BEGIN ${'PRIVATE'} KEY-----`, 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC', 'SECRETBODYSECRETBODY', `-----END ${'PRIVATE'} KEY-----`];
+  const real = LINES.join('\n');
+
+  it.each([
+    ['in a console message', `POST /sign?key=${real} failed`, 'POST /sign?key=REDACTED failed'],
+    ['after ; with breaks written as text', `GET /p;key=${LINES.join('\\n')} done`, 'GET /p;key=REDACTED done'],
+    ['in a fragment with <br> breaks', `back to #access_token=${LINES.join('<br>')} now`, 'back to #access_token=REDACTED now'],
+    ['under a harmless name, which masks it', `POST /sign?data=${real} failed`, 'POST /sign?data=----…REDACTED failed'],
+  ])('leaves no body %s', (_name, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+    expect(redactText(expected)).toBe(expected);
+  });
+
+  it('leaves no body in a cut message', () => {
+    expect(redactAndCut(`POST /sign?key=${real} failed`, 200)).toBe('POST /sign?key=REDACTED failed');
+  });
+
+  prop.prop([fc.constantFrom('?', '&', '&amp;', '#', ';'), fc.constantFrom('key', 'token', 'client_secret', 'auth', 'data', 'q'), fc.constantFrom('\n', '\r\n', '\\n', '<br>')])(
+    'leaves no body after any separator, name and line break',
+    (separator, name, lineBreak) => {
+      expect(redactText(`x${separator}${name}=${LINES.join(lineBreak)}`)).not.toContain('SECRETBODY');
+    },
+  );
+});
+
+describe('redactText on a form body', () => {
+  it('redacts a pair after & in a text that holds no ?, @, # or ;', () => {
+    expect(redactText('grant_type=x&client_secret=abcdefgh123&page=2')).toBe('grant_type=x&client_secret=REDACTED&page=2');
+  });
+});
+
+describe('redactAndCut', () => {
+  const SHOWN = 40;
+
+  it('leaves a short text whole and marks a cut one', () => {
+    expect([redactAndCut('short', SHOWN), redactAndCut('y'.repeat(SHOWN + 1), SHOWN)]).toEqual(['short', `${'y'.repeat(SHOWN)}...`]);
+  });
+
+  it('masks a secret across the cut before it cuts', () => {
+    const out = redactAndCut(`${'x '.repeat(10)}${JWT} tail`, SHOWN);
+    expect(out).toBe(`${'x '.repeat(10)}eyJa…REDACTED tail`);
+  });
+
+  // a long first value shrinks when it is masked, which slides the far end of the text into view
+  it('brings no cut-off secret into view when what stands before it shrinks', () => {
+    const before = `/a?token=${'k'.repeat(99_960)} `;
+    const out = redactAndCut(`${before}${AWS}${'9'.repeat(10)} ${JWT}`, SHOWN);
+    expect(out).toBe('/a?token=REDACTED ...');
+    const split = redactAndCut(`${before}${'z '.repeat(10)}${JWT}`, SHOWN);
+    expect(split.includes(JWT.slice(0, 5))).toBe(false);
+  });
+
+  // a password may hold `$` or `:`, so a cut made before the last run of token characters could fall before its `@`
+  it('shows nothing of a password that the searched part would end inside', () => {
+    expect(redactAndCut(`see https://svc:pa$sw0rd$${'x'.repeat(100_000)}@h.test/`, SHOWN)).toBe('see ...');
+  });
+
+  it('shows nothing of one token that is longer than what is searched', () => {
+    expect(redactAndCut('k'.repeat(100_001), SHOWN)).toBe('...');
+  });
+});
+
+// Playwright quotes an element in an error with its attributes cut at 500 characters and its text at 50, each with `…`
+describe('redactText on a secret that a library cut with an ellipsis', () => {
+  const START = 'gh' + 'p_' + 'a1B2a1B2a1B2a1B2a1B2';
+
+  it('masks the prefix of a token cut at the start of an element preview', () => {
+    expect(redactText(`strict mode violation: <code>Your key: ${START}…</code> resolved to 2 elements`)).toBe(
+      'strict mode violation: <code>Your key: ghp_…REDACTED…</code> resolved to 2 elements',
+    );
+  });
+
+  it('masks the prefix of a JWT cut inside its payload', () => {
+    expect(redactText(`<a data-token="${JWT.slice(0, 25)}…" id="x">`)).toBe('<a data-token="eyJa…REDACTED…" id="x">');
+  });
+
+  it('masks a secret cut with three dots as well', () => {
+    expect(redactText(`<input value="${START}...">`)).toBe('<input value="ghp_…REDACTED...">');
+  });
+
+  it('is idempotent and leaves the ellipsis of a mask alone', () => {
+    const once = redactText(`<code>${START}…</code>`);
+    expect(redactText(once)).toBe(once);
+  });
+
+  it('leaves a prefix that is not cut, and an ellipsis that follows other text, as they are', () => {
+    expect(redactText('docs say a token starts with ghp_ and then a long run')).toBe('docs say a token starts with ghp_ and then a long run');
+    expect(redactText('loading… please wait')).toBe('loading… please wait');
+  });
+});
+
+// Playwright cuts an attribute at 500 characters, so the cut can fall anywhere in a token: the start is masked from 4
+// characters after its first character to the cut, whatever the length, up to the longest length the shape has
+describe('redactText on a token cut at any length (D291)', () => {
+  const PAT_BODY = 'Qw3Er5Ty7Ui9Op1As2Df4Gh6Jk8Lz0Xc'.repeat(3).slice(0, 82);
+  const PAT = 'github_' + 'pat_' + PAT_BODY;
+  const HEADER = 'eyJ' + 'hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9';
+  const PAYLOAD = 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiZW1haWwiOiJqb2huQGV4YW1wbGUuY29tIiwiaWF0IjoxNTE2MjM5MDIyfQ';
+  const SIGNATURE = 'SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c';
+  const mask = (text: string, mark: string): string => redactText(`<input value="${text}${mark}">`);
+
+  // the reviewer measured 65 to 81 characters after the prefix as printing most of the token; 82 is the whole token
+  it.each([1, 64, 65, 70, 80, 81, 82])('masks a fine-grained GitHub token cut %i characters after its prefix', (kept) => {
+    const start = PAT.slice(0, 'github_pat_'.length + kept);
+    expect(mask(start, '…')).toBe('<input value="gith…REDACTED…">');
+    expect(mask(start, '...')).toBe('<input value="gith…REDACTED...">');
+  });
+
+  it('prints a fine-grained GitHub token with a character more than its longest length before the cut (a limit, listed under Not recognised)', () => {
+    expect(mask(`${PAT}x`, '…')).toBe(`<input value="${PAT}x…">`);
+  });
+
+  it.each([40, 64, 65, 70, 100, 110])('masks a JWT cut %i characters into its payload', (kept) => {
+    const start = `${HEADER}.${PAYLOAD.slice(0, kept)}`;
+    expect(mask(start, '…')).toBe('<input value="eyJh…REDACTED…">');
+    expect(mask(start, '...')).toBe('<input value="eyJh…REDACTED...">');
+  });
+
+  it.each([0, 1, 3, 7, 8, 43])('masks a JWT cut %i characters into its signature, whatever its payload', (kept) => {
+    const start = `${HEADER}.${PAYLOAD}.${SIGNATURE.slice(0, kept)}`;
+    expect(mask(start, '…')).toBe('<input value="eyJh…REDACTED…">');
+    expect(mask(start, '...')).toBe('<input value="eyJh…REDACTED...">');
+  });
+
+  it('masks a JWT with a payload of 5,000 characters, which no length bound covers', () => {
+    expect(mask(`${HEADER}.eyJ${'a1B2'.repeat(1250)}`, '…')).toBe('<input value="eyJh…REDACTED…">');
+  });
+
+  it.each([
+    ['a GitHub token', 'gh' + 'p_', 255, 256, 'ghp_'],
+    ['an AWS key id', 'AK' + 'IA', 64, 65, 'AKIA'],
+    ['a temporary AWS key id', 'AS' + 'IA', 64, 65, 'ASIA'],
+    ['a Google key', 'AI' + 'za', 64, 65, 'AIza'],
+  ])('masks %s cut at its longest length and prints it one character longer', (_name, prefix, longest, over, shown) => {
+    expect(mask(prefix + 'a1B2'.repeat(70).slice(0, longest), '…')).toBe(`<input value="${shown}…REDACTED…">`);
+    const printed = `<input value="${prefix + 'a1B2'.repeat(70).slice(0, over)}…">`;
+    expect(redactText(printed)).toBe(printed);
+  });
+
+  it('still masks a token that has a prefix of its own kind earlier in the same run', () => {
+    expect(mask('gh' + 'p_gh' + 'p_a1B2a1B2', '…')).toBe('<input value="ghp_…REDACTED…">');
+  });
+
+  it('leaves a word that holds no known prefix, however long, before a cut', () => {
+    const word = `<p>${'a1B2'.repeat(300)}…</p>`;
+    expect(redactText(word)).toBe(word);
+  });
+
+  it('is idempotent on a token cut at any length', () => {
+    const once = mask(PAT.slice(0, 70), '…');
+    expect(redactText(once)).toBe(once);
+  });
+});
+
+describe('capText', () => {
+  const SHOWN = 40;
+
+  it('leaves a text within the limit whole', () => {
+    expect(capText('y'.repeat(SHOWN), SHOWN)).toBe('y'.repeat(SHOWN));
+  });
+
+  it('cuts a longer text and says how many characters it left out, with a hash of the whole', () => {
+    expect(capText('y'.repeat(SHOWN + 7), SHOWN)).toBe(`${'y'.repeat(SHOWN)}…[+7 characters #${createHash('sha256').update('y'.repeat(SHOWN + 7)).digest('hex').slice(0, 8)}]`);
+  });
+
+  it('masks a JWT that the cut would split, and shows what is left of the room', () => {
+    const out = capText(`${'x '.repeat(10)}${JWT} tail`, SHOWN);
+    expect(out).toBe(`${'x '.repeat(10)}eyJa…REDACTED tail`);
+  });
+
+  it('masks a token that the cut would split before its shape is whole', () => {
+    const token = 'gh' + 'p_' + 'a1B2'.repeat(9);
+    const out = capText(`${'x'.repeat(20)} ${token}`, SHOWN);
+    expect(out).toBe(`${'x'.repeat(20)} ghp_…REDACTED`);
+  });
+
+  it('masks a secret in a text that stays over the limit once it is masked, and cuts only what is masked', () => {
+    const out = capText(`${'x '.repeat(30)}${JWT}`, SHOWN);
+    expect(out.startsWith(`${'x '.repeat(20)}…[+`)).toBe(true);
+    expect(out).not.toContain('eyJ');
+  });
+
+  // the cut can leave a known prefix right before the `…` of the note, which a later redactText reads as a cut secret
+  it('gives a text that a second redactText leaves as it is, whatever the limit', () => {
+    const texts = ['xxxxx ' + 'gh' + 'p_…', '<a data-t="' + JWT.slice(0, 20) + '…" id="x">', 'k=' + 'AK' + 'IA' + 'A1B2C3D4E5F6G7H8 and more'];
+    const changed = texts.flatMap((text) => Array.from({ length: text.length }, (_, i) => i + 1).filter((max) => redactText(capText(text, max)) !== capText(text, max)).map((max) => `${text} at ${max}`));
+    expect(changed).toEqual([]);
+  });
+
+  it('cuts before a mask that the cut would split, so that no known prefix is left before the note', () => {
+    expect(capText('xxxxx ' + 'gh' + 'p_…', 10)).toMatch(/^xxxxx …\[\+14 characters #[0-9a-f]{8}\]$/);
+  });
+
+  it('masks a known prefix that the cut leaves in plain text, with the note after it', () => {
+    expect(capText('gh' + 'p_abc', 4)).toMatch(/^ghp_…REDACTED…\[\+3 characters #[0-9a-f]{8}\]$/);
+  });
+
+  // `/a?token=REDACTED&b=vvv…` is 70 characters once masked: the first 20 are `/a?token=REDACTED&b=`. A cut inside or right after
+  // the mask puts `…[+N` next to the value of `token`, and a second pass would read it as the rest of that value
+  it.each([9, 10, 13, 16, 17, 18])('keeps the note whole when the cut of a masked query value falls at %i', (max) => {
+    const out = capText(`/a?token=${'T'.repeat(50)}&b=${'v'.repeat(50)}`, max);
+    const note = /…\[\+(\d+) characters #[0-9a-f]{8}\]$/.exec(out);
+    expect(note).not.toBeNull();
+    const shown = out.slice(0, note?.index);
+    expect(shown.length + Number(note?.[1])).toBe(70);
+    expect(`/a?token=REDACTED&b=${'v'.repeat(50)}`.startsWith(shown)).toBe(true);
+    expect(redactText(out)).toBe(out);
+  });
+});
+
+describe('redactAndCut', () => {
+  it('gives a text that a second redactText leaves as it is, whatever the limit', () => {
+    const texts = ['zz ' + 'gh' + 'p_…...', 'zz ' + 'gh' + 'p_a1B2a1B2a1B2a1B2a1B2 end'];
+    const changed = texts.flatMap((text) => Array.from({ length: text.length }, (_, i) => i + 1).filter((shown) => redactText(redactAndCut(text, shown)) !== redactAndCut(text, shown)).map((shown) => `${text} at ${shown}`));
+    expect(changed).toEqual([]);
+  });
+});
+
+describe('isSensitiveQueryName', () => {
+  it.each(['api_key', 'access_token', 'X-Amz-Signature', '%74oken'])('is true for %s', (name) => {
+    expect(isSensitiveQueryName(name)).toBe(true);
+  });
+
+  it.each(['page', 'q'])('is false for %s', (name) => {
+    expect(isSensitiveQueryName(name)).toBe(false);
+  });
+});
 
 describe('redactText', () => {
   it.each([
@@ -195,6 +521,18 @@ describe('redactText on long hostile input', () => {
   it('still redacts user info after a long scheme-shaped run', () => {
     const run = 'a.'.repeat(50_000);
     expect(redactText(`#${run}https://u:p@h/`)).toBe(`#${run}https://REDACTED@h/`);
+  });
+
+  it.each([
+    ['%', '%'],
+    ['%41', '%41'],
+    ['%25 in one run', '%25'],
+    ['short encoded runs', '%41 '],
+  ])('finishes a long text of %s in linear time', (_name, unit) => {
+    const input = unit.repeat(100_000);
+    const start = performance.now();
+    expect(redactText(input)).toBe(input);
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   it('finishes a 200k run of [ after a separator in linear time', () => {

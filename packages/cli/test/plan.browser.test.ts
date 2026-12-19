@@ -33,40 +33,68 @@ describe('plan command', () => {
     tempProject({ 'smokejumper.config.ts': config(model), 'smokejumper/specs/about.md': EXISTING, ...files }, { linkCli: true });
   const specsOf = async (cwd: string) => (await readdir(join(cwd, 'smokejumper', 'specs'))).sort();
 
-  it('--all --no-model drafts a valid draft spec for every crawled route without one, and skips the one that has a spec', async () => {
+  const idsOf = async (cwd: string) => (await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd)).specs.map((s) => s.id);
+
+  it('--all --no-model drafts a valid draft spec for every crawled route without one, as entries of specs.yaml, and skips the one that has a spec', async () => {
     const cwd = await project();
     const r = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(r.code).toBe(0);
-    expect(await specsOf(cwd)).toEqual(['about.md', 'contact.md', 'index.md']);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'specs.yaml']);
     expect(await readFile(join(cwd, 'smokejumper/specs/about.md'), 'utf8')).toBe(EXISTING);
     const loaded = await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd);
     expect(loaded.errors).toEqual([]);
     const drafts = loaded.specs.filter((s) => s.id !== 'about');
     expect(drafts.map((s) => [s.id, s.frontmatter.route, s.frontmatter.status, s.frontmatter.purpose, s.frontmatter.flows])).toEqual([
-      ['contact', '/contact', 'draft', 'Contact', []],
       ['index', '/', 'draft', 'Home | Shop', []],
+      ['contact', '/contact', 'draft', 'Contact', []],
     ]);
     expect(drafts[0]!.body).toContain('TODO');
     expect(r.stderr).toContain('plan: drafted 2 specs (skeletons), skipped 1 that already have a spec');
+    expect(r.stderr).toContain(`  index in ${join('smokejumper', 'specs', 'specs.yaml')}  /\n`);
+    expect(r.stderr).toContain(`  contact in ${join('smokejumper', 'specs', 'specs.yaml')}  /contact\n`);
   });
 
-  it('a human edit survives a re-plan: the edited draft is byte-identical and nothing new is drafted', async () => {
+  it('--format md writes the same drafts as .md files', async () => {
+    const cwd = await project();
+    const r = await runCli(['plan', '--all', '--no-model', '--format', 'md'], { cwd });
+    expect(r.code).toBe(0);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'contact.md', 'index.md']);
+    expect(r.stderr).toContain(`  ${join('smokejumper', 'specs', 'contact.md')}  /contact\n`);
+  });
+
+  it('a human edit survives a re-plan: the edited entry is byte-identical and nothing new is drafted', async () => {
     const cwd = await project();
     await runCli(['plan', '--all', '--no-model'], { cwd });
-    const edited = (await readFile(join(cwd, 'smokejumper/specs/contact.md'), 'utf8')).replace('Contact', 'Contact form, edited by a person');
-    await writeFile(join(cwd, 'smokejumper/specs/contact.md'), edited);
+    const file = join(cwd, 'smokejumper/specs/specs.yaml');
+    const first = await readFile(file, 'utf8');
+    expect(first).toContain('purpose: Contact\n');
+    const edited = first.replace('purpose: Contact\n', 'purpose: Contact form, edited by a person\n');
+    await writeFile(file, edited);
     const again = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(again.code).toBe(0);
-    expect(await readFile(join(cwd, 'smokejumper/specs/contact.md'), 'utf8')).toBe(edited);
-    expect(await specsOf(cwd)).toEqual(['about.md', 'contact.md', 'index.md']);
+    expect(await readFile(file, 'utf8')).toBe(edited);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'specs.yaml']);
+    expect(await idsOf(cwd)).toEqual(['about', 'index', 'contact']);
     expect(again.stderr).toContain('plan: drafted 0 specs');
   });
 
-  it('a file that is already there is never overwritten even when its route differs', async () => {
+  it('a route planned later is added to specs.yaml and the entries already there stay as they were', async () => {
+    const cwd = await project();
+    await runCli(['plan', '/contact', '--no-model'], { cwd });
+    const file = join(cwd, 'smokejumper/specs/specs.yaml');
+    const first = await readFile(file, 'utf8');
+    await runCli(['plan', '/', '--no-model'], { cwd });
+    const second = await readFile(file, 'utf8');
+    expect(second.startsWith(first)).toBe(true);
+    expect(await idsOf(cwd)).toEqual(['about', 'contact', 'index']);
+  });
+
+  it('a file that is already there is never overwritten even when its route differs: the draft takes the next free id', async () => {
     const cwd = await project({ 'smokejumper/specs/contact.md': '---\nroute: /other\npurpose: Not the contact page.\nstatus: approved\n---\n' });
     await runCli(['plan', '/contact', '--no-model'], { cwd });
     expect(await readFile(join(cwd, 'smokejumper/specs/contact.md'), 'utf8')).toContain('Not the contact page.');
-    expect(await specsOf(cwd)).toEqual(['about.md', 'contact-2.md', 'contact.md']);
+    expect(await specsOf(cwd)).toEqual(['about.md', 'contact.md', 'specs.yaml']);
+    expect(await idsOf(cwd)).toEqual(['about', 'contact', 'contact-2']);
   });
 
   it('with a model, drafts use the planner answer, one call per page, and write llm.jsonl', async () => {
@@ -118,7 +146,8 @@ describe('plan command', () => {
       const cwd = await shopProject(`, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5' }`);
       const r = await runCli(['plan', '--all'], { cwd });
       expect(r.code).toBe(0);
-      expect(await specsOf(cwd)).toEqual(['about.md', 'index.md']);
+      expect(await specsOf(cwd)).toEqual(['specs.yaml']);
+      expect(await idsOf(cwd)).toEqual(['index', 'about']);
       expect(fake.requests).toHaveLength(2);
       expect(JSON.stringify(fake.requests.map((q) => q.body.messages))).not.toContain('Foreign secret');
     });
@@ -187,10 +216,12 @@ describe('plan command', () => {
   it('plans one route given as a path or a full URL', async () => {
     const byPath = await project();
     expect((await runCli(['plan', '/contact', '--no-model'], { cwd: byPath })).code).toBe(0);
-    expect(await specsOf(byPath)).toEqual(['about.md', 'contact.md']);
+    expect(await specsOf(byPath)).toEqual(['about.md', 'specs.yaml']);
+    expect(await idsOf(byPath)).toEqual(['about', 'contact']);
     const byUrl = await project();
     await runCli(['plan', `${site.url}/contact`, '--no-model'], { cwd: byUrl });
-    expect(await specsOf(byUrl)).toEqual(['about.md', 'contact.md']);
+    expect(await specsOf(byUrl)).toEqual(['about.md', 'specs.yaml']);
+    expect(await idsOf(byUrl)).toEqual(['about', 'contact']);
   });
 
   it('--base-url overrides the config, and a route that does not exist is an error', async () => {

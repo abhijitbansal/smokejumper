@@ -129,7 +129,7 @@
         },
         {
           "title": "Ask your agent for a review",
-          "text": "Say \"review the site like a manual tester\". The smokejumper-review skill reviews each route with a small vision model, writes `answer.json` and attaches it with `review --ingest`."
+          "text": "Say \"review the site like a manual tester\". The smokejumper skill's review reference reviews each route with a small vision model, writes `answer.json` and attaches it with `review --ingest`."
         }
       ],
       "simple": {
@@ -279,7 +279,7 @@
       "items": [
         {
           "title": "Claude Code",
-          "text": "Copy `skills/smokejumper-review` to `.claude/skills/` or `~/.claude/skills/`. The page-by-page pass uses Haiku 5.5, `claude-haiku-5-5`.",
+          "text": "Run `npx smokejumper skills install`, or copy `skills/smokejumper` to `.claude/skills/` or `~/.claude/skills/`. The page-by-page pass uses Haiku 5.5, `claude-haiku-5-5`.",
           "icon": "lucide:terminal"
         },
         {

@@ -1,13 +1,14 @@
 # Page specs
 
-A spec is one Markdown file per route. Its YAML frontmatter says what to load and which findings are expected; its Markdown body is notes for reviewers. Specs live in git, so every change to them, suppressions included, goes through review.
+A spec is a Markdown file for one route, or one entry of a `.yaml` file that holds many. Its YAML keys (the frontmatter of a `.md` file, the entry of a `.yaml` file) say what to load and which findings are expected; its Markdown body, or the entry's `notes`, is notes for reviewers. Specs live in git, so every change to them, suppressions included, goes through review.
 
 ## Files
 
 - Specs live in the config's `specsDir`, `smokejumper/specs/` by default, relative to the directory that holds the config.
-- Only `.md` files directly in that folder are read, in file-name order. Subfolders are not read.
-- The spec id is the file name without `.md`: `checkout.md` has the id `checkout`. `--spec` matches ids, the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
-- Any file name works. The convention, which generated drafts follow, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped.
+- Only `.md`, `.yaml` and `.yml` files directly in that folder are read, in file-name order; the entries of a YAML file keep their order in the file. Subfolders are not read.
+- The id of a `.md` spec is the file name without `.md`: `checkout.md` has the id `checkout`. The id of a YAML entry is its key (see [Compact file](#compact-file)). `--spec` matches ids or files (the path of a YAML file selects every entry in it), the impact map lists ids in `affected`, and `report.json` records them in `pages[].specId`.
+- An id defined twice, in any files of either kind, stops every command that reads specs with exit 2: `spec id "about" is defined twice: smokejumper/specs/about.md and smokejumper/specs/specs.yaml:4; rename one of them`. A location is the file, plus `:<line>` of the id key for a YAML entry.
+- Any file name works for a `.md` spec. The convention, which a generated draft with flows follows, derives it from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`, and route groups such as `(shop)` are dropped. A generated draft without flows is an entry of `specs.yaml` instead: see [Where drafts are written](#where-drafts-are-written).
 - A spec starts with a `---` line, then the YAML frontmatter, then a closing `---` line, then an optional Markdown body. A byte order mark and CRLF line endings are accepted.
 
 ## Frontmatter keys
@@ -23,6 +24,7 @@ A spec is one Markdown file per route. Its YAML frontmatter says what to load an
 | `flows` | list of flows | `[]` | Each `{ id, steps, expect }`. Run by `run` after the page passes. |
 | `invariants` | list of strings | `[]` | Not empty. Judged by the advisory judge after the flows (never gates). |
 | `checks` | mapping | `{}` | Per-route suppressions (below). |
+| `budgets` | mapping | none | Per-route performance limits: `lcpMs`, `cls`, `transferKb`, `requests` (see [`budgets`](#budgets)). |
 | `status` | `draft` or `approved` | `draft` | Only approved specs gate. |
 
 ### `route`
@@ -35,7 +37,7 @@ The page that is loaded, as a path plus an optional query, for example `/checkou
 
 ### `auth`
 
-The name of a sign-in state from the config's `auth` (see [config.md](config.md#auth-and-setup-scripts)). The spec's page passes, and the link checks made from its page, use that session. `run` stops with exit 2 when the name is not a key of `auth`, and lists the names that are.
+The name of a sign-in state from the config's `auth` (see [config.md](config.md#auth-sign-in-states)). The spec's page passes, and the link checks made from its page, use that session. `run` stops with exit 2 when the name is not a key of `auth`, and lists the names that are.
 
 ### `viewports`
 
@@ -51,13 +53,30 @@ A flow is `{ id, steps, expect }`: `id` is lowercase letters, digits and `-`, st
 
 **Quote any value that contains ` #`.** YAML starts a comment at a space followed by `#`, so `expect: shows "Order #"` is cut to `shows "Order`. Write `expect: 'shows "Order #"'` (single quotes around the whole value).
 
+### `budgets`
+
+Limits for one route. Each key is optional, and a key you leave out is not checked:
+
+```yaml
+budgets: { lcpMs: 2500, cls: 0.1, transferKb: 1500, requests: 80 }
+```
+
+| Key | Unit | Rule | Finding rule id |
+| --- | --- | --- | --- |
+| `lcpMs` | milliseconds | a number above 0; the Largest Contentful Paint, rounded to a whole millisecond | `budget-lcp` |
+| `cls` | score | a number of 0 or more; the Cumulative Layout Shift | `budget-cls` |
+| `transferKb` | KB (1 KB is 1,024 bytes) | a number above 0; the bytes the page transferred, of every request in its log | `budget-transfer` |
+| `requests` | count | an integer of 1 or more; the number of requests in the page's log | `budget-requests` |
+
+"Over" means strictly greater: a page at exactly its budget passes. A page over a budget gets a `perf` finding of severity `medium` (`details.ruleId` is the rule id above, `details.actual` the measured value and `details.threshold` the budget in the unit of `details.unit`). It does not gate: it appears in the report and the review like any `medium` finding, and fails a run only when the config sets [`perf.gateBudgets: true`](config.md#perf), the spec is `approved`, and the run is not `--dev-server`. A budget is checked at every viewport of the page. When the page reports no Largest Contentful Paint (a page with no text or image to paint), the `lcpMs` budget is not checked and the run gets the warning `perf: no LCP was measured, so the lcpMs budget was not checked`. An unknown key is an error at the line of the key: `unknown key "lcp" in budgets; accepted keys: lcpMs, cls, transferKb, requests`; an out-of-range value is `budgets.requests: <reason>`. A finding that the budget raised points at the budget's own line (`evidence.specLine`). Suppress one with `checks.perf.ignore` and the rule id (`budget-requests`). Budgets work the same in a YAML spec file. They are read by the `perf` check, which is one of the default checks and always runs ([checks.md](checks.md#perf)); a budget finding gates only as the paragraph above says (`perf.gateBudgets`, an `approved` spec, not `--dev-server`).
+
 ### `status`
 
 `draft` (the default) or `approved`; see [Draft and approved](#draft-and-approved).
 
 ### The body
 
-The Markdown after the closing `---` is notes for reviewers. The advisory judge also reads it, as context for the invariants (see [ai.md](ai.md)). The code checks do not read it.
+The Markdown after the closing `---` is notes for reviewers. In a YAML entry, the `notes` key (a string) is the body. The advisory judge also reads it, as context for the invariants (see [ai.md](ai.md)). The code checks do not read it.
 
 ## Validation and errors
 
@@ -71,22 +90,62 @@ Each error names the file (relative to the config's directory) and the line of t
 
 ```text
 error: 1 spec file(s) are invalid:
-  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, status
+  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status
 ```
 
-- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression), and the message lists the accepted keys at that level.
-- A missing required key: `missing required key "purpose"`.
+- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression, `budgets`), and the message lists the accepted keys at that level.
+- A missing required key: `missing required key "purpose"`. In an entry of a YAML file the message names the spec and points at the line of its id (`smokejumper/specs/specs.yaml:4: missing required key "purpose" in spec "b"`).
 - A wrong type or value names the key path: `viewports.0: Too small: expected number to be >=200`, `status: Invalid option: expected one of "draft"|"approved"`.
 - A dynamic route without `url`: `route "/products/[id]" is dynamic: add a "url" key with a concrete path to visit`.
 - A repeated flow id: `duplicate flow id "a"`.
 - YAML errors, duplicate keys included: `invalid YAML: Map keys must be unique`.
 - A file that does not start with `---`, or whose frontmatter is not closed, is an error on line 1.
+- A YAML spec file with a problem in the file as a whole (bad YAML, several `---` documents, a root that is not a mapping) is one error and none of its entries load. A problem in one entry is an error for that entry only; the file's other entries still load, though `run`, `baseline` and `impact` stop for the error as they do for any invalid spec.
 
 A suppression with no reason is valid, but `run`, `baseline` and `impact` print a warning naming its line:
 
 ```text
 warning: smokejumper/specs/checkout.md:21: suppression ".order-summary-table" in checks.overflow.ignore has no reason; use { pattern, reason }
 ```
+
+## Compact file
+
+A `.yaml` or `.yml` file directly in `specsDir` is a mapping of spec id to spec, so a site of many small pages needs one file, not one per route. Each entry takes the keys of the frontmatter table above, with the same rules, and one more, `notes`.
+
+```yaml
+# smokejumper/specs/specs.yaml
+about:
+  route: /about
+  purpose: Tell visitors who runs the shop.
+  status: approved
+products-id:
+  route: /products/[id]
+  url: /products/1
+  purpose: Show one product with price and add-to-cart.
+  notes: Check that the price matches the catalogue.
+```
+
+- **Ids.** The id is the key as written, so `404:` and `01:` stay `404` and `01`. A YAML id matches `/^[a-z0-9][a-z0-9-]*$/` (it is also a file name in the action cache): `spec id "About_Us" must match /^[a-z0-9][a-z0-9-]*$/`. The rule applies to YAML ids only; a `.md` id is still any file name. A bad id is an error for that entry, and the other entries load.
+- **`notes`** is a string and is the spec's body, as the Markdown after `---` is for a `.md` spec. `notes` in `.md` frontmatter is still an unknown key.
+- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
+- **Duplicates.** An id written twice in one file is the same error as an id defined in two files, naming both lines (`smokejumper/specs/specs.yaml:1 and smokejumper/specs/specs.yaml:4`); two entries that target the same page name their lines too.
+- **Evidence.** A finding's `evidence.specFile` is the YAML file and `evidence.specLine` the line of its suppression, else of the entry's `route`.
+
+## Where drafts are written
+
+`smokejumper plan` and `smokejumper plan --ingest` write each draft with `status: draft`, in one of two forms:
+
+- A draft without flows is an entry of `<specsDir>/specs.yaml`, added at the end of the file. The note that says who drafted it is the entry's `notes`.
+- A draft with flows is its own file, `<specsDir>/<id>.md`, because a flow is long and reads better as a file.
+- `--format md` writes every draft as a `.md` file, `--format yaml` every draft as an entry of `specs.yaml` (a flow is then written into the entry).
+
+The id is the route as a slug: `/` is `index`, `/products/[id]` is `products-id`, route groups such as `(shop)` are dropped, and a credential in a route (`;jsessionid=...`) is redacted before it becomes an id. A `.md` draft and a YAML draft share one id space with every spec already in the folder (the stem of each `.md` file and the keys of each YAML file): a taken id gets `-2`, then `-3`. Nothing already there is ever changed, and a second `plan` of the same page adds a second entry only under a new id.
+
+Adding to a hand-written `specs.yaml` keeps every comment, the order of the entries and the meaning of every entry. The file is rewritten with the YAML library's formatter, so on the first append a hand-formatted file gets 2-space indentation and LF line endings, and a long line is not folded. A hand-written id that YAML would read as a number (`404:`, `01:`) is kept as written.
+
+The write is a temp file, a check, then a rename: `plan` reads `specs.yaml`, writes the new text to a hidden temp file in the same folder (`.specs.yaml.<pid>.<uuid>.tmp`, which the loader never reads), reads `specs.yaml` again and renames the temp file over it only if it is unchanged since the first read. When it changed (an editor or another run wrote to it in between), nothing is written and the command exits 2 with `<file> changed while ... nothing was written. Run the command again.` (the file is named, and the message says it changed while it was being written) The few milliseconds between the check and the rename are not covered, and a lock file is not used because a crash would leave it behind. If `specs.yaml` is not a mapping of spec id to spec, the command exits 2 with `a specs file must be a mapping of spec id to spec` and writes no draft at all, not even a `.md` one: the YAML write is done first.
+
+`run --changed` is different: its drafts of new routes stay in `<run dir>/drafts/` and are never written to the specs folder (D131).
 
 ## Draft and approved
 
@@ -104,8 +163,10 @@ A spec without `status`, or with `status: draft`, runs like any other and its fi
 | `failed-requests` | `allow` | request patterns |
 | `a11y` | `ignore` | axe rule ids, each optionally followed by a selector |
 | `broken-links` | `ignore` | path globs |
+| `perf` | `ignore` | a perf rule id, optionally followed by a path glob |
+| `security` | `ignore` | a security rule id, optionally followed by a glob |
 
-`vitals` takes no suppressions: it never makes findings.
+`vitals` takes no suppressions: it records metrics and makes no finding of its own (a [`budgets`](#budgets) limit on `lcpMs` or `cls` raises a `perf` finding).
 
 Rules for every check:
 
@@ -124,10 +185,12 @@ A suppression must name a selector, request or message. These are rejected (D28)
 | `overflow` | `*`, `html`, `body`, `:root` (any case) |
 | `a11y` | the rule id `*`; `*`, `html`, `body` or `:root` as the selector after a rule id |
 | `broken-links` | `*`, `**`, `/*`, `/**` |
+| `perf` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
+| `security` | the rule `*`; `*`, `**`, `/*` or `/**` as the glob after a rule id |
 | `duplicate-requests`, `failed-requests` | a path glob of `*`, `**`, `/*` or `/**`, with any method or status |
 | `console` | an empty pattern; a `/regex/` that matches the empty string, such as `/.*/` |
 
-The error reads `"<pattern>": blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off` (for `console`, without the pattern in front), at the entry's line. A bare a11y rule id such as `color-contrast` is allowed: it is narrow to one rule.
+The error reads `"<pattern>": blanket suppressions are not allowed (D28): name a selector, request or message instead of switching a check off` (for `console`, without the pattern in front), at the entry's line. A bare a11y rule id such as `color-contrast` is allowed: it is narrow to one rule, and so is a bare perf rule id such as `heavy-page`.
 
 ### `overflow.ignore`: CSS selectors
 
@@ -206,6 +269,44 @@ checks:
     ignore:
       - pattern: /legacy/**
         reason: Old links redirect at the CDN, which preview deploys do not have.
+```
+
+### `perf.ignore`: audit ids
+
+The grammar is `<rule>` or `<rule> <path glob>`, split at the first run of whitespace (D259). A rule alone suppresses that rule for the route; with a glob it suppresses only the findings whose subject path matches (a script, an image or an API request, matched against its URL path, with and without its leading slash, dot files included). `<rule>` is one of the nine audits `oversized-image`, `uncompressed-text`, `no-cache-static`, `large-js`, `heavy-page`, `slow-api`, `render-blocking`, `lazy-offscreen`, `unused-js`, or one of the four budget rules `budget-lcp`, `budget-cls`, `budget-transfer`, `budget-requests`. The rule id of a perf finding is in its `details.ruleId`. Blanket entries (`*` as the rule, or `*`, `**`, `/*`, `/**` as the glob) are rejected (D28), and an unknown rule is an error that lists the accepted ones: `"big-js /a": unknown perf rule "big-js"; accepted: oversized-image, ...`.
+
+```yaml
+checks:
+  perf:
+    ignore:
+      - pattern: large-js /vendor/**
+        reason: The vendored map library is lazy-loaded behind a click.
+      - pattern: heavy-page
+        reason: This is the photo gallery; it is heavy on purpose.
+```
+
+### `security.ignore`: rule ids
+
+The grammar is `<rule>` or `<rule> <glob>`, split at the first run of whitespace (D281). A rule alone suppresses that rule for the route; with a glob it suppresses only the findings whose subject matches, ignoring letter case. `<rule>` is one of the seven ids below, and the rule id of a security finding is in its `details.ruleId`, its subject in `details.subject`. Blanket entries (`*` as the rule, or `*`, `**`, `/*`, `/**` as the glob) are rejected (D28), and an unknown rule is an error that lists the accepted ones: `"missing-header": unknown security rule "missing-header"; accepted: secret-in-url, ...`.
+
+| Rule | Subject, what the glob is matched against |
+| --- | --- |
+| `secret-in-url` | the host the request went to, with its port |
+| `secret-in-page` | the secret kind, such as `aws-access-key-id` or `google-api-key` |
+| `mixed-content` | the host of the `http:` URLs, with its port |
+| `cookie-flags` | the cookie name |
+| `missing-headers` | `content-security-policy`, `frame-protection`, `x-content-type-options`, `strict-transport-security` or `referrer-policy` |
+| `open-cors` | `same-origin`, or the host of an `apiOrigins` response |
+| `server-disclosure` | the header name, in lower case |
+
+```yaml
+checks:
+  security:
+    ignore:
+      - pattern: secret-in-page google-api-key
+        reason: The map key is public and restricted to this site.
+      - pattern: cookie-flags ab_*
+        reason: The experiment cookies are read by script on purpose.
 ```
 
 ## Examples

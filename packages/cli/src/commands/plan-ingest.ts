@@ -1,15 +1,15 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { draftFromPlannerOutput, PlannerOutputSchema } from '@smokejumper/ai';
+import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } from '@smokejumper/ai';
 import { redactText } from '@smokejumper/core';
-import { loadConfig, loadSpecs, parseSpec, type Spec } from '@smokejumper/spec';
+import { appendSpecEntries, loadConfig, loadSpecs, parseSpec, parseSpecsYaml, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { parsePlanPack, PlanAnswerSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
-import { draftText, writeDrafts } from './plan-write';
-import { notJson } from './review';
+import { draftEntry, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, writeDrafts, type DraftFormat } from './plan-write';
+import { notJson } from './run-files';
 
 const MAX_ERRORS_SHOWN = 50;
 const MAX_ROUTES_LISTED = 20;
@@ -88,6 +88,24 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions): Promise<
   return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL };
 }
 
+/** Throws when the spec a draft becomes does not parse: a `.md` file as today, a YAML draft as the entry of a specs file. */
+function checkDraftParses(
+  project: { specsDir: string; root: string; baseURL: string },
+  route: string,
+  draft: DraftSpecResult,
+  format: DraftFormat | undefined,
+): void {
+  const { baseURL, specsDir, root } = project;
+  if (draftFormat(draft, format) === 'md') {
+    parseSpec(draftText(baseURL, route, draft), join(specsDir, 'draft.md'), specsDir);
+    return;
+  }
+  const file = join(specsDir, SPECS_YAML_FILE);
+  const text = appendSpecEntries('', [{ id: 'draft', entry: draftEntry(baseURL, route, draft) }], file);
+  const [error] = parseSpecsYaml(text, file, root).errors;
+  if (error !== undefined) throw error;
+}
+
 /**
  * `plan --ingest <file>`: checks the answer an agent wrote for a pack (D237) and writes its drafts as `status: draft` specs.
  * `pack.json` is read from the folder the answer is in (`<run>/plan/`). The pack must be of this project: the config and the
@@ -157,7 +175,7 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
       }
       const draft = draftFromPlannerOutput({ route: packRoute.route, url: packRoute.url }, PlannerOutputSchema.parse(item), note);
       try {
-        parseSpec(draftText(project.baseURL, packRoute.route, draft), join(project.specsDir, 'draft.md'), project.specsDir);
+        checkDraftParses(project, packRoute.route, draft, options.format);
       } catch (e) {
         problems.push({ index, text: `drafts[${index}]: the spec file would not parse: ${firstLine((e as Error).message)}` });
         continue;
@@ -171,12 +189,18 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
     return usageError(io, `${plainLine(answerFile)} is not a valid plan answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
 
-  const written = await writeDrafts({ specsDir: project.specsDir, root: project.root, baseURL: project.baseURL, drafts: todo });
-  const fileOf = new Map(written.map((w) => [w.route, w.file]));
+  const written = await writeDrafts({
+    specsDir: project.specsDir,
+    root: project.root,
+    baseURL: project.baseURL,
+    drafts: todo,
+    ...(options.format !== undefined ? { format: options.format } : {}),
+  });
+  const labelOf = new Map(written.map((w) => [w.route, draftLabel(w)]));
   for (const r of pack.routes) {
     const shown = plainLine(redactText(r.route));
-    const file = fileOf.get(r.route);
-    io.out(file !== undefined ? `drafted ${plainLine(file)} (${shown})\n` : covered.has(r.route) ? `skipped: a spec now covers ${shown}\n` : `not drafted: ${shown}\n`);
+    const label = labelOf.get(r.route);
+    io.out(label !== undefined ? `drafted ${plainLine(label)} (${shown})\n` : covered.has(r.route) ? `skipped: a spec now covers ${shown}\n` : `not drafted: ${shown}\n`);
   }
   return 0;
 }

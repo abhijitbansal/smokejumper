@@ -5,7 +5,7 @@ import {
   type ParsedRequestPattern,
   type Suppression,
 } from '@smokejumper/spec';
-import type { CheckContext, CheckPlugin, CheckSession, RawFinding, Severity } from '@smokejumper/core';
+import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
 
 const HIGH_TYPES = new Set(['document', 'script', 'stylesheet', 'fetch', 'xhr']);
 const CORS_URL = /Access to (?:fetch|XMLHttpRequest) at '([^']+)'/;
@@ -149,7 +149,8 @@ class FailedRequestsSession implements CheckSession {
       const text = msg.text();
       if (!/blocked by CORS policy/.test(text)) return;
       const url = CORS_URL.exec(text)?.[1];
-      const path = url ? pathOf(url) : text.slice(0, 120);
+      // redact before the cut: a secret that crosses it would leave a prefix too short for its shape
+      const path = url ? pathOf(url) : redactText(text).slice(0, 120);
       this.add({
         target: `cors:${path}`,
         message: `Request to ${url ?? 'another origin'} was blocked by CORS policy`,

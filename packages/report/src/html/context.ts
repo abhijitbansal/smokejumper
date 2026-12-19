@@ -1,0 +1,39 @@
+import type { Report } from '@smokejumper/core';
+import { groupFindings, type FindingGroup } from '../groups';
+import type { ReportExtras } from './extras';
+
+/** The tabs in the order of the index; each id is also the id of its section. */
+export const TAB_IDS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
+export type TabId = (typeof TAB_IDS)[number];
+
+export const TAB_LABELS: Record<TabId, string> = {
+  overview: 'Overview',
+  findings: 'Findings',
+  routes: 'Routes',
+  performance: 'Performance',
+  network: 'Network',
+  anomalies: 'Anomalies',
+  review: 'Review',
+};
+
+/** What every tab renderer reads: the report, the extras the CLI added, and the findings grouped once. */
+export interface PageCtx {
+  report: Report;
+  extras: ReportExtras;
+  /** `groupFindings(report.findings)` */
+  groups: FindingGroup[];
+}
+
+export function buildCtx(report: Report, extras: ReportExtras): PageCtx {
+  return { report, extras, groups: groupFindings(report.findings) };
+}
+
+export interface Tab {
+  id: TabId;
+  label: string;
+  /** the number in the tab; null for none */
+  count: number | null;
+  /** what it counts, such as "gating" */
+  countLabel?: string;
+  body: string;
+}

@@ -3,7 +3,7 @@ import { chmod, mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promis
 import { join } from 'node:path';
 import { chromium, request as pwRequest, type Browser, type BrowserContext } from 'playwright';
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from 'vitest';
-import { parseSpec, resolveConfig, ConfigError, type Spec } from '@smokejumper/spec';
+import { parseSpec, resolveConfig, ConfigError, DEFAULT_PERF, type Spec } from '@smokejumper/spec';
 import { connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { startWsCutter } from '../../../test/helpers/ws-cutter';
@@ -19,10 +19,12 @@ import {
   type FlowExecutor,
   type FlowResult,
   type Logger,
+  type PerfContext,
   type RawFinding,
   type ReportMeta,
   type RunPlan,
 } from '../src/index';
+import { STALL_WARNING_PREFIX } from '../src/pass-warnings';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const page = (title: string, body = '') =>
@@ -396,6 +398,22 @@ describe('executeRun', () => {
       expect(lines).toHaveLength(2);
       expect(lines[0]).toBe('debug /a@1440: a note');
       expect(lines[1]).toMatch(/^info \[1\/1\] \/a@1440 1 finding \d+\.\ds$/);
+    });
+
+    // D291: a page that stalled makes the run exit 3, so its warning is not for `--verbose` only
+    it('a stall warning arrives on warn, not on debug, so a default run shows why it exits 3', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const lines: string[] = [];
+      const log: Logger = {
+        debug: (m) => void lines.push(`debug ${m}`),
+        info: (m) => void lines.push(`info ${m}`),
+        warn: (m) => void lines.push(`warn ${m}`),
+        error: () => undefined,
+      };
+      const stall = `${STALL_WARNING_PREFIX} within 20 s (check a11y, collect); it was closed and its other reads were skipped`;
+      await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [manyFindings(0, [stall, 'a note'])], log, browser });
+      expect(lines.slice(0, 2)).toEqual([`warn /a@1440: ${stall}`, 'debug /a@1440: a note']);
     });
 
     // D212: two pages of one dynamic route printed the same label
@@ -999,6 +1017,169 @@ describe('executeRun', () => {
     expect(outcome.findings[0]).toMatchObject({ specId: 'a', evidence: { specFile: 'specs/a.md' } });
   });
 
+  describe('what the page pass hands the perf check', () => {
+    /** A `perf` check that only records the context it is given at collect time. */
+    const perfSpy = () => {
+      const seen: Array<{ viewport: number; perf: PerfContext | undefined; urls: string[] }> = [];
+      const check: CheckPlugin = {
+        id: 'perf',
+        listener: false,
+        create: (ctx) => ({
+          async setup() {},
+          async collect() {
+            seen.push({ viewport: ctx.viewport.width, perf: ctx.perf, urls: (ctx.requests?.() ?? []).map((e) => e.url) });
+          },
+          async evaluate(): Promise<RawFinding[]> {
+            return [];
+          },
+        }),
+      };
+      return { check, seen: () => [...seen].sort((x, y) => x.viewport - y.viewport) };
+    };
+
+    it('run mode: the default thresholds, widest only at the widest viewport, and the pass request log', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const { check, seen } = perfSpy();
+      await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [375, 768, 1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+      expect(seen().map((s) => [s.viewport, s.perf?.widest])).toEqual([[375, false], [768, false], [1440, true]]);
+      expect(seen().map((s) => s.perf?.thresholds)).toEqual([DEFAULT_PERF, DEFAULT_PERF, DEFAULT_PERF]);
+      expect(seen().map((s) => s.urls.includes(`${server.url}/a`))).toEqual([true, true, true]);
+    });
+
+    it('run mode: the plan thresholds reach the check', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const { check, seen } = perfSpy();
+      const thresholds = { ...DEFAULT_PERF, largeJsKb: 123, slowApiMs: 456 };
+      await executeRun(basePlan({ perf: { thresholds }, targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+      expect(seen().map((s) => s.perf)).toEqual([{ thresholds, widest: true }]);
+    });
+
+    it('crawl mode: widest only at the widest crawl viewport', async () => {
+      await fresh();
+      const { check, seen } = perfSpy();
+      await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/b`, maxPages: 1, excludes: [], viewports: [375, 1440] } }),
+        { checks: [check], log: silentLogger, browser },
+      );
+      expect(seen().map((s) => [s.viewport, s.perf?.widest])).toEqual([[375, false], [1440, true]]);
+    });
+
+    describe('budgets', () => {
+      /** A `perf` check that records the context it gets, by page path, and raises one finding per entry of `raise`. */
+      const budgetSpy = (raise: Array<{ checkId?: 'perf' | 'overflow'; target: string; suppressedBy?: { pattern: string } }> = []) => {
+        const seen = new Map<string, PerfContext | undefined>();
+        const check: CheckPlugin = {
+          id: 'perf',
+          listener: false,
+          create: (ctx) => ({
+            async setup() {},
+            async collect() {
+              seen.set(new URL(ctx.url).pathname, ctx.perf);
+            },
+            async evaluate(): Promise<RawFinding[]> {
+              return raise.map((r) => ({
+                checkId: r.checkId ?? 'perf',
+                severity: 'medium' as const,
+                gating: false,
+                message: 'stub',
+                target: r.target,
+                details: { ruleId: 'budget-requests' },
+                ...(r.suppressedBy ? { suppressedBy: r.suppressedBy } : {}),
+              }));
+            },
+          }),
+        };
+        return { check, seen };
+      };
+      const BUDGETS = 'budgets:\n  lcpMs: 2500\n  requests: 5';
+
+      it('a budget finding points at the budgets line of the spec, and any other finding at the route line (controls)', async () => {
+        await fresh();
+        const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
+        const { check } = budgetSpy([
+          { target: 'budget:requests' },
+          { target: 'budget:lcpMs' },
+          { target: 'budget:cls' }, // the spec sets no cls budget, so there is no line for it
+          { target: 'large-js /a.js' },
+          { checkId: 'overflow', target: 'budget:requests' }, // another check never maps onto the budgets
+        ]);
+        const outcome = await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+        expect(a.lines['budgets.requests']).toBe(6);
+        expect(a.lines['budgets.lcpMs']).toBe(5);
+        expect(outcome.findings.map((f) => [f.checkId, f.target, f.evidence.specLine])).toEqual([
+          ['perf', 'budget:requests', a.lines['budgets.requests']],
+          ['perf', 'budget:lcpMs', a.lines['budgets.lcpMs']],
+          ['perf', 'budget:cls', a.lines.route],
+          ['perf', 'large-js /a.js', a.lines.route],
+          ['overflow', 'budget:requests', a.lines.route],
+        ]);
+      });
+
+      it('a budget finding that checks.perf.ignore suppresses points at the suppression line, not the budget line', async () => {
+        await fresh();
+        const a = mkSpec('a', 'route: /a\npurpose: p\nbudgets:\n  requests: 5\nchecks:\n  perf:\n    ignore:\n      - { pattern: budget-requests, reason: r }\nstatus: approved');
+        const { check } = budgetSpy([{ target: 'budget:requests', suppressedBy: { pattern: 'budget-requests' } }]);
+        const outcome = await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+        expect(a.lines['checks.perf.ignore.0']).toBe(9);
+        expect(a.lines['budgets.requests']).toBe(5);
+        expect(outcome.findings.map((f) => [f.target, f.evidence.specLine])).toEqual([['budget:requests', 9]]);
+      });
+
+      it('executeRun hands a spec\'s budgets and plan.perf.gateBudgets to the check context, and a spec without budgets gets none', async () => {
+        await fresh();
+        const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
+        const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
+        const { check, seen } = budgetSpy();
+        await executeRun(
+          basePlan({
+            perf: { thresholds: DEFAULT_PERF, gateBudgets: true },
+            targets: [
+              { spec: a, url: '/a', viewports: [1440], flowViewport: null },
+              { spec: b, url: '/b', viewports: [1440], flowViewport: null },
+            ],
+          }),
+          { checks: [check], log: silentLogger, browser },
+        );
+        expect(seen.get('/a')).toEqual({ thresholds: DEFAULT_PERF, widest: true, budgets: { lcpMs: 2500, requests: 5 }, gateBudgets: true });
+        expect(seen.get('/b')?.budgets).toBeUndefined();
+        expect(seen.get('/b')?.gateBudgets).toBe(true);
+      });
+
+      it('gateBudgets is false when the plan does not say so, and a plan with no perf at all gives the default thresholds', async () => {
+        await fresh();
+        const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
+        const { check, seen } = budgetSpy();
+        await executeRun(basePlan({ targets: [{ spec: a, url: '/a', viewports: [1440], flowViewport: null }] }), { checks: [check], log: silentLogger, browser });
+        expect(seen.get('/a')?.gateBudgets).toBeUndefined();
+        expect(seen.get('/a')?.budgets).toEqual({ lcpMs: 2500, requests: 5 });
+        expect(seen.get('/a')?.thresholds).toEqual(DEFAULT_PERF);
+      });
+
+      it('crawl mode: a crawled page that a spec covers gets its budgets, and a page with no spec gets none', async () => {
+        await fresh();
+        const a = mkSpec('a', `route: /a\npurpose: p\n${BUDGETS}\nstatus: approved`);
+        const { check, seen } = budgetSpy();
+        await executeRun(
+          basePlan({
+            mode: 'crawl',
+            specs: [a],
+            perf: { thresholds: DEFAULT_PERF, gateBudgets: true },
+            crawl: { startURL: `${server.url}/a`, maxPages: 2, excludes: [], viewports: [1440] },
+          }),
+          { checks: [check], log: silentLogger, browser },
+        );
+        // the start page and the one page it links to that the crawl reaches within maxPages
+        expect([...seen.keys()].sort()).toEqual(['/', '/a']);
+        expect(seen.get('/a')?.budgets).toEqual({ lcpMs: 2500, requests: 5 });
+        expect(seen.get('/a')?.gateBudgets).toBe(true);
+        expect(seen.get('/')?.budgets).toBeUndefined();
+        expect(seen.get('/')?.gateBudgets).toBe(true);
+      });
+    });
+  });
+
   it('crawl: an unreachable start URL is an InfraError', async () => {
     await fresh();
     const dead = await startServer();
@@ -1184,6 +1365,41 @@ describe('executeRun', () => {
       expect(flowCalls).toEqual([]);
       expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating, f.specId])).toEqual([['page', 'redirected-to-login', true, 'members']]);
       expect(outcome.warnings).toContain('auth state "user" looked expired (/members was sent to the login page); setup ran again');
+    });
+
+    const SIGN_IN_AGAIN = '. Run smokejumper auth from-chrome user to sign in again.';
+    const PLAIN_END = 'or refresh the saved one if it expired)';
+
+    /** The `page` messages of /members when the saved state is stale and its entry names no setup script. */
+    const staleWithoutSetup = async (frontmatter: string) => {
+      await fresh();
+      await mkdir(join(root, '.auth'), { recursive: true });
+      await writeFile(join(root, '.auth', 'user.json'), JSON.stringify({ cookies: [], origins: [] }));
+      const config = resolveConfig({ baseURL: server.url, auth: { user: { storageState: '.auth/user.json' } } }, root, null);
+      const spec = mkSpec('members', frontmatter);
+      const outcome = await executeRun(basePlan({ targets: [{ spec, url: '/members', viewports: [375, 1440], flowViewport: null }] }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+        auth: createAuthStates(config, { browser, baseURL: server.url }),
+      });
+      expect(outcome.findings.map((f) => f.target)).toEqual(['redirected-to-login', 'redirected-to-login']);
+      return outcome.findings.map((f) => f.message);
+    };
+
+    it('a page of a spec whose state has no setup script and lands on the login page says how to sign in again', async () => {
+      const messages = await staleWithoutSetup('route: /members\npurpose: p\nauth: user\nstatus: approved');
+      expect(messages.map((m) => m.endsWith(`${PLAIN_END}${SIGN_IN_AGAIN}`))).toEqual([true, true]);
+    });
+
+    it('a spec without auth gets no such sentence', async () => {
+      const messages = await staleWithoutSetup('route: /members\npurpose: p\nstatus: approved');
+      expect(messages.map((m) => m.endsWith(PLAIN_END))).toEqual([true, true]);
+    });
+
+    it('a state with a setup script gets no such sentence (control)', async () => {
+      const { outcome } = await expiredLogin('/setup-stale');
+      expect(outcome.findings.map((f) => f.message.endsWith(PLAIN_END))).toEqual([true, true, true]);
     });
   });
 
@@ -2215,6 +2431,37 @@ describe('createAuthStates', () => {
     );
     expect(error).toBeInstanceOf(ConfigError);
     expect((error as Error).message).toBe('auth state "user": setup script smokejumper/missing.setup.ts not found');
+  });
+
+  it('a missing state file with no setup script names the command that makes one', async () => {
+    const root = await makeTempDir('sj-auth-');
+    const config = resolveConfig({ baseURL: server.url, auth: { manual: { storageState: '.auth/manual.json' } } }, root, null);
+    const error = await createAuthStates(config, { browser, baseURL: server.url })
+      .storageStatePath('manual')
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toBe(
+      'auth state "manual": .auth/manual.json does not exist and no setup script is configured. Run smokejumper auth from-chrome manual to save one, or add a setup script',
+    );
+  });
+
+  it('hasSetup says whether an entry names a script', async () => {
+    const root = await makeTempDir('sj-auth-');
+    const config = resolveConfig(
+      {
+        baseURL: server.url,
+        auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.ts' }, manual: { storageState: '.auth/manual.json' } },
+      },
+      root,
+      null,
+    );
+    const states = createAuthStates(config, { browser, baseURL: server.url });
+    expect([states.hasSetup?.('user'), states.hasSetup?.('manual')]).toEqual([true, false]);
+    expect(() => states.hasSetup?.('admin')).toThrow(ConfigError);
+    expect(() => states.hasSetup?.('admin')).toThrow(/unknown auth state "admin"/);
   });
 
   it('throws ConfigError for an unknown name (listing the keys) and for a missing file without setup', async () => {

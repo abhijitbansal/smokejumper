@@ -3,6 +3,9 @@ import { respond, startServer, type TestServer } from '../../../test/helpers/sta
 import { consoleCheck } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
 
+// built from parts, so no committed file holds a secret-shaped string; it starts at character 461 of the message
+const LONG_JWT = ['eyJ' + 'hbGciOiJIUzI1NiJ9', 'eyJ' + 'zdWIiOiIxMjM0NTY3ODkwIn0', 'c2lnbmF0dXJlc2lnbmF0dXJl'].join('.');
+
 describe('console check', () => {
   let env: Env;
   let other: TestServer;
@@ -20,6 +23,7 @@ describe('console check', () => {
     env = await createEnv({
       routes: {
         '/console/clean-cors.html': page(`<script>fetch('${other.url}/data').catch(function () {});</script>`),
+        '/console/trigger-long-secret.html': page(`<script>console.error('${'x '.repeat(230)}${LONG_JWT} tail');</script>`),
         '/console/trigger-script-error.html': page(`<script src="${other.url}/throws.js"></script>`),
         '/console/trigger-same-message-both-origins.html': page(`<script src="${other.url}/throws-dup.js"></script><script>throw new Error('dup boom');</script>`),
         '/console/trigger-callback-through-third-party.html': page(`<script src="${other.url}/lib.js"></script><script>callIt(function () { throw new Error('app callback boom'); });</script>`),
@@ -33,6 +37,15 @@ describe('console check', () => {
 
   const run = (path: string, extra: Partial<Parameters<Env['run']>[0]> = {}) =>
     env.run({ path: `/console/${path}`, checks: [consoleCheck], ...extra });
+
+  // the message is cut at 500 characters: a secret across the cut has no shape once it is cut, so it is masked first
+  it('prints no part of a secret that the 500-character cut would split', async () => {
+    const r = await run('trigger-long-secret.html');
+    expect(r.findings).toHaveLength(1);
+    const { message } = r.findings[0]!;
+    expect(message).toContain(`${'x '.repeat(230)}eyJh`);
+    expect(message).not.toContain(LONG_JWT.slice(5, 25));
+  });
 
   it('flags console.error as medium and gating, merging repeats of the same message', async () => {
     const r = await run('trigger-console-error.html');

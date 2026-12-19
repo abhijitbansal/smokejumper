@@ -1,0 +1,52 @@
+// What an `auth` command works on: the config, the state's name, the origins it keeps and the file it writes.
+import { resolve } from 'node:path';
+import { applyEnvHeaders, loadConfig, type ResolvedConfig } from '@smokejumper/spec';
+import type { AuthOptions } from '../commands/auth';
+import type { Io } from '../io';
+import { plainLine, redactTyped } from '../text';
+import { keptOrigins } from './state';
+
+export interface AuthTarget {
+  config: ResolvedConfig;
+  name: string;
+  baseURL: string;
+  origins: string[];
+  statePath: string;
+  /** `storageState` as the config writes it, for the saved line */
+  stateFile: string;
+}
+
+/** `--base-url` as `run` takes it: http(s), without a trailing slash; null when it is neither. */
+function baseUrlFrom(typed: string): string | null {
+  try {
+    const { protocol } = new URL(typed);
+    return protocol === 'http:' || protocol === 'https:' ? typed.replace(/\/+$/, '') : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the config, checks the name, applies --base-url and --origin. Every problem is one line for `error:` and exit 2. */
+export async function authSetup(name: string, options: AuthOptions, io: Io): Promise<AuthTarget | { error: string }> {
+  const cwd = resolve(io.cwd, options.cwd ?? '.');
+  const loaded = await loadConfig(cwd, options.config);
+  if (!loaded) return { error: `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init` };
+  const config = applyEnvHeaders(loaded, io.env);
+  const entry = Object.hasOwn(config.auth, name) ? config.auth[name] : undefined;
+  if (!entry) {
+    const accepted = Object.keys(config.auth).join(', ') || '(none configured)';
+    return { error: `unknown auth state "${plainLine(name)}"; accepted names (config.auth keys): ${accepted}` };
+  }
+  const baseURL = options.baseUrl === undefined ? config.baseURL : baseUrlFrom(options.baseUrl);
+  if (baseURL === null) return { error: `--base-url "${plainLine(redactTyped(options.baseUrl as string))}" is not an http(s) URL` };
+  const kept = keptOrigins(baseURL, options.origin ?? []);
+  if ('error' in kept) return kept;
+  return {
+    config,
+    name,
+    baseURL,
+    origins: kept.origins,
+    statePath: resolve(config.root, entry.storageState),
+    stateFile: entry.storageState,
+  };
+}

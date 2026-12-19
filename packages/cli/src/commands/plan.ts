@@ -1,13 +1,16 @@
+import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { Command } from 'commander';
+import { Option, type Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Io } from '../io';
+import { firstLine, plainLine, redactTyped } from '../text';
 import type { Crawled } from './page-data';
-import { planSetup, routeCovered, routeOf, visitPages, type PlanFlags } from './plan-pages';
+import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCovered, routeOf, visitPages, type PlanFlags, type RouteRequest } from './plan-pages';
 import { runPlanIngest } from './plan-ingest';
 import { runPlanPack } from './plan-pack';
-import { writeDrafts } from './plan-write';
+import { runNameFrom } from './run-name';
+import { draftLabel, writeDrafts, type DraftFormat } from './plan-write';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable } from './shared';
 
 export interface PlanOptions extends PlanFlags {
@@ -17,29 +20,91 @@ export interface PlanOptions extends PlanFlags {
   pack?: boolean;
   /** write the drafts an agent made from a pack (D237) */
   ingest?: string;
+  /** with --pack: file the pack run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
+  runId?: string;
+  /** with --pack: a file with one route per line (`#` starts a comment) */
+  routesFile?: string;
+  /** write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows) */
+  format?: DraftFormat;
 }
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-export async function runPlan(routeArg: string | undefined, options: PlanOptions, io: Io): Promise<number> {
+/**
+ * The routes `plan` is asked for. Without --pack there is at most one, as typed. With --pack they are the arguments, then the
+ * lines of --routes-file, each route once (D251); --all crawls for the routes, so it takes none. `errors` are lines for exit 2.
+ */
+async function routeRequests(routes: readonly string[], options: PlanOptions, io: Io): Promise<RouteRequest[] | { errors: string[] }> {
+  if (options.pack !== true) {
+    if (routes.length > 1) return { errors: ['plan drafts one route at a time; pass several routes with --pack, or use --all'] };
+    if (options.routesFile !== undefined) return { errors: ['--routes-file only applies together with --pack'] };
+    return routes.map((target) => ({ target }));
+  }
+  if (options.all) {
+    if (options.routesFile !== undefined) return { errors: ['--routes-file and --all cannot be combined: --all crawls for the routes'] };
+    return [];
+  }
+  const requests: RouteRequest[] = [];
+  const errors: string[] = [];
+  for (const arg of routes) {
+    const read = parseRouteArg(arg);
+    if ('error' in read) errors.push(read.error);
+    else requests.push(read);
+  }
+  if (options.routesFile !== undefined) {
+    const file = resolve(io.cwd, options.cwd ?? '.', options.routesFile);
+    let text: string;
+    try {
+      text = await readFile(file, 'utf8');
+    } catch (e) {
+      return { errors: [`cannot read ${file}: ${firstLine((e as Error).message)}`] };
+    }
+    const parsed = parseRoutesFile(text, options.routesFile);
+    if ('errors' in parsed) errors.push(...parsed.errors);
+    else requests.push(...parsed.requests);
+  }
+  return errors.length > 0 ? { errors } : distinctRequests(requests);
+}
+
+export async function runPlan(routes: string[], options: PlanOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
     const fail = (message: string): number => {
       io.err(`error: ${message}\n`);
       return 2;
     };
     if (options.pack === true && options.ingest !== undefined) return fail('--pack and --ingest cannot be combined: --pack writes the evidence for an agent, --ingest reads the answer it wrote');
+    if (options.pack === true && options.format !== undefined) return fail('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
     if (options.ingest !== undefined) {
-      const given = [...(routeArg !== undefined ? ['a route'] : []), ...(options.all ? ['--all'] : []), ...(options.baseUrl !== undefined ? ['--base-url'] : [])];
+      const given = [
+        ...(routes.length > 0 ? ['a route'] : []),
+        ...(options.all ? ['--all'] : []),
+        ...(options.baseUrl !== undefined ? ['--base-url'] : []),
+        ...(options.routesFile !== undefined ? ['--routes-file'] : []),
+      ];
       if (given.length > 0) return fail(`--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL`);
       return runPlanIngest(options.ingest, options, io);
     }
+    // only a pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack
+    if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack: plan writes specs, and only a pack is a run');
+    let runName: string | undefined;
+    if (options.pack === true) {
+      const named = runNameFrom(options, io.env);
+      if ('error' in named) return fail(named.error);
+      runName = named.name;
+    }
 
-    const setup = await planSetup(io, options, routeArg);
+    const requests = await routeRequests(routes, options, io);
+    if ('errors' in requests) {
+      for (const message of requests.errors) io.err(`error: ${plainLine(redactTyped(message))}\n`);
+      return 2;
+    }
+
+    const setup = await planSetup(io, options, requests.length > 0);
     if ('error' in setup) return fail(setup.error);
     const { config, baseURL, specsDir, specs } = setup;
 
     await checkReachable(baseURL, config.http);
-    if (options.pack === true) return runPlanPack(io, setup, routeArg, options);
+    if (options.pack === true) return runPlanPack(io, setup, requests, options, runName);
     const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
     for (const w of warnings) io.err(`warning: ${w.replace('flows run from the action cache and rules only and the judge is skipped', 'specs are drafted as skeletons')}\n`);
@@ -47,7 +112,7 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
     const browser = await launchBrowser(io);
     let crawled: Crawled[];
     try {
-      const visited = await visitPages(io, browser, setup, routeArg, options, client !== null);
+      const visited = await visitPages(io, browser, setup, requests[0]?.target, options, client !== null);
       if ('error' in visited) return fail(visited.error);
       crawled = visited;
     } finally {
@@ -77,13 +142,14 @@ export async function runPlan(routeArg: string | undefined, options: PlanOptions
       root: config.root,
       baseURL,
       drafts: drafts.map(({ page, draft }) => ({ route: routeOf(page), draft })),
+      ...(options.format !== undefined ? { format: options.format } : {}),
     });
     const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;
     const kinds = byModel === 0 ? 'skeletons' : byModel === drafts.length ? `${byModel} by the model` : `${byModel} by the model, ${drafts.length - byModel} skeletons`;
     io.err(
       `plan: drafted ${plural(written.length, 'spec')}${written.length > 0 ? ` (${kinds})` : ''}${skipped > 0 ? `, skipped ${skipped} that already have a spec` : ''}\n`,
     );
-    for (const w of written) io.err(`  ${w.file}  ${redactText(w.route)}\n`);
+    for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
     if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
     return 0;
   });
@@ -93,13 +159,21 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   program
     .command('plan')
     .description('draft a spec (status: draft) for each route that has none; never overwrites an existing spec')
-    .argument('[route]', 'a path such as /checkout, or a full URL on the base origin')
+    .argument('[routes...]', 'a path such as /checkout, or a full URL on the base origin; with --pack several, a dynamic one as <route>=<path>')
     .option('--all', 'crawl from the base URL and draft every route without a spec')
     .option('--base-url <url>', 'override baseURL from the config')
     .option('--no-model', 'never call the model: write skeleton specs')
     .option('--pack', "write the evidence for an agent's own model to draft the specs from (no model call here), instead of drafting")
     .option('--ingest <file>', "validate the drafts an agent wrote for a pack and write them as status: draft specs")
-    .action(async (route: string | undefined, _opts: PlanOptions, cmd: Command) => {
-      setCode(await runPlan(route, cmd.optsWithGlobals<PlanOptions>(), io));
+    .option('--routes-file <file>', 'with --pack: a file with one route per line')
+    .option('--run-id <name>', 'with --pack: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
+    .addOption(
+      new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows)').choices([
+        'md',
+        'yaml',
+      ]),
+    )
+    .action(async (routes: string[], _opts: PlanOptions, cmd: Command) => {
+      setCode(await runPlan(routes, cmd.optsWithGlobals<PlanOptions>(), io));
     });
 }

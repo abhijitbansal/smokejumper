@@ -2,8 +2,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { request as pwRequest, type APIRequestContext, type Browser } from 'playwright';
 import type { ChecksConfig } from '@smokejumper/spec';
-import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult } from '@smokejumper/core';
+import { createLinkStatusCache, runPagePass, type CheckPlugin, type PagePassResult, type PerfContext, type SecurityContext } from '@smokejumper/core';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
+import { frontHttps } from '../../../test/helpers/https-front';
 import { startServer, type ServerOptions, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
@@ -17,14 +18,21 @@ export interface RunOptions {
   devServer?: boolean;
   excludes?: string[];
   apiOrigins?: string[];
+  /** Thresholds and viewport role handed to the `perf` check; absent means the check gets none. */
+  perf?: PerfContext;
+  /** Rule switches handed to the `security` check; absent means every rule is on. */
+  security?: SecurityContext;
+  /** Open the page as `https://localhost:<port>`, served from the same plain server (`frontHttps`). */
+  https?: boolean;
   server?: TestServer;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number };
 }
 
 export interface Env {
   browser: Browser;
   server: TestServer;
-  run(opts: RunOptions): Promise<PagePassResult>;
+  /** `runDir` is where the pass wrote `requests/<key>.json`, for a test that reads the request log back. */
+  run(opts: RunOptions): Promise<PagePassResult & { runDir: string }>;
   close(): Promise<void>;
 }
 
@@ -40,10 +48,10 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
       const width = opts.width ?? 1440;
       const target = opts.server ?? server;
       const runDir = await makeTempDir('sj-check-');
-      return runPagePass({
+      const result = await runPagePass({
         browser,
         route: opts.path.split('?')[0] as string,
-        url: `${target.url}${opts.path}`,
+        url: `${opts.https ? `https://localhost:${target.port}` : target.url}${opts.path}`,
         width,
         checks: opts.checks,
         ...(opts.checksConfig ? { checksConfig: opts.checksConfig } : {}),
@@ -51,11 +59,17 @@ export async function createEnv(serverOpts: Partial<ServerOptions> = {}): Promis
         links,
         excludes: opts.excludes ?? [],
         ...(opts.apiOrigins ? { apiOrigins: opts.apiOrigins } : {}),
+        ...(opts.perf ? { perf: opts.perf } : {}),
+        ...(opts.security ? { security: opts.security } : {}),
         runDir,
         key: `test@${width}`,
         timeouts: opts.timeouts ?? { networkIdleMs: 2000, settleMs: 100 },
-        onContext: blockNonLoopback,
+        onContext: async (context) => {
+          await blockNonLoopback(context);
+          if (opts.https) await frontHttps(context, target.port);
+        },
       });
+      return { ...result, runDir };
     },
     async close() {
       await api.dispose();

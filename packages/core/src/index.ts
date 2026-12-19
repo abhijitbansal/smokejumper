@@ -2,6 +2,21 @@ export * from './types';
 export { fingerprint, normalizeTarget, normalizeMessage, findingId, groupKey } from './findings';
 export { ReportSchema } from './report-schema';
 export {
+  ANOMALY_KINDS,
+  analysisAnswerJsonSchema,
+  analysisAnswerSchema,
+  anomalySchema,
+  MAX_ANOMALIES,
+  MAX_ANOMALY_CITES,
+  storedAnomalySchema,
+  validateAnalysisAnswer,
+  type AnalysisAnswer,
+  type AnalysisAnswerContext,
+  type AnalysisAnswerResult,
+  type Anomaly,
+  type StoredAnomaly,
+} from './analysis-schema';
+export {
   MAX_REVIEW_FINDINGS,
   MAX_REVIEW_JUDGMENTS,
   REVIEW_CATEGORIES,
@@ -22,18 +37,30 @@ export {
 } from './review-schema';
 export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
-export { runPagePass, DEFAULT_EXCLUDES, type PagePassInput, type PagePassResult } from './page-pass';
+export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, type PagePassInput, type PagePassResult } from './page-pass';
+export {
+  KEPT_RESPONSE_HEADERS,
+  recordRequests,
+  REQUEST_LOG_KEYS,
+  type RequestLogEntry,
+  type RequestTiming,
+} from './request-log';
+export type { LighthouseSummary, PerfContext, PerfFindingDetails } from './perf';
+export type { SecurityContext, SecurityFindingDetails } from './security';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
-export { createRunDir } from './run-dir';
+export { createRunDir, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
 export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';
 export { carryOverEntries, readBaseline, writeBaseline } from './baseline';
 export type { BaselineEntry } from './baseline';
 export { createAuthStates } from './auth';
+export { STATE_FILE_MODE, writeStorageState, type StorageState } from './auth-state';
+export { classifyLanding, type LandingProblem } from './landing';
 export { apiContextOptions, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
-export { redactText, redactDeep } from './redact';
+export { redactText, redactDeep, redactAndCut, capText } from './redact';
+export { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

@@ -1,6 +1,17 @@
 import { fc, test } from '@fast-check/vitest';
 import { describe, expect } from 'vitest';
-import { parseSpec, routeMatches, serializeSpec, type SpecFrontmatter, type Suppression } from '../src/index';
+import {
+  appendSpecEntries,
+  parseSpec,
+  parseSpecsYaml,
+  routeMatches,
+  serializeSpec,
+  SPEC_ID_PATTERN,
+  type SpecFrontmatter,
+  specEntry,
+  specIdForRoute,
+  type Suppression,
+} from '../src/index';
 
 const word = fc.stringMatching(/^[a-z0-9]{1,8}$/);
 const text = fc.string({ minLength: 1, maxLength: 24 });
@@ -25,9 +36,24 @@ const checksArb = fc.record(
     'failed-requests': fc.record({ allow: fc.array(withReason(word.map((w) => `GET /api/${w} 401`)), { maxLength: 2 }) }),
     a11y: fc.record({ ignore: fc.array(withReason(word.map((w) => `label .f-${w}`)), { maxLength: 2 }) }),
     'broken-links': fc.record({ ignore: fc.array(withReason(word.map((w) => `/${w}/*`)), { maxLength: 2 }) }),
+    perf: fc.record({ ignore: fc.array(withReason(word.map((w) => `large-js /${w}/*`)), { maxLength: 2 }) }),
+    security: fc.record({ ignore: fc.array(withReason(word.map((w) => `cookie-flags ${w}`)), { maxLength: 2 }) }),
   },
   { requiredKeys: [] },
 );
+
+/** At least one key: an empty `budgets: {}` is accepted but a YAML entry leaves it out, so it does not round-trip there. */
+const budgetsArb = fc
+  .record(
+    {
+      lcpMs: fc.integer({ min: 1, max: 60_000 }),
+      cls: fc.constantFrom(0, 0.05, 0.1, 0.25),
+      transferKb: fc.integer({ min: 1, max: 20_000 }),
+      requests: fc.integer({ min: 1, max: 500 }),
+    },
+    { requiredKeys: [] },
+  )
+  .filter((b) => Object.keys(b).length > 0);
 
 const frontmatterArb: fc.Arbitrary<SpecFrontmatter> = fc.record(
   {
@@ -40,6 +66,7 @@ const frontmatterArb: fc.Arbitrary<SpecFrontmatter> = fc.record(
     flows: flowArb,
     invariants: fc.array(text, { maxLength: 3 }),
     checks: checksArb,
+    budgets: budgetsArb,
     status: fc.constantFrom('draft' as const, 'approved' as const),
   },
   { requiredKeys: ['route', 'purpose', 'sources', 'flows', 'invariants', 'checks', 'status'] },
@@ -52,6 +79,26 @@ describe('spec properties', () => {
       const parsed = parseSpec(serializeSpec(frontmatter, body), '/r/x.md', '/r').spec;
       expect(parsed.frontmatter).toEqual(frontmatter);
       expect(parsed.body.trim()).toBe(body.trim());
+    },
+  );
+
+  test.prop([frontmatterArb, fc.string({ maxLength: 40 })], { numRuns: 200 })(
+    'parseSpecsYaml(appendSpecEntries(specEntry(frontmatter, notes))) gives back the frontmatter and the notes',
+    (frontmatter, notes) => {
+      const file = '/r/specs.yaml';
+      const parsed = parseSpecsYaml(appendSpecEntries('', [{ id: 'x', entry: specEntry(frontmatter, notes) }], file), file, '/r');
+      expect(parsed.errors).toEqual([]);
+      expect(parsed.specs[0]?.frontmatter).toEqual(frontmatter);
+      expect(parsed.specs[0]?.body).toBe(notes);
+    },
+  );
+
+  test.prop([fc.string({ maxLength: 30 }), fc.uniqueArray(word, { maxLength: 4 })], { numRuns: 300 })(
+    'specIdForRoute always matches SPEC_ID_PATTERN and is never taken',
+    (route, taken) => {
+      const id = specIdForRoute(route, new Set(taken));
+      expect(id).toMatch(SPEC_ID_PATTERN);
+      expect(taken).not.toContain(id);
     },
   );
 

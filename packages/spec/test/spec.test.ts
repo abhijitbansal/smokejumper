@@ -49,7 +49,7 @@ describe('parseSpec', () => {
     const err = failure(minimal('checks: { overflw: {} }\n'));
     expect(err.message).toContain('overflw');
     expect(err.message).toContain(
-      'overflow, duplicate-requests, console, failed-requests, a11y, broken-links',
+      'overflow, duplicate-requests, console, failed-requests, a11y, broken-links, perf, security',
     );
     expect(err.line).toBe(4);
     const top = failure(minimal('bogus: 1\n'));
@@ -75,6 +75,93 @@ describe('parseSpec', () => {
     expect(elsewhere.message).toContain('unknown key "crossOrigin" in checks.console; accepted keys: ignore');
     const typo = failure(minimal('checks:\n  duplicate-requests:\n    crossorigin: true\n'));
     expect(typo.message).toContain('unknown key "crossorigin" in checks.duplicate-requests; accepted keys: allow, crossOrigin');
+  });
+
+  it('accepts checks.perf.ignore entries and keeps them through serializeSpec', () => {
+    const text = minimal('checks:\n  perf:\n    ignore:\n      - { pattern: "large-js /vendor/**", reason: "vendored" }\n');
+    const { spec, warnings } = parse(text);
+    expect(spec.frontmatter.checks.perf).toEqual({ ignore: [{ pattern: 'large-js /vendor/**', reason: 'vendored' }] });
+    expect(warnings).toEqual([]);
+    expect(parse(serializeSpec(spec.frontmatter, spec.body)).spec.frontmatter.checks.perf).toEqual(spec.frontmatter.checks.perf);
+  });
+
+  it('rejects an unknown perf rule at the line of the entry, listing the accepted rules', () => {
+    const err = failure(minimal('checks:\n  perf:\n    ignore:\n      - big-js /a\n'));
+    expect(err.message).toContain('unknown perf rule "big-js"');
+    expect(err.message).toContain('accepted: oversized-image,');
+    expect(err.line).toBe(7);
+  });
+
+  it('rejects blanket perf suppressions with the D28 reason', () => {
+    for (const entry of ['"*"', '"* /a"', '"large-js **"']) {
+      const err = failure(minimal(`checks:\n  perf:\n    ignore: [${entry}]\n`));
+      expect(err.message, entry).toContain('D28');
+      expect(err.line, entry).toBe(6);
+    }
+  });
+
+  it('rejects checks.perf.allow, listing the accepted key', () => {
+    const err = failure(minimal('checks:\n  perf:\n    allow: ["large-js /a"]\n'));
+    expect(err.message).toContain('unknown key "allow" in checks.perf; accepted keys: ignore');
+    expect(err.line).toBe(6);
+  });
+
+  it('rejects an unknown security rule at the line of the entry', () => {
+    const err = failure(minimal('checks:\n  security:\n    ignore:\n      - missing-header\n'));
+    expect(err.message).toContain('unknown security rule "missing-header"');
+    expect(err.line).toBe(7);
+  });
+
+  it('rejects checks.security.allow, listing the accepted key', () => {
+    const err = failure(minimal('checks:\n  security:\n    allow: ["x"]\n'));
+    expect(err.message).toContain('unknown key "allow" in checks.security; accepted keys: ignore');
+    expect(err.line).toBe(6);
+  });
+
+  it('accepts a checks.security.ignore entry and keeps it through serializeSpec', () => {
+    const { spec } = parse(minimal('checks:\n  security:\n    ignore: ["missing-headers referrer-policy"]\n'));
+    expect(spec.frontmatter.checks.security).toEqual({ ignore: [{ pattern: 'missing-headers referrer-policy' }] });
+    const text = serializeSpec(spec.frontmatter, spec.body);
+    expect(parse(text).spec.frontmatter.checks.security).toEqual(spec.frontmatter.checks.security);
+    expect(serializeSpec(parse(text).spec.frontmatter, spec.body)).toBe(text);
+  });
+
+  describe('budgets', () => {
+    const ALL = '  lcpMs: 2500\n  cls: 0.1\n  transferKb: 1500\n  requests: 80\n';
+
+    it('parses all four keys to exactly that object, keeps them through serializeSpec and maps each key to its line', () => {
+      const { spec } = parse(minimal(`budgets:\n${ALL}`));
+      expect(spec.frontmatter.budgets).toEqual({ lcpMs: 2500, cls: 0.1, transferKb: 1500, requests: 80 });
+      expect(spec.lines['budgets.requests']).toBe(8);
+      expect(parse(serializeSpec(spec.frontmatter, spec.body)).spec.frontmatter.budgets).toEqual(spec.frontmatter.budgets);
+    });
+
+    it('is undefined when the spec has no budgets key', () => {
+      expect(parse(minimal()).spec.frontmatter.budgets).toBeUndefined();
+    });
+
+    it('accepts the lowest value of each key: cls 0, requests 1, and a fraction of a millisecond', () => {
+      const { spec } = parse(minimal('budgets:\n  lcpMs: 0.5\n  cls: 0\n  transferKb: 0.5\n  requests: 1\n'));
+      expect(spec.frontmatter.budgets).toEqual({ lcpMs: 0.5, cls: 0, transferKb: 0.5, requests: 1 });
+    });
+
+    it('rejects an unknown key at the line of that key, listing the accepted ones', () => {
+      const err = failure(minimal('budgets:\n  lcpMs: 1\n  lcp: 1\n'));
+      expect(err.message).toContain('unknown key "lcp" in budgets; accepted keys: lcpMs, cls, transferKb, requests');
+      expect(err.line).toBe(6);
+    });
+
+    it('rejects requests of 0 and of 2.5, and a non-positive lcpMs and transferKb, and a negative cls', () => {
+      for (const [key, value] of [['requests', 0], ['requests', 2.5], ['lcpMs', 0], ['transferKb', 0], ['transferKb', -1], ['cls', -0.1]] as const) {
+        const err = failure(minimal(`budgets:\n  ${key}: ${value}\n`));
+        expect(err.message, `${key}: ${value}`).toContain(`x.md:5: budgets.${key}: `);
+        expect(err.path, `${key}: ${value}`).toBe(`budgets.${key}`);
+      }
+    });
+
+    it('rejects a string value', () => {
+      expect(failure(minimal('budgets:\n  lcpMs: fast\n')).message).toContain('x.md:5: budgets.lcpMs: ');
+    });
   });
 
   it('rejects blanket suppressions with the D28 reason', () => {

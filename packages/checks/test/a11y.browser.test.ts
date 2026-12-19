@@ -3,11 +3,28 @@ import { respond } from '../../../test/helpers/static-server';
 import { a11y } from '../src/index';
 import { createEnv, summarize, type Env } from './helpers';
 
+// built from parts, so no committed file holds a secret-shaped string
+const TOKEN = 'gh' + 'p_' + 'a1B2'.repeat(9);
+// over 300 characters, so axe shortens each attribute value of the element's HTML to 20 characters
+const BIG_INPUT = `<input data-key="${TOKEN}" id="q" class="${'c'.repeat(300)}">`;
+const page = (body: string): string => `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1>${body}</main></body></html>`;
+
 describe('a11y check', () => {
   let env: Env;
   beforeAll(async () => {
     env = await createEnv({
-      routes: { '/pixel.svg': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>', 'image/svg+xml') },
+      routes: {
+        '/pixel.svg': respond.text(200, '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>', 'image/svg+xml'),
+        // an unlabelled input whose opening tag holds the token across its 200th character
+        '/a11y/trigger-long-attribute.html': respond.html(
+          `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>t</title></head><body><main><h1>Page</h1><input id="q" data-note="${'x '.repeat(80)}${TOKEN}"></main></body></html>`,
+        ),
+        '/a11y/trigger-big-element.html': respond.html(page(BIG_INPUT)),
+        // inside a shadow root no selector reaches the element, so only what axe wrote is there to show
+        '/a11y/trigger-big-element-in-shadow.html': respond.html(
+          page(`<div id="host"></div><script>document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML = '<input data-key="' + '${'gh'}' + '${TOKEN.slice(2)}' + '" class="${'c'.repeat(300)}">';</script>`),
+        ),
+      },
     });
   });
   afterAll(() => env.close());
@@ -27,6 +44,28 @@ describe('a11y check', () => {
       details: { ruleId: 'label', impact: 'critical' },
     });
     expect(r.findings[0]!.message).toContain('label');
+  });
+
+  // the element's HTML is cut at 200 characters: a secret across the cut is masked before it is cut
+  it('prints no part of a secret that the cut of the element HTML would split', async () => {
+    const r = await run('trigger-long-attribute.html');
+    expect(r.findings).toHaveLength(1);
+    const html = String(r.findings[0]!.details?.html);
+    expect(html).toContain('data-note="');
+    expect(html).not.toContain(TOKEN.slice(0, 5));
+  });
+
+  it.each([
+    ['of the element', 'trigger-big-element.html', 'data-key="ghp_…REDACTED"'],
+    ['that axe wrote, inside a shadow root', 'trigger-big-element-in-shadow.html', 'data-key="ghp_…REDACTED..."'],
+  ])('prints no part of a token in the HTML %s, where axe cuts long attribute values', async (_name, path, shown) => {
+    const r = await run(path);
+    const labels = r.findings.filter((f) => f.details?.ruleId === 'label');
+    expect(labels).toHaveLength(1);
+    const html = String(labels[0]!.details?.html);
+    expect(html).toContain(shown);
+    expect(html).not.toContain(TOKEN.slice(4, 9));
+    expect(r.warnings).toEqual([]);
   });
 
   it('flags an image without alt as critical', async () => {

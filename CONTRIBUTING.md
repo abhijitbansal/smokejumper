@@ -38,7 +38,7 @@ Run the built CLI from the repository with `node packages/cli/dist/cli.js <comma
 
 ## Use a local build in your app
 
-Until the package is published, build it and install the tarball into your app:
+The package is published on npm as `smokejumper` (first release: 0.1.0). To try a change that is not released yet, build it and install the tarball into your app:
 
 ```sh
 cd smokejumper
@@ -47,14 +47,14 @@ npx -y pnpm@12.23.0 build
 cd packages/cli
 npx -y pnpm@12.23.0 pack --pack-destination /tmp
 cd /path/to/your-app
-npm i -D /tmp/smokejumper-0.0.0.tgz
+npm i -D /tmp/smokejumper-<version>.tgz   # the file name that pack printed
 ```
 
-Then follow the [README quickstart](README.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
+Then follow the [quickstart](docs/quickstart.md#2-install-chromium) from step 2. Rebuild, pack and install again after a change. Know four things about this build:
 
 - Pack with `pnpm pack`, as above, not `npm pack`: only pnpm applies `publishConfig`, so an `npm pack` tarball is not what gets published. Its `exports["."].types` still says `./src/index.ts`, a file the package does not contain (TypeScript 6 with `moduleResolution: nodenext` found `defineConfig` in `dist/index.d.ts` anyway; D171).
-- The version is `0.0.0` until a release.
-- The tarball holds `dist/`, the two skills (`skills/smokejumper/SKILL.md` and `skills/smokejumper-review/`, with its `references/`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
+- Its version is the one in `packages/cli/package.json`, which moves only at release ([docs/releasing.md](docs/releasing.md)), so a local build can carry the number of a published release and still differ from it.
+- The tarball holds `dist/`, the skill (`skills/smokejumper/SKILL.md` and its `references/`), `LICENSE`, `README.md` and `package.json`, nothing from `src/` or `test/`.
 - Its type declarations (`dist/index.d.ts`) import no module, so `defineConfig` is typed with no `@smokejumper/*` package installed (D55; `packages/cli/test/packaging.test.ts` runs `tsc` on a config to prove it).
 
 ## Layout and the package graph
@@ -65,13 +65,13 @@ The diagrams in [docs/architecture.md](docs/architecture.md) show the package gr
 | --- | --- |
 | `packages/spec` | `@smokejumper/spec`: the spec parser and schema, the pattern grammars, the config loader. |
 | `packages/core` | `@smokejumper/core`: the runner (page passes, crawl), findings and fingerprints, the report builder and schema, the baseline, auth states. |
-| `packages/checks` | `@smokejumper/checks`: the seven checks. |
+| `packages/checks` | `@smokejumper/checks`: the nine checks, `perf` and `security` advisory. |
 | `packages/ai` | `@smokejumper/ai`: the model provider, budget, action cache, step rules, the flow executor, the judge and prompts (the AI layer). |
 | `packages/impact` | `@smokejumper/impact`: git diff, import graph, framework adapters. |
 | `packages/report` | `@smokejumper/report`: the JSON, HTML, JUnit and Markdown renderers and the GitHub comment upsert. |
 | `packages/cli` | `smokejumper`: the commands; the only built and published package. |
-| `action/` | The composite GitHub Action: unreleased, never run on a real runner, not part of 0.1.0 (D196). |
-| `skills/smokejumper/`, `skills/smokejumper-review/` | The two skills (the QA run, and the AI review that works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries both. |
+| `action/` | The composite GitHub Action: unreleased, never run on a real runner, not released (D196). |
+| `skills/smokejumper/` | The skill (QA run, AI review and the command reference; works in any coding agent); `.claude-plugin/plugin.json` makes the repository a plugin that carries it. |
 | `fixtures/buggy-shop/` | The Next.js fixture with planted bugs and traps. |
 | `fixtures/held-out-vite/` | The Vite and React held-out fixture: other bugs and traps, scored separately (D165). |
 | `scripts/` | The eval and fixture scripts. |
@@ -95,7 +95,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 - The CLI is agent-facing: unknown flags, commands and config keys are errors that list the accepted ones (exit 2), and nothing prompts.
 - Dependencies are pinned to exact versions (D6). A new dependency needs a DECISIONS.md entry first.
 - Test first: write the failing test, see it fail, then write the code.
-- The user docs (README.md, this file and `docs/*.md` apart from the decision logs and the product spec) name only real commands and flags: `test/docs.test.ts` reads them from the CLI and fails otherwise. In prose, the product name followed by a lowercase word reads as a command, so write Smokejumper or rephrase.
+- The user docs (README.md, this file, `docs/*.md` apart from the decision logs and the product spec, and every `skills/**/*.md`) name only real commands and flags: `test/docs.test.ts` reads them from the CLI and fails otherwise. In prose, the product name followed by a lowercase word reads as a command, so write Smokejumper or rephrase. `skills/smokejumper/references/commands.md` is generated: after changing a command, a flag or a help text, add or edit its line in `scripts/skill-commands.ts` and run `npx -y pnpm@12.23.0 gen:skill-commands`; a test fails while the file is stale.
 
 ## Tests
 
@@ -106,7 +106,11 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 
 ## The fixture and the eval loop
 
-`fixtures/buggy-shop` is a Next.js App Router app with planted bugs, which must be found, and planted traps, which must not be flagged. `fixtures/buggy-shop/manifest.json` lists each one as `{ id, route, check, expected, modes, viewports?, match, needs?, pending? }`, where `expected` is `finding` (a planted bug), `no-finding` (a trap) or `clean` (a control route: `check` is `*`, `match` is `{}`, and any non-suppressed finding on it fails the gate). `modes` says whether `run`, `crawl` or both can reach it, `needs` marks items that need flows or a model, and `viewports` is the exact set of widths the finding must carry. A `finding` item needs a non-empty `match`. `pending: true` keeps an item out of recall until a later change makes it detectable, but not out of the gate: a run that detects a pending item (a new gating finding with its check, route, `match` keys and exact `viewports`) fails the gate, because the flag is stale, and the change that adds the check removes the flag and its reason. A pending item also carries a `pendingReason` that says why no check sees it yet (the lint rejects one without it, and a reason on an item that is not pending). Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`.
+`fixtures/buggy-shop` is a Next.js App Router app with planted bugs, which must be found, and planted traps, which must not be flagged. `fixtures/buggy-shop/manifest.json` lists each one as `{ id, route, check, expected, modes, viewports?, match, needs?, pending? }`, where `expected` is `finding` (a planted bug), `no-finding` (a trap) or `clean` (a control route: `check` is `*`, `match` is `{}`, and any non-suppressed finding on it fails the gate). `modes` says whether `run`, `crawl` or both can reach it, `needs` marks items that need flows or a model, and `viewports` is the exact set of widths the finding must carry. A `finding` item needs a non-empty `match`. `pending: true` keeps an item out of recall until a later change makes it detectable, but not out of the gate: a run that detects a pending item (a new gating finding with its check, route, `match` keys and exact `viewports`) fails the gate, because the flag is stale, and the change that adds the check removes the flag and its reason. A pending item also carries a `pendingReason` that says why no check sees it yet (the lint rejects one without it, and a reason on an item that is not pending). An item with `check: perf` is scored apart (below): its `match.rule` must be one of the 13 perf rule ids (the lint rejects a missing or unknown one), it counts toward neither recall nor the gate, and the held-out manifest may not have one. An item with `check: security` is scored apart in the same way: its `match.rule` must be one of the seven security rule ids, and the held-out manifest may not have one. Every route has an approved spec in `fixtures/buggy-shop/smokejumper/specs/`.
+
+The perf plants live under `/perf` (linked from `/about`): one page per audit rule (`/perf/oversized-image`, `uncompressed-text`, `no-cache-static`, `large-js`, `heavy-page`, `slow-api`, `render-blocking`, `lazy-offscreen`, `unused-js`) and `/perf/ok`, the near misses, which carries one `no-finding` trap per rule. `/perf/heavy-page` also has a `transferKb` budget in its spec (`budget-transfer`), and `/perf/ok` has budgets it stays under. No large file is committed: `fixtures/buggy-shop/lib/perf-payload.ts` generates every image, script, stylesheet and JSON body from a seed on each request, served by the route handlers under `app/perf-assets/[name]` and `app/api/perf/`. A perf page must not trigger any other check, and `/perf` itself must stay free of perf findings (its links do not prefetch, because Next would load the linked pages' images there).
+
+The security plants live under `/security` (linked from `/about`): one page each for `missing-headers`, `server-disclosure`, `cookie-flags`, `open-cors`, `secret-in-page` and `secret-in-url`, and `/security/ok`, which carries one `no-finding` trap for each of those six rules. `mixed-content` has no planted page (it needs an https page, and the fixture is served over http); the check's own tests in `packages/checks/test` cover it.
 
 `fixtures/held-out-vite` is a second app, a Vite and React single-page app with client routing, built to be different from the first on purpose: its bugs and traps are not buggy-shop's, so a check tuned on one is tested on the other. Nobody tunes a check against it; a check change that needs an edit of `fixtures/held-out-vite/manifest.json` needs a decision entry that says why (D165). It has the same manifest format, and its score is printed apart from buggy-shop's and gated the same way (recall over the items that are not pending is 100%, no false positive, no clean-route finding, no model call). It is served by `vite preview` on a free port that `eval` reads from the preview's output, next to two loopback backends that `scripts/held-out-backends.ts` starts on free ports: the app's separate API origin, which its config lists in `apiOrigins`, and a third party that it does not list.
 
@@ -117,7 +121,7 @@ The six libraries are private and export their TypeScript source (`"exports": ".
 3. Starts one browser server and runs the built CLI twice at once against it for buggy-shop, in its directory: `smokejumper run --json --no-model` and `smokejumper crawl http://localhost:3100/ --json`; then the same two runs for the held-out app, with its own preview URL.
 4. Scores each run against its fixture's manifest. Recall is the planted bugs found out of those the mode can reach (items that need flows or a model, and pending items, are left out). A bug counts as found only when a new gating finding matches its check, route and `match` keys with exactly the item's `viewports`; a bug seen only as a non-gating, baseline or other-viewport finding is a miss. A false positive is any finding that matches no planted bug by check, route and `match` keys (pending bugs included), suppressed findings aside.
 5. For buggy-shop, also runs `smokejumper plan --all --no-model` into an empty specs folder and checks that the drafts it writes all parse.
-6. Prints one table per fixture (the held-out one also lists its pending items and why), then exits 0 only when, for both fixtures and in both modes, recall is 100%, false positives are 0, no clean control route has a finding, the CLI itself exited 1 (it must gate on the planted bugs), no model call and no skipped flow happened (the committed action cache replays every fixture flow), no page pass was skipped or had a check throw and the budget did not run out (exit 1 would hide that, so the gate reads `pages[]`), and every clean control and trap route of the mode was reached by a completed page pass (a dropped nav link would otherwise leave a trap testing nothing; D193), and no pending item is detected (a stale flag); for the held-out app the beacon backend must also have received at least two beacons from the home page (a liveness check, so `trap-third-party-beacon` is not a trap that tested nothing); for buggy-shop the drafts must also parse. It exits 1 otherwise, and 2 when the eval itself fails or a manifest is malformed.
+6. Prints one table per fixture (the held-out one also lists its pending items and why). Under the buggy-shop table it prints a perf section per mode, `perf (advisory, scored apart): <mode> recall <n>% (<found>/<applicable>), <n> false positive(s)`, because `perf` findings never gate and the table above leaves them out. Found means any non-suppressed perf finding on the planted route with the planted rule (gating, status and viewports do not count); a false positive is any perf finding no planted perf item matches, on any route; the bar is 100% recall, no false positive, and every perf item's route reached by a completed pass, in both modes (D263). A `security (advisory, scored apart)` section follows for each mode, scored by the same rules over the `security` findings and items, with the same bar. `eval --url` is unchanged. It then exits 0 only when, for both fixtures and in both modes, recall is 100%, false positives are 0, no clean control route has a finding, the CLI itself exited 1 (it must gate on the planted bugs), no model call and no skipped flow happened (the committed action cache replays every fixture flow), no page pass was skipped or had a check throw and the budget did not run out (exit 1 would hide that, so the gate reads `pages[]`), and every clean control and trap route of the mode was reached by a completed page pass (a dropped nav link would otherwise leave a trap testing nothing; D193), and no pending item is detected (a stale flag); for the held-out app the beacon backend must also have received at least two beacons from the home page (a liveness check, so `trap-third-party-beacon` is not a trap that tested nothing); for buggy-shop the drafts must also parse and the perf and security sections must pass. It exits 1 otherwise, and 2 when the eval itself fails or a manifest is malformed.
 
 The loop for a check change: add or adjust a trigger page and a clean page, run the check's browser test, then run the eval. When the eval reports a false positive, fix the check, never the expectation.
 

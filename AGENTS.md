@@ -19,8 +19,10 @@ smokejumper is a QA agent for web apps (CLI and Claude Code skill; a GitHub Acti
 - Exact dependency versions (D6); a new dependency needs a DECISIONS.md entry first. Install scripts stay off (D41).
 - TDD: a failing test first, seen failing, then the code.
 - **Tests follow `.agents/skills/test-quality/SKILL.md`** (mandatory for every test you write or change; the lead owns that file). Behaviour over structure, strong oracles, a failing run seen first, deterministic and parallel-safe (own loopback servers on port 0, no wall-clock margins under 1 s).
-- `test/docs.test.ts` is a guardrail: every `smokejumper <command> --flag` written in README, CONTRIBUTING or `docs/*.md` must exist in the CLI. Change a command or flag, change the docs in the same commit.
+- `test/docs.test.ts` is a guardrail: every `smokejumper <command> --flag` written in README, CONTRIBUTING, `docs/*.md` or `skills/**/*.md` must exist in the CLI. Change a command or flag, change the docs in the same commit. `skills/smokejumper/references/commands.md` is generated: after changing a command, a flag or a help text, add or edit its line in `scripts/skill-commands.ts` and run `npx -y pnpm@12.23.0 gen:skill-commands`.
 - `eval` is a gate: recall 100 percent and 0 false positives in both modes against the planted bugs and traps of `fixtures/buggy-shop` and `fixtures/held-out-vite`, and 0 model calls. Fix the check, never the expectation.
+- `eval` scores `perf` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: perf` items of its manifest; a perf finding need not gate to count.
+- `eval` scores `security` in its own section, on `fixtures/buggy-shop` only: recall 100 percent and 0 false positives against the `check: security` items of its manifest; a security finding never gates.
 - Parallel workers use git worktrees under `../smokejumper.worktrees/` on `wt/*` branches; only the lead merges them. Run one browser-heavy command at a time.
 
 ## Commands

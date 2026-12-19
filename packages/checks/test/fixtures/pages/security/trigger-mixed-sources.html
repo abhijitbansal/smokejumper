@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Security: the other places an http URL can stand</title>
+  </head>
+  <body>
+    <main>
+      <h1>Loads and posts over http from other attributes</h1>
+      <img alt="" src="/small.png" srcset="/small.png 1x, http://set.example.test/large.png 2x" />
+      <video poster="http://poster.example.test/p.png"><track src="http://track.example.test/c.vtt" /></video>
+      <form action="/submit">
+        <input type="image" alt="Send" src="http://input.example.test/send.png" />
+        <button type="submit" formaction="http://action.example.test/save">Save</button>
+      </form>
+    </main>
+  </body>
+</html>

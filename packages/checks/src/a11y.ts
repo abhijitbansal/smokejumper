@@ -1,11 +1,13 @@
 import axe from 'axe-core';
 import type { Page } from 'playwright';
-import type { CheckContext, CheckPlugin, CheckSession, RawFinding, Severity } from '@smokejumper/core';
+import { maskCutShapes, redactAndCut, type CheckContext, type CheckPlugin, type CheckSession, type RawFinding, type Severity } from '@smokejumper/core';
 import type { Suppression } from '@smokejumper/spec';
 import { evalInPage } from './in-page';
 
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'];
 const AXE_TIMEOUT_MS = 15_000;
+/** The most characters of an element's HTML that a finding shows. */
+const MAX_HTML_CHARS = 200;
 
 interface RuleResult {
   id: string;
@@ -61,7 +63,17 @@ async function runAxe(
           return false;
         }
       });
-      return { selector, html: n.html.slice(0, 200), suppressedIdx };
+      // axe shortens each attribute value of a large element, and a shortened secret has no shape left to know it by: the
+      // element's own opening tag holds the values whole, so Node can mask them before it cuts. Only where the selector
+      // is the element's own: a frame or a shadow root gives a path, and `el` is then not the element
+      let html = n.html;
+      if (el && n.target.length === 1 && el.outerHTML !== n.html) {
+        const tag = document.implementation.createHTMLDocument('').importNode(el, false).outerHTML;
+        const closing = `</${el.localName}>`;
+        html = tag.endsWith(closing) ? tag.slice(0, -closing.length) : tag;
+      }
+      // bounded for the way back only: what the finding shows is masked first and cut in Node
+      return { selector, html: html.slice(0, 100_001), suppressedIdx };
     }),
   }));
 }
@@ -124,7 +136,8 @@ class A11ySession implements CheckSession {
             ruleId: rule.id,
             impact: rule.impact,
             helpUrl: rule.helpUrl,
-            html: node.html,
+            // for the HTML that only axe could give: a secret it shortened is masked on its prefix
+            html: redactAndCut(maskCutShapes(node.html), MAX_HTML_CHARS),
           },
         };
         if (suppression) finding.suppressedBy = suppression;

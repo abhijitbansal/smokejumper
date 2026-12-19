@@ -32,7 +32,8 @@ export function routeMatches(route: string, pathname: string): boolean {
   return matchSegments(pattern, 0, segmentsOf(pathname), 0);
 }
 
-export function specFileName(route: string, taken: Set<string>): string {
+/** The slug of a route: '/' is 'index', '/products/[id]' is 'products-id'; route groups and punctuation are dropped. */
+function routeSlug(route: string): string {
   const slug = segmentsOf(route)
     .filter((s) => !/^\(.*\)$/.test(s))
     .map((s) => s.replace(/\[+\.{0,3}([^\]]+)\]+/g, '$1'))
@@ -40,8 +41,21 @@ export function specFileName(route: string, taken: Set<string>): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  const stem = slug === '' ? 'index' : slug;
-  let name = `${stem}.md`;
-  for (let n = 2; taken.has(name); n++) name = `${stem}-${n}.md`;
+  return slug === '' ? 'index' : slug;
+}
+
+/** `stem` with the first of '', -2, -3, ... appended (before `suffix`) that `isTaken` does not refuse. */
+function firstFree(stem: string, suffix: string, isTaken: (name: string) => boolean): string {
+  let name = `${stem}${suffix}`;
+  for (let n = 2; isTaken(name); n++) name = `${stem}-${n}${suffix}`;
   return name;
+}
+
+export function specFileName(route: string, taken: Set<string>): string {
+  return firstFree(routeSlug(route), '.md', (name) => taken.has(name));
+}
+
+/** The id of a draft for `route`: the slug specFileName uses ('/' is 'index', '/products/[id]' is 'products-id'); a taken id gets -2, -3, ... */
+export function specIdForRoute(route: string, taken: ReadonlySet<string>): string {
+  return firstFree(routeSlug(route), '', (id) => taken.has(id));
 }

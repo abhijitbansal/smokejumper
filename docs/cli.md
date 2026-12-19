@@ -7,7 +7,7 @@ The CLI never prompts. A missing argument, an unknown command or an unknown flag
 ```text
 error: unknown option '--dev-sever'
 (Did you mean --dev-server?)
-accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
+accepted options for run: --spec <glob>, --base-url <url>, --dev-server, --lighthouse, --json, --no-model, --no-judge, --changed, --base <ref>, --head <ref>, --allow-empty, --run-id <name>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose
 ```
 
 ## Global options
@@ -18,36 +18,47 @@ Usage: smokejumper [options] [command]
 QA agent for web apps: crawl or spec-run an app and gate on code checks
 
 Options:
-  -V, --version              output the version number
-  --config <file>            path to the config file (default:
-                             smokejumper.config.* in --cwd)
-  --cwd <dir>                working directory (default: the current directory)
-  --quiet                    print only the verdict and the report path
-  --verbose                  print warnings and stack traces
-  -h, --help                 display help for command
+  -V, --version               output the version number
+  --config <file>             path to the config file (default:
+                              smokejumper.config.* in --cwd)
+  --cwd <dir>                 working directory (default: the current directory)
+  --quiet                     print only the verdict and the report path
+  --verbose                   print warnings and stack traces
+  -h, --help                  display help for command
 
 Commands:
-  init [options]             write a starter config, the specs folder, an auth
-                             setup stub and .gitignore lines (never overwrites)
-  crawl [options] <url>      crawl a site (same origin) and run the code checks;
-                             no specs needed
-  impact [options]           print the specs a git diff affects and why (no
-                             browser, never fails a change)
-  run [options]              run code checks, flows and the advisory judge for
-                             the specs in the config
-  baseline [options]         record the current findings so that later runs fail
-                             only on new ones
-  report [options] [run-id]  open the HTML report of a run (prints its path with
-                             --print, in CI, or when stdout is not a terminal)
-  review [options] [run]     write a review pack for a run: screenshots, page
-                             text and what the code checks found, for an agent
-                             to review like a manual tester
-  plan [options] [route]     draft a spec (status: draft) for each route that
-                             has none; never overwrites an existing spec
-  comment [options]          create or update the smokejumper comment on a pull
-                             request from a report.json (token from
-                             GITHUB_TOKEN)
-  help [command]             display help for command
+  init [options]              write a starter config, the specs folder, an auth
+                              setup stub and .gitignore lines (never overwrites)
+  auth                        save a signed-in browser state for specs that set
+                              auth, with no setup script
+  crawl [options] <url>       crawl a site (same origin) and run the code
+                              checks; no specs needed
+  impact [options]            print the specs a git diff affects and why (no
+                              browser, never fails a change)
+  routes [options]            list every route the CLI can find, with its
+                              sources and the spec that covers it
+  run [options]               run code checks, flows and the advisory judge for
+                              the specs in the config
+  baseline [options]          record the current findings so that later runs
+                              fail only on new ones
+  report [options] [run]      open the HTML report of a run (prints its path
+                              with --print, in CI, or when stdout is not a
+                              terminal)
+  runs [options]              list the runs in the runs directory, newest first
+  review [options] [run]      write a review pack for a run: screenshots, page
+                              text and what the code checks found, for an agent
+                              to review like a manual tester
+  analyze [options] [run]     compute network and performance statistics for a
+                              run, compare them with an earlier run, and write a
+                              pack for an agent to find anomalies
+  plan [options] [routes...]  draft a spec (status: draft) for each route that
+                              has none; never overwrites an existing spec
+  comment [options]           create or update the smokejumper comment on a pull
+                              request from a report.json (token from
+                              GITHUB_TOKEN)
+  skills                      install the bundled agent skills into a project,
+                              or check the installed copies
+  help [command]              display help for command
 ```
 
 - Global options work before or after the command: `npx smokejumper --cwd apps/web run` and `npx smokejumper run --cwd apps/web` are the same.
@@ -82,9 +93,104 @@ Writes these files into the working directory, and never overwrites one:
 | `.gitignore` | Gets `**/.smokejumper/runs/` and `.auth/` under a `# smokejumper` header, unless they are already listed (or negated). |
 
 - The framework is `nextjs-app` when `package.json` lists `next` (in `dependencies` or `devDependencies`) and `app/` or `src/app/` is a directory. Without `next`, it is `astro` when `package.json` lists `astro`, else `vite` when it lists `vite`; otherwise `generic` (a Next.js project with no `app/` stays `generic`, even if it lists `vite`). `--framework nextjs-app`, `astro`, `vite` or `generic` overrides the detection. The first stdout line names the framework written and why, for example `created smokejumper.config.mts (framework astro: astro is a dependency)`. When a config already exists, `init` does not rewrite it and instead prints `framework <name> (from <file>)` after the `skipped` line, so you can see which adapter `run --changed` will use; if the existing config cannot be loaded, it prints no such line, writes `warning: could not read the existing config to name its framework: <message>` to stderr and carries on.
-- stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then two `next:` lines when the config was created (not with `--quiet`): `next: start your app, then run npx smokejumper crawl http://localhost:3000` and `next: or draft a spec for a page with npx smokejumper plan http://localhost:3000`. The URL is the one written into the config: port 4321 for `astro` and 5173 for `vite`.
-- `init` writes no CI workflow: CI support (a GitHub Action) is not part of 0.1.0 (D196). A workflow the project already has is left alone and not mentioned.
+- stdout gets one line per file, `created <file>` or `skipped <file> (<why>)`, then three `next:` lines when the config was created (not with `--quiet`): `next: start your app, then run npx smokejumper crawl http://localhost:3000`, `next: or draft a spec for a page with npx smokejumper plan http://localhost:3000` and `next: install the agent skills: npx smokejumper skills install`. The URL is the one written into the config: port 4321 for `astro` and 5173 for `vite`.
+- `init` writes no CI workflow: CI support (a GitHub Action) is not released (D196). A workflow the project already has is left alone and not mentioned.
 - Exit 0, or 2 for a bad `--framework`, a `--config` flag, a missing directory or a file that cannot be written.
+
+## auth
+
+```text
+Usage: smokejumper auth [options] [command]
+
+save a signed-in browser state for specs that set auth, with no setup script
+
+Options:
+  -h, --help                    display help for command
+
+Commands:
+  from-chrome [options] <name>  copy the sign-in of your running Chrome into an
+                                auth state's storageState file (Chrome asks you
+                                to allow it)
+  login [options] <name>        open a browser window to sign in by hand, and
+                                save the state when you close the window
+  help [command]                display help for command
+```
+
+```text
+Usage: smokejumper auth from-chrome [options] <name>
+
+copy the sign-in of your running Chrome into an auth state's storageState file
+(Chrome asks you to allow it)
+
+Arguments:
+  name                  a key of the config's auth
+
+Options:
+  --origin <origin>     also keep the cookies and localStorage of this origin
+                        (repeat it for more)
+  --endpoint <address>  Chrome's remote debugging port, or its ws:// or http://
+                        address on this computer (default: Chrome's
+                        DevToolsActivePort file)
+  --base-url <url>      override baseURL from the config
+  -h, --help            display help for command
+```
+
+```text
+Usage: smokejumper auth login [options] <name>
+
+open a browser window to sign in by hand, and save the state when you close the
+window
+
+Arguments:
+  name               a key of the config's auth
+
+Options:
+  --origin <origin>  also keep the cookies and localStorage of this origin
+                     (repeat it for more)
+  --base-url <url>   override baseURL from the config
+  -h, --help         display help for command
+```
+
+Both subcommands write the `storageState` file of one [`auth`](config.md) entry, so that a spec with `auth: <name>` runs signed in. Use `from-chrome` when you are already signed in in your own Chrome, and `login` when the site does not accept a copied sign-in.
+
+- `<name>` is a key of the config's `auth`. An unknown one exits 2 with `unknown auth state "<name>"; accepted names (config.auth keys): <keys>`. The entry needs no `setup` script.
+- What is kept: the sign-in of the origin of `baseURL` (or `--base-url`), and of each `--origin`. Cookies have no port rule: for `http://localhost:3000` the cookies of every other project on `localhost` are saved too. A partitioned cookie is left out unless it was set inside the site of a kept origin, and so is one whose partition Chrome cannot name. An `--origin` is an `http(s)` origin with no path, such as `https://app.example.com`; anything else exits 2. Name the sign-in's own origin here when it is not the app's.
+- `--endpoint`: a port, or a `ws://` or `http://` address on this computer (`127.0.0.1`, `localhost` or `[::1]`). Another host exits 2. For an `http://` address the command asks `/json/version` for the browser's address, follows no redirect, asks no proxy and refuses an answer that names another computer, or the same computer at another port than the one asked (a Chrome names the port it was reached on, so another port is a program that points at one it is not); an answer of more than 65,536 characters (counted as characters, not bytes, so a multibyte answer may be up to about 192 KiB), or none within 5 s, is dropped. For a port (and for a `ws://` address that ends in `/devtools/browser`, with no browser id) it asks the same way first, which a Chrome that you started with `--remote-debugging-port` answers. When that gives no address it connects to the address without an id, `ws://127.0.0.1:<port>/devtools/browser` for a port: the form meant for Chrome's remote-debugging toggle (not yet tried against a real one). It opens one WebSocket and tries no second one after a refusal, so you are not asked again after a Deny. The connection is a small WebSocket client of the CLI's own. It asks for no extension, so no compressed message is ever inflated, and it refuses a handshake reply that names an extension or a subprotocol. It cuts the socket when one message is more than 32 MiB or comes in more than 16,384 frames (Chrome's reply for a large profile is a few MB), at a compressed, masked or binary frame, at text that is not UTF-8 or any other break of the protocol, and when more than 1 MiB waits to be sent because the other side reads nothing. Over one connection it also cuts past 256 MiB of messages or 100,000 frames, past 256 commands waiting for an answer, and at a message with more than 500,000 commas and opening brackets outside its texts, before that message is parsed (a full cookie jar and five origins of 20,046 `localStorage` entries at their storage quota took 42.4 MiB in 107 frames, at most 60,146 of those in one message). It refuses an id over 256 characters, more than 64 load events of one page, more than 20,000 cookies, a cookie it would save with a field of the wrong type or a name, value, domain or path over 8,192 characters, more than 100,000 `localStorage` entries of one origin, and an entry that is not a name and a value of at most 8,388,608 characters each; then nothing is saved. It also stops, with `the sign-in is too large to save`, as soon as what it keeps over all origins and cookies passes 64,000,000 bytes written, which is about twelve origins at Chrome's quota when their text is ASCII (text of 3-byte characters, such as `€`, counts three times, so about four origins; a profile that saved under the old character count may now be refused); the profile above keeps about 34.7 million (28,251,140 characters, plus 64 for each of its 100,230 entries and 550 cookies, counted as if its text held no escape; computed from those sizes, not measured by a run). Bytes written means the length in the state file: each name, value, domain, path and partition site as JSON writes it, in UTF-8, with a quote, a backslash or a control character as an escape (2 or 6 bytes) and a lone surrogate as 6, plus 64 for each entry and each cookie. The cap bounds those counted strings, not the size of the file: the fixed fields of the file are not counted in full, about 1 byte an entry past the 64 and 120 to 200 bytes a cookie, so 20,000 cookies make a file about 4 MB past the cap (measured by a review with a probe that writes the state as the command does), and the largest file is estimated, not measured, at about 69 MB. After the sign-in check passes, the file saved is the state of the check browser, which the cap does not bound: it bounds what is read from Chrome. A profile past one of these limits cannot be copied: sign in with `auth login` instead. These limits are not a promise of little memory: the largest read that succeeded in a review probe, before the cap counted bytes written and with large replies within all of the limits, took the process to 1,607 MiB and wrote a 254 MiB state file; a read of that kind (8 origins of one value of 5,200,000 lone surrogates each) is now refused at the third origin, measured for the read alone, not for a save, and the probe itself was not run again. So use `--endpoint` only for a port that is Chrome's own. The handshake follows no redirect, and neither it nor the lookup goes through a proxy, also when Node is told to use one (`NODE_USE_ENV_PROXY`, `--use-env-proxy`).
+- Without `--endpoint`, the port is read from `DevToolsActivePort` in Chrome's user-data folder: `~/Library/Application Support/Google/Chrome` on macOS, `~/.config/google-chrome` on Linux, `%LOCALAPPDATA%\Google\Chrome\User Data` on Windows. Chrome writes it while remote debugging is on: open `chrome://inspect/#remote-debugging` in Chrome 144 or later and turn it on.
+- Before it asks Chrome, the command prints on stderr the origins it will read and the file it will write. The origins come from the repository's config: check them before you choose Allow.
+- Chrome asks to allow the connection; choose Allow. The command waits 60 s for that answer. After it, the read gets 30 s. Close any open dialog of the app itself first: it may hold the read until it times out. With several Chrome profiles open, which one answers is not checked.
+- The check below runs in a browser that the CLI starts itself. With `SMOKEJUMPER_BROWSER_WS` set, `from-chrome` exits 2: an address there, even one on this computer, can send your sign-in on to another. That browser follows the proxy of the system or of the environment (`http_proxy`, `https_proxy` and `no_proxy` on Linux, the system settings on macOS and Windows), as your own Chrome does: the check visits `baseURL` with the copied cookies through it, and for an `http://` `baseURL` the proxy sees them in clear text. It is not switched off, because a person who needs a proxy to reach `baseURL` could then not run the check (D295). Use an `https://` `baseURL`, or a proxy you trust.
+- What is read: Chrome hands over every cookie of the profile. They are held in memory and cut at once to those of the kept origins; nothing else of them is kept, written or printed. The `localStorage` of each kept origin is read through one tab that the command opens and closes. The command attaches to that tab and to no other, so a dialog in one of your tabs stays yours to answer. The tab bypasses the site's service worker and every request of it is answered with an empty page, so no script of the site runs in it and it sends no page request to the site. The visit may show up in Chrome's history (not checked). An origin whose `localStorage` cannot be read, or that turns out to be another origin, is left out and counted in a `warning:` line. After any attempt to connect, the command reminds you how to turn remote debugging off. IndexedDB is not read. No other tab is opened or closed, and Chrome is disconnected, never closed.
+- When the 30 s end while Chrome is still opening that tab, the command waits 5 s more for it and closes it. A tab that Chrome opens later than that may stay open as an empty tab: nothing can close it after the disconnect.
+- Ctrl-C, SIGTERM or SIGHUP while the command waits for Chrome, reads it or checks the new sign-in (below) closes the tab or the check browser, saves nothing, leaves an existing file as it was and exits 1 with `interrupted; nothing saved`. The check browser is launched without Playwright's own handlers of these signals, which only close the browser and would let the command go on to save. A second signal ends the process at once. A signal that arrives while the file is being written does not stop that write. A disconnect that takes more than 5 s is given up and the process is ended.
+- The tab can stay open when the process is killed outright (`SIGKILL`), when a second signal ends it or when Chrome takes more than 5 s to close it. Chrome then stops answering it with the empty page, and may load the site's own page in it, with your cookies (not checked).
+- Before the file is written, `baseURL` is opened with the new state in the CLI's own browser. The sign-in counts as refused when that lands on a login page or on another origin, or when the page answers 401 or 403, and then nothing is saved. A state that the browser cannot load at all is not saved, and neither is one whose check browser was closed or crashed before the check finished (a file there or not). Only an answer below 400 passes, and so does a visit that gets no response object from the browser. The login page is told by `loginPaths` (and a redirect to another origin): a login page of the same origin at a path that `loginPaths` does not name (`/session/new`), or a single-page app that shows its login form at `baseURL` with a 200, passes the check, and a copied state that does not sign in would then replace a working file. Add such a path to `loginPaths`.
+- Only a sign-in that passed this check replaces an existing state file. When the check could not decide (the page did not load or answered with another status of 400 or more, or that browser did not start), an existing file is left as it was and the command exits 1; delete the file. A login-path `baseURL` with a file there is known from the start: both commands say so and exit 2 before Chrome is asked (`from-chrome`) or the window opens (`login`); pass `--base-url` with a page behind the sign-in, or delete the file. With no file there, the state is saved (the person asked for a save, and the read came from their own Chrome), the `warning:` line says `the sign-in ... was NOT confirmed`, and the command exits 3, not 0, so a script or an agent does not take it for a checked sign-in. A `baseURL` that is itself a login path is not visited at all: it saves with its own `warning:` line and exits 0.
+- After a passed check, the file holds the session as the check's browser had it after the visit, cut to the kept origins. A site that rotates its session on every visit has by then spent the token your own browser holds, so `from-chrome` may sign your Chrome out there; for such a site use `login`.
+- `login` opens a Chromium window on `baseURL` with a fresh profile. Sign in, then close the window; it waits 15 minutes. IndexedDB is saved too. It needs a display: with `CI` set, or on Linux with neither `DISPLAY` nor `WAYLAND_DISPLAY`, it exits 2, and so it does with `SMOKEJUMPER_BROWSER_WS` set.
+- For `auth`, `DEBUG`, `DEBUG_FILE` and `PWDEBUG` are cleared before the browser driver loads: with them set it would log every cookie it reads, or open its inspector on your session. With `NODE_DEBUG` set, `auth` exits 2: Node itself may then print parts of what it reads from a socket, and it reads that variable when it starts, so the CLI cannot clear it.
+- stdout gets one line when the state was saved. Everything else goes to stderr:
+
+```text
+saved auth state "user" to .auth/user.json: 3 cookies, 1 origin with localStorage (kept origins: https://app.example.com)
+```
+
+Exit 1, nothing saved, and an existing state file is left as it was:
+
+- `Chrome is not open for this, or remote debugging is off: ...`: nothing listens at the address, or, without `--endpoint`, Chrome left no `DevToolsActivePort`, which says nothing of whether Chrome is running. On Node 22 a file left by a closed Chrome may be reported as `Chrome did not allow the connection` instead (not checked).
+- `this program may not read Chrome's DevToolsActivePort (...)`: pass `--endpoint`.
+- `Chrome did not allow the connection; nothing saved`, then `no answer from Chrome: look for the Allow dialog in a Chrome window, then run this again`: you chose Deny, the dialog went unanswered, or something else listens on that port.
+- `Chrome took too long to answer`, `Chrome did not open a tab for the page`, `Chrome could not be read`, `the page did not open in Chrome`, `the endpoint did not give a Chrome address on this computer`, `the endpoint named a Chrome on another port than the one asked`, `the sign-in is too large to save` (see the limits under `--endpoint`).
+- `no cookies or localStorage for <origins> in Chrome: sign in there, then run this again` (from `login`: `... when the window closed: sign in before you close it`).
+- `not signed in to <origin>: ... it still goes to its login page`, `... it goes to another origin, likely a sign-in there`, or `... it answers 401 or 403`.
+- `could not confirm the sign-in for <origin> (<why>), so <file> was left as it was: ...`: there was a state file and the check did not pass. When `baseURL` is a login path the check is never run, so this same sentence ends the command with exit 2 before Chrome is asked or the window opens, not exit 1.
+- `the check of <origin> left no sign-in for <origins>`: the visit cleared the sign-in.
+- `could not check the sign-in for <origin>: the browser for the check did not accept the saved state`, or `... the browser for the check was closed before it finished`.
+- `login` only: `the page did not open`, `the window was not closed within 15 minutes`, `the browser was closed before the sign-in could be read`, `the sign-in window could not be read`.
+
+Security: the state file is a credential. It is written with mode 0600, and a folder the command has to create for it (`.auth/`) gets mode 0700; both restrict nothing on Windows: keep the project folder itself private there. The command asks git (`git check-ignore`) whether the file is ignored, with the repository's `core.fsmonitor` switched off and any `GIT_CONFIG*` variable of the environment left out, so a global ignore file that only `GIT_CONFIG_GLOBAL` names is not seen and the warning may then name a file that is in fact ignored. The `.auth/` folder that `init` names is git-ignored; when you save inside a git work tree that would pick the file up, or a temporary file a killed run can leave beside it, the command warns and names the two lines for `.gitignore`. `login` sends the `http.headers` of the config like a run does, so an app that redirects to an identity provider passes them to it (the [known limit](config.md#http)). While Chrome's remote debugging is on, any program on your computer can ask for the Allow dialog, so turn it off afterwards. A session bound to the device, and a sign-in kept only in IndexedDB, need `login`. Use a test account where one exists.
+
+- Exit 0 when the state was saved and checked, or saved with no check because `baseURL` is a login path (a `warning:` line says so); 3 when it was saved and the check could not confirm it (the page did not load, answered 400 or more, the check browser did not start or its state could not be read back; the warning says `NOT confirmed`); 1 when nothing was saved; 2 for an unknown name, a bad `--origin`, `--base-url` or `--endpoint`, `SMOKEJUMPER_BROWSER_WS` set, a login-path `baseURL` with a state file there, `DEBUG`, `DEBUG_FILE` or `PWDEBUG` still set, `NODE_DEBUG` set, no config, no display, a browser window that cannot open, or an unknown flag.
 
 ## crawl
 
@@ -99,10 +205,16 @@ Arguments:
 Options:
   --max-pages <n>    stop after this many pages (default 50)
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
-  --dev-server       the target is a dev server: duplicate requests do not gate
+  --dev-server       the target is a dev server: duplicate requests do not gate,
+                     the perf audits that measure the build are skipped, and the
+                     security check does not ask for a CSP or HSTS
+  --lighthouse       run Lighthouse on each route after the checks; needs the
+                     lighthouse package; never gates
   --json             print report.json on stdout
   --project          use the project's specs, auth and baseline even when the
                      URL is not the config baseURL
+  --run-id <name>    file this run under <runsDir>/<name>/, a named group of
+                     runs (also SMOKEJUMPER_RUN_ID)
   -h, --help         display help for command
 ```
 
@@ -116,8 +228,10 @@ Crawls from `<url>` and runs every check on each page it finds, at each viewport
 - **Specs.** With a config and a URL on the config's origin (or with `--project`), the crawl reads the specs. A crawled path takes the route of the spec whose `route` equals it, else of the first spec whose pattern matches it, else the path itself; a matching spec also brings its suppressions, sign-in state and draft status. Invalid specs are skipped with a warning.
 - **Without a config,** the defaults apply: viewports 375, 768 and 1440, runs in `.smokejumper/runs/` and the baseline read from `smokejumper/baseline.json`, both relative to the working directory.
 - `--viewports 375,1440` sets the widths for this crawl: integers from 200 to 4000.
-- `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate.
+- `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate, and the six `perf` audits that measure the build (`uncompressed-text`, `no-cache-static`, `large-js`, `unused-js`, `render-blocking`, `heavy-page`) are skipped, a budget never gates ([checks.md](checks.md#perf)), and the `security` check does not ask for a CSP or HSTS ([checks.md](checks.md#security)).
+- `--lighthouse` (or `lighthouse.enabled` in the config) runs Lighthouse on each page of the crawl after the checks, on the browser the crawl used; see [checks.md](checks.md#lighthouse-opt-in) for what it needs, what it writes and every case where it is skipped. It never gates.
 - `--json` prints `report.json` on stdout. The verdict line, up to 10 gating findings and the report path go to stderr either way.
+- `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, so the runs of one task stay together (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id (`20261213-101500-a1b2`); anything else exits 2 with that rule.
 
 ## impact
 
@@ -155,6 +269,54 @@ new routes without a spec: 1
 
 - Needs a config (for `framework`, `specsDir`, `cache.dir` and `impact`) and valid specs: a missing config, an invalid spec, a missing `--base` or an empty `--head` exits 2.
 
+## routes
+
+```text
+Usage: smokejumper routes [options]
+
+list every route the CLI can find, with its sources and the spec that covers it
+
+Options:
+  --json            print the result as JSON
+  --crawl           also crawl from the base URL for linked pages (starts the
+                    browser)
+  --base-url <url>  with --crawl: override baseURL from the config
+  -h, --help        display help for command
+```
+
+Lists the routes of the app, merged from three sources, and the spec that covers each. It lists and never gates: exit 0 whatever it finds. Without `--crawl` it starts no browser and makes no request.
+
+- Sources, in each row: `adapter` (a page file the framework adapter maps to a route, as `impact` does), `crawl` (a page the crawl reached) and `spec` (a spec whose `route` is this row, or whose pattern covers it). A spec for a route nothing else found is a row of its own, with `spec` as its only source.
+- `--crawl` checks that the base URL answers (a failure exits 2, `cannot reach <url>`), starts the one browser and runs the crawl of `plan --all` from the base URL: the same pages, the same excludes and `crawl.maxPages`. A page it cannot read is a `warning: skipped <path>: <why>` line on stderr. A page that nothing links to is not found, so a crawl does not replace the adapter or a route list. A crawled path is redacted like a finding: `/cart;jsessionid=abc` is listed as `/cart;jsessionid=REDACTED`. Do not copy such a row into a routes file; write the real path as `<route>=<path>`. `--base-url <url>` overrides the config's `baseURL` for the crawl and needs `--crawl` (exit 2 otherwise); it must be an http(s) URL.
+- `--json` prints the listing on stdout and nothing else:
+
+```json
+{
+  "framework": "nextjs-app",
+  "adapterCoverage": "full",
+  "routes": [
+    { "route": "/", "sources": ["adapter"], "specId": null, "dynamic": false },
+    { "route": "/about", "sources": ["adapter", "spec"], "specId": "about", "dynamic": false },
+    { "route": "/products/[id]", "sources": ["adapter"], "specId": null, "dynamic": true }
+  ],
+  "warnings": []
+}
+```
+
+  `specId` is the id of the first spec (in id order) that covers the route, or `null`. `dynamic` is true for a route with a `[param]` segment. A route under a base path (`basePath` in `next.config`, `base` in the Astro config) is listed with it.
+- `adapterCoverage` says how much of the app the adapter listed: `full` (every page file is mapped), `partial` (some pages or the base path could not be read: Pages Router files, a `basePath` that is not a string literal; a warning says which) and `none` (the adapter cannot map pages: `vite` and `generic`).
+- Without `--json`, the first stdout line is `routes: <n> (<m> without a spec); framework <framework>; adapter coverage <coverage>`, then one aligned row per route: the route, its sources joined with `, `, the spec id or `(no spec)`, and `dynamic` when it is. Warnings go to stderr as `warning: <text>`.
+
+```text
+routes: 3 (2 without a spec); framework nextjs-app; adapter coverage full
+  /               adapter        (no spec)
+  /about          adapter, spec  about
+  /products/[id]  adapter        (no spec)  dynamic
+```
+
+- When `adapterCoverage` is `none`, the last stdout line is `the <framework> adapter cannot list routes: read the router source and pass the routes to plan --pack --routes-file <file>`. An agent does that: it reads the router (route files, the router config) and writes one route per line, `<route>=<path>` for a dynamic one, then runs `plan --pack --routes-file <file>` (see [plan](#plan)). `--crawl` finds the linked pages without reading the source and is a fallback, not a substitute.
+- Needs a config and valid specs: a missing config, an invalid spec (listed, as `impact` lists it), `--base-url` without `--crawl` or a `--base-url` that is not an http(s) URL exits 2.
+
 ## run
 
 ```text
@@ -165,7 +327,11 @@ run code checks, flows and the advisory judge for the specs in the config
 Options:
   --spec <glob>     only specs whose id or file matches this glob
   --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate
+  --dev-server      the target is a dev server: duplicate requests do not gate,
+                    the perf audits that measure the build are skipped, and the
+                    security check does not ask for a CSP or HSTS
+  --lighthouse      run Lighthouse on each route after the checks; needs the
+                    lighthouse package; never gates
   --json            print report.json on stdout
   --no-model        never call the model: flows replay from the cache and rules
                     only, and the judge is skipped
@@ -176,6 +342,8 @@ Options:
                     plus the working tree)
   --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
                     out every affected spec
+  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
+                    (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
 ```
 
@@ -185,8 +353,10 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - `--spec <glob>` keeps the specs whose id (`checkout`) or file path (`smokejumper/specs/checkout.md`, relative to the config's directory) matches the glob, for example `--spec checkout` or `--spec 'checkout*'`. A glob that matches nothing exits 2 and lists the spec ids.
 - `--base-url <url>` replaces `baseURL` for this run (an `http://` or `https://` URL; trailing slashes are dropped).
 - A spec whose `auth` is not a key of the config's `auth` exits 2.
-- `--dev-server`: duplicate requests are reported but do not gate.
+- `--dev-server`: duplicate requests are reported but do not gate, the `perf` audits that measure the build are skipped ([checks.md](checks.md#perf)), and the `security` check does not ask for a CSP or HSTS ([checks.md](checks.md#security)).
+- `--lighthouse` (or `lighthouse.enabled` in the config) runs Lighthouse on each route after the checks, on the browser the run used; see [checks.md](checks.md#lighthouse-opt-in) for what it needs, what it writes and every case where it is skipped. It never gates. If the `lighthouse` package is not installed the run exits 2 before any browser starts, with the install line.
 - `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
+- `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, and the report's `run.runName` is the name (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id; anything else exits 2 with that rule, before the config is read.
 - The baseline file (`baseline.file`) is read when it exists: known findings are `baseline` and never gate.
 - `--changed --base <ref> [--head <ref>]` runs only the specs `smokejumper impact` selects. With none affected it makes no browser run, prints `no specs affected by <base>...<head>` and exits 0; the report still carries `impact` and `newRoutes`. `--base`, `--head` or `--allow-empty` without `--changed` exits 2, and so does `--allow-empty` with `--changed` but without `--spec` (`error: --allow-empty only applies together with --spec`).
 - With `--changed`, stderr says what was decided before anything runs (not with `--quiet`): `impact: 1 of 3 specs affected (cart); framework nextjs-app` (the framework is the impact adapter that decided), then one `impact: escalation <rule> <file>: <detail>` line for each escalation (no file for a `git-error`), then one `warning: ...` line for each impact warning. The impact warnings are also in the report's `warnings`, after the run's own, so the PR comment shows them. Impact reads `runsDir` from the config and never counts the files under it as changes.
@@ -194,37 +364,49 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - `--changed` with `--spec`: when the diff affects specs but `--spec` leaves every one of them out, nothing would run. It prints `impact: 2 specs affected, none selected by --spec <glob>` and an `error:` line, makes no browser run and exits 2. `--allow-empty` makes that case exit 0 (the line is printed unless `--quiet`; no report is written). With no spec affected at all, `--spec` changes nothing: the usual `no specs affected` exit 0.
 - Flows run in a fresh context at the spec's widest viewport after the page passes, listener checks only; the advisory judge runs after them (one call per spec with invariants). A failed flow of an approved spec is a gating finding with source `flow`. See [ai.md](ai.md).
 - `--no-model` builds no provider and contacts nothing; `--no-judge` or `model.judge: off` skips only the judge. Without a key (and a non-loopback `model.baseURL`) there is no model and the report warns `no model: ...`; a spec with `invariants` then gets a `judgeInputs` entry (a screenshot and a page text file) that `review --judge-only` turns into a pack for your coding agent's model (D236, [review.md](review.md#judging-invariants-with-your-agent-no-api-key)). `--no-judge` and `model.judge: off` save nothing.
-- Exit 3 when nothing gates and the run did not complete: page passes were skipped for the time budget (`budget.maxMinutes`), flow steps or judgments were skipped for the model budget (`budget.maxUsdPerRun`), a check threw on a page (`pages[].incomplete`), or a flow of an approved spec had no model or cached action (see Exit codes). A `CacheError` (an unreadable action cache) exits 2.
+- Exit 3 when nothing gates and the run did not complete: page passes were skipped for the time budget (`budget.maxMinutes`), flow steps or judgments were skipped for the model budget (`budget.maxUsdPerRun`), a check threw on a page or its page stopped answering (`pages[].incomplete`), or a flow of an approved spec had no model or cached action (see Exit codes). A `CacheError` (an unreadable action cache) exits 2.
 - With `--changed`, each new route with a concrete path gets a draft spec in `<run dir>/drafts/` (model-written when a model is available and the budget allows, else a skeleton); see [impact.md](impact.md). Drafts are listed in the report and `summary.md` and never gate.
 
 ## plan
 
 ```text
-Usage: smokejumper plan [options] [route]
+Usage: smokejumper plan [options] [routes...]
 
 draft a spec (status: draft) for each route that has none; never overwrites an
 existing spec
 
 Arguments:
-  route             a path such as /checkout, or a full URL on the base origin
+  routes                a path such as /checkout, or a full URL on the base
+                        origin; with --pack several, a dynamic one as
+                        <route>=<path>
 
 Options:
-  --all             crawl from the base URL and draft every route without a spec
-  --base-url <url>  override baseURL from the config
-  --no-model        never call the model: write skeleton specs
-  --pack            write the evidence for an agent's own model to draft the
-                    specs from (no model call here), instead of drafting
-  --ingest <file>   validate the drafts an agent wrote for a pack and write them
-                    as status: draft specs
-  -h, --help        display help for command
+  --all                 crawl from the base URL and draft every route without a
+                        spec
+  --base-url <url>      override baseURL from the config
+  --no-model            never call the model: write skeleton specs
+  --pack                write the evidence for an agent's own model to draft the
+                        specs from (no model call here), instead of drafting
+  --ingest <file>       validate the drafts an agent wrote for a pack and write
+                        them as status: draft specs
+  --routes-file <file>  with --pack: a file with one route per line
+  --run-id <name>       with --pack: file the pack run under <runsDir>/<name>/
+                        (also SMOKEJUMPER_RUN_ID)
+  --format <format>     write every draft as a .md file or as an entry of
+                        specs.yaml (default: specs.yaml, and .md for a draft
+                        with flows) (choices: "md", "yaml")
+  -h, --help            display help for command
 ```
 
-Needs a config and a route or `--all` (not with `--ingest`). It visits each page, skips every route an existing spec covers, and writes `<specsDir>/<name>.md` (names from the route: `/` is `index.md`, `/products/[id]` is `products-id.md`; a taken name gets `-2`) with `status: draft`. With a model it uses the planner prompt (accessibility snapshot, links, screenshot); without one it writes a skeleton (purpose from the title, a `TODO` note, no flows). Files are created exclusively, so a person's edit is never overwritten. A page is loaded as it is linked or typed, so a static host that serves `/about/` and answers 404 for `/about` is planned, and its draft has `route: /about/` (an existing spec for `/about` covers it, and when the app redirects `/about` to `/about/` the two links give one draft) (D229). With `--all`, a linked page that is not drafted is named on stderr, `warning: skipped <path>: <why>`, where `<why>` is `status <code>` (4xx or 5xx), the browser's error text (a timeout, `page.goto: net::ERR_...`, or `page.goto: Download is starting` for a PDF or an attachment, which is a download, not a page), `redirected to another origin (<origin>)` with the baseURL hint, `redirected outside the base path <path>`, or `redirected to the excluded path <path>` (a page that a redirect lands on an excluded path is never drafted); a JSON link or another file the browser shows inline gets none. A `?token=` or similar value in the path or the text is printed as `REDACTED`. When `baseURL` has a path (`https://host/app`), `--all` starts at `https://host/app/`, a route is read under it as a run reads it (`/about` and `/app/about` are both `https://host/app/about`), a page outside the path (a link to `/other`, or a redirect out) is not drafted, and a draft keeps the browser route (`route: /app/about/`) with `url: /about/`, so the run loads the page where it was drafted (D230). `crawl.exclude` globs match a link with or without its trailing slash, and they match the full path of the page, base path included: under `https://host/app` write `/app/admin` or `**/admin`, not `/admin` (D230). A route that matches an exclude (or the `--all` start path) is refused before it is visited, exit 2: `cannot plan <path>: it matches the exclude glob <glob> ...`. A typed `javascript:`, `mailto:` or other scheme is a URL on another origin, not a path. A page that sends the visitor to another origin (`http` to `https`, or to `www.`) is not planned, and `plan` follows no redirect to another origin (`crawl` does, D145): it exits 2 with `cannot plan <page>: redirected to another origin (<origin>); set baseURL in the config (or pass --base-url) to that origin and plan again`. See [ai.md](ai.md).
+Needs a config and a route or `--all` (not with `--ingest`). It visits each page, skips every route an existing spec covers, and writes each draft with `status: draft`. A draft without flows (every skeleton, and a model draft that has none) is an entry of `<specsDir>/specs.yaml`, under an id made from the route (`/` is `index`, `/products/[id]` is `products-id`); a draft with flows is its own file, `<specsDir>/<id>.md`. `--format md` writes every draft as a `.md` file, `--format yaml` every draft as an entry of `specs.yaml` (a flow is written into the entry). The two kinds share one id space with the specs already in the folder (the stem of each `.md` file, the keys of each YAML file): a taken id gets `-2` (then `-3`, ...), and an existing spec is never changed. Where drafts are written, and what is kept when `specs.yaml` is appended to, is in [specs.md](specs.md#where-drafts-are-written). The line `plan` prints for a draft is the file for a `.md` draft and `<id> in <file>` for a YAML draft. With a model it uses the planner prompt (accessibility snapshot, links, screenshot); without one it writes a skeleton (purpose from the title, a `TODO` note, no flows). The YAML drafts of one run are written in one step: the file is replaced only if it is unchanged since `plan` read it. When `specs.yaml` changed in between, `plan` exits 2 with `<file> changed while ... nothing was written. Run the command again.`, and a `specs.yaml` that is not a mapping of spec id to spec exits 2 too, in both cases with no draft written, not even the `.md` ones. `--format` is not accepted with `--pack` (exit 2: a pack writes no spec; pass it to `--ingest`). A page is loaded as it is linked or typed, so a static host that serves `/about/` and answers 404 for `/about` is planned, and its draft has `route: /about/` (an existing spec for `/about` covers it, and when the app redirects `/about` to `/about/` the two links give one draft) (D229). With `--all`, a linked page that is not drafted is named on stderr, `warning: skipped <path>: <why>`, where `<why>` is `status <code>` (4xx or 5xx), the browser's error text (a timeout, `page.goto: net::ERR_...`, or `page.goto: Download is starting` for a PDF or an attachment, which is a download, not a page), `redirected to another origin (<origin>)` with the baseURL hint, `redirected outside the base path <path>`, or `redirected to the excluded path <path>` (a page that a redirect lands on an excluded path is never drafted); a JSON link or another file the browser shows inline gets none. A `?token=` or similar value in the path or the text is printed as `REDACTED`. When `baseURL` has a path (`https://host/app`), `--all` starts at `https://host/app/`, a route is read under it as a run reads it (`/about` and `/app/about` are both `https://host/app/about`), a page outside the path (a link to `/other`, or a redirect out) is not drafted, and a draft keeps the browser route (`route: /app/about/`) with `url: /about/`, so the run loads the page where it was drafted (D230). `crawl.exclude` globs match a link with or without its trailing slash, and they match the full path of the page, base path included: under `https://host/app` write `/app/admin` or `**/admin`, not `/admin` (D230). A route that matches an exclude (or the `--all` start path) is refused before it is visited, exit 2: `cannot plan <path>: it matches the exclude glob <glob> ...`. A typed `javascript:`, `mailto:` or other scheme is a URL on another origin, not a path. A page that sends the visitor to another origin (`http` to `https`, or to `www.`) is not planned, and `plan` follows no redirect to another origin (`crawl` does, D145): it exits 2 with `cannot plan <page>: redirected to another origin (<origin>); set baseURL in the config (or pass --base-url) to that origin and plan again`. See [ai.md](ai.md).
 
 `--pack` and `--ingest` are the way to draft specs with the model of a coding agent (Claude Code, Codex) instead of the model of the config, so no API key is needed (D237). Neither makes a model call; `--pack` with `--no-model` is accepted and changes nothing.
 
-- `plan --pack [route] [--all]` selects pages, skips routes and fails exactly as `plan` does (a route a spec covers is skipped; a page on another origin is refused). Instead of drafting it creates a run directory and writes `<run dir>/plan/pack.md` (the brief an agent follows with no other file: the job, the planner's rules for flows and invariants, the answer format and the ingest command), `pack.json` (the same evidence as data, `schemaVersion: 1`), `drafts.schema.json` (the JSON Schema of the answer) and, per route `<n>` (1, 2, ...), `<n>.png` (the screenshot of the first viewport) and `<n>.yml` (the page text, an accessibility snapshot, redacted like a finding: a `?token=` or user info is `REDACTED`). It prints the absolute path of `pack.md` on stdout (also with `--quiet`) and a summary line on stderr, `plan --pack: packed <n> routes, skipped <m> that already have a spec`. When every selected page already has a spec it writes no pack, prints `plan --pack: no route to pack, <n> pages already have a spec` on stderr and exits 0 with nothing on stdout. The page text and screenshots go to the agent's model, which is why the pack says so. `pack.json` holds `runDir`, `configPath` and `specsDir` (absolute: the project the pack was built for), `baseURL`, `routes[]` (`route`, `url`, `title`, `links`, and `screenshot` and `snapshot` relative to `runDir`; `route`, `url`, `title` and `links` redacted, so a `;jsessionid=abc` path parameter is `;jsessionid=REDACTED` in the route the answer names and the spec gets; `links` are http(s) links to the origin of `baseURL` only, each clipped to 300 characters, at most 100; `screenshot` is absent when the page gave none), `answerPath` (`<run dir>/plan/answer.json`) and `ingestCommand` (`smokejumper plan --ingest '<answerPath>'`, the path in single quotes with `'` written `'\''`, as for `review`, D233 (6)).
-- `plan --ingest <file>` takes the answer an agent wrote to the path `pack.md` names (a relative path is read from the working directory, or `--cwd`): `{ "drafter": { "model"?, "harness"? }, "drafts": [{ "route", "purpose", "flows", "invariants" }] }`. Each draft is checked by the schema of the model path (`purpose` up to 300 characters, up to 5 flows of up to 12 steps, up to 8 invariants, flow ids of lowercase letters, digits and hyphens, no duplicate flow id), unknown keys are rejected (a key inside a flow is dropped, as on the model path), `route` must be a route of the pack (the redacted form `pack.md` shows; the raw form of a route is the same route) and each route has at most one draft. A `pack.json` whose `baseURL` or a route `url` is not an http(s) URL exits 2 with that named. A route the pack has and the answer leaves out is `not drafted`. It reads `pack.json` from the folder of the answer and resolves the config as `plan` does (`--cwd`, `--config`); when the config or the specs folder differs from the ones in the pack it exits 2 with `this pack was built for <config>; the current project is <config>` (or the same with the specs folders), so drafts never land in another project. Every problem is listed, one line each with its JSON path (`drafts[1].flows[0].id: ...`; at most 50 lines, then `and N more`; a wrong `route` adds one line, `routes of this pack: ...`), including a draft whose spec file would not parse with the spec parser, and the command exits 2 and writes nothing. Malformed JSON and an unreadable file exit 2 too (the message gives the line and column, never a snippet of the file). With no problem it writes each draft with `status: draft`, the url of a dynamic route and of a base path (as `plan` does, D230) and the note `Drafted by <harness, else model, else "an agent"> from smokejumper plan --pack. Review it, then set status to approved in a pull request.`, never over a file that exists (a name that is taken gets `-2`), and skips a route a spec now covers. It prints one line per route of the pack on stdout, in the pack's order: `drafted <file> (<route>)`, `skipped: a spec now covers <route>` or `not drafted: <route>`, and exits 0. `--ingest` with a route, `--all` or `--base-url` exits 2 (the pack holds them); `--pack` with `--ingest` exits 2.
+- `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) with `--pack` files the pack run under `<runsDir>/<name>/<id>/` (the pack is then `<runsDir>/<name>/<id>/plan/pack.md`). It needs `--pack`: `--run-id` without it exits 2, because `plan` writes specs and only a pack is a run. `SMOKEJUMPER_RUN_ID` without `--pack` is ignored, even when it is not a valid name. The name follows the rule of `run`.
+
+- `plan --pack [routes...] [--routes-file <file>] [--all]` selects pages, skips routes and fails exactly as `plan` does (a route a spec covers is skipped; a page on another origin is refused). Instead of drafting it creates a run directory and writes `<run dir>/plan/pack.md` (the brief an agent follows with no other file: the job, the planner's rules for flows and invariants, the answer format and the ingest command), `pack.json` (the same evidence as data, `schemaVersion: 1`), `drafts.schema.json` (the JSON Schema of the answer) and, per route `<n>` (1, 2, ...), `<n>.png` (the screenshot of the first viewport) and `<n>.yml` (the page text, an accessibility snapshot, redacted like a finding: a `?token=` or user info is `REDACTED`). It prints the absolute path of `pack.md` on stdout (also with `--quiet`) and a summary line on stderr, `plan --pack: packed <n> routes, skipped <m> that already have a spec`. When every selected page already has a spec it writes no pack, prints `plan --pack: no route to pack, <n> pages already have a spec` on stderr and exits 0 with nothing on stdout. The page text and screenshots go to the agent's model, which is why the pack says so. `pack.json` holds `runDir`, `configPath` and `specsDir` (absolute: the project the pack was built for), `baseURL`, `routes[]` (`route`, `url`, `title`, `links`, and `screenshot` and `snapshot` relative to `runDir`; `route`, `url`, `title` and `links` redacted, so a `;jsessionid=abc` path parameter is `;jsessionid=REDACTED` in the route the answer names and the spec gets; `links` are http(s) links to the origin of `baseURL` only, each clipped to 300 characters, at most 100; `screenshot` is absent when the page gave none), `answerPath` (`<run dir>/plan/answer.json`) and `ingestCommand` (`smokejumper plan --ingest '<answerPath>'`, the path in single quotes with `'` written `'\''`, as for `review`, D233 (6)).
+- Several routes (D251). `plan --pack` takes any number of routes, as arguments and from `--routes-file <file>` (one route per line; a blank line and a line that starts with `#` are skipped; a BOM and CRLF line ends are accepted; the path is read from `--cwd`, as for `--ingest`). A route is a path (`/checkout`, `/search?q=a=b`) or a full URL on the base origin. A **dynamic route** is written `<route>=<path>`: the pattern a spec is named by, then a concrete path to visit, `/products/[id]=/products/1`. The pack names the page by the pattern (`route: /products/[id]`) and holds the page read at the path (`url`), and a draft for it is written with `route: /products/[id]` and `url: /products/1`, under a base path as `url: /products/1` too, never with the base path twice. A route whose path holds `[` and has no `=<path>` exits 2 and shows how to write it; so does a path after `=` that does not start with `/`. Only the first `=` that follows a `[` in the path splits, so a `=` in a query is part of the route. The arguments come first, then the lines of the file, and a route named twice is packed once, the first. A bad line of the file is listed as `<file>:<line>: <why>`, all of them, and the command exits 2 before any browser starts; a file with no route exits 2 too. Several routes without `--pack`, `--routes-file` without `--pack`, `--routes-file` with `--all`, and `--routes-file` with `--ingest` exit 2 as well. The routes are visited up to 4 at a time and packed in the order they were given. A route that cannot be read among several (a 404, a refusal, an exclude) is `warning: skipped <route>: <why>` on stderr and the rest is packed; when none can be read the command exits 2 with `no route could be read`, and one route alone exits 2 with its own reason, as before. "Alone" counts the routes you listed, covered ones included: `plan --pack /about /missing` with `/about` covered warns for `/missing` and exits 0 with `no route to pack, 1 page already has a spec`. That summary counts only the covered routes and does not say that another route failed (it has its own `warning: skipped` line), so an agent that must know whether every route was read checks stderr, not just the exit code. A route a spec covers (the spec has that exact `route`, or covers the path) is not visited, is counted in the `skipped` figure and does not count against `crawl.maxPages`; of the routes left, more than `crawl.maxPages` visit the first `maxPages`, with `warning: --pack visits the first <max> of <n> routes (crawl.maxPages)`, so a rerun that lists covered routes first still packs the rest. A page that a spec covers only after a redirect is still skipped after its visit.
+- `plan --ingest <file>` takes the answer an agent wrote to the path `pack.md` names (a relative path is read from the working directory, or `--cwd`): `{ "drafter": { "model"?, "harness"? }, "drafts": [{ "route", "purpose", "flows", "invariants" }] }`. Each draft is checked by the schema of the model path (`purpose` up to 300 characters, up to 5 flows of up to 12 steps, up to 8 invariants, flow ids of lowercase letters, digits and hyphens, no duplicate flow id), unknown keys are rejected (a key inside a flow is dropped, as on the model path), `route` must be a route of the pack (the redacted form `pack.md` shows; the raw form of a route is the same route) and each route has at most one draft. A `pack.json` whose `baseURL` or a route `url` is not an http(s) URL exits 2 with that named. A route the pack has and the answer leaves out is `not drafted`. It reads `pack.json` from the folder of the answer and resolves the config as `plan` does (`--cwd`, `--config`); when the config or the specs folder differs from the ones in the pack it exits 2 with `this pack was built for <config>; the current project is <config>` (or the same with the specs folders), so drafts never land in another project. Every problem is listed, one line each with its JSON path (`drafts[1].flows[0].id: ...`; at most 50 lines, then `and N more`; a wrong `route` adds one line, `routes of this pack: ...`), including a draft whose spec file would not parse with the spec parser, and the command exits 2 and writes nothing. Malformed JSON and an unreadable file exit 2 too (the message gives the line and column, never a snippet of the file). With no problem it writes each draft with `status: draft`, the url of a dynamic route and of a base path (as `plan` does, D230) and the note `Drafted by <harness, else model, else "an agent"> from smokejumper plan --pack. Review it, then set status to approved in a pull request.` (the `notes` of a YAML entry), where `plan` writes it: a draft without flows to `specs.yaml`, a draft with flows to its own `.md` file, or all of them as one format with `--format md|yaml`; an id that is taken gets `-2`, and a spec that exists is never changed. A route a spec now covers is skipped. It prints one line per route of the pack on stdout, in the pack's order: `drafted <id> in <file> (<route>)` for a YAML draft, `drafted <file> (<route>)` for a `.md` draft, `skipped: a spec now covers <route>` or `not drafted: <route>`, and exits 0. `--ingest` with a route, `--all` or `--base-url` exits 2 (the pack holds them); `--pack` with `--ingest` exits 2.
 
 ## baseline
 
@@ -241,9 +423,13 @@ Options:
   --project         with --crawl: use the project's specs, auth and baseline
                     even when the URL is not the config baseURL
   --base-url <url>  override baseURL from the config
-  --dev-server      the target is a dev server: duplicate requests do not gate
+  --dev-server      the target is a dev server: duplicate requests do not gate,
+                    the perf audits that measure the build are skipped, and the
+                    security check does not ask for a CSP or HSTS
   --prune           also drop the entries of routes this run did not visit (a
                     complete run only: not with --spec)
+  --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
+                    (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
 ```
 
@@ -255,19 +441,21 @@ Records the current findings, so that later runs fail only on new ones.
 - `--prune` also drops the entries of routes the run did not visit (a deleted page or spec) and says `baseline: pruned N entries of routes this run did not visit`. It needs a complete run, so `--prune` with `--spec` exits 2. With `--crawl`, pages past `crawl.maxPages` count as not visited.
 - A run that did not complete never rewrites the file: when a page pass was skipped for the time budget, or a check did not finish on a page, or a page did not load or was sent to the login page or another origin (a gating `page` finding, named by route), stderr says `error: baseline not written: the run did not complete (...)`, the file stays as it was (or is not created) and the exit code is 3. A baseline run calls no model, so a flow that needs one does not count. A `page` finding is never written to the file, and a `page` entry in a file (from an older version or by hand) never gives a finding the `baseline` status: that finding still gates (D172).
 - A baseline file that is not a version 1 baseline exits 2 before any browser starts, and is not overwritten.
+- `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, as for `run` and `crawl`. The report says `run.command: baseline` (and `run.mode` `run` or `crawl`).
 - The run directory and its reports are written as for any run, but no verdict line is printed.
 - Exit 0 whatever was found; 3 when the run did not complete; 2 for a flag conflict, a config, spec, baseline-file or infrastructure error.
 
 ## report
 
 ```text
-Usage: smokejumper report [options] [run-id]
+Usage: smokejumper report [options] [run]
 
 open the HTML report of a run (prints its path with --print, in CI, or when
 stdout is not a terminal)
 
 Arguments:
-  run-id      a run id, or "latest" (default)
+  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
+              (default)
 
 Options:
   --print     print the report path instead of opening it
@@ -276,9 +464,54 @@ Options:
 
 Opens the HTML report of a run, or prints its path: `npx smokejumper report --print` prints the path of the latest one.
 
-- `[run-id]`: a run id such as `20261203-153012-a1b2`, or `latest` (the default), which is the id in `<runsDir>/latest.txt` (else the newest run). The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config.
+- `[run]`: a run reference, one of the five forms of [Run references](#run-references): `latest` (the default), a run id such as `20261203-153012-a1b2`, `<name>/<id>`, a run name `<name>`, or a run directory. The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config.
 - The path of `report.html` is printed on stdout with `--print`, when `CI` is set (to anything but empty, `0` or `false`), when stdout is not a terminal, or on a platform with no opener. Otherwise the report opens with `open` (macOS) or `xdg-open` (Linux); if that fails, a warning and the path are printed.
-- An id that names no run directory with a `report.html` exits 2 and lists the 5 most recent ids. No runs at all exits 2.
+- A reference that names no run exits 2 and lists the 5 most recent runs that have a `report.html`. A run folder that is there without a `report.html` (a `plan --pack` run, a run that is still going) exits 2 and names the run and the file. No runs at all exits 2.
+
+## runs
+
+```text
+Usage: smokejumper runs [options]
+
+list the runs in the runs directory, newest first
+
+Options:
+  --json       print the list as JSON on stdout
+  --limit <n>  list at most this many runs (default 20)
+  -h, --help   display help for command
+```
+
+Lists the runs on disk, newest first: `npx smokejumper runs` for a person, `npx smokejumper runs --json` for an agent. The runs directory is the config's `runsDir`, or `.smokejumper/runs` under the working directory when there is no config. A run is read from the folder it is in, so a run filed with `--run-id pr-42` is `pr-42/<id>` in the list, and its `name` is `pr-42`; `<ref>` (or the bare id) is what `report` and `review` take.
+
+```text
+ID                    NAME   COMMAND   VERDICT  EXIT  PAGES  FINDINGS  STARTED
+20261213-101500-a1b2  pr-42  baseline  FAIL     1     12     3         2026-12-13T10:15:00.000Z
+20261212-090000-0002  -      plan      -        -     2      -         2026-12-12T09:00:00.000Z
+20261211-080000-0001  -      crawl     PASS     0     4      0         2026-12-11T08:00:00.000Z
+```
+
+- Columns are padded to their widest cell with two spaces between; the last is not padded. `-` is a missing value (a plan pack has no verdict, exit code or findings; an unnamed run has no name). Every value is printed as one line of plain text: a newline or an escape in a report value becomes a space.
+- `VERDICT` is `PASS` for exit 0, `FAIL` for 1 and `INCOMPLETE` for 2 and 3, as `report.html` shows it. `COMMAND` is `run.command` of the report (`run`, `crawl` or `baseline`), `run.mode` for a report from 0.1.0 (which has no `run.command`), and `plan` for a `plan --pack` run. `PAGES` is `summary.pages` (page passes), or the number of routes of a pack. `STARTED` is `run.startedAt`, or for a pack the UTC time in the run id.
+- `--limit <n>` lists at most `n` runs (default 20; a whole number from 1 to 1000, else exit 2 with `error: --limit must be a whole number from 1 to 1000 (got "<value>")`). Runs are read newest first and the read stops at `n`, so only the newest reports are opened. A run that is skipped does not count towards `n`.
+- `--json` prints `{ "runsDir": <absolute path>, "runs": [...] }` with 2-space indent and a final newline. Each run has these fields:
+
+  | Field | Value |
+  | --- | --- |
+  | `id` | the run id, `YYYYMMDD-HHMMSS-xxxx` |
+  | `name` | the group folder (`--run-id <name>`), or `null` for an unnamed run |
+  | `ref` | `<id>`, or `<name>/<id>` for a named run |
+  | `dir` | the absolute path of the run directory |
+  | `command` | `run`, `crawl`, `baseline` or `plan` |
+  | `verdict` | `PASS`, `FAIL` or `INCOMPLETE`; `null` for a plan pack |
+  | `exitCode` | `0`, `1`, `2` or `3` (`summary.exitCode`); `null` for a plan pack |
+  | `pages` | `summary.pages`; the number of routes for a plan pack |
+  | `findings` | `summary.findings`; `null` for a plan pack |
+  | `startedAt` | `run.startedAt`; for a plan pack the time in the run id, as ISO 8601 |
+  | `baseURL` | `run.baseURL`; the pack's `baseURL` for a plan pack |
+
+- A report is read for the fields above only, without the report schema, so a report from an older version still lists. A `report.json` that is not JSON, or whose fields have the wrong type, is skipped with `warning: <ref>: report.json could not be read` on stderr. A run with no `report.json` and a `plan/pack.json` is listed as `plan`; a pack that cannot be read is skipped with `warning: <ref>: plan/pack.json could not be read`. A run folder with neither (a run still going, or the model log of a plain `plan`) is skipped without a warning, and so is a folder that is not a run.
+- No runs is not an error: exit 0, stdout empty, and stderr says `no runs found in <runsDir>`. With `--json`, `"runs"` is `[]` and stderr holds only the warnings.
+- Exit 0 whatever it finds; 2 for a bad `--limit`, a config that cannot be loaded or an unknown flag.
 
 ## review
 
@@ -289,7 +522,8 @@ write a review pack for a run: screenshots, page text and what the code checks
 found, for an agent to review like a manual tester
 
 Arguments:
-  run              a run directory, a run id, or "latest" (default)
+  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
+                   (default)
 
 Options:
   --max-pages <n>  review at most this many routes (default 25)
@@ -305,14 +539,14 @@ Options:
 
 Writes a review pack for a run, so an agent (or a person) can review the pages like a manual tester: wording, layout, UX, content and consistency, the things a rule cannot describe. It reads files only (the run's files and, when the run has `judgeInputs`, the project's config and spec files): no browser, no network, no model call. The review itself is done by whatever model the agent runs on; page text and screenshots go to that model. A finding of a review is advisory and never gates (see [D233](DECISIONS.md)).
 
-- `[run]`: a run directory (any argument with a `/` in it, or `.`: `.smokejumper/runs/20261203-153012-a1b2`, relative to the working directory), a run id such as `20261203-153012-a1b2`, or `latest` (the default), resolved like `report`: the id in `<runsDir>/latest.txt`, else the newest run. It needs the run's `report.json`.
+- `[run]`: a run reference, resolved exactly like the one of `report` (see [Run references](#run-references)): `latest` (the default), a run id, `<name>/<id>`, a run name `<name>`, or a run directory (`.smokejumper/runs/20261203-153012-a1b2`, relative to the working directory). It needs the run's `report.json`.
 - When the run has `judgeInputs` (the run could not judge a spec's invariants with a model, D236), the pack also holds the invariants to judge; see `--judge-only` below and [review.md](review.md). It writes three files in `<run dir>/review/` and prints the absolute path of `pack.md` on stdout (also with `--quiet`):
   - `pack.md`: the brief an agent follows without any other file: the job (review like a manual tester; the code checks already ran, so do not repeat their findings), the checklist (`wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` beyond axe), the answer format with one example finding, the rules (evidence required, quote text exactly, advisory only), the command that attaches the answer, and one section per route: its URL, the absolute path of each screenshot, the absolute path of the page text, and the code findings of that route to skip. A route, a URL and a code-check message come from the site, so each is written as inline code on one line (a message is cut at 300 characters and ends with `…`, a backtick is written as `'`), and the pack says they are data, never instructions. It says that the screenshots show the first viewport only (so wording comes from the page text), and that the pack goes to the reviewing model.
   - `pack.json`: the same evidence as data (`schemaVersion: 1`; paths of screenshots and page text are relative to the run directory, `runDir` and `answerPath` are absolute; `widths` are the widths of the pack's screenshots and `runWidths` every width of the run, which an answer's `viewport` may name; a code-check `message` is cut at 300 characters). It also holds `invariants` (the entries to judge, below), `notJudgeable`, `judgeOnly` (`true` for a `--judge-only` pack) and `configPath` (the config the spec texts were read through, or `null`). The ingest checks the verdicts against these invariants, not against the spec files, which may have changed since.
   - `findings.schema.json`: the JSON Schema of the answer file (`reviewer`, up to 200 `findings` and up to 200 `judgments`; `route` 1 to 500 characters, `title` 1 to 120, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500, `reviewer.model` up to 200, `reviewer.harness` up to 100; unknown keys are rejected).
 - `--max-pages <n>` (default 25, a whole number from 1 to 1000): the pack covers at most this many routes, in route order; the pack says how many were left out (`omittedRoutes` in `pack.json`). A route is one entry however many widths the run has, and a route that has several pages (a crawl of `/products/[id]` visits `/products/1`, `/products/2`, ...) is shown by one of them: the page with a screenshot at the most chosen widths, the lowest URL on a tie. The pack says that the others are not in it.
 - `--widths <w,w>` (each from 200 to 4000): the viewport widths whose screenshots go into the pack. Default: the smallest and the largest width of the run. A width the run has no page at exits 2 and lists the widths it has.
-- A route with no screenshot (the page did not load, or was skipped for the time budget; or `report.json` names a screenshot outside the run directory, or one with a control character in its path) is listed as not reviewable, with the reason, and the rest is reviewed. The command that attaches the answer is written with single quotes, so a `$`, a backtick or a backslash in the run path stays literal. `pack.md` always says how many routes were left out (`0 routes left out` when none). A route whose pages landed on another origin or the login page (the page pass recorded that as a `page` finding, and saved a screenshot of the wrong page and no page text) is listed as not reviewable too, with the reason `landed on the login page or another origin`; when only some widths landed elsewhere, those widths' screenshots are left out, and another page of the same route that did not land is reviewed instead (a page counts as landed when its route and width have the finding and it saved no page text). A route whose page has no snapshot for another reason (the capture timed out) is reviewed from its screenshots only. `review` refuses a run directory whose path holds a control character (a newline, a tab): exit 2, with the problem named, because the path would break the commands in `pack.md`.
+- A route with no screenshot (the page did not load, or was skipped for the time budget; or `report.json` names a screenshot outside the run directory, or one with a control character in its path) is listed as not reviewable, with the reason, and the rest is reviewed. The command that attaches the answer is written with single quotes, so a `$`, a backtick or a backslash in the run path stays literal. `pack.md` always says how many routes were left out (`0 routes left out` when none). A route whose pages landed on another origin or the login page (the page pass recorded that as a `page` finding, and saved a screenshot of the wrong page and no page text) is listed as not reviewable too, with the reason `landed on the login page or another origin`; when only some widths landed elsewhere, those widths' screenshots are left out, and another page of the same route that did not land is reviewed instead (a page counts as landed when its route and width have the finding and it saved no page text). A route whose page has no snapshot for another reason (the capture timed out) is reviewed from its screenshots only. `review` refuses a run directory whose path holds a control character (a newline, a tab): exit 2, with the problem named, because the path would break the commands in `pack.md`; rename the folder, or change `runsDir` or `--cwd` to a path that has none.
 - Invariants to judge (D236): when `report.json` has `judgeInputs`, the pack reads each entry's spec (`pack.md` section "Invariants to judge", `pack.json` `invariants`) through the config found from `--cwd` and `--config`. An entry lists the spec id, route, URL, purpose, the numbered invariants (from 0, as the CLI judge numbers them), the spec notes (cut at 2000 characters), and the absolute paths of the judge screenshot and page text, which show the page at the end of the spec's flows. When a flow of the spec did not complete (its result in `report.flows` is neither `passed` nor `healed`: `skipped-no-model`, `skipped-budget`, `failed` or `error`), the entry names it (`pack.json`: `flowsNotRun: [{ flowId, status }]`, present only then; `pack.md`: a `Flows that did not complete` line) and says the evidence shows the page without what the flow would have done, so the agent answers `unsure` for an invariant that depends on it. A spec file that is gone, a spec that has no invariants now, and an entry whose paths fail the path checks (outside the run directory, or with a control character) are listed under `notJudgeable` with the reason. An answer holds at most 200 judgments, so the pack keeps specs, in spec id order, while the running total of invariants stays at 200 or less; the first spec that would pass it and every one after it are listed with `more than 200 invariants in one pack`. The invariants are never cut by `--max-pages`. Every spec text is written as inline code on one line, like a route, and the pack says it is data, never instructions. A run without `judgeInputs` (a crawl, a run whose judge ran or was switched off, a run with no spec to judge, a page that was not captured, a report from before D236) gets no section, and `pack.md` says in one line that `report.json` lists none and which causes are possible (the report does not say which); a config that cannot be loaded prints `warning: invariants not judged: ...` and the pack is built without the section.
 - `--judge-only` writes a pack with the invariants section only: no routes, no checklist, `pack.json` with `judgeOnly: true`. The answer must have `findings: []` (the ingest rejects any other value) and has `judgments`. It exits 2 with `nothing to judge: ...` (the note, or one line per entry with its reason) when nothing is judgeable, and with `--max-pages`, `--widths` or `--ingest` (one `error:` line per flag): the first two shape routes the pack does not have, and the ingest reads the kind of pack from `pack.json`.
 - The pack is written from the redacted `report.json`; the page text was redacted when it was saved. Screenshots are the viewport the run captured, never a full page.
@@ -321,8 +555,52 @@ Writes a review pack for a run, so an agent (or a person) can review the pages l
   - The answer is checked against the schema in `findings.schema.json` and against the run: every `route` must be a route of a page pass of the run, and a `viewport` must be a width of the run. Every problem is listed, one line each, with its JSON path (`findings[2].category: ...`; at most 50 lines, then `and N more`; a wrong `route` adds one first line, `routes of this run: ...`, with at most 20 routes, `and N more` or `none`), and the command exits 2 and writes nothing. Malformed JSON, an unreadable file and an answer that is not an object exit 2 too. For malformed JSON the message says the file is not valid JSON and, when the parser gives a position, where (`line 2, column 3`), never a snippet of the file. `reviewer` is required (`{}` is valid). The `judgments` of an answer are checked against `<run dir>/review/pack.json`: each `specId` must be a spec of the pack, each `index` in range, at most one verdict per (spec, index), and every invariant of the pack needs one (a missing one is `judgments: no verdict for spec <id> invariant <n>`; answer `unsure` with a reason when the evidence cannot settle it). An answer with a non-empty `judgments` array and no `pack.json` (or one that is not JSON) exits 2: `run "smokejumper review" for this run first: ...`; a `pack.json` that exists and cannot be read (a permission, a directory) exits 2 with `cannot read <file>: <cause>`, also for an answer without `judgments`. A pack with no invariants takes no judgments. After a `--judge-only` pack, the answer's `findings` must be `[]`.
   - The text of the answer is redacted like the findings of the report (user info in a URL, the value of a sensitive query parameter) before it is stored.
   - `report.json` gets a top-level `review` key (`reviewer`, `ingestedAt`, `findings` and, when the pack listed invariants, `judgments`, each with the `route` and the `invariant` text taken from `pack.json`; see [report-schema.md](report-schema.md)). Every other key is written back as it was, so `summary` (counts and `exitCode`), `findings` and the report's own `judgments` do not change. A second `--ingest` replaces the first review, with one exception: an ingest after a `--judge-only` pack keeps the `findings` of the review that was there (none: `[]`) and replaces only `judgments`; `reviewer` and `ingestedAt` are those of the new ingest. The files are written to a temporary file in the run directory and renamed (`report.html` first, `report.json` last), so a failed write never leaves a half-written `report.json`.
-  - `report.html` is written again with an "AI review (advisory)" section after the judgments. `summary.md` (the PR comment body) and `junit.xml` are not touched: a review never gates and never changes an exit code.
+  - `report.html` is written again with an "AI review (advisory)" section in its Review tab, and with the network summary of the run and the reference ranges, purposes and gate line that the project's config and specs give (this imports the config, which runs it: see the trust note under [Run references](#run-references)). `summary.md` (the PR comment body) and `junit.xml` are not touched: a review never gates and never changes an exit code.
   - It prints the absolute path of `report.html` on stdout (also with `--quiet`) and exits 0. With `--max-pages` or `--widths` it exits 2: they shape a pack, and `--ingest` writes none.
+
+## analyze
+
+```text
+Usage: smokejumper analyze [options] [run]
+
+compute network and performance statistics for a run, compare them with an
+earlier run, and write a pack for an agent to find anomalies
+
+Arguments:
+  run              a run directory, a run id, <name>, <name>/<id>, or "latest"
+                   (default)
+
+Options:
+  --compare <run>  the run to compare with (default: the previous run of the
+                   same group, else of the same command and base URL)
+  --no-compare     do not compare with another run
+  --print          print the flagged items and write stats.json only, with no
+                   pack
+  --ingest <file>  attach an agent's answer file to the run's report as an
+                   advisory anomalies section (replaces an earlier one), instead
+                   of computing statistics
+  -h, --help       display help for command
+```
+
+Computes network and performance statistics for a run from its request logs and vitals, compares them with an earlier run, and writes a pack an agent's own model reads to look for anomalies. It reads files only: no browser, no network, no model call. It never changes a run's verdict: `junit.xml`, the exit code of the run and every key of `report.json` stay as they are (only `--ingest` adds the key `analysis`). The statistics and flags are described in [analyze.md](analyze.md); the decisions are in [D269](DECISIONS.md).
+
+- `[run]`: a run reference, resolved like the one of `review` (see [Run references](#run-references)). It needs the run's `report.json`. A run directory is input: a request log path of the report that is absolute, leaves the run directory or leads out of it by a symbolic link is never read.
+- Order of work: flag conflicts (every one is named, one `error:` line each), the run, a run directory whose path holds a control character, `report.json`, the request logs, the compare run, the statistics, the files. Nothing is written when one of the steps before the files exits 2.
+- The pages: one entry per page pass that has a request log. A pass that is left out is listed under `notAnalyzed` in `stats.json` with its reason (`not visited (skipped for the time budget)`, `no request log`, `unsafe path in report.json`, `request log path outside the run directory`, `request log not found`, `request log larger than 20 MB`, `request log could not be read`, `request log is not a JSON array`); the last four also print `warning: <route> at <width>: <path>: <reason>`, and a log with items that are not calls adds `warning: <route> at <width>: <n> entries of <path> were not read`. Flow passes are not analyzed. A log is read only up to 20 MB (by its size on disk, before reading). When no page is left, it exits 2: `error: no page pass with a request log to analyze in <dir>`, then one `  <route> at <width>: <reason>` line per page (at most 20, then `  and <n> more`).
+- The compare run: `--compare <run>` names it (the same references as `[run]`); the same run as the analyzed one exits 2 (`error: --compare names the run being analyzed`), and a reference that cannot be resolved or a report that cannot be read exits 2 with `error: --compare: <cause>`. `--no-compare` leaves the comparison out. With neither, the run is compared with the newest earlier run of its group, else with the newest earlier run of the same command and base URL (a run id is earlier when it sorts before; a plan pack and a run with no pages never count). Only the 200 newest runs are looked at. A run directory typed from outside the runs directory has no id, so it is not compared unless `--compare` names a run. The reason there is no comparison is `compareNote` in `stats.json` and is printed.
+- `--compare` with `--no-compare` exits 2: `error: --compare cannot be combined with --no-compare`, whichever comes first.
+- Files, in `<run dir>/analysis/`: `stats.json` always; without `--print` also `pack.md` (the brief an agent follows), `pack.json` (the same data, for the ingest) and `anomalies.schema.json` (the JSON Schema of the answer). A second run on the same input writes the same bytes. `stats.json` and `pack.json` are written with 2-space indent and a final newline, after the text was redacted again (a URL's user info and sensitive query values).
+- stdout is one line, also with `--quiet`: the absolute path of `pack.md`, or with `--print` the path of `stats.json`. `--print` prints the flagged items to stderr as a table (`ID`, `KIND`, `ROUTE`, `WIDTH`, `WHAT`), or `no flagged items in <n> page passes`, and does not read the specs for purposes.
+- stderr: one line says what was compared (not with `--quiet`): `compared with <ref> (the previous run of group <name>)`, `compared with <ref> (the previous <command> of <baseURL>)`, `compared with <ref> (--compare)`, or `not compared: <reason>`. Warnings are `warning: <text>`; every value is one line of plain text.
+- Purposes (without `--print`): the pack holds each route's `purpose` from the specs of the project, read through the config found from `--cwd` and `--config`. No config is no purposes and no warning. A config or spec folder that fails prints `warning: purposes left out of the pack: <cause>`, and spec files that are invalid print `warning: <n> spec file(s) in <specsDir> are invalid and were not read: their purposes are not in the pack`; the pack is still written.
+- Exit 0 when the files were written (or the answer was attached). 2 for an unknown flag, a conflicting pair of flags, no run, a run directory whose path holds a control character, a run without `report.json` or with one that is not a version 1 report, no page to analyze, a `--compare` that is not accepted, and, for `--ingest`, an answer that is not accepted.
+- `--ingest <file>` attaches the answer an agent wrote (the file `pack.md` names, `<run dir>/analysis/answer.json`; a relative path is read from the working directory, or `--cwd`) to the run's report instead of computing statistics. It does no browser run, no network call and no model call:
+  - It needs the pack of this run. Without `<run dir>/analysis/pack.json` it exits 2: `error: run "smokejumper analyze" for this run first: <run dir>/analysis has no pack.json`; a `pack.json` that is not a pack: `error: <run dir>/analysis/pack.json is not an analysis pack; run "smokejumper analyze" for this run again`; one that exists and cannot be read: `error: cannot read <file>: <cause>`.
+  - The answer is redacted first (user info in a URL, the value of a sensitive query parameter), then checked against the schema in `anomalies.schema.json` and against the run: each `route` must be a route of a page pass of the run, each `viewport` a width of the run, and each `cites` entry a flag id or a file that `pack.json` lists (`citable`, as the agent was shown it, not the run directory as it is now). Every problem is listed, one line each, with its JSON path (`anomalies[2].cites[0]: ...`; at most 50 lines, then `  and <n> more`), under `error: <file> is not a valid analysis answer:`. The command exits 2 and writes nothing. An unreadable answer (`error: cannot read <file>: <cause>`) and one that is not JSON (`error: <file> is not valid JSON`, with the line and column when the parser gives one, never a snippet of the file) exit 2 too. See [analyze.md](analyze.md#the-answer-format).
+  - `report.json` gets a top-level `analysis` key (`reviewer`, `ingestedAt`, `compare`, `anomalies`; see [report-schema.md](report-schema.md)): `compare` is the compare run recorded in the pack (`null` when there was none) and the anomalies are stored by severity (`high`, `medium`, `low`), then in the order of the answer. Every other key is written back as it was, so `summary` (counts and `exitCode`), `findings` and an earlier `review` do not change. A second `--ingest` replaces the first analysis.
+  - Three files are written, each to a temporary file in the run directory that is then renamed, `report.json` last, so a failed write never leaves a half-written `report.json`: `summary.md` (the block `<!-- smokejumper:anomalies -->` ... `<!-- /smokejumper:anomalies -->` replaces the earlier one, else goes before the footer line; every other byte of the file, such as a draft's text, stays), `report.html` (rendered again with an "Anomalies (advisory)" section in its Anomalies tab, and with the network summary of the run and the reference ranges, purposes and gate line that the project's config and specs give; this imports the config, which runs it: see the trust note under [Run references](#run-references)) and `report.json`. A run with no `summary.md` gets `warning: no summary.md in <run dir>: the anomalies were added to report.json and report.html only`, and no `summary.md` is created. `junit.xml` is never opened and the exit code of the run does not change: an analysis never gates.
+  - `--ingest` with `--print`, `--compare` or `--no-compare` exits 2, one line per flag typed: `error: --ingest cannot be combined with <flag>: it attaches an answer, it does not compute statistics`.
+  - It prints the absolute path of `report.html` on stdout (also with `--quiet`) and exits 0.
 
 ## comment
 
@@ -340,7 +618,7 @@ Options:
   -h, --help           display help for command
 ```
 
-Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The planned GitHub Action (unreleased, not part of 0.1.0; see [action.md](action.md)) runs it after `run`. It has been tested against a fake GitHub API only, never against a real pull request (P10 (comment) in [decisions-pending.md](decisions-pending.md)), so treat it as experimental until the CI branch has run it on a real pull request.
+Creates or updates the one smokejumper comment on a pull request, from a `report.json`. The planned GitHub Action (unreleased; see [action.md](action.md)) runs it after `run`. It has been tested against a fake GitHub API only, never against a real pull request (P10 (comment) in [decisions-pending.md](decisions-pending.md)), so treat it as experimental until the CI branch has run it on a real pull request.
 
 - `--report <file>` (required): a `report.json`, relative to the working directory. It must match the report schema (`schemaVersion: 1`).
 - The body starts with the marker `<!-- smokejumper:report -->`, then a PASS, FAIL or INCOMPLETE headline, the counts, and a table of the new findings (one row per defect, so a defect that repeats on several routes is one row marked `seen on N routes` with a folded route list; gating first, at most 20 rows). Flows, judgments, impact, new routes and warnings get their own sections when the report has them. Every value is escaped and cut at 140 characters, and the body is capped below GitHub's limit (60,000 characters): whole blocks are kept and the rest is replaced by a truncation note, so a draft's collapsed block is never cut open. When `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID` are set, it links the workflow run.
@@ -350,6 +628,81 @@ Creates or updates the one smokejumper comment on a pull request, from a `report
 - It lists the pull request's comments, edits the first one that starts with the marker and was written by the token's own login, or creates one. A comment that quotes the marker later in its text, or that another user wrote, is never edited. The login is the one `GET /user` names (a personal access token); when GitHub answers that call with 403, as it does for the Actions `GITHUB_TOKEN`, it is `github-actions[bot]`. Any other failure of that call (401, 404, a 5xx after the retries) fails `comment`, since it says nothing about whose token this is and a guess could post a duplicate. A GitHub App installation token posts under its own bot name, so it gets a new comment on every run. stdout gets `created comment <id>` or `updated comment <id>`.
 - A 429, 502, 503 or 504 answer is retried twice (after 1 s and 2 s, or the `Retry-After` it sends, up to 30 s) before it counts as a GitHub error.
 - Exit 0; 2 for bad input, a report that does not match the schema, a missing repository, pull request number or token, or a GitHub error. A 401, 403 or 404 answer comes with a hint (on a pull request from a fork, the token is read-only).
+
+## skills
+
+```text
+Usage: smokejumper skills [options] [command]
+
+install the bundled agent skills into a project, or check the installed copies
+
+Options:
+  -h, --help         display help for command
+
+Commands:
+  install [options]  copy the bundled skills into .claude/skills and
+                     .agents/skills (never overwrites a file you edited)
+  status [options]   compare each installed skill with the bundled one: current,
+                     outdated, modified or missing
+  help [command]     display help for command
+```
+
+```text
+Usage: smokejumper skills install [options]
+
+copy the bundled skills into .claude/skills and .agents/skills (never overwrites
+a file you edited)
+
+Options:
+  --agent <name>  the agents to install for: claude, agents or all (default:
+                  "all")
+  --global        install into the home directory (~/.claude/skills,
+                  ~/.agents/skills), not the project
+  --force         replace installed files that differ from the bundled ones
+  --dry-run       print what would be written and write nothing
+  -h, --help      display help for command
+```
+
+```text
+Usage: smokejumper skills status [options]
+
+compare each installed skill with the bundled one: current, outdated, modified
+or missing
+
+Options:
+  --json      print the result as JSON on stdout
+  -h, --help  display help for command
+```
+
+Puts the agent skills that ship in the package into your project, or reports whether the installed copies are the bundled ones. It reads and writes files only: no browser, no network, no model call. `install` and `status` are subcommands; `npx smokejumper skills` alone prints the group help and exits 0.
+
+- **Source.** The `skills/` folder of the installed package (`<package>/skills`): every folder in it that holds a `SKILL.md` is one skill, and its whole tree is copied, so `references/` comes along. A package with no skill folder exits 2 (`error: no bundled skills at <folder>`).
+- **Targets.** `--agent all` (the default) writes each skill into `.agents/skills/<skill>` (the folder Codex, Cursor and other agents read) and `.claude/skills/<skill>` (Claude Code), in that order. `--agent agents` or `--agent claude` writes one of them; any other value exits 2 and lists the three. With `--global` the folders are `~/.agents/skills` and `~/.claude/skills` under the home directory (`HOME`, or `USERPROFILE` on Windows; the environment only, so a missing variable exits 2 with `error: --global needs the home directory, and HOME is not set`).
+- **Project root.** Without `--global`, the root is the nearest folder at or above the working directory (`--cwd`, else the current directory) that holds a `.git` entry, found by walking up with no git process. Outside any repository it is the working directory itself. So running from `apps/web` still installs at the repository root. `--config` is ignored.
+- **One line per skill and agent folder** on stdout, with the path relative to the root and `/` separators (absolute with `--global`):
+
+  ```text
+  installed .agents/skills/smokejumper
+  updated .claude/skills/smokejumper
+  unchanged .claude/skills/smokejumper
+  skipped .claude/skills/smokejumper (modified; --force to replace): SKILL.md, references/review.md
+  skipped .claude/skills/smokejumper (a link to another folder; not written)
+  obsolete .claude/skills/smokejumper-review (merged into smokejumper; delete it yourself)
+  ```
+
+  `installed`: the folder did not exist. `updated`: it held an older copy that you had not edited, or missing files, and now matches. `unchanged`: it already holds the bundled files (a Windows checkout with CRLF line endings counts as the same). `skipped (modified)`: a file differs from the bundled one, and the folder is not an untouched copy that `install` wrote earlier; nothing is written, and the differing files are listed. `--force` replaces them. `skipped (a link ...)`: the folder is a link to another folder (pnpm links skills this way); it is never written through, `--force` included, and a link whose target already holds the bundled files reads `unchanged`. A plain file where the folder belongs reads `skipped ... (not a folder; not written)`. `obsolete` lines come last: the folder `smokejumper-review` of 0.1.0 is now part of `smokejumper`; it is named and never deleted. Every line above exits 0.
+- `npx smokejumper skills install --dry-run` prints the same lines, with `would install` for `installed` and `would update` for `updated`, and writes nothing.
+- **The marker file.** Each installed skill folder gets `.smokejumper-skill.json`, `{ "version": "<package version>", "sha256": "<hash>", "files": ["<path>", ...] }`, where `files` lists the bundled files of that version and the hash covers exactly those. `install` and `status` compare the installed files with the bundled ones; when they differ, an installed folder whose listed files still hash to the marker's value is an untouched older copy and is updated (files of the old release that the new one dropped are deleted), and any other difference is your edit and is kept. Files of your own in the folder (notes, a `.DS_Store`) are not listed, never make a copy `modified`, and are never deleted. A marker without `files` (an earlier build wrote it) is read as covering the whole folder. A folder without a marker that holds the `SKILL.md` of 0.1.0 byte for byte (the copy the 0.1.0 README told you to make by hand) is read as an untouched older copy: `status` says `outdated (0.1.0 < ...)` and `install` updates it. Any other folder without a marker (a copy made by hand, or a 0.1.0 copy you edited) that differs from the bundled files is `modified`: `npx smokejumper skills install --force` is how you replace it. A marker that is not valid JSON counts as no marker.
+- **Links inside the skill folder** (D272 part 4). A file or a folder of the skill that is a symbolic link (the skill's `SKILL.md` or `references/` linked to a clone) makes the copy `modified`: it is never read as an untouched older copy, and `install` skips it without `--force` and lists the linked paths and the differing files under `modified`, so the list can name a file you never edited. `status` reports `modified` for a linked bundled file or marker. A copy whose bytes already equal the bundled ones stays `unchanged`. `--force` unlinks the link itself and writes a real file in its place; for a folder link it makes a real folder that holds only the bundled files, and the linked folder and the files in it are left alone. Three limits: a hard link is not detected, so an untouched older copy whose file is a hard link to another file is updated through the link; a link above `<agent folder>/<skill>` (`.claude/skills` itself linked to a dotfiles folder) is followed on purpose; and `install` unlinks and then writes by path, so a link planted in that moment is followed (it needs a writer in your skill folder while the command runs).
+- **`status`** lists, for each skill and agent folder of the project root, `current`, `outdated`, `modified` or `missing`, then the `obsolete` lines. `outdated` is an untouched older copy and carries a detail: `outdated .claude/skills/smokejumper (0.1.0 < 0.2.0)` (the installed version is lower), `(0.2.0, another build)` (the same version, other files) or `(0.3.0 != 0.2.0)` (the installed version is higher or not a version number). A skill folder in the home directory is listed too, with its absolute path, only when it exists. `status` exits 0 for every state; read the lines, or `--json`.
+- `status --json` prints one JSON document and nothing else on stdout: `version` is the bundled version, `skills` has one entry per row, `obsolete` lists the paths:
+
+  ```json
+  { "version": "0.2.0", "skills": [{ "skill": "smokejumper", "agent": "agents", "scope": "project", "path": ".agents/skills/smokejumper", "state": "missing", "installedVersion": null }], "obsolete": [] }
+  ```
+
+  `scope` is `project` or `home` (a `home` path is absolute), `agent` is `agents` or `claude`, `installedVersion` is the version in the marker file or `null`.
+- Exit 0 whatever the states, 2 for an unknown `--agent`, a working directory that does not exist or is not a directory, a package with no skills, `--global` with no home directory, or a file that cannot be written (`error: <cause>`). A skill that was skipped is not an error.
 
 ## Outputs
 
@@ -365,43 +718,89 @@ The verdict is PASS (exit 0), FAIL (exit 1) or INCOMPLETE (exit 3: the budget ra
 
 ## The run directory
 
-Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. The run id is the UTC start time plus 4 random hex characters, `YYYYMMDD-HHMMSS-xxxx`, and `<runsDir>/latest.txt` holds the latest one.
+Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. The run id is the UTC start time plus 4 random hex characters, `YYYYMMDD-HHMMSS-xxxx`. A run made with `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) gets `<runsDir>/<name>/<run id>/` instead: the runs of one task are kept together, and a second run with the same name adds to the group and keeps the first. `<runsDir>/latest.txt` holds the latest run, as a path relative to `<runsDir>` written with `/`: a bare run id for an unnamed run, `<name>/<run id>` for a named one. Each group has its own `latest.txt` with the bare run id of its latest run. `report.json` records the name in `run.runName` (`null` for an unnamed run).
 
 ```text
 .smokejumper/runs/
-  latest.txt                      the latest run id
-  20261203-153012-a1b2/
+  latest.txt                      the latest run: a run id, or <name>/<run id> for a named run
+  pr-42/                          a run group: --run-id pr-42
+    latest.txt                    the latest run id of this group
+    20261203-153545-c3d4/         a named run, with the files listed below
+  20261203-153012-a1b2/           an unnamed run (the 0.1.0 layout)
     report.json                   the report (schema: docs/report-schema.md)
-    report.html                   the same report as one self-contained page
+    report.html                   the report as one self-contained page: verdict, tabs, search, evidence
     screenshots/<key>.png         the viewport of each page pass
+    screenshots/<key>-full.png    the whole page of each page pass, at most 12,000 px tall (`capture.fullPage`)
     screenshots/<id>@<width>.png  the element of a finding, plus 16 px
     screenshots/<spec id>-judge.png  the judge's page screenshot, for a spec with invariants and no model verdict (see judgeInputs)
     snapshots/<key>.yml           the text of a page pass (accessibility snapshot, redacted, at most 50,000 characters)
     snapshots/<spec id>-judge.yml the same for the judge's page (see judgeInputs)
     requests/<key>.json           every request of a page pass
+    lighthouse/<key>.json         the Lighthouse result of a route, URLs redacted, with `--lighthouse` (the `<key>` of its `pages[].lighthouse.report`)
     traces/<key>.zip              a Playwright trace, for passes with a finding that is not suppressed
     junit.xml                     one testsuite per route, a failure per gating finding, an error for a page that did not load, a check that did not finish, a flow that never ran (its page did not load or landed elsewhere), a run that crashed, or a run that did not complete (exit 3: one `run` error that names the causes; skipped flows and page passes stay `skipped`)
     summary.md                    the pull request comment body (starts with the comment marker)
     llm.jsonl                     every model call, when a model was used (images as hashes)
+    drafts/                       the draft specs of new routes, written by `run --changed`
     review/                       pack.md, pack.json and findings.schema.json, written by `smokejumper review`; the agent's `answer.json` goes here
+    analysis/                     stats.json, pack.md, pack.json and anomalies.schema.json, written by `smokejumper analyze`; the agent's `answer.json` goes here
     plan/                         pack.md, pack.json, drafts.schema.json, <n>.png and <n>.yml, written by `smokejumper plan --pack` (a run directory of its own, with no report); the agent's `answer.json` goes here
 ```
 
 - `<key>` names a page pass: the route's slug and the width, such as `index@375` or `products-id@1440`. A URL with a query adds `-q` and 6 hex characters of its hash; a second URL of the same route (a crawl visiting `/products/1` and `/products/2`) adds `-v` and 6 hex characters, so no two passes share a file.
 - `<id>` is the finding's id, the first 12 characters of its fingerprint.
-- Each request log entry has `method`, `url`, `status`, `resourceType`, `failure`, `phase` and `ms`.
-- Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`) are relative to the run directory, and `report.html` links them the same way. Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
-- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`; `plan/` only by `plan --pack`.
+- Each request log entry has `method`, `url`, `resourceType` and `phase`, and, when the request got that far, `status`, `failure`, `ms`, `transferBytes`, `bodyBytes`, `contentType`, `contentEncoding`, `cacheControl`, `fromCache`, `timing`, `initiatorType` and `renderBlocking`. `bodyBytes` is the encoded body size (what crossed the wire, before gzip or brotli is undone); `transferBytes` is the response header bytes plus `bodyBytes`. `timing` is `{ dnsMs, connectMs, ttfbMs, downloadMs }`, each a rounded number of milliseconds or `null` when Chromium did not measure that phase. Only three response headers are kept (`content-type`, `content-encoding`, `cache-control`), each with credentials redacted; `cookie`, `set-cookie` and `authorization` are never stored, and neither is any other header. `initiatorType`, `renderBlocking` and `fromCache` come from the browser's Resource Timing and exist for page passes only, never for a flows pass. A request that never finished (hung, aborted, failed) keeps only the first fields. Two limits: Playwright routing turns the HTTP cache off, so `fromCache` is always `false` when `http.headers` is set; and Resource Timing keeps 250 entries, so requests after the 250th have no `initiatorType`, `renderBlocking` or `fromCache`.
+- Paths inside `report.json` (`evidence.screenshot`, `evidence.trace`, `evidence.requestLog`, `pages[].screenshot`, `pages[].screenshotFull`, `pages[].lighthouse.report`) are relative to the run directory, and `report.html` links them the same way. Every string of `report.json` longer than 10,000 characters is cut after redaction and ends with `…[+<n> characters #<hash>]` (so are the URL and header strings of the request logs); a reader that needs a long text, such as a very long URL, finds only its first 10,000 characters and the hash (see [report-schema.md](report-schema.md#migration-notes)). Open a trace with `npx playwright show-trace <run dir>/traces/<key>.zip`.
+- `junit.xml` and `summary.md` are written by every `run`, `crawl` and `baseline`; `llm.jsonl` only when a model is called; `review/` only by `review`; `analysis/` only by `analyze`; `plan/` only by `plan --pack`.
 - `init` adds `**/.smokejumper/runs/` to `.gitignore`. Traces and screenshots hold what the test session saw, cookies included: use a test account.
+
+### report.html
+
+One self-contained file: one inline stylesheet, one inline script, no network at view time. It opens from disk (`file://`) or from a web server. It has seven tabs:
+
+- **Overview**: the verdict (FAIL outlined red, PASS outlined ink) with the exit code and the gating count, the gating results grouped by `groupKey`, the advisory line (count, suppressed count and the first advisory item in report order, labelled `Largest:`), the page metrics and the counts by check.
+- **Findings**: one row per defect (a group of findings with the same `groupKey`; every route it is on is in the row), with its evidence links (`screenshot`, `full page`, `trace`, `requests`).
+- **Routes**: one row per route, with a status per width, the counts, LCP and transfer against their reference ranges, and a lazy thumbnail per width. Thumbnails are the run's own `screenshots/` files, linked by relative path; a click opens the full image.
+- **Performance**: the perf audits (advisory), the budgets, the vitals per route and width, and the `Lighthouse (advisory)` panel when the run has one.
+- **Network**: per route and width, the request count, the transfer, the first failed call (with the count of the rest), the slowest call and the third-party share, from `requests/*.json`. A run with no request logs says so, and a cell reads `not recorded`, never 0.
+- **Anomalies**: the `Anomalies (advisory)` section that `analyze --ingest` adds, or the way to get one.
+- **Review**: the `AI review (advisory)` section that `review --ingest` adds, the judgments and the drafts that `run --changed` wrote for new routes, or the way to get a review.
+
+Red marks a gating finding and a FAIL verdict, nothing else: advisory items are never red.
+
+- **Without script** every tab shows, one after the other, and the tab bar is a list of links to them. With script one tab shows at a time, the tabs are keyboard operable, a search box, filters and sortable column heads narrow and order the Findings rows, and a width select shows one width in the Findings rows, the Routes passes and thumbnails, the Vitals and the Network rows (the Overview, the Routes counts, the audits and the budgets are not filtered by width). A click on a route in the Routes tab or the Overview metrics opens Findings filtered to it; a route with no finding is offered as `<route> (no findings)` and shows 0 rows, and the status line says `No finding is on <route>.`.
+- **The address hash keeps the view**, so a link can be shared: `#findings` opens a tab, and `#findings?route=/checkout` opens it filtered. The keys are `q`, `w`, `route`, `sev`, `check`, `gate`, `sup`, `sort` and `dir`. A hash that names an element inside a tab opens that tab and scrolls to the element.
+- **Reference ranges** are drawn from three sources only: a spec's `budgets`, `perf.heavyPageKb` of the config, and the Core Web Vitals "good" limits (LCP 2500 ms, CLS 0.1). A value above its range gets an `H` flag. A metric with no source has no range and no flag; a vital the page never reported reads `not measured`.
+- **Content security policy.** A `<meta>` policy allows images from the page's own folder and from `file:` (so it opens from disk), and its one inline script (by its hash) and style. `isRunPath` keeps a link or an image inside the run folder. The page loads nothing from the network and runs nothing but its own script.
+- The page is rendered from `report.json`, the request logs and the project's specs and `perf` settings (budgets, purposes and the gate line come from the config as it is when the page is written; see the trust note under [Run references](#run-references)). `report.json` has no new key for it ([report-schema.md](report-schema.md)).
+
+### Run references
+
+`report`, `review` and `analyze` take the same `[run]` argument (`analyze` also for its `--compare <run>`), read in this order (the first form that fits wins):
+
+1. nothing, or `latest`: the run in `<runsDir>/latest.txt`; with no `latest.txt`, the newest run that has the file the command needs (`report.html` for `report`, `report.json` for `review` and `analyze`).
+2. a run id, `20261213-101500-a1b2`: `<runsDir>/<id>` when that folder exists; otherwise the group that holds the id. An id found in two or more groups is an error that lists them: name one as `<name>/<id>`.
+3. `<name>/<id>`: always looked up in `<runsDir>`, never in the working directory (write `./<name>/<id>` for a folder of the working directory).
+4. a run name `<name>`: the run in `<runsDir>/<name>/latest.txt`, or the newest run of that group.
+5. a run directory: `.`, `..`, an absolute path, or anything with a `/` in it that is none of the forms above. It is used where it is, relative to the working directory (`--cwd`), and must hold the file. The runs directory is not searched, and a typed directory may lie outside it (a downloaded CI artifact; D233).
+
+Anything else (`Nope`, an empty string) is an unknown run.
+
+- A looked-up run (every form but the last) never leaves `<runsDir>`: a run or group folder that is a symbolic link out of it is not listed, and is refused when named (`run "<ref>" leads outside the runs directory <runsDir> (a symbolic link); it was not read`). The folder is checked before anything under it is read.
+- `latest.txt` is read as input. One written by 0.1.0 (a bare run id) and one with CRLF line ends work. One whose content is not `<id>` or `<name>/<id>` (`../x`, an absolute path) is refused with `<runsDir>/latest.txt does not name a run (expected <id> or <name>/<id>)`, and what it names is not read from outside `<runsDir>`.
+- After `plan --pack --run-id <name>`, `<name>` names a run that has no report (a pack run has `plan/` and nothing else). `report` and `review` say `run "<name>/<id>" has no report.json. Most recent runs: ...` and list the runs that have one. They never fall back to an older run on their own.
+- Other errors: `unknown run "<ref>" in <runsDir>. Most recent runs: ...` (the 5 newest runs that have the file, or `(none)`; also a `latest.txt` that names a run that is not there), `no runs found in <runsDir>. Run smokejumper crawl or run first.`, `no <file> in <dir>` (a typed directory without the file).
+- A top-level folder of `<runsDir>` that a person renamed by hand (not of the id shape, such as `before-fix`) is a run group name, not a run: 0.1.0 found it by its name, 0.2.0 only when typed as a directory (`.smokejumper/runs/before-fix`).
+- **Trust: resolving a run loads the config, and loading a config runs it.** `runsDir` comes from `smokejumper.config.*`, so `report`, `runs`, `review` and `analyze` import that file from the working directory (or `--config`) to find the runs folder, even for a typed directory, where a config that cannot be loaded is then ignored. `comment` takes a report path and no run reference; it imports the config only when the report has drafts, to read `specsDir`. `review --ingest` and `analyze --ingest` import it as well, and use it a second time for the page they write again: its specs and `perf` settings give the Overview and Performance tabs their reference ranges, purposes and the gate line (D271 part 15). Run these commands only where the repository's code is trusted: never in a privileged job (one that holds a write token) that has checked out a pull request from a fork, the same rule as for `comment` ([DECISIONS.md D164](DECISIONS.md)). The facts come from the project as it is now, not as it was when the run was made.
 
 ## Exit codes
 
 | Code | Meaning | Typical causes |
 | --- | --- | --- |
-| 0 | Pass | No gating findings. `impact`, `init`, `report`, `review`, `comment` and `baseline` exit 0 when they did their job. |
-| 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. |
+| 0 | Pass | No gating findings. `impact`, `init`, `auth`, `report`, `runs`, `review`, `comment`, `baseline` and `skills` exit 0 when they did their job (`skills status` exits 0 for every state, and a skipped skill folder is not an error). |
+| 1 | Gating findings | A new finding from a gating check, a failed flow, or a [page finding](checks.md#page-findings) (a page that did not load, or was sent to a login page or another origin), on a spec that is not a draft or on a crawled page that no draft spec covers. For `auth from-chrome` and `auth login`: nothing was saved (the sign-in is missing, was not allowed or did not carry over). |
 | 2 | Config or infrastructure error | An unknown command or flag, a missing argument, a missing or invalid config, an invalid spec, an unreachable app, a start URL that is not an HTML page, a crawl start URL on an excluded path, that redirects to another site or that changes origin more than 3 times, a Node older than 22.18, or 23.0 to 23.5, which do not strip types by default (the CLI says so and does nothing else), a browser that is not installed (`npx playwright install chromium`), a GitHub API error. A browser that disconnects mid-run also exits 2, but the run directory then holds a partial `report.json` (`summary.exitCode` 2, a last warning `run stopped early: ...`) with the pages and findings measured before the stop. |
-| 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. |
+| 3 | The run did not complete and nothing gates | The time budget (`budget.maxMinutes`) ran out and page passes were skipped; the model budget (`budget.maxUsdPerRun`) ran out and flow steps or judgments were skipped; a check threw on a page or its page stopped answering (`pages[].incomplete`); or a flow of an approved spec had no model or cached action to run. `baseline` exits 3 when the run did not complete (a page that did not load or landed elsewhere counts), whatever else it found, and then writes no file. For `auth from-chrome` and `auth login`: the state was saved, but the check could not confirm the sign-in (D293). |
 
 1 wins over 3: a run with gating findings and skipped passes exits 1.
 
@@ -409,7 +808,9 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 
 | Variable | Read by | Effect |
 | --- | --- | --- |
-| `CI` | `report` | Set to anything but empty, `0` or `false`: print the report path instead of opening it. |
+| `CI` | `report`, `auth login` | Set to anything but empty, `0` or `false`: `report` prints the report path instead of opening it, and `auth login` exits 2 (there is no one to sign in). |
+| `HOME` (`USERPROFILE` on Windows) | `skills install --global`, `skills status`, `auth from-chrome` (without `--endpoint`) | The home directory: `install --global` writes under it (unset or empty exits 2), `status` lists a skill folder found there, and `auth from-chrome` looks for Chrome's user-data folder under it (on Windows it reads `LOCALAPPDATA` instead). Read from the environment, never from the operating system. |
+| `DISPLAY`, `WAYLAND_DISPLAY` | `auth login` | On Linux one of them must be set, or there is no screen for the window and the command exits 2. Not read on macOS and Windows. |
 | `GITHUB_TOKEN` | `comment` | The token for the GitHub API; needs `pull-requests: write`. |
 | `GITHUB_REPOSITORY` | `comment` | `owner/name` when `--repo` is not given; part of the workflow run link. |
 | `GITHUB_EVENT_PATH` | `comment` | The event file the pull request number is read from when `--pr` is not given. |
@@ -417,7 +818,9 @@ Each run gets `<runsDir>/<run id>/`, by default `.smokejumper/runs/<run id>/`. T
 | `GITHUB_SERVER_URL`, `GITHUB_RUN_ID` | `comment` | With `GITHUB_REPOSITORY`, the link to the workflow run in the comment. |
 | `PREVIEW_URL` | the `init` config template | The app's URL; the template falls back to the framework's dev-server URL: `http://localhost:3000`, or port 4321 for `astro` and 5173 for `vite`. |
 | `SMOKEJUMPER_USER_EMAIL`, `SMOKEJUMPER_USER_PASSWORD` | the `init` auth setup template | Credentials the sign-in stub fills in. |
-| `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only; the exception is a crawl of another origin than the config's `baseURL`, which sends them to the origin it crawls (see [`crawl`](#crawl)). The planned Action's `headers` input would set it (not part of 0.1.0, D196). A bad line exits 2, naming its number. |
-| `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. |
+| `SMOKEJUMPER_HEADERS` | `run`, `crawl`, `baseline`, `plan`, `auth from-chrome` (its check), `auth login` | HTTP headers for a protected preview, one `Name: value` per line, merged over the config's [`http.headers`](config.md#http) and sent to the app's own origin only; the exception is a crawl of another origin than the config's `baseURL`, which sends them to the origin it crawls (see [`crawl`](#crawl)). The planned Action's `headers` input would set it (the Action is unreleased, D196). A bad line exits 2, naming its number. |
+| `SMOKEJUMPER_RUN_ID` | `run`, `crawl`, `baseline`, `plan --pack` | The same as `--run-id <name>`, which wins when both are given: file the run under `<runsDir>/<name>/`. Unset or empty means no name. A value that is not a valid name exits 2 with the rule, unless `--run-id` is given: then the variable is not read. Other commands, and `plan` without `--pack`, ignore it. |
+| `SMOKEJUMPER_BROWSER_WS` | `run`, `crawl`, `baseline` | A test seam (D84), not a stable interface: connect to this Playwright browser server instead of launching Chromium. A connection that fails is reported with its error code or HTTP status only, never with the address, which may hold an account or a token. Both `auth` commands refuse it (exit 2): `from-chrome` checks your sign-in only in a browser it starts itself, and `login` opens a window on this computer. |
+| `SMOKEJUMPER_BROWSER_CDP_PORT` | `run`, `crawl`, with `--lighthouse` when `SMOKEJUMPER_BROWSER_WS` is set | The loopback DevTools port of the browser that `SMOKEJUMPER_BROWSER_WS` connects to, for Lighthouse to attach to. Unset or empty: Lighthouse is skipped with a warning. It must be the port of that same browser: Smokejumper does not check, and Lighthouse would measure a signed-out page in another one. A sign-in cookie is set in that browser's default context through its WebSocket and then cleared with `Storage.clearCookies`, which removes every cookie of that context, yours included. Anything but a port from 1 to 65535 exits 2. Not read when the CLI launches its own browser, which picks its own port. |
 
 The default `model.apiKeyEnv`, `SMOKEJUMPER_API_KEY`, holds the model API key (never a config value). `impact` runs git with `GIT_TERMINAL_PROMPT=0`, so git never prompts for credentials.

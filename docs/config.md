@@ -30,10 +30,10 @@ export default defineConfig({
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline` and `impact`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf` and `lighthouse`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -45,11 +45,11 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 
 | Key | Type | Default | Used today by |
 | --- | --- | --- | --- |
-| `baseURL` | string | required | `run`, `baseline`, `plan`, auth setup |
+| `baseURL` | string | required | `run`, `baseline`, `plan`, auth setup, `auth from-chrome`, `auth login` |
 | `framework` | `'nextjs-app' \| 'nextjs-pages' \| 'remix' \| 'react-router' \| 'generic' \| 'astro' \| 'vite'` | `'generic'` | `impact`, `run --changed` |
 | `specsDir` | string | `'smokejumper/specs'` | `run`, `crawl`, `baseline`, `impact`, `plan`, `comment` (the adopt line for drafts) |
 | `viewports` | number[] | `[375, 768, 1440]` | `run`, `crawl`, `baseline` |
-| `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth` |
+| `auth` | `Record<string, { storageState: string; setup?: string }>` | `{}` | specs that set `auth`, `auth from-chrome`, `auth login` |
 | `loginPaths` | string[] | `['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**']` | `run`, `crawl`, `baseline`: a page that lands on one gates |
 | `http.headers` | `Record<string, string>` | `{}` | `run`, `crawl`, `baseline`, `plan`: sent on every request to the app's own origin |
 | `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
@@ -70,6 +70,22 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `baseline.file` | string | `'smokejumper/baseline.json'` | `baseline`, `run`, `crawl` |
 | `impact.ignore` | string[] | `[]` | `impact`, `run --changed` |
 | `impact.global` | string[] | `[]` | `impact`, `run --changed` |
+| `capture.fullPage` | boolean | `true` | `run`, `crawl`, `baseline`: save a full-page screenshot of each page pass |
+| `checks.security.enabled` | boolean | `true` | `run`, `crawl`, `baseline`: run the `security` check (see [`checks`](#checks)) |
+| `checks.security.rules` | `Record<rule id, boolean>` | every rule `true` | the same: a rule set to `false` reports nothing |
+| `perf.oversizedImageRatio` | number above 0 | `4` | `perf` check: an image whose natural pixels (width times height) are more than this many times the pixels it is shown at (an area ratio, not a width ratio: with width and height in proportion, `4` is 2 times wider and 2 times taller than needed; the comparison is strict, so an image at exactly the ratio is not flagged) |
+| `perf.oversizedImageMinKb` | number above 0, KB | `50` | `perf` check: an oversized image must also transfer more than this |
+| `perf.uncompressedTextMinKb` | number above 0, KB | `10` | `perf` check: a text response (HTML, CSS, JS, JSON, SVG) sent with no `content-encoding` must be larger than this |
+| `perf.largeJsKb` | number above 0, KB | `300` | `perf` check: one script that transfers more than this |
+| `perf.heavyPageKb` | number above 0, KB | `3072` | `perf` check: the whole page transfers more than this |
+| `perf.slowApiMs` | number above 0, ms | `1000` | `perf` check: a `fetch` or XHR response that took longer than this |
+| `perf.renderBlockingCssKb` | number above 0, KB | `20` | `perf` check: a blocking stylesheet counts only above this size (a blocking script always counts) |
+| `perf.lazyImageMinKb` | number above 0, KB | `10` | `perf` check: an image below the fold, not lazy-loaded, must transfer more than this |
+| `perf.unusedJsPercent` | number above 0 and at most 100 | `60` | `perf` check: a script of which at least this share of the bytes never ran |
+| `perf.unusedJsMinKb` | number above 0, KB | `250` | `perf` check: the unused bytes of such a script must also exceed this |
+| `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
+| `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
+| `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
@@ -91,7 +107,7 @@ The folder of spec files. See [specs.md](specs.md#files).
 
 Default widths for every spec without its own `viewports`, and for crawls (`crawl --viewports` overrides them for one crawl). Integers from 200 to 4000, at least one. Below 768 a page is emulated as a phone (mobile viewport, touch, 812 px high); from 768 up it is a desktop window 900 px high.
 
-### `auth` and setup scripts
+### `auth`: sign-in states
 
 Named sign-in states. A spec opts in with `auth: <name>`.
 
@@ -101,14 +117,22 @@ auth: {
 },
 ```
 
+Three ways to get the state file:
+
+1. `npx smokejumper auth from-chrome <name>` copies the sign-in of your running Chrome. It needs no script, and it covers single sign-on and multi-factor sign-in.
+2. `npx smokejumper auth login <name>` opens a window where you sign in by hand. Use it for device-bound sessions and for sign-ins kept only in IndexedDB.
+3. A `setup` script signs in by itself. It is the only one of the three that works in CI.
+
+An entry needs no `setup` for the two commands. **With `setup` present, an expired state is refreshed by the script, so remove `setup` when you sign in with the commands.** The state file is a credential: it is written with mode `0600` (which restricts nothing on Windows), under the `.auth/` folder that `init` adds to `.gitignore`. Turn Chrome's remote debugging off again after `from-chrome`, and use a test account where one exists. The flags and every outcome: [cli.md](cli.md#auth).
+
 - `storageState`: a Playwright storage state file (cookies and local storage), relative to the config's directory.
 - `setup` (optional): a script that signs in. When the state file is missing, the CLI imports the script, calls its default export with `{ page, context, baseURL }` in a fresh browser context (whose `baseURL` is set, so `page.goto('/login')` also works), then saves the context's storage state to `storageState`, creating folders as needed.
 - The state file is reused for as long as it exists. Delete it to sign in again. On a CI runner it does not exist, so the script runs once per run.
 - The state file is written with mode `0600`: it holds a session, so only its owner may read it. A file that already exists with a wider mode (written by hand or by an older version) is set to `0600` when a run uses it.
 - If a state file exists and its `setup` script does not, the run stops with a config error (exit 2) before any page runs, as it does when the state file is missing.
-- If a page of a spec with `auth` lands on a login path (see [`loginPaths`](#loginpaths)), the saved sign-in looks expired: the `setup` script runs again (once per run and state, however many pages hit it) and the page is tried once more with the new state. A state that the script itself created at the start of that run is not refreshed again (a second sign-in would only repeat the first); the page gates. If it lands on the login page again, or the state has no `setup` script, the page gates with a `page` finding whose message starts `Page was redirected to the login page`. No check runs on the login page. A spec without `auth` that lands on a login path gates the same way at once (there is nothing to sign in again with).
+- If a page of a spec with `auth` lands on a login path (see [`loginPaths`](#loginpaths)), the saved sign-in looks expired: the `setup` script runs again (once per run and state, however many pages hit it) and the page is tried once more with the new state. A state that the script itself created at the start of that run is not refreshed again (a second sign-in would only repeat the first); the page gates. If it lands on the login page again, or the state has no `setup` script, the page gates with a `page` finding whose message starts `Page was redirected to the login page`. When the state has no `setup` script, the message ends with `Run smokejumper auth from-chrome <name> to sign in again.` No check runs on the login page. A spec without `auth` that lands on a login path gates the same way at once (there is nothing to sign in again with).
 - Page passes of a spec with `auth` use the state, and so do the link checks made from that spec's page. In a crawl, a link whose path matches such a spec is also checked with that session before it is followed.
-- These exit 2: a spec naming a state that is not in `auth`; a missing state file with no `setup`; a `setup` file that does not exist; a script without a default-exported function.
+- These exit 2: a spec naming a state that is not in `auth`; a missing state file with no `setup` (the message ends `Run smokejumper auth from-chrome <name> to save one, or add a setup script`); a `setup` file that does not exist; a script without a default-exported function.
 - `init` adds `.auth/` to `.gitignore`. Never commit a session.
 
 The script `init` writes, without its header comment. Change the steps to match your sign-in page, and keep credentials in environment variables, never in the file:
@@ -200,9 +224,55 @@ The model provider and roles: `baseURL` (any OpenAI-compatible endpoint), `name`
 
 `ignore` and `global` are globs added to the impact map's built-in lists: a matching changed file is ignored, or makes every spec run. They are matched against paths relative to the config's directory. The built-in lists are in [impact.md](impact.md#3-global-files). An ignore glob (yours or built in) gives way to explicit hints: a file that a spec's `sources` glob matches, a file a page imports, and a content page (a Markdown or Astro page under `app/`, `src/app/` or `src/pages/`) is not ignored. So `ignore: ['lib/**']` hides a change to `lib/unused.ts` that no page imports, but not a change to a `lib` file that a page imports. Rules in [impact.md](impact.md#2-ignored-files).
 
+### `capture`
+
+`capture.fullPage` (boolean, default `true`) saves a second screenshot with each page pass: `screenshots/<key>-full.png`, the whole page from the top, named by `pages[].screenshotFull` in `report.json` and linked as `full page` in `report.html`. The width is the page's scroll width and the height is its scroll height, at least the viewport height and at most 12,000 px (a longer page is cut there). It is saved only for a page that loaded and did not land on another origin or the login page, never for a flow pass, and a capture that fails is a warning (`full-page screenshot failed: ...`), not a failure. The request log is written as it stood before the capture, so a lazy image the capture would load is not in it. Set `capture: { fullPage: false }` to save only the viewport screenshot.
+
+### `checks`
+
+Switches for a check as a whole and for its single rules. Only the `security` check has them; its findings are advisory and never gate.
+
+```ts
+checks: {
+  security: {
+    enabled: true,
+    rules: { 'missing-headers': false },
+  },
+},
+```
+
+- `enabled` (boolean, default `true`): `false` removes the check from the run.
+- `rules` (rule id to boolean, every rule `true` by default): a rule set to `false` reports nothing, and the other rules still do. A rule you leave out stays on. The seven ids are `secret-in-url`, `secret-in-page`, `mixed-content`, `cookie-flags`, `missing-headers`, `open-cors` and `server-disclosure`.
+
+An unknown key is an error that lists the accepted ones, and a value that is not a boolean is an error that names the key:
+
+```text
+error: /app/smokejumper.config.ts: unknown config key "checks.perf"; accepted keys: security
+error: /app/smokejumper.config.ts: unknown config key "checks.security.rule"; accepted keys: enabled, rules
+error: /app/smokejumper.config.ts: unknown config key "checks.security.rules.missing-header"; accepted keys: secret-in-url, secret-in-page, mixed-content, cookie-flags, missing-headers, open-cors, server-disclosure
+```
+
+The config switches a rule off for every page. To accept one finding on one route, use that spec's [`checks.security.ignore`](specs.md#securityignore-rule-ids), which keeps the finding in the report as suppressed.
+
+### `perf`
+
+The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the eleven accepted names. 1 KB is 1,024 bytes.
+
+`gateBudgets` (boolean, default `false`) is not a threshold: it decides whether the findings of a spec's [`budgets`](specs.md#budgets) can fail a run. Off, a budget finding is `medium` and never gates. On, the budget findings of an `approved` spec gate (a draft spec's never do, and nothing gates with `--dev-server`). Turn it on knowing that the timing budgets (`lcpMs` and `cls`) are noisy: they depend on the machine and the network of the run and can fail a build that changed nothing. `transferKb` and `requests` are stable between runs of the same build.
+
+Three defaults are floors that keep an ordinary production framework page quiet; the first two were set from a measurement of the `buggy-shop` fixture served by `next start` (D259):
+
+- `renderBlockingCssKb: 20`. A blocking script always counts, but the one 907-byte stylesheet in the head of every route is how Next.js ships its CSS, and a page cannot avoid it.
+- `unusedJsMinKb: 250`. The largest script of the fixture is 229,281 bytes with 66 to 67 percent of it unused (about 152,000 bytes), on every route; a share alone would flag every page. The unused bytes, not the file size, must exceed this.
+- `lazyImageMinKb: 10`. An icon or a small image below the fold gains almost nothing from `loading="lazy"`. This one is a floor, not a measured value.
+
+### `lighthouse`
+
+`lighthouse.enabled` (boolean, default `false`) is the config form of `--lighthouse` on `run` and `crawl`: Lighthouse runs on each route after the checks. `baseline` never runs it. `lighthouse.formFactor` (`mobile`, the default, or `desktop`) is the form factor of its one run per route; `desktop` uses Lighthouse's own desktop settings. Any other value is an error that lists the two. Lighthouse is advisory and never gates. It needs the `lighthouse` package (`npm i -D lighthouse@13.8.0`) and is skipped, with a warning, when `http.headers` or `http.credentials` is set. What it writes, every skip and the DevTools port it needs: [checks.md](checks.md#lighthouse-opt-in).
+
 ### `runsDir`
 
-Where runs are written: `<runsDir>/<run id>/` for each run and `<runsDir>/latest.txt` for the latest id. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
+Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>/<run id>/` with `--run-id <name>`, and `<runsDir>/latest.txt` for the latest run. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
 
 ### `concurrency`
 
@@ -237,6 +307,35 @@ export default defineConfig({
   crawl: { maxPages: 50, sameOrigin: true, exclude: ['/admin/**'] },
   baseline: { file: 'smokejumper/baseline.json' },
   impact: { ignore: ['storybook/**'], global: ['src/styles/tokens.ts'] },
+  capture: { fullPage: true },
+  checks: {
+    security: {
+      enabled: true,
+      rules: {
+        'secret-in-url': true,
+        'secret-in-page': true,
+        'mixed-content': true,
+        'cookie-flags': true,
+        'missing-headers': true,
+        'open-cors': true,
+        'server-disclosure': true,
+      },
+    },
+  },
+  perf: {
+    oversizedImageRatio: 4,
+    oversizedImageMinKb: 50,
+    uncompressedTextMinKb: 10,
+    largeJsKb: 300,
+    heavyPageKb: 3072,
+    slowApiMs: 1000,
+    renderBlockingCssKb: 20,
+    lazyImageMinKb: 10,
+    unusedJsPercent: 60,
+    unusedJsMinKb: 250,
+    gateBudgets: false,
+  },
+  lighthouse: { enabled: false, formFactor: 'mobile' },
   runsDir: '.smokejumper/runs',
   concurrency: 4,
 });

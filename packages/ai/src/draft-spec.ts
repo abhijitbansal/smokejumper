@@ -1,3 +1,4 @@
+import { redactText } from '@smokejumper/core';
 import { isDynamicRoute, type SpecFrontmatter } from '@smokejumper/spec';
 import type { ModelClient } from './model-client';
 import { buildPlannerPrompt } from './prompts/planner';
@@ -26,11 +27,14 @@ const PLANNER_MAX_TOKENS = 8000;
 export const MODEL_NOTE = 'Drafted by smokejumper plan from the page as it was crawled. Review it, then set status to approved in a pull request.';
 const SKELETON_NOTE = 'TODO: describe what this page is for, then add flows and invariants. Drafted by smokejumper plan without a model.';
 
+/** Masked before it is cut: the text is a page's, and a secret across the cut has no shape any more. */
+const asPurpose = (text: string): string => redactText(text).slice(0, MAX_PURPOSE);
+
 function skeletonPurpose(input: DraftSpecInput): string {
   const title = input.title.trim();
-  if (title) return title.slice(0, MAX_PURPOSE);
+  if (title) return asPurpose(title);
   const h1 = /^\s*-\s*heading "([^"]+)" \[level=1\]/m.exec(input.ariaSnapshot)?.[1]?.trim();
-  return (h1 || `The ${input.route} page`).slice(0, MAX_PURPOSE);
+  return asPurpose(h1 || `The ${input.route} page`);
 }
 
 function pathAndQuery(url: string): string {

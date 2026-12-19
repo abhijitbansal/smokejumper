@@ -1,0 +1,120 @@
+import { resolve } from 'node:path';
+import { redactText, type Report } from '@smokejumper/core';
+import type { NetworkCall, NetworkPage, NetworkSummary, PerfConfigFacts, ReportExtras, RouteSpecFacts } from '@smokejumper/report';
+import { BUDGET_KEYS, loadConfig, loadSpecs, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { readRunPages } from '../analyze/read-run';
+import type { AnalysisStats, CallRef, PageStats } from '../analyze/types';
+import type { Io } from '../io';
+import type { GlobalOptions } from './shared';
+
+/** How many slow and how many failed calls a page of the Network tab lists: the tab is a summary, `analyze` has the rest. */
+export const NETWORK_TOP_CALLS = 3;
+/** A longer path is cut to its first 119 characters and `…`: a request log can hold a very long query. */
+export const NETWORK_PATH_MAX = 120;
+
+const ELLIPSIS = '…';
+
+function cutPath(path: string): string {
+  if (path.length <= NETWORK_PATH_MAX) return path;
+  let keep = NETWORK_PATH_MAX - 1;
+  // never leave half of a surrogate pair at the cut
+  const last = path.charCodeAt(keep - 1);
+  if (last >= 0xd800 && last <= 0xdbff) keep--;
+  return path.slice(0, keep) + ELLIPSIS;
+}
+
+/** The six fields of a call that the report shows, copied by allowlist; a key is present only when the stats have it. */
+function callOf(call: CallRef): NetworkCall {
+  const out: NetworkCall = { method: call.method, path: cutPath(call.path) };
+  if (call.status !== undefined) out.status = call.status;
+  if (call.failure !== undefined) out.failure = call.failure;
+  if (call.ms !== undefined) out.ms = call.ms;
+  if (call.transferBytes !== undefined) out.transferBytes = call.transferBytes;
+  return out;
+}
+
+function pageOf(stats: PageStats): NetworkPage {
+  const { requests, transferBytes, share } = stats.thirdParty;
+  return {
+    route: stats.route,
+    viewport: stats.viewport,
+    requestLog: stats.requestLog,
+    requests: stats.requests,
+    transferBytes: stats.transferBytes,
+    failedCount: stats.failedCount,
+    failed: stats.failed.slice(0, NETWORK_TOP_CALLS).map(callOf),
+    slowest: stats.slowest.slice(0, NETWORK_TOP_CALLS).map(callOf),
+    thirdParty: { requests, transferBytes, share },
+  };
+}
+
+/** One entry per page of the stats, in their order, and the page passes that had no usable log. Pure. */
+export function networkSummary(pages: readonly PageStats[], notAnalyzed: AnalysisStats['notAnalyzed']): NetworkSummary {
+  return { pages: pages.map(pageOf), notAnalyzed: notAnalyzed.map((n) => ({ route: n.route, viewport: n.viewport, reason: n.reason })) };
+}
+
+const byId = (a: Spec, b: Spec): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** The purpose and the budgets of each route: the spec with the smallest id wins a route two specs share. Pure. */
+export function specFacts(specs: readonly Spec[]): RouteSpecFacts[] {
+  const facts = new Map<string, RouteSpecFacts>();
+  for (const spec of [...specs].sort(byId)) {
+    const { route, purpose, budgets } = spec.frontmatter;
+    if (facts.has(route)) continue;
+    const entry: RouteSpecFacts = { route, purpose: redactText(purpose) };
+    if (budgets !== undefined) {
+      const copy: NonNullable<RouteSpecFacts['budgets']> = {};
+      for (const key of BUDGET_KEYS) {
+        const limit = budgets[key];
+        if (limit !== undefined) copy[key] = limit;
+      }
+      entry.budgets = copy;
+    }
+    facts.set(route, entry);
+  }
+  return [...facts.values()];
+}
+
+/** The page-weight threshold and the switch that makes budgets gate. Pure. */
+export function perfFacts(perf: ResolvedConfig['perf']): PerfConfigFacts {
+  return { heavyPageKb: perf.heavyPageKb, gateBudgets: perf.gateBudgets === true };
+}
+
+export interface ExtrasSources {
+  specs?: readonly Spec[];
+  perf?: ResolvedConfig['perf'];
+}
+
+/**
+ * What `renderHtml` takes beside the report: the request logs of the run folder, summarised, and the spec and perf facts
+ * of `sources`. Never throws and prints nothing: a part that cannot be built is left out, and the warnings of
+ * `readRunPages` are dropped (`analyze` is the command that prints them).
+ */
+export async function buildReportExtras(runDir: string, report: Report, sources: ExtrasSources = {}): Promise<ReportExtras> {
+  const extras: ReportExtras = {};
+  try {
+    const { pages, notAnalyzed } = await readRunPages(runDir, report);
+    if (pages.length > 0 || notAnalyzed.length > 0) extras.network = networkSummary(pages, notAnalyzed);
+  } catch {
+    // the report is still written, without a Network tab
+  }
+  try {
+    if (sources.specs !== undefined) extras.specs = specFacts(sources.specs);
+    if (sources.perf !== undefined) extras.perf = perfFacts(sources.perf);
+  } catch {
+    // the same: a part that cannot be built is left out
+  }
+  return extras;
+}
+
+/** The specs and perf settings of the project at `--cwd` and `--config`; `{}` with no config or one that cannot be loaded. Never throws, prints nothing. */
+export async function loadExtrasSources(io: Io, options: GlobalOptions): Promise<ExtrasSources> {
+  try {
+    const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+    if (config === null) return {};
+    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
+    return { specs: loaded.specs, perf: config.perf };
+  } catch {
+    return {};
+  }
+}

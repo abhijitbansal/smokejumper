@@ -5,22 +5,36 @@
 | [PLAN.md](PLAN.md) | The product spec (the owner's; unchanged). |
 | [Feature audit](feature-audit-GPT-6.2-Astra-High-Thinking.md) | v0.1 feature inventory, observed behavior, user-facing gaps and recommended release criteria. |
 | [Branch review](branch-review-GPT-6.2-Astra-Medium-Thinking.md) | Companion review of PR gating, security and milestone readiness. |
-| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run (planned, not in 0.1.0); design principles and the code that enforces them. |
+| [architecture.md](architecture.md) | Architecture diagrams: context, package graph, run pipeline, page pass, flow step, impact decision, CI run (planned, unreleased); design principles and the code that enforces them. |
 | [diagrams/architecture.html](diagrams/architecture.html) | Interactive version of the run pipeline (spec: [diagrams/architecture.diagram.json](diagrams/architecture.diagram.json)). |
+| [quickstart.md](quickstart.md) | The step-by-step walkthrough: requirements, what is supported, install, crawl, specs, baseline, impact, CI, the skill. |
+| [Start from the agent skill](quickstart.md#start-from-the-agent-skill) | `npx smokejumper skills install` with the package; `npx skills add` is planned and works only once the repository is public. |
 | [cli.md](cli.md) | Every command and flag, outputs, the run directory, exit codes, environment variables. |
 | [specs.md](specs.md) | The spec file format, suppressions, flows and invariants, drafts and approval. |
-| [config.md](config.md) | Every config key and default, auth setup scripts, `.ts` versus `.mts`. |
+| [config.md](config.md) | Every config key and default, sign-in states (`auth`), `.ts` versus `.mts`. |
 | [checks.md](checks.md) | What each check detects, severity and gating, false-positive rules, limits. |
 | [impact.md](impact.md) | How a git diff maps to specs, escalation, new routes. |
 | [ai.md](ai.md) | Flows, the action cache, the advisory judge, `plan`, providers, budget and pricing, `llm.jsonl`, prompt-injection mitigations. |
-| [review.md](review.md) | AI review: the review pack and the `smokejumper-review` skill that has any coding agent review the pages like a manual tester, the answer format, where each agent loads the skill from, cost notes. |
-| [action.md](action.md) | The planned GitHub Action (unreleased, not part of 0.1.0): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
+| [review.md](review.md) | AI review: the review pack and the `smokejumper` skill's review reference, which has any coding agent review the pages like a manual tester, the answer format, where each agent loads the skill from, cost notes. |
+| [analyze.md](analyze.md) | `analyze`: what `stats.json` holds, the thresholds, what each flag means, and the data rules; the pack an agent reads to find anomalies. |
+| [action.md](action.md) | The planned GitHub Action (unreleased): design, example workflows (build in the job, Netlify, Vercel), preview URLs. |
 | [report-schema.md](report-schema.md) | The `report.json` schema and its migration notes. |
 | [releasing.md](releasing.md) | Versioning with changesets and publishing the package. |
+| [going-public.md](going-public.md) | Branch protection on `main`, and the owner's steps to make the repository public, in order. |
+| [launch/launch-posts.md](launch/launch-posts.md) | Draft announcement posts, with the only numbers they may quote. |
 | [DECISIONS.md](DECISIONS.md) | Every judgment call made while building v0.1, numbered D1 onward (binding). |
 | [decisions-pending.md](decisions-pending.md) | Owner-level questions with the default this build applied. |
 | [test-checklists/feat-v0.1-test-checklist.html](test-checklists/feat-v0.1-test-checklist.html) | Manual test checklist for what automation could not cover (Markdown twin and spec beside it). |
 | [superpowers/specs/2026-12-03-smokejumper-v0.1-design.md](superpowers/specs/2026-12-03-smokejumper-v0.1-design.md) | Historical design record for v0.1. |
 | [superpowers/plans/2026-12-03-smokejumper-v0.1.md](superpowers/plans/2026-12-03-smokejumper-v0.1.md) | Historical task plan for v0.1. |
 
-Outside `docs/`: [../README.md](../README.md) (quickstart), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md), [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md) and [../skills/smokejumper-review/SKILL.md](../skills/smokejumper-review/SKILL.md).
+## Launch material
+
+| File | What it is |
+| --- | --- |
+| [launch/smokejumper-explainer.html](launch/smokejumper-explainer.html) | Explainer page: how it works, a sample report, setup. Open it from disk. |
+| [launch/promo/smokejumper.explainer.json](launch/promo/smokejumper.explainer.json) | The source of the explainer page. |
+| [launch/promo/film.json](launch/promo/film.json) | The source of the film. |
+| [launch/promo/sample-report/report.html](launch/promo/sample-report/report.html) | A sample `report.html`. |
+
+Outside `docs/`: [../README.md](../README.md) (overview), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) and [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md).

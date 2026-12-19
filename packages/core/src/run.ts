@@ -7,6 +7,7 @@ import {
   routeMatches,
   CHECK_KEYS,
   DEFAULT_LOGIN_PATHS,
+  DEFAULT_PERF,
   type ChecksConfig,
   type HttpOptions,
   type Spec,
@@ -19,7 +20,7 @@ import { classifyLanding, isSameSiteMove } from './landing';
 import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
 import { redactText } from './redact';
-import { mergePassWarnings, type PassWarning } from './pass-warnings';
+import { mergePassWarnings, STALL_WARNING_PREFIX, type PassWarning } from './pass-warnings';
 import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
@@ -31,6 +32,8 @@ interface Job {
   width: number;
   spec?: Spec;
   discover: boolean;
+  /** the widest viewport of this page: only the JavaScript coverage of `unused-js` runs only there; the other audits and the budgets run at every viewport */
+  widest: boolean;
   key: string;
 }
 
@@ -46,7 +49,13 @@ function specForPath(specs: Spec[], pathname: string): Spec | undefined {
   );
 }
 
-function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefined): number | undefined {
+const BUDGET_TARGET = /^budget:(.+)$/;
+
+/**
+ * The spec line a finding's evidence points at: the suppression that matched it, else (a budget finding, target
+ * `budget:<key>`) the line of that budget, else the route.
+ */
+function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefined, target: string): number | undefined {
   if (patternUsed !== undefined && checkId in CHECK_KEYS) {
     const kind = CHECK_KEYS[checkId as keyof ChecksConfig];
     const list = (spec.frontmatter.checks as Record<string, Record<string, Array<{ pattern: string }>> | undefined>)[checkId]?.[kind] ?? [];
@@ -54,7 +63,9 @@ function specLineFor(spec: Spec, checkId: string, patternUsed: string | undefine
     const line = i >= 0 ? spec.lines[`checks.${checkId}.${kind}.${i}`] : undefined;
     if (line !== undefined) return line;
   }
-  return spec.lines.route;
+  const budgetKey = checkId === 'perf' ? BUDGET_TARGET.exec(target)?.[1] : undefined;
+  const budgetLine = budgetKey === undefined ? undefined : spec.lines[`budgets.${budgetKey}`];
+  return budgetLine ?? spec.lines.route;
 }
 
 export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutcome> {
@@ -183,10 +194,16 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   }
   const sentToLogin = (found: RunOutcome['findings'] | PagePassResult['findings']): boolean =>
     found.some((f) => f.checkId === 'page' && f.target === 'redirected-to-login');
+  /**
+   * The spec's auth state when it has no `setup` script, so only `auth from-chrome` or `login` can renew it: a login
+   * redirect then names the command. Not told from `refresh()` returning null, which also means "this run made the state".
+   */
+  const byHandState = (authName: string | undefined): string | undefined =>
+    authName !== undefined && deps.auth?.hasSetup?.(authName) === false ? authName : undefined;
 
   // Progress: one `deps.log.info` line per finished pass, numbered out of the passes scheduled so far (a crawl adds
   // a round of passes at a time). A pass's warnings stream through `deps.log.debug`, so `--verbose` shows them as
-  // they happen.
+  // they happen; the warning of a stalled page goes through `deps.log.warn`.
   let scheduled = 0;
   let finished = 0;
   const reportProgress = (label: string, outcome: { findings: number; warnings: string[]; startedAt: number } | 'skipped'): void => {
@@ -196,7 +213,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       deps.log.info(`${counter} skipped (time budget)`);
       return;
     }
-    for (const w of outcome.warnings) deps.log.debug(`${label}: ${w}`);
+    // a page that stalled makes the run exit 3: its warning shows without `--verbose` (D291)
+    for (const w of outcome.warnings) {
+      if (w.startsWith(STALL_WARNING_PREFIX)) deps.log.warn(`${label}: ${w}`);
+      else deps.log.debug(`${label}: ${w}`);
+    }
     const seconds = ((Date.now() - outcome.startedAt) / 1000).toFixed(1);
     deps.log.info(`${counter} ${outcome.findings} ${outcome.findings === 1 ? 'finding' : 'findings'} ${seconds}s`);
   };
@@ -223,9 +244,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     const authName = job.spec?.frontmatter.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+    const signInAgain = byHandState(authName);
     const key = job.key;
     const pass = (state: string | undefined) =>
       runPagePass({
+        ...(signInAgain !== undefined ? { signInAgain } : {}),
         browser,
         route: job.route,
         url: job.url,
@@ -238,6 +261,14 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
         crawl: plan.mode === 'crawl',
+        fullPage: plan.capture?.fullPage === true,
+        perf: {
+          thresholds: plan.perf?.thresholds ?? DEFAULT_PERF,
+          widest: job.widest,
+          ...(job.spec?.frontmatter.budgets ? { budgets: job.spec.frontmatter.budgets } : {}),
+          ...(plan.perf?.gateBudgets === true ? { gateBudgets: true } : {}),
+        },
+        ...(plan.security ? { security: plan.security } : {}),
         devServer: plan.devServer,
         links,
         excludes: plan.excludes,
@@ -258,7 +289,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (job.spec) {
         out.specId = job.spec.id;
         evidence.specFile = job.spec.relFile;
-        const line = specLineFor(job.spec, f.checkId, f.suppressedBy?.pattern);
+        const line = specLineFor(job.spec, f.checkId, f.suppressedBy?.pattern, f.target);
         if (line !== undefined) evidence.specLine = line;
       }
       findings.push(out);
@@ -281,8 +312,10 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     const authName = spec.frontmatter.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
+    const signInAgain = byHandState(authName);
     const pass = (state: string | undefined) =>
       runFlowPass({
+        ...(signInAgain !== undefined ? { signInAgain } : {}),
         browser,
         spec,
         baseURL: plan.baseURL,
@@ -314,7 +347,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     for (const message of result.warnings) passWarnings.push({ route, kind: 'flows', width, message });
     for (const f of result.findings) {
       const evidence: Evidence = { ...f.evidence, specFile: spec.relFile };
-      const line = specLineFor(spec, f.checkId, f.suppressedBy?.pattern);
+      const line = specLineFor(spec, f.checkId, f.suppressedBy?.pattern, f.target);
       if (line !== undefined) evidence.specLine = line;
       findings.push({ ...f, evidence });
     }
@@ -352,6 +385,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           width,
           spec: t.spec,
           discover: false,
+          widest: width === Math.max(...t.viewports),
           key: keyFor(t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width),
         })),
       );
@@ -546,6 +580,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             width,
             ...(spec ? { spec } : {}),
             discover: width === widest,
+            widest: width === widest,
             key: keyFor(spec ? spec.frontmatter.route : pathname, url, width),
           }));
         });

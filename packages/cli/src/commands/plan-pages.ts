@@ -12,7 +12,7 @@ import {
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import type { Io } from '../io';
-import { redactTyped } from '../text';
+import { plainLine, redactTyped } from '../text';
 import { draftSpecUrl, draftUrl } from './drafts';
 import { OFF_ORIGIN_ERROR, visit, type Crawled } from './page-data';
 import type { GlobalOptions } from './shared';
@@ -87,7 +87,7 @@ export const routeOf = (page: Crawled): string => new URL(page.url).pathname;
 
 const trimSlash = (pathname: string): string => (pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname);
 
-async function crawlAll(
+export async function crawlAll(
   browser: Browser,
   start: URL,
   config: ResolvedConfig,
@@ -167,12 +167,12 @@ export interface PlanFlags extends GlobalOptions {
  * The config (with the headers of the environment), the route check, the base URL (`--base-url` over the config's), the config's
  * warnings and the specs, in that order. `{ error }` is a message for exit 2.
  */
-export async function planSetup(io: Io, options: PlanFlags, routeArg: string | undefined): Promise<PlanSetup | { error: string }> {
+export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean): Promise<PlanSetup | { error: string }> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const found = await loadConfig(cwd, options.config);
   const config = found === null ? null : applyEnvHeaders(found, io.env);
   if (!config) return { error: `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init` };
-  if (routeArg === undefined && !options.all) return { error: 'give a route or URL to plan (for example /checkout), or use --all to crawl for routes without a spec' };
+  if (!hasRoute && !options.all) return { error: 'give a route or URL to plan (for example /checkout), or use --all to crawl for routes without a spec' };
   let baseURL = config.baseURL;
   if (options.baseUrl !== undefined) {
     try {
@@ -201,6 +201,175 @@ export function routeCovered(specs: Spec[], baseURL: string, pathname: string): 
   return covers(pathname) || (relative !== undefined && covers(relative));
 }
 
+/** A route a person or an agent names for `plan --pack`. */
+export interface RouteRequest {
+  /** the spec route; absent: the path the page is served at */
+  route?: string;
+  /** a path or URL to visit, as typed */
+  target: string;
+}
+
+// `<route>=<path>`: a route with a `[` in its path (before any query), then `=`. A `=` in a query (`/search?q=a=b`) is no split.
+const DYNAMIC_PAIR = /^(\/[^?#=]*\[[^?#=]*)=(.+)$/;
+
+/** Reads one route argument of `plan --pack`: `<route>=<path>` for a dynamic route, else a path or URL to visit (D251). */
+export function parseRouteArg(arg: string): RouteRequest | { error: string } {
+  const pair = DYNAMIC_PAIR.exec(arg);
+  if (pair !== null) {
+    const target = pair[2] as string;
+    if (!target.startsWith('/')) return { error: `the part after "=" must be a path that starts with "/" (got "${target}")` };
+    return { route: pair[1] as string, target };
+  }
+  if (arg.startsWith('/') && (arg.split(/[?#]/, 1)[0] as string).includes('[')) {
+    return { error: `route "${arg}" is dynamic: write it as ${arg}=<path>, with a concrete path to visit (/products/[id]=/products/1)` };
+  }
+  return { target: arg };
+}
+
+/** The requests with the first one of each route (`route`, else `target`) only. */
+export function distinctRequests(requests: readonly RouteRequest[]): RouteRequest[] {
+  const seen = new Set<string>();
+  return requests.filter((r) => {
+    const key = r.route ?? r.target;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The routes of a `--routes-file`: one per line, blank lines and `#` comments skipped, a repeated route kept once. */
+export function parseRoutesFile(text: string, name: string): { requests: RouteRequest[] } | { errors: string[] } {
+  const requests: RouteRequest[] = [];
+  const errors: string[] = [];
+  text
+    .replace(/^﻿/, '')
+    .split(/\r?\n/)
+    .forEach((raw, index) => {
+      const line = raw.trim();
+      if (line === '' || line.startsWith('#')) return;
+      const read = parseRouteArg(line);
+      if ('error' in read) errors.push(`${name}:${index + 1}: ${read.error}`);
+      else requests.push(read);
+    });
+  if (errors.length > 0) return { errors };
+  if (requests.length === 0) return { errors: [`${name} has no route: write one route per line`] };
+  return { requests: distinctRequests(requests) };
+}
+
+/**
+ * Whether a spec covers a request before it is visited: a spec that names the route as written (a dynamic route), or one that
+ * covers the path the target is served at, as `routeCovered` does for a page. A target that cannot be read as a URL on the
+ * origin of baseURL is never covered here: its visit reports why.
+ */
+export function requestCovered(setup: PlanSetup, request: RouteRequest): boolean {
+  const { specs, baseURL } = setup;
+  if (request.route !== undefined && specs.some((s) => s.frontmatter.route === request.route)) return true;
+  try {
+    const url = typedUrl(baseURL, request.target);
+    return url.origin === new URL(baseURL).origin && routeCovered(specs, baseURL, url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The URL a typed route stands for: under the path of baseURL, unless it already starts with that path (D228 (4)); a typed
+ * scheme (`javascript:`, `mailto:`, `ftp://`) or `//host/x` is a URL too, never a path, so it fails an origin check. Throws for
+ * text that is neither.
+ */
+function typedUrl(baseURL: string, typed: string): URL {
+  const isUrl = typed.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(typed);
+  return normalize(isUrl ? new URL(typed, baseURL).href : draftUrl(baseURL, typed));
+}
+
+/** A page `plan --pack` read, with the route it is packed under: the pattern of a dynamic route, else the path it was served at. */
+export interface PlannedPage {
+  page: Crawled;
+  route: string;
+}
+
+/** Why a request was not read: `error` is the whole message of a run that visits one route, `why` what follows the target in a warning. */
+interface Unreadable {
+  error: string;
+  why: string;
+}
+
+/**
+ * One route as a run reads it: under the path of baseURL, unless it already starts with that path (D228 (4));
+ * `//host/x` is a URL on another host, as it was before (D178), not a path.
+ */
+async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, withScreenshot: boolean): Promise<Crawled | Unreadable> {
+  const { config, baseURL } = setup;
+  let url: URL;
+  try {
+    url = typedUrl(baseURL, typed);
+  } catch {
+    const why = 'not a path or a URL';
+    return { error: `${redactTyped(typed)}: ${why}`, why };
+  }
+  if (url.origin !== new URL(baseURL).origin) {
+    const why = `on another origin than ${redactText(baseURL)}`;
+    return { error: `${redactTyped(typed)} is ${why}`, why };
+  }
+  const prefix = basePathOf(baseURL);
+  if (!isInBase(prefix, url.pathname)) {
+    const why = `outside the base path ${prefix} of ${redactText(baseURL)}`;
+    return { error: `${redactTyped(typed)} is ${why}`, why };
+  }
+  const excludes = excludesOf(config);
+  const glob = excludingGlob(excludes, url.pathname);
+  if (glob !== undefined) return { error: excludedMessage(url.pathname, glob), why: `it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited` };
+  const visited = await visit(browser, url.href, withScreenshot, config.http);
+  const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
+  if (refused !== null) return { error: `cannot plan ${redactText(url.pathname)}: ${refused}`, why: refused };
+  if (!('title' in visited)) {
+    const why = planFailure(visited);
+    return { error: `cannot plan ${redactText(url.pathname)}: ${why}`, why };
+  }
+  return visited;
+}
+
+/**
+ * The pages of the routes `plan --pack` was given, visited at most `CONCURRENCY` at a time, in the order of the requests.
+ * A route listed alone that cannot be read is `{ error }` (exit 2, as a single route always was); with several listed, each
+ * one that cannot be read is a `warning: skipped` line and the rest is packed, unless none can be (D251). The caller
+ * (`runPlanPack`) then prints `no route to pack, <n> pages already have a spec` and exits 0 when covered routes were also
+ * listed, so that summary does not say that another route failed. More requests than
+ * `crawl.maxPages`: the first `maxPages` are visited. `listed` is how many routes the user wrote, covered ones and ones over
+ * `crawl.maxPages` included: one alone is an error, several are warnings, whatever is left to visit.
+ */
+export async function visitRoutes(
+  io: Io,
+  browser: Browser,
+  setup: PlanSetup,
+  requests: readonly RouteRequest[],
+  withScreenshot: boolean,
+  listed: number,
+): Promise<PlannedPage[] | { error: string }> {
+  const max = setup.config.crawl.maxPages;
+  const asked = requests.slice(0, max);
+  if (requests.length > max) io.err(`warning: --pack visits the first ${max} of ${requests.length} routes (crawl.maxPages)\n`);
+  const results: Array<Crawled | Unreadable> = new Array(asked.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let i = next++; i < asked.length; i = next++) results[i] = await visitRequest(browser, setup, (asked[i] as RouteRequest).target, withScreenshot);
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, asked.length) }, worker));
+
+  const planned: PlannedPage[] = [];
+  for (const [i, result] of results.entries()) {
+    const request = asked[i] as RouteRequest;
+    if ('title' in result) {
+      planned.push({ page: result, route: request.route ?? routeOf(result) });
+    } else if (listed === 1) {
+      return { error: result.error };
+    } else {
+      io.err(`warning: skipped ${plainLine(redactTyped(request.target))}: ${result.why}\n`);
+    }
+  }
+  return planned.length > 0 ? planned : { error: 'no route could be read' };
+}
+
 /**
  * The pages the route or `--all` selects, visited in `browser`: the crawl of `--all` (a page it could not read is a
  * `warning:` line), or the one page of the route as a run reads it (D228 (4)). `{ error }` is a refusal for exit 2.
@@ -220,21 +389,6 @@ export async function visitPages(
     for (const s of result.skipped) io.err(`warning: skipped ${redactText(s.target)}: ${s.why}\n`);
     return result.pages;
   }
-  // a route is read as a run reads it: under the path of baseURL, unless it already starts with that path (D228 (4));
-  // `//host/x` is a URL on another host, as it was before (D178), not a path
-  // a typed scheme (`javascript:`, `mailto:`, `ftp://`) is a URL too, never a path: it fails the origin check below
-  const typed = routeArg as string;
-  const isUrl = typed.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(typed);
-  const url = normalize(isUrl ? new URL(typed, baseURL).href : draftUrl(baseURL, typed));
-  if (url.origin !== new URL(baseURL).origin) return { error: `${redactTyped(typed)} is on another origin than ${redactText(baseURL)}` };
-  const prefix = basePathOf(baseURL);
-  if (!isInBase(prefix, url.pathname)) return { error: `${redactTyped(typed)} is outside the base path ${prefix} of ${redactText(baseURL)}` };
-  const excludes = excludesOf(config);
-  const glob = excludingGlob(excludes, url.pathname);
-  if (glob !== undefined) return { error: excludedMessage(url.pathname, glob) };
-  const visited = await visit(browser, url.href, withScreenshot, config.http);
-  const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
-  if (refused !== null) return { error: `cannot plan ${redactText(url.pathname)}: ${refused}` };
-  if (!('title' in visited)) return { error: `cannot plan ${redactText(url.pathname)}: ${planFailure(visited)}` };
-  return [visited];
+  const visited = await visitRequest(browser, setup, routeArg as string, withScreenshot);
+  return 'title' in visited ? [visited] : { error: visited.error };
 }

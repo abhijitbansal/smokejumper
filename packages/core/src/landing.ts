@@ -54,6 +54,15 @@ export function isSameSiteMove(from: string, to: string): boolean {
 export interface LandingFindingOptions {
   /** A crawl: the origin comes from the start URL, so the hint names the start URL, not `baseURL` (D228). */
   crawl?: boolean;
+  /** The name of the spec's auth state when that state has no `setup` script: a login redirect then names the command (D279). */
+  signInAgain?: string;
+}
+
+/** Appended, so the message still starts as the docs quote it. A name is a config key: it is kept on one line. */
+function signInHint(options: LandingFindingOptions): string {
+  if (options.signInAgain === undefined) return '';
+  const name = options.signInAgain.replace(/[\u0000-\u001f\u007f]+/g, ' ');
+  return `. Run smokejumper auth from-chrome ${name} to sign in again.`;
 }
 
 /**
@@ -82,6 +91,6 @@ export function landingFinding(problem: LandingProblem, requested: string, lande
       ? `Page was redirected to another origin (${where.origin}) and not checked there: ${plain(new URL(requested))} landed on ${plain(where)}${sameSiteHint(requested, landed, options)}`
       : problem === 'redirected-elsewhere'
         ? `Page was redirected to another path (${where.pathname}) instead of ${new URL(requested).pathname} and not checked there: the spec signs in, so this may be a sign-in page because the saved login expired (refresh it, add the path to loginPaths, or point the spec's route or url at where the page really lives)`
-        : `Page was redirected to the login page (${where.pathname}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)`;
+        : `Page was redirected to the login page (${where.pathname}) and not checked there: the page needs a sign-in the run does not have (give the spec an auth state, or refresh the saved one if it expired)${signInHint(options)}`;
   return { checkId: 'page', target: problem, severity: 'high', gating: true, message };
 }

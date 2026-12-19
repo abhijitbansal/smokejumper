@@ -1,6 +1,6 @@
 # Checks
 
-Seven code checks run on every page at every viewport, with no model. Six of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone.
+Nine code checks run on every page at every viewport, with no model. Eight of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` and `security` are advisory: no `perf` audit and no `security` finding fails a run.
 
 ## How a page is checked
 
@@ -26,6 +26,8 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
+| `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never; a budget only with `perf.gateBudgets: true`, and not with `--dev-server` |
+| `security` | info to high, by rule ([security](#security)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
 
@@ -36,7 +38,7 @@ Three findings are made by the page pass itself, not by a check. They have sourc
 | Message starts | When | Target |
 | --- | --- | --- |
 | `Page did not load:` | The navigation failed twice (an unreachable server, a reset, the 30 s timeout), so there is no page to check. | `unreachable` |
-| `Page was redirected to the login page` | The page landed on a path in `loginPaths` that it did not ask for. For a spec with `auth`, the sign-in is first refreshed once and the page tried again ([config.md](config.md#auth-and-setup-scripts)). | `redirected-to-login` |
+| `Page was redirected to the login page` | The page landed on a path in `loginPaths` that it did not ask for. For a spec with `auth`, the sign-in is first refreshed once and the page tried again ([config.md](config.md#auth-sign-in-states)). When the state has no `setup` script, the message ends with `Run smokejumper auth from-chrome <name> to sign in again.` | `redirected-to-login` |
 | `Page was redirected to another origin` | The page landed on another origin. | `redirected-offsite` |
 | `Page was redirected to another path` | A page of a spec with `auth` landed on another path of its origin that is not in `loginPaths`: most likely a sign-in page after the saved login expired. Not refreshed. Write the final path as the spec's `route` or `url` if the redirect is normal. | `redirected-elsewhere` |
 
@@ -44,7 +46,7 @@ No check measures a page that landed somewhere else (`collect` and `evaluate` ar
 
 ## One row per fix: a defect that a template repeats
 
-A footer with a contrast problem is one defect on every route, and it has one fix. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (the axe rule id for `a11y`, empty for other checks), without the route. `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
+A footer with a contrast problem is one defect on every route, and it has one fix; so is a header that no route sends, which the `security` check reports as one row. Each finding also carries a `groupKey`: a sha256 of the check, the normalised target and the rule (`details.ruleId`: the axe rule id of `a11y`, the rule of `perf` and `security`; empty for a check that sets none), without the route. The Overview and Findings tabs of `report.html` and the PR comment show one row per `groupKey`, with `seen on N routes` and a folded list of those routes; the row gates when any of its findings gates, its viewports are the union of theirs, and its message, element and evidence come from the first finding in report order. `report.json` keeps every finding with its own fingerprint, so `summary.findings` and the baseline are unchanged (the fingerprint still includes the route, and the `groupKey` never feeds it). `flow` and `page` findings are the exception: their `groupKey` also holds the route, because their target (`flow:<id>:<step>`, `unreachable`) is the same on routes that fail for unrelated reasons, so each is its own row. A report written before `groupKey` existed shows one row per finding. Two findings on one route with the same target but a different rule share a fingerprint, so they are one finding; the `groupKey` is the one of the first.
 
 ## One finding across viewports
 
@@ -146,7 +148,7 @@ Limits: links to other origins are not checked, a link that redirects to another
 
 ## vitals
 
-Records page metrics and never makes a finding, so it never gates. Each page pass gets `pages[].metrics` in `report.json`, also shown in the Pages table of `report.html`:
+Records page metrics and makes no finding itself, so it never gates. A spec's [`budgets`](specs.md#budgets) on `lcpMs` or `cls` are the exception to "metrics only": the `perf` check reads the same measurements and raises a finding when one is over its budget ([perf](#perf)). Each page pass gets `pages[].metrics` in `report.json`, also shown in the Vitals table of the Performance tab and the Routes tab of `report.html`:
 
 | Metric | What it is |
 | --- | --- |
@@ -155,10 +157,145 @@ Records page metrics and never makes a finding, so it never gates. Each page pas
 | `inpMs` | Interaction to Next Paint: the slowest interaction, in ms; `null` without interactions. Page passes never interact, so it is `null` today. |
 | `ttfbMs` | Time to first byte: the navigation's `responseStart`, in ms. |
 
-The metrics cover the time from navigation to the moment the checks measure the page (after network idle plus 500 ms). v0.1 has no thresholds.
+The metrics cover the time from navigation to the moment the checks measure the page (after network idle plus 500 ms). There is no default threshold: only a spec's `budgets` give one.
+
+## perf
+
+Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget gates.
+
+Nine audits: six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
+
+| Rule | Severity | Fires when | Message |
+| --- | --- | --- | --- |
+| `uncompressed-text` | low | An own response over `uncompressedTextMinKb` (default 10) of a text type (`text/*` except `text/event-stream`, JavaScript, JSON, XML, SVG, a web manifest, or any `+json` or `+xml` type) has no `content-encoding` (or `identity`) and did not come from the cache. | `<path> (<type>, <n> KB) was sent without compression` |
+| `no-cache-static` | info | An own GET of a script, stylesheet, image, font or media file has no `Cache-Control` header, or one with the `no-store` directive. | `<path> has no Cache-Control header` or `<path> is served with Cache-Control: no-store` |
+| `large-js` | low | A script, from any origin, transfers more than `largeJsKb` (default 300). | `<path> transfers <n> KB of JavaScript (over <largeJsKb> KB)` |
+| `heavy-page` | low | The page's requests, of every origin and every status, transfer more than `heavyPageKb` (default 3072) in all. One finding, target `heavy-page`. | `The page transfers <n> KB in <count> requests (over <heavyPageKb> KB)` |
+| `slow-api` | low | An own fetch or XHR that got a response (any status) takes more than `slowApiMs` (default 1000). One finding per method and path, the slowest. | `<METHOD> <path> took <ms> ms (over <slowApiMs> ms)` |
+| `render-blocking` | info | A script, from any origin, that blocks rendering from the head; or such a stylesheet above `renderBlockingCssKb` (default 20). A `defer`, `async` or module script does not block. | `<path> is a render-blocking script in the head` or `<path> is a render-blocking stylesheet of <n> KB (over <renderBlockingCssKb> KB)` |
+| `oversized-image` | low | An `<img>` whose natural pixels (width times height) are more than `oversizedImageRatio` (default 4) times the pixels it is shown at (rendered area times the device pixel ratio squared), and whose body is over `oversizedImageMinKb` (default 50). The finding carries the image's `selector`. | `Image <path> is <w>x<h> but shown at <w>x<h> (<ratio> times the pixels needed), <n> KB` |
+| `lazy-offscreen` | info | An `<img>` without `loading="lazy"` that starts more than two viewport heights down the page (measured when the checks collect) and whose body is over `lazyImageMinKb` (default 10). Carries the `selector`. | `Image <path> starts <top> px down the page and has no loading="lazy"` |
+| `unused-js` | low | A script of the page with more than `unusedJsPercent` (default 60) of its bytes never run **and** more than `unusedJsMinKb` (default 250) of them unused. At the widest viewport of a page only. | `<path> is <p>% unused on this page (<unused KB> KB of <total KB> KB)` |
+
+A static asset is a resource type, not a file-name pattern (build chunk names are not always hex). `no-cache-static` and `uncompressed-text` look only at the app's own responses: a third party's files are not the app's defect. A request to another origin names its host in the message and the fingerprint (`cdn.example.com/v.js`).
+
+The image audits join each `<img>` to the request log by its source URL and need a 2xx entry with a body size. An image with no such entry (a `data:` or `blob:` source, a lazy image that never loaded, a 404, a failed request), a vector image (`image/svg*`), an image that did not load (natural width 0) and an `<img>` with no source give no finding. `oversized-image` ignores an image shown at 0x0.
+
+`unused-js` runs the browser's JavaScript profiler, so it runs only at the widest viewport of a page (the other viewports load the same scripts) and not with `--dev-server`. It audits the scripts the request log lists as `script`; an inline script is not audited. The unused-bytes floor is a noise floor: a framework's largest chunk is usually 60 to 70 percent unused on any one page but is small in bytes, and a floor on bytes keeps it silent. If the profiler or the image read fails (another check already runs the profiler, the page closes), the run gets a warning (`perf: JS coverage unavailable: <reason>` or `perf: images could not be read: <reason>`), the audit that failed reports nothing, and the page is not marked incomplete (nor is it when a page stops answering: `perf` is advisory, see the stall paragraph under security).
+
+With `--dev-server` six audits are skipped, because a dev server serves unminified, uncompressed, uncached files by design: `uncompressed-text`, `no-cache-static`, `large-js`, `unused-js`, `render-blocking` and `heavy-page`. `slow-api`, `oversized-image` and `lazy-offscreen` still run. `details.devServer` says which.
+
+`details` is `{ ruleId, actual, threshold, unit, url?, devServer }`: the measured value and the limit it went over, in `unit` (`bytes`, `ms`, `ratio` for `oversized-image`, `px` for `lazy-offscreen`, `percent` for `unused-js`). The finding's fingerprint is made from `<ruleId> <path>` (`<path>` is `pathname` and query, with the host in front for another origin); the report shows the rule in `details.ruleId`. Chunk URLs change with each build, so a baseline entry for one does not survive a rebuild: suppress with a glob instead.
+
+Suppress with `checks.perf.ignore`: `<rule>` or `<rule> <path glob>`, for example `large-js /_next/static/chunks/*.js` ([specs.md](specs.md#perfignore-audit-ids)). A pattern with no glob suppresses every finding of that rule; a page-level finding (`heavy-page`) has no path, so only a bare rule id suppresses it.
+
+### Budgets
+
+A spec's [`budgets`](specs.md#budgets) add up to four rules, checked at every viewport of the page and strictly "over": `budget-lcp` (`LCP <n> ms is over the budget of <b> ms`), `budget-cls` (`CLS <n> is over the budget of <b>`), `budget-transfer` (`The page transfers <n> KB, over the budget of <b> KB`) and `budget-requests` (`The page makes <n> requests, over the budget of <b>`). The target is `budget:<key>`, the severity `medium`, `details.unit` `ms`, `score`, `bytes` or `count`. Transfer and requests come from the page's request log, so they count every origin and every status, as `heavy-page` does. LCP and CLS come from the same page observers as `vitals`; the `perf` check installs them only when a budget names `lcpMs` or `cls`, and sharing them with `vitals` changes neither metric. A budget finding gates only when the config sets `perf.gateBudgets: true`, the spec is `approved` and the run is not `--dev-server` ([config.md](config.md#perf)): timing budgets are noisy and can fail a build that changed nothing. A page with no LCP (nothing to paint) cannot be over an `lcpMs` budget: the run gets `perf: no LCP was measured, so the lcpMs budget was not checked` and no finding. If the page metrics cannot be read, the run gets `perf: page metrics could not be read: <reason>` and the page is not marked incomplete (nor is it when a page stops answering: `perf` is advisory).
+
+### Lighthouse (opt-in)
+
+`run --lighthouse` and `crawl --lighthouse` (or `lighthouse.enabled: true` in the config, [config.md](config.md#lighthouse)) run Lighthouse on each route after all page passes, one route at a time, on the same Chromium the run used. It adds scores and advice to the report. It never gates and never changes the exit code, and `baseline` never runs it.
+
+- **Install.** `lighthouse` is an optional peer of the CLI. It accepts Lighthouse 13.x from 13.8.0 (`>=13.8.0 <14`) and is tested with 13.8.0, which is the version to install: `npm i -D lighthouse@13.8.0`. Without it, `--lighthouse` exits 2 before any browser starts, with that line. Lighthouse 13.8.0 needs Node 22.19 or later, while Smokejumper needs only 22.18, which is one reason it is optional.
+- **What it does.** One Lighthouse run per route, not a median: scores vary between runs. The form factor is `lighthouse.formFactor` (`mobile`, the default, or `desktop`). The result goes on one page entry of the route: the narrowest viewport's for `mobile` and the widest's for `desktop`. `pages[].lighthouse` holds the four category scores (0 to 1, `null` when Lighthouse gave none) and up to five opportunities, the audits with the largest saving (`details.overallSavingsMs`, else the largest of the LCP, FCP and TBT savings, in ms). The whole Lighthouse result is `lighthouse/<key>.json` in the run directory with the URL credentials and sensitive query values replaced by `REDACTED`, and `report.html` has a `Lighthouse (advisory)` panel in its Performance tab. A page that did not load, a skipped pass and a flow pass get none. One route per distinct URL.
+- **Skips.** Each is a line in `report.warnings` and never a different exit code:
+  - `lighthouse: skipped: the browser was connected through SMOKEJUMPER_BROWSER_WS and SMOKEJUMPER_BROWSER_CDP_PORT is not set`: a connected browser needs its DevTools port from the environment ([cli.md](cli.md#environment-variables)). A browser the CLI launches gets a port of its own.
+  - `lighthouse: skipped: http.headers and http.credentials cannot be limited to the app's origin in a Lighthouse run`: Lighthouse's tab cannot send them to the app's origin only, so they would reach every third party.
+  - `lighthouse: skipped <n> route(s): the time budget ran out`: the routes left after `budget.maxMinutes`.
+  - `lighthouse: <route>: <first line of the error>`: a route whose run threw; the next route still runs.
+  - `lighthouse: skipped <route>: its sign-in state could not be passed to Lighthouse (<reason>)`: see below.
+  - A run that crashed, or had no page that loaded, has no Lighthouse and no warning.
+- **Sign-in.** Lighthouse opens its own tab in the browser's default context, apart from every context of the page passes. For a spec with `auth`, the cookies of its saved state are put in that context through the DevTools protocol before the route and cleared after it with `Storage.clearCookies`, which removes every cookie of that default context (on a browser you connected with `SMOKEJUMPER_BROWSER_WS`, your own cookies too). A state that holds `localStorage` cannot be passed: the route is skipped with `it holds localStorage`.
+- **Security.** With `--lighthouse` the browser listens on a loopback DevTools port (`--remote-debugging-port`) for the whole run, while every page pass runs, not only while Lighthouse does. The port has no authentication: any local process, and any user account on the machine, can connect to `127.0.0.1:<port>`, drive the browser and read the cookies of the signed-in contexts over the DevTools protocol. Chromium's Host and Origin checks stop web pages, not local processes. Do not use `--lighthouse` on a shared host or a CI runner other people can log in to. The port is not opened without the flag.
+
+## security
+
+Seven rules about what a page gives away or leaves open. Advisory: every finding has `source: 'security'` and `gating: false`, so it never fails a run. The check is passive. It reads the response headers, the requests the page made, the loaded DOM and the console of the page pass; it sends no request of its own and tries no attack. A finding here is something to look at, not a proof that the app can be broken into.
+
+| Rule | Severity | Fires when | Does not fire on |
+| --- | --- | --- | --- |
+| `secret-in-url` | high | A request URL, to any origin, holds a secret of a known shape (the kinds of `secret-in-page`, or a JWT) in its path or in a parameter. Or a parameter with a credential name goes to an origin that is not the page's and not in `apiOrigins`, with a value that is one token of 16 characters or more; under a name that ends in `password`, `passwd` or `pwd`, with any value but `true`, `false`, `yes`, `no`, `on`, `off` or one digit. A credential name is a whole name such as `key`, `apikey`, `auth`, `sig` or `sessionid`; or has `token`, `tokens`, `secret`, `password`, `passwd`, `pwd`, `passcode`, `jwt`, `bearer`, `credential`, `apikey` or `signature` as a word (`access_token`, `clientSecret`); or has `key` beside `service`, `role`, `master`, `stripe` or `user` (`service_role_key`). | A credential parameter sent to the app's own origin or an `apiOrigins` one; `code` and `state` of an OAuth redirect (only a JWT in them, on the app's own origin, is not reported; a secret of any other known shape in them is reported wherever it goes); values that are public by design (`code_challenge`, `nonce`, `sentry_key`, a `pk_live_`, `pk_test_` or `phc_` key, a Mapbox `pk.` token sent to `mapbox.com`, a Google key sent to a Google host); the signature of a presigned URL (S3, Google Storage, CloudFront, Azure) when it is 16 characters or more, though a secret of a known shape in one is still reported; page and idempotency tokens; names such as `author`, `design` or `keyword`. |
+| `secret-in-page` | high, medium for a Google API key | The HTML of the loaded page, inline scripts included, or a console message holds a PEM private key with its body, an AWS access key id, a GitHub token, a Stripe live secret key, a Slack token or a Google API key. | A JWT; a publishable or test-mode key; a key id that also stands in a `code` or `pre` marked `data-smokejumper-ignore`; a private key header with no key after it. |
+| `mixed-content` | high | An `https` page loads an `http:` URL (`src`, `srcset`, `poster`, `data`, a stylesheet, or a request it made), or has a form that posts to one (`action` or `formaction`). | An `http` page; a page whose CSP holds `upgrade-insecure-requests`, under which the browser asks over `https`; a loopback host (`localhost`, `*.localhost`, `127.x`, `[::1]`); a navigation of the page itself. |
+| `cookie-flags` | medium | A response of the page's origin sets a cookie with no `Secure` on `https`; or a cookie named like a session (`session`, `sid`, `token`, `auth`, `oauth`, `jwt`, `sso`) with no `HttpOnly` or no `SameSite` (`Lax`, `Strict` or `None`). | `HttpOnly` and `SameSite` of other names, and of CSRF cookies (`csrf`, `xsrf`); a cookie being deleted; a cookie a load balancer or CDN sets (`AWSALB*`, `AWSELB*`, `ARRAffinity*`, `ApplicationGatewayAffinity*`, `GCLB`, `__cf_bm`, `_cfuvid`, `cf_clearance`); a cookie of another origin. |
+| `missing-headers` | low | The document response lacks one of the five below. | See below. |
+| `open-cors` | medium | A response of the page's origin or an `apiOrigins` one sends `Access-Control-Allow-Origin: *` together with `Access-Control-Allow-Credentials: true`. | `*` with no credentials; an echoed request origin. |
+| `server-disclosure` | info | A response of the page's origin sends `X-Powered-By`, or a `Server` or `X-AspNet-Version` header with a version number. | `Server` with no version number. |
+
+`missing-headers` reads the last document response of the page and makes one finding per header:
+
+| Header id | Missing when | Not asked for |
+| --- | --- | --- |
+| `content-security-policy` | No `Content-Security-Policy` header and no CSP `meta` in the head (`-Report-Only` does not count). | With `--dev-server`. |
+| `frame-protection` | No `frame-ancestors` in the CSP header and no `X-Frame-Options`. | |
+| `x-content-type-options` | Not `nosniff`. | |
+| `strict-transport-security` | No `Strict-Transport-Security`. | On `http`, or with `--dev-server`. |
+| `referrer-policy` | No `Referrer-Policy` header and no `referrer` `meta`. | |
+
+The header rules check that a header is there, not how strong it is: `Strict-Transport-Security: max-age=0`, `Referrer-Policy: unsafe-url`, `X-Frame-Options: ALLOWALL` and `frame-ancestors *` count as set. A browser refuses `*` together with credentials, so `open-cors` points at a setting that does not do what it says rather than at an open door.
+
+Every finding has a target, which makes its fingerprint and its row, and a subject, which a suppression glob matches. Neither holds the route, a header value or a cookie value. The target starts with the rule id, so two rules never share a row.
+
+| Rule | Target after the rule id | Subject |
+| --- | --- | --- |
+| `secret-in-url` | the host and the parameter name (`api.example.com token`), or, for a secret in the path, the host, `/` and the kind (`api.example.com/jwt`) | the host |
+| `secret-in-page` | the kind, for example `aws-access-key-id` | the same |
+| `mixed-content` | the host, after `form ` for forms | the host |
+| `cookie-flags` | the cookie name | the same |
+| `missing-headers` | the header id | the same |
+| `open-cors` | `same-origin`, or the host of an `apiOrigins` response | the same |
+| `server-disclosure` | the header name, in lower case | the same |
+
+`mixed-content` and `open-cors` make one row per host or origin, not per file or path: the message gives the count and the first path.
+
+A message starts with the rule id: `secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED`, `cookie-flags: the cookie "sid" is set without HttpOnly and SameSite`. `details` is `{ ruleId, subject, devServer }`, plus `kind` for a secret and `missing` for a cookie.
+
+**What is printed.** The check keeps no header value and no cookie value. A URL in a message is its origin, its path and the one parameter at fault with the value removed. In that path, a run of 16 or more letters and digits with at least one of each becomes `REDACTED`, as does a segment of 20 or more characters with a `:`, and a segment of 24 or more characters of `A-Z`, `a-z`, `0-9`, `-` and `_` that holds upper case, lower case and a digit. A token of letters only, or one split by `-` and `_` that is shorter than that or lacks one of the three, is shown.
+
+A secret of a known shape (the kinds above, and JWTs) is masked to its first 4 characters and `…REDACTED`, or its part of a URL becomes `REDACTED`, in the reports, the request logs and the progress and warning lines of the CLI, whichever check quotes it, when it is written in one of these forms:
+
+- as it is, also right after an escape such as `\n` and before a long message is cut short;
+- cut short by a library, with `...` (axe) or `…` (Playwright's element previews in a flow error): a known prefix in front of the cut is masked from its fifth character to the cut, however far the cut stands from it, up to the longest length of the token (255 characters after `ghp_`, 82 after `github_pat_`, 64 after an AWS or Google key; a Stripe key, a Slack token and a JWT have no limit);
+- in a part of a URL, percent-encoded up to 3 times;
+- for a private key, with its line breaks real or written as `\n`, `\r`, `\u000a`, `\x0a`, `&#10;`, `%0A` or `<br>`, or with the whole key on one line.
+
+Every rule looks for a secret in the text as it was written, and the text is rewritten once: where two secrets overlap, or stand one after the other with a space, a line break, a comma, `=` or `/` between them, for example a private key that has no `END` line and the token that follows it, the two are masked together. With no separator, or with `_` or `-` (a character of the alphabet of a GitHub token, a JWT and a Slack token) between them, the token starts right after a character of the key body, and the adjacency rule under [Not recognised](#not-recognised) applies. A text is always masked before it is cut, so a secret across a cut is never shown. At most 8 MB of one string are searched, and the rest is not shown; the cut stands before a whole token and before the whole URL whose user info it would split (the text before that URL is kept, with or without whitespace), never inside the user info of one. Screenshots and traces show the page as it is, so a page whose only findings are `security` ones saves no trace.
+
+**Limits.** A page gets at most 20 `security` findings per rule and 60 in all; a warning says how many are not listed. A shown path is cut at 200 characters, a host at 260 and a parameter or cookie name at 80, and every string of `report.json` at 10,000, as are the URL, header, failure and initiator type strings of the request logs. A cut string ends with `…[+<n> characters #<hash>]`, so two long names stay apart; a cookie name that was cut no longer matches a suppression that spells it out. The text of an error in a note is cut at 500 characters, and a URL of more than 8,192 characters in the page's own DOM read is left out of `mixed-content`.
+
+The check does not fail a run. What it cannot read is a warning: a response, or a DOM read that gives no answer in 5 seconds or an unexpected one. A rule that throws is a warning that names it, and the other rules still report.
+
+A page that stops its own main thread (a loop that never ends) cannot answer any read. Every read of the page that a page pass makes (the list of links, the crop of a finding, the size of the page) is given 20 seconds. A check's `collect` and `evaluate` may be long on purpose (`broken-links` probes links), so when one is still running after 20 seconds the pass asks the page for a trivial read, and only a page that does not answer that within 20 seconds is stalled. When a page stalls, the pass closes it and writes one warning, `the page did not answer a read within 20 s (…); it was closed and its other reads were skipped`. Checks that read nothing from the page still report. So do `perf` and `security`: they are advisory, say in their warnings what they could not read, and report from the request log and the responses they hold, so a stall never makes either of them `incomplete` (D292; a plugin says so with `needsPage: false`). Every other check that could not finish its read (the one that stalled, and each that read the page after it: `overflow`, `a11y`, `broken-links` and `vitals`) is listed in the page pass's `incomplete`, as a check that threw is, so the page is not shown as clean: no finding of that check is reported for it, the run exits 3 when nothing gates (1 when something does), JUnit writes the check's testcase at that width as an `<error type="incomplete">`, and the stall warning comes first among the pass warnings in `report.json`, in the Warnings table of `summary.md` and in the Warnings panel of `report.html`; it is also printed as a warning line, not at `--verbose` only. The result does not depend on which timer fires first: a check that gives up on its own (axe after 15 s) is incomplete in the same way as one that waits for the stall bound. A page that only stalls on the list of links, the size of the page or the crop of a finding leaves every check complete, so it keeps exit 0. A page that is closed or that navigates answers a read with an error at once and is not a stall: a check that cannot finish because the page was closed is incomplete, with its own warning. A page that makes every read that returns an object or an array wait for ever (it gives `Object.prototype` a `then` method) is stalled too: the read that asks whether the page answers returns an array. A check that is still running after 30 times the read bound (10 minutes) while the page answers is stopped and counted incomplete, and all the checks of one page pass together are waited for 45 times the read bound (15 minutes). The screenshot, the page text and the crops are skipped, a trace that cannot be saved within the bound is dropped with a warning, and the run goes on to the next page. The flows of a spec are a separate pass: they run only the checks that read nothing from the page, and this bound is not applied to their steps.
+
+### Not recognised
+
+A secret written in one of these forms is not masked and not reported:
+
+- a private key split over joined script strings, over one element per line (as a code highlighter writes it), in a JSON array of lines, quoted with `> `, spaced out, base64-encoded, with a header line other than `Proc-Type` and `DEK-Info`, or whose line breaks are percent-encoded twice;
+- a PGP private key block;
+- a JWT with its dots written as `\u002e` or `&#46;`, wrapped over lines, split across strings, with an empty signature, or with its dots percent-encoded 4 times or more (a whole JWT with them encoded 1 to 3 times is masked; one that a library cut short with `...` or `…` and whose dots are percent-encoded, even once (`%2E`), is printed);
+- a Slack token with its dashes written as `\u002d`; a GitHub token with a letter written as an escape (`\u0067` for `g`) or its `_` written as `&#95;`; a `ghs_` token over 255 characters; a JWT that starts inside a `ghs_` token (when enough characters stand before it for the token to be one, the token is masked up to the JWT's first dot and the rest of the JWT is printed; when not, all of it is printed); a Slack `xapp-` app token, a kind that is not covered;
+- the password of a URL (user info) when it holds a `'`; when it is written raw with a `/`, `?` or `#` in it (`https://ci:pa/ss@host`, which is not a valid URL: percent-encoded, `pa%2Fss`, it is hidden; D302, P26); when the URL is percent-encoded outside a parameter value (`https%3A%2F%2Fuser%3Apw%40host`; as the value of a parameter it is masked); or when its slashes are escaped (`https:\/\/user:pw@host`, as the `json_encode` of PHP writes them);
+- a secret that is base64-encoded in the page or in a console message. A secret that is percent-encoded in them is masked in what is printed, but `secret-in-page` does not report it;
+- a cut token with more characters between its prefix and the cut than its longest length (a token with other characters stuck to it before the cut);
+- a shape right after a character of its own alphabet: such a character before it ends the run of a longer word, so `x_ghp_…`, `Bearer-eyJ…`, `tokenghp_…`, `k-AIza…`, `t-xoxb-…` and `9AKIA…` are read as part of one word and printed. The alphabets are `A-Z0-9` for an AWS key id, `A-Za-z0-9_` for a GitHub token and a Stripe key, `A-Za-z0-9-` for a Slack token and `A-Za-z0-9_-` for a Google key and a JWT. An AWS key id, a GitHub token and a Google key are not recognised either when such a character follows them: `ghp_…_old`, and a Google key followed by `-`, `_` or a letter.
+
+A secret with no known shape is recognised only by its name, as a parameter or as the user info of a URL. One written as JSON or as a header line (`Authorization: Bearer …`) is not recognised, and a token in the path of a URL is shortened only in the messages of `security` findings, not where another check or the request log quotes the URL.
+
+Suppress for one route with `checks.security.ignore` in its spec: `<rule>` or `<rule> <subject glob>`, for example `secret-in-page google-api-key` ([specs.md](specs.md#securityignore-rule-ids)). Switch the whole check, or one rule, off for every page with `checks.security` in the config ([config.md](config.md#checks)). With `--dev-server` the check does not ask for a CSP or HSTS; `details.devServer` says so.
 
 ## Known limitations
 
+- `security` sees page passes only: the cookies and responses of a sign-in flow are not read.
+- `mixed-content`, the `Secure` half of `cookie-flags` and `strict-transport-security` fire on `https` only, so a run against `http://localhost` cannot report them.
+- A key that is public by design (a Google browser key, a Firebase web config) still fires `secret-in-page`, at `medium`; suppress it in the spec.
+- `secret-in-page` scans the loaded DOM, not the bytes the server sent: a shadow root is not scanned, only the first 2 MB of HTML and the first 500 console messages are (20,000 characters of each, 2 MB in all).
+- The forms of a secret that are neither masked nor reported are listed under [Not recognised](#not-recognised).
+- WebSocket URLs (`ws:`, `wss:`) are not read by `secret-in-url` or `mixed-content`.
+- Chromium asks over `https` for an `http:` image, audio or video by itself; `mixed-content` reports the URL in the page all the same.
+- A server that echoes the request's origin back with credentials is not reported by `open-cors`: a passive reader cannot tell it from an allow list.
+- A baseline entry for `cookie-flags` is per cookie name, so it also covers a flag the cookie loses later.
 - A broken image preloaded by a `<Link>` prefetch can be reported on the linking route (D96, under failed-requests).
 - Overflow is horizontal only (D21).
 - A crawl never clicks, types or submits (D26), so a bug that only a click triggers needs a spec flow (`run` runs flows; see [ai.md](ai.md)).

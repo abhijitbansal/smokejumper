@@ -48,10 +48,7 @@ export function redactTyped(text: string): string {
   return redactRejectedUserInfo(redactText(text)).replace(BARE_USER_INFO, 'REDACTED@');
 }
 
-/** The first line of an error message, or `unknown error` when it has none (`''.split('\n')[0]` is `''`, which `??` keeps). */
-export function firstLine(message: string): string {
-  return message.split('\n')[0] || 'unknown error';
-}
+export { firstLine } from './first-line';
 
 /**
  * One line of text that a terminal or a CI log reads as plain text. A value from a report or a diff may hold a

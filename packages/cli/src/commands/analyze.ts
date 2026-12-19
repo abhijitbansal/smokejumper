@@ -1,0 +1,335 @@
+import { readFile, realpath } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import type { Command } from 'commander';
+import { analysisAnswerJsonSchema, redactDeep, redactText, ReportSchema, validateAnalysisAnswer, type Report, type StoredAnomaly } from '@smokejumper/core';
+import { renderAnomaliesMarkdown, renderHtml, spliceAnomalies } from '@smokejumper/report';
+import { loadConfig, loadSpecs } from '@smokejumper/spec';
+import { pickCompareRun } from '../analyze/compare';
+import { buildStats, renderFlagTable } from '../analyze/flags';
+import { buildAnalysisPack, readAnalysisPack, renderAnalysisPackMarkdown, type PackRead } from '../analyze/pack';
+import { readRunPages } from '../analyze/read-run';
+import type { AnalysisStats, CompareHow, CompareResult, PageStats } from '../analyze/types';
+import type { Io } from '../io';
+import { firstLine, plainLine } from '../text';
+import { resolveRunArg, type RunLookup } from './run-ref';
+import { buildReportExtras, loadExtrasSources } from './report-extras';
+import { runRoutes, runWidths } from './review-pack';
+import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { listRuns } from './runs';
+import { guarded, type GlobalOptions } from './shared';
+
+/** How many of the newest runs are read to find the run to compare with. */
+export const COMPARE_SCAN_LIMIT = 200;
+const NOT_ANALYZED_SHOWN = 20;
+
+export interface AnalyzeOptions extends GlobalOptions {
+  /** `--compare <run>`: the run; `--no-compare`: false */
+  compare?: string | false;
+  print?: boolean;
+  ingest?: string;
+  /** both --compare and --no-compare were typed */
+  compareConflict?: boolean;
+  /** `--compare` was typed (Commander keeps only the last of the two flags that share a key) */
+  compareTyped?: boolean;
+  /** `--no-compare` was typed */
+  noCompareTyped?: boolean;
+}
+
+/** Commander keeps the last of `--compare <run>` and `--no-compare` (they share a key), so the raw arguments say what was typed. */
+const compareTyped = (rawArgs: readonly string[]): boolean => rawArgs.some((arg) => arg === '--compare' || arg.startsWith('--compare='));
+const noCompareTyped = (rawArgs: readonly string[]): boolean => rawArgs.includes('--no-compare');
+
+/** Both were typed. */
+export function compareFlagConflict(rawArgs: readonly string[]): boolean {
+  return noCompareTyped(rawArgs) && compareTyped(rawArgs);
+}
+
+interface CompareInput {
+  run: CompareResult['run'];
+  how: CompareHow;
+  pages: PageStats[];
+}
+
+/** The run to compare with, or why there is none; `label` is what the line on stderr names for a run named with `--compare`. */
+type Compared = { ok: true; input: CompareInput | null; note: string; label: string | null } | { ok: false; code: number };
+
+const NO_COMPARE_NOTE = 'comparison switched off (--no-compare)';
+const OUTSIDE_NOTE = 'the run directory is outside the runs directory; name one with --compare';
+const NO_EARLIER_NOTE = 'no earlier run to compare with; name one with --compare';
+
+const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
+
+async function sameDirectory(a: string, b: string): Promise<boolean> {
+  if (a === b) return true;
+  try {
+    return (await realpath(a)) === (await realpath(b));
+  } catch {
+    return false;
+  }
+}
+
+const compareRunOf = (report: Report, ref: string | null): CompareResult['run'] => ({
+  id: report.run.id,
+  ref,
+  command: report.run.command ?? report.run.mode,
+  baseURL: report.run.baseURL,
+  startedAt: report.run.startedAt,
+});
+
+/** The pages of a compare run: its warnings carry the prefix `compare run: `. */
+async function comparePagesOf(dir: string, report: Report, warn: (text: string) => void): Promise<PageStats[]> {
+  const read = await readRunPages(dir, report);
+  for (const text of read.warnings) warn(`compare run: ${text}`);
+  return read.pages;
+}
+
+async function compareByFlag(run: Extract<RunLookup, { ok: true }>, ref: string, options: AnalyzeOptions, io: Io, warn: (text: string) => void): Promise<Compared> {
+  const found = await resolveRunArg(io, options, ref, 'report.json');
+  if (!found.ok) return { ok: false, code: usageError(io, `--compare: ${found.message}`) };
+  if (await sameDirectory(found.dir, run.dir)) return { ok: false, code: usageError(io, '--compare names the run being analyzed') };
+  const read = await readReport(found.dir);
+  if ('error' in read) return { ok: false, code: usageError(io, `--compare: ${read.error}`) };
+  const report = redactDeep(read.report);
+  const pages = await comparePagesOf(found.dir, report, warn);
+  return { ok: true, input: { run: compareRunOf(report, found.ref), how: 'flag', pages }, note: '', label: found.ref ?? found.dir };
+}
+
+async function compareByDefault(run: Extract<RunLookup, { ok: true }>, report: Report, warn: (text: string) => void): Promise<Compared> {
+  if (run.id === null) return { ok: true, input: null, note: OUTSIDE_NOTE, label: null };
+  const scan = await listRuns(run.runsDir, { limit: COMPARE_SCAN_LIMIT });
+  for (const text of scan.warnings) warn(text);
+  const picked = pickCompareRun({ id: run.id, name: run.name, command: report.run.command ?? report.run.mode, baseURL: report.run.baseURL }, scan.runs);
+  if (picked === null) return { ok: true, input: null, note: NO_EARLIER_NOTE, label: null };
+  const read = await readReport(picked.entry.dir);
+  if ('error' in read) {
+    warn(`compare run ${picked.entry.ref}: ${read.error}`);
+    return { ok: true, input: null, note: `the earlier run ${picked.entry.ref} could not be read`, label: null };
+  }
+  const earlier = redactDeep(read.report);
+  const pages = await comparePagesOf(picked.entry.dir, earlier, warn);
+  return { ok: true, input: { run: compareRunOf(earlier, picked.entry.ref), how: picked.how, pages }, note: '', label: null };
+}
+
+function chooseCompare(run: Extract<RunLookup, { ok: true }>, report: Report, options: AnalyzeOptions, io: Io, warn: (text: string) => void): Promise<Compared> {
+  if (options.compare === false) return Promise.resolve({ ok: true, input: null, note: NO_COMPARE_NOTE, label: null });
+  if (typeof options.compare === 'string') return compareByFlag(run, options.compare, options, io, warn);
+  return compareByDefault(run, report, warn);
+}
+
+/** The one line of stderr that says what was compared. */
+function comparedLine(compared: Extract<Compared, { ok: true }>, stats: AnalysisStats): string {
+  const input = compared.input;
+  if (input === null) return `not compared: ${plainLine(compared.note)}`;
+  const ref = plainLine(input.run.ref ?? input.run.id);
+  switch (input.how) {
+    case 'group':
+      return `compared with ${ref} (the previous run of group ${plainLine(stats.run.name ?? '')})`;
+    case 'command-and-base-url':
+      return `compared with ${ref} (the previous ${plainLine(stats.run.command)} of ${plainLine(stats.run.baseURL)})`;
+    case 'flag':
+      return `compared with ${plainLine(compared.label ?? ref)} (--compare)`;
+  }
+}
+
+/** The purpose of each route, from the spec files of the project; a failure is a warning and an empty map. A crawl has no config, which is no warning. */
+async function loadPurposes(io: Io, options: AnalyzeOptions, warn: (text: string) => void): Promise<Map<string, string>> {
+  const purposes = new Map<string, string>();
+  try {
+    const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
+    if (config === null) return purposes;
+    const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
+    if (loaded.errors.length > 0) warn(`${loaded.errors.length} spec file(s) in ${config.specsDir} are invalid and were not read: their purposes are not in the pack`);
+    for (const spec of [...loaded.specs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
+      if (!purposes.has(spec.frontmatter.route)) purposes.set(spec.frontmatter.route, redactText(spec.frontmatter.purpose));
+    }
+    return purposes;
+  } catch (e) {
+    // redacted: a config error can name a URL with user info or a token
+    warn(`purposes left out of the pack: ${redactText(firstLine((e as Error).message))}`);
+    return new Map();
+  }
+}
+
+const json = (value: unknown): string => `${JSON.stringify(redactDeep(value), null, 2)}\n`;
+
+const MAX_ERRORS_SHOWN = 50;
+const SEVERITY_RANK: Record<StoredAnomaly['severity'], number> = { high: 0, medium: 1, low: 2 };
+
+/** The anomalies by severity, high first, then in the order of the answer (`sort` is stable). */
+const bySeverity = (anomalies: readonly StoredAnomaly[]): StoredAnomaly[] => [...anomalies].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
+
+/**
+ * `analyze --ingest <file>`: redacts the answer an agent wrote, then checks it against the answer schema, the run (its routes
+ * and widths) and the cite list that `analysis/pack.json` froze (not the statistics, which may have changed since), and adds
+ * it to `report.json` as `analysis`, in place of any earlier one. Every other key is written back as it was read. `summary.md`
+ * gets the block spliced in when the run has one, `report.html` is rendered again, and `junit.xml` and the exit code of the run
+ * are never touched: the analysis never gates (D269). Nothing is written when the answer is not accepted.
+ */
+async function ingestAnalysis(dir: string, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: AnalyzeOptions): Promise<number> {
+  const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
+  let text: string;
+  try {
+    text = await readFile(answerFile, 'utf8');
+  } catch (e) {
+    return usageError(io, `cannot read ${plainLine(answerFile)}: ${plainLine(firstLine((e as Error).message))}`);
+  }
+  let answer: unknown;
+  try {
+    answer = JSON.parse(text);
+  } catch (e) {
+    return usageError(io, `${plainLine(answerFile)} ${notJson(text, e)}`);
+  }
+  const packFile = join(dir, 'analysis', 'pack.json');
+  let pack: PackRead;
+  try {
+    pack = await readAnalysisPack(dir);
+  } catch (e) {
+    // a pack.json that exists and cannot be read (a permission, a directory): "run analyze first" would not cure it
+    return usageError(io, `cannot read ${plainLine(packFile)}: ${plainLine(firstLine((e as Error).message))}`);
+  }
+  if (!pack.ok) {
+    return usageError(
+      io,
+      pack.reason === 'missing'
+        ? `run "smokejumper analyze" for this run first: ${plainLine(join(dir, 'analysis'))} has no pack.json`
+        : `${plainLine(packFile)} is not an analysis pack; run "smokejumper analyze" for this run again`,
+    );
+  }
+  // Redact before checking: redaction lengthens text ("?key=1" becomes "?key=REDACTED"), and the limits of the answer
+  // apply to the text as it is stored, so an over-long field is a normal answer error and not a failure at the write.
+  const checked = validateAnalysisAnswer(redactDeep(answer), { routes: runRoutes(report), widths: runWidths(report), citable: pack.citable });
+  if (!checked.ok) {
+    const shown = checked.errors.slice(0, MAX_ERRORS_SHOWN).map((x) => `\n  ${plainLine(x)}`).join('');
+    const more = checked.errors.length - MAX_ERRORS_SHOWN;
+    return usageError(io, `${plainLine(answerFile)} is not a valid analysis answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
+  }
+  const analysis = {
+    reviewer: checked.answer.reviewer,
+    ingestedAt: new Date().toISOString(),
+    // pack.json is input too (a downloaded artifact, a hand edit): its text is redacted like the answer's
+    compare: pack.compare === null ? null : redactText(pack.compare),
+    anomalies: bySeverity(checked.answer.anomalies),
+  };
+  const next = { ...raw, analysis };
+  const files: Array<readonly [string, string]> = [];
+  // summary.md is read before anything is written, so a summary that cannot be read stops the ingest with nothing changed
+  let summary: string | null = null;
+  try {
+    summary = await readRunFile(dir, 'summary.md');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
+  }
+  if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
+  // the page keeps its Network tab and its reference bands: the extras are read again from the run folder and the project as they are now
+  const parsed = ReportSchema.parse(next) as Report;
+  files.push(['report.html', renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)))]);
+  // report.json last: it is the report, and the file that is replaced only after the others were
+  files.push(['report.json', `${JSON.stringify(next, null, 2)}\n`]);
+  const written = await writeRunFiles(dir, '', files);
+  if (!written.ok) return usageError(io, written.message);
+  // after the write: a failed write must not leave a claim of what was added
+  if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
+  io.out(`${join(dir, 'report.html')}\n`);
+  return 0;
+}
+
+/**
+ * `smokejumper analyze [run]`: reads the request logs of a run (files only: no browser, no network, no model, D269), computes
+ * the statistics, compares them with an earlier run and writes `<run>/analysis/stats.json`, and, without `--print`, the pack an
+ * agent's model reads (`pack.md`, `pack.json`, `anomalies.schema.json`). It never changes the exit code of the run.
+ * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnalysis`).
+ * Exit 0, or 2 for a bad flag, a run that cannot be read, one with no page to analyze or an answer that is not accepted.
+ */
+export async function runAnalyze(runArg: string | undefined, options: AnalyzeOptions, io: Io): Promise<number> {
+  return guarded(io, options, async () => {
+    // every flag problem is named in one run, so an agent that passed two wrong flags fixes both at once
+    const flagProblems: string[] = [];
+    if (options.compareConflict === true) flagProblems.push('--compare cannot be combined with --no-compare');
+    if (options.ingest !== undefined) {
+      const typed = [
+        ['--print', options.print === true],
+        ['--compare', options.compareTyped === true || typeof options.compare === 'string'],
+        ['--no-compare', options.noCompareTyped === true || options.compare === false],
+      ] as const;
+      for (const [flag, isTyped] of typed) {
+        if (isTyped) flagProblems.push(`--ingest cannot be combined with ${flag}: it attaches an answer, it does not compute statistics`);
+      }
+    }
+    if (flagProblems.length > 0) {
+      for (const problem of flagProblems) io.err(`error: ${problem}\n`);
+      return 2;
+    }
+
+    const run = await resolveRunArg(io, options, runArg, 'report.json');
+    if (!run.ok) return usageError(io, run.message);
+    // the pack names this path in a shell block and in lines of pack.md: a newline would break them
+    const dirProblem = runDirProblem(run.dir);
+    if (dirProblem !== null) return usageError(io, dirProblem);
+    const read = await readReport(run.dir);
+    if ('error' in read) return usageError(io, read.error);
+    // a report is input: what reaches the statistics and the pack is redacted again
+    const report = redactDeep(read.report);
+    if (options.ingest !== undefined) return ingestAnalysis(run.dir, report, read.raw, options.ingest, io, options);
+
+    const warn = (text: string): void => io.err(`warning: ${plainLine(text)}\n`);
+    const analyzed = await readRunPages(run.dir, report);
+    if (analyzed.pages.length === 0) {
+      const shown = analyzed.notAnalyzed.slice(0, NOT_ANALYZED_SHOWN).map((n) => `\n  ${plainLine(n.route)} at ${n.viewport}: ${plainLine(n.reason)}`);
+      const more = analyzed.notAnalyzed.length - NOT_ANALYZED_SHOWN;
+      return usageError(io, `no page pass with a request log to analyze in ${plainLine(run.dir)}${shown.join('')}${more > 0 ? `\n  and ${more} more` : ''}`);
+    }
+    for (const text of analyzed.warnings) warn(text);
+
+    const compared = await chooseCompare(run, report, options, io, warn);
+    if (!compared.ok) return compared.code;
+
+    const stats = buildStats({
+      report,
+      name: run.name,
+      ref: run.ref,
+      pages: analyzed.pages,
+      notAnalyzed: analyzed.notAnalyzed,
+      compare: compared.input,
+      ...(compared.input === null ? { compareNote: compared.note } : {}),
+    });
+    const print = options.print === true;
+    const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, warn);
+
+    const analysisDir = join(run.dir, 'analysis');
+    const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];
+    if (!print) {
+      const pack = buildAnalysisPack(stats, run.dir, purposes);
+      files.push(
+        ['pack.md', renderAnalysisPackMarkdown(pack, stats)],
+        ['pack.json', json(pack)],
+        ['anomalies.schema.json', JSON.stringify(analysisAnswerJsonSchema(), null, 2)],
+      );
+    }
+    // a run folder is input: the files go through temporary files and renames, never through a link (D270)
+    // the pack tells the agent to write analysis/answer.json: a link planted there would make that write leave the run (D272)
+    const written = await writeRunFiles(run.dir, 'analysis', files, print ? [] : ['answer.json']);
+    if (!written.ok) return usageError(io, written.message);
+    for (const path of written.removed) io.err(removedAnswerWarning(path));
+    if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));
+    if (options.quiet !== true) io.err(`${comparedLine(compared, stats)}\n`);
+    io.out(`${join(analysisDir, print ? 'stats.json' : 'pack.md')}\n`);
+    return 0;
+  });
+}
+
+export function register(program: Command, io: Io, setCode: (code: number) => void): void {
+  program
+    .command('analyze')
+    .description('compute network and performance statistics for a run, compare them with an earlier run, and write a pack for an agent to find anomalies')
+    .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
+    .option('--compare <run>', 'the run to compare with (default: the previous run of the same group, else of the same command and base URL)')
+    .option('--no-compare', 'do not compare with another run')
+    .option('--print', 'print the flagged items and write stats.json only, with no pack')
+    .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory anomalies section (replaces an earlier one), instead of computing statistics")
+    .action(async (run: string | undefined, _opts: AnalyzeOptions, cmd: Command) => {
+      // `rawArgs` is set by every parse and is missing from Commander's typings
+      const typed = (program as Command & { rawArgs: string[] }).rawArgs;
+      const flags = { compareConflict: compareFlagConflict(typed), compareTyped: compareTyped(typed), noCompareTyped: noCompareTyped(typed) };
+      setCode(await runAnalyze(run, { ...cmd.optsWithGlobals<AnalyzeOptions>(), ...flags }, io));
+    });
+}

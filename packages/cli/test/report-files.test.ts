@@ -1,10 +1,10 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { failWithPartialReport, writeReportFiles } from '../src/commands/shared';
 import { fakeIo } from './fake-io';
 import { tempProject } from './helpers';
-import { richReport } from './report-fixture';
+import { richReport, sheetExtras, sheetReport } from './report-fixture';
 
 describe('writeReportFiles', () => {
   it('writes the four report files into the run directory', async () => {
@@ -17,6 +17,21 @@ describe('writeReportFiles', () => {
     const dir = await tempProject();
     await expect(writeReportFiles(join(dir, 'missing'), richReport(), {}, 'smokejumper/specs')).rejects.toMatchObject({ code: 'ENOENT' });
   });
+
+  it('writeReportFiles puts the extras in the page', async () => {
+    const dir = await tempProject();
+    await writeReportFiles(dir, sheetReport(), {}, 'smokejumper/specs', sheetExtras());
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(html).toContain('Requests by page');
+    expect(html).toContain('<td class="n">31</td>');
+    expect(html).not.toContain('No request-log summary is available for this report.');
+    // control: without extras the page says it has no summary
+    const bare = await tempProject();
+    await writeReportFiles(bare, sheetReport(), {}, 'smokejumper/specs');
+    const without = await readFile(join(bare, 'report.html'), 'utf8');
+    expect(without).toContain('No request-log summary is available for this report.');
+    expect(without).not.toContain('Requests by page');
+  });
 });
 
 describe('failWithPartialReport', () => {
@@ -28,6 +43,13 @@ describe('failWithPartialReport', () => {
     await expect(failWithPartialReport(f.io, dir, richReport(), {}, 'smokejumper/specs', crash)).rejects.toBe(crash);
     expect((await readdir(dir)).sort()).toEqual(['junit.xml', 'report.html', 'report.json', 'summary.md']);
     expect(f.stderr()).toBe(`partial report (3 page passes before the run stopped): ${join(dir, 'report.html')}\n`);
+  });
+
+  it('the partial report carries the extras too', async () => {
+    const dir = await tempProject();
+    const f = fakeIo(dir);
+    await expect(failWithPartialReport(f.io, dir, sheetReport(), {}, 'smokejumper/specs', crash, sheetExtras())).rejects.toBe(crash);
+    expect(await readFile(join(dir, 'report.html'), 'utf8')).toContain('Requests by page');
   });
 
   it('a failed write is a warning and never replaces the original reason', async () => {

@@ -1,4 +1,4 @@
-import { firstLine } from './text';
+import { firstLine } from './first-line';
 
 /**
  * Loads the CLI and starts it. A load that rejects (a missing chunk or dependency of a broken install) and a `main`

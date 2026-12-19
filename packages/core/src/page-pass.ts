@@ -1,12 +1,16 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { Browser, BrowserContext, Page, Request as PwRequest } from 'playwright';
+import type { Browser, BrowserContext, Page } from 'playwright';
 import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesExcludeGlobs,type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
 import { captureAriaSnapshot } from './aria';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
+import type { PerfContext } from './perf';
+import { STALL_WARNING_PREFIX } from './pass-warnings';
 import { redactText } from './redact';
+import { recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
+import type { SecurityContext } from './security';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -27,8 +31,49 @@ export const DEFAULT_EXCLUDES = ['**/logout*', '**/log-out*', '**/signout*', '**
 export const SNAPSHOT_MAX_CHARS = 50_000;
 export const SNAPSHOT_TIMEOUT_MS = 10_000;
 
+/** The full-page screenshot is cut at this height (px) and given this long to take. */
+export const FULL_PAGE_MAX_HEIGHT = 12_000;
+export const FULL_PAGE_TIMEOUT_MS = 15_000;
+
 export const MAX_CROPS = 20;
 const CROP_PADDING = 16;
+
+/**
+ * The most one read of the page may take (D291). A page that stops its own main thread answers no read at all, and a
+ * read through Playwright has no limit of its own, so each read of the pass (the links, a crop, the size of the page) is
+ * raced against this. A check's `collect` and `evaluate` may legitimately be long (links are probed), so after this long
+ * a trivial read of the page is asked for, and only the lack of an answer to that, within this time, is a stall.
+ */
+export const READ_TIMEOUT_MS = 20_000;
+
+class ReadTimeout extends Error {}
+/** A wait that ended without a stall: the page was closed, or a check is still running after `phaseMs` on a page that answers. */
+class GaveUp extends Error {}
+
+/** A check's `collect` or `evaluate` is waited for this many read bounds while the page answers (10 minutes at 20 s). */
+const PHASE_ROUNDS = 30;
+/**
+ * All the checks of one page pass together are waited for this many read bounds while the page answers (15 minutes at 20 s),
+ * so that a page that makes every check wait its `PHASE_ROUNDS` cannot hold a run for the sum of them.
+ */
+const PASS_ROUNDS = 45;
+
+/**
+ * `work`, or a `ReadTimeout` when it has not ended within `ms`. The page keeps running `work` (a stalled thread cannot be
+ * told to stop), so the caller closes the page; a rejection that comes after the limit is dropped here.
+ */
+async function bounded<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new ReadTimeout('no answer')), ms);
+  });
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export interface PagePassInput {
   browser: Browser;
@@ -51,12 +96,20 @@ export interface PagePassInput {
   linkOrigins?: string[];
   /** The pass belongs to a crawl: a landing hint names the start URL, not `baseURL` (D228). */
   crawl?: boolean;
+  /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
+  signInAgain?: string;
+  /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
+  fullPage?: boolean;
+  /** Thresholds and whether this is the widest pass of the page, handed to the `perf` check. Absent: the check uses `DEFAULT_PERF`. */
+  perf?: PerfContext;
+  /** The rule switches handed to the `security` check. Absent: every rule is on. */
+  security?: SecurityContext;
   devServer: boolean;
   links: LinkStatusCache;
   excludes: string[];
   runDir: string;
   key: string;
-  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number };
+  timeouts?: { navigationMs?: number; networkIdleMs?: number; settleMs?: number; readMs?: number; phaseMs?: number; passMs?: number; traceMs?: number };
   onContext?: (context: BrowserContext) => Promise<void>;
 }
 
@@ -65,16 +118,6 @@ export interface PagePassResult {
   findings: RunOutcome['findings'];
   links: string[];
   warnings: string[];
-}
-
-export interface RequestLogEntry {
-  method: string;
-  url: string;
-  status?: number;
-  resourceType: string;
-  failure?: string;
-  phase: string;
-  ms?: number;
 }
 
 export function suppressionsFor(config: ChecksConfig | undefined, id: string): Suppression[] {
@@ -87,38 +130,6 @@ export function suppressionsFor(config: ChecksConfig | undefined, id: string): S
 /** `checks.duplicate-requests.crossOrigin` of a spec: count requests to other origins too (default: no). */
 export function duplicateCrossOriginFor(config: ChecksConfig | undefined): boolean {
   return config?.['duplicate-requests']?.crossOrigin === true;
-}
-
-export function recordRequests(page: Page, phase: () => string = () => 'load'): RequestLogEntry[] {
-  const log: RequestLogEntry[] = [];
-  const entries = new Map<PwRequest, { entry: RequestLogEntry; t0: number }>();
-  page.on('request', (req) => {
-    const entry: RequestLogEntry = {
-      method: req.method(),
-      // the request log is a run artifact people upload: a credential in a URL must not reach it (D178)
-      url: redactText(req.url()),
-      resourceType: req.resourceType(),
-      phase: phase(),
-    };
-    entries.set(req, { entry, t0: Date.now() });
-    log.push(entry);
-  });
-  page.on('response', (res) => {
-    const e = entries.get(res.request());
-    if (e) e.entry.status = res.status();
-  });
-  page.on('requestfinished', (req) => {
-    const e = entries.get(req);
-    if (e) e.entry.ms = Date.now() - e.t0;
-  });
-  page.on('requestfailed', (req) => {
-    const e = entries.get(req);
-    if (e) {
-      e.entry.failure = req.failure()?.errorText ?? 'failed';
-      e.entry.ms = Date.now() - e.t0;
-    }
-  });
-  return log;
 }
 
 export async function cropFinding(page: Page, selector: string, file: string): Promise<boolean> {
@@ -149,6 +160,12 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
   const navigationMs = input.timeouts?.navigationMs ?? 30_000;
   const networkIdleMs = input.timeouts?.networkIdleMs ?? 5000;
   const settleMs = input.timeouts?.settleMs ?? 500;
+  const readMs = input.timeouts?.readMs ?? READ_TIMEOUT_MS;
+  const phaseMs = input.timeouts?.phaseMs ?? PHASE_ROUNDS * readMs;
+  const passMs = input.timeouts?.passMs ?? PASS_ROUNDS * readMs;
+  const passUntil = started + passMs;
+  // saving a trace of a healthy page can take longer than one read, so it has a bound of its own
+  const traceMs = input.timeouts?.traceMs ?? Math.max(readMs, READ_TIMEOUT_MS);
   const viewport = viewportFor(input.width);
   const excludes = [...DEFAULT_EXCLUDES, ...input.excludes];
   const origin = new URL(input.url).origin;
@@ -173,10 +190,12 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     // discarded attempt never reaches a check's findings or the request log (D139).
     const startAttempt = async (): Promise<{
       page: Page;
-      requestLog: RequestLogEntry[];
+      recorder: RequestRecorder;
       sessions: Array<{ plugin: CheckPlugin; session: CheckSession }>;
     }> => {
       const attemptPage = await context.newPage();
+      // the recorder comes first: a check reads this attempt's log through `requests` once collect() runs
+      const attemptRecorder = recordRequests(attemptPage);
       const attemptSessions: Array<{ plugin: CheckPlugin; session: CheckSession }> = input.checks.map((plugin) => ({
         plugin,
         session: plugin.create({
@@ -191,9 +210,11 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           excludes,
           ...(input.apiOrigins ? { apiOrigins: input.apiOrigins } : {}),
           ...(duplicateCrossOriginFor(input.checksConfig) ? { duplicateCrossOrigin: true } : {}),
+          requests: () => attemptRecorder.entries,
+          ...(input.perf ? { perf: input.perf } : {}),
+          ...(input.security ? { security: input.security } : {}),
         }),
       }));
-      const attemptLog = recordRequests(attemptPage);
       // a check whose setup threw is dropped from this attempt and counted incomplete (D140, D207)
       const ready: Array<{ plugin: CheckPlugin; session: CheckSession }> = [];
       for (const entry of attemptSessions) {
@@ -204,7 +225,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           noteThrown(entry.plugin.id, 'setup', e);
         }
       }
-      return { page: attemptPage, requestLog: attemptLog, sessions: ready };
+      return { page: attemptPage, recorder: attemptRecorder, sessions: ready };
     };
 
     /** Checks that threw: the page may not be called clean for them (D140). */
@@ -214,7 +235,57 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       incomplete.add(checkId);
     };
 
-    let { page, requestLog, sessions } = await startAttempt();
+    let { page, recorder, sessions } = await startAttempt();
+    /**
+     * A page that gave no answer to a read within `readMs` is stuck (a loop on its main thread): every other read would
+     * wait behind it too. It is closed, which ends what is pending, and the rest of the pass reads nothing from it. A
+     * warning says so. Every check that needs the page and could not finish is `incomplete`, as one that threw is (D140,
+     * D291, D292): the one that stalled, and each one that needs the page and runs after it. A check that says it needs no
+     * page (`needsPage: false`) is not, and is asked for what it holds. The exit code follows the rule for `incomplete`.
+     */
+    let stalled = false;
+    /** Checks whose `collect` did not finish: their `evaluate` would work from half a read, so it is not called. */
+    const unread = new Set<string>();
+    const unfinished = (checkId: string): void => {
+      incomplete.add(checkId);
+      unread.add(checkId);
+    };
+    /** The check cannot finish without a live page: it reads the page itself, and does not say it can do without (D292). */
+    const needsPage = (plugin: CheckPlugin): boolean => plugin.needsPage ?? !plugin.listener;
+    /**
+     * `work` (a check's phase, a read), bounded by the page's answers and not by its own length: a check may take long
+     * (it probes links, it waits to settle). When `work` is still pending after `readMs`, a trivial read of the page is
+     * asked for, one that returns an array, as a check's reads do. An answer, or an error that is no hang (the page is
+     * navigating), means the wait goes on; none within `readMs` is a stall and throws `ReadTimeout`. A page that is
+     * closed, a wait of `phaseMs` for this check, or one of `passMs` for the whole pass, that the page keeps answering,
+     * throws `GaveUp`.
+     */
+    const guarded = async <T>(work: Promise<T>): Promise<T> => {
+      const until = Date.now() + phaseMs;
+      for (;;) {
+        try {
+          return await bounded(work, readMs);
+        } catch (e) {
+          if (!(e instanceof ReadTimeout)) throw e;
+          if (page.isClosed()) throw new GaveUp('the page was closed while the check ran');
+          // An array: Playwright waits for a result that has a `then` method, and a page can give every object, or every
+          // array, one. A read that returns a plain value would answer on such a page while every read of a check hangs.
+          const stuck = await bounded(page.evaluate(() => [0]), readMs).then(
+            () => false,
+            (error: unknown) => error instanceof ReadTimeout,
+          );
+          if (stuck) throw e;
+          if (Date.now() >= passUntil) throw new GaveUp(`the page pass did not finish within ${passMs / 1000} s although the page answers`);
+          if (Date.now() >= until) throw new GaveUp(`the check did not finish within ${phaseMs / 1000} s although the page answers`);
+        }
+      }
+    };
+    const stall = async (what: string): Promise<void> => {
+      if (stalled) return;
+      stalled = true;
+      warnings.push(`${STALL_WARNING_PREFIX} within ${readMs / 1000} s (${what}); it was closed and its other reads were skipped`);
+      await bounded(page.close(), readMs).catch(() => undefined);
+    };
     let status: number | null = null;
     let navigated = false;
     let navigationError: string | null = null;
@@ -234,7 +305,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           await page.close().catch((closeError: unknown) => {
             warnings.push(`could not close the page before the navigation retry: ${(closeError as Error).message.split('\n')[0]}`);
           });
-          ({ page, requestLog, sessions } = await startAttempt());
+          ({ page, recorder, sessions } = await startAttempt());
         }
       }
     }
@@ -268,11 +339,27 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     if (navigated && landing === null) {
+      // every request that finished by now has its sizes, headers and timing, and Resource Timing is joined on
+      // before a check reads the log (it never rejects)
+      await recorder.settle();
+      await recorder.attachResourceTiming(page);
       for (const { plugin, session } of sessions) {
+        // the page is closed: a check that reads it could only fail, or say nothing and look clean
+        if (stalled && needsPage(plugin)) {
+          unfinished(plugin.id);
+          continue;
+        }
         try {
-          await session.collect(page);
+          await guarded(session.collect(page));
         } catch (e) {
-          noteThrown(plugin.id, 'collect', e);
+          if (e instanceof ReadTimeout) {
+            await stall(`check ${plugin.id}, collect`);
+            // one that needs no page answers from what it holds, and says in its warnings what it did not read (D292)
+            if (needsPage(plugin)) unfinished(plugin.id);
+          } else {
+            noteThrown(plugin.id, 'collect', e);
+            if (e instanceof GaveUp) unread.add(plugin.id);
+          }
         }
       }
     }
@@ -289,16 +376,22 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         },
       });
     }
-    if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url(), { crawl: input.crawl === true }) });
+    if (landing !== null) raw.push({ finding: landingFinding(landing, input.url, page.url(), { crawl: input.crawl === true, signInAgain: input.signInAgain }) });
     const metrics: Record<string, number | null> = {};
     for (const { plugin, session } of landing === null ? sessions : []) {
-      try {
-        for (const finding of await session.evaluate()) raw.push({ finding });
-      } catch (e) {
-        noteThrown(plugin.id, 'evaluate', e);
+      if (!unread.has(plugin.id)) {
+        try {
+          for (const finding of await guarded(session.evaluate())) raw.push({ finding });
+        } catch (e) {
+          if (e instanceof ReadTimeout) {
+            await stall(`check ${plugin.id}, evaluate`);
+            if (needsPage(plugin)) incomplete.add(plugin.id);
+          } else noteThrown(plugin.id, 'evaluate', e);
+        }
       }
       try {
-        Object.assign(metrics, session.metrics?.() ?? {});
+        // what a check holds after a read that did not finish is half a number: it goes on no page
+        if (!unread.has(plugin.id)) Object.assign(metrics, session.metrics?.() ?? {});
       } catch (e) {
         noteThrown(plugin.id, 'metrics', e);
       }
@@ -310,10 +403,11 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     let links: string[] = [];
-    if (navigated && landing === null) {
+    if (navigated && landing === null && !stalled) {
       try {
-        const hrefs = await page.evaluate(() =>
-          Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href),
+        const hrefs = await bounded(
+          page.evaluate(() => Array.from(document.querySelectorAll('a[href]')).map((a) => (a as HTMLAnchorElement).href)),
+          readMs,
         );
         const pageOrigin = new URL(page.url()).origin;
         const seen = new Set<string>();
@@ -332,13 +426,14 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         }
         links = [...seen];
       } catch (e) {
-        warnings.push(`could not read links: ${(e as Error).message.split('\n')[0]}`);
+        if (e instanceof ReadTimeout) await stall('the links');
+        else if (!stalled) warnings.push(`could not read links: ${(e as Error).message.split('\n')[0]}`);
       }
     }
 
     const screenshotRel = `screenshots/${input.key}.png`;
     let screenshot: string | undefined;
-    if (navigated) {
+    if (navigated && !stalled) {
       try {
         await page.screenshot({ path: join(input.runDir, screenshotRel), timeout: 10_000 });
         screenshot = screenshotRel;
@@ -347,11 +442,42 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       }
     }
 
+    // The whole page, taken only on the page the spec asked for, like the text snapshot below. A full-page capture
+    // resizes the viewport, which starts lazy loads: the request log is frozen first, so what the capture caused is
+    // in no request log entry (a deep copy, because a late response would still write into the live entries).
+    const fullRel = `screenshots/${input.key}-full.png`;
+    let screenshotFull: string | undefined;
+    let frozenLog: RequestLogEntry[] | undefined;
+    if (input.fullPage === true && navigated && landing === null && !stalled) {
+      await recorder.settle();
+      frozenLog = structuredClone(recorder.entries);
+      try {
+        const doc = await bounded(
+          page.evaluate(() => ({
+            width: Math.max(document.documentElement.scrollWidth, window.innerWidth),
+            height: Math.max(document.documentElement.scrollHeight, window.innerHeight),
+          })),
+          readMs,
+        );
+        await page.screenshot({
+          path: join(input.runDir, fullRel),
+          fullPage: true,
+          scale: 'css',
+          clip: { x: 0, y: 0, width: doc.width, height: Math.min(doc.height, FULL_PAGE_MAX_HEIGHT) },
+          timeout: FULL_PAGE_TIMEOUT_MS,
+        });
+        screenshotFull = fullRel;
+      } catch (e) {
+        if (e instanceof ReadTimeout) await stall('the size of the page');
+        else if (!stalled) warnings.push(`full-page screenshot failed: ${(e as Error).message.split('\n')[0]}`);
+      }
+    }
+
     // The page text for the review pack (D232). Not taken on a page that landed elsewhere (another origin, the login
     // page): that is not the page the spec asked for. The same redaction as every other run artifact (D178).
     const snapshotRel = `snapshots/${input.key}.yml`;
     let snapshot: string | undefined;
-    if (navigated && landing === null) {
+    if (navigated && landing === null && !stalled) {
       try {
         // Redact the whole text, then cut: a cut first could split user info before its "@" and leave part of the password (D232).
         const redacted = redactText(await captureAriaSnapshot(page, Infinity, SNAPSHOT_TIMEOUT_MS));
@@ -366,7 +492,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
 
     const requestLogRel = `requests/${input.key}.json`;
     const traceRel = `traces/${input.key}.zip`;
-    const hasReal = raw.some((r) => r.finding.suppressedBy === undefined);
+    // `security` is advisory and reads headers and text that the trace holds unmasked: alone, it saves none
+    const hasReal = raw.some((r) => r.finding.suppressedBy === undefined && r.finding.checkId !== 'security');
 
     const findings: RunOutcome['findings'] = [];
     let crops = 0;
@@ -374,9 +501,14 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       const id = findingId(fingerprint(finding.checkId, input.route, finding.target));
       const evidence: Evidence = { requestLog: requestLogRel };
       if (screenshot) evidence.screenshot = screenshot;
-      if (navigated && finding.selector && finding.suppressedBy === undefined && crops < MAX_CROPS) {
+      if (navigated && !stalled && finding.selector && finding.suppressedBy === undefined && crops < MAX_CROPS) {
         const rel = `screenshots/${id}@${input.width}.png`;
-        if (await cropFinding(page, finding.selector, join(input.runDir, rel))) {
+        const cropped = await bounded(cropFinding(page, finding.selector, join(input.runDir, rel)), readMs).catch(async (e: unknown) => {
+          if (!(e instanceof ReadTimeout)) throw e;
+          await stall('a crop of a finding');
+          return false;
+        });
+        if (cropped) {
           evidence.screenshot = rel;
           crops++;
         }
@@ -385,9 +517,19 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       findings.push({ ...finding, route: input.route, url: input.url, viewport: input.width, evidence });
     }
 
-    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(requestLog, null, 2) + '\n');
-    if (hasReal) await context.tracing.stop({ path: join(input.runDir, traceRel) });
-    else await context.tracing.stop();
+    await recorder.settle();
+    await writeFile(join(input.runDir, requestLogRel), JSON.stringify(frozenLog ?? recorder.entries, null, 2) + '\n');
+    // bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it
+    let traceSaved = hasReal;
+    try {
+      await bounded(context.tracing.stop(hasReal ? { path: join(input.runDir, traceRel) } : undefined), traceMs);
+    } catch (e) {
+      if (!(e instanceof ReadTimeout)) throw e;
+      traceSaved = false;
+      // with no finding that names a trace, none was asked for: the page was not closed in time
+      warnings.push(`the trace could not be ${hasReal ? 'saved' : 'closed'}: no answer within ${traceMs / 1000} s`);
+      for (const finding of findings) delete finding.evidence.trace;
+    }
 
     const result: PageResult = {
       route: input.route,
@@ -400,11 +542,15 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       requestLog: requestLogRel,
     };
     if (screenshot) result.screenshot = screenshot;
+    if (screenshotFull) result.screenshotFull = screenshotFull;
     if (snapshot) result.snapshot = snapshot;
-    if (hasReal) result.trace = traceRel;
+    if (traceSaved) result.trace = traceRel;
     if (incomplete.size > 0) result.incomplete = [...incomplete];
     return { page: result, findings, links, warnings };
   } finally {
-    await context.close();
+    // a context of a page that is stuck may not close either: the pass ends without it rather than never
+    await bounded(context.close(), readMs).catch((e: unknown) => {
+      if (!(e instanceof ReadTimeout)) throw e;
+    });
   }
 }

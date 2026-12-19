@@ -224,6 +224,7 @@ describe('renderMarkdown', () => {
     expect(md).toContain('\n**No gating findings, but 2 page passes had a check that did not complete.** ');
     expect(md).not.toContain('budget ran out');
     expect(md).toContain('### Checks that did not complete');
+    expect(md).toContain('A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.');
     expect(md).toContain('| /cart | 375 | console, a11y |');
     expect(md).toContain('| /cart | 1440 | console |');
     expect(md).not.toContain('| /ok |');

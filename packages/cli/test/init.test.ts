@@ -111,6 +111,7 @@ describe('smokejumper init', () => {
         'created .gitignore (added **/.smokejumper/runs/, .auth/)',
         'next: start your app, then run npx smokejumper crawl http://localhost:3000',
         'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
+        'next: install the agent skills: npx smokejumper skills install',
         '',
       ].join('\n'),
     );
@@ -377,6 +378,15 @@ describe('smokejumper init', () => {
     expect(setup).toContain('process.env.SMOKEJUMPER_USER_PASSWORD');
   });
 
+  it('the config template says a state needs no setup script when it is saved with auth from-chrome', async () => {
+    const dir = await project();
+    await init(dir);
+    const config = await read(dir, 'smokejumper.config.mts');
+    expect(config).toContain('or delete `setup` and run `npx smokejumper auth from-chrome user`');
+    // the entry itself is unchanged
+    expect(config).toContain("auth: { user: { storageState: '.auth/user.json', setup: 'smokejumper/auth.setup.mts' } }");
+  });
+
   it('leaves out the next-step hints with --quiet', async () => {
     const dir = await project();
     const r = await init(dir, { quiet: true });
@@ -392,6 +402,7 @@ describe('smokejumper init', () => {
     expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
       'next: start your app, then run npx smokejumper crawl http://localhost:3000',
       'next: or draft a spec for a page with npx smokejumper plan http://localhost:3000',
+      'next: install the agent skills: npx smokejumper skills install',
     ]);
   });
 
@@ -413,6 +424,7 @@ describe('smokejumper init', () => {
     expect(r.stdout.split('\n').filter((l) => l.startsWith('next:'))).toEqual([
       `next: start your app, then run npx smokejumper crawl ${url}`,
       `next: or draft a spec for a page with npx smokejumper plan ${url}`,
+      'next: install the agent skills: npx smokejumper skills install',
     ]);
   });
 

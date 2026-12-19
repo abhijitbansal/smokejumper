@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ReportSchema, type Finding, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
+import { ReportSchema, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderJson } from '../src/index';
-import { finding, report } from './helpers';
+import { finding, pageScripts, report } from './helpers';
 
 describe('renderJson', () => {
   it('produces 2-space JSON with a trailing newline that parses with ReportSchema', () => {
@@ -28,8 +28,9 @@ describe('renderHtml', () => {
         }),
       ]),
     );
-    expect(html).not.toContain('<script');
-    expect(html).not.toContain('<img');
+    expect(pageScripts(html).rest).not.toContain('<script');
+    // the page has its own preview image whose `src` is the escaped path, so only the injected element is named
+    expect(html).not.toContain('<img src=x');
     expect(html).not.toContain('<svg');
     expect(html).not.toContain('<b>bold');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
@@ -42,7 +43,7 @@ describe('renderHtml', () => {
     expect(html).not.toMatch(/url\(\s*["']?(?:https?:)?\/\//i);
     expect(html).not.toMatch(/@import/i);
     expect(html).not.toMatch(/<link\b/i);
-    expect(html).not.toMatch(/<script\b/i);
+    expect(html).not.toMatch(/<script\b[^>]*\bsrc\s*=/i);
   }
 
   it('loads no remote resource: no src, stylesheet, script, import or form target', () => {
@@ -129,16 +130,6 @@ describe('renderHtml', () => {
     expect(html).not.toContain('0.30000000000000004');
   });
 
-  it('prints vitals with their units and says not measured for a null one', () => {
-    const html = renderHtml(report());
-    expect(html).toContain('LCP 120 ms');
-    expect(html).toContain('CLS 0');
-    expect(html).toContain('INP not measured');
-    expect(html).toContain('TTFB 5 ms');
-    expect(html).not.toContain('n/a');
-    expect(html).not.toContain('null');
-  });
-
   it('lists new routes and the drafts written for them, linked relative to the run directory', () => {
     const html = renderHtml(
       report([], {
@@ -205,86 +196,6 @@ describe('renderHtml', () => {
     expect(html).not.toContain('From the run folder');
   });
 
-  it('shows the gating findings as cards before the full table, and only those', () => {
-    const html = renderHtml(
-      report([
-        finding({ id: 'gate000000001', message: 'gating message one', gating: true }),
-        finding({ id: 'base000000002', fingerprint: 'b'.repeat(64), message: 'baseline message two', gating: false, status: 'baseline' }),
-      ]),
-    );
-    const tableAt = html.indexOf('<table><caption>2 findings');
-    expect(tableAt).toBeGreaterThan(-1);
-    const before = html.slice(0, tableAt);
-    expect(before).toContain('gating message one');
-    expect(before).not.toContain('baseline message two');
-    expect(html.slice(tableAt)).toContain('baseline message two');
-  });
-
-  it('says there is nothing gating when no finding gates', () => {
-    const html = renderHtml(report([finding({ gating: false, status: 'baseline' })]));
-    expect(html).toContain('No gating findings.');
-  });
-
-  /** The "Needs attention" section: what the first screen says before the summary. */
-  const attention = (html: string): string => /<section aria-labelledby="h-needs-attention">([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
-
-  it('names the cause on the first screen of an incomplete run (exit 3): a flow that needs a model', () => {
-    const base = report([]);
-    const html = renderHtml({ ...base, summary: { ...base.summary, exitCode: 3, flows: { ...base.summary.flows, skipped: 1, needModel: 1 } } });
-    expect(attention(html)).toContain('<p>No gating findings, but 1 flow needs a model or a cached action.</p>');
-  });
-
-  it('joins several causes of an incomplete run like the PR comment does', () => {
-    const base = report([]);
-    const html = renderHtml({
-      ...base,
-      summary: { ...base.summary, exitCode: 3, budgetExhausted: true, flows: { ...base.summary.flows, needModel: 2 } },
-      pages: [{ ...base.pages[0]!, incomplete: ['console'] }],
-    });
-    expect(attention(html)).toContain(
-      '<p>No gating findings, but the budget ran out before the run completed, 1 page pass had a check that did not complete and 2 flows need a model or a cached action.</p>',
-    );
-  });
-
-  it('names the crash on the first screen of a crashed run (exit 2), escaped, before any gating card', () => {
-    const base = report([finding({ message: 'gating card text' })]);
-    const html = renderHtml({
-      ...base,
-      summary: { ...base.summary, exitCode: 2 },
-      warnings: ['run stopped early: browser <b>closed</b>'],
-    });
-    const text = attention(html);
-    expect(text).toContain('<p>The run stopped early after an error: browser &lt;b&gt;closed&lt;/b&gt;.</p>');
-    expect(text.indexOf('The run stopped early')).toBeLessThan(text.indexOf('gating card text'));
-    expect(text).not.toContain('<b>');
-  });
-
-  it('points a crashed run without a crash warning at the warnings', () => {
-    const base = report([]);
-    expect(attention(renderHtml({ ...base, summary: { ...base.summary, exitCode: 2 } }))).toContain('<p>The run stopped early after an error: see the warnings.</p>');
-  });
-
-  it.each([
-    ['exit 0 with nothing found', report([])],
-    ['exit 0 with a baseline finding', report([finding({ gating: false, status: 'baseline' })])],
-  ])('keeps exactly "No gating findings." for %s', (_label, r) => {
-    expect(attention(renderHtml(r))).toBe('<h2 id="h-needs-attention">Needs attention</h2><p>No gating findings.</p>');
-  });
-
-  it('counts failed flows and failed judgments in the header', () => {
-    const base = report([]);
-    const html = renderHtml({
-      ...base,
-      summary: { ...base.summary, flows: { passed: 1, healed: 0, failed: 2, skipped: 0 }, judgments: { pass: 0, fail: 3, unsure: 0, skipped: 0 } },
-    });
-    const counts = /<ul class="counts"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '';
-    expect(counts).toContain('<li><strong>2</strong> flows failed</li>');
-    expect(counts).toContain('<li><strong>3</strong> judgments failed (advisory)</li>');
-    // the old counts are still there
-    expect(counts).toContain('<li><strong>0</strong> gating</li>');
-    expect(counts).toContain('<li><strong>1</strong> pages</li>');
-  });
-
   describe('a flow that passed only on a retry', () => {
     const passedFlow = (flaky?: boolean) => ({
       specId: 'checkout', route: '/checkout', flowId: 'place-order', viewport: 1440, status: 'passed' as const, attempts: flaky ? 2 : 1,
@@ -300,34 +211,6 @@ describe('renderHtml', () => {
       const row = flowRow(renderHtml(report([], { flows: [passedFlow(flaky)] })));
       expect(row).toContain('<td>passed</td>');
       expect(row).not.toContain('flaky');
-    });
-  });
-
-  describe('a finding group whose members differ in status', () => {
-    const group = (over: Partial<Finding>) => finding({ groupKey: 'g'.repeat(64), gating: false, ...over });
-    const reason = { pattern: '.legal', reason: 'accepted by the design team' };
-
-    it('does not show the first member suppression note on a row whose status is new', () => {
-      const html = renderHtml(
-        report([
-          group({ id: 'sup000000001', route: '/a', status: 'suppressed', suppression: reason }),
-          group({ id: 'new000000002', route: '/b', status: 'new' }),
-        ]),
-      );
-      expect(html).toContain('<tr id="finding-sup000000001"><td>high</td><td>new</td>');
-      expect(html).not.toContain('suppressed:');
-      expect(html).not.toContain('accepted by the design team');
-    });
-
-    it('still shows the note when every member of the group is suppressed (control)', () => {
-      const html = renderHtml(
-        report([
-          group({ id: 'sup000000001', route: '/a', status: 'suppressed', suppression: reason }),
-          group({ id: 'sup000000002', route: '/b', status: 'suppressed', suppression: reason }),
-        ]),
-      );
-      expect(html).toContain('<td>suppressed</td>');
-      expect(html).toContain('<span class="muted">suppressed: accepted by the design team</span>');
     });
   });
 

@@ -1,5 +1,9 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
-import type { Flow, HttpOptions, Spec, Suppression } from '@smokejumper/spec';
+import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
+import type { LighthouseSummary, PerfContext } from './perf';
+import type { RequestLogEntry } from './request-log';
+import type { SecurityContext } from './security';
+import type { StoredAnomaly } from './analysis-schema';
 import type { ReviewFinding, StoredReviewJudgment } from './review-schema';
 
 export type CheckId =
@@ -9,7 +13,9 @@ export type CheckId =
   | 'failed-requests'
   | 'a11y'
   | 'broken-links'
-  | 'vitals';
+  | 'vitals'
+  | 'perf'
+  | 'security';
 export type FindingSource = CheckId | 'flow' | 'page';
 export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 
@@ -54,6 +60,12 @@ export interface CheckContext {
   readonly apiOrigins?: readonly string[];
   /** `checks.duplicate-requests.crossOrigin: true`: duplicate-requests also counts requests to any other origin. */
   readonly duplicateCrossOrigin?: boolean;
+  /** This attempt's request log; valid from `collect()` on, once the recorder has settled and joined Resource Timing. */
+  readonly requests?: () => readonly RequestLogEntry[];
+  /** Thresholds and the viewport role of this pass, for the `perf` check. */
+  readonly perf?: PerfContext;
+  /** The rule switches of the config, for the `security` check. */
+  readonly security?: SecurityContext;
 }
 export interface RawFinding {
   checkId: FindingSource;
@@ -76,6 +88,13 @@ export interface CheckSession {
 export interface CheckPlugin {
   readonly id: CheckId;
   readonly listener: boolean;
+  /**
+   * Whether the check cannot give its result without a live page (D292). Default: yes for a check that reads the page, no for a
+   * `listener` one. A page pass that finds the page stuck (D291) closes it, and marks `incomplete` every check that needs it and
+   * could not finish. A check that sets `false` is advisory: it reads what it can, says in its own warnings what it could not
+   * read, and reports from what it holds (the request log, the responses), so a stall never makes it `incomplete`.
+   */
+  readonly needsPage?: boolean;
   create(ctx: CheckContext): CheckSession;
 }
 
@@ -187,6 +206,8 @@ export interface AuthStates {
    * when the state has no setup script and cannot be refreshed.
    */
   refresh?(name: string): Promise<string | null>;
+  /** True when the state's entry names a `setup` script. */
+  hasSetup?(name: string): boolean;
 }
 
 export interface SpecTarget {
@@ -212,6 +233,12 @@ export interface RunPlan {
   http?: HttpOptions;
   /** Config `apiOrigins`, as origins. */
   apiOrigins?: string[];
+  /** Config `capture`: `fullPage` saves a full-page screenshot with each page pass. Absent means off. */
+  capture?: { fullPage: boolean };
+  /** Config `perf`: the thresholds of the `perf` check's audits. Absent means `DEFAULT_PERF`. */
+  perf?: { thresholds: PerfThresholds; gateBudgets?: boolean };
+  /** Config `checks.security.rules`. Absent means every rule is on. */
+  security?: SecurityContext;
 }
 export interface RunDeps {
   checks: CheckPlugin[];
@@ -233,10 +260,14 @@ export interface PageResult {
   durationMs: number;
   metrics: Record<string, number | null>;
   screenshot?: string;
+  /** The whole page, `screenshots/<key>-full.png` (at most 12,000 px tall), relative to the run directory; `kind: 'page'` only. */
+  screenshotFull?: string;
   /** The page's text (accessibility snapshot, redacted), relative to the run directory; `kind: 'page'` only (D232). */
   snapshot?: string;
   trace?: string;
   requestLog?: string;
+  /** The Lighthouse run of this route (`--lighthouse`), on the narrowest page entry for mobile and the widest for desktop. Advisory. */
+  lighthouse?: LighthouseSummary;
   skipped?: 'time';
   /** Ids of the checks that threw in `collect` or `evaluate` on this pass (D140). Absent when every check completed. */
   incomplete?: string[];
@@ -298,6 +329,10 @@ export interface ReportMeta {
   toolVersion: string;
   runId: string;
   mode: 'crawl' | 'run';
+  /** the group the run was filed under (`--run-id`), null for an unnamed run */
+  runName?: string | null;
+  /** the command that made the run; `mode` stays `run` for a `baseline` without `--crawl` */
+  command?: 'run' | 'crawl' | 'baseline';
   baseURL: string;
   devServer: boolean;
   judge: 'off' | 'advisory';
@@ -316,7 +351,11 @@ export interface Report {
   tool: { name: 'smokejumper'; version: string };
   run: {
     id: string;
+    /** absent in a report written before 0.2.0: read it as null */
+    runName?: string | null;
     mode: 'crawl' | 'run';
+    /** absent in a report written before 0.2.0: read it as `mode` */
+    command?: 'run' | 'crawl' | 'baseline';
     startedAt: string;
     durationMs: number;
     baseURL: string;
@@ -362,6 +401,17 @@ export interface Report {
     findings: ReviewFinding[];
     /** an agent's verdicts on invariants no model judged (D236); advisory, apart from the top-level `judgments` of the CLI judge */
     judgments?: StoredReviewJudgment[];
+  };
+  /**
+   * an agent's advisory analysis of the run statistics, attached by `smokejumper analyze --ingest`; never gates (D269).
+   * `compare` is the run the statistics were compared with (a run reference or a run id), null when there was none.
+   */
+  analysis?: {
+    reviewer: { model?: string; harness?: string };
+    /** ISO time */
+    ingestedAt: string;
+    compare: string | null;
+    anomalies: StoredAnomaly[];
   };
 }
 

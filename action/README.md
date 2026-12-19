@@ -1,7 +1,7 @@
 # smokejumper GitHub Action
 
 > [!NOTE]
-> **Status: unreleased, and not part of 0.1.0.** This Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). The rest of this file is the design reference for that work. The `v0.1.0` tag holds the untested `action/` folder, so the examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
+> **Status: unreleased.** This Action has never run on a real GitHub runner, so no workflow should depend on it yet, and `smokejumper init` does not write a workflow. CI support is planned for a later release (D196). The rest of this file is the design reference for that work. A release tag, `v0.1.0` or any later one, holds the `action/` folder untested until the Action ships, so no release tag may be referenced as a GitHub action. The examples use `action@<release-tag>`: the first tested Action will ship under a later tag, and that tag is the one to put there.
 
 A composite action that runs `smokejumper run` against your app on a pull request, uploads the run directory, upserts one pull request comment (findings table plus links), and fails the job when smokejumper fails.
 
@@ -74,7 +74,7 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 | `headers` | no | | HTTP headers for a protected preview, one `Name: value` per line, built from a repository secret. The wait for `base-url` sends them, and so does smokejumper (through the `SMOKEJUMPER_HEADERS` variable, never an argument) on every request to the app's own origin and to no other origin, except that an app redirect to another origin carries them to that origin and to every later hop of the same redirect chain. A name is letters, digits, `-` and `_`; a bad line exits 2 and names its line number, not its text. See [docs/action.md](../docs/action.md#protected-previews). |
 | `github-token` | no | `${{ github.token }}` | Token for the comment. It needs `pull-requests: write`. |
 | `specs-dir` | no | `smokejumper/specs` | The config's `specsDir`, relative to `working-directory`; part of the cache key. |
-| `runs-dir` | no | `.smokejumper/runs` | The config's `runsDir`, relative to `working-directory`; the run step reads `latest.txt` there and only the run this job wrote (`<runs-dir>/<run id>`) is uploaded as the artifact, never the whole folder. |
+| `runs-dir` | no | `.smokejumper/runs` | The config's `runsDir`, relative to `working-directory`; the run step reads `latest.txt` there and only the run this job wrote (`<runs-dir>/<run-id>`, see the `run-id` output) is uploaded as the artifact, never the whole folder. |
 | `working-directory` | no | `.` | Directory that holds `smokejumper.config.ts` (or `.mts`). |
 | `wait-timeout` | no | `'300'` | Seconds to wait for `base-url`. |
 | `upload-traces` | no | `'false'` | `'true'` also uploads the Playwright traces. A trace holds every request and response of the page, cookies and authorization headers included, so the default leaves the `traces/` folder out. Any other value fails with exit 2. |
@@ -85,7 +85,8 @@ Pass the URL through `with:`; it never goes into a `run:` script. A `deployment_
 | Output | What it holds |
 | --- | --- |
 | `exit-code` | smokejumper's exit code (0, 1, 2 or 3, see below). Empty when the run step never ran. |
-| `run-id` | Id of the run directory this job wrote, the artifact is `smokejumper-<run-id>`. Empty when it wrote none. |
+| `run-id` | Id of the run directory this job wrote, relative to `runs-dir`: `<id>`, or `<name>/<id>` when the job names its run (`SMOKEJUMPER_RUN_ID`, for example `pr-${{ github.event.number }}`; a branch name with `/` or capitals breaks the name rule and exits 2). The artifact is `smokejumper-<run-id>`, with `/` written as `-`; read it from `artifact-name`. Empty when it wrote none. |
+| `artifact-name` | Name of the artifact this job uploaded: `smokejumper-<run-id>` with `/` written as `-` (`smokejumper-pr-42-<id>` for the run `pr-42/<id>`). GitHub expressions have no replace function, so a later job that downloads the artifact (`actions/download-artifact`) takes the name from this output, not from `run-id`. Empty when no run directory was written. |
 | `report` | Path of the `report.json` this job wrote. Empty when it wrote none. |
 
 Read them in a later step with `steps.<id>.outputs.<name>`, giving the action step an `id`. The job still fails on a non-zero exit code; use `if: always()` on a later step to read the outputs after a failure.
@@ -100,7 +101,7 @@ Read them in a later step with `steps.<id>.outputs.<name>`, giving the action st
 6. First checks `npx --no-install smokejumper --version`; if smokejumper is not a dependency of the project it prints an error that names the missing install and records exit code 2 (a setup error, not "gating findings"). Then runs `npx --no-install smokejumper run --base-url <base-url> --json`, plus `--changed --base origin/<base-ref>` when `mode` is `changed`, and `--no-judge` unless `judge` is `'true'`. The step records the exit code instead of failing.
 7. With `start-command`, stops the app (even after a failing run).
 8. Saves the cache with `actions/cache/save` when the key is new, even after a failing run.
-9. Uploads `.smokejumper/runs/<run id>/` (report.json, report.html, screenshots, request logs, and the traces when `upload-traces` is `'true'`) as the artifact `smokejumper-<run id>`, kept for `retention-days`. A job whose run wrote no run directory uploads nothing.
+9. Uploads `.smokejumper/runs/<run-id>/` (`<id>`, or `<name>/<id>` for a named run; report.json, report.html, screenshots, request logs, and the traces when `upload-traces` is `'true'`) as the artifact `smokejumper-<run-id>` (`/` written as `-`), kept for `retention-days`. A job whose run wrote no run directory uploads nothing.
 10. On `pull_request` events, runs `npx --no-install smokejumper comment` to create or update the one smokejumper comment.
 11. Exits with the saved code.
 

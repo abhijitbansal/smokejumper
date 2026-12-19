@@ -1,0 +1,68 @@
+// Renders skills/smokejumper/references/commands.md from the CLI's own --help text.
+// Pure on purpose: scripts run under plain node, which cannot import packages/cli/src (its imports have no extension),
+// so the writer (gen-skill-commands.ts) asks the built CLI for the help text and this file only formats it (D242).
+
+export interface CommandHelp {
+  path: string;
+  help: string;
+}
+
+/** One line of advice per leaf command path ('run', 'skills install'), in the order of the file. A new command needs a line here. */
+export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
+  init: 'Run once per project, from the app folder. It never overwrites a file, so running it again is safe.',
+  'auth from-chrome':
+    "Copies the sign-in of the user's running Chrome into an auth state file; Chrome shows the user an Allow dialog. Only on the user's yes: the file is a credential. Add `--origin` for a sign-in on another origin.",
+  'auth login':
+    'Opens a browser window for the user to sign in by hand and saves the state when they close it. For sites that refuse copied cookies. Needs a display: it exits 2 in CI.',
+  crawl:
+    "For a site or a page with no spec. Add `--dev-server` against a development server, and use the origin of the config's `baseURL`, or the crawl runs anonymously.",
+  impact: 'Run it first on a change: no browser, and with `--json` it prints the affected spec ids and the routes that have no spec.',
+  routes:
+    'Lists every route the CLI can find and the spec that covers each; no browser unless `--crawl`. When `adapterCoverage` is `none`, read the router source and pass the routes to `plan --pack --routes-file`.',
+  run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec. Do not add `--json`: read `report.json` in the run directory instead.',
+  baseline: "Only when the user asks: it records today's findings as known, so later runs fail only on new ones.",
+  report: 'Opens `report.html` for the user; `--print` prints its path and opens nothing.',
+  runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',
+  review:
+    'No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer.',
+  analyze:
+    'No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.',
+  plan: 'Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`.',
+  comment:
+    'For CI: creates or updates the pull request comment from a `report.json`, and needs `GITHUB_TOKEN`. Run it only when the user asks.',
+  'skills install':
+    'Copies this skill into the project for Claude Code and for agents that read `.agents/skills`. A file the user edited is skipped and listed; use `--force` only after the user agrees.',
+  'skills status': 'Says whether the installed copy of this skill is current, outdated, modified or missing. Run it after the package is upgraded.',
+};
+
+const FENCE = '```';
+
+/**
+ * The text of references/commands.md. `helps` holds the program (path '') and every command; a group (a path that
+ * prefixes another) gets no section. Throws an Error that names every leaf with no guidance line and every guidance
+ * key that is no leaf.
+ */
+export function renderSkillCommands(helps: readonly CommandHelp[], guidance: Readonly<Record<string, string>> = SKILL_COMMAND_GUIDANCE): string {
+  const program = helps.find((h) => h.path === '');
+  if (program === undefined) throw new Error("no help for the program (path '')");
+  const commands = helps.filter((h) => h.path !== '');
+  const leaves = commands.filter((h) => !commands.some((other) => other.path.startsWith(`${h.path} `)));
+
+  const missing = leaves.filter((h) => !Object.hasOwn(guidance, h.path)).map((h) => h.path);
+  const unknown = Object.keys(guidance).filter((key) => !leaves.some((h) => h.path === key));
+  const problems = [
+    ...(missing.length > 0 ? [`no guidance line for: ${missing.join(', ')}`] : []),
+    ...(unknown.length > 0 ? [`guidance for unknown command: ${unknown.join(', ')}`] : []),
+  ];
+  if (problems.length > 0) throw new Error(`${problems.join('; ')} (scripts/skill-commands.ts SKILL_COMMAND_GUIDANCE)`);
+
+  const block = (help: string): string => `${FENCE}text\n${help.trimEnd()}\n${FENCE}`;
+  const sections = leaves.map((h) => `## ${h.path}\n\n${guidance[h.path]}\n\n${block(h.help)}`);
+  return [
+    '# Smokejumper commands',
+    "<!-- Generated from the CLI's own --help by scripts/gen-skill-commands.ts. Do not edit by hand. -->",
+    'Run every command as `npx --no-install smokejumper <command>`, from the folder that holds the config. A flag that is not listed here does not exist: the CLI exits 2 and lists the accepted ones.',
+    `## Global options\n\n${block(program.help)}`,
+    ...sections,
+  ].join('\n\n') + '\n';
+}

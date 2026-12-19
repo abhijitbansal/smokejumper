@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { PageResult, Report } from '@smokejumper/core';
@@ -95,6 +95,21 @@ describe('review with invariants to judge (D236)', () => {
     return file;
   };
   const readJson = async (file: string) => JSON.parse(await readFile(file, 'utf8'));
+
+  it('a judge screenshot that is a link to a file outside the run is not named: the spec is not judgeable, with a warning', async () => {
+    const { cwd, dir } = await judgeProject();
+    const outside = join(await makeTempDir('sj-review-outside-'), 'precious.png');
+    await writeFile(outside, TINY_PNG);
+    await rm(join(dir, 'screenshots', 'pricing-judge.png'));
+    await symlink(outside, join(dir, 'screenshots', 'pricing-judge.png'));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('warning: spec pricing: screenshots/pricing-judge.png: resolves outside the run folder and is left out of the pack\n');
+    const pack = await readJson(join(dir, 'review', 'pack.json'));
+    expect(pack.invariants).toEqual([]);
+    expect(pack.notJudgeable).toEqual([{ specId: 'pricing', route: '/pricing', reason: 'screenshot path outside the run directory' }]);
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('pricing-judge.png');
+  });
 
   describe('the full pack', () => {
     it('adds the invariants section and the pack.json keys when the run has judgeInputs', async () => {
@@ -323,11 +338,11 @@ describe('review with invariants to judge (D236)', () => {
 
     it('exits 2 with the cause when pack.json cannot be read for a reason other than being missing', async () => {
       const { cwd, dir, original } = await judgeProject();
-      // a directory where the file should be: readFile fails with EISDIR, which "run review first" does not cure
+      // a directory where the file should be: the read is refused (it is not a regular file), which "run review first" does not cure
       await mkdir(join(dir, 'review', 'pack.json'), { recursive: true });
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))]);
       expect(r.code).toBe(2);
-      expect(r.stderr).toMatch(/^error: cannot read .*pack\.json: EISDIR/);
+      expect(r.stderr).toMatch(/^error: cannot read .*pack\.json: it is not a regular file\n$/);
       expect(r.stderr).not.toContain('run "smokejumper review" for this run first');
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
     });
@@ -337,7 +352,7 @@ describe('review with invariants to judge (D236)', () => {
       await mkdir(join(dir, 'review', 'pack.json'), { recursive: true });
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: {}, findings: [GOOD_FINDING] })]);
       expect(r.code).toBe(2);
-      expect(r.stderr).toMatch(/^error: cannot read .*pack\.json: EISDIR/);
+      expect(r.stderr).toMatch(/^error: cannot read .*pack\.json: it is not a regular file\n$/);
     });
 
     it('accepts an answer with no judgments and no pack.json, as before D236', async () => {

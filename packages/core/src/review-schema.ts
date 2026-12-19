@@ -93,7 +93,7 @@ export interface ReviewAnswerContext {
   invariants: Array<{ specId: string; count: number }>;
 }
 
-const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
+export const jsonPath = (path: ReadonlyArray<PropertyKey>): string =>
   path.reduce<string>((out, key) => (typeof key === 'number' ? `${out}[${key}]` : out === '' ? String(key) : `${out}.${String(key)}`), '') || '(root)';
 
 /** The index of the finding a path belongs to, or -1 for a problem outside `findings[]`: errors are listed in finding order. */
@@ -114,7 +114,7 @@ const GROUP_ORDER: Record<Group, number> = { findings: 0, judgments: 1, missing:
 const MAX_ROUTES_LISTED = 20;
 
 /** The routes an answer may name, for the one line that follows a wrong route: at most 20, then how many more. */
-function routesLine(routes: string[]): string {
+export function routesLine(routes: string[]): string {
   if (routes.length === 0) return 'routes of this run: none';
   const more = routes.length - MAX_ROUTES_LISTED;
   return `routes of this run: ${routes.slice(0, MAX_ROUTES_LISTED).join(', ')}${more > 0 ? `, and ${more} more` : ''}`;

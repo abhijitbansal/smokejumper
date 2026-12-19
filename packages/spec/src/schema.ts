@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { PerfBudgets } from './perf';
 
 export type SpecStatus = 'draft' | 'approved';
 export interface Suppression {
@@ -13,6 +14,10 @@ export interface ChecksConfig {
   'failed-requests'?: { allow: Suppression[] };
   a11y?: { ignore: Suppression[] };
   'broken-links'?: { ignore: Suppression[] };
+  /** Each entry is `<rule>` or `<rule> <path glob>`; see `parsePerfPattern`. */
+  perf?: { ignore: Suppression[] };
+  /** Each entry is `<rule>` or `<rule> <glob>`; see `parseSecurityPattern`. */
+  security?: { ignore: Suppression[] };
 }
 export interface Flow {
   id: string;
@@ -29,6 +34,8 @@ export interface SpecFrontmatter {
   flows: Flow[];
   invariants: string[];
   checks: ChecksConfig;
+  /** Per-route performance limits; a finding is raised when a measured value is over one (see `PerfBudgets`). */
+  budgets?: PerfBudgets;
   status: SpecStatus;
 }
 export interface Spec {
@@ -38,6 +45,8 @@ export interface Spec {
   frontmatter: SpecFrontmatter;
   body: string;
   lines: Record<string, number>;
+  /** YAML entries only: the 1-based line of the id key in `file`. */
+  line?: number;
 }
 
 export type SuppressionKind = 'ignore' | 'allow';
@@ -48,6 +57,8 @@ export const CHECK_KEYS: Record<keyof ChecksConfig, SuppressionKind> = {
   'failed-requests': 'allow',
   a11y: 'ignore',
   'broken-links': 'ignore',
+  perf: 'ignore',
+  security: 'ignore',
 };
 export const CHECK_ID_LIST = Object.keys(CHECK_KEYS) as Array<keyof ChecksConfig>;
 
@@ -61,8 +72,11 @@ export const FRONTMATTER_KEYS = [
   'flows',
   'invariants',
   'checks',
+  'budgets',
   'status',
 ] as const;
+/** The keys of an entry of a YAML spec file: the frontmatter keys and `notes`, which becomes the spec body. */
+export const YAML_SPEC_KEYS = [...FRONTMATTER_KEYS, 'notes'] as const;
 export const FLOW_KEYS = ['id', 'steps', 'expect'] as const;
 export const SUPPRESSION_KEYS = ['pattern', 'reason'] as const;
 /** Keys a check's config accepts besides its suppression list. */
@@ -92,6 +106,15 @@ export const ChecksSchema = z.object({
   'failed-requests': suppressionList('allow').optional(),
   a11y: suppressionList('ignore').optional(),
   'broken-links': suppressionList('ignore').optional(),
+  perf: suppressionList('ignore').optional(),
+  security: suppressionList('ignore').optional(),
+});
+
+export const BudgetsSchema = z.object({
+  lcpMs: z.number().positive().optional(),
+  cls: z.number().min(0).optional(),
+  transferKb: z.number().positive().optional(),
+  requests: z.number().int().min(1).optional(),
 });
 
 /** A route or url stays on the base origin: no leading "//", no backslash, no control character (as goto paths do). */
@@ -113,5 +136,6 @@ export const FrontmatterSchema = z.object({
   flows: z.array(FlowSchema).default([]),
   invariants: z.array(z.string().min(1)).default([]),
   checks: ChecksSchema.default({}),
+  budgets: BudgetsSchema.optional(),
   status: z.enum(['draft', 'approved']).default('draft'),
 });

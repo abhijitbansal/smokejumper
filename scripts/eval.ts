@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -10,7 +10,7 @@ import { isBuildCurrent, writeBuildStamp } from './fixture-build-cache.ts';
 import { beaconTrapProblem, startBackends, type Backends } from './held-out-backends.ts';
 import { parsePreviewOrigin, previewEnv } from './eval-preview.ts';
 import { watchServer } from './eval-servers.ts';
-import { gate, lintManifest, scoreCliRun, type EvalMode, type EvalFinding, type ManifestItem, type Score, type ScorePage } from './eval-score.ts';
+import { gate, gatePerf, gateSecurity, lintHeldOutPerf, lintHeldOutSecurity, lintManifest, scoreCliRun, scorePerf, scoreSecurity, type EvalMode, type EvalFinding, type ManifestItem, type PerfScore, type Score, type ScorePage, type SecurityScore } from './eval-score.ts';
 import { anonymousCrawlTarget, isMeasured, parseEvalArgs, parseLabels, scoreLabels, summarizeUrlRun, unmeasuredReasons, FALSE_POSITIVE_TARGET_PER_20_PAGES, type Label, type UrlFinding, type UrlRunReport } from './eval-url.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -155,7 +155,8 @@ async function planCheck(): Promise<{ ok: boolean; drafted: number; detail: stri
   try {
     await writeFile(join(dir, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}', specsDir: 'drafts', viewports: [1440] };\n`);
     const plan = await exec(process.execPath, [cliBin, 'plan', '--all', '--no-model'], dir, {}, true);
-    const drafted = existsSync(join(dir, 'drafts')) ? (await readdir(join(dir, 'drafts'))).filter((f) => f.endsWith('.md')).length : 0;
+    // skeleton drafts are entries of drafts/specs.yaml (D247), so the count is the one `plan` prints: "plan: drafted <n> spec(s)"
+    const drafted = Number(/^plan: drafted (\d+) spec/m.exec(plan.stderr)?.[1] ?? 0);
     if (plan.code !== 0 || drafted === 0) return { ok: false, drafted, detail: `plan exited ${plan.code}: ${plan.stderr.slice(-300)}` };
     const check = await exec(process.execPath, [cliBin, 'run', '--spec', 'no-such-spec-zz'], dir, {}, true);
     const loaded = check.stderr.includes('matches no spec') && !check.stderr.includes('invalid');
@@ -243,11 +244,34 @@ async function startHeldOut(): Promise<{ target: Target; backends: Backends; wat
 interface ScoredRun {
   run: CliRun;
   score: Score;
+  /** The advisory perf findings, scored apart from `score` (the gate never sees them). */
+  perf: PerfScore;
+  /** The advisory security findings, scored apart in the same way. */
+  security: SecurityScore;
 }
 
 async function scoreTarget(target: Target, manifest: ManifestItem[], ws: string): Promise<ScoredRun[]> {
   const runs = await Promise.all((['run', 'crawl'] as const).map((mode) => runCli(target, mode, ws)));
-  return runs.map((run) => ({ run, score: scoreCliRun(run, manifest) }));
+  return runs.map((run) => {
+    const report = { findings: run.findings, pages: run.passes };
+    return { run, score: scoreCliRun(run, manifest), perf: scorePerf(report, manifest, run.mode), security: scoreSecurity(report, manifest, run.mode) };
+  });
+}
+
+/** An advisory section of a score table, scored apart, whose failures still fail the target. True when every mode passes its gate. */
+function printAdvisoryScores(check: 'perf' | 'security', results: ScoredRun[]): boolean {
+  let pass = true;
+  for (const result of results) {
+    const { mode } = result.run;
+    const score = result[check];
+    const fp = score.falsePositives.length;
+    console.log(`${check} (advisory, scored apart): ${mode} recall ${(score.recall * 100).toFixed(0)}% (${score.found.length}/${score.applicable}), ${fp} false positive(s)`);
+    const g = check === 'perf' ? gatePerf(score) : gateSecurity(score);
+    if (g.pass) continue;
+    pass = false;
+    for (const reason of g.reasons) console.log(`  GATE FAIL (${check}, ${mode}): ${reason}`);
+  }
+  return pass;
 }
 
 /** Prints one score table and the gate failures of its rows; true when every row passes the gate. */
@@ -372,7 +396,7 @@ async function main(): Promise<number> {
       buggyShop: JSON.parse(readFileSync(join(fixtureDir, 'manifest.json'), 'utf8')) as ManifestItem[],
       heldOut: JSON.parse(readFileSync(join(heldOutDir, 'manifest.json'), 'utf8')) as ManifestItem[],
     };
-    const lint = [...lintManifest(manifests.buggyShop), ...lintManifest(manifests.heldOut)];
+    const lint = [...lintManifest(manifests.buggyShop), ...lintManifest(manifests.heldOut), ...lintHeldOutPerf(manifests.heldOut), ...lintHeldOutSecurity(manifests.heldOut)];
     if (lint.length > 0) {
       for (const error of lint) console.error(`eval: ${error}`);
       return 2;
@@ -385,9 +409,12 @@ async function main(): Promise<number> {
     const buggyShop = await whileServersLive(scoreTarget({ name: 'buggy-shop', dir: fixtureDir, baseURL, env: {} }, manifests.buggyShop, ws), [fixtureWatcher]);
     console.log('\n== buggy-shop (Next.js) ==');
     const scoresPass = printScores(buggyShop);
+    console.log('');
+    const perfPass = printAdvisoryScores('perf', buggyShop);
+    const securityPass = printAdvisoryScores('security', buggyShop);
     const planned = await planCheck();
     console.log(`\nplan --no-model --all: ${planned.drafted} drafts, ${planned.ok ? 'all validate' : `INVALID: ${planned.detail}`}`);
-    const buggyShopPass = scoresPass && planned.ok;
+    const buggyShopPass = scoresPass && perfPass && securityPass && planned.ok;
     console.log('\nfindings per route:');
     for (const { run: r } of buggyShop) console.log(`  ${r.mode}\n${perRoute(r.findings)}`);
     console.log('\nnot scored: the shipping-total judge bug (needs a model).');

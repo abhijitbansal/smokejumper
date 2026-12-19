@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { defaultChecks } from '../src/index';
 
 describe('defaultChecks', () => {
-  it('contains the seven checks, with listener set for the three request and console checks', () => {
+  it('contains the nine checks, with listener set for the three request and console checks', () => {
     expect(defaultChecks.map((c) => c.id).sort()).toEqual(
-      ['a11y', 'broken-links', 'console', 'duplicate-requests', 'failed-requests', 'overflow', 'vitals'],
+      ['a11y', 'broken-links', 'console', 'duplicate-requests', 'failed-requests', 'overflow', 'perf', 'security', 'vitals'],
     );
     expect(defaultChecks.filter((c) => c.listener).map((c) => c.id).sort()).toEqual([
       'console',

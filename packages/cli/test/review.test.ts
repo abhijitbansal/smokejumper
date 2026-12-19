@@ -1,9 +1,10 @@
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { entry } from './analyze-fixture';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
 
@@ -401,6 +402,52 @@ describe('review --ingest', () => {
     expect(await readFile(join(dir, 'junit.xml'), 'utf8')).toBe(JUNIT);
   });
 
+  /** The text of one tab section of a page: from its opening tag to the next section. */
+  const tabOf = (html: string, id: string): string => {
+    const start = html.indexOf(`<section id="${id}" class="tab"`);
+    expect(start).toBeGreaterThan(-1);
+    const next = html.indexOf('<section id="', start + 1);
+    return html.slice(start, next === -1 ? undefined : next);
+  };
+  const LOG_PATH = 'requests/pricing@375.json';
+  /** `ingestProject()` whose first page pass names a request log of 7 entries; `logged: false` leaves the file out. */
+  async function ingestProjectWithLog(logged = true) {
+    const rep = TWO_ROUTES();
+    rep.pages[0] = { ...(rep.pages[0] as PageResult), requestLog: LOG_PATH };
+    const p = await project(rep);
+    await writeFile(join(p.dir, 'report.json'), `${JSON.stringify(rep, null, 2)}\n`);
+    await writeFile(join(p.dir, 'summary.md'), SUMMARY_MD);
+    await writeFile(join(p.dir, 'junit.xml'), JUNIT);
+    if (logged) {
+      await mkdir(join(p.dir, 'requests'), { recursive: true });
+      await writeFile(join(p.dir, LOG_PATH), JSON.stringify(Array.from({ length: 7 }, () => entry())));
+    }
+    return p;
+  }
+
+  it('--ingest writes the page again with the network summary of the run', async () => {
+    const { cwd, dir } = await ingestProjectWithLog();
+    const withLog = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(withLog.code).toBe(0);
+    const network = tabOf(await readFile(join(dir, 'report.html'), 'utf8'), 'network');
+    const row = /<tr data-w="375"><th scope="row"><code>\/pricing<\/code><\/th>[\s\S]*?<\/tr>/.exec(network)?.[0];
+    expect(row).toContain('<td class="n">7</td>');
+    // control: the same ingest after the log is gone prints the same and the row is not there
+    await rm(join(dir, LOG_PATH));
+    const without = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect({ stdout: without.stdout, stderr: without.stderr }).toEqual({ stdout: withLog.stdout, stderr: withLog.stderr });
+    expect(tabOf(await readFile(join(dir, 'report.html'), 'utf8'), 'network')).not.toContain('<td class="n">7</td>');
+  });
+
+  it('--ingest still writes the page when the request logs are gone', async () => {
+    const { cwd, dir } = await ingestProjectWithLog(false);
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(dir, 'report.html')}\n` });
+    const html = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(html).toContain('request log not found');
+    expect(html).toContain('>AI review (advisory)</h2>');
+  });
+
   it('replaces the previous review when a second answer is ingested', async () => {
     const { cwd, dir } = await ingestProject();
     await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
@@ -666,5 +713,194 @@ describe('review --ingest', () => {
     const { cwd, dir } = await ingestProject();
     await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
     expect((await review(cwd, [dir])).code).toBe(0);
+  });
+});
+
+describe('review never writes through a symbolic link in the run folder (D270)', () => {
+  const OUTSIDE_BYTES = 'not smokejumper\n';
+  const PACK_FILES = ['findings.schema.json', 'pack.json', 'pack.md'];
+
+  /** A folder outside the run, with one file in it. */
+  async function outsideFolder(): Promise<{ folder: string; file: string }> {
+    const folder = await makeTempDir('sj-review-outside-');
+    const file = join(folder, 'precious.txt');
+    await writeFile(file, OUTSIDE_BYTES);
+    return { folder, file };
+  }
+
+  it('review/ that is a link to a folder: exit 2 and the folder is not written', async () => {
+    const { cwd, dir } = await project();
+    const { folder } = await outsideFolder();
+    await symlink(folder, join(dir, 'review'));
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 2, stdout: '', stderr: `error: ${join(dir, 'review')} is a symbolic link; smokejumper does not write through links in a run folder\n` });
+    expect(await readdir(folder)).toEqual(['precious.txt']);
+    expect(await readFile(join(folder, 'precious.txt'), 'utf8')).toBe(OUTSIDE_BYTES);
+  });
+
+  it('review that is a plain file: exit 2 and the file is unchanged', async () => {
+    const { cwd, dir } = await project();
+    await writeFile(join(dir, 'review'), 'a file');
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 2, stderr: `error: ${join(dir, 'review')} is not a folder; smokejumper cannot write its files there\n` });
+    expect(await readFile(join(dir, 'review'), 'utf8')).toBe('a file');
+  });
+
+  it.each(PACK_FILES)('review/%s that is a link to a file: the file is not written and the run gets a regular file', async (name) => {
+    const { cwd, dir } = await project();
+    const { file } = await outsideFolder();
+    await mkdir(join(dir, 'review'));
+    await symlink(file, join(dir, 'review', name));
+    expect((await review(cwd, [dir])).code).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+    expect((await lstat(join(dir, 'review', name))).isFile()).toBe(true);
+    expect(await readFile(join(dir, 'review', name), 'utf8')).not.toBe(OUTSIDE_BYTES);
+    // positive control: the other files are written, and no temporary file stays
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
+  });
+
+  it('a normal run writes the three files and nothing else', async () => {
+    const { cwd, dir } = await project();
+    expect((await review(cwd, [dir])).code).toBe(0);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
+  });
+
+  it('review/answer.json that is a link to a file: it is removed with a warning and the file is untouched (D272)', async () => {
+    const { cwd, dir } = await project();
+    const { file } = await outsideFolder();
+    await mkdir(join(dir, 'review'));
+    await symlink(file, join(dir, 'review', 'answer.json'));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(`warning: ${join(dir, 'review', 'answer.json')} was a symbolic link, a pipe or a hard link, not a plain file of this run; it was removed, so an answer written there stays in the run folder\n`);
+    expect((await readdir(join(dir, 'review'))).sort()).toEqual(PACK_FILES);
+    await writeFile(join(dir, 'review', 'answer.json'), '{}');
+    expect(await readFile(file, 'utf8')).toBe(OUTSIDE_BYTES);
+  });
+
+  it('review/answer.json that is a plain file of the run stays, with no warning (positive control)', async () => {
+    const { cwd, dir } = await project();
+    await mkdir(join(dir, 'review'));
+    await writeFile(join(dir, 'review', 'answer.json'), '{"mine":true}');
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).not.toContain('warning:');
+    expect(await readFile(join(dir, 'review', 'answer.json'), 'utf8')).toBe('{"mine":true}');
+  });
+
+  describe('--ingest reads no run file through a link', () => {
+    /** A run with a pack (so `review/` exists) and an empty answer. */
+    async function ingestable() {
+      const p = await project();
+      expect((await review(p.cwd, [p.dir])).code).toBe(0);
+      const answer = join(p.dir, 'review', 'answer.json');
+      await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings: [] }));
+      return { ...p, answer };
+    }
+
+    it('a run that is not linked takes the answer (positive control)', async () => {
+      const { cwd, dir, answer } = await ingestable();
+      expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+      expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')).review.findings).toEqual([]);
+    });
+
+    it.each(['report.json', 'review/pack.json'])('%s a link to a file: exit 2, nothing is written and the link stays', async (name) => {
+      const { cwd, dir, answer } = await ingestable();
+      const { folder } = await outsideFolder();
+      const outside = join(folder, 'moved');
+      const bytes = await readFile(join(dir, name), 'utf8');
+      await writeFile(outside, bytes);
+      await rm(join(dir, name));
+      await symlink(outside, join(dir, name));
+      const r = await review(cwd, [dir, '--ingest', answer]);
+      expect(r).toMatchObject({ code: 2, stdout: '' });
+      expect(r.stderr).toBe(`error: cannot read ${join(dir, name)}: it is a symbolic link; smokejumper does not read through links in a run folder\n`);
+      expect(await readFile(outside, 'utf8')).toBe(bytes);
+      expect((await lstat(join(dir, name))).isSymbolicLink()).toBe(true);
+    });
+
+    /** A run whose first page pass names `requests/pricing@375.json`, a log with one same-origin call to `/api/leak`; ingested, and the page it wrote. */
+    async function pageWithLeakyLog(place: (log: string, outside: string) => Promise<void>): Promise<string> {
+      const rep = TWO_ROUTES();
+      rep.pages[0] = { ...(rep.pages[0] as PageResult), requestLog: 'requests/pricing@375.json' };
+      const { cwd, dir } = await project(rep);
+      const { folder } = await outsideFolder();
+      const outside = join(folder, 'log.json');
+      await writeFile(outside, JSON.stringify([entry({ url: 'http://localhost:3100/api/leak' })]));
+      await mkdir(join(dir, 'requests'));
+      await place(join(dir, 'requests', 'pricing@375.json'), outside);
+      const answer = join(dir, 'answer.json');
+      await writeFile(answer, JSON.stringify({ reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' }, findings: [] }));
+      expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+      return readFile(join(dir, 'report.html'), 'utf8');
+    }
+
+    it('a request log that is a link out of the run does not reach the page', async () => {
+      const html = await pageWithLeakyLog((log, outside) => symlink(outside, log));
+      expect(html).not.toContain('/api/leak');
+      // the page was written again, with the review section and the reason the log was left out
+      expect(html).toContain('>AI review (advisory)</h2>');
+      expect(html).toContain('request log path outside the run directory');
+      // control: the same log as a regular file of the run reaches the page, so the absence above is the link and not the call being hidden
+      const plain = await pageWithLeakyLog((log, outside) => copyFile(outside, log));
+      expect(plain).toContain('GET /api/leak');
+    });
+
+    it('report.html a link to a file: the file is not written and the run gets a regular report.html', async () => {
+      const { cwd, dir, answer } = await ingestable();
+      const { folder } = await outsideFolder();
+      const outside = join(folder, 'report.html');
+      await writeFile(outside, OUTSIDE_BYTES);
+      await rm(join(dir, 'report.html'));
+      await symlink(outside, join(dir, 'report.html'));
+      expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+      expect(await readFile(outside, 'utf8')).toBe(OUTSIDE_BYTES);
+      expect((await lstat(join(dir, 'report.html'))).isFile()).toBe(true);
+    });
+  });
+
+  it('review/pack.md that is a folder: exit 2 with a message, and nothing else is written', async () => {
+    const { cwd, dir } = await project();
+    await mkdir(join(dir, 'review', 'pack.md'), { recursive: true });
+    const r = await review(cwd, [dir]);
+    expect(r).toMatchObject({ code: 2, stdout: '', stderr: `error: ${join(dir, 'review', 'pack.md')} is a folder; smokejumper cannot replace it with a file\n` });
+    expect(await readdir(join(dir, 'review'))).toEqual(['pack.md']);
+  });
+
+  it('a page text that is a link to a file that does not exist (yet) is not named in the pack', async () => {
+    const { cwd, dir } = await project();
+    await rm(join(dir, 'snapshots', 'pricing@1440.yml'));
+    await symlink('/nonexistent-smokejumper-target/secret.yml', join(dir, 'snapshots', 'pricing@1440.yml'));
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe('warning: /pricing at 1440: snapshots/pricing@1440.yml: resolves outside the run folder and is left out of the pack\n');
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).not.toContain('pricing@1440.yml');
+  });
+
+  it('a screenshot and a page text that are links to files outside the run are not named in the pack', async () => {
+    const { cwd, dir } = await project();
+    const { file } = await outsideFolder();
+    for (const name of ['screenshots/pricing@375.png', 'snapshots/pricing@1440.yml']) {
+      await rm(join(dir, name));
+      await symlink(file, join(dir, name));
+    }
+    const r = await review(cwd, [dir]);
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(
+      [
+        'warning: /pricing at 375: screenshots/pricing@375.png: resolves outside the run folder and is left out of the pack',
+        'warning: /pricing at 1440: snapshots/pricing@1440.yml: resolves outside the run folder and is left out of the pack',
+        '',
+      ].join('\n'),
+    );
+    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    const pack = await readFile(join(dir, 'review', 'pack.json'), 'utf8');
+    for (const text of [md, pack]) {
+      expect(text).not.toContain('pricing@375.png');
+      expect(text).not.toContain('pricing@1440.yml');
+      // positive control: the files that are files of the run are named
+      expect(text).toContain('pricing@1440.png');
+      expect(text).toContain('about@1440.yml');
+    }
   });
 });

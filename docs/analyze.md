@@ -1,0 +1,166 @@
+# analyze: network and performance statistics for a run
+
+`smokejumper analyze` reads what a run already recorded (the request log and the vitals of each page pass), computes statistics from it, compares them with an earlier run, and flags what stands out. It reads files only: no browser, no network, no model call, no new dependency. The numbers come from code, so a person or an agent can recompute them from the files. The command never changes a run's verdict: `summary.exitCode`, `junit.xml` and every key of `report.json` stay as they were (`--ingest` adds the key `analysis` and no other). Every flag is a place to look, not a defect.
+
+The command line is in [cli.md](cli.md#analyze); the decisions behind the rules are in [DECISIONS.md D269](DECISIONS.md).
+
+## The flow
+
+```sh
+npx smokejumper run
+npx smokejumper analyze --print
+npx smokejumper analyze
+```
+
+1. `run` (or `crawl`) records the request log of each page pass. A run from 0.1.0 has no sizes; see "Missing data" below.
+2. `analyze --print` writes `analysis/stats.json` and prints the flagged items as a table, so you see what stands out without a pack.
+3. `analyze` writes the pack too: `pack.md` is the brief for a coding agent, which opens the request logs the pack names and writes its findings to `analysis/answer.json`. The pack tells the agent where to look; the request logs stay the evidence.
+4. `analyze <run dir> --ingest <run dir>/analysis/answer.json` checks the answer and attaches it to the run's report as an advisory "Anomalies" section (see "The answer format" below). Name the run directory, as `pack.md` does: a bare `--ingest` reads `latest`, which a run that started meanwhile may have replaced, and a relative answer path is read from the working directory or `--cwd`, not from the run folder. For a run in `.smokejumper/runs`, from the project root: `npx smokejumper analyze .smokejumper/runs/<run id> --ingest .smokejumper/runs/<run id>/analysis/answer.json`.
+
+## With a coding agent
+
+The Smokejumper skill has a reference for this flow, `skills/smokejumper/references/analyze.md` (installed with `npx smokejumper skills install`). It has the agent run `analyze <run> --print` first, so a user who only wants the numbers pays for no model, and read the pack only after the user's yes for a site that is not public: the pack names request paths and page purposes, and the screenshots of the site, which go to the agent's model. It then has the agent open the request logs the pack names, write `analysis/answer.json` with a cite on every anomaly, run the ingest command of `pack.md`, and tell the user the anomalies by severity with their evidence and that they are advisory.
+
+## stats.json
+
+`<run dir>/analysis/stats.json` (`schemaVersion: 1`) holds, field by field:
+
+| Field | What it holds |
+| --- | --- |
+| `run` | `id`, `name` (the group, or `null`), `ref` (`<name>/<id>` or the id; `null` for a directory outside the runs directory), `command`, `baseURL`, `startedAt`. |
+| `thresholds` | The numbers below, as the run used them. |
+| `pages` | One entry per page pass that has a request log (below). Sorted by route, path and width. |
+| `notAnalyzed` | The page passes that were left out, each with `route`, `viewport` and a `reason`. |
+| `outliers` | The pages whose value lies far from the run's median (below). |
+| `endpointSpread` | Endpoints that are much slower on one route than on another. |
+| `compare` | The comparison with the earlier run (below), or `null`. |
+| `compareNote` | Why there is no comparison; absent when there is one. |
+| `flags` | Every outlier and every compare flag, under the ids `F1`, `F2`, ... |
+
+A page entry (`pages[]`) has: `key` (the request log's file name without `.json`), `route`, `url`, `path`, `viewport`, `specId`, the files of the pass (`requestLog`, `screenshot`, `screenshotFull`), `requests`, `transferBytes` (the sum over the calls that have a size; `null` when none has one), `unsizedRequests`, `thirdParty` (`requests`, `transferBytes`, `share` from 0 to 1, and the top 5 hosts; both are `null` when the page total is `null`, and `transferBytes` is 0, not `null`, when the page has sizes and no third-party call has one), `statusMix` (`2xx`, `3xx`, `4xx`, `5xx`, `failed`, `other`), `failedCount` and the `failed`, `slowest` and `largest` calls (at most 10 each), `duplicates` (the same method, path and query more than once), `nearDuplicates` (the same method and path with 2 or more different queries), `endpoints` (the `fetch` and `xhr` calls by method and path without the query, with the number of calls and the slowest one), `vitals` (`lcpMs`, `cls`, `inpMs`, `ttfbMs`), `perfAudits` (the number of perf findings by rule) and, when Lighthouse ran, `lighthouse`.
+
+`compare` holds the compare run (`run`: `id`, `ref`, `command`, `baseURL`, `startedAt`), how it was chosen (`how`: `flag`, `group` or `command-and-base-url`), a delta per page that both runs have (`pages[]`), and the pages only one run has (`onlyInCurrent`, `onlyInCompare`, as `<path>@<width>`). A page is the same page when route, path and width are equal.
+
+## Thresholds
+
+Every "more than" is a strict `>`. 1 KB is 1,024 bytes.
+
+| Rule | Threshold |
+| --- | --- |
+| Outlier | A value more than 3 MADs from the median of its pool, in a pool of at least 5 samples, and also more than the floor of its metric. The MAD is the raw one: the median of `|x - median|`, not scaled. |
+| Floors | 102,400 bytes of transfer, 10 requests, 300 ms of LCP, 200 ms of endpoint latency. |
+| Pools | `transfer`, `requests` and `lcp`: the pages of one width, never several widths together. `latency`: one endpoint, all pages and widths. |
+| Sides | `transfer` and `requests` flag both sides; `lcp` and `latency` flag the high side only. |
+| Transfer growth | More than 25 percent and more than 102,400 bytes (100 KB). |
+| LCP growth | More than 30 percent and more than 300 ms. |
+| Endpoints | An endpoint (`METHOD path`) that is new or gone on a page. |
+| Status mix | A different count of `4xx`, `5xx` or `failed` calls on a page. |
+| Lists | The 10 slowest, largest and failed calls, the 10 duplicates and near-duplicates, the top 10 of `endpointSpread`, the top 5 third-party hosts. |
+
+The same numbers are in `thresholds` of `stats.json`.
+
+## What each flag means
+
+| Kind | Meaning |
+| --- | --- |
+| `outlier-transfer` | The page moves far more (or far less) data than the other pages at its width. |
+| `outlier-requests` | The page makes far more (or far fewer) calls than the other pages at its width. |
+| `outlier-lcp` | The page's LCP is far above the other pages at its width. |
+| `outlier-latency` | One call of an endpoint took far longer than the same endpoint on other pages. |
+| `regression-transfer` | The page moves more data than in the compare run, by the growth rule above. |
+| `regression-lcp` | The page's LCP is above the compare run's, by the growth rule above. |
+| `endpoint-new` | The page calls an endpoint the compare run's page did not. One flag per endpoint. |
+| `endpoint-gone` | The compare run's page called an endpoint this one does not. One flag per endpoint. |
+| `status-mix` | The count of `4xx`, `5xx` or failed calls differs from the compare run's. |
+
+A run with fewer than 5 pages at a width has no outlier for that width, and pages so alike that the MAD is 0 flag a page only when it also differs by more than the floor, so a one-request difference is not flagged.
+
+## The answer format
+
+The agent that reads `pack.md` writes one JSON file, `<run dir>/analysis/answer.json`, and `smokejumper analyze --ingest <file>` attaches it to the run's `report.json` as `analysis`, to `report.html` as the section "Anomalies (advisory)" in its Anomalies tab and to `summary.md` as a block between `<!-- smokejumper:anomalies -->` and `<!-- /smokejumper:anomalies -->`. The anomalies are advisory: they never change `summary`, `junit.xml` or the exit code of the run. `anomalies.schema.json` in the same folder is the JSON Schema of the file.
+
+```json
+{
+  "reviewer": { "model": "claude-haiku-5-5", "harness": "claude-code" },
+  "anomalies": [
+    {
+      "route": "/products",
+      "viewport": 1440,
+      "kind": "n-plus-one",
+      "severity": "medium",
+      "confidence": "high",
+      "title": "One price call per product",
+      "evidence": "GET /api/price is called 24 times with 24 different ids (see the near-duplicates of /products at 1440 px).",
+      "suggestion": "Return the prices with the product list, or add one endpoint that takes the ids of the page.",
+      "cites": ["F3", "requests/products@1440.json"]
+    }
+  ]
+}
+```
+
+Every object is closed: a key the schema does not name is an error, so a misspelt key is found at once. `anomalies: []` is a valid answer and says nothing was found.
+
+| Field | Required | Limit |
+| --- | --- | --- |
+| `reviewer` | yes (`{}` is valid) | `model` up to 200 characters, `harness` up to 100, both optional. |
+| `anomalies` | yes | At most 100. |
+| `route` | yes | 1 to 500 characters; a route of a page pass of the run. |
+| `viewport` | no | A whole number of 1 or more; a width of the run. |
+| `kind` | yes | One of the seven kinds below. |
+| `severity` | yes | `high`, `medium` or `low`. |
+| `confidence` | yes | `high`, `medium` or `low`. |
+| `title` | yes | 1 to 120 characters. |
+| `evidence` | yes | 1 to 1000 characters. |
+| `suggestion` | yes | 1 to 500 characters. |
+| `cites` | yes | 1 to 10 entries of 1 to 500 characters each. |
+
+The limits apply to the text after it was redacted (user info in a URL and the value of a sensitive query parameter are replaced before the answer is checked and stored).
+
+The seven kinds:
+
+| Kind | An anomaly of this kind is |
+| --- | --- |
+| `regression` | A page that got heavier or slower than in the compare run, or a call that is new, gone or fails now. |
+| `n-plus-one` | One path called once per item of a list. |
+| `waterfall` | Calls that wait for each other and could run together. |
+| `over-fetch` | A response far larger than the page shows. |
+| `purpose-mismatch` | A page whose traffic does not fit its purpose: calls it has no use for, or a purpose its traffic cannot serve. |
+| `cache-miss` | The same call made again with nothing to say the first answer could be kept. |
+| `other` | Anything that stands out and fits none of the above. |
+
+**The cite rule.** Every anomaly names what it stands on. A cite is a flag id of the pack (`F1`, `F2`, ...) or a file the pack lists (`analysis/stats.json`, or the request log or a screenshot of a page, written relative to the run directory, such as `requests/products@1440.json`). The ingest compares each cite, as text, with the `citable` list of `analysis/pack.json`: the list the agent was shown, frozen when the pack was written. A path is never opened or resolved, so `../../etc/passwd` is refused like any other cite that is not in the list. Run `analyze` again and the flag ids may change; ingest an answer only against the pack it was written for.
+
+**The error lines.** An answer that is not accepted exits 2, writes nothing, and lists every problem, one line each, so all can be fixed in one pass (at most 50 lines, then `  and <n> more`):
+
+```text
+error: <run dir>/analysis/answer.json is not a valid analysis answer:
+  routes of this run: /a, /b
+  cites: use a flag id of pack.md (F1 to F2) or a file path it names, relative to the run directory
+  anomalies[0].route: "/nope" is not a route of this run
+  anomalies[1].cites[0]: "requests/zzz.json" is not a flag id or a file of this pack
+  anomalies[2].bogus: unknown key
+```
+
+A wrong value of a field, such as a `kind` that is not one of the seven, is `anomalies[<i>].kind: <what is wrong>`.
+
+Other refusals, each one line on stderr and exit 2:
+
+- `error: cannot read <file>: <cause>`: the answer file cannot be read (a relative path is read from `--cwd`).
+- `error: <file> is not valid JSON`, with ` (line <l>, column <c>)` when the parser gives a position: the text of the file is never echoed.
+- `error: run "smokejumper analyze" for this run first: <run dir>/analysis has no pack.json`: the pack of this run is missing.
+- `error: <run dir>/analysis/pack.json is not an analysis pack; run "smokejumper analyze" for this run again`.
+- `error: --ingest cannot be combined with <flag>: it attaches an answer, it does not compute statistics`: for `--print`, `--compare` and `--no-compare`.
+
+An accepted answer replaces an earlier one. The anomalies are stored by severity (`high`, `medium`, `low`), then in the order of the answer. An earlier `review` section of the report is kept, and `review --ingest` after `analyze --ingest` keeps the anomalies. A run with no `summary.md` gets the anomalies in `report.json` and `report.html` only, with `warning: no summary.md in <run dir>: ...`. The block is added after the run wrote its 60,000-character cap, so a `summary.md` that already had a long body can pass GitHub's comment limit: post it with `smokejumper comment`, which builds its own capped body from `report.json`.
+
+## Missing data
+
+Missing data is `null`, never 0. A run from 0.1.0 has no sizes and no `run.command`; a page may have no LCP. A `null` on either side of a comparison gives no delta and no flag, so nothing is flagged for growth from nothing. The command still exits 0.
+
+## Data rules
+
+- A run directory is input, not output (a downloaded artifact, a hand-edited file). Request log entries are copied key by key, so a cookie header or any key the format does not define never gets through, and every URL is redacted again: user info and the value of a sensitive query parameter (`?token=abc` is `?token=REDACTED`). Only three response headers are ever kept: `content-type`, `content-encoding` and `cache-control`.
+- A file the report names is read only when its path is relative and stays inside the run directory, and so does its real path (a symbolic link out of the run is not followed). A request log over 20 MB is not read.
+- The statistics and the pack hold files and numbers only: a path, a URL without its secrets, a call's status and size. Text that comes from the site, a spec or a model is data: `pack.md` writes it as inline code on one line, and stderr as plain text.
+- `stats.json` and `pack.json` are redacted again before they are written, and a second run on the same input writes the same bytes.
+- No file that Smokejumper writes or reads inside the run folder goes through a symbolic link ([D270](DECISIONS.md)); a request log or a screenshot may be a link whose real path stays inside the run (the rule of the line above). Each file is written to a temporary file and renamed over its name, so a file of the run that is a link (`analysis/stats.json -> ~/.zshrc`) is replaced by a regular file and its target is never written. An `analysis` that is a link or a plain file, or a file name that is a folder, is refused (`error: <path> is a symbolic link; ...`, `... is not a folder; ...`, `... is a folder; ...`), exit 2, and nothing is written. `report.json`, `summary.md` and `analysis/pack.json` are read only when they are regular files of at most 20 MB inside the run (a link, a pipe, a folder or a larger file is `error: cannot read <path>: it is ...`, exit 2; the same files of the runs that `runs` lists and that `analyze` scans for an earlier run to compare with are skipped with `warning: <run>: report.json could not be read`, so the default comparison takes an older valid run, exit 0, and `--compare <run>` with such a run is exit 2). The pack tells the agent to write `analysis/answer.json`: an entry already at that name that is a symbolic link, a pipe or a file with a second hard link is removed (`warning: <path> was a symbolic link, a pipe or a hard link, ...`; a socket, a device or another special file is removed the same way), so the agent's write makes a new file of the run and never follows a planted link; a plain file there stays, and a folder is refused. A file that you hard-linked on purpose, to keep an earlier answer, is removed too. `review` does the same for `review/answer.json` ([D272](DECISIONS.md)). A screenshot that is a link to a file outside the run, or to a file that is not there, is left out of the pack with a warning. `review` does the same for `review/`, `review/pack.json`, screenshots and page texts. Limits: a run folder that you name through a link is followed, because you chose it; a file that is swapped for a link while the command runs, or after it ends and before the agent writes its answer, is not caught. The `--ingest` answer file is read as typed: nothing checks that it is a regular file or limits its size (a pipe there hangs the read), so name only a file of the run or a file you wrote.

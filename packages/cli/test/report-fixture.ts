@@ -1,4 +1,8 @@
 import type { Finding, Report } from '@smokejumper/core';
+import { renderHtml, type ReportExtras } from '@smokejumper/report';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { crc32, deflateSync } from 'node:zlib';
 
 const LONG_SELECTOR =
   'main > section.catalogue > ul.product-grid > li.product-card:nth-child(3) > div.product-card__body > a.product-card__link > span.product-card__title--truncated-without-spaces';
@@ -76,5 +80,147 @@ export function richReport(): Report {
     newRoutes: ['/pricing', '/about/team-with-a-long-route-segment-that-never-breaks-anywhere-at-all'],
     drafts: [{ route: '/pricing', file: 'drafts/pricing.md', drafted: 'skeleton' }],
     warnings: [`network did not go idle on ${LONG_URL}`],
+    analysis: {
+      reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' },
+      ingestedAt: '2026-12-13T10:20:00.000Z',
+      compare: 'pr-42/20261213-100000-a1b1',
+      anomalies: [
+        {
+          route: '/shop/route-1', viewport: 375, kind: 'regression', severity: 'high', confidence: 'medium', title: 'Catalogue request grew with the page',
+          evidence: `GET ${LONG_URL} transfers 4x what it did in the compared run`, suggestion: 'Page the catalogue request.', cites: ['F1', 'requests/route-1@375.json'],
+        },
+        {
+          route: '/shop/route-2', kind: 'n-plus-one', severity: 'medium', confidence: 'high', title: 'One request per product',
+          evidence: 'GET /api/product is called 12 times', suggestion: 'Fetch the products in one request.', cites: ['F2'],
+        },
+      ],
+    },
   };
+}
+
+/** An advisory or budget `perf` finding of `/shop/route-1` at 1440 (the width that page pass was measured at), with its own `groupKey`. */
+function sheetPerfFinding(i: number, over: Partial<Finding>): Finding {
+  return finding(i, {
+    source: 'perf', severity: 'low', gating: false, status: 'new', route: '/shop/route-1', url: 'http://localhost:3100/shop/route-1', viewports: [1440],
+    selector: undefined, evidence: { requestLog: 'requests/route-1@1440.json' }, ...over,
+  });
+}
+
+/**
+ * `richReport()` with `run.runName` `pr-42`, `run.command` `run`, `summary.pages` 4 and one more page pass:
+ * `/shop/route-1` at 1440, with its three screenshot and request-log paths; and three `perf` findings on that route at 1440,
+ * none gating: `large-js` and `heavy-page` (low) and `budget-lcp` (medium, 2600 ms of a 2000 ms budget).
+ */
+export function sheetReport(): Report {
+  const base = richReport();
+  const perf = [
+    sheetPerfFinding(11, { message: 'Large JavaScript: /static/app.js transfers 412 KB', details: { ruleId: 'large-js', actual: 421_888, threshold: 307_200, unit: 'bytes' } }),
+    sheetPerfFinding(12, { message: 'The page transfers 3.4 MB', details: { ruleId: 'heavy-page', actual: 3_565_158, threshold: 3_145_728, unit: 'bytes' } }),
+    sheetPerfFinding(13, { severity: 'medium', message: 'LCP 2600 ms is over the budget of 2000 ms', details: { ruleId: 'budget-lcp', actual: 2600, threshold: 2000, unit: 'ms' } }),
+  ];
+  return {
+    ...base,
+    run: { ...base.run, runName: 'pr-42', command: 'run' },
+    summary: { ...base.summary, pages: 4, findings: base.summary.findings + perf.length, new: base.summary.new + perf.length },
+    findings: [...base.findings, ...perf],
+    pages: [
+      ...base.pages,
+      {
+        route: '/shop/route-1', url: 'http://localhost:3100/shop/route-1', viewport: 1440, kind: 'page', status: 200, durationMs: 1100,
+        metrics: { lcpMs: 2600, cls: 0.02, inpMs: null, ttfbMs: 40 },
+        screenshot: 'screenshots/route-1@1440.png', screenshotFull: 'screenshots/route-1@1440-full.png', requestLog: 'requests/route-1@1440.json',
+      },
+    ],
+  };
+}
+
+const ROUTE_1_CALLS = {
+  failed: [{ method: 'GET', path: '/api/catalogue?page=2', status: 500, ms: 240 }],
+  slowest: [
+    { method: 'GET', path: '/api/catalogue?page=1', status: 200, ms: 910, transferBytes: 412_000 },
+    { method: 'GET', path: '/static/app.js', status: 200, ms: 620, transferBytes: 301_000 },
+    { method: 'GET', path: '/api/cart', status: 200, ms: 480, transferBytes: 2_100 },
+  ],
+};
+const ROUTE_1_THIRD_PARTY = { requests: 4, transferBytes: 153_600, share: 0.1332 };
+
+/** The extras of `sheetReport()`: the request logs of `/shop/route-1`, one page that was not analysed, one spec and the perf settings. */
+export function sheetExtras(): ReportExtras {
+  const page = (viewport: number) => ({
+    route: '/shop/route-1', viewport, requestLog: `requests/route-1@${viewport}.json`, requests: 31, transferBytes: 1_153_434,
+    failedCount: 1, ...ROUTE_1_CALLS, thirdParty: ROUTE_1_THIRD_PARTY,
+  });
+  return {
+    network: {
+      pages: [page(375), page(1440)],
+      notAnalyzed: [{ route: '/shop/route-3', viewport: 375, reason: 'not visited (skipped for the time budget)' }],
+    },
+    specs: [{ route: '/shop/route-1', purpose: 'Show one product.', budgets: { lcpMs: 2000, requests: 40 } }],
+    perf: { heavyPageKb: 3072, gateBudgets: false },
+  };
+}
+
+/** Exit 0: `sheetReport()` without its findings, plus 20 advisory `perf` findings (`large-js`) on 4 routes and 1 suppressed one. */
+export function passReport(): Report {
+  const base = sheetReport();
+  const perf = (i: number, over: Partial<Finding>): Finding => {
+    const id = `p${String(i).padStart(11, '0')}`;
+    const route = `/shop/route-${(i % 4) + 1}`;
+    return {
+      id, fingerprint: id.padEnd(64, 'c'), groupKey: id.padEnd(64, 'd'), source: 'perf', severity: 'low', status: 'new', gating: false,
+      route, url: `http://localhost:3100${route}`, viewports: [375], message: `Large JavaScript: /static/chunk-${i}.js is 412 KB`,
+      evidence: { requestLog: `requests/route-${(i % 4) + 1}@375.json` }, details: { ruleId: 'large-js' },
+      ...over,
+    };
+  };
+  const findings = [
+    ...Array.from({ length: 20 }, (_, i) => perf(i, {})),
+    perf(20, { status: 'suppressed', suppression: { pattern: 'chunk-20', reason: 'third-party widget' } }),
+  ];
+  return { ...base, findings, summary: { ...base.summary, exitCode: 0, findings: 21, gating: 0, new: 20, baseline: 0, suppressed: 1 } };
+}
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const head = Buffer.alloc(4);
+  head.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const tail = Buffer.alloc(4);
+  tail.writeUInt32BE(crc32(body));
+  return Buffer.concat([head, body, tail]);
+}
+
+/** A decodable PNG of one flat grey 8 by 6 image: a stand-in for a screenshot that a page can load and a browser can decode. */
+export function tinyPng(): Buffer {
+  const width = 8;
+  const height = 6;
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 0, 0, 0, 0], 8); // 8 bits, grey, deflate, adaptive filter, no interlace
+  const rows = Buffer.concat(Array.from({ length: height }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(width, 0xcc)])));
+  return Buffer.concat([PNG_SIGNATURE, pngChunk('IHDR', header), pngChunk('IDAT', deflateSync(rows)), pngChunk('IEND', Buffer.alloc(0))]);
+}
+
+/** Every screenshot path a report names: page passes, full pages, findings and judgments. */
+function screenshotPaths(report: Report): string[] {
+  const named = [
+    ...report.pages.flatMap((p) => [p.screenshot, p.screenshotFull]),
+    ...report.findings.map((f) => f.evidence.screenshot),
+    ...report.judgments.map((j) => j.evidence.screenshot),
+  ];
+  return [...new Set(named.filter((p): p is string => p !== undefined))];
+}
+
+/** Writes `report.html` and a real PNG at every screenshot path the report names; returns `dir`. */
+export async function writeReportFixture(dir: string, report: Report = sheetReport(), extras: ReportExtras = sheetExtras()): Promise<string> {
+  await writeFile(join(dir, 'report.html'), renderHtml(report, extras));
+  const png = tinyPng();
+  for (const path of screenshotPaths(report)) {
+    const file = join(dir, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, png);
+  }
+  return dir;
 }

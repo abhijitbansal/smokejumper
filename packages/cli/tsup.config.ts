@@ -1,6 +1,7 @@
-import { copyFile, cp, readFile, rm } from 'node:fs/promises';
+import { copyFile, cp, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'tsup';
+import { npmReadme } from '../../scripts/npm-readme';
 
 /** packages/, where every @smokejumper/* library keeps its TypeScript source. */
 const packagesDir = fileURLToPath(new URL('..', import.meta.url));
@@ -26,12 +27,13 @@ export default defineConfig({
   },
   clean: true,
   noExternal: [/^@smokejumper\//],
-  // The package ships the Claude Code skill, the license and the README; both copies are git-ignored.
+  // The package ships the Claude Code skill, the license and the README; the copies are git-ignored.
   // skills/ is replaced, not merged, so a removed skill never lingers in the package.
   async onSuccess() {
     await rm(cliPath('skills'), { recursive: true, force: true });
     await cp(rootPath('skills'), cliPath('skills'), { recursive: true, dereference: true });
     await copyFile(rootPath('LICENSE'), cliPath('LICENSE'));
-    await copyFile(rootPath('README.md'), cliPath('README.md'));
+    // not a plain copy: npm resolves a relative link against packages/cli, where there is no docs/
+    await writeFile(cliPath('README.md'), npmReadme(await readFile(rootPath('README.md'), 'utf8')));
   },
 });

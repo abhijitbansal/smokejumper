@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
-import { FRAMEWORKS, type Spec } from '@smokejumper/spec';
+import { changedYamlSpecIds, FRAMEWORKS, type Spec } from '@smokejumper/spec';
 import picomatch from 'picomatch';
 import { astroAdapter, createNextjsAppAdapter, genericAdapter, viteAdapter } from './adapters';
 import { collectChanges, GitError, runGit, type ChangeSet } from './git';
@@ -39,6 +39,8 @@ export const BUILT_IN_IGNORE: readonly string[] = [
   '.cursor/**',
   '.agents/**',
   '.smokejumper/runs/**',
+  // the route list the bootstrap skill writes for `plan --pack --routes-file`; it holds no code
+  '.smokejumper/routes.txt',
 ];
 
 /**
@@ -159,7 +161,7 @@ function listsDependency(projectRoot: string, name: string): boolean {
   }
 }
 
-function adapterFor(framework: string, projectRoot: string): { adapter: FrameworkAdapter; warnings: string[] } {
+export function adapterFor(framework: string, projectRoot: string): { adapter: FrameworkAdapter; warnings: string[] } {
   if (!(FRAMEWORKS as readonly string[]).includes(framework)) {
     throw new Error(`unknown framework "${framework}"; accepted: ${FRAMEWORKS.join(', ')}`);
   }
@@ -180,6 +182,11 @@ function adapterFor(framework: string, projectRoot: string): { adapter: Framewor
   };
 }
 
+/** A YAML spec file directly in the specs folder (the part of its path after the folder). */
+function isYamlSpecName(name: string): boolean {
+  return !name.includes('/') && /\.ya?ml$/.test(name);
+}
+
 function sorted(values: Iterable<string>): string[] {
   return [...new Set(values)].sort();
 }
@@ -197,10 +204,12 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
   const allIds = sorted(opts.specs.map((s) => s.id));
 
   let prefix: string;
+  let gitRoot: string;
   let changes: ChangeSet;
   try {
     const [toplevel = '', gitPrefix = ''] = (await runGit(projectRoot, ['rev-parse', '--show-toplevel', '--show-prefix'])).split('\n');
     prefix = gitPrefix;
+    gitRoot = toplevel;
     // workingTree defaults inside collectChanges: on for HEAD, off for any other head.
     changes = await collectChanges(toplevel, opts.base, {
       head: opts.head ?? 'HEAD',
@@ -468,6 +477,59 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
 
   const results = new Map<string, FileResult>();
 
+  // Refs go through rev-parse so git never reads one as an option.
+  const commitOf = async (ref: string) => (await runGit(gitRoot, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])).trim();
+  const headSha = (): Promise<string> => commitOf(opts.head ?? 'HEAD');
+  // Merge base of `base` and `head`, resolved once.
+  let mergeBase: Promise<string> | undefined;
+  const mergeBaseSha = (): Promise<string> =>
+    (mergeBase ??= (async () => (await runGit(gitRoot, ['merge-base', await commitOf(opts.base), await headSha()])).trim())());
+
+  /**
+   * What a changed YAML spec file selects: every spec loaded from it when it is new (or not in the merge base), else the
+   * ids whose entries differ from the merge base. When the comparison cannot be made, every spec in the file, with a warning.
+   */
+  async function selectYamlSpecs(change: ChangedFile, rel: string): Promise<FileResult> {
+    const loadedIds = sorted(opts.specs.filter((s) => s.relFile === rel || s.file === join(projectRoot, rel)).map((s) => s.id));
+    const everyLoaded: FileResult = { select: loadedIds, newRoutes: [] };
+    const unloaded = (): FileResult => ({ ...ignored(), warning: `${rel}: changed spec file is not among the loaded specs (it may not parse), so it selects nothing` });
+    const failOpen = (why: string): FileResult => ({ ...everyLoaded, warning: `${rel}: cannot compare with the base version (${why}); selecting every spec in it` });
+    const added = (): FileResult => (loadedIds.length > 0 ? everyLoaded : unloaded());
+    if (change.status === 'A') return added();
+
+    // The change list leaves the working tree out when it is off (the default for a head other than HEAD): read the head version from git then.
+    const readsWorkingTree = opts.workingTree ?? (opts.head === undefined || opts.head === 'HEAD');
+    let baseText: string;
+    let headText: string | undefined;
+    try {
+      const sha = await mergeBaseSha();
+      // A file committed on the branch and then edited arrives as modified, but the merge base does not have it.
+      if ((await runGit(gitRoot, ['ls-tree', '--name-only', sha, '--', change.path])).trim() === '') return added();
+      baseText = await runGit(gitRoot, ['show', `${sha}:${change.path}`]);
+      if (!readsWorkingTree) headText = await runGit(gitRoot, ['show', `${await headSha()}:${change.path}`]);
+    } catch (error) {
+      if (!(error instanceof GitError)) throw error;
+      return failOpen(error.message);
+    }
+    if (headText === undefined) {
+      try {
+        headText = readFileSync(join(gitRoot, change.path), 'utf8');
+      } catch {
+        return failOpen('the file cannot be read');
+      }
+    }
+    const changed = changedYamlSpecIds(baseText, headText);
+    if (changed === null) return failOpen('it is not a valid specs file');
+    return { select: changed.filter((id) => loadedIds.includes(id)), newRoutes: [] };
+  }
+
+  const yamlSelections = new Map<string, FileResult>();
+  for (const change of changes.files) {
+    const rel = isInside(change.path) ? change.path.slice(prefix.length) : '';
+    if (change.status === 'D' || specsDir === '' || !rel.startsWith(`${specsDir}/`) || !isYamlSpecName(rel.slice(specsDir.length + 1))) continue;
+    yamlSelections.set(change.path, await selectYamlSpecs(change, rel));
+  }
+
   function evaluate(change: ChangedFile): FileResult {
     const gitPath = change.path;
     // Runs a previous `run` or `crawl` left behind are not app changes, wherever runsDir points.
@@ -482,6 +544,8 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
     // 1. smokejumper's own files: a spec file selects its spec, a cache file its spec; nothing else here is app code.
     if (specsDir !== '' && rel.startsWith(`${specsDir}/`)) {
       const name = rel.slice(specsDir.length + 1);
+      // A YAML spec file selects only the entries that changed; its selection was computed before the loop (it needs git).
+      if (isYamlSpecName(name)) return change.status === 'D' ? ignored() : (yamlSelections.get(gitPath) ?? ignored());
       if (name.includes('/') || !name.endsWith('.md') || change.status === 'D') return ignored();
       const id = name.slice(0, -'.md'.length);
       if (specIds.has(id)) return { select: [id], newRoutes: [] };

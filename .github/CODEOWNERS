@@ -1,0 +1,3 @@
+# Every change needs a review by the owner. GitHub reads this file from the base branch of a pull request, so it
+# takes effect once it is on main. Branch protection on main requires a code-owner review (docs/going-public.md).
+* @abhijitbansal

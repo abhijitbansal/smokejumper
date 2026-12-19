@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { withoutProtocolLog } from './debug-env';
 import { nodeVersionProblem } from './node-version';
 import { startCli } from './start';
 
@@ -9,7 +10,9 @@ if (problem !== null) {
   process.stderr.write(`error: ${problem}\n`);
   process.exitCode = 2;
 } else {
-  const code = await startCli(() => import('./main'), { err: (text) => void process.stderr.write(text) });
+  // before main is loaded: the browser driver reads these once, when it is imported
+  withoutProtocolLog(process.argv.slice(2), process.env);
+  const code =await startCli(() => import('./main'), { err: (text) => void process.stderr.write(text) });
   // main sets the exit code of the run itself, later: only a failed start is set here
   if (code !== 0) process.exitCode = code;
 }

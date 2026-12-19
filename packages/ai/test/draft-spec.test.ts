@@ -123,6 +123,17 @@ describe('draftSpec skeleton (no model)', () => {
     expect((await draftSpec({ ...base, title: '', ariaSnapshot: '- paragraph: hi', client: null })).frontmatter.purpose).toBe('The /contact page');
   });
 
+  // the purpose is cut at 300 characters and written to a spec file: the page's secrets are masked before the cut
+  it.each([
+    ['the title', (text: string) => ({ title: text })],
+    ['the heading', (text: string) => ({ title: '', ariaSnapshot: `- heading "${text}" [level=1]` })],
+  ])('keeps no part of a secret that the cut of %s would split', async (_name, page) => {
+    const token = 'gh' + 'p_' + 'a1B2'.repeat(9); // built from parts, so no committed file holds it
+    const d = await draftSpec({ ...base, ...page(`${'x '.repeat(140)}${token}`), client: null });
+    expect(d.frontmatter.purpose).toContain('ghp_…REDACTED');
+    expect(d.frontmatter.purpose).not.toContain(token.slice(0, 5));
+  });
+
   it('never makes a model call when the client is null, and a long title is cut to a valid purpose', async () => {
     const d = await draftSpec({ ...base, title: 'x'.repeat(500), client: null });
     expect(d.frontmatter.purpose.length).toBeLessThanOrEqual(300);

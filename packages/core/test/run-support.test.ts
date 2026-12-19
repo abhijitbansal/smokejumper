@@ -1,11 +1,59 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../src/index';
-import { carryOverEntries, createRunDir, pageKey, readBaseline, routeSlug, writeBaseline } from '../src/index';
+import { carryOverEntries, createRunDir, InfraError, pageKey, readBaseline, routeSlug, RUN_NAME_RULE, runNameProblem, writeBaseline } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
+describe('runNameProblem', () => {
+  it.each(['a', '0', 'pr-42', 'v1.2_rc-3', 'latest2', '2026-12-13', 'a'.repeat(64)])('accepts %j', (name) => {
+    expect(runNameProblem(name)).toBeNull();
+  });
+  it.each(['', 'a'.repeat(65), 'PR-42', '-a', '.a', '_a', '.', '..', 'a/b', 'a\\b', 'a b', 'é', 'a\n', 'latest', 'latest.txt', '20261213-101500-a1b2'])(
+    'refuses %j with the rule', (name) => {
+      expect(runNameProblem(name)).toBe(RUN_NAME_RULE);
+    });
+});
+
 describe('createRunDir', () => {
+  it('files a named run under <runsDir>/<name>/ and points both latest.txt files at it', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const run = await createRunDir(runsDir, 'pr-42');
+    expect(run).toEqual({ runId: expect.stringMatching(/^\d{8}-\d{6}-[0-9a-f]{4}$/), runName: 'pr-42', runRef: `pr-42/${run.runId}`, runDir: join(runsDir, 'pr-42', run.runId) });
+    expect((await stat(run.runDir)).isDirectory()).toBe(true);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`pr-42/${run.runId}\n`);
+    expect(await readFile(join(runsDir, 'pr-42', 'latest.txt'), 'utf8')).toBe(`${run.runId}\n`);
+  });
+
+  it('keeps the earlier run of a group when the name is used again', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const first = await createRunDir(runsDir, 'pr-42');
+    let second = await createRunDir(runsDir, 'pr-42');
+    // same second and same 4 hex characters would reuse one directory: draw again (bounded arrange step)
+    for (let attempt = 0; attempt < 5 && second.runId === first.runId; attempt += 1) second = await createRunDir(runsDir, 'pr-42');
+    expect(second.runId).not.toBe(first.runId);
+    expect((await readdir(join(runsDir, 'pr-42'))).sort()).toEqual([first.runId, second.runId, 'latest.txt'].sort());
+    expect(await readFile(join(runsDir, 'pr-42', 'latest.txt'), 'utf8')).toBe(`${second.runId}\n`);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`pr-42/${second.runId}\n`);
+  });
+
+  it('an unnamed run after a named one keeps the 0.1.0 layout and leaves the group pointer alone', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const named = await createRunDir(runsDir, 'pr-42');
+    const unnamed = await createRunDir(runsDir);
+    expect(unnamed).toEqual({ runId: expect.stringMatching(/^\d{8}-\d{6}-[0-9a-f]{4}$/), runName: null, runRef: unnamed.runId, runDir: join(runsDir, unnamed.runId) });
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${unnamed.runId}\n`);
+    expect(await readFile(join(runsDir, 'pr-42', 'latest.txt'), 'utf8')).toBe(`${named.runId}\n`);
+  });
+
+  it.each(['latest', 'latest.txt', '..', 'a/b', 'PR', '20261213-101500-a1b2'])('refuses the name %j and creates nothing', async (name) => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const failure = await createRunDir(runsDir, name).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(InfraError);
+    expect((failure as Error).message).toBe(RUN_NAME_RULE);
+    expect(await readdir(runsDir)).toEqual([]);
+  });
+
   it('creates a dated directory and records it in latest.txt', async () => {
     const runsDir = await makeTempDir('sj-runs-');
     const { runId, runDir } = await createRunDir(runsDir);

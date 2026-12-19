@@ -1,0 +1,232 @@
+{
+  "version": 2,
+  "mode": "pro",
+  "look": "keynote",
+  "format": "16:9",
+  "voice": {
+    "name": "af_heart"
+  },
+  "music": {
+    "bed": "drift",
+    "bpm": 88
+  },
+  "captions": true,
+  "seed": 7,
+  "generatedBy": {
+    "model": "claude-fable-5-2",
+    "agent": "Claude Code"
+  },
+  "shots": [
+    {
+      "id": "hook",
+      "show": "statement",
+      "kicker": "smokejumper",
+      "say": "Every change can break a page *nobody opened*."
+    },
+    {
+      "id": "crawl",
+      "show": "code",
+      "mode": "run",
+      "title": "Terminal",
+      "command": "npx smokejumper crawl http://localhost:3000",
+      "output": "[107/107] /checkout@1440 1 finding 1.4s\nFAIL (exit 1): 107 pages, 9 gating findings",
+      "say": "Smokejumper opens every page for you. One command, no setup."
+    },
+    {
+      "id": "how",
+      "show": "diagram",
+      "layout": "row",
+      "title": "How it works",
+      "nodes": [
+        {
+          "id": "crawl",
+          "label": "Crawl"
+        },
+        {
+          "id": "widths",
+          "label": "Three widths"
+        },
+        {
+          "id": "checks",
+          "label": "Code checks"
+        },
+        {
+          "id": "report",
+          "label": "Report"
+        }
+      ],
+      "edges": [
+        {
+          "from": "crawl",
+          "to": "widths"
+        },
+        {
+          "from": "widths",
+          "to": "checks"
+        },
+        {
+          "from": "checks",
+          "to": "report"
+        }
+      ],
+      "say": "It crawls your app, loads each page at three widths, phone to desktop, runs code checks, and writes one report."
+    },
+    {
+      "id": "catch",
+      "show": "list",
+      "title": "What the checks catch",
+      "items": [
+        "Layout that overflows",
+        "Console errors",
+        "Failed and duplicate requests",
+        "Accessibility problems",
+        "Broken links",
+        "Slow, heavy pages"
+      ],
+      "say": "Layout that overflows. Console errors. Failed and duplicate requests. Accessibility problems. Broken links. Slow, heavy pages."
+    },
+    {
+      "id": "code-decides",
+      "show": "statement",
+      "kicker": "The verdict",
+      "say": "Code decides pass or fail. No model. *No API key.*"
+    },
+    {
+      "id": "verdict",
+      "show": "screen",
+      "src": "assets/overview.png",
+      "frame": "browser",
+      "title": "Run result report",
+      "url": "report.html",
+      "regions": {
+        "head": [
+          0,
+          0,
+          1,
+          0.3
+        ]
+      },
+      "zoom": "head",
+      "say": "The report opens on the verdict."
+    },
+    {
+      "id": "gating",
+      "show": "screen",
+      "src": "assets/overview.png",
+      "frame": "none",
+      "regions": {
+        "gating": [
+          0.03,
+          0.3,
+          0.46,
+          0.3
+        ]
+      },
+      "zoom": "gating",
+      "say": "Then every gating result, with its route, its check, and the evidence."
+    },
+    {
+      "id": "routes",
+      "show": "screen",
+      "src": "assets/routes.png",
+      "frame": "browser",
+      "title": "Routes tab",
+      "url": "report.html#routes",
+      "regions": {
+        "row": [
+          0.03,
+          0.06,
+          0.87,
+          0.35
+        ]
+      },
+      "zoom": "row",
+      "say": "Each route gets a row, with timings and screenshots from the run."
+    },
+    {
+      "id": "specs",
+      "show": "code",
+      "mode": "type",
+      "lang": "yaml",
+      "title": "smokejumper/specs/specs.yaml",
+      "code": "about:\n  route: /about\n  purpose: Tell visitors who runs the shop.\ncheckout:\n  route: /checkout\n  purpose: Take payment for the cart.\n  auth: user\n  status: approved",
+      "say": "Page specs live in your repo. One file names your routes, and what each page is for."
+    },
+    {
+      "id": "changed",
+      "show": "compare",
+      "mode": "before-after",
+      "kicker": "run --changed",
+      "left": {
+        "title": "Every run",
+        "points": [
+          "All specs",
+          "Every page"
+        ]
+      },
+      "right": {
+        "title": "On a pull request",
+        "points": [
+          "Only specs the diff touches",
+          "New routes get a draft spec"
+        ]
+      },
+      "say": "On a pull request, it runs *only* the specs your diff touches."
+    },
+    {
+      "id": "signin",
+      "show": "code",
+      "mode": "run",
+      "title": "Pages behind a login",
+      "command": "npx smokejumper auth from-chrome user",
+      "output": "Chrome will ask: choose Allow.\nsaved auth state \"user\": 12 cookies\nkept origins: https://app.example.com",
+      "say": "Pages behind a login? Borrow the sign-in from the Chrome you already use. Only your app's origins are copied."
+    },
+    {
+      "id": "security",
+      "show": "screen",
+      "src": "assets/findings-security.png",
+      "frame": "browser",
+      "title": "Findings: security",
+      "url": "report.html#findings",
+      "regions": {
+        "rows": [
+          0.03,
+          0.22,
+          0.66,
+          0.33
+        ]
+      },
+      "zoom": "rows",
+      "say": "A security check flags tokens in URLs, secrets in pages, weak cookies and missing headers. It advises, and never fails the build."
+    },
+    {
+      "id": "agent",
+      "show": "list",
+      "title": "With your coding agent",
+      "style": "steps",
+      "items": [
+        "Runs the checks on its own change",
+        "Fixes what they find",
+        "Reviews each page like a manual tester"
+      ],
+      "say": "Install the skill, and your agent runs the checks on its own change. It fixes what they find. Then it reviews each page like a manual tester."
+    },
+    {
+      "id": "install",
+      "show": "code",
+      "mode": "type",
+      "lang": "sh",
+      "title": "Start",
+      "code": "npm i -D smokejumper\nnpx playwright install chromium\nnpx smokejumper skills install",
+      "say": "Three commands to start."
+    },
+    {
+      "id": "close",
+      "show": "end",
+      "say": "Smokejumper. Know what broke, before your users do.",
+      "ask": "npm i -D smokejumper",
+      "mark": "smokejumper"
+    }
+  ]
+}

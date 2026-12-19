@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -8,6 +8,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { npmReadme, REPO_FILES } from '../../../scripts/npm-readme';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const execFileAsync = promisify(execFile);
@@ -160,8 +161,11 @@ describe('files the build copies into the package', () => {
     expect(await hashOf(join(cliDir, 'LICENSE'))).toBe(await hashOf(LICENSE_FILE));
   });
 
-  it('packages/cli/README.md is the root README, byte for byte', async () => {
-    expect(await hashOf(join(cliDir, 'README.md'))).toBe(await hashOf(README_FILE));
+  it('packages/cli/README.md is the root README with its repository links made absolute', async () => {
+    const packed = await readFile(join(cliDir, 'README.md'), 'utf8');
+    expect(packed).toBe(npmReadme(await readFile(README_FILE, 'utf8')));
+    expect(packed).toContain(`](${REPO_FILES}docs/quickstart.md)`);
+    expect(packed).not.toMatch(/\]\(docs\//);
   });
 
   it('the bundle carries the version, not the whole package.json (no workspace: protocol, no devDependencies)', async () => {
@@ -182,6 +186,44 @@ describe('files the build copies into the package', () => {
     // positive control: the same command on this Node answers
     const current = await run(process.execPath, [join(cliDir, 'dist', 'cli.js'), '--version'], { cwd: dir });
     expect(current).toMatchObject({ code: 0, stderr: '' });
+  });
+
+  it('the built CLI installs the bundled skills into a project and reports them current', async () => {
+    const MARKER = '.smokejumper-skill.json';
+    const names = (await readdir(SKILLS_DIR, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+    expect(names).toContain('smokejumper');
+    const manifest = JSON.parse(await readFile(join(cliDir, 'package.json'), 'utf8')) as { version: string };
+    const project = await makeTempDir('sj-skills-pkg-');
+    await mkdir(join(project, '.git'));
+    // HOME is an empty temp dir, so `status` has no home copy to list and the real home is never touched.
+    const env = { ...process.env, HOME: await makeTempDir('sj-skills-home-') };
+    const cli = join(cliDir, 'dist', 'cli.js');
+
+    const first = await run(process.execPath, [cli, 'skills', 'install'], { cwd: project, env });
+    expect({ code: first.code, stderr: first.stderr }).toEqual({ code: 0, stderr: '' });
+    // positive control: one `installed` line per skill and agent folder, so the comparisons below ran against real copies
+    expect(first.stdout.split('\n').filter((l) => l.startsWith('installed '))).toHaveLength(names.length * 2);
+
+    for (const name of names) {
+      const bundled = await treeHashes(join(SKILLS_DIR, name));
+      for (const agentDir of ['.agents/skills', '.claude/skills']) {
+        const installed = join(project, agentDir, name);
+        const { [MARKER]: markerHash, ...files } = await treeHashes(installed);
+        expect(markerHash, `${agentDir}/${name} has a marker file`).toEqual(expect.any(String));
+        expect(files, `${agentDir}/${name}`).toEqual(bundled);
+        expect(JSON.parse(await readFile(join(installed, MARKER), 'utf8'))).toEqual({
+          version: manifest.version,
+          sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+          files: Object.keys(bundled).sort(),
+        });
+      }
+    }
+
+    const status = await run(process.execPath, [cli, 'skills', 'status', '--json'], { cwd: project, env });
+    expect({ code: status.code, stderr: status.stderr }).toEqual({ code: 0, stderr: '' });
+    const doc = JSON.parse(status.stdout) as { skills: Array<{ state: string }> };
+    expect(doc.skills).toHaveLength(names.length * 2);
+    expect(doc.skills.map((s) => s.state)).toEqual(doc.skills.map(() => 'current'));
   });
 
   it('git ignores both copies, so they are never committed, and still tracks the manifest beside them', async () => {
@@ -238,10 +280,14 @@ describe('npm pack --dry-run --json', () => {
       'dist/index.d.ts',
       'dist/index.js',
       'package.json',
-      'skills/smokejumper-review/SKILL.md',
-      'skills/smokejumper-review/references/answer.md',
-      'skills/smokejumper-review/references/checklist.md',
       'skills/smokejumper/SKILL.md',
+      'skills/smokejumper/references/analyze.md',
+      'skills/smokejumper/references/answer.md',
+      'skills/smokejumper/references/bootstrap-specs.md',
+      'skills/smokejumper/references/checklist.md',
+      'skills/smokejumper/references/commands.md',
+      'skills/smokejumper/references/qa-change.md',
+      'skills/smokejumper/references/review.md',
     ]);
     // The shared chunks are hash-named; every one tsup wrote must ship, since index.js and cli.js import them.
     const written = (await readdir(join(cliDir, 'dist'))).filter((f) => /^(chunk|main)-/.test(f)).map((f) => `dist/${f}`);
@@ -266,6 +312,7 @@ describe('the package manifest (packages/cli/package.json)', () => {
     dependencies?: Record<string, string>;
     devDependencies?: Record<string, string>;
     peerDependencies?: Record<string, string>;
+    peerDependenciesMeta?: Record<string, { optional?: boolean }>;
     optionalDependencies?: Record<string, string>;
   };
   const manifest = async (): Promise<Manifest> => JSON.parse(await readFile(join(cliDir, 'package.json'), 'utf8')) as Manifest;
@@ -303,10 +350,33 @@ describe('the package manifest (packages/cli/package.json)', () => {
     expect(Object.entries(published).filter(([, v]) => v.startsWith('workspace:'))).toEqual([]);
   });
 
-  it('pins every runtime dependency to an exact version (D6)', async () => {
+  // D266: the one documented non-exact entry. Everything else in dependencies, devDependencies and peerDependencies stays exact (D6).
+  const DOCUMENTED_PEER_RANGES: Record<string, string> = { lighthouse: '>=13.8.0 <14' };
+  const isExact = (v: string): boolean => /^\d+\.\d+\.\d+$/.test(v);
+  const nonExactPeers = (peers: Record<string, string> | undefined): [string, string][] =>
+    Object.entries(peers ?? {}).filter(([k, v]) => !isExact(v) && DOCUMENTED_PEER_RANGES[k] !== v);
+
+  it('pins every runtime and dev dependency to an exact version, and every peer to an exact version or its one documented range (D6, D266)', async () => {
     const m = await manifest();
     expect(Object.keys(m.dependencies ?? {})).toContain('playwright');
-    expect(Object.entries(m.dependencies ?? {}).filter(([, v]) => !/^\d+\.\d+\.\d+$/.test(v))).toEqual([]);
+    expect(Object.entries(m.dependencies ?? {}).filter(([, v]) => !isExact(v))).toEqual([]);
+    expect(Object.entries(m.devDependencies ?? {}).filter(([, v]) => !isExact(v) && !v.startsWith('workspace:'))).toEqual([]);
+    expect(Object.keys(m.peerDependencies ?? {})).toContain('lighthouse');
+    expect(nonExactPeers(m.peerDependencies)).toEqual([]);
+  });
+
+  it('still rejects any other non-exact peer, and a different range for lighthouse', () => {
+    expect(nonExactPeers({ lighthouse: '>=13.8.0 <14' })).toEqual([]);
+    expect(nonExactPeers({ lighthouse: '^13.8.0' })).toEqual([['lighthouse', '^13.8.0']]);
+    expect(nonExactPeers({ lighthouse: '>=13.0.0' })).toEqual([['lighthouse', '>=13.0.0']]);
+    expect(nonExactPeers({ playwright: '>=1.0.0 <2' })).toEqual([['playwright', '>=1.0.0 <2']]);
+  });
+
+  it('declares lighthouse as an optional peer accepting 13.x from 13.8.0, the tested version', async () => {
+    const m = await manifest();
+    expect(m.peerDependencies).toEqual({ lighthouse: '>=13.8.0 <14' });
+    expect(m.peerDependenciesMeta).toEqual({ lighthouse: { optional: true } });
+    expect(Object.keys(m.dependencies ?? {})).not.toContain('lighthouse');
   });
 
   it('publishes dist/ and skills/, the bin, the built exports through publishConfig, and builds before every pack', async () => {

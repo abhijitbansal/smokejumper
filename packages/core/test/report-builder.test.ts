@@ -46,6 +46,28 @@ const build = (findings: Raw[], specs: Spec[] = [spec('a', 'approved')], baselin
   buildReport(outcome(findings, over), meta, { baseline, specs });
 
 describe('buildReport', () => {
+  it('buildReport keeps pages[].screenshotFull', () => {
+    const page = { route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {} };
+    const r = build([], [spec('a', 'approved')], null, {
+      pages: [{ ...page, screenshot: 'screenshots/a@375.png', screenshotFull: 'screenshots/a@375-full.png' }, { ...page, viewport: 768 }],
+    });
+    expect(r.pages[0]?.screenshotFull).toBe('screenshots/a@375-full.png');
+    expect(r.pages[1]).not.toHaveProperty('screenshotFull');
+  });
+
+  it('buildReport keeps pages[].lighthouse', () => {
+    const page = { route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page' as const, status: 200, durationMs: 1, metrics: {} };
+    const lighthouse = {
+      formFactor: 'mobile' as const,
+      scores: { performance: 0.61, accessibility: 1, bestPractices: null, seo: 0.9 },
+      opportunities: [{ id: 'render-blocking-resources', title: 'Eliminate render-blocking resources', savingsMs: 900 }],
+      report: 'lighthouse/a@375.json',
+    };
+    const r = build([], [spec('a', 'approved')], null, { pages: [{ ...page, lighthouse }, { ...page, viewport: 768 }] });
+    expect(r.pages[0]?.lighthouse).toEqual(lighthouse);
+    expect(r.pages[1]).not.toHaveProperty('lighthouse');
+  });
+
   it('merges the same fingerprint across viewports, sorted ascending', () => {
     const r = build([raw({ viewport: 1440, message: 'wide' }), raw({ viewport: 375, message: 'narrow' })]);
     expect(r.findings).toHaveLength(1);
@@ -267,6 +289,14 @@ describe('buildReport', () => {
   it('produces a report that passes the schema', () => {
     expect(ReportSchema.safeParse(build([raw()])).success).toBe(true);
     expect(ReportSchema.safeParse(build([])).success).toBe(true);
+  });
+
+  it('buildReport accepts a perf finding and keeps details.ruleId', () => {
+    const details = { ruleId: 'large-js', actual: 400_000, threshold: 307_200, unit: 'bytes', url: 'http://localhost:3100/big.js', devServer: false };
+    const r = build([raw({ checkId: 'perf', severity: 'low', gating: false, target: 'large-js /big.js', details })]);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ source: 'perf', severity: 'low', gating: false, details });
+    expect(ReportSchema.safeParse(r).success).toBe(true);
   });
 });
 

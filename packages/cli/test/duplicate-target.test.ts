@@ -36,7 +36,7 @@ async function project(specs: Record<string, string>): Promise<string> {
 const COMMANDS = {
   run: (io: ReturnType<typeof fakeIo>['io']) => runRun({}, io),
   crawl: (io: ReturnType<typeof fakeIo>['io']) => runCrawl(`${BASE_URL}/`, {}, io),
-  plan: (io: ReturnType<typeof fakeIo>['io']) => runPlan('/x', {}, io),
+  plan: (io: ReturnType<typeof fakeIo>['io']) => runPlan(['/x'], {}, io),
 } as const;
 
 async function invoke(command: keyof typeof COMMANDS, dir: string) {

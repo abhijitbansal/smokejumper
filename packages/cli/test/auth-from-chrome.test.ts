@@ -1,0 +1,987 @@
+// `auth from-chrome` against a fake CDP connection. The real CDP browser is in auth-from-chrome.browser.test.ts.
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { CommanderError } from 'commander';
+import type { Browser } from 'playwright';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import {
+  ALLOW_PROMPT,
+  CHROME_NOT_OPEN,
+  CHROME_PORT_UNREADABLE,
+  ENDPOINT_HINT,
+  NO_ANSWER,
+  type CdpConnect,
+} from '../src/auth/chrome-attach';
+import { ORIGIN_RULE } from '../src/auth/state';
+import { BROWSER_WS_REFUSAL, DEBUG_REFUSAL, register, TURN_OFF_HINT, type AuthDeps } from '../src/commands/auth';
+import { runCli } from '../src/program';
+import { fakeChrome } from './fake-chrome';
+import { fakeIo, programWith, type FakeIo } from './fake-io';
+import { hangingCheck } from './hanging-check';
+
+const ORIGIN = 'http://127.0.0.1:1';
+/**
+ * An address with a browser id, which is connected to as it is. A bare port is first asked for its address over a real
+ * socket, so no test here may give one: 9222 may be the developer's own Chrome.
+ */
+const ENDPOINT = 'ws://127.0.0.1:1/devtools/browser/x';
+const MARKER = 'SJ-MARKER-7f3a9c';
+/** How long a poll waits for a command, a state of a fake or an exit: vitest's default of 1 s is too short for a loaded CI runner. */
+const EVENT_WAIT_MS = 10_000;
+const OLD = '{"old":true}';
+const cookie = (domain: string, value: string, name = 'sid') => ({
+  name,
+  value,
+  domain,
+  path: '/',
+  expires: -1,
+  httpOnly: true,
+  secure: false,
+  sameSite: 'Lax' as const,
+});
+const signedIn = () => fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')] });
+
+const USER = "{ user: { storageState: '.auth/user.json' } }";
+
+/** A project with a config. The default base URL is a login path, so the check is skipped and no browser is needed. */
+async function project(auth = USER, baseURL = `${ORIGIN}/login`): Promise<string> {
+  const cwd = await makeTempDir('sj-auth-');
+  await writeFile(join(cwd, 'smokejumper.config.mjs'), `export default { baseURL: '${baseURL}', auth: ${auth} };\n`);
+  return cwd;
+}
+
+async function withOldState(cwd: string): Promise<string> {
+  const file = join(cwd, '.auth', 'user.json');
+  await mkdir(dirname(file), { recursive: true });
+  await writeFile(file, OLD);
+  return file;
+}
+
+/** The line said before Chrome is asked. */
+const reading = (cwd: string) => `reading the sign-in for ${ORIGIN} from your Chrome, to save it to ${join(cwd, '.auth', 'user.json')}\n`;
+
+/** The line after a save with the default project, whose base URL is a login path. */
+const SKIPPED = `warning: saved, but did not check the sign-in: baseURL is itself a login page, so ${ORIGIN} was not visited\n`;
+
+const noBrowser = async (): Promise<Browser> => {
+  throw new Error('no browser in a unit test');
+};
+
+const run = (args: string[], deps: AuthDeps, f: FakeIo): Promise<number> =>
+  programWith((program, io, setCode) => register(program, io, setCode, { launch: noBrowser, ...deps }), f.io).run([
+    'auth',
+    'from-chrome',
+    ...args,
+  ]);
+
+/** `connect`, and a promise that resolves when it was called: from then on the command's timer exists. */
+function reached(connect: CdpConnect): { connect: CdpConnect; called: Promise<void> } {
+  let hit = (): void => {};
+  const called = new Promise<void>((resolve) => (hit = resolve));
+  return {
+    called,
+    connect: (address) => {
+      hit();
+      return connect(address);
+    },
+  };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('what is saved and printed', () => {
+  it('saves the kept cookies and storage to the state file, prints the counts, and nothing of the content', async () => {
+    const cwd = await project();
+    const chrome = fakeChrome({
+      cookies: [cookie('127.0.0.1', MARKER, `name-${MARKER}`), cookie('other.test', `foreign-${MARKER}`)],
+      storage: { [ORIGIN]: [{ name: `key-${MARKER}`, value: MARKER }] },
+    });
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(0);
+
+    expect(f.stdout()).toBe(
+      `saved auth state "user" to .auth/user.json: 1 cookie, 1 origin with localStorage (kept origins: ${ORIGIN})\n`,
+    );
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\n${SKIPPED}`);
+    const file = join(cwd, '.auth', 'user.json');
+    const saved = JSON.parse(await readFile(file, 'utf8'));
+    // positive control: the marker went through
+    expect(saved.cookies.map((c: { value: string }) => c.value)).toEqual([MARKER]);
+    expect(saved.origins).toEqual([{ origin: ORIGIN, localStorage: [{ name: `key-${MARKER}`, value: MARKER }] }]);
+    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    expect(f.stdout() + f.stderr()).not.toContain(MARKER);
+  });
+
+  it('the two hints read as the spec gives them', () => {
+    expect(TURN_OFF_HINT).toBe('You can turn remote debugging off again at chrome://inspect/#remote-debugging');
+    expect(DEBUG_REFUSAL).toBe(
+      'unset DEBUG, DEBUG_FILE and PWDEBUG first: with them set, the browser driver would log every cookie it reads or open its inspector on your session',
+    );
+  });
+
+  it.each([
+    ['connect', 1],
+    ['createTarget', 1],
+    ['attach', 1],
+    ['intercept', 1],
+    ['navigate', 1],
+    ['evaluate', 0],
+    ['cookies', 1],
+    ['closeTarget', 0],
+    ['close', 0],
+  ] as const)('prints nothing of a browser error thrown at %s, also with --verbose (exit %i)', async (failAt, code) => {
+    const cwd = await project();
+    const chrome = fakeChrome({
+      cookies: [cookie('127.0.0.1', MARKER, `name-${MARKER}`)],
+      storage: { [ORIGIN]: [{ name: `key-${MARKER}`, value: MARKER }] },
+      failAt,
+      failWith: `Protocol error cookie=${MARKER}`,
+    });
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT, '--verbose'], { connect: chrome.connect }, f)).toBe(code);
+
+    expect(f.stdout() + f.stderr()).not.toContain(MARKER);
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(code === 0);
+  });
+
+  it('--origin may be given more than once, and each origin is visited and kept', async () => {
+    const cwd = await project();
+    const entry = [{ name: 'k', value: 'v' }];
+    const chrome = fakeChrome({ storage: { [ORIGIN]: entry, 'https://a.test': entry, 'https://b.test': entry } });
+    const f = fakeIo(cwd);
+
+    const args = ['user', '--endpoint', ENDPOINT, '--origin', 'https://a.test', '--origin', 'https://b.test'];
+    expect(await run(args, { connect: chrome.connect }, f)).toBe(0);
+
+    expect(chrome.log.visited).toEqual([`${ORIGIN}/`, 'https://a.test/', 'https://b.test/']);
+    expect(f.stdout()).toBe(
+      `saved auth state "user" to .auth/user.json: 0 cookies, 3 origins with localStorage (kept origins: ${ORIGIN}, https://a.test, https://b.test)\n`,
+    );
+  });
+
+  it('--base-url replaces the base URL and its origin is the one kept', async () => {
+    const cwd = await project();
+    const chrome = fakeChrome();
+
+    await run(['user', '--endpoint', ENDPOINT, '--base-url', 'http://localhost:5/login'], { connect: chrome.connect }, fakeIo(cwd));
+
+    expect(chrome.log.visited).toEqual(['http://localhost:5/']);
+  });
+
+  it('an entry with a setup script is accepted and the script is not read', async () => {
+    const cwd = await project("{ user: { storageState: '.auth/user.json', setup: 'missing.ts' } }");
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, fakeIo(cwd))).toBe(0);
+  });
+
+  it('a state file path with folders that do not exist is created', async () => {
+    const cwd = await project("{ user: { storageState: 'deep/er/user.json' } }");
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, fakeIo(cwd))).toBe(0);
+
+    expect((await stat(join(cwd, 'deep', 'er', 'user.json'))).mode & 0o777).toBe(0o600);
+  });
+
+  it('nothing of the kept origins in Chrome saves nothing and leaves an existing state file as it was', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = await withOldState(cwd);
+    const chrome = fakeChrome({ cookies: [cookie('other.test', 'v')] });
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(1);
+
+    expect(f.stderr()).toBe(
+      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: no cookies or localStorage for ${ORIGIN} in Chrome: sign in there, then run this again; nothing saved\n`,
+    );
+    expect(f.stdout()).toBe('');
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+  });
+
+  it('a sign-in too large to save says so, exits 1 and leaves an existing state file as it was', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = await withOldState(cwd);
+    // one string nine times: 72 million characters, past the most one read keeps
+    const value = 'v'.repeat(8_000_000);
+    const chrome = fakeChrome({ storage: { [ORIGIN]: Array.from({ length: 9 }, () => ({ name: 'k', value })) } });
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(1);
+
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: the sign-in is too large to save; nothing saved\n${TURN_OFF_HINT}\n`);
+    expect(f.stdout()).toBe('');
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+    expect(await readdir(dirname(file))).toEqual(['user.json']);
+  });
+});
+
+describe('the check before saving', () => {
+  it('a check browser that does not start saves, says the sign-in was NOT confirmed and exits 3', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(3);
+
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(true);
+    expect(f.stdout()).toBe(
+      `saved auth state "user" to .auth/user.json: 1 cookie, 0 origins with localStorage (kept origins: ${ORIGIN})\n`,
+    );
+    expect(f.stderr()).toBe(
+      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nwarning: saved, but the sign-in at ${ORIGIN} was NOT confirmed: the browser for the check did not start (npx playwright install chromium) (exit 3)\n`,
+    );
+  });
+
+  // the same visit that fails when the page does not load (which saves, below), but with the browser gone
+  it.each(['no file', 'a file there'] as const)('a check browser that is closed under the check saves nothing (%s)', async (state) => {
+    const lost = async (): Promise<Browser> =>
+      ({
+        newContext: async () => ({
+          newPage: async () => ({
+            goto: async () => {
+              throw new Error(`Target closed ${MARKER}`);
+            },
+          }),
+          close: async () => {},
+        }),
+        close: async () => {},
+        isConnected: () => false,
+      }) as unknown as Browser;
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = join(cwd, '.auth', 'user.json');
+    if (state === 'a file there') await withOldState(cwd);
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: lost }, f)).toBe(1);
+
+    expect(f.stderr()).toContain(
+      `error: could not check the sign-in for ${ORIGIN}: the browser for the check was closed before it finished; nothing saved\n`,
+    );
+    expect(f.stdout() + f.stderr()).not.toContain(MARKER);
+    if (state === 'a file there') expect(await readFile(file, 'utf8')).toBe(OLD);
+    else expect(existsSync(file)).toBe(false);
+  });
+
+  it('a state the check browser cannot load saves nothing, leaves the file, and prints nothing of the error', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = await withOldState(cwd);
+    let closed = 0;
+    const launch = async () =>
+      ({
+        newContext: async () => {
+          throw new Error(`Invalid cookie ${MARKER}`);
+        },
+        close: async () => {
+          closed += 1;
+        },
+      }) as unknown as Browser;
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT, '--verbose'], { connect: signedIn().connect, launch }, f)).toBe(1);
+
+    expect(f.stderr()).toBe(
+      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: could not check the sign-in for ${ORIGIN}: the browser for the check did not accept the saved state; nothing saved\n`,
+    );
+    expect(f.stdout()).toBe('');
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+    expect(closed).toBe(1);
+  });
+});
+
+/** A check browser whose page does not load. */
+const unreachable = async (): Promise<Browser> => {
+  const page = {
+    goto: async () => {
+      throw new Error(`net::ERR_CONNECTION_REFUSED ${MARKER}`);
+    },
+  };
+  return {
+    newContext: async () => ({ newPage: async () => page, close: async () => {} }),
+    close: async () => {},
+    isConnected: () => true,
+  } as unknown as Browser;
+};
+
+describe('an existing state file is replaced only by a sign-in that passed the check', () => {
+  it.each([
+    ['the page does not load', `${ORIGIN}/app`, unreachable, 'it did not load', 'start the app and run this again'],
+    [
+      'the check browser does not start',
+      `${ORIGIN}/app`,
+      noBrowser,
+      'the browser for the check did not start',
+      'install it with: npx playwright install chromium',
+    ],
+  ])('when %s it is left as it was, exit 1', async (_when, baseURL, launch, reason, remedy) => {
+    const cwd = await project(undefined, baseURL);
+    const file = await withOldState(cwd);
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f)).toBe(1);
+
+    expect(f.stderr()).toContain(
+      `error: could not confirm the sign-in for ${ORIGIN} (${reason}), so .auth/user.json was left as it was: ${remedy}, or delete the file; nothing saved\n`,
+    );
+    expect(f.stdout()).toBe('');
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+  });
+
+  // the check would be skipped, and only a passed check replaces a file: said before Chrome is asked, as `auth login` does (F5)
+  it('with a login-path baseURL and a state file there it exits 2 before Chrome is asked, and leaves the file', async () => {
+    const cwd = await project();
+    const file = await withOldState(cwd);
+    let connections = 0;
+    const f = fakeIo(cwd);
+
+    const code = await run(
+      ['user', '--endpoint', ENDPOINT],
+      {
+        connect: (address) => {
+          connections += 1;
+          return signedIn().connect(address);
+        },
+      },
+      f,
+    );
+
+    expect(code).toBe(2);
+    expect(f.stderr()).toBe(
+      `error: could not confirm the sign-in for ${ORIGIN} (baseURL is itself a login page, so it was not visited), so .auth/user.json was left as it was: give --base-url a page behind the sign-in, or delete the file\n`,
+    );
+    expect(connections).toBe(0);
+    expect(await readFile(file, 'utf8')).toBe(OLD);
+  });
+
+  it('a link to a file that is not there counts as a state file that is there, and is left as it was', async () => {
+    // the check browser does not start, so the sign-in is not confirmed and may not replace what is there
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const link = join(cwd, '.auth', 'user.json');
+    await mkdir(dirname(link), { recursive: true });
+    await symlink(join(cwd, 'gone.json'), link);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, fakeIo(cwd))).toBe(1);
+
+    expect(await readlink(link)).toBe(join(cwd, 'gone.json'));
+  });
+
+  it.each([
+    [
+      'the page does not load',
+      `${ORIGIN}/app`,
+      unreachable,
+      `warning: saved, but the sign-in was NOT confirmed: ${ORIGIN} did not load (exit 3)`,
+      3,
+    ],
+    [
+      'baseURL is a login page',
+      `${ORIGIN}/login`,
+      noBrowser,
+      `warning: saved, but did not check the sign-in: baseURL is itself a login page, so ${ORIGIN} was not visited`,
+      0,
+    ],
+  ])('with no file there, when %s the state is saved with a line that says so', async (_when, baseURL, launch, line, code) => {
+    const cwd = await project(undefined, baseURL);
+    const f = fakeIo(cwd);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f)).toBe(code);
+
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(true);
+    expect(f.stderr()).toContain(`${line}\n`);
+    expect(f.stdout() + f.stderr()).not.toContain(MARKER);
+  });
+});
+
+/** A check browser whose page answers `status` and stays on the address asked. */
+const answering =
+  (status: number, held: unknown = { cookies: [cookie('127.0.0.1', 'after')], origins: [] }) =>
+  async (): Promise<Browser> => {
+    const page = {
+      goto: async () => ({ status: () => status }),
+      url: () => `${ORIGIN}/app`,
+      waitForLoadState: async () => {},
+    };
+    return {
+      newContext: async () => ({ newPage: async () => page, storageState: async () => held, close: async () => {} }),
+      close: async () => {},
+      isConnected: () => true,
+    } as unknown as Browser;
+  };
+
+it('a check that leaves no sign-in saves nothing and leaves the file', async () => {
+  const cwd = await project(undefined, `${ORIGIN}/app`);
+  const file = await withOldState(cwd);
+  const f = fakeIo(cwd);
+  const launch = answering(200, { cookies: [], origins: [] });
+
+  expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f)).toBe(1);
+
+  expect(f.stderr()).toContain(`error: the check of ${ORIGIN} left no sign-in for ${ORIGIN}; nothing saved\n`);
+  expect(f.stdout()).toBe('');
+  expect(await readFile(file, 'utf8')).toBe(OLD);
+});
+
+describe('a page that answers the check with an error status', () => {
+  const check = async (status: number, file: 'with a file' | 'with no file') => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    if (file === 'with a file') await withOldState(cwd);
+    const f = fakeIo(cwd);
+    const code = await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: answering(status) }, f);
+    const saved = await readFile(join(cwd, '.auth', 'user.json'), 'utf8').catch(() => undefined);
+    return { code, saved, stderr: f.stderr() };
+  };
+
+  it.each([400, 404, 429, 500, 502, 503])('%i leaves an existing state file as it was, exit 1', async (status) => {
+    const { code, saved, stderr } = await check(status, 'with a file');
+
+    expect(code).toBe(1);
+    expect(saved).toBe(OLD);
+    expect(stderr).toContain(
+      `error: could not confirm the sign-in for ${ORIGIN} (it answered with an HTTP error, a status of 400 or more), so .auth/user.json was left as it was: run this again once the page answers, give --base-url a page that does, or delete the file; nothing saved\n`,
+    );
+  });
+
+  it.each([400, 500])('%i with no file there saves what was read, with a line that says so, exit 3', async (status) => {
+    const { code, saved, stderr } = await check(status, 'with no file');
+
+    expect(code).toBe(3);
+    // what was read before the visit, not what the failed visit held
+    expect(JSON.parse(saved!).cookies.map((c: { value: string }) => c.value)).toEqual(['v1']);
+    expect(stderr).toContain(`warning: saved, but the sign-in was NOT confirmed: ${ORIGIN} answered with an HTTP error (exit 3)\n`);
+  });
+
+  it.each([200, 399])('%i passes and replaces the file (control)', async (status) => {
+    const { code, saved } = await check(status, 'with a file');
+
+    expect(code).toBe(0);
+    expect(JSON.parse(saved!).cookies.map((c: { value: string }) => c.value)).toEqual(['after']);
+  });
+
+  it.each([401, 403])('%i is still a refusal: nothing is saved with no file either', async (status) => {
+    const { code, saved, stderr } = await check(status, 'with no file');
+
+    expect(code).toBe(1);
+    expect(saved).toBeUndefined();
+    expect(stderr).toContain('it answers 401 or 403');
+  });
+});
+
+describe('what exits 2', () => {
+  it('a name that is no key of auth exits 2 and lists the keys', async () => {
+    const cwd = await project("{ user: { storageState: 'a.json' }, admin: { storageState: 'b.json' } }");
+    const chrome = fakeChrome();
+    const f = fakeIo(cwd);
+
+    expect(await run(['nope'], { connect: chrome.connect }, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: unknown auth state "nope"; accepted names (config.auth keys): user, admin\n');
+    expect(chrome.log.addresses).toEqual([]);
+  });
+
+  it('a name that is only a property of every object is no key', async () => {
+    const f = fakeIo(await project());
+
+    expect(await run(['constructor'], {}, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: unknown auth state "constructor"; accepted names (config.auth keys): user\n');
+  });
+
+  it('no auth configured says so', async () => {
+    const f = fakeIo(await project('{}'));
+
+    expect(await run(['user'], {}, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: unknown auth state "user"; accepted names (config.auth keys): (none configured)\n');
+  });
+
+  it('no config exits 2', async () => {
+    const cwd = await makeTempDir('sj-auth-');
+    const f = fakeIo(cwd);
+
+    expect(await run(['user'], {}, f)).toBe(2);
+
+    expect(f.stderr()).toBe(
+      `error: no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init\n`,
+    );
+  });
+
+  it.each(['https://a.test/x', 'a.test'])('a bad --origin %s exits 2 before Chrome is asked', async (origin) => {
+    const chrome = fakeChrome();
+    const f = fakeIo(await project());
+
+    expect(await run(['user', '--origin', origin], { connect: chrome.connect }, f)).toBe(2);
+
+    expect(f.stderr()).toBe(`error: --origin "${origin}" ${ORIGIN_RULE}\n`);
+    expect(chrome.log.addresses).toEqual([]);
+  });
+
+  // the connection to Chrome asks no proxy (chrome-endpoint.test.ts), so there is nothing to refuse (D296)
+  it.each([
+    ['NODE_USE_ENV_PROXY', { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://proxy.test:8080' }],
+    ['--use-env-proxy in NODE_OPTIONS', { NODE_OPTIONS: '--use-env-proxy', http_proxy: 'http://proxy.test:8080' }],
+  ])('a Node that sends its connections through a proxy (%s) is not refused', async (_how, env) => {
+    const f = fakeIo(await project(), env);
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
+  });
+
+  it('a --base-url with a line break is one line on stderr, never a command for a CI log', async () => {
+    const f = fakeIo(await project());
+
+    expect(await run(['user', '--base-url', 'nope\n::error::boo'], {}, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: --base-url "nope ::error::boo" is not an http(s) URL\n');
+  });
+
+  it('--base-url that is not http(s) exits 2 with the typed value redacted', async () => {
+    const f = fakeIo(await project());
+
+    expect(await run(['user', '--base-url', 'ftp://ci:pw@x'], {}, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: --base-url "ftp://REDACTED@x" is not an http(s) URL\n');
+  });
+
+  it('an endpoint that is not on this computer exits 2', async () => {
+    const chrome = fakeChrome();
+    const f = fakeIo(await project());
+
+    const args = ['user', '--endpoint', 'ws://example.test:9222/devtools/browser/x'];
+    expect(await run(args, { connect: chrome.connect }, f)).toBe(2);
+
+    expect(f.stderr()).toBe(`error: ${ENDPOINT_HINT}\n`);
+    expect(chrome.log.addresses).toEqual([]);
+  });
+
+  it.each([{ DEBUG: 'pw:protocol' }, { DEBUG_FILE: '/tmp/x' }, { PWDEBUG: '1' }])(
+    'DEBUG, DEBUG_FILE or PWDEBUG in the environment exits 2 before Chrome is asked (%j)',
+    async (env) => {
+      const chrome = signedIn();
+      const f = fakeIo(await project(), env);
+
+      expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(2);
+
+      expect(f.stderr()).toBe(`error: ${DEBUG_REFUSAL}\n`);
+      expect(chrome.log.addresses).toEqual([]);
+    },
+  );
+
+  // Node reads NODE_DEBUG when it starts, so it cannot be switched off from here: with `stream` it prints what a socket reads
+  it.each(['stream', '*', 'http'])('NODE_DEBUG=%s exits 2 before Chrome is asked', async (value) => {
+    const chrome = signedIn();
+    const f = fakeIo(await project(), { NODE_DEBUG: value });
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(2);
+
+    expect(f.stderr()).toBe('error: unset NODE_DEBUG first: with it set, Node may print parts of your cookies as they are read\n');
+    expect(chrome.log.addresses).toEqual([]);
+  });
+
+  it('an empty DEBUG or NODE_DEBUG is not set (control for the tests above)', async () => {
+    const f = fakeIo(await project(), { DEBUG: '', NODE_DEBUG: '' });
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
+  });
+
+  it.each([
+    ['commander.missingArgument', []],
+    ['commander.excessArguments', ['user', 'extra']],
+  ])('%s is an error', async (code, args) => {
+    const f = fakeIo(await project());
+
+    const error = await run(args, {}, f).then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(CommanderError);
+    expect((error as CommanderError).code).toBe(code);
+  });
+});
+
+describe('where the sign-in may go, and what is said before it is read', () => {
+  // an address on this computer can redirect the handshake to another host, so the name in it proves nothing
+  it.each(['ws://127.0.0.1:1/x', 'ws://localhost:1/x', 'ws://[::1]:1/x', 'http://127.0.0.1:1', 'ws://browsers.example.test/x'])(
+    'SMOKEJUMPER_BROWSER_WS %j exits 2 before Chrome is asked',
+    async (ws) => {
+      const chrome = signedIn();
+      const f = fakeIo(await project(), { SMOKEJUMPER_BROWSER_WS: ws });
+
+      expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(2);
+
+      expect(f.stderr()).toBe(`error: ${BROWSER_WS_REFUSAL}\n`);
+      expect(chrome.log.addresses).toEqual([]);
+    },
+  );
+
+  it('an empty SMOKEJUMPER_BROWSER_WS is not set (control for the test above)', async () => {
+    const f = fakeIo(await project(), { SMOKEJUMPER_BROWSER_WS: '' });
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f)).toBe(0);
+  });
+
+  it('names the kept origins and the state file before Chrome is asked', async () => {
+    const cwd = await project();
+    const chrome = signedIn();
+    const f = fakeIo(cwd);
+    let saidAtConnect = '';
+
+    await run(
+      ['user', '--endpoint', ENDPOINT, '--origin', 'https://a.test'],
+      {
+        connect: (address) => {
+          saidAtConnect = f.stderr();
+          return chrome.connect(address);
+        },
+      },
+      f,
+    );
+
+    expect(saidAtConnect).toBe(
+      `reading the sign-in for ${ORIGIN}, https://a.test from your Chrome, to save it to ${join(cwd, '.auth', 'user.json')}\n${ALLOW_PROMPT}\n`,
+    );
+  });
+});
+
+describe('finding and reaching Chrome', () => {
+  it("without --endpoint the port comes from Chrome's file under the home folder of the environment", async () => {
+    const cwd = await project();
+    const chrome = signedIn();
+    const endpoints: string[] = [];
+    const read: string[] = [];
+    const f = fakeIo(cwd, { HOME: '/h' });
+    f.io.platform = 'darwin';
+
+    const code = await run(
+      ['user'],
+      {
+        connect: (address) => {
+          endpoints.push(address);
+          return chrome.connect(address);
+        },
+        readFile: (path) => {
+          read.push(path);
+          return '9222\n/devtools/browser/abc\n';
+        },
+      },
+      f,
+    );
+
+    expect(code).toBe(0);
+    expect(endpoints).toEqual(['ws://127.0.0.1:9222/devtools/browser/abc']);
+    expect(read).toEqual([join('/h', 'Library', 'Application Support', 'Google', 'Chrome', 'DevToolsActivePort')]);
+  });
+
+  it.each([
+    ['ENOENT', CHROME_NOT_OPEN],
+    ['EACCES', CHROME_PORT_UNREADABLE],
+  ])('a port file that fails with %s exits 1 with its text', async (errno, sentence) => {
+    const f = fakeIo(await project(), { HOME: '/h' });
+    const readFile = (): string => {
+      throw Object.assign(new Error('x'), { code: errno });
+    };
+
+    expect(await run(['user'], { readFile }, f)).toBe(1);
+
+    expect(f.stderr()).toBe(`error: ${sentence}\n`);
+  });
+
+  it('a refused port says Chrome is not open, does not name the dialog, and does not end the process by hand', async () => {
+    const chrome = fakeChrome({ failAt: 'connect', failWith: 'connect ECONNREFUSED 127.0.0.1:9' });
+    const exits: number[] = [];
+    const cwd = await project();
+    const f = fakeIo(cwd);
+
+    const code = await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect, exit: (c) => exits.push(c) }, f);
+
+    expect(code).toBe(1);
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: ${CHROME_NOT_OPEN}\n${TURN_OFF_HINT}\n`);
+    expect(exits).toEqual([]);
+  });
+
+  it('an unanswered Allow dialog exits 1 at 60 seconds, says where to look, and then ends the process', async () => {
+    const cwd = await project();
+    const chrome = reached(fakeChrome({ hangAt: 'connect' }).connect);
+    const exits: Array<[number, string]> = [];
+    const f = fakeIo(cwd);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let settled = false;
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect, exit: (c) => exits.push([c, f.stderr()]) }, f);
+    void done.then(() => (settled = true));
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await done).toBe(1);
+    const lines = `${reading(cwd)}${ALLOW_PROMPT}\nerror: Chrome did not allow the connection; nothing saved\n${NO_ANSWER}\n${TURN_OFF_HINT}\n`;
+    expect(f.stderr()).toBe(lines);
+    // called once, after the lines were written
+    expect(exits).toEqual([[1, lines]]);
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+  });
+
+  it('a slow read exits 1 at 30 seconds and does not end the process by hand', async () => {
+    const chrome = reached(fakeChrome({ hangAt: 'navigate' }).connect);
+    const exits: number[] = [];
+    const cwd = await project();
+    const f = fakeIo(cwd);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let settled = false;
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect, exit: (c) => exits.push(c) }, f);
+    void done.then(() => (settled = true));
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+
+    expect(await done).toBe(1);
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: Chrome took too long to answer; nothing saved\n${TURN_OFF_HINT}\n`);
+    expect(exits).toEqual([]);
+  });
+});
+
+describe('what was not read, and the toggle left on', () => {
+  it('says how many kept origins could not be read', async () => {
+    const entry = [{ name: 'k', value: 'v' }];
+    const chrome = fakeChrome({
+      cookies: [cookie('127.0.0.1', 'v1')],
+      storage: { [ORIGIN]: entry, 'https://a.test': entry },
+      movedTo: { 'https://a.test': 'https://elsewhere.test' },
+    });
+    const f = fakeIo(await project());
+
+    expect(await run(['user', '--endpoint', ENDPOINT, '--origin', 'https://a.test'], { connect: chrome.connect }, f)).toBe(0);
+
+    expect(f.stderr()).toContain('warning: the localStorage of 1 kept origin(s) could not be read\n');
+    expect(f.stderr()).not.toContain('elsewhere.test');
+  });
+
+  it('says nothing of the kind when all were read (control)', async () => {
+    const f = fakeIo(await project());
+
+    await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f);
+
+    expect(f.stderr()).not.toContain('could not be read');
+  });
+
+  it.each([
+    ['a refused connection', { failAt: 'connect', failWith: 'connect ECONNREFUSED 127.0.0.1:9' }],
+    ['a connection that is not allowed', { failAt: 'connect' }],
+    ['a read that fails', { failAt: 'cookies' }],
+  ] as const)('after %s it still says how to turn remote debugging off', async (_what, options) => {
+    const f = fakeIo(await project());
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect: fakeChrome(options).connect }, f)).toBe(1);
+
+    expect(f.stderr().endsWith(`${TURN_OFF_HINT}\n`)).toBe(true);
+  });
+
+  it('says nothing about the toggle when no connection was tried (control)', async () => {
+    const f = fakeIo(await project(), { DEBUG: '1' });
+
+    await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f);
+
+    expect(f.stderr()).not.toContain(TURN_OFF_HINT);
+  });
+});
+
+describe('ending the command', () => {
+  // Ctrl-C, the signal of a command's time limit, and a terminal that is closed
+  it.each(['SIGINT', 'SIGTERM', 'SIGHUP'] as const)(
+    '%s during the read closes the tab, saves nothing, exits 1 and listens no more, so a second signal ends the process',
+    async (signal) => {
+      const cwd = await project();
+      const chrome = fakeChrome({ hangAt: 'navigate' });
+      const f = fakeIo(cwd);
+      const listening = () => (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).map((name) => process.listeners(name));
+      const before = listening();
+      const own = process.listeners(signal);
+      const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f);
+      await expect.poll(() => chrome.log.sent.some((c) => c.method === 'Page.navigate'), { timeout: EVENT_WAIT_MS }).toBe(true);
+      const added = process.listeners(signal).filter((listener) => !own.includes(listener));
+      expect(added).toHaveLength(1);
+
+      // the listener itself, not process.emit: that would reach the test runner's own handlers too
+      added[0]!(signal);
+
+      expect(listening()).toEqual(before);
+      expect(await done).toBe(1);
+      expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+      expect(chrome.log).toMatchObject({ pagesClosed: 1, browserClosed: 1 });
+      expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+    },
+  );
+
+  // Playwright's own handlers of these two signals only close the browser and leave the process running, so the command
+  // has to end the check itself (security review 3, F2)
+  it.each([
+    ['SIGINT', 'no file'],
+    ['SIGTERM', 'no file'],
+    ['SIGHUP', 'no file'],
+    ['SIGTERM', 'a file there'],
+  ] as const)('%s during the check of the new sign-in saves nothing and exits 1 (%s)', async (signal, state) => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const file = join(cwd, '.auth', 'user.json');
+    if (state === 'a file there') await withOldState(cwd);
+    const check = hangingCheck();
+    const f = fakeIo(cwd);
+    const own = process.listeners(signal);
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: check.launch }, f);
+    await expect.poll(() => check.log.visiting, { timeout: EVENT_WAIT_MS }).toBe(true);
+    const added = process.listeners(signal).filter((listener) => !own.includes(listener));
+    expect(added).toHaveLength(1);
+
+    // the listener itself, not process.emit: that would reach the test runner's own handlers too
+    added[0]!(signal);
+
+    expect(await done).toBe(1);
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(f.stdout()).toBe('');
+    // closed by the signal, and again when the check ends: a second close of a closed browser is harmless
+    expect(check.log.closed).toBeGreaterThanOrEqual(1);
+    expect(process.listeners(signal)).toEqual(own);
+    if (state === 'a file there') expect(await readFile(file, 'utf8')).toBe(OLD);
+    else expect(existsSync(file)).toBe(false);
+  });
+
+  it('a signal that lands while the check browser is still starting saves nothing either', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const check = hangingCheck();
+    const f = fakeIo(cwd);
+    const own = process.listeners('SIGTERM');
+    let starting = false;
+    let started = (): void => {};
+    const launch = (): Promise<Browser> =>
+      new Promise((resolve) => {
+        starting = true;
+        started = () => void check.launch().then(resolve);
+      });
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f);
+    await expect.poll(() => starting, { timeout: EVENT_WAIT_MS }).toBe(true);
+    process.listeners('SIGTERM').filter((listener) => !own.includes(listener))[0]!('SIGTERM');
+
+    started();
+
+    expect(await done).toBe(1);
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+    expect(check.log.closed).toBeGreaterThanOrEqual(1);
+  });
+
+  it('Ctrl-C after the read, while Chrome is disconnected, still saves nothing', async () => {
+    const cwd = await project();
+    const chrome = signedIn();
+    const f = fakeIo(cwd);
+    const before = process.listeners('SIGINT');
+    const connect: CdpConnect = async (address) => {
+      const connection = await chrome.connect(address);
+      return {
+        ...connection,
+        close: () => {
+          process.listeners('SIGINT').filter((listener) => !before.includes(listener))[0]?.('SIGINT');
+          return connection.close();
+        },
+      };
+    };
+
+    expect(await run(['user', '--endpoint', ENDPOINT], { connect }, f)).toBe(1);
+
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(f.stdout()).toBe('');
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+  });
+
+  it('a disconnect that never ends saves, then ends the process with the exit code', async () => {
+    const cwd = await project();
+    const chrome = reached(signedIn().connect);
+    const hung = fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')], hangAt: 'close' });
+    const exits: number[] = [];
+    const f = fakeIo(cwd);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const connect: CdpConnect = async (address) => {
+      await chrome.connect(address);
+      return hung.connect(address);
+    };
+    const done = run(['user', '--endpoint', ENDPOINT], { connect, exit: (c) => exits.push(c) }, f);
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect(await done).toBe(0);
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(true);
+    expect(exits).toEqual([0]);
+  });
+
+  it('a disconnect that never ends, after a state file that cannot be written, ends the process all the same', async () => {
+    // a check that passes, so the write is reached: a login-path baseURL would stop at the file that is "there" first
+    const cwd = await project("{ user: { storageState: 'blocked/user.json' } }", `${ORIGIN}/app`);
+    await writeFile(join(cwd, 'blocked'), 'a file where the folder of the state belongs');
+    const chrome = reached(fakeChrome({ cookies: [cookie('127.0.0.1', 'v1')], hangAt: 'close' }).connect);
+    const exits: Array<[number, string]> = [];
+    const f = fakeIo(cwd);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const done = run(
+      ['user', '--endpoint', ENDPOINT],
+      { connect: chrome.connect, launch: answering(200), exit: (c) => exits.push([c, f.stderr()]) },
+      f,
+    );
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(5_000);
+    const code = await done;
+
+    expect(code).not.toBe(0);
+    // once, with the code of the command and after the error was said
+    expect(exits).toEqual([[code, f.stderr()]]);
+    expect(f.stderr()).toMatch(/^error: .*blocked/m);
+  });
+
+  it('without a stand-in the process is ended for real once the output is out', async () => {
+    const cwd = await project();
+    const chrome = reached(fakeChrome({ hangAt: 'connect' }).connect);
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, fakeIo(cwd));
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(60_000);
+    await done;
+    vi.useRealTimers();
+
+    await expect.poll(() => exit.mock.calls, { timeout: EVENT_WAIT_MS }).toEqual([[1]]);
+    exit.mockRestore();
+  });
+});
+
+describe('auth in the program', () => {
+  it('an unknown flag exits 2 and lists the accepted ones', async () => {
+    const f = fakeIo(await project());
+
+    expect(await runCli(['auth', 'from-chrome', 'user', '--bogus'], f.io)).toBe(2);
+
+    expect(f.stderr()).toContain(
+      'accepted options for auth from-chrome: --origin <origin>, --endpoint <address>, --base-url <url>, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose',
+    );
+  });
+
+  it('auth alone exits 0 and prints the group help', async () => {
+    const f = fakeIo(await project());
+
+    expect(await runCli(['auth'], f.io)).toBe(0);
+
+    expect(f.stdout() + f.stderr()).toMatch(/Usage: smokejumper auth[\s\S]*from-chrome[\s\S]*login/);
+  });
+
+  it('an unknown subcommand exits 2 and lists the accepted ones', async () => {
+    const f = fakeIo(await project());
+
+    expect(await runCli(['auth', 'nope'], f.io)).toBe(2);
+
+    expect(f.stderr()).toContain('accepted commands for auth: from-chrome, login');
+  });
+});

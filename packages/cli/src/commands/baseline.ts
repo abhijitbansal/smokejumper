@@ -13,6 +13,8 @@ export interface BaselineOptions extends GlobalOptions {
   prune?: boolean;
   /** with --crawl: apply the project's specs, auth and baseline to a URL that is not the config baseURL */
   project?: boolean;
+  /** file the run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
+  runId?: string;
 }
 
 /** An error for a flag combination that makes no sense, or null when the flags agree. */
@@ -61,8 +63,9 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--crawl <url>', 'record what a crawl of this URL finds instead of running the specs')
     .option('--project', "with --crawl: use the project's specs, auth and baseline even when the URL is not the config baseURL")
     .option('--base-url <url>', 'override baseURL from the config')
-    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate')
+    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS')
     .option('--prune', 'also drop the entries of routes this run did not visit (a complete run only: not with --spec)')
+    .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .action(async (_opts: BaselineOptions, cmd: Command) => {
       setCode(await runBaseline(cmd.optsWithGlobals<BaselineOptions>(), io));
     });

@@ -13,12 +13,15 @@ import {
 import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
 import type { Io } from '../io';
 import { plainLine, redactTyped } from '../text';
+import { runNameFrom } from './run-name';
 import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface RunOptions extends GlobalOptions {
   spec?: string;
   baseUrl?: string;
   devServer?: boolean;
+  /** run Lighthouse on each route after the checks (also `lighthouse.enabled` in the config) */
+  lighthouse?: boolean;
   json?: boolean;
   /** false with --no-model */
   model?: boolean;
@@ -29,6 +32,8 @@ export interface RunOptions extends GlobalOptions {
   head?: string;
   /** with --changed and --spec: exit 0 when the diff's affected specs are all left out by --spec */
   allowEmpty?: boolean;
+  /** file the run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
+  runId?: string;
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -52,6 +57,11 @@ export function printImpact(io: Io, impact: ImpactSummary, specCount: number, fr
 /** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
 export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteArgs | number> {
   {
+    const named = runNameFrom(options, io.env);
+    if ('error' in named) {
+      io.err(`error: ${named.error}\n`);
+      return 2;
+    }
     const cwd = resolve(io.cwd, options.cwd ?? '.');
     const loadedConfig = await loadConfig(cwd, options.config);
     if (!loadedConfig) {
@@ -174,6 +184,7 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
       opts: options,
       config,
       mode: 'run',
+      ...(named.name !== undefined ? { runName: named.name } : {}),
       baseURL,
       reachableURL: baseURL,
       specs: loaded.specs,
@@ -196,7 +207,8 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .description('run code checks, flows and the advisory judge for the specs in the config')
     .option('--spec <glob>', 'only specs whose id or file matches this glob')
     .option('--base-url <url>', 'override baseURL from the config')
-    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate')
+    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS')
+    .option('--lighthouse', 'run Lighthouse on each route after the checks; needs the lighthouse package; never gates')
     .option('--json', 'print report.json on stdout')
     .option('--no-model', 'never call the model: flows replay from the cache and rules only, and the judge is skipped')
     .option('--no-judge', 'skip the advisory judge')
@@ -204,6 +216,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--base <ref>', 'with --changed: the git ref the change is compared with')
     .option('--head <ref>', 'with --changed: the git ref with the change (default: HEAD plus the working tree)')
     .option('--allow-empty', 'with --changed and --spec: exit 0, not 2, when --spec leaves out every affected spec')
+    .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .action(async (_opts: RunOptions, cmd: Command) => {
       setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io));
     });

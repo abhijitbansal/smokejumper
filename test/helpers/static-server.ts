@@ -9,7 +9,19 @@ export interface ServerOptions {
   dir?: string;
   routes?: Record<string, RouteHandler>;
   port?: number;
+  /** Send `DOCUMENT_HEADERS` with a document request. Default true; false for a page that must lack them. */
+  documentHeaders?: boolean;
 }
+
+/**
+ * What a real site sends with a page, so the `security` check finds nothing on a test server's page by accident.
+ * `frame-ancestors` restricts nothing a page loads.
+ */
+export const DOCUMENT_HEADERS = {
+  'content-security-policy': "frame-ancestors 'self'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+} as const;
 
 export interface TestServer {
   url: string;
@@ -77,6 +89,10 @@ export async function startServer(opts: ServerOptions = {}): Promise<TestServer>
     const method = req.method ?? 'GET';
     const url = req.url ?? '/';
     requests.push({ method, url, headers: req.headers });
+    // set before the handler runs, so a handler's own header of the same name replaces it
+    if ((opts.documentHeaders ?? true) && req.headers['sec-fetch-dest'] === 'document') {
+      for (const [name, value] of Object.entries(DOCUMENT_HEADERS)) res.setHeader(name, value);
+    }
     const pathname = url.split('?')[0] as string;
     const handler = routes[`${method} ${pathname}`] ?? routes[pathname];
     if (handler) {
@@ -88,13 +104,14 @@ export async function startServer(opts: ServerOptions = {}): Promise<TestServer>
       let file = join(opts.dir, safe);
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (existsSync(file) && statSync(file).isFile()) {
-        res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' });
+        // `no-cache`: a request always reaches the server, and the `perf` check sees a cache policy on every static file
+        res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
         createReadStream(file).pipe(res);
         return;
       }
     }
     if (pathname === '/favicon.ico') {
-      res.writeHead(200, { 'content-type': 'image/svg+xml' });
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-cache' });
       res.end('<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>');
       return;
     }

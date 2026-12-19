@@ -1,0 +1,399 @@
+import { createHash } from 'node:crypto';
+
+/**
+ * The one script of `report.html`: vanilla JS in one IIFE. It is a constant string, not a serialised function (a
+ * bundler may rewrite a function's text, and the CSP hash below is of this exact text), and no report data is ever
+ * interpolated into it: data reaches it only through `dataBlock` elements. The page is untrusted text, so the script
+ * never turns text into markup or code (no HTML sink, no eval); `location.hash` is input and is only compared with
+ * known values, written to a form control's `value`, or matched against ids.
+ *
+ * The hash grammar (the one contract of every tab):
+ *   #<tab>                an empty or unknown hash means the first tab, overview
+ *   #<tab>?<params>       URLSearchParams text; keys q, w, route, sev, check, gate, sup, sort, dir
+ *   #<element id>         the tab that holds the element is selected, then the element is scrolled into view
+ * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
+ * writes `#<tab>` only) and read on load and on hashchange.
+ *
+ * Findings: the rows of the table are hidden, never removed, by the filters; each row is paired by position with the
+ * same row of the `sj-findings` data block. A link anywhere with data-route, data-gate, data-check or data-sev sets
+ * exactly those filters and opens Findings. A sorted head moves the rows in the DOM and never rebuilds them.
+ *
+ * It must hold no `</script` text, no `<!--` and no `<script`: the HTML parser would read them in script data.
+ */
+export const SCRIPT = `(function () {
+  'use strict';
+  var KEYS = ['q', 'w', 'route', 'sev', 'check', 'gate', 'sup', 'sort', 'dir'];
+  var ENUMS = { gate: ['gating', 'advisory'], sup: ['1'], sort: ['flag', 'route', 'width', 'check'], dir: ['asc', 'desc'] };
+  var nav = document.querySelector('nav.tabs');
+  var list = nav ? nav.querySelector('ul') : null;
+  if (!list) return;
+
+  document.documentElement.classList.add('js');
+
+  var tabs = [];
+  Array.prototype.forEach.call(list.querySelectorAll('a[href^="#"]'), function (link) {
+    var id = link.getAttribute('href').slice(1);
+    var panel = document.getElementById(id);
+    if (panel && panel.classList.contains('tab')) tabs.push({ id: id, link: link, panel: panel });
+  });
+  if (tabs.length === 0) return;
+
+  var tools = nav.querySelector('.tools');
+  var qBox = document.getElementById('q');
+  var wBox = document.getElementById('w');
+  if (tools) tools.hidden = false;
+
+  // Findings: the rows of the table paired by position with the rows of its data block (report order). A page with no
+  // findings has neither, and a block that does not fit the table is ignored: the rows then all show and nothing filters.
+  var SELECTS = [['route', 'f-route'], ['sev', 'f-sev'], ['check', 'f-check'], ['gate', 'f-gate']];
+  var filters = document.querySelector('#findings .filters');
+  var fBody = document.querySelector('#findings tbody');
+  var fBlock = document.getElementById('sj-findings');
+  var fStatus = document.getElementById('f-status');
+  var fSupBox = document.getElementById('f-sup');
+  var fClear = document.getElementById('f-clear');
+  var fControls = {};
+  var fHeads = [];
+  var fRows = [];
+  var fData = null;
+
+  function validRow(d) {
+    return d !== null && typeof d === 'object' && typeof d.text === 'string' && typeof d.rule === 'string' && typeof d.check === 'string'
+      && typeof d.sev === 'string' && typeof d.gate === 'string' && typeof d.sup === 'boolean' && Array.isArray(d.routes) && Array.isArray(d.widths);
+  }
+
+  if (fBody && fBlock) {
+    try { fData = JSON.parse(fBlock.textContent); } catch (err) { fData = null; }
+  }
+  if (Array.isArray(fData) && fData.length > 0 && fData.length === fBody.rows.length && fData.every(validRow)) {
+    fData.forEach(function (d, i) { fRows.push({ el: fBody.rows[i], d: d, i: i }); });
+  }
+  if (filters && fRows.length > 0) filters.hidden = false;
+
+  list.setAttribute('role', 'tablist');
+  tabs.forEach(function (t) {
+    t.link.parentNode.setAttribute('role', 'presentation');
+    t.link.setAttribute('role', 'tab');
+    t.link.id = 'tab-' + t.id;
+    t.link.setAttribute('aria-controls', t.id);
+    t.panel.setAttribute('role', 'tabpanel');
+    t.panel.setAttribute('aria-labelledby', 'tab-' + t.id);
+  });
+
+  function tabIndexOf(id) {
+    for (var i = 0; i < tabs.length; i++) if (tabs[i].id === id) return i;
+    return -1;
+  }
+
+  function blank() {
+    var s = { tab: tabs[0].id, target: null };
+    KEYS.forEach(function (k) { s[k] = ''; });
+    return s;
+  }
+
+  function decode(text) {
+    try { return decodeURIComponent(text); } catch (e) { return text; }
+  }
+
+  // The state a hash names. Nothing in it is trusted: a tab is one of the known ids, a param is a known key with a
+  // known value (or free text for a form control, which the control then checks against its own options).
+  function parse(hash) {
+    var text = hash.charAt(0) === '#' ? hash.slice(1) : hash;
+    var cut = text.indexOf('?');
+    var head = decode(cut < 0 ? text : text.slice(0, cut));
+    var next = blank();
+    if (tabIndexOf(head) >= 0) {
+      next.tab = head;
+    } else if (cut < 0 && head !== '') {
+      var el = document.getElementById(head);
+      var owner = el ? el.closest('section.tab') : null;
+      if (owner && tabIndexOf(owner.id) >= 0) { next.tab = owner.id; next.target = el; }
+    }
+    var params = new URLSearchParams(cut < 0 ? '' : text.slice(cut + 1));
+    KEYS.forEach(function (k) {
+      var v = params.get(k);
+      if (v === null) return;
+      if (ENUMS[k] && ENUMS[k].indexOf(v) < 0) return;
+      next[k] = v;
+    });
+    return next;
+  }
+
+  var state = parse(location.hash);
+  var appliedWidth = null;
+
+  function write() {
+    var params = new URLSearchParams();
+    KEYS.forEach(function (k) { if (state[k] !== '') params.set(k, state[k]); });
+    var query = params.toString();
+    try {
+      history.replaceState(null, '', '#' + state.tab + (query === '' ? '' : '?' + query));
+    } catch (e) {
+      // a browser that refuses the address change still shows the right state; only the address is not updated
+    }
+  }
+
+  function applyTabs() {
+    tabs.forEach(function (t) {
+      var on = t.id === state.tab;
+      t.panel.hidden = !on;
+      t.link.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.link.tabIndex = on ? 0 : -1;
+    });
+  }
+
+  // The route select lists the routes that have a finding row. A route a link or the address names that has none (a clean
+  // route) gets an option of its own while it is chosen, so the filter shows no row, and not all of them. Any other
+  // option the script made is removed when the choice moves on.
+  function routeOption(select) {
+    var wanted = state.route;
+    var have = false;
+    Array.prototype.slice.call(select.options).forEach(function (option) {
+      if (option.getAttribute('data-clean') !== null) {
+        if (option.value === wanted) have = true;
+        else select.removeChild(option);
+      } else if (option.value === wanted) {
+        have = true;
+      }
+    });
+    if (wanted === '' || have) return;
+    var made = document.createElement('option');
+    made.value = wanted;
+    made.textContent = wanted + ' (no findings)';
+    made.setAttribute('data-clean', '1');
+    select.appendChild(made);
+  }
+
+  function applyControls() {
+    if (qBox && qBox.value !== state.q) qBox.value = state.q;
+    if (wBox) {
+      if (wBox.value !== state.w) wBox.value = state.w;
+      // a value with no option leaves the select with nothing chosen: show the first option, All widths
+      if (wBox.selectedIndex < 0) wBox.selectedIndex = 0;
+      state.w = wBox.value;
+    }
+    // the same for each select of the Findings tab: a value it has no option for shows the first option, All ...
+    SELECTS.forEach(function (pair) {
+      var el = fControls[pair[0]];
+      if (!el) return;
+      if (pair[0] === 'route') routeOption(el);
+      if (el.value !== state[pair[0]]) el.value = state[pair[0]];
+      if (el.selectedIndex < 0) el.selectedIndex = 0;
+      state[pair[0]] = el.value;
+    });
+    if (fSupBox) fSupBox.checked = state.sup === '1';
+  }
+
+  // An element with a data-w attribute is hidden exactly when a width is chosen and its data-w differs.
+  function applyWidth() {
+    if (appliedWidth === state.w) return;
+    appliedWidth = state.w;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-w]'), function (el) {
+      el.hidden = state.w !== '' && el.getAttribute('data-w') !== state.w;
+    });
+  }
+
+  function compare(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  // The order of two rows by the column that is sorted; flag is report order. Ties fall back to report order.
+  function byColumn(a, b, key) {
+    if (key === 'route') return compare(String(a.d.routes[0]), String(b.d.routes[0]));
+    if (key === 'width') return compare(Math.min.apply(null, a.d.widths), Math.min.apply(null, b.d.widths));
+    if (key === 'check') return compare(a.d.check, b.d.check) || compare(a.d.rule, b.d.rule);
+    return compare(a.i, b.i);
+  }
+
+  var appliedSort = '';
+
+  function applySort() {
+    var key = state.sort;
+    var sign = key !== '' && state.dir === 'desc' ? -1 : 1;
+    var id = key === '' ? '' : key + '/' + sign;
+    if (appliedSort === id) return;
+    appliedSort = id;
+    var order = fRows.slice().sort(function (a, b) {
+      return (key === '' ? 0 : sign * byColumn(a, b, key)) || compare(a.i, b.i);
+    });
+    order.forEach(function (row) { fBody.appendChild(row.el); });
+    fHeads.forEach(function (head) {
+      if (head.key === key) head.th.setAttribute('aria-sort', sign === 1 ? 'ascending' : 'descending');
+      else head.th.removeAttribute('aria-sort');
+    });
+  }
+
+  // A row is shown exactly when it passes every filter; a filter that is empty passes everything.
+  function applyFindings() {
+    if (fRows.length === 0) return;
+    applySort();
+    var q = state.q.toLowerCase();
+    var width = Number(state.w);
+    var shown = 0;
+    fRows.forEach(function (row) {
+      var d = row.d;
+      var on = (state.sup === '1' || !d.sup)
+        && (q === '' || d.text.indexOf(q) >= 0)
+        && (state.w === '' || d.widths.indexOf(width) >= 0)
+        && (state.route === '' || d.routes.indexOf(state.route) >= 0)
+        && (state.sev === '' || d.sev === state.sev)
+        && (state.check === '' || d.check === state.check)
+        && (state.gate === '' || d.gate === state.gate);
+      row.el.hidden = !on;
+      if (on) shown++;
+    });
+    var clean = state.route !== '' && !fRows.some(function (row) { return row.d.routes.indexOf(state.route) >= 0; });
+    if (fStatus) fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows' + (clean ? '. No finding is on ' + state.route + '.' : '');
+  }
+
+  function render() {
+    applyTabs();
+    applyControls();
+    applyWidth();
+    applyFindings();
+    strip();
+  }
+
+  function show(id, focus) {
+    state.tab = id;
+    render();
+    write();
+    if (focus) tabs[tabIndexOf(id)].link.focus();
+  }
+
+  function fromAddress() {
+    state = parse(location.hash);
+    render();
+    if (state.target) state.target.scrollIntoView();
+  }
+
+  tabs.forEach(function (t) {
+    t.link.addEventListener('click', function (event) {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      show(t.id, false);
+    });
+  });
+
+  list.addEventListener('keydown', function (event) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    var at = -1;
+    for (var i = 0; i < tabs.length; i++) if (tabs[i].link === event.target) at = i;
+    if (at < 0) return;
+    var to = -1;
+    if (event.key === 'ArrowRight') to = (at + 1) % tabs.length;
+    else if (event.key === 'ArrowLeft') to = (at + tabs.length - 1) % tabs.length;
+    else if (event.key === 'Home') to = 0;
+    else if (event.key === 'End') to = tabs.length - 1;
+    if (to < 0) return;
+    event.preventDefault();
+    show(tabs[to].id, true);
+  });
+
+  if (qBox) {
+    qBox.addEventListener('input', function () {
+      state.q = qBox.value;
+      if (tabIndexOf('findings') >= 0) state.tab = 'findings';
+      render();
+      write();
+    });
+  }
+  if (wBox) {
+    wBox.addEventListener('change', function () {
+      state.w = wBox.value;
+      render();
+      write();
+    });
+  }
+
+  if (fRows.length > 0) {
+    SELECTS.forEach(function (pair) {
+      var el = document.getElementById(pair[1]);
+      if (!el) return;
+      fControls[pair[0]] = el;
+      el.addEventListener('change', function () {
+        state[pair[0]] = el.value;
+        render();
+        write();
+      });
+    });
+    if (fSupBox) {
+      fSupBox.addEventListener('change', function () {
+        state.sup = fSupBox.checked ? '1' : '';
+        render();
+        write();
+      });
+    }
+    if (fClear) {
+      fClear.addEventListener('click', function () {
+        KEYS.forEach(function (k) { state[k] = ''; });
+        render();
+        write();
+      });
+    }
+    // the head cells that sort: their text moves into a button, so the column is reachable by keyboard
+    Array.prototype.forEach.call(document.querySelectorAll('#findings th[data-sort]'), function (th) {
+      var key = th.getAttribute('data-sort');
+      if (ENUMS.sort.indexOf(key) < 0) return;
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = th.textContent;
+      th.textContent = '';
+      th.appendChild(button);
+      fHeads.push({ key: key, th: th });
+      button.addEventListener('click', function () {
+        state.dir = state.sort === key && state.dir !== 'desc' ? 'desc' : 'asc';
+        state.sort = key;
+        render();
+        write();
+      });
+    });
+  }
+
+  // A link with a data-route, data-gate, data-check or data-sev sets exactly those filters and opens Findings.
+  document.addEventListener('click', function (event) {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    var source = event.target;
+    var link = source && source.closest ? source.closest('a[data-route], a[data-gate], a[data-check], a[data-sev]') : null;
+    if (!link || fRows.length === 0 || tabIndexOf('findings') < 0) return;
+    var next = blank();
+    next.tab = 'findings';
+    ['route', 'gate', 'check', 'sev'].forEach(function (k) {
+      var v = link.getAttribute('data-' + k);
+      if (v === null || (ENUMS[k] && ENUMS[k].indexOf(v) < 0)) return;
+      next[k] = v;
+    });
+    event.preventDefault();
+    state = next;
+    render();
+    write();
+  });
+
+  // Under 900 px the tab strip scrolls sideways: the class "more" (an arrow at its right edge, in the stylesheet) is set while there is more to scroll to.
+  function strip() {
+    nav.classList.toggle('more', nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 1);
+  }
+  nav.addEventListener('scroll', strip);
+  window.addEventListener('resize', strip);
+
+  window.addEventListener('hashchange', fromAddress);
+  render();
+  if (state.target) state.target.scrollIntoView();
+})();`;
+
+const SCRIPT_HASH = createHash('sha256').update(SCRIPT).digest('base64');
+
+/** base64 of the sha256 of `SCRIPT`: the value the page's CSP allows. */
+export function scriptHash(): string {
+  return SCRIPT_HASH;
+}
+
+/**
+ * The policy of `report.html`, unescaped. The page is opened from disk, so `file:` is in `img-src` (the thumbnails
+ * of the run folder; `isRunPath` is what keeps an image inside the folder); the one script is allowed by its hash and
+ * nothing else runs; the style is the one inline `<style>`; `base-uri` and `form-action` are hardening beyond the
+ * design (the page has no `<base>` and no form that submits).
+ */
+export function csp(): string {
+  return `default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash()}'; base-uri 'none'; form-action 'none'`;
+}

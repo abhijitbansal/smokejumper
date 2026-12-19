@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { access } from 'node:fs/promises';
+import { access, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
@@ -231,6 +231,25 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       const { report } = await latestRun(cwd);
       expect(report.run.mode).toBe('run');
       expect(report.pages.map((p: { route: string }) => p.route).sort()).toEqual(['/a', '/clean']);
+    });
+
+    it('run writes a full-page screenshot by default and none with capture.fullPage: false', async () => {
+      const withCapture = (capture: string) =>
+        `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${server.url}', viewports: [1440]${capture} });\n`;
+      const specs = { 'smokejumper/specs/clean.md': spec('/clean') };
+      const on = await tempProject({ 'smokejumper.config.ts': withCapture(''), ...specs }, { linkCli: true });
+      expect((await runCli(['run'], { cwd: on })).code).toBe(0);
+      const first = await latestRun(on);
+      const full = (await readdir(join(first.dir, 'screenshots'))).filter((f) => f.endsWith('-full.png'));
+      expect(full).toHaveLength(1);
+      expect(first.report.pages[0].screenshotFull).toBe(`screenshots/${full[0]}`);
+
+      const off = await tempProject({ 'smokejumper.config.ts': withCapture(', capture: { fullPage: false }'), ...specs }, { linkCli: true });
+      expect((await runCli(['run'], { cwd: off })).code).toBe(0);
+      const second = await latestRun(off);
+      expect((await readdir(join(second.dir, 'screenshots'))).filter((f) => f.endsWith('-full.png'))).toEqual([]);
+      expect(second.report.pages[0].screenshot).toMatch(/^screenshots\/.+\.png$/);
+      expect(second.report.pages[0]).not.toHaveProperty('screenshotFull');
     });
 
     it('gates on a bug, but never when the spec is a draft; --base-url and PREVIEW_URL are honoured', async () => {

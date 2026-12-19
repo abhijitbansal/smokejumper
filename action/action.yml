@@ -63,8 +63,11 @@ outputs:
     description: "smokejumper's exit code: 0 pass, 1 gating findings, 2 config or infrastructure error, 3 the run did not complete. Empty when the run step never ran."
     value: ${{ steps.run.outputs.exit-code }}
   run-id:
-    description: Id of the run directory this job wrote. Empty when it wrote none.
+    description: Id of the run directory this job wrote, relative to runs-dir, as `<id>` or `<name>/<id>` for a named run. Empty when it wrote none.
     value: ${{ steps.run.outputs.run-id }}
+  artifact-name:
+    description: Name of the artifact this job uploaded, `smokejumper-<run-id>` with `/` written as `-`. Use it to download the artifact in a later job. Empty when no run directory was written.
+    value: ${{ steps.run.outputs.artifact-name }}
   report:
     description: Path of the report.json this job wrote. Empty when it wrote none.
     value: ${{ steps.run.outputs.report }}
@@ -300,13 +303,22 @@ runs:
         npx --no-install smokejumper "${args[@]}" > "$json" || code=$?
         echo "exit-code=$code" >> "$GITHUB_OUTPUT"
 
-        # The run directory is the one latest.txt names, if this run wrote it.
+        # The run directory is the one latest.txt names, if this run wrote it. A named run (--run-id or
+        # SMOKEJUMPER_RUN_ID) writes `<name>/<id>`; each segment must be plain, so the value never leads out of the runs folder.
+        safe_segment() {
+          case "$1" in
+            '' | . | .. | *[!A-Za-z0-9._-]*) return 1 ;;
+          esac
+        }
         run_id="$(cat "$runs/latest.txt" 2>/dev/null || true)"
         case "$run_id" in
-          '' | . | .. | *[!A-Za-z0-9._-]*) run_id='' ;;
+          */*) safe_segment "${run_id%%/*}" && safe_segment "${run_id#*/}" || run_id='' ;;
+          *) safe_segment "$run_id" || run_id='' ;;
         esac
         if [ -n "$run_id" ] && [ "$run_id" != "$before" ] && [ -f "$runs/$run_id/report.json" ]; then
           echo "run-id=$run_id" >> "$GITHUB_OUTPUT"
+          # An artifact name cannot hold `/`.
+          echo "artifact-name=smokejumper-${run_id//\//-}" >> "$GITHUB_OUTPUT"
           echo "report=$PWD/$runs/$run_id/report.json" >> "$GITHUB_OUTPUT"
         elif [ -s "$json" ]; then
           # A runsDir outside .smokejumper/runs: --json printed the same report.
@@ -352,7 +364,7 @@ runs:
       if: always() && steps.run.outputs.run-id != ''
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: smokejumper-${{ steps.run.outputs.run-id }}
+        name: ${{ steps.run.outputs.artifact-name }}
         path: |
           ${{ inputs.working-directory }}/${{ inputs.runs-dir }}/${{ steps.run.outputs.run-id }}/
           ${{ inputs.upload-traces != 'true' && format('!{0}/{1}/{2}/traces/**', inputs.working-directory, inputs.runs-dir, steps.run.outputs.run-id) || '' }}

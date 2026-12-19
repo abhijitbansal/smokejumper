@@ -231,7 +231,7 @@ export function renderJunit(report: Report): string {
           lines.push(`      <error message="${xmlAttr(tc.notRun)}" type="incomplete">${xmlText(tc.notRun)}</error>`);
         }
         if (tc.incomplete) {
-          const message = `${tc.name.replace(/@\d+$/, '')} did not complete: the check threw while it ran (see the report warnings)`;
+          const message = `${tc.name.replace(/@\d+$/, '')} did not complete: the check threw, or the page stopped answering, while it ran (see the report warnings)`;
           lines.push(`      <error message="${xmlAttr(message)}" type="incomplete">${xmlText(message)}</error>`);
         }
         for (const f of tc.errors) {

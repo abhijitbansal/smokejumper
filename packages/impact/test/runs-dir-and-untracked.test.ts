@@ -55,6 +55,14 @@ describe('computeImpact with a custom runsDir', () => {
     expect(result).toMatchObject({ affected: ['home'], escalated: false, reason: { home: ['site/index.html'] } });
   });
 
+  it('ignores an untracked .smokejumper/routes.txt, and still escalates on another untracked file next to it (control)', async () => {
+    writeFiles(repo, { '.smokejumper/routes.txt': '/a\n' });
+    const quiet = await computeImpact({ ...options, projectRoot: repo, specs: [spec], runsDir: 'qa-runs' });
+    expect([quiet.escalated, quiet.ignoredFiles.includes('.smokejumper/routes.txt')]).toEqual([false, true]);
+    writeFiles(repo, { '.smokejumper/other.txt': 'x\n' });
+    expect((await computeImpact({ ...options, projectRoot: repo, specs: [spec], runsDir: 'qa-runs' })).escalated).toBe(true);
+  });
+
   it('escalates on those files when no runsDir is given (control: the default dir is the only built-in ignore)', async () => {
     const result = await computeImpact({ ...options, projectRoot: repo, specs: [spec] });
     expect(result.escalated).toBe(true);

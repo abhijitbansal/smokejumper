@@ -1,0 +1,336 @@
+{
+  "title": "Smokejumper opens every page and says what broke",
+  "subtitle": "Part 1: how it works and what it checks, with a sample report. Part 2: how to set it up, from the CLI or from the agent skill.",
+  "preset": "concept",
+  "theme": "dusk",
+  "generatedBy": {
+    "model": "claude-fable-5-2",
+    "agent": "Claude Code"
+  },
+  "sections": [
+    {
+      "type": "tldr",
+      "label": "The short version",
+      "title": "Code checks every page, your agent reviews it",
+      "text": "Smokejumper is a QA agent for web apps. It loads each page in headless Chromium at phone, tablet and desktop widths, runs code checks, and writes one report.",
+      "points": [
+        "Code decides pass or fail: no model and no API key.",
+        "A coding agent can run it, fix the findings and review pages like a manual tester.",
+        "This page describes version 0.2, which ships with pull request 3."
+      ]
+    },
+    {
+      "type": "motion",
+      "label": "Part 1 · Tour",
+      "title": "The whole tool in 90 seconds",
+      "video": "web/smokejumper-promo.mp4",
+      "caption": "Narrated, with captions. The report shown is a real run of the repository's test shop."
+    },
+    {
+      "type": "diagram",
+      "label": "Part 1 · Flow",
+      "title": "One run goes from URL to verdict",
+      "diagram": {
+        "title": "From a URL to one report",
+        "type": "flow",
+        "direction": "down",
+        "nodes": [
+          {
+            "id": "start",
+            "label": "A URL (crawl) or page specs (run)",
+            "kind": "start"
+          },
+          {
+            "id": "select",
+            "label": "run --changed: only specs the diff touches"
+          },
+          {
+            "id": "pass",
+            "label": "Each page at 375, 768 and 1440 px"
+          },
+          {
+            "id": "checks",
+            "label": "Code checks: gating and advisory"
+          },
+          {
+            "id": "report",
+            "label": "report.html, report.json, junit.xml, summary.md"
+          },
+          {
+            "id": "agent",
+            "label": "Agent skill: fix, review, analyze",
+            "kind": "end"
+          }
+        ],
+        "edges": [
+          {
+            "from": "start",
+            "to": "select"
+          },
+          {
+            "from": "select",
+            "to": "pass"
+          },
+          {
+            "from": "pass",
+            "to": "checks"
+          },
+          {
+            "from": "checks",
+            "to": "report"
+          },
+          {
+            "from": "report",
+            "to": "agent"
+          }
+        ]
+      }
+    },
+    {
+      "type": "table",
+      "label": "Part 1 · Checks",
+      "title": "Nine checks; six can fail a run",
+      "columns": [
+        "Check",
+        "Finds",
+        "Fails the run"
+      ],
+      "rows": [
+        [
+          "overflow",
+          "Sideways scroll and clipped text at a width",
+          "Yes"
+        ],
+        [
+          "console",
+          "Uncaught exceptions and console errors",
+          "Yes"
+        ],
+        [
+          "failed-requests",
+          "Requests that fail or answer 4xx or 5xx",
+          "Yes"
+        ],
+        [
+          "duplicate-requests",
+          "The same call made twice in a burst",
+          "Yes"
+        ],
+        [
+          "a11y",
+          "axe rules for WCAG 2.2 A and AA",
+          "Serious and critical"
+        ],
+        [
+          "broken-links",
+          "Links that answer 404",
+          "Yes"
+        ],
+        [
+          "vitals",
+          "LCP, CLS and other Web Vitals",
+          "No, recorded"
+        ],
+        [
+          "perf",
+          "Heavy pages, slow API calls, oversized images",
+          "Only past a spec budget"
+        ],
+        [
+          "security",
+          "Tokens in URLs, secrets in pages, weak cookies, missing headers",
+          "No, advisory"
+        ]
+      ],
+      "caption": "A page that does not load, or lands on a login page, also fails the run."
+    },
+    {
+      "type": "cards",
+      "label": "Part 1 · Features",
+      "title": "What else it does",
+      "columns": 3,
+      "items": [
+        {
+          "title": "Crawl with no setup",
+          "text": "`crawl <url>` follows same-origin links and checks every page it reaches. No specs and no config needed."
+        },
+        {
+          "title": "Page specs",
+          "text": "One YAML file names your routes and each page's purpose. A draft spec reports and never fails the build."
+        },
+        {
+          "title": "Impact map",
+          "text": "`run --changed` runs only the specs a git diff touches. When unsure, it runs everything."
+        },
+        {
+          "title": "Flows",
+          "text": "Steps in plain English. A model resolves them once into a committed cache; later runs replay with no model."
+        },
+        {
+          "title": "Baseline",
+          "text": "`baseline` records today's findings on an existing app, so only new ones fail."
+        },
+        {
+          "title": "Sign-in",
+          "text": "`auth from-chrome` copies your sign-in from the Chrome you use, for your app's origins only. `auth login` opens a window instead."
+        },
+        {
+          "title": "Analyze",
+          "text": "`analyze` computes network statistics, compares with the previous run and writes a pack for your agent."
+        },
+        {
+          "title": "Agent review",
+          "text": "`review` writes a pack so your agent's own model checks wording, layout and UX. Advisory only."
+        },
+        {
+          "title": "Named runs",
+          "text": "`--run-id <name>` groups the runs of one task. `runs` lists them and `report` reopens one."
+        }
+      ]
+    },
+    {
+      "type": "image",
+      "label": "Part 1 · Report",
+      "title": "The report opens on the verdict",
+      "src": "assets/overview.png",
+      "alt": "The Overview tab of a smokejumper report: a red FAIL box with exit 1 and 9 gating, a list of gating results by route, and a page metrics table.",
+      "caption": "Run promo/20261216-104712-9332 of the test shop: 107 page passes, 29 findings, 9 gating."
+    },
+    {
+      "type": "image",
+      "title": "Security findings name the rule, never the secret",
+      "src": "assets/findings-security.png",
+      "alt": "The Findings tab filtered to security: advisory rows for a secret in a page, a credential parameter in a URL, cookie flags, open CORS and missing headers, each with evidence links.",
+      "caption": "The matched key is shown as its kind and first four characters, then REDACTED."
+    },
+    {
+      "type": "code",
+      "title": "Open the sample report yourself",
+      "language": "sh",
+      "code": "open docs/launch/promo/sample-report/report.html",
+      "caption": "The committed copy is the page alone: its evidence links need the run folder, which a real run writes beside it."
+    },
+    {
+      "type": "image",
+      "title": "Every route gets one row",
+      "src": "assets/routes.png",
+      "alt": "The Routes tab: one row per route with timings, transfer size, findings and screenshot thumbnails at three widths.",
+      "caption": "Seven tabs in all: Overview, Findings, Routes, Performance, Network, Anomalies, Review."
+    },
+    {
+      "type": "compare",
+      "label": "Part 2 · Starts",
+      "title": "Start from the CLI or from the skill",
+      "columns": [
+        {
+          "title": "CLI first (npm)",
+          "points": [
+            "Install the package in your app",
+            "Run `crawl` against your dev server",
+            "Add the skill later with `skills install`",
+            "Best when you want it in scripts and CI"
+          ]
+        },
+        {
+          "title": "Skill first (skills.sh)",
+          "points": [
+            "Add the skill to your coding agent",
+            "Ask the agent to test your change",
+            "The skill asks before it installs the CLI",
+            "Best when an agent does the work"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "steps",
+      "label": "Part 2 · CLI",
+      "title": "Five commands from install to a diff-aware run",
+      "items": [
+        {
+          "title": "Install",
+          "text": "`npm i -D smokejumper`, then `npx playwright install chromium`. Needs Node.js 22.18 or later."
+        },
+        {
+          "title": "Write the starter files",
+          "text": "`npx smokejumper init` writes the config, the specs folder and the `.gitignore` lines. It never overwrites a file."
+        },
+        {
+          "title": "Crawl",
+          "text": "`npx smokejumper crawl http://localhost:3000 --dev-server` checks every linked page of the running app."
+        },
+        {
+          "title": "Record a baseline",
+          "text": "On an existing app, `npx smokejumper baseline` records today's findings so only new ones fail."
+        },
+        {
+          "title": "Run what changed",
+          "text": "`npx smokejumper run --changed --base origin/main` tests only the specs your diff touches."
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "label": "Part 2 · Skill",
+      "title": "Two ways to give your agent the skill",
+      "language": "sh",
+      "code": "# From the installed package: copies the skill into .claude/skills/ and .agents/skills/\nnpx smokejumper skills install\nnpx smokejumper skills status\n\n# From skills.sh (planned: works once the GitHub repository is public)\nnpx skills add abhijitbansal/smokejumper",
+      "caption": "Then say \"test this page\" or \"QA my change\". The skill uses `npx --no-install smokejumper`, so it never fetches a package on its own."
+    },
+    {
+      "type": "code",
+      "label": "Part 2 · Config",
+      "title": "One config file holds the choices",
+      "language": "ts",
+      "code": "import { defineConfig } from 'smokejumper';\n\nexport default defineConfig({\n  baseURL: process.env.PREVIEW_URL ?? 'http://localhost:3000',\n  framework: 'nextjs-app',\n  // a named sign-in state; a spec opts in with `auth: user`\n  auth: { user: { storageState: '.auth/user.json' } },\n  // switch the security check or single rules off\n  checks: { security: { enabled: true, rules: { 'missing-headers': false } } },\n});",
+      "caption": "smokejumper.config.ts. An unknown key is an error that lists the accepted ones."
+    },
+    {
+      "type": "steps",
+      "label": "Part 2 · Sign-in",
+      "title": "Pages behind a login take one command",
+      "items": [
+        {
+          "title": "Sign in to your app in Chrome",
+          "text": "Use Chrome 144 or later, then turn on the toggle at `chrome://inspect/#remote-debugging`."
+        },
+        {
+          "title": "Copy the sign-in",
+          "text": "Run `npx smokejumper auth from-chrome user` and choose Allow in Chrome. Only your app's origins are kept."
+        },
+        {
+          "title": "It is checked before it is saved",
+          "text": "The state is loaded once in the bundled browser. A page that still asks for a sign-in saves nothing."
+        },
+        {
+          "title": "Turn the toggle off",
+          "text": "While it is on, any local program can ask for the Allow dialog."
+        },
+        {
+          "title": "No Chrome session to copy",
+          "text": "`npx smokejumper auth login user` opens a window to sign in by hand. In CI, use a `setup` script."
+        }
+      ]
+    },
+    {
+      "type": "code",
+      "title": "Specs name routes and their purpose",
+      "language": "yaml",
+      "code": "about:\n  route: /about\n  purpose: Tell visitors who runs the shop.\naccount:\n  route: /account\n  purpose: Show the signed-in user's orders.\n  auth: user\n  status: approved",
+      "caption": "smokejumper/specs/specs.yaml. Without `status: approved` a spec is a draft."
+    },
+    {
+      "type": "callout",
+      "tone": "warn",
+      "title": "Three things are not released yet",
+      "text": "npm has 0.1.0 today; `skills install`, `auth`, the security check, YAML specs, `analyze` and the new report arrive with 0.2.0. The skills.sh install needs the repository to be public. The GitHub Action is not released."
+    },
+    {
+      "type": "details",
+      "label": "Limits",
+      "title": "Limits to know",
+      "summary": "Limits to know",
+      "text": "- Chromium only.\n- The security check is passive: it reads headers, requests and the page, and tries no attack.\n- `auth from-chrome` cannot copy device-bound sessions or sign-ins kept only in IndexedDB; use `auth login`.\n- A saved sign-in is a credential, kept owner-only under `.auth/` and git-ignored. Use a test account."
+    }
+  ]
+}

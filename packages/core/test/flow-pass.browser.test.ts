@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import type { Browser } from 'playwright';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -108,6 +108,26 @@ describe('flow pass', () => {
     ]);
   });
 
+  it('a flows pass writes transferBytes and contentType and no initiatorType', async () => {
+    const flows: FlowExecutor = {
+      async run(page, input) {
+        await page.evaluate(() => fetch('/api/ping').then((r) => r.text()));
+        return flowResult(input.flow.id, 'passed');
+      },
+    };
+    const { outcome, runDir } = await run(spec(FLOWS), flows, { viewports: [1440] });
+    const log = JSON.parse(await readFile(join(runDir, 'requests/shop@1440-flows.json'), 'utf8')) as Array<Record<string, unknown>>;
+    const document = log.find((e) => e['resourceType'] === 'document');
+    expect(document?.['transferBytes']).toBeGreaterThan(0);
+    expect(document?.['contentType']).toMatch(/^text\/html/);
+    // Resource Timing is joined on page passes only: not even the fetch a flow made carries it (positive control: it was logged and sized)
+    const pings = log.filter((e) => String(e['url']).endsWith('/api/ping'));
+    expect(pings).toHaveLength(2);
+    for (const ping of pings) expect(ping['transferBytes']).toBeGreaterThan(0);
+    expect(log.filter((e) => 'initiatorType' in e || 'renderBlocking' in e || 'fromCache' in e)).toEqual([]);
+    expect(outcome.pages.filter((p) => p.kind === 'flows').map((p) => p.incomplete)).toEqual([undefined]);
+  });
+
   it('a flows page that was redirected to another origin runs no flow and no check there', async () => {
     const foreign = await startServer({ routes: { '/landing': respond.html('<!doctype html><title>f</title><h1>Foreign</h1>') } });
     const sender = await startServer({ routes: { '/shop': (req, res) => respond.redirect(`${foreign.url}/landing`)(req, res) } });
@@ -185,6 +205,41 @@ describe('flow pass', () => {
       );
       expect(flowCalls).toEqual([]);
       expect(outcome.findings.map((f) => [f.checkId, f.target, f.gating])).toEqual([['page', 'redirected-to-login', true]]);
+    } finally {
+      await sender.close();
+    }
+  });
+
+  it.each([
+    ['names the command when the state has no setup script', false, true],
+    ['adds nothing when the state has one', true, false],
+  ])('a flows page sent to /login %s', async (_name, hasSetup, expected) => {
+    const sender = await startServer({
+      routes: {
+        '/shop': (req, res) => respond.redirect('/login')(req, res),
+        '/login': respond.html('<!doctype html><title>l</title><h1>Login</h1>'),
+      },
+    });
+    try {
+      const s = spec(FLOWS, 'auth: user\n');
+      const runDir = await makeTempDir('sj-fp-');
+      const statePath = join(runDir, 'user.json');
+      await writeFile(statePath, JSON.stringify({ cookies: [], origins: [] }));
+      const outcome = await executeRun(
+        {
+          mode: 'run', baseURL: sender.url, targets: [{ spec: s, url: '/shop', viewports: [], flowViewport: 1440 }],
+          specs: [s], excludes: [], concurrency: 1, devServer: false, runDir, deadline: Date.now() + 60_000,
+        },
+        {
+          checks: [],
+          log: silentLogger,
+          browser,
+          flows: { run: async (_page, input) => flowResult(input.flow.id, 'passed') },
+          auth: { storageStatePath: async () => statePath, hasSetup: () => hasSetup },
+        },
+      );
+      expect(outcome.findings.map((f) => f.target)).toEqual(['redirected-to-login']);
+      expect(outcome.findings[0]!.message.endsWith('Run smokejumper auth from-chrome user to sign in again.')).toBe(expected);
     } finally {
       await sender.close();
     }
