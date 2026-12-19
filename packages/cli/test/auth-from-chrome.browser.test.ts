@@ -69,15 +69,21 @@ async function seed(origin: string, key: string, value: string): Promise<void> {
   await tab.close();
 }
 
-/** `extra`: more keys of the config (`http: { ... }, `), written before `auth`. */
-async function project(server: TestServer, extra = ''): Promise<string> {
+/** `extra`: more keys of the config (`http: { ... }, `), written before `auth`. `path`: the path of baseURL. */
+async function project(server: TestServer, extra = '', path = '/app'): Promise<string> {
   const cwd = await makeTempDir('sj-auth-');
   await writeFile(
     join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: '${server.url}/app', ${extra}auth: { user: { storageState: '.auth/user.json' } } };\n`,
+    `export default { baseURL: '${server.url}${path}', ${extra}auth: { user: { storageState: '.auth/user.json' } } };\n`,
   );
   return cwd;
 }
+
+/**
+ * For a row of the built CLI that ends before the check: baseURL is a login path, so neither the preflight nor the check
+ * starts a browser (the built CLI refuses the shared one, and a second Chromium beside it is not allowed).
+ */
+const projectWithoutVisit = async (server: TestServer): Promise<string> => project(server, '', '/login');
 
 async function withOldState(cwd: string): Promise<string> {
   const file = join(cwd, '.auth', 'user.json');
@@ -261,8 +267,12 @@ describe('auth from-chrome says what baseURL does with no sign-in, before the Al
 
   it('an app that loads and then sends the browser to another host by script is "elsewhere", not "open"', async () => {
     const idp = await startIdp();
+    // the move follows an answer that is held for 1.5 s: the network is busy until then, so the move comes before any idle
     const server = await startServer({
-      routes: { '/app': respond.html(`<script>setTimeout(() => location.assign('${idp.url}/authorize'), 300)</script>`) },
+      routes: {
+        '/app': respond.html(`<script>fetch('/ready').then(() => location.assign('${idp.url}/authorize'))</script>`),
+        '/ready': respond.delay(1500, respond.status(200, 'ready')),
+      },
     });
     servers.push(server);
 
@@ -301,7 +311,7 @@ describe('auth from-chrome through the built CLI', () => {
     ['DEBUG', false],
     ['DEBUG and DEBUG_FILE', true],
   ])('%s set for the protocol log is cleared before the driver loads: not refused, no log file', async (_vars, toFile) => {
-    const cwd = await project(await startApp());
+    const cwd = await projectWithoutVisit(await startApp());
     const log = join(cwd, 'debug.log');
     const env = { DEBUG: 'pw:protocol,pw:api', ...(toFile ? { DEBUG_FILE: log } : {}) };
 
@@ -315,7 +325,7 @@ describe('auth from-chrome through the built CLI', () => {
   });
 
   it('a port nothing listens on says Chrome is not open', async () => {
-    const cwd = await project(await startApp());
+    const cwd = await projectWithoutVisit(await startApp());
 
     const result = await builtFromChrome(cwd, await deadEndpoint());
 
@@ -326,7 +336,7 @@ describe('auth from-chrome through the built CLI', () => {
   });
 
   it('a peer that hangs up says Chrome did not allow it, and where to look', async () => {
-    const cwd = await project(await startApp());
+    const cwd = await projectWithoutVisit(await startApp());
     const peer = createTcpServer((socket) => socket.destroy());
     tcpServers.push(peer);
     await new Promise<void>((done) => peer.listen(0, '127.0.0.1', done));

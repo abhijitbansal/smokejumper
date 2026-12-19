@@ -398,6 +398,29 @@ describe('the preflight visit of baseURL, before the Allow prompt', () => {
     expect(browser.contexts[0]).not.toHaveProperty('storageState');
     expect(browser.contexts[1]).toHaveProperty('storageState');
   });
+
+  it('a signal during the preflight saves nothing, closes its browser and never asks Chrome', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const hanging = hangingCheck();
+    const chrome = signedIn();
+    const f = fakeIo(cwd);
+    const own = process.listeners('SIGTERM');
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect, launch: hanging.launch }, f);
+    await expect.poll(() => hanging.log.visiting, { timeout: EVENT_WAIT_MS }).toBe(true);
+    const added = process.listeners('SIGTERM').filter((listener) => !own.includes(listener));
+    expect(added).toHaveLength(1);
+
+    // the listener itself, not process.emit: that would reach the test runner's own handlers too
+    added[0]!('SIGTERM');
+
+    expect(await done).toBe(1);
+    expect(f.stderr()).toContain('error: interrupted; nothing saved\n');
+    expect(f.stderr()).not.toContain(ALLOW_PROMPT);
+    expect(chrome.log.sent).toEqual([]);
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+    expect(hanging.log.closed).toBeGreaterThanOrEqual(1);
+    expect(process.listeners('SIGTERM')).toEqual(own);
+  });
 });
 
 /** A check browser whose page answers 200 and ends up at `landedUrl`, as when the app sends the visit on. */
@@ -570,6 +593,15 @@ const answering =
       isConnected: () => true,
     } as unknown as Browser;
   };
+
+/**
+ * The first browser (the preflight's) answers at once with a page of baseURL; the next ones (the check after the copy) are
+ * `next`. For a test of what a signal does to the check, which would otherwise end in the preflight.
+ */
+const afterPreflight = (next: () => Promise<Browser>): (() => Promise<Browser>) => {
+  let launches = 0;
+  return () => (++launches === 1 ? answering(200)() : next());
+};
 
 it('a check that leaves no sign-in saves nothing and leaves the file', async () => {
   const cwd = await project(undefined, `${ORIGIN}/app`);
@@ -991,7 +1023,7 @@ describe('ending the command', () => {
     const check = hangingCheck();
     const f = fakeIo(cwd);
     const own = process.listeners(signal);
-    const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: check.launch }, f);
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: afterPreflight(check.launch) }, f);
     await expect.poll(() => check.log.visiting, { timeout: EVENT_WAIT_MS }).toBe(true);
     const added = process.listeners(signal).filter((listener) => !own.includes(listener));
     expect(added).toHaveLength(1);
@@ -1021,7 +1053,7 @@ describe('ending the command', () => {
         starting = true;
         started = () => void check.launch().then(resolve);
       });
-    const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch }, f);
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: afterPreflight(launch) }, f);
     await expect.poll(() => starting, { timeout: EVENT_WAIT_MS }).toBe(true);
     process.listeners('SIGTERM').filter((listener) => !own.includes(listener))[0]!('SIGTERM');
 
