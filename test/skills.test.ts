@@ -311,6 +311,31 @@ describe('skills/smokejumper/references/review.md', () => {
     expect(answer).toMatch(/findings": \[\]/); // a judge-only pack: write an empty findings list
   });
 
+  // D314, D316: the answer may name the URL of a finding and list what the reviewer looked at
+  it('documents findings[].url and reviewed[] in the answer format, and text only as a reviewer.model', () => {
+    const answer = read('references/answer.md');
+    const rows = answer.split('\n').filter((line) => line.startsWith('|'));
+    const urlRow = rows.find((line) => line.startsWith('| `findings[].url`')) ?? '';
+    expect(urlRow).toMatch(/\| no \|/);
+    expect(urlRow).toMatch(/a URL the pack offered for the route/);
+    expect(urlRow).toContain('2000 characters');
+    const reviewedRow = rows.find((line) => line.startsWith('| `reviewed`')) ?? '';
+    expect(reviewedRow).toMatch(/\| no \|/);
+    for (const field of ['route', 'url', 'viewports']) expect(reviewedRow, field).toContain(`\`${field}\``);
+    expect(answer).toContain('List only what you looked at; the report shows this list as reported by the reviewer.');
+    const modelRow = rows.find((line) => line.startsWith('| `reviewer.model`')) ?? '';
+    expect(modelRow).toContain('the model that did the review, or `text only`');
+  });
+
+  it('merges the batches into reviewed and reviewer.model, has each batch return what it looked at, and says the consent was asked in the QA flow', () => {
+    expect(step(6)).toMatch(/return the routes, URLs and widths it looked at/);
+    expect(step(7)).toContain('`reviewed`');
+    expect(step(7)).toContain('`reviewer.model`');
+    expect(step(7)).toMatch(/one URL of a pattern route[^\n]*`url`/);
+    expect(body).toMatch(/Called from the QA flow/);
+    expect(body.slice(body.indexOf('Called from the QA flow'))).toMatch(/consent was asked there|asked the user there/i);
+  });
+
   it('names the command of the pack section instead of saying it is at the end (step 9)', () => {
     expect(step(9)).toMatch(/command in that section/i);
     expect(step(9)).not.toMatch(/at the end/i);

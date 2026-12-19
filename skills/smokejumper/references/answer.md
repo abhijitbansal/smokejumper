@@ -1,6 +1,6 @@
 # The answer file
 
-Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its exact path, and `findings.schema.json` in the same `review` folder is its JSON Schema. The file is an object with `reviewer` and `findings`, and with `judgments` when the pack's "Invariants to judge" section lists numbered invariants (entries under "Not judgeable" get no verdict). Unknown keys are rejected.
+Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its exact path, and `findings.schema.json` in the same `review` folder is its JSON Schema. The file is an object with `reviewer` and `findings`, with `reviewed` for what you looked at, and with `judgments` when the pack's "Invariants to judge" section lists numbered invariants (entries under "Not judgeable" get no verdict). Unknown keys are rejected.
 
 ```json
 {
@@ -8,6 +8,7 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
   "findings": [
     {
       "route": "/pricing",
+      "url": "https://example.com/pricing",
       "viewport": 375,
       "category": "wording",
       "severity": "medium",
@@ -18,6 +19,7 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
       "suggestion": "Change \"Pricng\" to \"Pricing\"."
     }
   ],
+  "reviewed": [{ "route": "/pricing", "url": "https://example.com/pricing", "viewports": [375, 1440] }],
   "judgments": [
     {
       "specId": "pricing",
@@ -35,11 +37,13 @@ Write one JSON file: `<run directory>/review/answer.json`. `pack.md` names its e
 | Field | Required | Value |
 | --- | --- | --- |
 | `reviewer` | yes | an object; `{}` is valid, but leave it out and the attach fails |
-| `reviewer.model` | no | the model that did the review, such as `claude-haiku-5-5`; up to 200 characters |
+| `reviewer.model` | no | the model that did the review, or `text only`; for example `claude-haiku-5-5`; up to 200 characters |
 | `reviewer.harness` | no | the agent that ran it, such as `claude-code`, `codex` or `copilot`; up to 100 characters |
 | `findings` | yes | at most 200 findings; an empty list is a valid answer ("nothing found") |
 | `judgments` | when the pack lists invariants | at most 200 verdicts; one for every numbered invariant listed to judge, none missing and none twice, and none for Not judgeable entries; leave it out when the pack lists none: a verdict then exits 2 |
+| `reviewed` | no | at most 500 entries, each an object with `route` (required), `url` (up to 2000 characters) and `viewports` (up to 10 widths), all three from the pack: what you looked at. List only what you looked at; the report shows this list as reported by the reviewer. |
 | `route` | yes | a route of the run, written as the pack writes it (`/pricing`); up to 500 characters |
+| `findings[].url` | no | the URL the finding is about, when the route is a pattern route with several URLs: a URL the pack offered for the route; up to 2000 characters |
 | `viewport` | no | a width of the run, in pixels; `pack.md` lists the run's widths, not only the ones its screenshots are at |
 | `category` | yes | `wording`, `visual`, `layout`, `ux`, `content`, `consistency`, `accessibility` or `other` |
 | `severity` | yes | `high`, `medium` or `low` |
