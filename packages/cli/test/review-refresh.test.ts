@@ -211,8 +211,8 @@ describe('the pack offers the specs of its routes', () => {
 
     expect((await packJson(fx)).refreshable).toEqual([]);
     expect(await packMd(fx)).not.toContain('Specs you may refresh');
-    // the schema file says what the ingest accepts: a pack with no spec does not list specUpdates
-    expect((await readJson(join(fx.dir, 'review', 'findings.schema.json'))).properties.specUpdates).toBeUndefined();
+    // the schema file is the same for every pack (D332 (9)): the ingest, not the schema, refuses specUpdates for a pack that offers none
+    expect((await readJson(join(fx.dir, 'review', 'findings.schema.json'))).properties.specUpdates).toMatchObject({ type: 'array', maxItems: 200 });
   });
 
   it('prints every flow step and every invariant of an offered spec in a code span, and names the fields that are the user\'s', async () => {
@@ -227,6 +227,13 @@ describe('the pack offers the specs of its routes', () => {
     expect(section).toContain('- Yours (an update that changes one becomes a proposal): none');
     expect(section).toContain('- Yours (an update that changes one becomes a proposal): `purpose`');
     expect(section).toContain('- Status: `approved`');
+  });
+
+  it('states the limits of an update in the rules, so a model does not write an answer that is refused as a whole', async () => {
+    const md = await packMd(await withPack());
+    const section = md.slice(md.indexOf('## Specs you may refresh'));
+
+    expect(section).toContain('- Limits: `purpose` up to 300 characters; `summary` up to 1000; `flows` at most 5, each with 1 to 12 steps of up to 300 characters and an optional `expect` of up to 300; `invariants` at most 8, each up to 300; `tags` at most 10. An update over a limit refuses the whole answer.');
   });
 
   it('holds no secret of a spec\'s text in pack.json or pack.md, and a model that repeats the masked text changes nothing', async () => {

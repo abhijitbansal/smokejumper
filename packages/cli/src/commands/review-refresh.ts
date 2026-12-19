@@ -133,17 +133,24 @@ export interface RefreshInput {
   options: GlobalOptions;
 }
 
-const proposalsOnly = (stamp: RefreshStamp, items: readonly RefreshItem[]): string => proposalsText(proposalsFileOf('review', stamp, items));
+/** `proposals`: the text of `spec-proposals.json` (`null` when the pack offered no spec); `changed`: the spec files this ingest rewrote, as the project names them. */
+export interface RefreshOutcome {
+  proposals: string | null;
+  changed: string[];
+}
+
+const proposalsOnly =(stamp: RefreshStamp, items: readonly RefreshItem[]): string => proposalsText(proposalsFileOf('review', stamp, items));
 
 /**
  * Applies the validated `specUpdates` of an answer: writes the drafts whose changed fields are the tool's, proposes the rest,
- * prints one line per update on stderr and returns the text of `spec-proposals.json` for the ingest to write with the report
- * (`null` when the pack offered no spec: there is no proposal file then). A spec that cannot be refreshed is a line, never an
+ * prints one line per update on stderr, then the line of the files that changed, and returns the text of `spec-proposals.json`
+ * for the ingest to write with the report (`null` when the pack offered no spec: there is no proposal file then) and the files
+ * it changed. All of it is printed before the page is rendered, so a later failure still leaves the user told. A spec that cannot be refreshed is a line, never an
  * error: the review is stored whatever happened here.
  */
-export async function refreshSpecs(input: RefreshInput): Promise<string | null> {
+export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome> {
   const { dir, report, packed, updates, reviewer, io, options } = input;
-  if (packed.refreshable.length === 0) return null;
+  if (packed.refreshable.length === 0) return { proposals: null, changed: [] };
   const day = reviewDay(report.run.startedAt);
   if (day === null && updates.length > 0) io.err(NOT_DATE_WARNING);
   const stamp: RefreshStamp = {
@@ -151,14 +158,14 @@ export async function refreshSpecs(input: RefreshInput): Promise<string | null> 
     ...(reviewer.model === undefined ? {} : { model: reviewer.model }),
     ...(reviewer.harness === undefined ? {} : { harness: reviewer.harness }),
   };
-  if (updates.length === 0) return proposalsOnly(stamp, []);
+  if (updates.length === 0) return { proposals: proposalsOnly(stamp, []), changed: [] };
 
   const ctx: Context = { rerun: `run smokejumper review ${shellQuote(dir)} again`, show: `show it with: smokejumper spec proposals ${shellQuote(dir)}` };
   const say = (id: string, text: string): void => void io.err(`spec ${plainLine(id)}: ${text}\n`);
   const project = await currentProject(packed, io, options);
   if ('problem' in project) {
     for (const update of updates) say(update.specId, `not refreshed: ${project.problem}`);
-    return proposalsOnly(stamp, []);
+    return { proposals: proposalsOnly(stamp, []), changed: [] };
   }
 
   const specs = new Map(project.specs.map((s) => [s.id, s]));
@@ -194,5 +201,5 @@ export async function refreshSpecs(input: RefreshInput): Promise<string | null> 
   }
   for (const item of items) say(item.specId, lines.get(item) as string);
   if (changed.length > 0) io.err(`${changed.length} spec ${changed.length === 1 ? 'file' : 'files'} changed in your repository: ${changed.map(plainLine).join(', ')}\n`);
-  return proposalsOnly(stamp, finals);
+  return { proposals: proposalsOnly(stamp, finals), changed };
 }

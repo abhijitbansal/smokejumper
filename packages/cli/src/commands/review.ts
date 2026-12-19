@@ -167,21 +167,27 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   // the review above is built from the pack's own invariant texts, so a spec this ingest rewrites cannot change a stored judgment
   const refreshing = {
     names: refresh.refreshable.length > 0 ? [PROPOSALS_FILE] : [],
-    run: async (): Promise<Array<readonly [string, string]>> => {
-      const proposals = await refreshSpecs({ dir, report, packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options });
-      return proposals === null ? [] : [[PROPOSALS_FILE, proposals]];
+    run: async (): Promise<SpecRefreshRun> => {
+      const { proposals, changed } = await refreshSpecs({ dir, report, packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options });
+      return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };
   return writeReport(dir, next, io, options, refreshing);
 }
 
 /**
- * The JSON Schema of an answer for `findings.schema.json`: the review answer's, and, for a pack that offers specs, the
- * `specUpdates` property of D332. A pack that offers none does not list it: the ingest refuses `specUpdates` for it.
+ * The JSON Schema of an answer for `findings.schema.json`: the review answer's and the `specUpdates` property of D332, for
+ * every pack. A pack that offers no spec still lists it; the ingest, not the schema, refuses `specUpdates` for it.
  */
-function answerJsonSchema(offersSpecs: boolean): object {
+function answerJsonSchema(): object {
   const schema = reviewAnswerJsonSchema() as { properties?: Record<string, unknown> };
-  return offersSpecs ? { ...schema, properties: { ...schema.properties, specUpdates: specUpdatesJsonSchema() } } : schema;
+  return { ...schema, properties: { ...schema.properties, specUpdates: specUpdatesJsonSchema() } };
+}
+
+/** What the spec refresh of an ingest leaves for the write: the files of the run it adds, and the spec files it rewrote. */
+interface SpecRefreshRun {
+  files: Array<readonly [string, string]>;
+  changed: string[];
 }
 
 /** An answer with `specUpdates` taken out, and the list; any other value is left as it is for the answer schema to judge. */
@@ -206,7 +212,7 @@ async function writeReport(
   next: Record<string, unknown>,
   io: Io,
   options: ReviewOptions,
-  refreshing?: { names: string[]; run: () => Promise<Array<readonly [string, string]>> },
+  refreshing?: { names: string[]; run: () => Promise<SpecRefreshRun> },
 ): Promise<number> {
   const parsed = ReportSchema.parse(next) as Report;
   // summary.md is read before anything is written, so a summary that cannot be read stops the command with nothing changed
@@ -219,16 +225,33 @@ async function writeReport(
   // a name that is a folder would make the write fail half way, after the spec files were rewritten: refuse it first
   const folder = await folderAmong(dir, ['report.html', 'report.json', ...(summary === null ? [] : ['summary.md']), ...(refreshing?.names ?? [])]);
   if (folder !== null) return usageError(io, `${plainLine(join(dir, folder))} is a folder; smokejumper cannot replace it with a file`);
-  const added = (await refreshing?.run()) ?? [];
-  const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
-  const files: Array<readonly [string, string]> = [];
-  // the one AI review line (D317); a run with no summary.md gets none, and no summary.md is created
-  if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
-  files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
-  const written = await writeRunFiles(dir, '', files);
-  if (!written.ok) return usageError(io, written.message);
+  const { files: added, changed } = (await refreshing?.run()) ?? { files: [], changed: [] };
+  // From here the spec files may be rewritten and the review is not stored yet: a failure of the render or of the write must say so.
+  // The lines of the refresh, with the list of the files that changed, were printed before this point.
+  try {
+    const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
+    const files: Array<readonly [string, string]> = [];
+    // the one AI review line (D317); a run with no summary.md gets none, and no summary.md is created
+    if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
+    files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
+    const written = await writeRunFiles(dir, '', files);
+    if (!written.ok) {
+      reportUnstored(io, changed);
+      return usageError(io, written.message);
+    }
+  } catch (e) {
+    reportUnstored(io, changed);
+    throw e;
+  }
   io.out(`${join(dir, 'report.html')}\n`);
   return 0;
+}
+
+/** The line for a failed write after spec files were rewritten: the review is not stored, and the same ingest run again stores it. */
+function reportUnstored(io: Io, changed: readonly string[]): void {
+  if (changed.length === 0) return;
+  const count = `${changed.length} spec ${changed.length === 1 ? 'file' : 'files'}`;
+  io.err(`error: the review was not stored, but ${count} already changed in your repository: ${changed.map(plainLine).join(', ')}; run the same smokejumper review --ingest command again to store it (its specs then say "already up to date")\n`);
 }
 
 /**
@@ -393,7 +416,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       [
         ['pack.md', renderPackMarkdown(pack, note, marks)],
         ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
-        ['findings.schema.json', JSON.stringify(answerJsonSchema(pack.refreshable.length > 0), null, 2)],
+        ['findings.schema.json', JSON.stringify(answerJsonSchema(), null, 2)],
       ],
       ['answer.json'],
     );

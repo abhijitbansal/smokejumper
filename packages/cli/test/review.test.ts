@@ -107,10 +107,13 @@ describe('review writes the pack', () => {
     });
   });
 
-  it('writes findings.schema.json as the JSON Schema of the answer', async () => {
+  it('writes findings.schema.json as the JSON Schema of the answer, with the specUpdates property of D332 added', async () => {
     const { cwd, dir } = await project();
     await review(cwd, [dir]);
-    expect(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')).toBe(JSON.stringify(reviewAnswerJsonSchema(), null, 2));
+    const { properties, ...rest } = JSON.parse(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')) as { properties: Record<string, unknown> };
+    const { specUpdates, ...otherProperties } = properties;
+    expect(specUpdates).toMatchObject({ type: 'array', maxItems: 200 });
+    expect({ ...rest, properties: otherProperties }).toEqual(reviewAnswerJsonSchema());
   });
 
   it('is idempotent: a second run writes the same bytes', async () => {
@@ -888,7 +891,11 @@ describe('review --ingest', () => {
     const { cwd, dir } = await ingestProject();
     await review(cwd, [dir]);
     await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
-    expect(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')).toBe(JSON.stringify(reviewAnswerJsonSchema(), null, 2));
+    const { properties, ...rest } = JSON.parse(await readFile(join(dir, 'review', 'findings.schema.json'), 'utf8')) as { properties: Record<string, unknown> };
+    const { specUpdates, ...otherProperties } = properties;
+    // the review part is the schema the answer is checked against; specUpdates is the one added property (D332)
+    expect(specUpdates).toMatchObject({ type: 'array', maxItems: 200 });
+    expect({ ...rest, properties: otherProperties }).toEqual(reviewAnswerJsonSchema());
   });
 
   it('accepts the report it wrote: a second review of the same run still builds the pack', async () => {

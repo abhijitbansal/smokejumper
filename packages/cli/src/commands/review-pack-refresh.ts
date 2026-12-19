@@ -1,4 +1,5 @@
-import { ownerOf, type SpecMarks } from '@smokejumper/spec';
+import { PLANNER_LIMITS } from '@smokejumper/ai';
+import { MAX_SUMMARY_CHARS, MAX_TAGS, ownerOf, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { siteValue } from './review-paths';
 import { UPDATE_FIELDS, type OfferedSpec, type RefreshField } from './spec-refresh-answer';
@@ -13,6 +14,7 @@ import { UPDATE_FIELDS, type OfferedSpec, type RefreshField } from './spec-refre
 const RULES = [
   'Each spec below can be refreshed with what the pages of this pack show. Add a `specUpdates` list to the answer: one entry per spec you change, with its `specId` and at least one of `purpose`, `summary`, `flows`, `invariants`, `criticality` (`high`, `normal` or `low`) and `tags` (at most 10, each lowercase letters, digits and `-`).',
   '',
+  `- Limits: \`purpose\` up to ${PLANNER_LIMITS.purposeChars} characters; \`summary\` up to ${MAX_SUMMARY_CHARS}; \`flows\` at most ${PLANNER_LIMITS.flows}, each with 1 to ${PLANNER_LIMITS.steps} steps of up to ${PLANNER_LIMITS.textChars} characters and an optional \`expect\` of up to ${PLANNER_LIMITS.textChars}; \`invariants\` at most ${PLANNER_LIMITS.invariants}, each up to ${PLANNER_LIMITS.textChars}; \`tags\` at most ${MAX_TAGS}. An update over a limit refuses the whole answer.`,
   '- Leave a spec out when it is right, and leave a field out when it is right. An update that repeats the current text changes nothing.',
   '- An update replaces a whole list (`flows`, `invariants`, `tags`): repeat the items that stay, or they are dropped. That is why every flow and every invariant is shown in full.',
   '- A field of a draft that a tool wrote is rewritten in place. An update that changes a field that is the user\'s (listed as "Yours" under each spec), or any field of an approved spec, is not applied: it becomes a proposal that the user accepts or leaves.',
