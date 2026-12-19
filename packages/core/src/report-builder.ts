@@ -1,6 +1,6 @@
 import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
-import { capDeep, redactDeep } from './redact';
+import { capDeep, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
@@ -193,8 +193,9 @@ export function buildReport(
     const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
     if (suppression) finding.suppression = suppression;
     if (first.details !== undefined) finding.details = first.details;
-    // the URLs the group was seen at, when that is more than the one `url` shows (D311)
-    const urls = [...new Set(group.map((r) => r.url))].sort(cmp);
+    // the URLs the group was seen at, when that is more than the one `url` shows (D311). Redacted first, so that two URLs
+    // differing only in a credential count once, and the sort and the cut at 20 see what the report will show
+    const urls = [...new Set(group.map((r) => redactText(r.url)))].sort(cmp);
     if (urls.length >= 2) finding.urls = urls.slice(0, MAX_FINDING_URLS);
     built.push(finding);
   }

@@ -162,6 +162,20 @@ describe('buildReport urls of a group (D311)', () => {
     expect(urls[19]).toBe('http://x/p/19');
   });
 
+  it('URLs that differ only in a sensitive query value are one URL, so the group has no urls key', () => {
+    const r = build(outcome({ findings: [at('/reset?token=aaa'), at('/reset?token=bbb')] }));
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).not.toHaveProperty('urls');
+  });
+
+  it('urls are distinct and sorted as written in the report, not as they were seen (redaction can reorder)', () => {
+    // raw order is token=a&z=1 < token=z&z=0, redacted order is the reverse
+    const r = build(outcome({ findings: [at('/r?token=a&z=1'), at('/r?token=z&z=0'), at('/r?token=q&z=1'), at('/r?other=1')] }));
+    const urls = r.findings[0]!.urls!;
+    expect(urls).toEqual([...new Set(urls)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+    expect(urls).toEqual(['http://x/r?other=1', 'http://x/r?token=REDACTED&z=0', 'http://x/r?token=REDACTED&z=1']);
+  });
+
   it('ReportSchema refuses more than 20 urls and keeps a report without the key valid', () => {
     const r = build(outcome({ findings: [at('/p/1'), at('/p/2')] }));
     const tooMany = Array.from({ length: 21 }, (_, i) => `http://x/${i}`);
