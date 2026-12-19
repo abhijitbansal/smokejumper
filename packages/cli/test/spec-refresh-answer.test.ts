@@ -232,6 +232,42 @@ describe('offeredSpecs and OfferedSpecSchema', () => {
     ]);
   });
 
+  describe('a secret in the spec text', () => {
+    // built from parts at run time (D283): no committed file holds a secret-shaped string
+    const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+    const leaky = spec('leaky', {
+      purpose: `Sign in with ${awsKey}`,
+      summary: `Uses ${awsKey}`,
+      flows: [{ id: 'login', steps: [`Fill the key field with ${awsKey}`], expect: `Key ${awsKey} accepted` }],
+      invariants: [`Never print ${awsKey}`],
+    });
+
+    it('is masked in every refreshable text field of the offer, and the fingerprint still comes from the real spec', () => {
+      const [item] = offeredSpecs([leaky], new Set(['/leaky']));
+
+      expect(JSON.stringify(item)).not.toContain(awsKey);
+      expect(item?.fields).toEqual({
+        purpose: 'Sign in with AKIA…REDACTED',
+        summary: 'Uses AKIA…REDACTED',
+        flows: [{ id: 'login', steps: ['Fill the key field with AKIA…REDACTED'], expect: 'Key AKIA…REDACTED accepted' }],
+        invariants: ['Never print AKIA…REDACTED'],
+      });
+      expect(item?.fingerprint).toBe(specFingerprint(leaky));
+    });
+
+    it('leaves a spec with no secret as it is (control)', () => {
+      const [item] = offeredSpecs([home], new Set(['/home']));
+
+      expect(item?.fields).toEqual({ purpose: 'Home page.', summary: 'Grid.', flows: [flow('buy')], invariants: ['Prices in dollars'], criticality: 'high', tags: ['shop'] });
+    });
+
+    it('does not change the spec it reads', () => {
+      offeredSpecs([leaky], new Set(['/leaky']));
+
+      expect(leaky.frontmatter.purpose).toBe(`Sign in with ${awsKey}`);
+    });
+  });
+
   it('offeredSpecs offers nothing for a route no spec has', () => {
     expect(offeredSpecs([home], new Set(['/other']))).toEqual([]);
   });

@@ -1,5 +1,5 @@
 import { duplicateFlowIds, PlannerOutputSchema } from '@smokejumper/ai';
-import { jsonPath } from '@smokejumper/core';
+import { jsonPath, redactDeep, redactText } from '@smokejumper/core';
 import { CRITICALITIES, MAX_SUMMARY_CHARS, MAX_TAGS, specFingerprint, TAG_PATTERN, type Criticality, type Flow, type RefreshKey, type Spec, type SpecFrontmatter } from '@smokejumper/spec';
 import { z } from 'zod';
 import { plainLine } from '../text';
@@ -95,17 +95,22 @@ export const OfferedSpecSchema = z.strictObject({
   }),
 }) satisfies z.ZodType<OfferedSpec>;
 
-/** The specs whose route is in `routes`, by id, each with the fingerprint of the file now and a copy of its refreshable fields. */
+/**
+ * The specs whose route is in `routes`, by id, each with the fingerprint of the file now and a copy of its refreshable fields.
+ * The text of the copy is redacted, as the judge pack redacts the same fields: `pack.json`, `pack.md` and the model never
+ * hold a secret that a spec's text carries. The fingerprint is of the real spec. A model that repeats a masked value
+ * differs from the spec; `planRefresh` reads that as no change.
+ */
 export function offeredSpecs(specs: readonly Spec[], routes: ReadonlySet<string>): OfferedSpec[] {
   return specs
     .filter((spec) => routes.has(spec.frontmatter.route))
     .map((spec): OfferedSpec => {
       const f = spec.frontmatter;
       const fields: Pick<SpecFrontmatter, RefreshField> = {
-        purpose: f.purpose,
-        flows: structuredClone(f.flows),
-        invariants: [...f.invariants],
-        ...(f.summary === undefined ? {} : { summary: f.summary }),
+        purpose: redactText(f.purpose),
+        flows: redactDeep(structuredClone(f.flows)),
+        invariants: f.invariants.map(redactText),
+        ...(f.summary === undefined ? {} : { summary: redactText(f.summary) }),
         ...(f.criticality === undefined ? {} : { criticality: f.criticality }),
         ...(f.tags === undefined ? {} : { tags: [...f.tags] }),
       };

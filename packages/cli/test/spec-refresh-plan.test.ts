@@ -251,6 +251,45 @@ describe('planRefresh: an update that changes nothing', () => {
   });
 });
 
+describe('planRefresh: a model that repeats what the pack showed it, with a secret masked', () => {
+  // built from parts at run time (D283): no committed file holds a secret-shaped string
+  const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+  const masked = 'AKIA…REDACTED';
+  const leaky = spec('home', {
+    purpose: `Sign in with ${awsKey}`,
+    flows: [{ id: 'login', steps: [`Fill the key field with ${awsKey}`] }],
+    invariants: [`Never print ${awsKey}`],
+  });
+  const maskedFlows = [{ id: 'login', steps: [`Fill the key field with ${masked}`] }];
+
+  it('an update that repeats the masked purpose, flows and invariants is unchanged: nothing is written or proposed', () => {
+    const item = plan(leaky, { purpose: `Sign in with ${masked}`, flows: maskedFlows, invariants: [`Never print ${masked}`] }, { marks: aiMarks });
+
+    expect(item).toMatchObject({ outcome: 'unchanged', changes: [], patch: {} });
+  });
+
+  it('the masked fields of an update are no change, and a real change beside them is the only change', () => {
+    const item = plan(leaky, { purpose: `Sign in with ${masked}`, summary: 'Sign-in page.' }, { marks: aiMarks });
+
+    expect(item).toMatchObject({ outcome: 'refresh' });
+    expect(item.changes).toEqual([{ field: 'summary', before: undefined, after: 'Sign-in page.' }]);
+    expect(item.patch).toEqual({ summary: 'Sign-in page.', reviewed: REVIEWED });
+  });
+
+  it('a purpose that is not the masked text is still a change (control)', () => {
+    const item = plan(leaky, { purpose: 'Sign in page.' }, { marks: aiMarks });
+
+    expect(item).toMatchObject({ outcome: 'refresh' });
+    expect(item.patch).toEqual({ purpose: 'Sign in page.', reviewed: REVIEWED });
+  });
+
+  it('the raw text of the secret in an update is no change either (a model that was shown it by another way)', () => {
+    const item = plan(leaky, { purpose: `Sign in with ${awsKey}` }, { marks: aiMarks });
+
+    expect(item.outcome).toBe('unchanged');
+  });
+});
+
 describe('planRefresh: a spec that is not what the pack saw', () => {
   it('is skipped when its fingerprint differs from the pack\'s: changed-since-pack', () => {
     const before = spec('home', { summary: 'Old.' });

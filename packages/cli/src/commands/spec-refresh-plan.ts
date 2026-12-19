@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { redactDeep } from '@smokejumper/core';
 import { ownerOf, specFingerprint, type Spec, type SpecMarks, type SpecRefreshPatch, type SpecReviewed } from '@smokejumper/spec';
 import { UPDATE_FIELDS, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
 
@@ -101,8 +102,10 @@ function planOne(
   for (const field of UPDATE_FIELDS) {
     const after = update[field];
     if (after === undefined) continue;
-    const before = valueOf(spec, field);
-    if (!isDeepStrictEqual(plain(before), plain(after))) changes.push({ field, before: spec.frontmatter[field], after: plain(after) });
+    const before = plain(valueOf(spec, field));
+    // the pack showed the model the redacted text (`offeredSpecs`), so a model that repeats it has changed nothing
+    const isRepeat = isDeepStrictEqual(before, plain(after)) || isDeepStrictEqual(redactDeep(before), plain(after));
+    if (!isRepeat) changes.push({ field, before: spec.frontmatter[field], after: plain(after) });
   }
   if (changes.length === 0) return { ...item, outcome: 'unchanged', changes, patch: {} };
   if (now !== offered.fingerprint) return { ...item, outcome: 'skipped', reason: 'changed-since-pack', changes: [], patch: {} };
