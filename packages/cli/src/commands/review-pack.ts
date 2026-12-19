@@ -26,6 +26,9 @@ export interface ReviewPack {
   runWidths: number[];
   routes: ReviewRoute[];
   notReviewable: Array<{ route: string; reason: string }>;
+  /** every reviewable route past `maxPages`, in pack order */
+  leftOutRoutes: string[];
+  /** `leftOutRoutes.length` */
   omittedRoutes: number;
   /** the specs whose invariants an agent judges (D236): frozen here, the ingest checks the answer against them, not against the spec files */
   invariants: JudgeEntry[];
@@ -96,6 +99,32 @@ export function runRoutes(report: Report): string[] {
   return [...new Set(report.pages.filter((p) => p.kind === 'page').map((p) => p.route))].sort(byText);
 }
 
+/**
+ * Every route of the run's page passes, in the order a review reads them, so that `--max-pages` cuts the routes with the
+ * fewest problems: (1) routes with a finding that gates the run, most such findings first; (2) routes with any other
+ * finding that is not suppressed, most first; (3) the rest. Ties are by name, so a run with no findings is in string order
+ * as before. There is no tier for routes the diff selected: a `--changed` run visits only those, so it would reorder nothing.
+ */
+export function orderRoutesForReview(report: Report): string[] {
+  const gating = new Map<string, number>();
+  const other = new Map<string, number>();
+  for (const f of report.findings) {
+    if (f.gating) gating.set(f.route, (gating.get(f.route) ?? 0) + 1);
+    else if (f.status !== 'suppressed') other.set(f.route, (other.get(f.route) ?? 0) + 1);
+  }
+  const rank = (route: string): [tier: number, count: number] => {
+    const gates = gating.get(route) ?? 0;
+    if (gates > 0) return [1, gates];
+    const rest = other.get(route) ?? 0;
+    return rest > 0 ? [2, rest] : [3, 0];
+  };
+  return runRoutes(report).sort((a, b) => {
+    const [tierA, countA] = rank(a);
+    const [tierB, countB] = rank(b);
+    return tierA - tierB || countB - countA || byText(a, b);
+  });
+}
+
 /** Why a route has nothing to review at `widths`. */
 function whyNotReviewable(pages: CheckedPage[], widths: number[]): string {
   const atWidths = pages.filter((p) => widths.includes(p.viewport));
@@ -156,7 +185,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const reviewable: ReviewRoute[] = [];
   const notReviewable: ReviewPack['notReviewable'] = [];
   // a judge-only pack has no routes to review: only the invariants
-  for (const route of opts.judgeOnly ? [] : [...byRoute.keys()].sort(byText)) {
+  for (const route of opts.judgeOnly ? [] : orderRoutesForReview(report)) {
     const routePages = (byRoute.get(route) ?? []).sort((a, b) => a.viewport - b.viewport);
     const shots = routePages.filter((p) => widths.includes(p.viewport) && p.screenshot !== undefined && p.landed !== true);
     if (shots.length === 0) {
@@ -177,6 +206,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     });
   }
 
+  const leftOut = reviewable.slice(opts.maxPages).map((r) => r.route);
   const judge = buildJudgeSection(report, absDir, opts.specs ?? null);
   const answerPath = join(absDir, 'review', 'answer.json');
   return {
@@ -187,7 +217,8 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     runWidths: all,
     routes: reviewable.slice(0, opts.maxPages),
     notReviewable,
-    omittedRoutes: Math.max(0, reviewable.length - opts.maxPages),
+    leftOutRoutes: leftOut,
+    omittedRoutes: leftOut.length,
     invariants: judge.invariants,
     notJudgeable: judge.notJudgeable,
     judgeOnly: opts.judgeOnly === true,
@@ -225,6 +256,20 @@ const CHECKLIST: Array<[string, string]> = [
 ];
 
 const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
+
+/** The most route names the left-out paragraph lists; the rest are counted. */
+const MAX_LEFT_OUT_NAMES = 200;
+/** The largest `--max-pages` the command takes (`MAX_MAX_PAGES` in `review.ts`, which imports this file and so cannot be imported here). */
+const LARGEST_MAX_PAGES = 1000;
+
+/** The routes the pack left out, named in one code span (a route is page-controlled text), and the `--max-pages` that would hold them. */
+function leftOutParagraph(pack: ReviewPack): string {
+  const names = pack.leftOutRoutes.slice(0, MAX_LEFT_OUT_NAMES);
+  const more = pack.leftOutRoutes.length - names.length;
+  const total = pack.routes.length + pack.leftOutRoutes.length;
+  const list = siteValue(names.join(', ')) + (more > 0 ? ` and ${more} more` : '');
+  return `${pack.leftOutRoutes.length} ${plural(pack.leftOutRoutes.length, 'route was', 'routes were')} left out to keep the review small: ${list}. Raise the number with --max-pages ${Math.min(total, LARGEST_MAX_PAGES)}.`;
+}
 
 function routeSection(pack: ReviewPack, route: ReviewRoute): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
@@ -320,14 +365,14 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string): s
     '- Do not change any code or file of the project because of a finding.',
     '',
     ...attachLines(pack),
-    `## Routes (${pack.routes.length}, widths ${pack.widths.join(' and ')}; ${pack.omittedRoutes} ${plural(pack.omittedRoutes, 'route', 'routes')} left out)`,
+    `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes)`,
+    '',
+    'The routes are in the order a review reads them: routes with a finding that fails the run first, then routes with other findings, then the rest.',
     '',
     'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
     '',
   );
-  if (pack.omittedRoutes > 0) {
-    out.push(`${pack.omittedRoutes} more ${plural(pack.omittedRoutes, 'route was', 'routes were')} left out to keep the review small; run \`review\` again with a larger \`--max-pages\` to include ${plural(pack.omittedRoutes, 'it', 'them')}.`, '');
-  }
+  if (pack.leftOutRoutes.length > 0) out.push(leftOutParagraph(pack), '');
   if (pack.notReviewable.length > 0) {
     out.push('Not reviewable:', '');
     for (const n of pack.notReviewable) out.push(`- ${siteValue(n.route)}: ${plainLine(n.reason)}`);

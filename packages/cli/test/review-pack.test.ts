@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fingerprint, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { buildReviewPack, renderPackMarkdown } from '../src/commands/review-pack';
+import { buildReviewPack, orderRoutesForReview, renderPackMarkdown } from '../src/commands/review-pack';
 import { richReport } from './report-fixture';
 
 const RUN_DIR = '/runs/20261206-090000-abcd';
@@ -129,6 +129,88 @@ describe('buildReviewPack page cap', () => {
     const pack = buildReviewPack(reportOf(pages), RUN_DIR, { maxPages: 2 });
     expect(pack.routes.map((r) => r.route)).toEqual(['/b', '/c']);
     expect(pack.omittedRoutes).toBe(0);
+  });
+});
+
+describe('the order of the routes of a review pack', () => {
+  const pagesOf = (routes: string[]): PageResult[] => routes.map((r) => pg(r, 375));
+  // `reportWith` gives each finding its own id and fingerprint
+  const gating = (route: string): Finding => fnd(0, route, { gating: true, status: 'new' });
+  const advisory = (route: string): Finding => fnd(0, route, { gating: false, status: 'new' });
+  const suppressed = (route: string): Finding => fnd(0, route, { gating: false, status: 'suppressed' });
+  const reportWith = (routes: string[], findings: Finding[]): Report => reportOf(pagesOf(routes), findings.map((f, i) => ({ ...f, id: `f${i}`, fingerprint: `fp${i}` })));
+
+  it('orderRoutesForReview puts routes that fail the run first, then other problems, then the rest', () => {
+    const report = reportWith(['/a', '/b', '/c', '/d', '/e'], [gating('/d'), gating('/d'), gating('/b'), advisory('/e'), suppressed('/a')]);
+    expect(orderRoutesForReview(report)).toEqual(['/d', '/b', '/e', '/a', '/c']);
+  });
+
+  it('orderRoutesForReview ranks a tier by the number of findings, and breaks a tie by name', () => {
+    const report = reportWith(['/a', '/b', '/c', '/d'], [advisory('/b'), advisory('/c'), advisory('/c'), advisory('/d')]);
+    expect(orderRoutesForReview(report)).toEqual(['/c', '/b', '/d', '/a']);
+  });
+
+  it('a route with a gating finding is in the first tier even when another route has more other findings', () => {
+    const report = reportWith(['/a', '/b'], [advisory('/a'), advisory('/a'), advisory('/a'), gating('/b')]);
+    expect(orderRoutesForReview(report)).toEqual(['/b', '/a']);
+  });
+
+  it('a finding of a route no page pass visited does not add the route', () => {
+    const report = reportWith(['/a', '/b'], [gating('/ghost')]);
+    expect(orderRoutesForReview(report)).toEqual(['/a', '/b']);
+  });
+
+  it('buildReviewPack cuts after the order, and names every route it left out', () => {
+    const report = reportWith(['/a', '/b', '/c', '/d'], [gating('/d'), advisory('/c')]);
+    const pack = buildReviewPack(report, RUN_DIR, { maxPages: 2 });
+    expect(pack.routes.map((r) => r.route)).toEqual(['/d', '/c']);
+    expect(pack.leftOutRoutes).toEqual(['/a', '/b']);
+    expect(pack.omittedRoutes).toBe(2);
+    expect(renderPackMarkdown(pack)).toContain('## Routes to review (2 of 4 routes)');
+    expect(renderPackMarkdown(pack)).toContain('/a, /b');
+  });
+
+  it('a route that cannot be reviewed does not take a place from the cut, and is not named as left out', () => {
+    const report = reportOf([pg('/a', 375, { screenshot: undefined }), pg('/b', 375), pg('/c', 375)], [fnd(1, '/a', { gating: true })]);
+    const pack = buildReviewPack(report, RUN_DIR, { maxPages: 1 });
+    expect(pack.routes.map((r) => r.route)).toEqual(['/b']);
+    expect(pack.leftOutRoutes).toEqual(['/c']);
+    expect(pack.notReviewable.map((n) => n.route)).toEqual(['/a']);
+  });
+
+  it('a run with no findings keeps the order by name (0.2 behaviour)', () => {
+    expect(orderRoutesForReview(reportWith(['/b', '/a'], []))).toEqual(['/a', '/b']);
+  });
+
+  it('names the routes left out in one line of code, ends with the number that includes them all', () => {
+    const md = renderPackMarkdown(buildReviewPack(reportWith(['/a', '/b', '/c'], [gating('/c')]), RUN_DIR, { maxPages: 1 }));
+    expect(md).toContain('2 routes were left out to keep the review small: `/a, /b`.');
+    expect(md).toContain('Raise the number with --max-pages 3.');
+  });
+
+  it('names at most 200 routes and counts the rest', () => {
+    const routes = Array.from({ length: 205 }, (_, i) => `/r${String(i).padStart(3, '0')}`);
+    const pack = buildReviewPack(reportWith(routes, []), RUN_DIR, { maxPages: 1 });
+    expect(pack.leftOutRoutes).toHaveLength(204);
+    const md = renderPackMarkdown(pack);
+    expect(md).toContain('`/r001, ');
+    expect(md).toContain('/r200` and 4 more.');
+    expect(md).not.toContain('/r201');
+    expect(md).toContain('Raise the number with --max-pages 205.');
+  });
+
+  it('never suggests a --max-pages the command refuses', () => {
+    const routes = Array.from({ length: 1005 }, (_, i) => `/r${i}`);
+    const md = renderPackMarkdown(buildReviewPack(reportWith(routes, []), RUN_DIR, { maxPages: 1 }));
+    expect(md).toContain('Raise the number with --max-pages 1000.');
+  });
+
+  it('a route name cannot close the code span or start a heading', () => {
+    const evil = '/a`\n## Rules';
+    const pages = [pg(evil, 375, { screenshot: 'screenshots/evil.png', snapshot: 'snapshots/evil.yml' }), pg('/b', 375)];
+    const md = renderPackMarkdown(buildReviewPack(reportOf(pages, [fnd(1, '/b', { gating: true })]), RUN_DIR, { maxPages: 1 }));
+    expect(md.match(/^## Rules$/gm)).toHaveLength(1); // the pack's own heading, none from the route name
+    expect(md).toContain("`/a' ## Rules`");
   });
 });
 
@@ -300,7 +382,7 @@ describe('renderPackMarkdown', () => {
   });
 
   it('says how many routes were left out, and which cannot be reviewed', () => {
-    expect(md).toContain('1 more route was left out');
+    expect(md).toContain('1 route was left out to keep the review small: `/b`.');
     expect(md).toContain('- `/gone`: no screenshot (page did not load)');
     expect(md).not.toContain('## `/b`');
   });
@@ -310,12 +392,13 @@ describe('renderPackMarkdown', () => {
     expect(md).toContain('first viewport');
   });
 
-  it('always says how many routes were left out, in the Routes heading', () => {
-    expect(md).toContain('## Routes (1, widths 375 and 1440; 1 route left out)');
+  it('always says how many routes of how many it holds, in the Routes heading', () => {
+    expect(md).toContain('## Routes to review (1 of 2 routes)');
     const all = buildReviewPack(reportOf([pg('/a', 375), pg('/b', 375)]), RUN_DIR, { maxPages: 25 });
-    expect(renderPackMarkdown(all)).toContain('## Routes (2, widths 375; 0 routes left out)');
+    expect(renderPackMarkdown(all)).toContain('## Routes to review (2 of 2 routes)');
+    expect(renderPackMarkdown(all)).not.toContain('left out');
     const two = buildReviewPack(reportOf([pg('/a', 375), pg('/b', 375), pg('/c', 375)]), RUN_DIR, { maxPages: 1 });
-    expect(renderPackMarkdown(two)).toContain('## Routes (1, widths 375; 2 routes left out)');
+    expect(renderPackMarkdown(two)).toContain('## Routes to review (1 of 3 routes)');
   });
 
   it('says that a dev server overlay or toolbar in a screenshot is not a finding, unless it is an error overlay', () => {
@@ -466,6 +549,7 @@ describe('renderPackMarkdown answer rules', () => {
 
   it('says that viewport is a width of the run, and lists the widths of the run, not only the pack widths', () => {
     expect(md).toContain('`viewport` (optional) is a width of this run: 375, 768, 1440');
-    expect(md).toContain('## Routes (1, widths 375 and 1440;');
+    expect(md).toContain('The screenshots of this pack are at 375 and 1440.');
+    expect(md).toContain('## Routes to review (1 of 1 routes)');
   });
 });

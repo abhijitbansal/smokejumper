@@ -80,7 +80,7 @@ describe('review writes the pack', () => {
     expect(md).toContain(join(dir, 'review', 'findings.schema.json'));
   });
 
-  it('writes pack.json with the routes in route order and the answer location', async () => {
+  it('writes pack.json with the route that fails the run first and the answer location', async () => {
     const { cwd, dir } = await project();
     await review(cwd, [dir]);
     const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
@@ -92,11 +92,12 @@ describe('review writes the pack', () => {
       runWidths: [375, 1440],
       notReviewable: [],
       omittedRoutes: 0,
+      leftOutRoutes: [],
       answerPath: join(dir, 'review', 'answer.json'),
       ingestCommand: `smokejumper review '${dir}' --ingest '${join(dir, 'review', 'answer.json')}'`,
     });
-    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/about', '/pricing']);
-    expect(pack.routes[1]).toEqual({
+    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/pricing', '/about']);
+    expect(pack.routes[0]).toEqual({
       route: '/pricing',
       url: 'http://localhost:3100/pricing',
       screenshots: { '375': 'screenshots/pricing@375.png', '1440': 'screenshots/pricing@1440.png' },
@@ -261,13 +262,14 @@ describe('review of a run with pages that never loaded', () => {
 });
 
 describe('review flags', () => {
-  it('--max-pages 1 keeps one route and says how many were left out', async () => {
+  it('--max-pages 1 keeps the route that fails the run and names the one left out', async () => {
     const { cwd, dir } = await project();
     expect((await review(cwd, [dir, '--max-pages', '1'])).code).toBe(0);
     const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
-    expect(pack.routes.map((x: { route: string }) => x.route)).toEqual(['/about']);
+    expect(pack.routes.map((x: { route: string }) => x.route)).toEqual(['/pricing']);
+    expect(pack.leftOutRoutes).toEqual(['/about']);
     expect(pack.omittedRoutes).toBe(1);
-    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('1 more route was left out');
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('1 route was left out to keep the review small: `/about`.');
   });
 
   it.each([['0'], ['-1'], ['abc'], ['2.5'], ['1001'], ['']])('--max-pages %j exits 2 and names the accepted range', async (value) => {
@@ -284,7 +286,8 @@ describe('review flags', () => {
     const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
     expect(pack.widths).toEqual([1440]);
     expect(pack.runWidths).toEqual([375, 1440]);
-    expect(pack.routes[0].screenshots).toEqual({ '1440': 'screenshots/about@1440.png' });
+    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/pricing', '/about']);
+    expect(pack.routes[1].screenshots).toEqual({ '1440': 'screenshots/about@1440.png' });
   });
 
   it.each([['abc'], ['100'], ['5000'], ['375,'], ['']])('--widths %j exits 2 and names the accepted values', async (value) => {
