@@ -164,7 +164,7 @@ describe('request log fields', () => {
     // the old fields, and `pendingMs`: the request has neither finished nor failed, and has no response to read headers from
     expect(hung && Object.keys(hung)).toEqual(['method', 'url', 'resourceType', 'phase', 'pendingMs']);
     expect(hung?.pendingMs).toBeGreaterThanOrEqual(0);
-    expect(result.warnings).toEqual([`network did not go idle within 300 ms on ${server.url}/page; continuing`]);
+    expect(result.warnings).toEqual([`${server.url}/page was still loading after 0.3 s; it was measured while busy`]);
     expect(result.page.incomplete).toBeUndefined();
     // positive control: the document of the same pass did get the new fields
     expect(log.find((e) => e.resourceType === 'document')?.transferBytes).toBeGreaterThan(0);

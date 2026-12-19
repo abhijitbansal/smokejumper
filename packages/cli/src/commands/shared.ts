@@ -217,7 +217,7 @@ export function clientFromConfig(
   const key = io.env[config.model.apiKeyEnv];
   const loopback = LOOPBACK_HOSTS.has(new URL(config.model.baseURL).hostname);
   if (!key && !loopback) {
-    warnings.push(`no model: ${config.model.apiKeyEnv} is not set, so flows run from the action cache and rules only and the judge is skipped`);
+    warnings.push(`no model: ${config.model.apiKeyEnv} is not set, so the CLI calls no model: flows replay from the action cache, and spec rules that need judgment are left to your coding agent`);
     return { client: null, warnings };
   }
   const client = createModelClient({

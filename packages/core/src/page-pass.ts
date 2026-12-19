@@ -9,7 +9,7 @@ import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, maskPa
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import type { PerfContext } from './perf';
 import { STALL_WARNING_PREFIX } from './pass-warnings';
-import { NETWORK_IDLE_MS } from './timeouts';
+import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { redactText } from './redact';
 import { isLongRequest, recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
 import type { SecurityContext } from './security';
@@ -351,7 +351,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
       } catch {
         idleTimedOut = true;
-        warnings.push(`network did not go idle within ${networkIdleMs} ms on ${input.url}; continuing`);
+        warnings.push(idleWarning(input.url, networkIdleMs));
       }
       await page.waitForTimeout(settleMs);
       // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.

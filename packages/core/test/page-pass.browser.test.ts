@@ -193,7 +193,7 @@ describe('runPagePass', () => {
     );
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(r.page.status).toBe(200);
-    expect(r.warnings.join(' ')).toMatch(/network did not go idle within 1500 ms/);
+    expect(r.warnings).toEqual([`${server.url}/never-idle.html was still loading after 1.5 s; it was measured while busy`]);
   });
 
   // reason for the duration: the page is busy for 6.5 s on purpose, between the old 5 s wait and the new 10 s wait

@@ -16,7 +16,7 @@ import {
   suppressionsFor,
 } from './page-pass';
 import { recordRequests, type RequestRecorder } from './request-log';
-import { NETWORK_IDLE_MS } from './timeouts';
+import { NETWORK_IDLE_MS, idleWarning } from './timeouts';
 import { viewportFor } from './viewport';
 import type {
   CheckPlugin,
@@ -246,7 +246,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
       try {
         await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
       } catch {
-        warnings.push(`network did not go idle within ${networkIdleMs} ms on ${url}; continuing`);
+        warnings.push(idleWarning(url, networkIdleMs));
       }
       await page.waitForTimeout(settleMs);
       // A script (a client-side auth guard) may send the page on after load, while the pass waited for it to settle.

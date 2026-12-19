@@ -170,6 +170,9 @@ describe('flows, judge and the model through the CLI', () => {
     expect(r.code).toBe(3);
     const { report } = await latestRun(cwd);
     expect(report.warnings.some((w: string) => w.startsWith('no model: SMOKEJUMPER_API_KEY is not set'))).toBe(true);
+    expect(report.warnings).toContain(
+      'no model: SMOKEJUMPER_API_KEY is not set, so the CLI calls no model: flows replay from the action cache, and spec rules that need judgment are left to your coding agent',
+    );
     expect(report.flows[0].status).toBe('skipped-no-model');
     expect(calls()).toBe(0);
     // no key: the judge's input is saved, with both files in the run directory

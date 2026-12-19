@@ -19,9 +19,9 @@ describe('mergePassWarnings', () => {
     const lines = mergePassWarnings([
       page('/a', 375, 'same'),
       page('/a', 768, 'same'),
-      page('/a', 768, 'network did not go idle within 5000 ms on http://x/a; continuing'),
+      page('/a', 768, 'http://x/a was still loading after 5 s; it was measured while busy'),
     ]);
-    expect(lines).toEqual(['/a@375,768: same', '/a@768: network did not go idle within 5000 ms on http://x/a; continuing']);
+    expect(lines).toEqual(['/a@375,768: same', '/a@768: http://x/a was still loading after 5 s; it was measured while busy']);
   });
 
   it('does not merge across routes, nor across the page pass and the flows pass of one route', () => {
