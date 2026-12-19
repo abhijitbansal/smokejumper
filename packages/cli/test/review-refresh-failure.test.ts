@@ -10,7 +10,17 @@ import { richReport } from './report-fixture';
 // refresh changed. A render that throws then leaves refreshed specs and no stored review: the command says so, and the same
 // ingest run again stores the review. The failure is made on purpose: a render that throws is not reachable from a fixture.
 
-const hook = vi.hoisted(() => ({ renderFails: false }));
+const hook = vi.hoisted(() => ({ renderFails: false, writeRefused: false }));
+
+// a write that is refused (not thrown): writeRunFiles answers { ok: false } the way it does for a link or a folder in the run
+vi.mock('../src/commands/run-files', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/commands/run-files')>();
+  return {
+    ...real,
+    writeRunFiles: (...args: Parameters<typeof real.writeRunFiles>) =>
+      hook.writeRefused ? Promise.resolve({ ok: false as const, message: 'the run folder refused the write' }) : real.writeRunFiles(...args),
+  };
+});
 
 vi.mock('@smokejumper/report', async (importOriginal) => {
   const real = await importOriginal<typeof import('@smokejumper/report')>();
@@ -73,6 +83,27 @@ describe('review --ingest when the page cannot be rendered after the spec refres
     const again = fakeIo(cwd);
     expect(await runCli(['review', dir, '--ingest', answer], again.io)).toBe(0);
     expect(again.stderr()).toBe('spec home: already up to date\n');
+    expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))).toHaveProperty('review');
+  });
+
+  it('says the same when the write of the run files is refused after the spec refresh', async () => {
+    const { cwd, dir, specFile, answer } = await project();
+
+    hook.writeRefused = true;
+    const refused = fakeIo(cwd);
+    const code = await runCli(['review', dir, '--ingest', answer], refused.io);
+    hook.writeRefused = false;
+
+    expect(code).toBe(2);
+    expect(await readFile(specFile, 'utf8')).toContain('purpose: New home');
+    expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))).not.toHaveProperty('review');
+    expect(refused.stderr()).toContain(
+      'error: the review was not stored, but 1 spec file already changed in your repository: smokejumper/specs/specs.yaml; run the same smokejumper review --ingest command again to store it (its specs then say "already up to date")\n',
+    );
+    expect(refused.stderr()).toContain('error: the run folder refused the write\n');
+
+    const again = fakeIo(cwd);
+    expect(await runCli(['review', dir, '--ingest', answer], again.io)).toBe(0);
     expect(JSON.parse(await readFile(join(dir, 'report.json'), 'utf8'))).toHaveProperty('review');
   });
 
