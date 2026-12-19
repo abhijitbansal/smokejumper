@@ -533,6 +533,13 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           moves++;
           // sticky while the chain stays on http: https to http://www. to http://apex is one downgrade, not two moves
           downgraded = new URL(to).protocol === 'http:' && (downgraded || new URL(probedFrom).protocol === 'https:');
+          // a saved sign-in is never sent to an origin the user did not type, and over plain http every cookie without
+          // `Secure` would be in clear text: stop before the probe of the hop (D323; D198 does the same for http.headers)
+          if (downgraded && (spec?.frontmatter.auth ?? crawl.auth) !== undefined) {
+            throw new InfraError(
+              `cannot crawl ${url}: it redirects to ${new URL(to).origin}, over plain http, and a saved sign-in is not sent after a downgrade from https to http; check the address, or start the crawl at the https address`,
+            );
+          }
           movedFrom.add(origin);
           origin = new URL(to).origin;
           movedOrigin = true;

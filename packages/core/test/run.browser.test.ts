@@ -2345,6 +2345,53 @@ describe('executeRun', () => {
       });
     });
 
+    // A saved sign-in is never sent to an origin the user did not type (spec 8.1). A downgrade from https to http would put
+    // every cookie without `Secure` in clear text on the wire, so the crawl stops at the hop instead of probing it (D323).
+    describe('a saved sign-in is not sent to an origin reached by a downgrade from https to http', () => {
+      const onWww = (r: { headers: { host?: string | undefined } }): boolean => (r.headers.host ?? '').startsWith('www.');
+      /** a cookie that reaches `localhost` and its subdomains, with no `Secure` */
+      const SESSION = `${JSON.stringify({ cookies: [{ name: 'sid', value: '1', domain: '.localhost', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] })}\n`;
+
+      it('crawl.auth: the crawl ends with an error at the hop, and the http origin is never asked, with or without the cookie', async () => {
+        await fresh();
+        const site = await startServer({
+          routes: {
+            '/start': (req, res) => respond.redirect(`http://www.localhost:${site.port}/home`)(req, res),
+            '/home': page('Home', '<a href="/inner">inner</a>'),
+            '/inner': page('Inner'),
+          },
+        });
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SESSION);
+        const front = tlsFront(browser, site.port);
+        try {
+          const start = `https://localhost:${site.port}/start`;
+          const plan = (auth?: string) =>
+            basePlan({ mode: 'crawl', baseURL: start, crawl: { startURL: start, maxPages: 10, excludes: [], viewports: [1440], ...(auth ? { auth } : {}) } });
+
+          const signedIn = executeRun(plan('user'), {
+            checks: [],
+            log: silentLogger,
+            browser: front.browser,
+            auth: { storageStatePath: async () => stateFile },
+          });
+
+          await expect(signedIn).rejects.toThrow(/cannot crawl .*: it redirects to http:\/\/www\.localhost:\d+, over plain http/);
+          // positive control: the sign-in was wired, so the start URL that the user typed was asked with it
+          expect(site.requests.find((r) => r.url === '/start')?.headers.cookie).toContain('sid=1');
+          expect(site.requests.filter(onWww)).toEqual([]);
+
+          // control: with no sign-in the same chain is followed and read, as D145 says
+          const anonymous = await executeRun(plan(), { checks: [], log: silentLogger, browser: front.browser });
+          expect(anonymous.pages.map((p) => p.url).sort()).toEqual([`http://www.localhost:${site.port}/home`, `http://www.localhost:${site.port}/inner`]);
+          expect(site.requests.filter(onWww).map((r) => r.url)).toContain('/home');
+        } finally {
+          front.restore();
+          await site.close();
+        }
+      });
+    });
+
     // F9: the Basic credentials of the link probe were tied to the origin of `baseURL`, so after the start URL moved to
     // `www.` (a trusted origin, D198) its probes carried none: protected links answered 401, and so did the start page.
     it('after the start URL moves to www., the probes of that origin carry the Basic credentials, and the crawl reads its pages', async () => {
