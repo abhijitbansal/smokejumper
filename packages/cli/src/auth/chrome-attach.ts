@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import type { StorageState } from '@smokejumper/core';
 import { browserAddressAt, connectCdp, type CdpConnect, type CdpConnection, type CdpMessage } from './cdp';
-import { KeptChars, stateCookies, storageEntries } from './chrome-reply';
+import { KeptBytes, stateCookies, storageEntries } from './chrome-reply';
 import { isId, MAX_KEPT_LOADS, refusal, type Refusal } from './peer-values';
 import { failureCode } from './ws-client';
 
@@ -286,7 +286,7 @@ interface PageStorage {
 }
 
 /** Why entries or cookies were not taken: with them the read holds too much, or they are not of their shape. */
-const notTaken = (kept: KeptChars): NothingSaved => new NothingSaved(kept.isOver ? TOO_LARGE_TO_SAVE : 'Chrome could not be read');
+const notTaken = (kept: KeptBytes): NothingSaved => new NothingSaved(kept.isOver ? TOO_LARGE_TO_SAVE : 'Chrome could not be read');
 
 /**
  * localStorage of each kept origin, read in the tab of `sessionId`, which visits `<origin>/`. What a page says is another
@@ -297,7 +297,7 @@ async function readStorage(
   sessionId: string,
   origins: readonly string[],
   peer: Refusal,
-  kept: KeptChars,
+  kept: KeptBytes,
 ): Promise<{ origins: StorageState['origins']; unread: number }> {
   const loads = new Set<unknown>();
   let wake = (): void => {};
@@ -370,7 +370,7 @@ async function readThroughTab(
     // a tab that opened after the time ran out is closed below, not used
     if (over) throw new NothingSaved(READ_TOO_SLOW);
     const sessionId = await orNothingSaved('Chrome could not be read', () => prepareTab(connection, targetId, peer));
-    const kept = new KeptChars();
+    const kept = new KeptBytes();
     const storage = await readStorage(connection, sessionId, origins, peer, kept);
     const reply = await orNothingSaved('Chrome could not be read', () => connection.send('Storage.getCookies'));
     const cookies = stateCookies(reply.cookies, origins, kept);

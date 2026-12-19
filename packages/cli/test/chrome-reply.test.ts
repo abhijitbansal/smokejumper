@@ -1,15 +1,19 @@
 // What a reply may hold before it is kept (D300): localStorage entries and cookies of the shape and number a Chrome gives,
 // or nothing is saved; and no message of more JSON values than the read can afford to parse.
+import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { importFromChrome, NothingSaved } from '../src/auth/chrome-attach';
 import { connectCdp } from '../src/auth/cdp';
 import {
+  hasTooManyValues,
+  KeptBytes,
   MAX_COOKIE_CHARS,
   MAX_COOKIES,
-  MAX_KEPT_CHARS,
+  MAX_KEPT_BYTES,
   MAX_MESSAGE_VALUES,
   MAX_STORAGE_CHARS,
   MAX_STORAGE_ENTRIES,
+  writtenBytes,
 } from '../src/auth/chrome-reply';
 import { fakeChrome, type FakeChromeOptions, type FakeCookie } from './fake-chrome';
 import { closePeers, serverFrame, startPeer } from './ws-peer';
@@ -88,6 +92,27 @@ describe('the cookies Chrome gives', () => {
     expect(await read(jar(cookies))).toEqual({ value: undefined, why: REFUSED, pending: false });
   });
 
+  // the other side of the caps above (P25 tests): a lowered cap would refuse a jar Chrome can hold
+  it('of the most, 20,000, are saved (control)', async () => {
+    const run = await read(jar(many(20_000, (index) => cookie(`c${index}`))));
+
+    expect(run.why).toBeUndefined();
+    expect(run.value?.cookies).toHaveLength(20_000);
+  });
+
+  // a kept cookie's domain is a host of a kept origin, so it cannot come to 8,192: the other four fields can
+  it.each([
+    ['name', { name: 'n'.repeat(8_192) }],
+    ['value', { value: 'v'.repeat(8_192) }],
+    ['path', { path: `/${'p'.repeat(8_191)}` }],
+    ['partition site', { partitionKey: { topLevelSite: `${ORIGIN}/${'s'.repeat(8_192 - ORIGIN.length - 1)}`, hasCrossSiteAncestor: false } }],
+  ])('of 8,192 characters in the %s are saved (control)', async (_field, over) => {
+    const run = await read(jar([cookie('c', over)]));
+
+    expect(run.why).toBeUndefined();
+    expect(run.value?.cookies).toHaveLength(1);
+  });
+
   // only what is saved is checked in full: a cookie of another site is dropped whatever else it holds
   it('keeps only its own fields of a kept cookie, and drops another site of any shape', async () => {
     const run = await read(jar([cookie('mine', { priority: 'High', size: 2, session: true }), cookie('theirs', { domain: 'other.test', value: 5 })]));
@@ -115,21 +140,28 @@ describe('a large honest profile', () => {
   });
 });
 
+// The cap counts the bytes the state file holds (D301): each text as JSON.stringify writes it, escapes included, in UTF-8,
+// and a fixed 64 for each entry or cookie. The numbers are literals, so that a changed cap or cost is seen.
 describe('all that one read keeps', () => {
   const TOO_LARGE = 'the sign-in is too large to save';
+  const CAP = 64_000_000;
+  const ENTRY_COST = 64;
   const origins = many(3, (index) => `https://d${index}.example.test`);
-  // one string that every entry refers to, so these totals cost the test no memory
-  const mega = 'v'.repeat(1_000_000);
-  /** Entries whose names and values come to `chars` characters. */
-  const holding = (chars: number): Array<{ name: string; value: string }> => [
-    ...many(Math.floor(chars / mega.length), () => ({ name: '', value: mega })),
-    { name: '', value: mega.slice(0, chars % mega.length) },
-  ];
-  const HALF = MAX_KEPT_CHARS / 2;
-  const storage = (...chars: number[]): FakeChromeOptions['storage'] =>
-    Object.fromEntries(chars.map((count, index) => [origins[index] as string, holding(count)]));
-  // name 1, domain 15, path 1 and this value: 100 characters
-  const sid = (over: Record<string, unknown> = {}): FakeCookie => cookie('c', { domain: 'd0.example.test', value: 'v'.repeat(83), ...over });
+  // one string that every entry refers to, so these totals cost the test no memory; with its 64 an entry costs 1,000,000
+  const mega = 'v'.repeat(1_000_000 - ENTRY_COST);
+  /** Entries that cost `bytes` in all (at least 64): all of 1,000,000 but the last. */
+  const holding = (bytes: number): Array<{ name: string; value: string }> => {
+    const lastCost = ((bytes - ENTRY_COST) % 1_000_000) + ENTRY_COST;
+    return [
+      ...many((bytes - lastCost) / 1_000_000, () => ({ name: '', value: mega })),
+      { name: '', value: 'v'.repeat(lastCost - ENTRY_COST) },
+    ];
+  };
+  const HALF = CAP / 2;
+  const storage = (...bytes: number[]): FakeChromeOptions['storage'] =>
+    Object.fromEntries(bytes.map((count, index) => [origins[index] as string, holding(count)]));
+  // 64 for the cookie, name 1, domain 15, path 1 and this value: 100 bytes
+  const sid = (over: Record<string, unknown> = {}): FakeCookie => cookie('c', { domain: 'd0.example.test', value: 'v'.repeat(19), ...over });
 
   it('is saved when two origins come to the most', async () => {
     const run = await read({ storage: storage(HALF, HALF) }, origins);
@@ -139,25 +171,54 @@ describe('all that one read keeps', () => {
   });
 
   // the reason alone is compared: what was read is too long to print
-  it('is refused when two origins come to one character more, with nothing saved', async () => {
+  it('is refused when two origins come to one byte more, with nothing saved', async () => {
     const run = await read({ storage: storage(HALF, HALF + 1) }, origins);
 
     expect([run.why, run.pending]).toEqual([TOO_LARGE, false]);
   });
 
+  // the file writes a lone surrogate as `\ud800`: 6 bytes for one character, and 44 million of them were once kept (P25 N1)
+  it('counts a lone surrogate as the 6 bytes that are written: 5,333,333 of them and the rest of the cap are saved', async () => {
+    const lone = [{ name: '', value: '\ud800'.repeat(5_333_333) }];
+
+    const run = await read({ storage: { [origins[0] as string]: holding(CAP - 31_999_998 - ENTRY_COST), [origins[1] as string]: lone } }, origins);
+
+    expect(run.why).toBeUndefined();
+  });
+
+  it('is refused when the escapes of lone surrogates take it one byte past the most, though the characters are far fewer', async () => {
+    const lone = [{ name: '', value: '\ud800'.repeat(5_333_333) }];
+
+    const run = await read({ storage: { [origins[0] as string]: holding(CAP - 31_999_998 - ENTRY_COST + 1), [origins[1] as string]: lone } }, origins);
+
+    expect([run.why, run.pending]).toEqual([TOO_LARGE, false]);
+  });
+
+  // 100,000 entries with no name and no value cost 3,200,000: the cost of an entry is its own, not only its texts (P25 N4)
+  it.each([
+    ['the most', 0, undefined],
+    ['one byte more', 1, TOO_LARGE],
+  ])('counts 100,000 empty entries as 64 bytes each: with %s', async (_what, extra, why) => {
+    const empties = many(100_000, () => ({ name: '', value: '' }));
+
+    const run = await read({ storage: { [origins[0] as string]: holding(CAP - 6_400_000 + extra), [origins[1] as string]: empties } }, origins);
+
+    expect(run.why).toBe(why);
+  });
+
   it.each([
     ['cookies that fill it', [sid()], undefined],
-    ['a cookie one character longer', [sid({ value: 'v'.repeat(84) })], TOO_LARGE],
+    ['a cookie one byte longer', [sid({ value: 'v'.repeat(20) })], TOO_LARGE],
     ['a cookie that fills it but for its partition site', [sid({ partitionKey: { topLevelSite: 'https://example.test' } })], TOO_LARGE],
     ['cookies of another site, which are not kept', [sid(), sid({ domain: 'other.test' })], undefined],
   ])('counts the storage and the cookies together: %s', async (_what, cookies, why) => {
-    const run = await read({ storage: storage(MAX_KEPT_CHARS - 100), cookies }, origins);
+    const run = await read({ storage: storage(CAP - 100), cookies }, origins);
 
     expect(run.why).toBe(why);
   });
 
   it('stops at the origin that takes it past the most: no later page, no cookie, and its tab closed', async () => {
-    const { connect, log } = fakeChrome({ storage: storage(MAX_KEPT_CHARS, 1, 1) });
+    const { connect, log } = fakeChrome({ storage: storage(CAP, ENTRY_COST, ENTRY_COST) });
 
     const why = await importFromChrome({ connect, endpoint: 'ws://127.0.0.1:9/devtools/browser/x', origins }).then(
       () => undefined,
@@ -235,4 +296,107 @@ describe('the values of one message', () => {
     await (await peer.connected).gone;
     await closePeers();
   });
+});
+
+describe('the bytes a text is written as', () => {
+  // what JSON.stringify writes between the quotes, in UTF-8
+  it.each([
+    ['nothing', '', 0],
+    ['plain text', 'plain', 5],
+    ['a quote', '"', 2],
+    ['a backslash', '\\', 2],
+    ['a newline, written as \\n', '\n', 2],
+    ['a tab, written as \\t', '\t', 2],
+    ['a control character with no short form, written as \\u0001', '\u0001', 6],
+    ['the last control character, written as \\u001f', '\u001f', 6],
+    ['DEL, which is not escaped', '\u007f', 1],
+    ['a two-byte character', 'é', 2],
+    ['a three-byte character', '€', 3],
+    ['a line separator, which is not escaped', ' ', 3],
+    ['a surrogate pair, one character outside the BMP', '😀', 4],
+    ['a lone high surrogate, written as \\ud800', '\ud800', 6],
+    ['a lone low surrogate, written as \\udc00', '\udc00', 6],
+    ['a low surrogate before a high one, which are two lone ones', '\ude00\ud83d', 12],
+    ['a high surrogate before a letter, which is lone', '\ud83da', 7],
+  ])('is as many as the file holds for %s', (_what, text, bytes) => {
+    expect(writtenBytes(text)).toBe(bytes);
+  });
+
+  // the oracle is the platform's own writer: nothing here re-implements the count
+  const anyUnit = fc.oneof(
+    fc.integer({ min: 0, max: 0xffff }),
+    fc.constantFrom(0x22, 0x5c, 0x1f, 0x7f, 0x7ff, 0x800, 0xd7ff, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0xe000),
+  );
+  prop.prop([fc.array(anyUnit, { maxLength: 60 }).map((units) => String.fromCharCode(...units))])(
+    'is the length of the JSON of the text in UTF-8, less its two quotes, for any text',
+    (text) => {
+      expect(writtenBytes(text)).toBe(Buffer.byteLength(JSON.stringify(text)) - 2);
+    },
+  );
+});
+
+describe('the cap of what one read keeps, in bytes written', () => {
+  const CAP = 64_000_000;
+  const ENTRY_COST = 64;
+  const COUNT = 1_000_000;
+
+  it('is 64,000,000 bytes', () => {
+    expect(MAX_KEPT_BYTES).toBe(CAP);
+  });
+
+  // an entry whose name is empty and whose value is COUNT of `char` costs 64 and COUNT times what one is written as
+  it.each([
+    ['a plain character', 'v', 1],
+    ['a quote', '"', 2],
+    ['a backslash', '\\', 2],
+    ['a newline', '\n', 2],
+    ['a control character', '\u0001', 6],
+    ['a lone surrogate', '\ud800', 6],
+    ['a two-byte character', 'é', 2],
+    ['a three-byte character', '€', 3],
+    ['a character outside the BMP', '😀', 4],
+  ])('holds the most when %s fills what an earlier entry leaves, and no more', (_what, char, perChar) => {
+    const filler = CAP - 2 * ENTRY_COST - perChar * COUNT;
+
+    const atMost = new KeptBytes();
+    const takenAtMost = [atMost.take('v'.repeat(filler)), atMost.take('', char.repeat(COUNT))];
+    const over = new KeptBytes();
+    const takenOver = [over.take('v'.repeat(filler + 1)), over.take('', char.repeat(COUNT))];
+
+    expect({ takenAtMost, isOver: atMost.isOver }).toEqual({ takenAtMost: [true, true], isOver: false });
+    expect({ takenOver, isOver: over.isOver }).toEqual({ takenOver: [true, false], isOver: true });
+  });
+
+  it('charges 64 for an entry that holds no text', () => {
+    const kept = new KeptBytes();
+    kept.take('v'.repeat(CAP - 64));
+
+    expect(kept.isOver).toBe(false);
+    expect(kept.take('', '')).toBe(false);
+  });
+});
+
+describe('the count of values before a message is parsed', () => {
+  // what the count means, from a parse: the commas and opening brackets and braces outside the texts
+  const separators = (value: unknown): number => {
+    if (typeof value !== 'object' || value === null) return 0;
+    const children = Array.isArray(value) ? value : Object.values(value);
+    return 1 + Math.max(children.length - 1, 0) + children.reduce((sum: number, child) => sum + separators(child), 0);
+  };
+  // texts full of what the count must step over
+  const nasty = fc.string({ unit: fc.constantFrom('"', '\\', ',', '[', ']', '{', '}', ':', 'a', 'é', '\n', '\u0001'), maxLength: 12 });
+  const anyJson = fc.anything({ key: nasty, values: [nasty, fc.integer(), fc.boolean(), fc.constant(null)], maxDepth: 4, maxKeys: 4 });
+
+  // `[value,0,0,...]`, padded so that a parse counts MAX_MESSAGE_VALUES + delta
+  prop.prop([anyJson, fc.integer({ min: -2, max: 2 })], { numRuns: 25 })(
+    'refuses a message exactly when a parse counts more than the most, for any JSON',
+    (value, delta) => {
+      const padding = MAX_MESSAGE_VALUES - 1 - separators(value) + delta;
+      const text = `[${JSON.stringify(value)}${',0'.repeat(padding)}]`;
+      const counted = separators(JSON.parse(text) as unknown);
+
+      expect(counted).toBe(MAX_MESSAGE_VALUES + delta);
+      expect(hasTooManyValues(text)).toBe(counted > MAX_MESSAGE_VALUES);
+    },
+  );
 });

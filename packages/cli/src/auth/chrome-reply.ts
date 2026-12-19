@@ -17,10 +17,16 @@ export const MAX_STORAGE_ENTRIES = 100_000;
 /** The most of one name or value of localStorage; Chrome's quota for all of an origin is about 5 million characters. */
 export const MAX_STORAGE_CHARS = 8 * 1024 * 1024;
 /**
- * The most characters one read keeps, over all origins and cookies together. The large synthetic profile keeps 28,251,140:
- * five origins at Chrome's quota and 550 cookies of 4,000 characters.
+ * The most bytes one read keeps, over all origins and cookies together, counted as the state file writes them (D301): each
+ * text as JSON.stringify writes it, escapes included, in UTF-8, and ENTRY_OVERHEAD_BYTES for each entry and cookie. The
+ * large synthetic profile keeps 28,251,140: five origins at Chrome's quota and 550 cookies of 4,000 characters.
  */
-export const MAX_KEPT_CHARS = 64_000_000;
+export const MAX_KEPT_BYTES = 64_000_000;
+/**
+ * What each entry and each cookie costs besides its texts: the keys, quotes and indent of its JSON. An entry takes about
+ * 55 bytes of the file so; a cookie, with its fixed fields, about 170, which is not counted in full.
+ */
+export const ENTRY_OVERHEAD_BYTES = 64;
 
 const QUOTE = 0x22;
 const COMMA = 0x2c;
@@ -47,13 +53,57 @@ export function hasTooManyValues(text: string): boolean {
   return false;
 }
 
-/** The characters one read has kept so far; one of these for the whole read. */
-export class KeptChars {
-  private left = MAX_KEPT_CHARS;
+const BACKSPACE = 0x08;
+const TAB = 0x09;
+const LINE_FEED = 0x0a;
+const FORM_FEED = 0x0c;
+const CARRIAGE_RETURN = 0x0d;
+const FIRST_PRINTABLE = 0x20;
+const FIRST_TWO_BYTE = 0x80;
+const FIRST_THREE_BYTE = 0x800;
+const FIRST_HIGH_SURROGATE = 0xd800;
+const FIRST_LOW_SURROGATE = 0xdc00;
+const AFTER_SURROGATES = 0xe000;
+/** `\uXXXX`: how JSON.stringify writes a control character with no short form, and a lone surrogate. */
+const UNICODE_ESCAPE_BYTES = 6;
+const SHORT_ESCAPE_BYTES = 2;
+const SURROGATE_PAIR_BYTES = 4;
 
-  /** Counts `texts` as kept. False once the read holds more than MAX_KEPT_CHARS. */
+/**
+ * How many bytes `text` takes in the state file, between its quotes: as JSON.stringify writes it, in UTF-8. Counted unit by
+ * unit, so no second copy of a large text is built. A quote, a backslash and \b \t \n \f \r take 2, another control
+ * character and a lone surrogate take 6 (`\ud800`), a surrogate pair 4, and the rest 1 to 3.
+ */
+export function writtenBytes(text: string): number {
+  let bytes = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code < FIRST_PRINTABLE) {
+      const isShort = code === TAB || code === LINE_FEED || code === FORM_FEED || code === CARRIAGE_RETURN || code === BACKSPACE;
+      bytes += isShort ? SHORT_ESCAPE_BYTES : UNICODE_ESCAPE_BYTES;
+    } else if (code === QUOTE || code === BACKSLASH) bytes += SHORT_ESCAPE_BYTES;
+    else if (code < FIRST_TWO_BYTE) bytes += 1;
+    else if (code < FIRST_THREE_BYTE) bytes += 2;
+    else if (code < FIRST_HIGH_SURROGATE || code >= AFTER_SURROGATES) bytes += 3;
+    else if (code < FIRST_LOW_SURROGATE && isLowSurrogate(text.charCodeAt(index + 1))) {
+      bytes += SURROGATE_PAIR_BYTES;
+      index += 1;
+    } else bytes += UNICODE_ESCAPE_BYTES;
+  }
+  return bytes;
+}
+
+/** Whether `code` is a low surrogate; NaN, past the end of a text, is not. */
+const isLowSurrogate = (code: number): boolean => code >= FIRST_LOW_SURROGATE && code < AFTER_SURROGATES;
+
+/** The bytes one read has kept so far; one of these for the whole read. */
+export class KeptBytes {
+  private left = MAX_KEPT_BYTES;
+
+  /** Counts one entry or cookie, made of `texts`, as kept. False once the read holds more than MAX_KEPT_BYTES. */
   take(...texts: string[]): boolean {
-    for (const text of texts) this.left -= text.length;
+    this.left -= ENTRY_OVERHEAD_BYTES;
+    for (const text of texts) this.left -= writtenBytes(text);
     return !this.isOver;
   }
 
@@ -72,7 +122,7 @@ const isText = (value: unknown, most: number): value is string => typeof value =
  * The entries a page showed, as names and values alone; undefined when they are not of that shape or too many, or take
  * the read past `kept`.
  */
-export function storageEntries(shown: unknown, kept: KeptChars): Entry[] | undefined {
+export function storageEntries(shown: unknown, kept: KeptBytes): Entry[] | undefined {
   if (!Array.isArray(shown) || shown.length > MAX_STORAGE_ENTRIES) return undefined;
   const entries: Entry[] = [];
   for (const entry of shown as unknown[]) {
@@ -160,7 +210,7 @@ function toStateCookie(read: CdpCookie): StateCookie {
 }
 
 /** Whether a cookie that is to be saved has the shape of one, and takes no more than `kept` has left. */
-function isKept(cookie: CdpCookie, kept: KeptChars): boolean {
+function isKept(cookie: CdpCookie, kept: KeptBytes): boolean {
   if (!isWhole(cookie)) return false;
   const { name, value, domain, path, partitionKey } = cookie;
   return kept.take(name, value, domain, path, partitionKey?.topLevelSite ?? '');
@@ -171,7 +221,7 @@ function isKept(cookie: CdpCookie, kept: KeptChars): boolean {
  * Undefined when the reply is not a list of cookies, is too long, or one that would be saved is not of a cookie's shape
  * or takes the read past `kept`. The others are dropped before anything is built from them.
  */
-export function stateCookies(reply: unknown, origins: readonly string[], kept: KeptChars): StateCookie[] | undefined {
+export function stateCookies(reply: unknown, origins: readonly string[], kept: KeptBytes): StateCookie[] | undefined {
   if (!Array.isArray(reply) || reply.length > MAX_COOKIES) return undefined;
   const cookies = reply as unknown[];
   if (!cookies.every((cookie) => isObject(cookie) && typeof cookie.domain === 'string')) return undefined;

@@ -91,13 +91,27 @@ describe('the load events it keeps', () => {
 
   it.each([
     ['an id of 1 MiB', ['x'.repeat(MIB)]],
+    ['an id of 257 characters', ['x'.repeat(257)]],
     ['an id that is no text', [{ deep: ['x'] }]],
     ['more ids than one navigation gives', ids(65)],
   ])('refuses %s', async (_what, sent) => {
     const run = await read(flood(sent));
 
     expect(run.why).toBe(REFUSED);
-    expect(run.why).not.toBe(READ_TOO_SLOW);
+  });
+
+  it('takes an id of 256 characters that is not the one waited for (control)', async () => {
+    const run = await read({
+      'Page.navigate': (command, send) => {
+        send(loaded('x'.repeat(256)));
+        send(loaded('L1'));
+        send({ id: command.id, result: { loaderId: 'L1' } });
+        return undefined;
+      },
+    });
+
+    expect(run.why).toBeUndefined();
+    expect(run.value?.origins).toHaveLength(1);
   });
 
   it('takes 64 ids that are not the one waited for (control)', async () => {
@@ -126,6 +140,41 @@ describe('the commands it is made to send', () => {
 
     expect(run.why).toBe(REFUSED);
     expect(run.count('Fetch.fulfillRequest')).toBeLessThanOrEqual(256);
+  });
+
+  /**
+   * `count` requests paused while Network.enable is unanswered, so that `count` fulfils and that command wait together;
+   * every one is answered when the last has come.
+   */
+  const pausedThenAnswered = (count: number, idOf: (index: number) => string = (index) => `r${index}`): Script => {
+    let asked = 0;
+    const fulfils: number[] = [];
+    return {
+      'Network.enable': (command, send) => {
+        asked = command.id;
+        for (let index = 0; index < count; index += 1) send(paused(idOf(index)));
+        return undefined;
+      },
+      'Fetch.fulfillRequest': (command, send) => {
+        fulfils.push(command.id);
+        if (fulfils.length === count) for (const id of [...fulfils, asked]) send({ id, result: {} });
+        return undefined;
+      },
+    };
+  };
+
+  // 255 fulfils and Network.enable are 256 commands waiting: the most; a 256th fulfil is the 257th
+  it('hold the most that may wait when 255 are paused, so that 256 wait (control)', async () => {
+    const run = await read(pausedThenAnswered(255));
+
+    expect(run.why).toBeUndefined();
+    expect(run.count('Fetch.fulfillRequest')).toBe(255);
+  });
+
+  it('are refused when 256 are paused, so that 257 would wait', async () => {
+    const run = await read(pausedThenAnswered(256));
+
+    expect(run.why).toBe(REFUSED);
   });
 
   it('are not limited when each is answered (control)', async () => {
@@ -159,18 +208,54 @@ describe('an interrupt while Chrome holds its reply, as it does while the Allow 
       (error: NothingSaved) => ({ why: error.why, pending: error.pending }),
     );
     const connection = await peer.connected;
-    let isGone = false;
-    void connection.gone.then(() => (isGone = true));
 
     stop.abort();
 
     expect(await outcome).toEqual({ why: INTERRUPTED, pending: true });
-    await expect.poll(() => isGone).toBe(true);
+    // the socket ends, or the test ends at its own limit
+    await connection.gone;
   });
 });
 
 describe('the ids it sends back', () => {
   const long = 'i'.repeat(MIB);
+  const longest = 'i'.repeat(256);
+
+  it.each([
+    ['a target id', { 'Target.createTarget': () => ({ targetId: longest }) }, 'Target.closeTarget', 'targetId'],
+    [
+      'a session id',
+      {
+        'Target.attachToTarget': () => ({ sessionId: longest }),
+        'Page.navigate': (_command: Command, send: (message: object) => void) => {
+          queueMicrotask(() => send({ ...loaded('L1'), sessionId: longest }));
+          return { loaderId: 'L1' };
+        },
+      },
+      'Network.enable',
+      'sessionId',
+    ],
+  ] as const)('takes %s of 256 characters, and sends it back (control)', async (_what, script, method, field) => {
+    const run = await read(script);
+
+    expect(run.why).toBeUndefined();
+    const sent = run.commands.filter((command) => command.method === method);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((command) => (field === 'sessionId' ? command.sessionId : command.params.targetId) === longest)).toBe(true);
+  });
+
+  it('takes a request id of 256 characters, and sends it back (control)', async () => {
+    const run = await read({
+      'Network.enable': (_command, send) => {
+        send(paused(longest));
+        return {};
+      },
+      'Fetch.fulfillRequest': () => ({}),
+    });
+
+    expect(run.why).toBeUndefined();
+    expect(run.commands.filter((command) => command.method === 'Fetch.fulfillRequest').map((command) => command.params.requestId)).toEqual([longest]);
+  });
 
   it.each([
     ['a target id', { 'Target.createTarget': () => ({ targetId: long }) }, 'Chrome did not open a tab for the page'],

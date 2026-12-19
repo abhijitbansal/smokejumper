@@ -74,6 +74,20 @@ describe('a 32 MiB reply of empty objects', () => {
   });
 });
 
+describe('eight origins of values full of lone surrogates', () => {
+  // each is 6 bytes on the wire (`\ud800`) and 6 in the state file, but one character: 41.6 million of them were once kept
+  // by a cap of 64 million characters, and made a 254 MiB file (D301, P25 N1). Counted as written, the read stops at the third.
+  it('are refused at the third, and not all kept', async () => {
+    const value = Buffer.from(`{"name":"k","value":"${'\\ud800'.repeat(5_200_000)}"}`);
+    const origins = Array.from({ length: 8 }, (_, index) => `http://d${index}.test`);
+
+    const run = await read(origins, (method, id, origin) => (method === 'Runtime.evaluate' ? storageReply(id, origin, value) : undefined));
+
+    expect(run.growth).toBeLessThan(GROWTH_LIMIT);
+    expect(run.why).toBe('the sign-in is too large to save');
+  }, 60_000);
+});
+
 describe('seven origins of the largest honest localStorage', () => {
   // about 270 MiB when the read stops at the second origin, 650 when all seven are kept
   it('are refused at the second, and not all kept', async () => {

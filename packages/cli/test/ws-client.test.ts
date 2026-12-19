@@ -1,5 +1,6 @@
 // The WebSocket client of the connection to Chrome, against servers made by hand: what it asks for, what it refuses,
-// how it answers and how it ends. No wall-clock margin: an event or a fake timer ends every wait.
+// how it answers and how it ends. No wall-clock margin: an event, a promise or a fake timer ends every wait; a poll for
+// bytes the peer has seen has a limit of EVENT_WAIT_MS, which only a run that has failed reaches.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CONNECT_TIMEOUT_MS } from '../src/auth/chrome-attach';
 import { CLOSE_WAIT_MS, failureCode, HANDSHAKE_TIMEOUT_MS, openWebSocket, type WebSocketClient } from '../src/auth/ws-client';
@@ -7,6 +8,8 @@ import { OPCODE } from '../src/auth/ws-frames';
 import { accept, closePeers, serverFrame, startPeer, type Peer, type PeerOptions } from './ws-peer';
 
 const MARKER = 'SJ-MARKER-7f3a9c';
+/** How long a poll waits for what the peer or the client has been sent; vitest's default of 1 s is too short for a loaded CI runner. */
+const EVENT_WAIT_MS = 10_000;
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -172,13 +175,15 @@ describe('the handshake', () => {
   it('gives up the wait for the reply when it is aborted, and lets go of the socket', async () => {
     const peer = await startPeer({ reply: () => null });
     const stop = new AbortController();
-    let failure: string | undefined;
-    void openWebSocket(peer.url, silent, stop.signal).catch((error: Error) => (failure = error.message));
+    const attempt = openWebSocket(peer.url, silent, stop.signal).then(
+      () => 'connected',
+      (error: Error) => error.message,
+    );
     const connection = await peer.connected;
 
     stop.abort();
 
-    await expect.poll(() => failure).toBe('the connection failed');
+    expect(await attempt).toBe('the connection failed');
     await connection.gone;
   });
 
@@ -204,13 +209,13 @@ describe('the handshake', () => {
     stop.abort();
 
     expect(client.send('still here')).toBe(true);
-    await expect.poll(() => connection.frames.length).toBe(1);
+    await expect.poll(() => connection.frames.length, { timeout: EVENT_WAIT_MS }).toBe(1);
   });
 
   it('reads a frame that arrives in the same bytes as the reply', async () => {
     const { texts } = await connected({ after: textFrame('early') });
 
-    await expect.poll(() => texts).toEqual(['early']);
+    await expect.poll(() => texts, { timeout: EVENT_WAIT_MS }).toEqual(['early']);
   });
 });
 
@@ -226,14 +231,14 @@ describe('messages', () => {
 
     client.send(sent);
 
-    await expect.poll(() => texts).toEqual([sent]);
+    await expect.poll(() => texts, { timeout: EVENT_WAIT_MS }).toEqual([sent]);
     expect(connection.frames.map((frame) => [frame.opcode, frame.isMasked])).toEqual([[OPCODE.text, true]]);
   });
 
   it('a ping is answered with a pong that holds the same bytes', async () => {
     const { connection } = await connected({ after: serverFrame({ opcode: OPCODE.ping, payload: Buffer.from('are you there') }) });
 
-    await expect.poll(() => connection.frames.length).toBe(1);
+    await expect.poll(() => connection.frames.length, { timeout: EVENT_WAIT_MS }).toBe(1);
 
     expect(connection.frames[0]).toEqual({ opcode: OPCODE.pong, isMasked: true, payload: Buffer.from('are you there') });
   });
