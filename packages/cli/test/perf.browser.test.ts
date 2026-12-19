@@ -9,7 +9,7 @@ interface ReportFinding {
   status: string;
   gating: boolean;
   severity: string;
-  details?: { ruleId?: string };
+  details?: { ruleId?: string; band?: string };
 }
 
 const perfOf = (report: { findings: ReportFinding[] }) => report.findings.filter((f) => f.source === 'perf');
@@ -21,6 +21,10 @@ const SLOW_PAGE = page('<p>Loading</p><script>fetch("/api/slow").then((r) => r.t
 const BUILD_PAGE = page('<p>Loading</p><script>fetch("/api/slow").then((r) => r.text())</script>', '<script src="/head.js"></script>');
 /** One document and one fetch: two requests, over a budget of one. */
 const FETCH_PAGE = page('<p>Loading</p><script>fetch("/api/ok").then((r) => r.text())</script>');
+
+/** A page whose one image answers after 4.5 s: the page loads slowly and the image is a slow request. */
+const IMAGE_PAGE = page('<img src="/img" alt="pixel" width="1" height="1">');
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 describe('perf check on every page pass', () => {
   let server: TestServer;
@@ -34,6 +38,11 @@ describe('perf check on every page pass', () => {
         '/head.js': respond.text(200, '/* a blocking head script, no cache-control */', 'text/javascript'),
         '/api/slow': respond.delay(2500, respond.json(200, { ok: true })),
         '/api/ok': respond.json(200, { ok: true }),
+        '/slow-image': respond.html(IMAGE_PAGE),
+        '/img': respond.delay(4500, (_req, res) => {
+          res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=600', 'content-length': String(PNG.length) });
+          res.end(PNG);
+        }),
       },
     });
   });
@@ -98,6 +107,31 @@ describe('perf check on every page pass', () => {
     expect((await runCli(['run'], { cwd })).code).toBe(0);
     const { report } = await latestRun(cwd);
     expect(perfOf(report).map((f) => [f.details?.ruleId, f.status, f.gating])).toEqual([['slow-api', 'suppressed', false]]);
+  });
+
+  // The page's one image answers after 4.5 s, so each run waits for a real 4.5 s load (the limit under test is 3 s; there is
+  // nothing shorter to fake), and the two together take about 15 s with the CLI start-up: hence the timeout.
+  describe('a page that loads slowly', () => {
+    const slowConfig = ', perf: { slowWarnMs: 1000, slowFailMs: 3000 }';
+    const slowFindings = (report: { findings: ReportFinding[] }) =>
+      perfOf(report).filter((f) => String(f.details?.ruleId).startsWith('slow-') && f.details?.ruleId !== 'slow-api');
+
+    it('run exits 1 when a page takes longer than perf.slowFailMs to load', { timeout: 60_000 }, async () => {
+      const cwd = await project(spec('/slow-image'), slowConfig);
+      expect((await runCli(['run'], { cwd })).code).toBe(1);
+      const { report } = await latestRun(cwd);
+      // a report finding has no `target`: the rule and the band say which finding it is
+      expect(slowFindings(report).filter((f) => f.gating).map((f) => `${f.details?.ruleId} ${f.details?.band}`).sort()).toEqual(['slow-load fail', 'slow-request fail']);
+      expect(report.summary.gating).toBe(2);
+    });
+
+    it('the same run with --dev-server exits 0 and still reports both findings', { timeout: 60_000 }, async () => {
+      const cwd = await project(spec('/slow-image'), slowConfig);
+      expect((await runCli(['run', '--dev-server'], { cwd })).code).toBe(0);
+      const { report } = await latestRun(cwd);
+      expect(slowFindings(report).map((f) => [`${f.details?.ruleId} ${f.details?.band}`, f.gating]).sort()).toEqual([['slow-load fail', false], ['slow-request fail', false]]);
+      expect(report.summary.gating).toBe(0);
+    });
   });
 
   it('a plain page has no perf finding', async () => {

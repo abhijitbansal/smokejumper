@@ -1,8 +1,8 @@
 import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { redactText, type RequestLogEntry } from '@smokejumper/core';
+import { fingerprint, redactText, type RequestLogEntry } from '@smokejumper/core';
 import { DEFAULT_PERF, DEV_SERVER_SKIPPED, PERF_AUDITS, type PerfRuleId } from '@smokejumper/spec';
-import { auditBudgets, auditImages, auditRequests, auditUnusedJs, unusedBytes, type ImageSample } from '../src/perf-audits';
+import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample } from '../src/perf-audits';
 
 const e = (over: Partial<RequestLogEntry> = {}): RequestLogEntry => ({
   method: 'GET',
@@ -311,6 +311,45 @@ describe('auditRequests: slow-request', () => {
   });
   it('slow-request still reports with devServer', () => {
     expect(targets([own(12000)], { devServer: true })).toEqual(['slow-request fail GET /api/x']);
+  });
+});
+
+describe('slowLoadIssue', () => {
+  it.each<[number | null, string | null]>([
+    [null, null],
+    [0, null],
+    [5000, null],
+    [5001, 'slow-load warn'],
+    [10000, 'slow-load warn'],
+    [10001, 'slow-load fail'],
+  ])('slowLoadIssue(%s) has target %s', (ms, target) => expect(slowLoadIssue(ms, DEFAULT_PERF)?.target ?? null).toBe(target));
+
+  it('a warning words the time with one decimal and the limit it went over, and does not gate', () => {
+    const issue = slowLoadIssue(7000, DEFAULT_PERF)!;
+    expect(issue).toMatchObject({
+      ruleId: 'slow-load', severity: 'medium', band: 'warn', actual: 7000, threshold: 5000, unit: 'ms',
+      message: 'Page took 7.0 s to load (over 5 s)',
+    });
+    expect(issue.gates).toBeUndefined();
+  });
+
+  it('a failure is high, gates, and carries the fail limit', () => {
+    expect(slowLoadIssue(12000, DEFAULT_PERF)).toMatchObject({
+      ruleId: 'slow-load', severity: 'high', band: 'fail', gates: true, actual: 12000, threshold: 10000, unit: 'ms',
+      message: 'Page took 12.0 s to load (over 10 s)',
+    });
+  });
+
+  it('the band is part of the target, so a baselined warning does not cover a failure', () => {
+    const warn = slowLoadIssue(7000, DEFAULT_PERF)!;
+    const fail = slowLoadIssue(12000, DEFAULT_PERF)!;
+    expect(fingerprint('perf', '/p', warn.target)).not.toBe(fingerprint('perf', '/p', fail.target));
+  });
+
+  it('the limits move with the thresholds, and a half second shows in the message', () => {
+    const thresholds = { ...DEFAULT_PERF, slowWarnMs: 1000, slowFailMs: 2500 };
+    expect(slowLoadIssue(1500, thresholds)).toMatchObject({ target: 'slow-load warn', threshold: 1000, message: 'Page took 1.5 s to load (over 1 s)' });
+    expect(slowLoadIssue(3000, thresholds)).toMatchObject({ target: 'slow-load fail', threshold: 2500, message: 'Page took 3.0 s to load (over 2.5 s)' });
   });
 });
 

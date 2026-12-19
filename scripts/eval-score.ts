@@ -153,8 +153,8 @@ export function scoreRun(
   fullManifest: ManifestItem[],
   opts: ScoreOptions,
 ): Score {
-  // perf and security findings are advisory and scored apart (`scorePerf`, `scoreSecurity`): the gate sees neither them
-  // nor their manifest items
+  // perf and security findings are scored apart (`scorePerf`, `scoreSecurity`): the gate sees neither them nor their
+  // manifest items. A `slow-load` or `slow-request` finding can fail a run, but eval does not score gating.
   const report = { ...fullReport, findings: fullReport.findings.filter((f) => !ADVISORY_CHECKS.includes(f.source)) };
   const manifest = fullManifest.filter((i) => !ADVISORY_CHECKS.includes(i.check));
   const planted = manifest.filter((i) => i.expected === 'finding' && applicable(i, opts));
@@ -324,14 +324,15 @@ export const SECURITY_RULE_IDS: readonly string[] = [
   'server-disclosure',
 ];
 
-/** The checks whose findings never gate: each has a section of its own. */
+/** The checks scored in a section of their own, not by the gate. Eval scores whether a finding is raised, never whether it gates. */
 const ADVISORY_CHECKS: readonly string[] = [PERF_CHECK, SECURITY_CHECK];
 
 export type SecurityScore = PerfScore;
 
 /**
- * Scores the findings of one advisory check apart from the gate. A planted item is found by any non-suppressed finding
- * of the check that content-matches it: gating, status and viewports do not count, because the finding never gates.
+ * Scores the findings of one check apart from the gate. A planted item is found by any non-suppressed finding
+ * of the check that content-matches it: gating, status and viewports do not count, because this section scores that a
+ * finding is raised, not that it gates.
  * A false positive is a finding of the check that no planted item of the mode matches, on any route (clean controls
  * included).
  */

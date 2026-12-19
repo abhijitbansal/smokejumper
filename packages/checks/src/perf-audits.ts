@@ -254,6 +254,38 @@ function slowRequestIssue(located: Located, { thresholds, longRequests }: AuditO
 const slowRequest: Audit = (located, _all, opts) =>
   located.flatMap((one) => slowRequestIssue(one, opts) ?? []);
 
+/**
+ * `slow-load`: the page's own load time (`loadEventEnd` of its navigation, in whole ms), or null when it was not read. A
+ * time of 0 means the load had not ended, which is no measurement. Over `slowWarnMs` it warns; over `slowFailMs` it fails
+ * the run (the check decides whether a dev server lets it). The band is part of the target, so a baselined warning does
+ * not cover a later failure. Pure.
+ */
+export function slowLoadIssue(loadMs: number | null, thresholds: PerfThresholds): PerfIssue | null {
+  if (loadMs === null || loadMs <= 0) return null;
+  const { slowWarnMs, slowFailMs } = thresholds;
+  if (loadMs <= slowWarnMs) return null;
+  const base = { ruleId: 'slow-load', unit: 'ms', actual: loadMs } as const;
+  if (loadMs > slowFailMs) {
+    return {
+      ...base,
+      severity: 'high',
+      band: 'fail',
+      gates: true,
+      target: 'slow-load fail',
+      message: `Page took ${secondsOf(loadMs)} to load (over ${limitOf(slowFailMs)})`,
+      threshold: slowFailMs,
+    };
+  }
+  return {
+    ...base,
+    severity: 'medium',
+    band: 'warn',
+    target: 'slow-load warn',
+    message: `Page took ${secondsOf(loadMs)} to load (over ${limitOf(slowWarnMs)})`,
+    threshold: slowWarnMs,
+  };
+}
+
 const slowApi: Audit = (located, _all, opts) => {
   const { thresholds } = opts;
   const issues: PerfIssue[] = [];

@@ -1,6 +1,6 @@
 # Checks
 
-Nine code checks run on every page at every viewport, with no model. Eight of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` and `security` are advisory: no `perf` audit and no `security` finding fails a run.
+Nine code checks run on every page at every viewport, with no model. Eight of them produce findings; `vitals` records metrics only. Which findings fail a run is decided by these checks alone, and `perf` and `security` are advisory: no `security` finding fails a run, and no `perf` audit does, except `slow-load` over 10 s and a finished `slow-request` over 10 s to the app's own origin or an `apiOrigins` origin, which fail the run unless `--dev-server` is set ([perf](#perf)).
 
 ## How a page is checked
 
@@ -26,7 +26,7 @@ A check that throws becomes a warning in the report; it never stops the pass. Th
 | `a11y` | the axe impact: critical is critical, serious is high, moderate is medium, minor is low | critical and high only |
 | `broken-links` | medium | yes |
 | `vitals` | no findings | never |
-| `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never; a budget only with `perf.gateBudgets: true`, and not with `--dev-server` |
+| `perf` | info or low for an audit; medium for a [budget](specs.md#budgets) | an audit never, except `slow-load` over 10 s and a finished `slow-request` over 10 s to the app's own origin or an `apiOrigins` origin; a budget only with `perf.gateBudgets: true`; nothing with `--dev-server` |
 | `security` | info to high, by rule ([security](#security)) | never |
 
 A finding gates when its check marks it as gating, it is `new` (not suppressed and not in the baseline), and it does not come from a draft spec. One gating finding makes the run exit 1.
@@ -161,7 +161,7 @@ The metrics cover the time from navigation to the moment the checks measure the 
 
 ## perf
 
-Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget gates.
+Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The exception is the two time rules: `slow-load` (the page's `loadEventEnd`) and `slow-request` have severity `medium` over the warn limit and `high` over the fail limit, and over the fail limit (10 s by default, `perf.slowFailMs`) a `slow-load` finding, and a finished `slow-request` finding to the app's own origin or an `apiOrigins` origin, gates; with `--dev-server` they never gate. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget gates.
 
 Nine audits: six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
 

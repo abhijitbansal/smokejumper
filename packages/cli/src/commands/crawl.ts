@@ -144,7 +144,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .argument('<url>', 'start URL')
     .option('--max-pages <n>', 'stop after this many pages (default 50)')
     .option('--viewports <w,w>', 'viewport widths, comma-separated (default 375,768,1440)')
-    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS')
+    .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS, a slow page or request only warns')
     .option('--lighthouse', 'run Lighthouse on each route after the checks; needs the lighthouse package; never gates')
     .option('--json', 'print report.json on stdout')
     .option('--project', "use the project's specs, auth and baseline even when the URL is not the config baseURL")

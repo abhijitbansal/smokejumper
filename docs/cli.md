@@ -221,7 +221,8 @@ Options:
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
   --dev-server       the target is a dev server: duplicate requests do not gate,
                      the perf audits that measure the build are skipped, and the
-                     security check does not ask for a CSP or HSTS
+                     security check does not ask for a CSP or HSTS, a slow page
+                     or request only warns
   --lighthouse       run Lighthouse on each route after the checks; needs the
                      lighthouse package; never gates
   --json             print report.json on stdout
@@ -244,7 +245,7 @@ Crawls from `<url>` and runs every check on each page it finds, at each viewport
 - **Specs.** With a config and a URL on the config's origin (or with `--project`), the crawl reads the specs. A crawled path takes the route of the spec whose `route` equals it, else of the first spec whose pattern matches it, else the path itself; a matching spec also brings its suppressions, sign-in state and draft status. Invalid specs are skipped with a warning.
 - **Without a config,** the defaults apply: viewports 375, 768 and 1440, runs in `.smokejumper/runs/` and the baseline read from `smokejumper/baseline.json`, both relative to the working directory.
 - `--viewports 375,1440` sets the widths for this crawl: integers from 200 to 4000.
-- `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate, and the six `perf` audits that measure the build (`uncompressed-text`, `no-cache-static`, `large-js`, `unused-js`, `render-blocking`, `heavy-page`) are skipped, a budget never gates ([checks.md](checks.md#perf)), and the `security` check does not ask for a CSP or HSTS ([checks.md](checks.md#security)).
+- `--dev-server` marks the target as a development server: duplicate requests are reported but do not gate, and the six `perf` audits that measure the build (`uncompressed-text`, `no-cache-static`, `large-js`, `unused-js`, `render-blocking`, `heavy-page`) are skipped, a budget never gates ([checks.md](checks.md#perf)), `slow-load` and `slow-request` only warn however long the page or request takes, and the `security` check does not ask for a CSP or HSTS ([checks.md](checks.md#security)).
 - `--lighthouse` (or `lighthouse.enabled` in the config) runs Lighthouse on each page of the crawl after the checks, on the browser the crawl used; see [checks.md](checks.md#lighthouse-opt-in) for what it needs, what it writes and every case where it is skipped. It never gates. A crawl signed in with `--auth` or `crawl.auth` is not measured: each route gets `lighthouse: skipped <route>: its page is signed in, ...`, as a route that a spec signs in does.
 - **Signed in (D322).** `--auth <name>` (or `crawl.auth` in the config; the flag wins) crawls every page with that saved sign-in, a key of the config's `auth`, so the pages behind a login are checked instead of the login page. stderr says `crawling signed in as "<name>"` and `report.json` has `run.crawlAuth: "<name>"`. A page that a spec with its own `auth` covers is requested with that spec's sign-in; the crawl's is used for every other page. An unknown name exits 2 and lists the accepted ones (`--auth "x": unknown auth; accepted: user, admin`, or `no auth is configured`). A saved sign-in goes only to its own site: a URL on another origin than the config's `baseURL` is refused with `--auth` (exit 2, `--auth is refused: <origin> is not the origin of baseURL (<origin>), and a saved sign-in is only sent to its own site; pass --project if this URL is the project's own app`, before the state file is read), and runs anonymously when the config's `crawl.auth` is all that asks for it (the anonymous notice then ends ` (crawl.auth "<name>" is not used)`). With `--project` the crawl is not foreign and the sign-in applies, as a spec's `auth` does. A state file usually holds no cookie for another host: `prepareCrawl` reads the cookie domains of the file (and the origins of its `localStorage`; never a value), and when none reaches the start host stderr says `crawl: the saved sign-in "<name>" has no cookies for <origin>; pages there are requested without it` and the pages are requested without it (no `run.crawlAuth`). A state file that does not exist yet or is not JSON is not checked there; the run fails later as a spec's missing state file does. `baseline --crawl` honours `crawl.auth` through the same plan and has no `--auth` flag. A crawl that is signed in follows the [signed-in safety](#signed-in-safety) list. Limits: the app can log the session out or rotate it mid-crawl (the pages after that are sent to the login page and gate as `redirected-to-login`); the trace files hold the session cookie, so use a test account; a page that changes its own address after it loaded is not a finding in a signed-in crawl (a single-page app's client redirect), only a spec's `auth` turns on `redirected-elsewhere`.
 - `--json` prints `report.json` on stdout. The verdict line, up to 10 gating findings and the report path go to stderr either way.
@@ -346,7 +347,8 @@ Options:
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS
+                    security check does not ask for a CSP or HSTS, a slow page
+                    or request only warns
   --lighthouse      run Lighthouse on each route after the checks; needs the
                     lighthouse package; never gates
   --json            print report.json on stdout
@@ -370,7 +372,7 @@ Runs the checks for the specs: each spec's `url` (or its `route`) at each of its
 - `--spec <glob>` keeps the specs whose id (`checkout`) or file path (`smokejumper/specs/checkout.md`, relative to the config's directory) matches the glob, for example `--spec checkout` or `--spec 'checkout*'`. A glob that matches nothing exits 2 and lists the spec ids.
 - `--base-url <url>` replaces `baseURL` for this run (an `http://` or `https://` URL; trailing slashes are dropped).
 - A spec whose `auth` is not a key of the config's `auth` exits 2.
-- `--dev-server`: duplicate requests are reported but do not gate, the `perf` audits that measure the build are skipped ([checks.md](checks.md#perf)), and the `security` check does not ask for a CSP or HSTS ([checks.md](checks.md#security)).
+- `--dev-server`: duplicate requests are reported but do not gate, the `perf` audits that measure the build are skipped, and `slow-load` and `slow-request` only warn, however long the page or request takes ([checks.md](checks.md#perf)), and the `security` check does not ask for a CSP or HSTS ([checks.md](checks.md#security)).
 - `--lighthouse` (or `lighthouse.enabled` in the config) runs Lighthouse on each route after the checks, on the browser the run used; see [checks.md](checks.md#lighthouse-opt-in) for what it needs, what it writes and every case where it is skipped. It never gates. If the `lighthouse` package is not installed the run exits 2 before any browser starts, with the install line.
 - `--json` prints `report.json` on stdout; the verdict line goes to stderr either way.
 - `--run-id <name>` (or `SMOKEJUMPER_RUN_ID`) files the run under `<runsDir>/<name>/<id>/`, and the report's `run.runName` is the name (see [The run directory](#the-run-directory)). The name matches `/^[a-z0-9][a-z0-9._-]{0,63}$/` and is not `latest`, `latest.txt`, `.`, `..` or the shape of a run id; anything else exits 2 with that rule, before the config is read.
@@ -460,7 +462,8 @@ Options:
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS
+                    security check does not ask for a CSP or HSTS, a slow page
+                    or request only warns
   --prune           also drop the entries of routes this run did not visit (a
                     complete run only: not with --spec)
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs

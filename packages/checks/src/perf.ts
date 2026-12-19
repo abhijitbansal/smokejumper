@@ -2,7 +2,7 @@ import type { Page } from 'playwright';
 import { DEFAULT_PERF, matchesPathGlobs, parsePerfPattern, PERF_BUDGET_RULES, PERF_RULES, type Suppression } from '@smokejumper/spec';
 import { redactText, type CheckContext, type CheckPlugin, type CheckSession, type PerfFindingDetails, type RawFinding } from '@smokejumper/core';
 import { evalInPage } from './in-page';
-import { auditBudgets, auditImages, auditRequests, auditUnusedJs, unusedBytes, type ImageSample, type PerfIssue } from './perf-audits';
+import { auditBudgets, auditImages, auditRequests, auditUnusedJs, slowLoadIssue, unusedBytes, type ImageSample, type PerfIssue } from './perf-audits';
 import { readVitals, VITALS_INIT_SCRIPT, type VitalsReading } from './vitals-probe';
 
 /** The first `checks.perf.ignore` entry that names the issue's rule and, when it has a glob, matches the resource path. */
@@ -25,12 +25,14 @@ function toFinding(issue: PerfIssue, ctx: CheckContext): RawFinding {
     ...(issue.pending === true ? { pending: true as const } : {}),
     devServer: ctx.devServer,
   };
-  // an audit is advisory; a budget finding gates only when the run asks for it, and never on a dev server (D262)
+  // an audit is advisory; a budget finding gates only when the run asks for it, and a `slow-load` or `slow-request` over
+  // the fail limit (`issue.gates`) gates on its own; neither gates on a dev server (D262, D307)
   const isBudget = (PERF_BUDGET_RULES as readonly string[]).includes(issue.ruleId);
+  const gatesByRule = isBudget && ctx.perf?.gateBudgets === true;
   const finding: RawFinding = {
     checkId: 'perf',
     severity: issue.severity,
-    gating: isBudget && ctx.perf?.gateBudgets === true && !ctx.devServer,
+    gating: (gatesByRule || issue.gates === true) && !ctx.devServer,
     message: issue.message,
     target: issue.target,
     ...(issue.selector !== undefined ? { selector: issue.selector } : {}),
@@ -68,14 +70,21 @@ function readImages(_arg: null, cssPath: (el: Element) => string): ImageRead {
   return { images, viewportHeight: window.innerHeight, devicePixelRatio: window.devicePixelRatio };
 }
 
+/** Runs in the page: how long the load took, in whole ms (`loadEventEnd` of the navigation); 0 when the load has not ended. */
+function readLoadMs(): number {
+  const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[];
+  return Math.round(navigation?.loadEventEnd ?? 0);
+}
+
 const firstLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] ?? '';
 const ruleOrder = (issue: PerfIssue): number => PERF_RULES.indexOf(issue.ruleId);
 
 /**
- * Performance audits, advisory (never gating), and the budgets of the spec. This session reads the page pass's request
- * log, the images of the page and, at the widest viewport of a production build, the JavaScript coverage; with an
- * `lcpMs` or `cls` budget it also installs the vitals probe. A budget finding is `medium` and gates only under
- * `perf.gateBudgets` and not on a dev server. With no log it reports nothing and does not throw. A capability that
+ * Performance audits, advisory except for two rules, and the budgets of the spec. This session reads the page pass's
+ * request log, the images of the page, the load time of the page and, at the widest viewport of a production build, the
+ * JavaScript coverage; with an `lcpMs` or `cls` budget it also installs the vitals probe. A budget finding is `medium`
+ * and gates only under `perf.gateBudgets`. `slow-load` and `slow-request` over the fail limit gate on their own. Nothing
+ * gates on a dev server. With no log it reports nothing and does not throw. A capability that
  * fails (coverage already running, the page unreadable) is a warning: an advisory check must not turn a run into exit
  * 3 (D140).
  */
@@ -85,6 +94,7 @@ class PerfSession implements CheckSession {
   private probeInstalled = false;
   private vitals: VitalsReading | null = null;
   private imageRead: ImageRead | null = null;
+  private loadMs: number | null = null;
   private scripts: Array<{ url: string; sourceLength: number; unused: number }> = [];
 
   constructor(private readonly ctx: CheckContext) {}
@@ -119,6 +129,12 @@ class PerfSession implements CheckSession {
       this.imageRead = await evalInPage(page, readImages, null);
     } catch (e) {
       this.notes.push(`perf: images could not be read: ${firstLine(e)}`);
+    }
+    try {
+      this.loadMs = await evalInPage(page, readLoadMs, null);
+    } catch (e) {
+      // `needsPage` is false, so a page that cannot be read does not make the pass incomplete: it is a warning (D307)
+      this.notes.push(`perf: the load time could not be read: ${firstLine(e)}`);
     }
     if (this.probeInstalled) await this.collectVitals(page);
   }
@@ -169,6 +185,8 @@ class PerfSession implements CheckSession {
     });
     if (this.imageRead) issues.push(...auditImages(this.imageRead.images, log, { origin: this.ctx.origin, ...this.imageRead, thresholds }));
     issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, thresholds }));
+    const load = slowLoadIssue(this.loadMs, thresholds);
+    if (load) issues.push(load);
     const budgets = this.ctx.perf?.budgets;
     if (budgets) {
       issues.push(

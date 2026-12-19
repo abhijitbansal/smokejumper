@@ -134,7 +134,8 @@ Options:
   --viewports <w,w>  viewport widths, comma-separated (default 375,768,1440)
   --dev-server       the target is a dev server: duplicate requests do not gate,
                      the perf audits that measure the build are skipped, and the
-                     security check does not ask for a CSP or HSTS
+                     security check does not ask for a CSP or HSTS, a slow page
+                     or request only warns
   --lighthouse       run Lighthouse on each route after the checks; needs the
                      lighthouse package; never gates
   --json             print report.json on stdout
@@ -197,7 +198,8 @@ Options:
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS
+                    security check does not ask for a CSP or HSTS, a slow page
+                    or request only warns
   --lighthouse      run Lighthouse on each route after the checks; needs the
                     lighthouse package; never gates
   --json            print report.json on stdout
@@ -234,7 +236,8 @@ Options:
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     the perf audits that measure the build are skipped, and the
-                    security check does not ask for a CSP or HSTS
+                    security check does not ask for a CSP or HSTS, a slow page
+                    or request only warns
   --prune           also drop the entries of routes this run did not visit (a
                     complete run only: not with --spec)
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
