@@ -22,6 +22,33 @@ describe('summary: text from the report is one plain line', () => {
   });
 });
 
+describe('summary: the first line counts the run in one phrase (D310)', () => {
+  /** 35 routes at 3 widths and 2 flow passes, with 29 findings of which 9 gate. */
+  function wide(): Report {
+    const base = richReport();
+    const template = base.findings[0]!;
+    const pages: Page[] = [];
+    for (let r = 1; r <= 35; r++) {
+      for (const viewport of [375, 768, 1440]) pages.push({ route: `/r${r}`, url: `http://localhost:3100/r${r}`, viewport, kind: 'page', status: 200, durationMs: 5, metrics: {} });
+    }
+    pages.push({ route: '/r1', url: 'http://localhost:3100/r1', viewport: 1440, kind: 'flows', status: 200, durationMs: 5, metrics: {} });
+    pages.push({ route: '/r2', url: 'http://localhost:3100/r2', viewport: 1440, kind: 'flows', status: 200, durationMs: 5, metrics: {} });
+    const findings = Array.from({ length: 29 }, (_, i) => ({ ...template, id: `f${i}`, gating: i < 9, status: 'new' as const, route: '/r1' }));
+    return { ...base, pages, findings, summary: { ...base.summary, exitCode: 1, pages: pages.length, findings: 29, gating: 9, new: 29, baseline: 0, suppressed: 0 } };
+  }
+
+  it('says routes, screen sizes, checks and user journeys, and "fail the run" for the findings that gate', () => {
+    const first = lines(summary(wide(), '/r/report.html', {}))[0];
+    expect(first).toBe('smokejumper FAIL (exit 1): 35 routes at 3 screen sizes = 105 checks, plus 2 user journeys; 29 findings (9 fail the run, 0 suppressed, 0 baseline)');
+  });
+
+  it('does not count a pass skipped for time as a check', () => {
+    const report = wide();
+    const pages = report.pages.map((p, i) => (i === 0 ? { ...p, skipped: 'time' as const } : p));
+    expect(lines(summary({ ...report, pages }, '/r/report.html', {}))[0]).toContain(': 35 routes at 3 screen sizes, 104 checks, plus 2 user journeys; ');
+  });
+});
+
 describe('summary: why a run is INCOMPLETE (exit 3)', () => {
   /** A report that exits 3: nothing gates, and `over` says what was left unfinished. */
   function incomplete(over: { skipped?: boolean; incomplete?: string[]; budgetExhausted?: boolean; needModel?: number }): Report {

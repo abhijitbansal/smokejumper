@@ -86,7 +86,7 @@ describe('renderMarkdown', () => {
         '<!-- smokejumper:report -->',
         '## smokejumper: FAIL',
         '',
-        '**1 gating finding.** Run against http://​localhost:3100: 6 page passes, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
+        '**1 gating finding.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 3 findings (2 new, 1 baseline, 0 suppressed). Model: 2 calls, 0.0042 USD.',
         '',
         'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
         '',
@@ -153,7 +153,7 @@ describe('renderMarkdown', () => {
   it('headlines FAIL and counts the gating findings when any finding gates', () => {
     const md = renderMarkdown(report([make(1), make(2)]));
     expect(md.split('\n')[1]).toBe('## smokejumper: FAIL');
-    expect(md).toContain('\n**2 gating findings.** Crawl of http://​localhost:3100: 1 page pass, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
+    expect(md).toContain('\n**2 gating findings.** Crawl of http://​localhost:3100: 1 route at 1 screen size = 1 check, 2 findings (2 new, 0 baseline, 0 suppressed).\n');
   });
 
   it('headlines PASS when nothing gates, and still lists new findings that do not gate', () => {
@@ -201,6 +201,19 @@ describe('renderMarkdown', () => {
     const base = report([]);
     const md = renderMarkdown({ ...base, summary: { ...base.summary, exitCode: 2 } });
     expect(md).toContain('\n**No gating findings, but the run stopped early after an error (see the warnings).** ');
+  });
+
+  it('counts the run in the one phrase: routes, screen sizes, checks and user journeys, never "page passes" (D310)', () => {
+    const base = report([finding({ gating: true })]);
+    const pages: Report['pages'] = [];
+    for (let r = 1; r <= 35; r++) {
+      for (const viewport of [375, 768, 1440]) pages.push({ ...base.pages[0]!, route: `/r${r}`, url: `http://localhost:3100/r${r}`, viewport });
+    }
+    pages.push({ ...base.pages[0]!, route: '/r1', kind: 'flows', viewport: 1440 }, { ...base.pages[0]!, route: '/r2', kind: 'flows', viewport: 1440 });
+    const md = renderMarkdown({ ...base, pages, summary: { ...base.summary, pages: pages.length } });
+    expect(md).toContain('35 routes at 3 screen sizes = 105 checks, plus 2 user journeys, 1 finding (');
+    expect(md).not.toContain('page passes');
+    expect(md).not.toContain('107');
   });
 
   it('a crash outranks a gating finding in the headline, since the verdict is not complete', () => {

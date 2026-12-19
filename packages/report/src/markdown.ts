@@ -1,4 +1,4 @@
-import { redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { countPhrase, countRun, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
@@ -303,7 +303,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
     lead = `**No gating findings, but ${joinCauses(incompleteCauses(report))}.**`;
   }
   const mode = report.run.mode === 'crawl' ? 'Crawl of' : 'Run against';
-  let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${plural(s.pages, 'page pass', 'page passes')}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
+  let summary = `${lead} ${mode} ${cell(report.run.baseURL)}: ${countPhrase(countRun(report))}, ${plural(s.findings, 'finding')} (${s.new} new, ${s.baseline} baseline, ${s.suppressed} suppressed).`;
   if (s.modelCalls > 0) summary += ` Model: ${plural(s.modelCalls, 'call')}, ${s.costUsd.toFixed(4)} USD.`;
   blocks.push([summary]);
   if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);

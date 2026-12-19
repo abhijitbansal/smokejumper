@@ -78,5 +78,6 @@ export {
   type SkippedPaths,
   type StoppedNavigationWatch,
 } from './destructive-paths';
+export { countPhrase, countRun, type RunCounts } from './run-counts';
 export { executeRun } from './run';
 export { runFlowPass, type FlowPassInput, type FlowPassResult } from './flow-pass';

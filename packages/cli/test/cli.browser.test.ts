@@ -547,7 +547,7 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
       expect(progressLines(quiet.stderr)).toEqual([]);
       const lines = quiet.stderr.trim().split('\n');
       expect(lines).toHaveLength(2);
-      expect(lines[0]).toMatch(/^smokejumper FAIL \(exit 1\): 6 pages, \d+ findings/);
+      expect(lines[0]).toMatch(/^smokejumper FAIL \(exit 1\): 3 routes at 2 screen sizes = 6 checks; \d+ findings \(\d+ fail the run,/);
       expect(lines[1]).toMatch(/^report: .*report\.html$/);
     });
 

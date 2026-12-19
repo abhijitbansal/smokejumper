@@ -16,6 +16,8 @@ import {
   apiContextOptions,
   buildReport,
   createAuthStates,
+  countPhrase,
+  countRun,
   createRunDir,
   DEFAULT_EXCLUDES,
   executeRun,
@@ -242,7 +244,7 @@ export function summary(report: Report, reportPath: string, opts: GlobalOptions)
   const s = report.summary;
   const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
   const lines = [
-    `smokejumper ${verdict} (exit ${s.exitCode}): ${s.pages} pages, ${s.findings} findings (${s.gating} gating, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
+    `smokejumper ${verdict} (exit ${s.exitCode}): ${countPhrase(countRun(report))}; ${s.findings} findings (${s.gating} fail the run, ${s.suppressed} suppressed, ${s.baseline} baseline)`,
   ];
   const needModel = s.flows.needModel ?? 0;
   const flaky = s.flows.flaky ?? 0;
@@ -483,7 +485,7 @@ export async function failWithPartialReport(
 ): Promise<never> {
   try {
     await writeReportFiles(runDir, report, draftTexts, specsDir, extras);
-    io.err(`partial report (${report.summary.pages} page passes before the run stopped): ${join(runDir, 'report.html')}\n`);
+    io.err(`partial report (${countPhrase(countRun(report))} before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {
     io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);
   }

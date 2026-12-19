@@ -384,7 +384,7 @@ describe('smokejumper comment: drafts of new routes', () => {
         MARKER,
         '## smokejumper: PASS',
         '',
-        '**No gating findings.** Run against http://​localhost:3100: 1 page pass, 1 finding (1 new, 0 baseline, 0 suppressed).',
+        '**No gating findings.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 1 finding (1 new, 0 baseline, 0 suppressed).',
         '',
         '| Gates | Severity | Check | Route | Viewports | Finding | Element or request |',
         '| --- | --- | --- | --- | --- | --- | --- |',
