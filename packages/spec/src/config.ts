@@ -84,8 +84,10 @@ export interface SmokejumperConfig {
   /**
    * Thresholds of the `perf` check's audits; each is a number above 0 (`unusedJsPercent` at most 100). `gateBudgets`
    * (default false) makes a budget finding of an approved spec gate; timing budgets are noisy, so it is opt-in.
+   * `slowFailMs` must be greater than `slowWarnMs`. `longRequests` (at most 50) are pathname globs, each starting with
+   * `/`, of requests that are meant to be long (polling, event streams): `slow-request` does not report them.
    */
-  perf?: Partial<PerfThresholds> & { gateBudgets?: boolean };
+  perf?: Partial<PerfThresholds> & { gateBudgets?: boolean; longRequests?: string[] };
   /**
    * Opt-in Lighthouse on each route, after the checks (`--lighthouse` also turns it on). It needs the `lighthouse`
    * package, uses one form factor (default `mobile`) and never gates.
@@ -118,7 +120,7 @@ export interface ResolvedConfig {
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
   checks: { security: { enabled: boolean; rules: SecurityRuleSwitches } };
-  perf: PerfThresholds & { gateBudgets: boolean };
+  perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
   runsDir: string;
   concurrency: number;
@@ -157,6 +159,8 @@ const TOP_KEYS = [
   'runsDir',
   'concurrency',
 ] as const;
+/** The most entries `perf.longRequests` takes. */
+const MAX_LONG_REQUESTS = 50;
 const NESTED_KEYS: Record<string, readonly string[]> = {
   http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
@@ -167,7 +171,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
   checks: ['security'],
-  perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets'],
+  perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
 };
 
@@ -393,7 +397,10 @@ const ConfigSchema = z.object({
       lazyImageMinKb: z.number().positive().default(DEFAULT_PERF.lazyImageMinKb),
       unusedJsPercent: z.number().positive().max(100).default(DEFAULT_PERF.unusedJsPercent),
       unusedJsMinKb: z.number().positive().default(DEFAULT_PERF.unusedJsMinKb),
+      slowWarnMs: z.number().positive().default(DEFAULT_PERF.slowWarnMs),
+      slowFailMs: z.number().positive().default(DEFAULT_PERF.slowFailMs),
       gateBudgets: z.boolean().default(false),
+      longRequests: z.array(z.string()).max(MAX_LONG_REQUESTS).default([]),
     })
     .prefault({}),
   lighthouse: z
@@ -470,6 +477,13 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
   }
   const warnings: string[] = [];
   const v = result.data;
+  if (v.perf.slowFailMs <= v.perf.slowWarnMs) {
+    throw new ConfigError(`${where}: invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (${v.perf.slowWarnMs})`);
+  }
+  const badLongRequest = v.perf.longRequests.find((entry) => !entry.startsWith('/'));
+  if (badLongRequest !== undefined) {
+    throw new ConfigError(`${where}: invalid config key "perf.longRequests": "${badLongRequest}" must be a path glob that starts with /`);
+  }
   const crawlAuth = v.crawl.auth;
   if (crawlAuth !== undefined && !Object.hasOwn(v.auth, crawlAuth)) {
     const names = Object.keys(v.auth);

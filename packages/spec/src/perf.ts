@@ -9,6 +9,8 @@ export const PERF_AUDITS = [
   'render-blocking',
   'lazy-offscreen',
   'unused-js',
+  'slow-load',
+  'slow-request',
 ] as const;
 export type PerfAuditId = (typeof PERF_AUDITS)[number];
 
@@ -16,7 +18,7 @@ export type PerfAuditId = (typeof PERF_AUDITS)[number];
 export const PERF_BUDGET_RULES = ['budget-lcp', 'budget-cls', 'budget-transfer', 'budget-requests'] as const;
 export type PerfRuleId = PerfAuditId | (typeof PERF_BUDGET_RULES)[number];
 
-/** Every rule id: the nine audits, then the four budget rules. */
+/** Every rule id: the eleven audits, then the four budget rules. */
 export const PERF_RULES: readonly PerfRuleId[] = [...PERF_AUDITS, ...PERF_BUDGET_RULES];
 
 /** Skipped with `--dev-server`: these measure the build, and a dev server serves unminified, uncompressed, uncached files. */
@@ -47,6 +49,10 @@ export interface PerfThresholds {
   unusedJsPercent: number;
   /** The unused bytes, not the file size, must exceed this. */
   unusedJsMinKb: number;
+  /** `slow-load` and `slow-request` warn at this many ms (a time to load or a request duration); must be less than `slowFailMs`. */
+  slowWarnMs: number;
+  /** `slow-load` and `slow-request` gate at this many ms; must be greater than `slowWarnMs`. */
+  slowFailMs: number;
 }
 
 export const DEFAULT_PERF: PerfThresholds = {
@@ -60,6 +66,8 @@ export const DEFAULT_PERF: PerfThresholds = {
   lazyImageMinKb: 10,
   unusedJsPercent: 60,
   unusedJsMinKb: 250,
+  slowWarnMs: 5000,
+  slowFailMs: 10000,
 };
 
 /** A spec's `budgets` key: a limit per route. Each is checked as "strictly greater than"; a key left out is not checked. */

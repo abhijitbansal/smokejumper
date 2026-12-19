@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { prepareCrawl, type CrawlOptions } from '../src/commands/crawl';
 import { stateCoversOrigin } from '../src/commands/crawl-auth';
-import type { ExecuteArgs } from '../src/commands/shared';
+import { planPerf, type ExecuteArgs } from '../src/commands/shared';
 import { fakeIo } from './fake-io';
 import { tempProject } from './helpers';
 
@@ -29,13 +29,15 @@ interface ProjectSpec {
   storageOrigins?: string[];
   /** written as the state file instead of JSON built from the two above */
   rawState?: string;
+  /** the config's `perf` section */
+  perf?: object;
 }
 
 /** A project directory with a config (plain `.mjs`, no CLI link needed) and, per auth name, a state file. */
 async function projectWith(p: ProjectSpec = {}): Promise<string> {
   const names = p.auth ?? [];
   const auth = Object.fromEntries(names.map((n) => [n, { storageState: `.auth/${n}.json` }]));
-  const config = { baseURL: BASE, ...(names.length > 0 ? { auth } : {}), ...(p.crawlAuth !== undefined ? { crawl: { auth: p.crawlAuth } } : {}) };
+  const config = { baseURL: BASE, ...(names.length > 0 ? { auth } : {}), ...(p.crawlAuth !== undefined ? { crawl: { auth: p.crawlAuth } } : {}), ...(p.perf !== undefined ? { perf: p.perf } : {}) };
   const files: Record<string, string> = { 'smokejumper.config.mjs': `export default ${JSON.stringify(config)};\n` };
   for (const n of names) {
     if (p.rawState !== undefined) files[`.auth/${n}.json`] = p.rawState;
@@ -59,6 +61,15 @@ const planOf = (r: { result: ExecuteArgs | number }): ExecuteArgs => {
   if (typeof r.result === 'number') throw new Error(`prepareCrawl exited ${r.result}`);
   return r.result;
 };
+
+describe('perf.longRequests in a crawl', () => {
+  it('reaches the plan of a crawl with no spec, apart from the thresholds', async () => {
+    const r = await prepare(`${BASE}/`, {}, await projectWith({ perf: { longRequests: ['/api/poll/**'] } }));
+    const plan = planPerf(planOf(r).config.perf);
+    expect(plan).toMatchObject({ longRequests: ['/api/poll/**'] });
+    expect(plan.thresholds).not.toHaveProperty('longRequests');
+  });
+});
 
 describe('crawl --auth', () => {
   it('exits 2 and lists the accepted names for an unknown auth', async () => {

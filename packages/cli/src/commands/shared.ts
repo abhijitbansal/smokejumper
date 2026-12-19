@@ -36,6 +36,7 @@ import {
   type Logger,
   type Report,
   type RunOutcome,
+  type RunPlan,
   type SpecTarget,
 } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
@@ -326,6 +327,15 @@ async function addLighthouse(input: {
   }
 }
 
+/**
+ * The `perf` part of the run plan. `gateBudgets` and `longRequests` are run options, not thresholds of an audit:
+ * the plan keeps them apart from the thresholds.
+ */
+export function planPerf(perf: ResolvedConfig['perf']): NonNullable<RunPlan['perf']> {
+  const { gateBudgets, longRequests, ...thresholds } = perf;
+  return { thresholds, gateBudgets, longRequests };
+}
+
 export async function buildRunReport(
   args: ExecuteArgs,
   opts: { useBaseline: boolean },
@@ -334,8 +344,6 @@ export async function buildRunReport(
   const log = cli.quiet ? silentLogger : logger(io, cli);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
-  // `gateBudgets` is a run option, not a threshold of an audit: the plan keeps the two apart
-  const { gateBudgets, ...thresholds } = config.perf;
   // Lighthouse is imported before the reachability check and before any browser starts: a missing package is an exit 2 up front.
   // `baseline` records findings, which Lighthouse never makes, so it never runs it.
   const lighthouseOn = args.command !== 'baseline' && (cli.lighthouse === true || config.lighthouse.enabled);
@@ -371,7 +379,7 @@ export async function buildRunReport(
         http: config.http,
         apiOrigins: config.apiOrigins,
         capture: config.capture,
-        perf: { thresholds, gateBudgets },
+        perf: planPerf(config.perf),
         security: { rules: config.checks.security.rules },
         devServer: cli.devServer === true,
         runDir,

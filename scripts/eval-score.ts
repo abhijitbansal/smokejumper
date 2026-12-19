@@ -282,7 +282,7 @@ export function lintManifest(manifest: ManifestItem[]): string[] {
 
 export const PERF_CHECK = 'perf';
 
-/** The rule ids of `packages/spec/src/perf.ts` (`PERF_RULES`; a test keeps them equal): nine audits, then four budgets. Scripts do not import from `packages/`. */
+/** The rule ids of `packages/spec/src/perf.ts` (`PERF_RULES`; a test keeps them equal): eleven audits, then four budgets. Scripts do not import from `packages/`. */
 export const PERF_RULE_IDS = [
   'oversized-image',
   'uncompressed-text',
@@ -293,6 +293,8 @@ export const PERF_RULE_IDS = [
   'render-blocking',
   'lazy-offscreen',
   'unused-js',
+  'slow-load',
+  'slow-request',
   'budget-lcp',
   'budget-cls',
   'budget-transfer',

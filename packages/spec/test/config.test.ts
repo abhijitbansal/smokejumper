@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { availableParallelism } from 'node:os';
-import { applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, loadConfig, parseHeaderLines, resolveConfig } from '../src/index';
+import { applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, DEV_SERVER_SKIPPED, loadConfig, parseHeaderLines, perfPatternProblem, resolveConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
@@ -44,7 +44,10 @@ describe('resolveConfig', () => {
       lazyImageMinKb: 10,
       unusedJsPercent: 60,
       unusedJsMinKb: 250,
+      slowWarnMs: 5000,
+      slowFailMs: 10000,
       gateBudgets: false,
+      longRequests: [],
     });
     const over = resolve({ perf: { slowApiMs: 2500 } }).perf;
     expect(over.slowApiMs).toBe(2500);
@@ -61,7 +64,7 @@ describe('resolveConfig', () => {
 
   it('rejects an unknown perf key, a zero, a negative and a percent above 100; accepts 100', () => {
     expect(() => resolve({ perf: { largeJsKB: 1 } })).toThrow(
-      /unknown config key "perf\.largeJsKB"; accepted keys: oversizedImageRatio, oversizedImageMinKb, uncompressedTextMinKb, largeJsKb, heavyPageKb, slowApiMs, renderBlockingCssKb, lazyImageMinKb, unusedJsPercent, unusedJsMinKb, gateBudgets/,
+      /unknown config key "perf\.largeJsKB"; accepted keys: oversizedImageRatio, oversizedImageMinKb, uncompressedTextMinKb, largeJsKb, heavyPageKb, slowApiMs, renderBlockingCssKb, lazyImageMinKb, unusedJsPercent, unusedJsMinKb, slowWarnMs, slowFailMs, gateBudgets, longRequests/,
     );
     expect(() => resolve({ perf: { slowApiMs: 0 } })).toThrow(/invalid config key "perf\.slowApiMs"/);
     expect(() => resolve({ perf: { largeJsKb: -5 } })).toThrow(/invalid config key "perf\.largeJsKb"/);
@@ -160,6 +163,69 @@ describe('resolveConfig', () => {
     expect(() => resolveConfig({ baseURL: 'http://x', concurrency: 99 }, '/r', null)).toThrow(/concurrency/);
     expect(() => resolveConfig({ baseURL: 'http://x', crawl: { sameOrigin: false } }, '/r', null)).toThrow(/sameOrigin/);
     expect(() => resolveConfig('x', '/r', null)).toThrow(ConfigError);
+  });
+});
+
+describe('perf.slowWarnMs, perf.slowFailMs and perf.longRequests (slow-load and slow-request)', () => {
+  it('resolveConfig defaults the slow thresholds to 5 s and 10 s', () => {
+    const c = resolve({});
+    expect([c.perf.slowWarnMs, c.perf.slowFailMs]).toEqual([5000, 10000]);
+  });
+  it('resolveConfig refuses slowFailMs that is not greater than slowWarnMs', () => {
+    expect(() => resolve({ perf: { slowWarnMs: 8000, slowFailMs: 8000 } })).toThrow(
+      'invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (8000)',
+    );
+    expect(() => resolve({ perf: { slowWarnMs: 9000, slowFailMs: 8000 } })).toThrow(
+      'invalid config key "perf.slowFailMs": must be greater than perf.slowWarnMs (9000)',
+    );
+  });
+  it('resolveConfig accepts slowFailMs one above slowWarnMs', () => {
+    expect(resolve({ perf: { slowWarnMs: 8000, slowFailMs: 8001 } }).perf.slowFailMs).toBe(8001);
+  });
+  it('the cross-field check compares against the default of the key left out', () => {
+    // slowFailMs alone, below the default slowWarnMs of 5000
+    expect(() => resolve({ perf: { slowFailMs: 4000 } })).toThrow('must be greater than perf.slowWarnMs (5000)');
+    // slowWarnMs alone, above the default slowFailMs of 10000
+    expect(() => resolve({ perf: { slowWarnMs: 12000 } })).toThrow('must be greater than perf.slowWarnMs (12000)');
+  });
+  it('resolveConfig refuses a zero or negative slow threshold', () => {
+    expect(() => resolve({ perf: { slowWarnMs: 0 } })).toThrow(/invalid config key "perf\.slowWarnMs"/);
+    expect(() => resolve({ perf: { slowFailMs: -1 } })).toThrow(/invalid config key "perf\.slowFailMs"/);
+  });
+  it('resolveConfig keeps perf.longRequests and defaults it to an empty list', () => {
+    expect(resolve({}).perf.longRequests).toEqual([]);
+    expect(resolve({ perf: { longRequests: ['/api/poll/**', '/events'] } }).perf.longRequests).toEqual(['/api/poll/**', '/events']);
+  });
+  it('resolveConfig refuses a perf.longRequests entry that is not a path glob', () => {
+    expect(() => resolve({ perf: { longRequests: ['api/poll'] } })).toThrow(
+      'invalid config key "perf.longRequests": "api/poll" must be a path glob that starts with /',
+    );
+    expect(() => resolve({ perf: { longRequests: ['/ok', ''] } })).toThrow(
+      'invalid config key "perf.longRequests": "" must be a path glob that starts with /',
+    );
+  });
+  it('resolveConfig refuses a perf.longRequests that is not a list of strings', () => {
+    expect(() => resolve({ perf: { longRequests: '/events' } })).toThrow(/invalid config key "perf\.longRequests"/);
+    expect(() => resolve({ perf: { longRequests: [1] } })).toThrow(/invalid config key "perf\.longRequests/);
+  });
+  it('resolveConfig accepts 50 perf.longRequests entries and refuses 51', () => {
+    const entries = (n: number) => Array.from({ length: n }, (_, i) => `/p${i}`);
+    expect(resolve({ perf: { longRequests: entries(50) } }).perf.longRequests).toHaveLength(50);
+    expect(() => resolve({ perf: { longRequests: entries(51) } })).toThrow(/invalid config key "perf\.longRequests"/);
+  });
+  it('an unknown perf key lists longRequests among the accepted keys', () => {
+    expect(() => resolve({ perf: { longRequest: [] } })).toThrow(/accepted keys: .*gateBudgets, longRequests/);
+  });
+  it('checks.perf.ignore accepts the two slow rule ids, bare or with a path glob', () => {
+    for (const rule of ['slow-load', 'slow-request']) {
+      expect(perfPatternProblem(rule)).toBeNull();
+      expect(perfPatternProblem(`${rule} /reports/**`)).toBeNull();
+    }
+    expect(perfPatternProblem('slow-nothing')).toMatch(/unknown perf rule "slow-nothing"/);
+  });
+  it('the slow audits are not skipped on a dev server', () => {
+    expect(DEV_SERVER_SKIPPED).not.toContain('slow-load');
+    expect(DEV_SERVER_SKIPPED).not.toContain('slow-request');
   });
 });
 

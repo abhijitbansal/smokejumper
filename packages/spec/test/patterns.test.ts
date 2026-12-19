@@ -178,7 +178,7 @@ describe('checks.perf.ignore patterns', () => {
     ['large-js **', `"large-js **": ${BLANKET_REASON}`],
     [
       'big-js /a',
-      '"big-js /a": unknown perf rule "big-js"; accepted: oversized-image, uncompressed-text, no-cache-static, large-js, heavy-page, slow-api, render-blocking, lazy-offscreen, unused-js, budget-lcp, budget-cls, budget-transfer, budget-requests',
+      '"big-js /a": unknown perf rule "big-js"; accepted: oversized-image, uncompressed-text, no-cache-static, large-js, heavy-page, slow-api, render-blocking, lazy-offscreen, unused-js, slow-load, slow-request, budget-lcp, budget-cls, budget-transfer, budget-requests',
     ],
   ])('perfPatternProblem(%j)', (pattern, expected) => expect(perfPatternProblem(pattern)).toBe(expected));
 });

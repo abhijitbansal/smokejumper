@@ -108,7 +108,7 @@ describe('buildReportExtras', () => {
   it('adds the spec and perf facts it is given, and neither key without them', async () => {
     const { dir, report } = await twoPageRun();
     const spec = specOf('a', 'route: /a\npurpose: Show A.\nbudgets:\n  lcpMs: 2000');
-    const perf = { ...DEFAULT_PERF, gateBudgets: true };
+    const perf = { ...DEFAULT_PERF, gateBudgets: true, longRequests: [] };
     const given = await buildReportExtras(dir, report, { specs: [spec], perf });
     expect(given.specs).toEqual([{ route: '/a', purpose: 'Show A.', budgets: { lcpMs: 2000 } }]);
     expect(given.perf).toEqual({ heavyPageKb: 3072, gateBudgets: true });
@@ -221,8 +221,8 @@ describe('specFacts', () => {
 
 describe('perfFacts', () => {
   it('reads the page-weight threshold and the gate switch', () => {
-    expect(perfFacts({ ...DEFAULT_PERF, gateBudgets: false })).toEqual({ heavyPageKb: 3072, gateBudgets: false });
-    expect(perfFacts({ ...DEFAULT_PERF, heavyPageKb: 500, gateBudgets: true })).toEqual({ heavyPageKb: 500, gateBudgets: true });
+    expect(perfFacts({ ...DEFAULT_PERF, gateBudgets: false, longRequests: [] })).toEqual({ heavyPageKb: 3072, gateBudgets: false });
+    expect(perfFacts({ ...DEFAULT_PERF, heavyPageKb: 500, gateBudgets: true, longRequests: [] })).toEqual({ heavyPageKb: 500, gateBudgets: true });
   });
 });
 
