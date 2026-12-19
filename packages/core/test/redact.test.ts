@@ -394,6 +394,9 @@ describe('redactText', () => {
     ['a password holding all three', 'https://ci:a/b?c#d@host/x', 'https://REDACTED@host/x'],
     ['a password holding a slash, a host with a port and a query', 'https://ci:p/w@host.test:3000/x?a=1', 'https://REDACTED@host.test:3000/x?a=1'],
     ['a password holding a slash, inside a sentence', 'Run against https://ci:p/w@preview.example.com. Done', 'Run against https://REDACTED@preview.example.com. Done'],
+    ['a password holding a slash, a host with an underscore and a port', 'postgres://u:pa/ss@my_db:5432/x', 'postgres://REDACTED@my_db:5432/x'],
+    ['a password holding a slash, an IPv6 host with a port', 'https://ci:pa/ss@[::1]:3000/x', 'https://REDACTED@[::1]:3000/x'],
+    ['a password holding an at sign and a slash: only the part up to the slash, a documented limit (D302)', 'https://ci:p@s/w@host/x', 'https://REDACTED@s/w@host/x'],
     ['a password holding a slash, in a quoted attribute', '<a href="https://ci:p/w@host/x">go</a>', '<a href="https://REDACTED@host/x">go</a>'],
     ['a password holding a slash, in a value that is percent-encoded', 'http://h/login?next=https%3A%2F%2Fci%3Apa%2Fss%40host%2Fx', 'http://h/login?next=REDACTED'],
   ])('redacts user info: %s',(_name, input, expected) => {
