@@ -234,6 +234,17 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(exit3).toMatch(/own model[^\n]*(does|do) not run flows/i);
   });
 
+  it('the skill asks before --origin and before --default-port, and names the risk of each', () => {
+    const { body } = loadSkill();
+    const start = body.indexOf('## Sign-in');
+    expect(start).toBeGreaterThanOrEqual(0);
+    const signIn = body.slice(start, body.indexOf('\n## ', start + 1));
+    expect(signIn).toContain('ask the user before adding `--origin`');
+    expect(signIn).toContain('can sign in to every app behind it');
+    expect(signIn).toContain("Add `--default-port` only after the user's yes");
+    expect(signIn).toContain('no Allow dialog');
+  });
+
   it('stays under 120 lines', () => {
     const { raw } = loadSkill();
     expect(raw.trimEnd().split('\n').length).toBeLessThan(120);

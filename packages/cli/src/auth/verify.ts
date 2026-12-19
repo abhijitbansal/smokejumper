@@ -20,8 +20,8 @@ export type VerifyOutcome =
 /** The outcomes that neither pass nor refuse a sign-in. */
 export type NotConfirmed = Extract<VerifyOutcome, { kind: 'skipped' | 'unconfirmed' }>;
 
-/** The same bound a page pass puts on network idle. */
-const NETWORK_IDLE_MS = 5000;
+/** The same bound a page pass puts on network idle. The preflight of `auth from-chrome` waits as long. */
+export const NETWORK_IDLE_MS = 5000;
 /** HTTP statuses of the checked page that say the state does not sign in. */
 const DENIED: ReadonlySet<number> = new Set([401, 403]);
 /** From here on an answer is an error: it does not say whether the state signs in, so it passes nothing. */

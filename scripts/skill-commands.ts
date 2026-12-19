@@ -11,7 +11,7 @@ export interface CommandHelp {
 export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   init: 'Run once per project, from the app folder. It never overwrites a file, so running it again is safe.',
   'auth from-chrome':
-    "Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential). `--origin` adds an origin. `--default-port` only after the user's yes: that browser may copy with no Allow dialog.",
+    "Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential). `--origin` for a host the CLI names and `--default-port` (no Allow dialog may show): only after the user's yes.",
   'auth login':
     'Opens a browser window for the user to sign in by hand and saves the state when they close it. For sites that refuse copied cookies. Needs a display: it exits 2 in CI.',
   crawl:

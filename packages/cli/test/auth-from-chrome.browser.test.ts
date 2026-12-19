@@ -69,11 +69,12 @@ async function seed(origin: string, key: string, value: string): Promise<void> {
   await tab.close();
 }
 
-async function project(server: TestServer): Promise<string> {
+/** `extra`: more keys of the config (`http: { ... }, `), written before `auth`. */
+async function project(server: TestServer, extra = ''): Promise<string> {
   const cwd = await makeTempDir('sj-auth-');
   await writeFile(
     join(cwd, 'smokejumper.config.mjs'),
-    `export default { baseURL: '${server.url}/app', auth: { user: { storageState: '.auth/user.json' } } };\n`,
+    `export default { baseURL: '${server.url}/app', ${extra}auth: { user: { storageState: '.auth/user.json' } } };\n`,
   );
   return cwd;
 }
@@ -138,8 +139,8 @@ describe('auth from-chrome against a real browser', () => {
     expect(result.stderr).toContain(ALLOW_PROMPT);
     expect(result.stderr).toContain(TURN_OFF_HINT);
     expect(result.stdout + result.stderr).not.toContain(MARKER);
-    // the check asked for the page once; the tab opened in Chrome sent nothing
-    expect(server.requests.filter((r) => r.url === '/app')).toHaveLength(1);
+    // the preflight and the check asked for the page once each; the tab opened in Chrome sent nothing
+    expect(server.requests.filter((r) => r.url === '/app')).toHaveLength(2);
     expect(server.requests.filter((r) => r.url === '/seed')).toHaveLength(2);
     expect(own.isClosed()).toBe(false);
     expect(own.url()).toBe(`${server.url}/seed`);
@@ -200,6 +201,99 @@ describe('auth from-chrome against a real browser', () => {
     expect(await readFile(file, 'utf8')).toBe(OLD);
   });
 
+});
+
+/** A second loopback server: the identity provider of a sign-in, or any other origin the app reaches. */
+async function startIdp(): Promise<TestServer> {
+  const idp = await startServer({
+    routes: { '/authorize': respond.html('<h1>identity provider</h1>'), '/pixel.svg': respond.status(200) },
+  });
+  servers.push(idp);
+  return idp;
+}
+
+async function startOpenApp(): Promise<TestServer> {
+  const server = await startServer({ routes: { '/app': respond.html('<h1>open to anyone</h1>') } });
+  servers.push(server);
+  return server;
+}
+
+describe('auth from-chrome says what baseURL does with no sign-in, before the Allow prompt', () => {
+  const asks = 'baseURL asks for a sign-in: the copy can be checked';
+  const opens = 'baseURL opens without a sign-in: the check after the copy cannot prove the sign-in works';
+  const cookieOf = (server: TestServer) => server.requests.map((r) => r.headers.cookie);
+  /** the origin of the identity provider that the row "a login on another host" started */
+  let idpBase = '';
+
+  it.each([
+    ['its own login page', startApp, () => asks],
+    ['no sign-in', startOpenApp, () => opens],
+    [
+      'a login on another host',
+      async () => {
+        const idp = await startIdp();
+        idpBase = idp.url;
+        const server = await startServer({ routes: { '/app': respond.redirect(`${idp.url}/authorize`) } });
+        servers.push(server);
+        return server;
+      },
+      () => `the sign-in page is on ${idpBase}: ask the user whether to add --origin ${idpBase}`,
+    ],
+  ])('prints the preflight line for %s', async (_name, start, line) => {
+    const server = await start();
+
+    const result = await fromChrome(await project(server));
+
+    const text = line();
+    expect(result.stderr.indexOf(text)).toBeGreaterThanOrEqual(0);
+    expect(result.stderr.indexOf(text)).toBeLessThan(result.stderr.indexOf(ALLOW_PROMPT));
+  });
+
+  it('the preflight visit sends no cookie', async () => {
+    const server = await startApp();
+
+    await fromChrome(await project(server));
+
+    // positive control: the preflight did ask for the page
+    expect(server.requests.some((r) => r.url === '/app')).toBe(true);
+    expect(cookieOf(server).filter((c) => c !== undefined)).toEqual([]);
+  });
+
+  it('an app that loads and then sends the browser to another host by script is "elsewhere", not "open"', async () => {
+    const idp = await startIdp();
+    const server = await startServer({
+      routes: { '/app': respond.html(`<script>setTimeout(() => location.assign('${idp.url}/authorize'), 300)</script>`) },
+    });
+    servers.push(server);
+
+    const result = await fromChrome(await project(server));
+
+    expect(result.stderr).toContain(`the sign-in page is on ${idp.url}`);
+    expect(result.stderr).not.toContain('opens without a sign-in');
+  });
+
+  it('a preview that answers 401 without the config header is reached with it, and a 401 reads as "asks"', async () => {
+    const idp = await startIdp();
+    const preview = await startServer({
+      routes: {
+        '/app': (req, res) => {
+          if (req.headers['x-bypass'] !== 't') return respond.status(401)(req, res);
+          return respond.html(`<img src="${idp.url}/pixel.svg">`)(req, res);
+        },
+      },
+    });
+    servers.push(preview);
+
+    const withHeader = await fromChrome(await project(preview, "http: { headers: { 'x-bypass': 't' } }, "));
+    const without = await fromChrome(await project(preview));
+
+    expect(withHeader.stderr).toContain(opens);
+    expect(without.stderr).toContain(asks);
+    // positive control: the page did load the image from the other origin, which got no bypass header
+    const pixel = idp.requests.filter((r) => r.url === '/pixel.svg');
+    expect(pixel.length).toBeGreaterThan(0);
+    expect(pixel.map((r) => r.headers['x-bypass'])).toEqual(pixel.map(() => undefined));
+  });
 });
 
 describe('auth from-chrome through the built CLI', () => {

@@ -73,7 +73,7 @@ Options:
 
 ## auth from-chrome
 
-Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential). `--origin` adds an origin. `--default-port` only after the user's yes: that browser may copy with no Allow dialog.
+Copies the user's Chrome sign-in to an auth state file; Chrome shows an Allow dialog. Only on the user's yes (a credential). `--origin` for a host the CLI names and `--default-port` (no Allow dialog may show): only after the user's yes.
 
 ```text
 Usage: smokejumper auth from-chrome [options] <name>

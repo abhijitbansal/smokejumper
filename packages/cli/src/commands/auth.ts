@@ -28,6 +28,7 @@ import {
 } from '../auth/chrome-attach';
 import { isExposedToGit } from '../auth/git-ignore';
 import { listenForInterrupt } from '../auth/interrupt';
+import { preflightLine, preflightSignIn } from '../auth/preflight';
 import { authSetup, type AuthTarget } from '../auth/setup';
 import { cutState, emptyStateSentence, hasSignIn, savedLine } from '../auth/state';
 import {
@@ -340,11 +341,25 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     }
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);
-    io.err(`${expectation}\n`);
-    // The first signal closes the tab the read opened, and later the check browser; a second one ends the process as
-    // usual. The listeners stay until the save is over: a signal in the check must not end it as "did not load".
+    // The first signal closes the preflight browser, then the tab the read opened, and later the check browser; a second
+    // one ends the process as usual. The listeners stay until the save is over: a signal in the check must not end it as
+    // "did not load".
     const interrupt = listenForInterrupt();
     try {
+      // advice only, before the Allow dialog: what baseURL does with no sign-in (D306). A baseURL that is itself a login
+      // page is not visited, as the check after the copy does not visit it either.
+      if (shouldVerify(target.baseURL, target.config.loginPaths)) {
+        const found = await preflightSignIn({
+          baseURL: target.baseURL,
+          loginPaths: target.config.loginPaths,
+          http: target.config.http,
+          launch: launchedUntil(interrupt.signal, deps.launch ?? launchCheckBrowser),
+        });
+        // no still means no: a signal in the preflight ends the command before Chrome is asked
+        if (interrupt.signal.aborted) return nothingSaved(io, INTERRUPTED);
+        io.err(`${preflightLine(found, target.baseURL)}\n`);
+      }
+      io.err(`${expectation}\n`);
       const read = await readChrome(found, target, useDefaultPort, io, deps, interrupt.signal);
       if (typeof read === 'number') return read;
       hung = read.hung;

@@ -72,6 +72,9 @@ const reading = (cwd: string) => `reading the sign-in for ${ORIGIN} from your Ch
 /** The line after a save with the default project, whose base URL is a login path. */
 const SKIPPED = `warning: saved, but did not check the sign-in: baseURL is itself a login page, so ${ORIGIN} was not visited\n`;
 
+/** What the preflight says when no browser starts or the page does not load; every row below with a visited baseURL and `noBrowser` has it. */
+const NO_ANSWER_LINE = 'baseURL did not answer; continuing\n';
+
 const noBrowser = async (): Promise<Browser> => {
   throw new Error('no browser in a unit test');
 };
@@ -204,7 +207,7 @@ describe('what is saved and printed', () => {
     expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(1);
 
     expect(f.stderr()).toBe(
-      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: no cookies or localStorage for ${ORIGIN} in Chrome: sign in there, then run this again; nothing saved\n`,
+      `${reading(cwd)}${NO_ANSWER_LINE}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: no cookies or localStorage for ${ORIGIN} in Chrome: sign in there, then run this again; nothing saved\n`,
     );
     expect(f.stdout()).toBe('');
     expect(await readFile(file, 'utf8')).toBe(OLD);
@@ -220,7 +223,7 @@ describe('what is saved and printed', () => {
 
     expect(await run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect }, f)).toBe(1);
 
-    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\nerror: the sign-in is too large to save; nothing saved\n${TURN_OFF_HINT}\n`);
+    expect(f.stderr()).toBe(`${reading(cwd)}${NO_ANSWER_LINE}${ALLOW_PROMPT}\nerror: the sign-in is too large to save; nothing saved\n${TURN_OFF_HINT}\n`);
     expect(f.stdout()).toBe('');
     expect(await readFile(file, 'utf8')).toBe(OLD);
     expect(await readdir(dirname(file))).toEqual(['user.json']);
@@ -239,7 +242,7 @@ describe('the check before saving', () => {
       `saved auth state "user" to .auth/user.json: 1 cookie, 0 origins with localStorage (kept origins: ${ORIGIN})\n`,
     );
     expect(f.stderr()).toBe(
-      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nwarning: saved, but the sign-in at ${ORIGIN} was NOT confirmed: the browser for the check did not start (npx playwright install chromium) (exit 3)\n`,
+      `${reading(cwd)}${NO_ANSWER_LINE}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nwarning: saved, but the sign-in at ${ORIGIN} was NOT confirmed: the browser for the check did not start (npx playwright install chromium) (exit 3)\n`,
     );
   });
 
@@ -291,11 +294,109 @@ describe('the check before saving', () => {
     expect(await run(['user', '--endpoint', ENDPOINT, '--verbose'], { connect: signedIn().connect, launch }, f)).toBe(1);
 
     expect(f.stderr()).toBe(
-      `${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: could not check the sign-in for ${ORIGIN}: the browser for the check did not accept the saved state; nothing saved\n`,
+      `${reading(cwd)}${NO_ANSWER_LINE}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\nerror: could not check the sign-in for ${ORIGIN}: the browser for the check did not accept the saved state; nothing saved\n`,
     );
     expect(f.stdout()).toBe('');
     expect(await readFile(file, 'utf8')).toBe(OLD);
-    expect(closed).toBe(1);
+    // the browser of the preflight and the browser of the check, each closed
+    expect(closed).toBe(2);
+  });
+});
+
+/** A browser whose page answers `status` and ends up at `landedUrl`; `contexts` lists the options of each context made. */
+function visiting(landedUrl: string, status = 200): { launch: () => Promise<Browser>; contexts: Array<Record<string, unknown>> } {
+  const contexts: Array<Record<string, unknown>> = [];
+  const page = { goto: async () => ({ status: () => status }), url: () => landedUrl, waitForLoadState: async () => {} };
+  return {
+    contexts,
+    launch: async () =>
+      ({
+        newContext: async (options: Record<string, unknown>) => {
+          contexts.push(options);
+          return { newPage: async () => page, storageState: async () => ({ cookies: [], origins: [] }), close: async () => {} };
+        },
+        close: async () => {},
+        isConnected: () => true,
+      }) as unknown as Browser,
+  };
+}
+
+describe('the preflight visit of baseURL, before the Allow prompt', () => {
+  const lineBeforePrompt = async (landedUrl: string, status: number, baseURL = `${ORIGIN}/app`) => {
+    const cwd = await project(undefined, baseURL);
+    const f = fakeIo(cwd);
+    await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: visiting(landedUrl, status).launch }, f);
+    return f.stderr().slice(0, f.stderr().indexOf(ALLOW_PROMPT));
+  };
+
+  it('a launch that fails says baseURL did not answer, and the command goes on to the Allow prompt', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const f = fakeIo(cwd);
+
+    await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect }, f);
+
+    expect(f.stderr().startsWith(`${reading(cwd)}baseURL did not answer; continuing\n${ALLOW_PROMPT}\n`)).toBe(true);
+  });
+
+  it('a page that does not load says baseURL did not answer', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const f = fakeIo(cwd);
+
+    await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: unreachable }, f);
+
+    expect(f.stderr()).toContain(`${reading(cwd)}baseURL did not answer; continuing\n${ALLOW_PROMPT}\n`);
+    expect(f.stderr()).not.toContain(MARKER);
+  });
+
+  it('baseURL that is itself a login page is not visited and prints no preflight line', async () => {
+    const cwd = await project();
+    const f = fakeIo(cwd);
+    const browser = visiting(`${ORIGIN}/login`);
+
+    await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: browser.launch }, f);
+
+    expect(f.stderr()).toBe(`${reading(cwd)}${ALLOW_PROMPT}\n${TURN_OFF_HINT}\n${SKIPPED}`);
+    expect(browser.contexts).toEqual([]);
+  });
+
+  it.each([401, 403])('a document that answers %i reads as "asks"', async (status) => {
+    expect(await lineBeforePrompt(`${ORIGIN}/app`, status)).toContain(`baseURL asks for a sign-in: the copy can be checked\n`);
+  });
+
+  it('an error status that is no sign-in says nothing of one: baseURL did not answer', async () => {
+    const before = await lineBeforePrompt(`${ORIGIN}/app`, 500);
+
+    expect(before).toContain('baseURL did not answer; continuing\n');
+    expect(before).not.toContain('opens without a sign-in');
+  });
+
+  it('a move of the same site to https names the address to set', async () => {
+    expect(await lineBeforePrompt('https://127.0.0.1/app', 200)).toContain('baseURL answers at https://127.0.0.1: set baseURL to it\n');
+  });
+
+  it('a move from https to http names no address to set, and says plain http', async () => {
+    const before = await lineBeforePrompt('http://127.0.0.1/app', 200, 'https://127.0.0.1/app');
+
+    expect(before).toContain('baseURL answers at http://127.0.0.1 over plain http: check the address\n');
+    expect(before).not.toContain('set baseURL');
+  });
+
+  it('another host is named by origin only: no path or query of its sign-in page', async () => {
+    const before = await lineBeforePrompt('https://login.idp.test/authorize?client_id=abc&state=xyz', 200);
+
+    expect(before).toContain('the sign-in page is on https://login.idp.test: ask the user whether to add --origin https://login.idp.test\n');
+    expect(before).not.toMatch(/authorize|client_id|state=/);
+  });
+
+  it('the visit holds no saved state: the first context has none, the check after the copy has it', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const browser = visiting(`${ORIGIN}/app`);
+
+    await run(['user', '--endpoint', ENDPOINT], { connect: signedIn().connect, launch: browser.launch }, fakeIo(cwd));
+
+    expect(browser.contexts).toHaveLength(2);
+    expect(browser.contexts[0]).not.toHaveProperty('storageState');
+    expect(browser.contexts[1]).toHaveProperty('storageState');
   });
 });
 
