@@ -78,6 +78,12 @@ describe('matchesExcludeGlobs (an exclude names a page, with or without its trai
     expect(matchesExcludeGlobs(globs, pathname)).toBe(expected);
   });
 
+  it('matchesExcludeGlobs matches a glob in any letter case', () => {
+    expect(matchesExcludeGlobs(['**/logout*'], '/Account/Logout')).toBe(true);
+    expect(matchesExcludeGlobs(['/Admin/**'], '/admin/users')).toBe(true);
+    expect(matchesExcludeGlobs(['**/logout*'], '/account/login')).toBe(false);
+  });
+
   it('leaves matchesPathGlobs as it was: the slash form is not the page without it', () => {
     expect(matchesPathGlobs(['/admin'], '/admin/')).toBe(false);
   });
