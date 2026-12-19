@@ -243,6 +243,46 @@
     "match": { "rule": "unused-js" }
   },
   {
+    "id": "bug-perf-slow-load",
+    "route": "/perf/slow-load",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-load" }
+  },
+  {
+    "id": "bug-perf-slow-request-asset",
+    "route": "/perf/slow-load",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-request" }
+  },
+  {
+    "id": "bug-perf-slow-load-warn",
+    "route": "/perf/slow-load-warn",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-load" }
+  },
+  {
+    "id": "bug-perf-slow-request-asset-warn",
+    "route": "/perf/slow-load-warn",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-request" }
+  },
+  {
+    "id": "bug-perf-slow-request",
+    "route": "/perf/slow-request",
+    "check": "perf",
+    "expected": "finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-request" }
+  },
+  {
     "id": "trap-perf-oversized-image",
     "route": "/perf/ok",
     "check": "perf",
@@ -321,6 +361,30 @@
     "expected": "no-finding",
     "modes": ["crawl", "run"],
     "match": { "rule": "budget-transfer" }
+  },
+  {
+    "id": "trap-perf-slow-api-not-doubled",
+    "route": "/perf/slow-request",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-api" }
+  },
+  {
+    "id": "trap-perf-slow-load-under",
+    "route": "/perf/slow-ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-load" }
+  },
+  {
+    "id": "trap-perf-slow-request-under",
+    "route": "/perf/slow-ok",
+    "check": "perf",
+    "expected": "no-finding",
+    "modes": ["crawl", "run"],
+    "match": { "rule": "slow-request" }
   },
   {
     "id": "bug-security-missing-csp",

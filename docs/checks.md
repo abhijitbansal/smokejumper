@@ -163,7 +163,7 @@ The metrics cover the time from navigation to the moment the checks measure the 
 
 Performance audits, advisory, and a spec's budgets. Every audit finding has `source: 'perf'`, severity `info` or `low`, and `gating: false`: it never fails a run. The exception is the two time rules: `slow-load` (the page's `loadEventEnd`) and `slow-request` have severity `medium` over the warn limit and `high` over the fail limit, and over the fail limit (10 s by default, `perf.slowFailMs`) a `slow-load` finding, and a finished `slow-request` finding to the app's own origin or an `apiOrigins` origin, gates; with `--dev-server` they never gate. A budget finding has severity `medium` (see [Budgets](#budgets)). The check always runs, on every page pass of `run`, `crawl` and `baseline`; there is no switch to turn it off (suppress a rule with `checks.perf.ignore`). Its findings appear as rows in the Findings and Performance tabs of `report.html`, in `summary.md` and in the pull request comment, `summary.findings` counts them, and `baseline` records them. The JUnit file lists only gating findings, so it does not change unless a budget, a `slow-load` or a `slow-request` gates.
 
-Nine audits: six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
+Nine audits (the two time rules, [`slow-load` and `slow-request`](#slow-loads-and-slow-requests), come after them): six read the request log of the page pass (sizes, headers, timing and Resource Timing, see [cli.md](cli.md#the-run-directory)), two read the images of the page and one reads JavaScript coverage. "Own" means the page's origin or one of `apiOrigins`. Only a 2xx response counts, except where the row says otherwise. Sizes are in KB with one decimal; 1 KB is 1,024 bytes. Each threshold is a `perf` config key ([config.md](config.md)).
 
 | Rule | Severity | Fires when | Message |
 | --- | --- | --- | --- |
@@ -188,6 +188,32 @@ With `--dev-server` six audits are skipped, because a dev server serves unminifi
 `details` is `{ ruleId, actual, threshold, unit, url?, devServer }`: the measured value and the limit it went over, in `unit` (`bytes`, `ms`, `ratio` for `oversized-image`, `px` for `lazy-offscreen`, `percent` for `unused-js`). The finding's fingerprint is made from `<ruleId> <path>` (`<path>` is `pathname` and query, with the host in front for another origin); the report shows the rule in `details.ruleId`. Chunk URLs change with each build, so a baseline entry for one does not survive a rebuild: suppress with a glob instead.
 
 Suppress with `checks.perf.ignore`: `<rule>` or `<rule> <path glob>`, for example `large-js /_next/static/chunks/*.js` ([specs.md](specs.md#perfignore-audit-ids)). A pattern with no glob suppresses every finding of that rule; a page-level finding (`heavy-page`) has no path, so only a bare rule id suppresses it.
+
+### Slow loads and slow requests
+
+Two more rules, `slow-load` and `slow-request`, time the page and its requests. They use two limits: `perf.slowWarnMs` (default 5000) and `perf.slowFailMs` (default 10000), see [config.md](config.md#perf).
+
+**`slow-load`** measures the `loadEventEnd` of the page's navigation entry: the milliseconds from the start of the navigation, redirects included, until the load event has finished. It does not include the network idle wait, the settle time, or anything fetched after the load. A value of 0 means the load had not ended or was not read, and gives no finding. When the page cannot be read, the run gets the warning `perf: the load time could not be read: <reason>` and no `slow-load` finding; `perf` never makes a pass incomplete. The target is `slow-load warn` or `slow-load fail`.
+
+**`slow-request`** measures the time of one request, from its start to its end, for every origin. The target holds the band, the method, the host (for another origin) and the path, and never the query, so a cache-busting parameter does not make a new finding in every run: `slow-request warn GET /api/x`. The band is part of the target, so a warning that was baselined and then grows past the fail limit is a new finding and gates.
+
+| What | Band | Severity | Fails the run |
+| --- | --- | --- | --- |
+| a page load, or a finished request, over `slowWarnMs` and up to `slowFailMs` | `warn` | medium | no |
+| a page load over `slowFailMs` | `fail` | high | yes, unless `--dev-server` |
+| a finished request over `slowFailMs` to the page's origin or an `apiOrigins` origin | `fail` | high | yes, unless `--dev-server` |
+| a finished request over `slowFailMs` to any other origin | `warn` | medium | no |
+| a request that had no response at all when the pass stopped waiting, after `slowFailMs` (any origin) | `warn`, `details.pending: true` | medium | no |
+
+A `slow-request` never counts a failed request (`failed-requests` owns it), a request of resource type `media`, a stream, or a path of `perf.longRequests`. A stream is a response whose content type is `text/event-stream` (read when the response starts, so a stream that never ends is known as one) or a request of resource type `eventsource` or `websocket`; nothing else is a stream. A request to a path of `perf.longRequests` is never counted and never waited for. A `fetch` that streams a body of another content type is judged like any request: once its response has started it is not warned about while open, a stalled body is not reported, and it can fail once it has finished over `slowFailMs`; list its path in `perf.longRequests`. Flows are not covered: only page passes are timed.
+
+When the network does not go idle within 10 s, the page pass waits for each request that has had no response yet, until it has finished or has been open for `slowFailMs` plus 1 s, so a page like that takes up to 11 s longer per pass. A request that has had a response is waited for only 1 s after the response (D313). A request that is still without a response then is the `pending` warning (`<METHOD> <path> did not finish within 10 s`); a request that started during the wait is judged only if it finished.
+
+One slow image gives two findings on its page, a `slow-load` and a `slow-request`: two rules, two targets, one cause. They are not merged. A request that `slow-request` reports is not reported again as `slow-api`.
+
+With `--dev-server` both rules still run but never gate: a page or request over the fail limit only warns. The ladder for a page is: over 5 s warn, over 10 s fail, and a navigation that does not finish in 30 s twice is `Page did not load` (the `perf` check does not run on such a page).
+
+Suppress one request with `checks.perf.ignore`, for example `slow-request /api/events*` in one spec, or list the paths of an app's long polling in `perf.longRequests` (works for a crawl too).
 
 ### Budgets
 

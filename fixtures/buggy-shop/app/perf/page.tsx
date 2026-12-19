@@ -10,6 +10,10 @@ const pages = [
   { slug: 'render-blocking', label: 'Render-blocking stylesheet' },
   { slug: 'lazy-offscreen', label: 'Image far below the fold' },
   { slug: 'unused-js', label: 'Unused script' },
+  { slug: 'slow-load', label: 'Page load over 10 s' },
+  { slug: 'slow-load-warn', label: 'Page load over 5 s' },
+  { slug: 'slow-request', label: 'Slow request after load' },
+  { slug: 'slow-ok', label: 'Slow load under the limit' },
   { slug: 'ok', label: 'Near misses that are fine' },
 ];
 

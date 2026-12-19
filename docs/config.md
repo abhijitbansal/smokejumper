@@ -84,6 +84,9 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `perf.lazyImageMinKb` | number above 0, KB | `10` | `perf` check: an image below the fold, not lazy-loaded, must transfer more than this |
 | `perf.unusedJsPercent` | number above 0 and at most 100 | `60` | `perf` check: a script of which at least this share of the bytes never ran |
 | `perf.unusedJsMinKb` | number above 0, KB | `250` | `perf` check: the unused bytes of such a script must also exceed this |
+| `perf.slowWarnMs` | number above 0, ms | `5000` | `perf` check: a page load (`loadEventEnd`) or a finished request over this warns (`slow-load`, `slow-request`); must be less than `slowFailMs` |
+| `perf.slowFailMs` | number above 0, ms | `10000` | `perf` check: a page load, or a finished request to the page's origin or an `apiOrigins` origin, over this fails the run (never with `--dev-server`); a request to another site, or one with no response at all, still only warns; must be greater than `slowWarnMs` |
+| `perf.longRequests` | list of path globs, each starting with `/`, at most 50 | `[]` | `perf` check: requests that are meant to be long, such as long polling; see below |
 | `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
 | `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
@@ -259,7 +262,11 @@ The config switches a rule off for every page. To accept one finding on one rout
 
 ### `perf`
 
-The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the eleven accepted names. 1 KB is 1,024 bytes.
+The numbers the audits of the `perf` check compare against (rule ids in [specs.md](specs.md#perfignore-audit-ids)). Every key except `gateBudgets` and `longRequests` is a number above 0; `unusedJsPercent` is at most 100. A key you leave out keeps its default, so `perf: { slowApiMs: 2500 }` changes one threshold. An unknown key is an error that lists the fourteen accepted names. 1 KB is 1,024 bytes.
+
+`slowWarnMs` and `slowFailMs` are the two limits of the `slow-load` and `slow-request` rules ([checks.md](checks.md#perf)); `slowFailMs` must be greater than `slowWarnMs`, or the config is an error.
+
+`longRequests` is a list of pathname globs (no query), for example `perf: { longRequests: ['/api/notifications/poll', '/api/live/**'] }`. A request to a listed path is never counted as slow and never waited for; list the long-polling paths of your app here. It works for a crawl, which has no spec to hold a `checks.perf.ignore`. A server-sent event stream or a websocket needs no entry: it is never counted. To accept one slow request on one page instead, use that spec's `checks.perf.ignore`, for example `slow-request /api/events*` ([specs.md](specs.md#perfignore-audit-ids)).
 
 `gateBudgets` (boolean, default `false`) is not a threshold: it decides whether the findings of a spec's [`budgets`](specs.md#budgets) can fail a run. Off, a budget finding is `medium` and never gates. On, the budget findings of an `approved` spec gate (a draft spec's never do, and nothing gates with `--dev-server`). Turn it on knowing that the timing budgets (`lcpMs` and `cls`) are noisy: they depend on the machine and the network of the run and can fail a build that changed nothing. `transferKb` and `requests` are stable between runs of the same build.
 
@@ -332,6 +339,9 @@ export default defineConfig({
     largeJsKb: 300,
     heavyPageKb: 3072,
     slowApiMs: 1000,
+    slowWarnMs: 5000,
+    slowFailMs: 10000,
+    longRequests: [],
     renderBlockingCssKb: 20,
     lazyImageMinKb: 10,
     unusedJsPercent: 60,
