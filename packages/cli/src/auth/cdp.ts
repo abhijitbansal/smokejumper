@@ -104,11 +104,19 @@ const MAX_VERSION_LENGTH = 64 * 1024;
 /** How long `/json/version` may take to answer in full. */
 const VERSION_TIMEOUT_MS = 5_000;
 
-/** What `/json/version` says of a browser: the address of its WebSocket and its own name (the `Browser` field), each when given. */
+/**
+ * What `/json/version` says of a browser: the address of its WebSocket and its own name (the `Browser` field), each when given.
+ * `unreadable`: something answered that could not be read as a version (not a 200, not JSON, not an object, an address that
+ * is not text, more than MAX_VERSION_LENGTH, or no answer within VERSION_TIMEOUT_MS). That is not the same as an answer
+ * with no address, which is what Chrome's own toggle gives; nothing can be said of what such a program does next (B3).
+ */
 export interface BrowserVersion {
   ws?: string;
   product?: string;
+  unreadable?: true;
 }
+
+const UNREADABLE: BrowserVersion = { unreadable: true };
 
 /**
  * The `webSocketDebuggerUrl` that the `http:` address `endpoint` gives for its browser, or undefined when it gives none,
@@ -132,21 +140,25 @@ export function browserVersionAt(endpoint: string): Promise<BrowserVersion> {
       });
       response.on('error', reject);
       response.on('end', () => {
-        if (response.statusCode !== 200) return resolve({});
+        if (response.statusCode !== 200) return resolve({ ...UNREADABLE });
         try {
-          const { webSocketDebuggerUrl: ws, Browser: product } = JSON.parse(body) as { webSocketDebuggerUrl?: unknown; Browser?: unknown };
+          const parsed: unknown = JSON.parse(body);
+          if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return resolve({ ...UNREADABLE });
+          const { webSocketDebuggerUrl: ws, Browser: product } = parsed as { webSocketDebuggerUrl?: unknown; Browser?: unknown };
+          // an address that is there and is not text is an answer that cannot be read, not one with no address
+          if (ws !== undefined && typeof ws !== 'string') return resolve({ ...UNREADABLE });
           resolve({
             ...(typeof ws === 'string' ? { ws } : {}),
             ...(typeof product === 'string' ? { product } : {}),
           });
         } catch {
-          resolve({});
+          resolve({ ...UNREADABLE });
         }
       });
     });
     // resolved first: what destroying the request raises then changes nothing
     const giveUp = (): void => {
-      resolve({});
+      resolve({ ...UNREADABLE });
       request.destroy();
     };
     const timer = setTimeout(giveUp, VERSION_TIMEOUT_MS);

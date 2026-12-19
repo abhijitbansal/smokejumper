@@ -184,20 +184,10 @@ export const isRefused = (error: unknown): boolean => {
  * was asked. A Chrome names the port it was reached on (it takes it from the Host header), so another port is a program
  * on this computer that points at a Chrome it is not, which could then show its Allow dialog (F7).
  */
-function onThisComputer(named: string | undefined, asked: string): string {
+export function onThisComputer(named: string | undefined, asked: string): string {
   if (!named?.startsWith('ws:') || !isLoopbackAddress(named)) throw new NothingSaved(NOT_LOCAL);
   if (new URL(named).port !== new URL(asked).port) throw new NothingSaved(NOT_THE_PORT_ASKED);
   return named;
-}
-
-/** Whether `named`, the address a browser gave over http at `asked`, is a `ws:` address on this computer at the port asked. */
-export function namesThisBrowser(named: string, asked: string): boolean {
-  try {
-    onThisComputer(named, asked);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** The path of a `ws:` address that names no browser: what a bare port stands for (checkEndpoint). */

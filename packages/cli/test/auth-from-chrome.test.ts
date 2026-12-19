@@ -11,6 +11,8 @@ import {
   CHROME_NOT_OPEN,
   ENDPOINT_HINT,
   NO_ANSWER,
+  NOT_LOCAL,
+  NOT_THE_PORT_ASKED,
   type AddressAt,
   type CdpConnect,
 } from '../src/auth/chrome-attach';
@@ -1462,16 +1464,54 @@ describe('--default-port', () => {
     expect(r.asked).toEqual([ID_ENDPOINT]);
   });
 
+  // A program on the typed port that names a Chrome it is not (F7): every other form refuses its answer at the connect, and
+  // the form with a browser id does too, before the WebSocket opens, so the session never passes through that program (B8).
   it.each([
-    ['another port', (port: number) => `ws://127.0.0.1:${port + 1}/devtools/browser/x`],
-    ['another host', (port: number) => `ws://203.0.113.9:${port}/devtools/browser/x`],
-  ])('a typed --endpoint whose browser answers over http with %s does not promise a dialog or say none is coming', async (_why, named) => {
+    ['another port', (port: number) => `ws://127.0.0.1:${port + 1}/devtools/browser/x`, NOT_THE_PORT_ASKED],
+    ['another host', (port: number) => `ws://203.0.113.9:${port}/devtools/browser/x`, NOT_LOCAL],
+  ])('a typed --endpoint with a browser id whose port answers with %s is refused before any connection, and no dialog is promised', async (_why, named, why) => {
     const addressAt: AddressAt = async (origin) => ({ ws: named(portOf(origin)), product: PRODUCT });
     const r = await fromChrome({ endpoint: ID_ENDPOINT, addressAt });
 
-    expect(r.stderr).toContain(UNKNOWN);
+    expect(r.code).toBe(1);
+    expect(r.asked).toEqual([]);
+    expect(r.stderr).toBe(`error: ${why}; nothing saved\n`);
+  });
+
+  // The same program reached through the other forms is refused at the connect, as it was; nothing is promised there either.
+  it.each([
+    ['a bare port', String(FAKE)],
+    ['an http address', `http://127.0.0.1:${FAKE}`],
+  ])('a typed --endpoint (%s) whose port answers with another port is refused and promises no dialog', async (_form, endpoint) => {
+    const addressAt: AddressAt = async (origin) => ({ ws: `ws://127.0.0.1:${portOf(origin) + 1}/devtools/browser/x`, product: PRODUCT });
+    const r = await fromChrome({ endpoint, addressAt });
+
+    expect(r.code).toBe(1);
+    expect(r.asked).toEqual([]);
+    expect(r.stderr).toBe(`error: ${NOT_THE_PORT_ASKED}; nothing saved\n`);
+  });
+
+  // An answer that cannot be read is not the toggle's answer with no address (B3): nothing says a dialog follows.
+  const unreadableAddressAt: AddressAt = async () => ({ unreadable: true });
+
+  it.each([
+    ['a bare port', String(FAKE)],
+    ['an http address', `http://127.0.0.1:${FAKE}`],
+    ['a ws address with no browser id', `ws://127.0.0.1:${FAKE}/devtools/browser`],
+    ['a ws address with a browser id', ID_ENDPOINT],
+  ])('a typed --endpoint (%s) whose /json/version cannot be read does not promise a dialog', async (_form, endpoint) => {
+    const r = await fromChrome({ endpoint, addressAt: unreadableAddressAt });
+
+    expect(r.stderr).toContain(`${UNKNOWN}\n`);
     expect(r.stderr).not.toContain(ALLOW_PROMPT);
     expect(r.stderr).not.toContain('no Allow dialog');
+  });
+
+  it('a typed --endpoint (a ws address with a browser id) whose /json/version cannot be read still copies from the typed address', async () => {
+    const r = await fromChrome({ endpoint: ID_ENDPOINT, addressAt: unreadableAddressAt });
+
+    expect(r.code).toBe(0);
+    expect(r.asked).toEqual([ID_ENDPOINT]);
   });
 
   it('a typed --endpoint where nothing listens does not promise a dialog, and then says that Chrome is not open', async () => {

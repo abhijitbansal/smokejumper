@@ -17,10 +17,10 @@ import {
   importFromChrome,
   INTERRUPTED,
   isRefused,
-  namesThisBrowser,
   NO_ANSWER,
   NOT_ALLOWED,
   NothingSaved,
+  onThisComputer,
   PortFileUnreadable,
   READ_TIMEOUT_MS,
   versionAddress,
@@ -234,18 +234,19 @@ const UNKNOWN_DIALOG = 'This browser did not say whether it shows an Allow dialo
  * What is said before the copy for a typed `--endpoint`, in every form (a port, an http: or ws: address, with or without a
  * browser id): `/json/version` of its host and port is asked, for this line only (the connection stays one WebSocket to the
  * typed address). A port that gives a `ws:` address on this computer at that port belongs to a browser started with
- * `--remote-debugging-port`, which hands the session over with no Allow dialog: the line says so. A browser that answers over
- * http with no address is Chrome's own remote-debugging toggle, which asks: null, and the caller prints ALLOW_PROMPT. Every
- * other case (nothing answered, an address on another host or port) is not known to go through that dialog, so the line says
- * that and promises none.
+ * `--remote-debugging-port`, which hands the session over with no Allow dialog: the line says so. A browser that answers
+ * with a readable version and no address is Chrome's own remote-debugging toggle, which asks: null, and the caller prints
+ * ALLOW_PROMPT. Every other case (nothing answered, an answer that cannot be read) is not known to go through that dialog,
+ * so the line says that and promises none. An address on another host or port is a program that points at a Chrome it is
+ * not (F7): it throws NothingSaved, as the connect does for the other forms, so no WebSocket opens to it (B8).
  */
 async function typedEndpointLine(addressAt: AddressAt, endpoint: string): Promise<string | null> {
   const asked = versionAddress(endpoint);
   const host = new URL(endpoint).host;
   const version = await addressAt(asked).catch((): null => null);
-  if (version === null) return `Chrome: --endpoint at ${host}: ${UNKNOWN_DIALOG}`;
+  if (version === null || version.unreadable === true) return `Chrome: --endpoint at ${host}: ${UNKNOWN_DIALOG}`;
   if (version.ws === undefined) return null;
-  if (!namesThisBrowser(version.ws, asked)) return `Chrome: --endpoint at ${host}: ${UNKNOWN_DIALOG}`;
+  onThisComputer(version.ws, asked);
   return `Chrome: --endpoint answers at ${host}: ${productName(version.product)}. ${NO_DIALOG}`;
 }
 
@@ -363,7 +364,13 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
       if (line === null) return refuse(io, CHROME_NOT_OPEN, NOTHING_SAVED_EXIT);
       expectation = line;
     } else if (found.via === 'typed') {
-      expectation = (await typedEndpointLine(deps.addressAt ?? browserVersionAt, found.endpoint)) ?? ALLOW_PROMPT;
+      try {
+        expectation = (await typedEndpointLine(deps.addressAt ?? browserVersionAt, found.endpoint)) ?? ALLOW_PROMPT;
+      } catch (e) {
+        // nothing was connected to: no hint to turn remote debugging off, and no line about reading the sign-in
+        if (e instanceof NothingSaved) return nothingSaved(io, e.why);
+        throw e;
+      }
     }
     // said before the Allow dialog: the origins come from the repository's config, so the person can still choose no
     io.err(`reading the sign-in for ${target.origins.join(', ')} from your Chrome, to save it to ${plainLine(target.statePath)}\n`);

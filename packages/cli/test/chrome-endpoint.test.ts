@@ -284,6 +284,21 @@ describe('the lookup that is handed in', () => {
 
     await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual(expected);
   });
+
+  // An answer that cannot be read is not "answered with no address": only the second is the toggle, which asks (B3).
+  it.each([
+    ['a 404', (_req: IncomingMessage, res: ServerResponse) => void res.writeHead(404).end()],
+    ['a 500 that carries an address', (_req: IncomingMessage, res: ServerResponse) => void res.writeHead(500).end(JSON.stringify({ webSocketDebuggerUrl: 'ws://127.0.0.1:1/x' }))],
+    ['a body that is not JSON', (_req: IncomingMessage, res: ServerResponse) => void res.writeHead(200, { 'content-type': 'text/html' }).end('<html>hello</html>')],
+    ['JSON that is a number', versionOf(7)],
+    ['JSON that is null', versionOf(null)],
+    ['JSON that is a list', versionOf([])],
+    ['an address that is not text', versionOf({ webSocketDebuggerUrl: 7, Browser: 'Chrome/150' })],
+  ])('the real lookup of %s says the answer could not be read, with no address and no name', async (_what, answer) => {
+    const chrome = await peer(answer);
+
+    await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual({ unreadable: true });
+  });
 });
 
 describe('the version lookup is bounded', () => {
@@ -374,6 +389,32 @@ describe('the version lookup is bounded', () => {
     await expect(read(`http://127.0.0.1:${chrome.port}`)).rejects.toThrow(NOT_LOCAL);
 
     expect(chrome.upgrades).toEqual([]);
+  });
+
+  it.each([
+    ['ends', true],
+    ['does not end', false],
+  ])('the real lookup of an answer of more than 64 KiB that %s says it could not be read', async (_how, ends) => {
+    const chrome = await namingItself(65_537, ends);
+
+    await expect(browserVersionAt(`http://127.0.0.1:${chrome.port}`)).resolves.toEqual({ unreadable: true });
+  });
+
+  it('the real lookup of an answer that never comes says it could not be read after 5 seconds', async () => {
+    let arrived = (): void => {};
+    const asked = new Promise<void>((done) => (arrived = done));
+    const silent = await peer(() => arrived());
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let version: unknown;
+    const done = browserVersionAt(`http://127.0.0.1:${silent.port}`).then((v) => void (version = v));
+
+    await asked;
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(version).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+
+    await done;
+    expect(version).toEqual({ unreadable: true });
   });
 
   it('a lookup that is not answered is given up after 5 seconds, not after the wait for the Allow dialog', async () => {
