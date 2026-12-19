@@ -58,12 +58,14 @@ Run these from the repo root, with a clean tree, on the release branch `release/
 
    - `v0-2-analyze.md`: `analyze` and its pack
    - `v0-2-auth-from-chrome.md`: `auth from-chrome` and `auth login`
+   - `v0-2-browser-ws-error.md`: a failed `SMOKEJUMPER_BROWSER_WS` connection prints no address
    - `v0-2-compact-specs.md`: YAML specs, `routes` and `plan --pack` for several routes
    - `v0-2-named-runs.md`: `--run-id` and `runs`
    - `v0-2-packaging.md`: `skills install`, `skills status` and the one skill
    - `v0-2-perf-capture.md`: the `perf` check, budgets, full-page screenshots and Lighthouse
    - `v0-2-report.md`: the tabbed `report.html`
    - `v0-2-security-check.md`: the advisory `security` check
+   - `v0-2-stalled-pages.md`: pages that stop answering, and the 10,000-character cut of report strings
 
    Read each one again against what landed, and edit one that names something that did not.
 

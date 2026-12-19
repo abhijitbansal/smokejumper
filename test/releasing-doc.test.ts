@@ -74,12 +74,14 @@ describe('docs/releasing.md step order', () => {
     expect([...plan.matchAll(/`(v0-2-[\w-]+\.md)`/g)].map((m) => m[1]).sort()).toEqual([
       'v0-2-analyze.md',
       'v0-2-auth-from-chrome.md',
+      'v0-2-browser-ws-error.md',
       'v0-2-compact-specs.md',
       'v0-2-named-runs.md',
       'v0-2-packaging.md',
       'v0-2-perf-capture.md',
       'v0-2-report.md',
       'v0-2-security-check.md',
+      'v0-2-stalled-pages.md',
     ]);
   });
 
