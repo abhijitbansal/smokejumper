@@ -26,6 +26,7 @@ import {
   FLOW_KEYS,
   FrontmatterSchema,
   FRONTMATTER_KEYS,
+  REVIEWED_KEYS,
   SUPPRESSION_KEYS,
   type ChecksConfig,
   type Spec,
@@ -129,6 +130,7 @@ function checkUnknownKeys(
     });
   }
   if (isPlainObject(data.budgets)) rejectUnknownKeys(data.budgets, BUDGET_KEYS, 'budgets', 'budgets', fail);
+  if (isPlainObject(data.reviewed)) rejectUnknownKeys(data.reviewed, REVIEWED_KEYS, 'reviewed', 'reviewed', fail);
   if (isPlainObject(data.checks)) {
     rejectUnknownKeys(data.checks, CHECK_ID_LIST, 'checks', 'checks', fail);
     for (const id of CHECK_ID_LIST) {

@@ -44,11 +44,18 @@ export interface NetworkSummary {
   notAnalyzed: Array<{ route: string; viewport: number; reason: string }>;
 }
 
-/** What a spec says about its route; `budgets` has the shape of the spec package's `PerfBudgets`. */
+/**
+ * What a spec says about its route. `budgets`, `criticality` and `reviewed` have the shapes of `PerfBudgets`, `Criticality`
+ * and `SpecReviewed` of the spec package (`SpecFrontmatter`); `report` cannot import `spec`, so they are written out here.
+ */
 export interface RouteSpecFacts {
   route: string;
   purpose?: string;
+  summary?: string;
+  criticality?: 'high' | 'normal' | 'low';
+  tags?: string[];
   budgets?: { lcpMs?: number; cls?: number; transferKb?: number; requests?: number };
+  reviewed?: { at: string; model?: string; harness?: string };
 }
 
 /** The two performance settings of the config that the report shows. */

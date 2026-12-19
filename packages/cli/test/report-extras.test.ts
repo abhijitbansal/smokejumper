@@ -214,6 +214,35 @@ describe('specFacts', () => {
     expect('budgets' in (facts[1] as object)).toBe(false);
   });
 
+  it('carries summary, criticality, tags and reviewed, and redacts a token in summary, model and harness', () => {
+    const spec = specOf(
+      'a',
+      'route: /a\npurpose: Show A.\nsummary: Reads http://h/?token=abc123 for A.\ncriticality: high\ntags: [checkout, payments]\nreviewed:\n  at: 2026-12-19\n  model: m http://h/?token=abc123\n  harness: h http://h/?token=abc123',
+    );
+    expect(specFacts([spec])).toEqual([
+      {
+        route: '/a',
+        purpose: 'Show A.',
+        summary: 'Reads http://h/?token=REDACTED for A.',
+        criticality: 'high',
+        tags: ['checkout', 'payments'],
+        reviewed: { at: '2026-12-19', model: 'm http://h/?token=REDACTED', harness: 'h http://h/?token=REDACTED' },
+      },
+    ]);
+  });
+
+  it('carries a reviewed with only at as exactly that, and takes the new keys from the spec with the smallest id', () => {
+    const b = specOf('b', 'route: /x\npurpose: B.\nsummary: From B.\ncriticality: low');
+    const a = specOf('a', 'route: /x\npurpose: A.\nreviewed: { at: 2026-01-02 }');
+    expect(specFacts([b, a])).toEqual([{ route: '/x', purpose: 'A.', reviewed: { at: '2026-01-02' } }]);
+  });
+
+  it('gives a spec without the new keys none of them (control)', () => {
+    const [facts] = specFacts([specOf('a', 'route: /a\npurpose: Show A.')]);
+    expect(facts).toEqual({ route: '/a', purpose: 'Show A.' });
+    expect(Object.keys(facts as object)).toEqual(['route', 'purpose']);
+  });
+
   it('gives nothing for no specs', () => {
     expect(specFacts([])).toEqual([]);
   });

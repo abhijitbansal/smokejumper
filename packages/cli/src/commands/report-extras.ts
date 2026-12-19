@@ -55,13 +55,21 @@ export function networkSummary(pages: readonly PageStats[], notAnalyzed: Analysi
 
 const byId = (a: Spec, b: Spec): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** The purpose and the budgets of each route: the spec with the smallest id wins a route two specs share. Pure. */
+/** The purpose, summary, criticality, tags, budgets and review stamp of each route: the spec with the smallest id wins a route two specs share. Free text is redacted. Pure. */
 export function specFacts(specs: readonly Spec[]): RouteSpecFacts[] {
   const facts = new Map<string, RouteSpecFacts>();
   for (const spec of [...specs].sort(byId)) {
-    const { route, purpose, budgets } = spec.frontmatter;
+    const { route, purpose, summary, criticality, tags, budgets, reviewed } = spec.frontmatter;
     if (facts.has(route)) continue;
     const entry: RouteSpecFacts = { route, purpose: redactText(purpose) };
+    if (summary !== undefined) entry.summary = redactText(summary);
+    if (criticality !== undefined) entry.criticality = criticality;
+    if (tags !== undefined) entry.tags = [...tags];
+    if (reviewed !== undefined) {
+      entry.reviewed = { at: reviewed.at };
+      if (reviewed.model !== undefined) entry.reviewed.model = redactText(reviewed.model);
+      if (reviewed.harness !== undefined) entry.reviewed.harness = redactText(reviewed.harness);
+    }
     if (budgets !== undefined) {
       const copy: NonNullable<RouteSpecFacts['budgets']> = {};
       for (const key of BUDGET_KEYS) {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { parseSpec, serializeSpec, SpecError } from '../src/index';
+import { parseSpec, serializeSpec, SPEC_KEY_ORDER, SpecError } from '../src/index';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, 'fixtures');
@@ -161,6 +161,105 @@ describe('parseSpec', () => {
 
     it('rejects a string value', () => {
       expect(failure(minimal('budgets:\n  lcpMs: fast\n')).message).toContain('x.md:5: budgets.lcpMs: ');
+    });
+  });
+
+  describe('summary, criticality, tags and reviewed (D330)', () => {
+    const PLAIN = '---\nroute: /cart\npurpose: Show the cart.\nsources: []\nflows: []\ninvariants: []\nchecks: {}\nstatus: draft\n---\n';
+    const ALL_FOUR =
+      '---\nroute: /cart\npurpose: Show the cart.\nsummary: Lists the cart lines and takes payment.\ncriticality: high\ntags:\n  - checkout\n  - payments\n' +
+      'sources: []\nflows: []\ninvariants: []\nchecks: {}\nstatus: draft\nreviewed:\n  at: 2026-12-19\n  model: claude-haiku-5-5\n---\n';
+
+    it('a spec without the new keys parses to the same frontmatter as before and serialises to the same bytes', () => {
+      const { spec } = parse(PLAIN);
+      expect(spec.frontmatter).toEqual({ route: '/cart', purpose: 'Show the cart.', sources: [], flows: [], invariants: [], checks: {}, status: 'draft' });
+      expect('summary' in spec.frontmatter || 'criticality' in spec.frontmatter || 'tags' in spec.frontmatter || 'reviewed' in spec.frontmatter).toBe(false);
+      expect(serializeSpec(spec.frontmatter, spec.body)).toBe(PLAIN);
+    });
+
+    it('a spec with all four keys round-trips, the keys written in SPEC_KEY_ORDER', () => {
+      const { spec } = parse(ALL_FOUR);
+      expect(spec.frontmatter).toEqual({
+        route: '/cart',
+        purpose: 'Show the cart.',
+        summary: 'Lists the cart lines and takes payment.',
+        criticality: 'high',
+        tags: ['checkout', 'payments'],
+        sources: [],
+        flows: [],
+        invariants: [],
+        checks: {},
+        status: 'draft',
+        reviewed: { at: '2026-12-19', model: 'claude-haiku-5-5' },
+      });
+      expect(serializeSpec(spec.frontmatter, spec.body)).toBe(ALL_FOUR);
+      expect(parse(serializeSpec(spec.frontmatter, spec.body)).spec.frontmatter).toEqual(spec.frontmatter);
+    });
+
+    it('SPEC_KEY_ORDER is the order the keys are written in', () => {
+      expect(SPEC_KEY_ORDER).toEqual(['route', 'url', 'purpose', 'summary', 'criticality', 'tags', 'auth', 'viewports', 'sources', 'flows', 'invariants', 'checks', 'budgets', 'status', 'reviewed']);
+    });
+
+    it('an unquoted date in reviewed.at is read as the text 2026-12-19, not as a Date', () => {
+      const at = parse(minimal('reviewed:\n  at: 2026-12-19\n')).spec.frontmatter.reviewed?.at;
+      expect(typeof at).toBe('string');
+      expect(at).toBe('2026-12-19');
+    });
+
+    it('keeps harness in reviewed and writes at, model, harness in that order', () => {
+      const { spec } = parse(minimal('reviewed: { harness: claude-code, at: 2026-12-19, model: m }\n'));
+      expect(spec.frontmatter.reviewed).toEqual({ at: '2026-12-19', model: 'm', harness: 'claude-code' });
+      expect(serializeSpec(spec.frontmatter, '')).toContain('reviewed:\n  at: 2026-12-19\n  model: m\n  harness: claude-code\n');
+    });
+
+    it('maps the new keys to their file lines', () => {
+      const { spec } = parse(minimal('summary: S\ncriticality: low\ntags: [a]\nreviewed:\n  at: 2026-12-19\n'));
+      expect([spec.lines.summary, spec.lines.criticality, spec.lines.tags, spec.lines['reviewed.at']]).toEqual([4, 5, 6, 8]);
+    });
+
+    it.each([
+      ['criticality: urgent', 'criticality', 'high, normal, low'],
+      ['tags: [Checkout]', 'tags.0', 'lowercase letters, digits and "-"'],
+      ['tags: [a, a]', 'tags.1', 'tag "a" is listed twice'],
+      ['tags: [a,b,c,d,e,f,g,h,i,j,k]', 'tags', 'at most 10'],
+      [`tags: [${'a'.repeat(33)}]`, 'tags.0', 'lowercase letters, digits and "-"'],
+      ['reviewed: { at: 2026-02-30 }', 'reviewed.at', 'not a date'],
+      ['reviewed: { at: 2026-12-19, by: x }', 'reviewed.by', 'unknown key "by"'],
+      ['reviewed: { model: m }', 'reviewed.at', 'missing required key'],
+      [`reviewed: { at: 2026-12-19, model: ${'m'.repeat(201)} }`, 'reviewed.model', 'at most 200'],
+      [`reviewed: { at: 2026-12-19, harness: ${'h'.repeat(101)} }`, 'reviewed.harness', 'at most 100'],
+      [`summary: ${'x'.repeat(1001)}`, 'summary', 'at most 1000'],
+      ['summary: ""', 'summary', 'must not be empty'],
+    ])('%s is an error at %s that says %s', (extra, path, says) => {
+      const err = failure(minimal(`${extra}\n`));
+      expect(err.line).toBe(4);
+      expect(err.path).toBe(path);
+      expect(err.message).toContain(says);
+      expect(err.message).toContain('x.md:4: ');
+    });
+
+    it('exactly 1000 characters of summary, 10 tags of 32 characters, 200 of model and 100 of harness are accepted', () => {
+      const tags = Array.from({ length: 10 }, (_, i) => 'abcdefghij'[i]!.repeat(32));
+      const { spec } = parse(minimal(`summary: ${'x'.repeat(1000)}\ntags: [${tags.join(', ')}]\nreviewed: { at: 2026-12-19, model: ${'m'.repeat(200)}, harness: ${'h'.repeat(100)} }\n`));
+      expect(spec.frontmatter.summary).toHaveLength(1000);
+      expect(spec.frontmatter.tags).toEqual(tags);
+      expect(spec.frontmatter.reviewed).toEqual({ at: '2026-12-19', model: 'm'.repeat(200), harness: 'h'.repeat(100) });
+    });
+
+    it('accepts the real leap day 2028-02-29 and refuses 2027-02-29', () => {
+      expect(parse(minimal('reviewed: { at: 2028-02-29 }\n')).spec.frontmatter.reviewed?.at).toBe('2028-02-29');
+      expect(failure(minimal('reviewed: { at: 2027-02-29 }\n')).message).toContain('not a date');
+    });
+
+    it('accepts each of the three criticality words and leaves it absent when the key is missing', () => {
+      expect(['high', 'normal', 'low'].map((c) => parse(minimal(`criticality: ${c}\n`)).spec.frontmatter.criticality)).toEqual(['high', 'normal', 'low']);
+      expect(parse(minimal()).spec.frontmatter.criticality).toBeUndefined();
+    });
+
+    it('the unknown-key error lists the four new keys among the accepted ones', () => {
+      expect(failure(minimal('bogus: 1\n')).message).toContain(
+        'route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed',
+      );
     });
   });
 

@@ -18,6 +18,9 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 | `route` | string | required | Starts with `/`. Dynamic segments use Next.js syntax: `[id]`, `[...slug]`, `[[...slug]]`. |
 | `url` | string | the `route` | Starts with `/`: the path and query to load. Required when `route` has a dynamic segment. |
 | `purpose` | string | required | Not empty. What the page is for. |
+| `summary` | string | none | 1 to 1000 characters. What the page shows and does (see [`summary`](#summary)). |
+| `criticality` | `high`, `normal` or `low` | none; a reader takes it as `normal` | How much a break on this route matters (see [`criticality`](#criticality)). |
+| `tags` | list of strings | none | At most 10, each lowercase letters, digits and `-` (1 to 32 characters, starting with a letter or digit), none twice (see [`tags`](#tags)). |
 | `auth` | string | none | A key of the config's `auth`. |
 | `viewports` | list of integers | the config's `viewports` (`[375, 768, 1440]`) | At least one; each from 200 to 4000. |
 | `sources` | list of strings | `[]` | Globs relative to the config's directory; hints for the impact map. |
@@ -26,6 +29,9 @@ A spec is a Markdown file for one route, or one entry of a `.yaml` file that hol
 | `checks` | mapping | `{}` | Per-route suppressions (below). |
 | `budgets` | mapping | none | Per-route performance limits: `lcpMs`, `cls`, `transferKb`, `requests` (see [`budgets`](#budgets)). |
 | `status` | `draft` or `approved` | `draft` | Only approved specs gate. |
+| `reviewed` | mapping | none | `{ at, model, harness }`: the day an AI refresh last changed the spec (see [`reviewed`](#reviewed)). Written by the CLI, not by hand. |
+
+Keys are written in the order of this table. A spec without `summary`, `criticality`, `tags` and `reviewed` reads and is written exactly as before; none of the four has a default, so none is filled in.
 
 ### `route`
 
@@ -34,6 +40,24 @@ The route names the page everywhere: on its findings and page results in the rep
 ### `url`
 
 The page that is loaded, as a path plus an optional query, for example `/checkout?cart=fixture-3-items` for fixture data. It is relative to the path of `baseURL`: with `baseURL: https://example.com/shop`, `url: /checkout` loads `https://example.com/shop/checkout` (and with a root `baseURL` it loads `/checkout`). It must start with a single `/`: `//host`, backslashes and control characters are rejected, so a url can never leave the base origin. Findings still carry the `route`.
+
+### `summary`
+
+A few sentences on what the page shows and does, for a person who has not seen it: longer than `purpose` and meant to be read in the report. It is free text, 1 to 1000 characters (an empty one is an error). A person or an AI refresh writes it. No check reads it; it goes to the report's per-route facts, with a token or key in it redacted.
+
+### `criticality`
+
+How much a break on this route matters to the business: `high`, `normal` or `low`. It has no default: a spec without it is read as `normal` by whoever reads it, and the parser does not write `normal` into the spec (so a spec that never named a level stays byte-for-byte what it was). Any other word is an error: `criticality: must be one of high, normal, low`. A person or an AI refresh writes it; no check reads it.
+
+### `tags`
+
+Free labels to group routes in the report, for example `[checkout, payments]`. At most 10; each tag is lowercase letters, digits and `-`, 1 to 32 characters, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]{0,31}$/`); no tag twice. The error names the tag and the rule: `tags.0: a tag is lowercase letters, digits and "-", ...`, `tags.1: tag "a" is listed twice`, `tags: at most 10 tags`. A person or an AI refresh writes them; no check reads them.
+
+### `reviewed`
+
+A stamp the CLI writes when an AI refresh changes a spec: `reviewed: { at: 2026-12-19, model: claude-haiku-5-5, harness: claude-code }`. The keys are `at` (required), `model` (at most 200 characters) and `harness` (at most 100 characters); any other key is an error, so is a model or harness over its limit. A model never writes it: the CLI does, from the answer it accepted.
+
+`at` is a calendar date, `YYYY-MM-DD` in UTC, and it is the day of the pages an AI refresh read when it last **changed** this spec. A review that looked at the spec and changed nothing leaves the date as it is, so an old date means "no refresh changed this spec since", never "nobody checked it". The report says the same. A date that does not exist (`2026-02-30`) is an error: `reviewed.at: not a date: write the day as YYYY-MM-DD`. Write it unquoted or quoted: it is read as text either way.
 
 ### `auth`
 
@@ -90,10 +114,10 @@ Each error names the file (relative to the config's directory) and the line of t
 
 ```text
 error: 1 spec file(s) are invalid:
-  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status
+  smokejumper/specs/products.md:3: unknown key "purpos" in the spec frontmatter; accepted keys: route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed
 ```
 
-- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression, `budgets`), and the message lists the accepted keys at that level.
+- Unknown keys are errors at every level (the frontmatter, a flow, `checks`, one check, a suppression, `budgets`, `reviewed`), and the message lists the accepted keys at that level.
 - A missing required key: `missing required key "purpose"`. In an entry of a YAML file the message names the spec and points at the line of its id (`smokejumper/specs/specs.yaml:4: missing required key "purpose" in spec "b"`).
 - A wrong type or value names the key path: `viewports.0: Too small: expected number to be >=200`, `status: Invalid option: expected one of "draft"|"approved"`.
 - A dynamic route without `url`: `route "/products/[id]" is dynamic: add a "url" key with a concrete path to visit`.
@@ -127,7 +151,7 @@ products-id:
 
 - **Ids.** The id is the key as written, so `404:` and `01:` stay `404` and `01`. A YAML id matches `/^[a-z0-9][a-z0-9-]*$/` (it is also a file name in the action cache): `spec id "About_Us" must match /^[a-z0-9][a-z0-9-]*$/`. The rule applies to YAML ids only; a `.md` id is still any file name. A bad id is an error for that entry, and the other entries load.
 - **`notes`** is a string and is the spec's body, as the Markdown after `---` is for a `.md` spec. `notes` in `.md` frontmatter is still an unknown key.
-- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, auth, viewports, sources, flows, invariants, checks, budgets, status, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
+- **Errors** name the line of the key in the YAML file: `smokejumper/specs/specs.yaml:3: unknown key "purpos" in spec "about"; accepted keys: route, url, purpose, summary, criticality, tags, auth, viewports, sources, flows, invariants, checks, budgets, status, reviewed, notes`. An entry that is not a mapping: `spec "about" must be a mapping with at least route and purpose; accepted keys: ...`. A file that is not one YAML document: `a specs file must be one YAML document`; one that is not a mapping: `a specs file must be a mapping of spec id to spec`.
 - **Duplicates.** An id written twice in one file is the same error as an id defined in two files, naming both lines (`smokejumper/specs/specs.yaml:1 and smokejumper/specs/specs.yaml:4`); two entries that target the same page name their lines too.
 - **Evidence.** A finding's `evidence.specFile` is the YAML file and `evidence.specLine` the line of its suppression, else of the entry's `route`.
 
