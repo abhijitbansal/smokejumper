@@ -270,8 +270,10 @@ describe('auditRequests: slow-request', () => {
   ])('slowRequest does not count %s', (_n, entry) => expect(targets([entry])).toEqual([]));
   // The browser reports a request finished only once the page has read the body, so an answered request with an unread
   // body (a fire-and-forget fetch, a framework prefetch) is open for ever: it is not hung and is not warned about.
+  // Known limit (D313): a body that stalls after its headers looks the same from the browser, so it is not warned about either.
   it('a request that was answered and has not finished is not "did not finish", whatever its type', () => {
     expect(targets([pending(11200, { status: 200, contentType: 'application/x-ndjson' })])).toEqual([]);
+    expect(targets([pending(61_000, { status: 200, contentType: 'application/json' })])).toEqual([]);
     expect(targets([pending(11200, { status: 404 })])).toEqual([]);
     // positive control: the same request with no response yet is the one that warns
     expect(targets([pending(11200)])).toEqual(['slow-request warn GET /api/x']);

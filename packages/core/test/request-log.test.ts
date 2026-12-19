@@ -401,6 +401,34 @@ describe('recordRequests settlePending', () => {
     expect(recorder.entries[0]?.ms).toBe(400);
   });
 
+  // Known limits of that rule (D313), pinned so a change to them is a decision: once a request has been answered, the wait
+  // for it ends 1 s later, however long its body takes or whether it ever ends. Its time is then not in the log at the
+  // read, so the audit has no `ms` and, with a `status`, no "did not finish" either.
+  it('gives up on a body that is slow after fast headers 1 s after the answer: no ms at the read, though it ends later', async () => {
+    const { recorder, fire, req } = started();
+    const work = recorder.settlePending(10_000);
+    await vi.advanceTimersByTimeAsync(200);
+    fire('response', fakeResponse(req, { 'content-type': 'application/json' }));
+    expect(await resolvedAt(work, [999, 1000])).toBe(1000); // 1.2 s after the start, not at 11 s
+    await recorder.settle();
+    expect(recorder.entries[0]).toMatchObject({ status: 200 });
+    expect(recorder.entries[0]?.ms).toBeUndefined(); // the 7 s the request will take is not seen by a read now
+    await vi.advanceTimersByTimeAsync(5800);
+    fire('requestfinished', req);
+    expect(recorder.entries[0]?.ms).toBe(7000); // positive control: the recorder does learn it, only too late for the read
+  });
+
+  it('gives up on a body that never ends after its headers just as on an unread one: answered, so not "pending"', async () => {
+    const { recorder, fire, req } = started();
+    const work = recorder.settlePending(10_000);
+    fire('response', fakeResponse(req, { 'content-type': 'application/json' }));
+    expect(await resolvedAt(work, [999, 1000])).toBe(1000); // not 11 s
+    await vi.advanceTimersByTimeAsync(60_000); // the body still has not ended
+    await recorder.settle();
+    expect(recorder.entries[0]).toMatchObject({ status: 200, pendingMs: 61_000 });
+    expect(recorder.entries[0]?.ms).toBeUndefined();
+  });
+
   it('does not wait for a stream that is open at the call, nor for a request the caller names', async () => {
     const { page, fire } = fakePage();
     const recorder = recordRequests(page);

@@ -210,7 +210,8 @@ function slowRequestIssue(located: Located, { thresholds, longRequests }: AuditO
   const base = { ruleId: 'slow-request', unit: 'ms', url: entry.url, path } as const;
   if (entry.ms === undefined) {
     // an answered request that never ended is not hung: the browser reports a request finished only once the page has read
-    // its body, so a fire-and-forget fetch or a framework prefetch would be open for ever
+    // its body, so a fire-and-forget fetch or a framework prefetch would be open for ever. A body that stalls after its
+    // headers looks the same and is not reported either (D313).
     if (entry.status !== undefined) return null;
     if (entry.pendingMs === undefined || entry.pendingMs <= slowFailMs) return null;
     return {

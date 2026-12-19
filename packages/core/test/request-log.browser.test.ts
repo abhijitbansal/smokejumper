@@ -242,6 +242,11 @@ describe('recordRequests: requests that are still running', () => {
           res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
           res.end('answered');
         },
+        // headers and the start of a body at once, then the body never ends (a stuck upstream behind a proxy that flushes headers)
+        '/stall': (_req, res) => {
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+          res.write('{"rows":[');
+        },
         // one event at once, then the connection stays open
         '/events': (_req, res) => {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -306,6 +311,21 @@ describe('recordRequests: requests that are still running', () => {
     const entry = recorder.entries.find((e) => e.url.endsWith('/unread'))!;
     expect(entry).toMatchObject({ status: 200, contentType: 'text/plain' });
     // positive control: the browser did not report this request finished, so the test is about the case it names
+    expect(entry.ms).toBeUndefined();
+  });
+
+  // Known limit (D313): from outside, a body that stalls after its headers cannot be told from one nobody reads (neither
+  // ends), so it is not waited for, has no `ms`, and is not a "did not finish" finding. Only a request with no answer is.
+  it('settlePending does not wait out the limit for a body that stalls after its headers, even when the page reads it', async () => {
+    const answered = page.waitForResponse((r) => r.url().endsWith('/stall'));
+    await page.evaluate(() => { void fetch('/stall').then((r) => r.text()); }); // read, as an app reads it: it never ends
+    await answered;
+    const started = Date.now();
+    await recorder.settlePending(10_000); // would take 11 s if a stalled body counted as pending
+    expect(Date.now() - started).toBeLessThan(5000);
+    await recorder.settle();
+    const entry = recorder.entries.find((e) => e.url.endsWith('/stall'))!;
+    expect(entry).toMatchObject({ status: 200, contentType: 'application/json' });
     expect(entry.ms).toBeUndefined();
   });
 
