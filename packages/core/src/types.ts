@@ -127,6 +127,8 @@ export interface Finding {
   gating: boolean;
   route: string;
   url: string;
+  /** The distinct URLs of the group's raw findings, sorted, at most 20; written only when there are two or more (D311). */
+  urls?: string[];
   viewports: number[];
   message: string;
   selector?: string;

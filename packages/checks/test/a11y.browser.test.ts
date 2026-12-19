@@ -44,6 +44,9 @@ describe('a11y check', () => {
       details: { ruleId: 'label', impact: 'critical' },
     });
     expect(r.findings[0]!.message).toContain('label');
+    // D311: the rule's help sentence is data too, beside its helpUrl
+    expect(r.findings[0]!.details?.help).toBe('Form elements must have labels');
+    expect(r.findings[0]!.details?.helpUrl).toEqual(expect.stringContaining('deque'));
   });
 
   // the element's HTML is cut at 200 characters: a secret across the cut is masked before it is cut

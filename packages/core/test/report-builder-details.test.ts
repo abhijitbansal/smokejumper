@@ -140,6 +140,37 @@ describe('buildReport merged finding', () => {
   });
 });
 
+describe('buildReport urls of a group (D311)', () => {
+  const at = (path: string, over: Partial<Raw> = {}): Raw => raw({ checkId: 'a11y', route: '/p/[id]', url: `http://x${path}`, target: 'label #q', details: { ruleId: 'label' }, ...over });
+
+  it('a finding grouped over three URLs of one route lists them sorted', () => {
+    const r = build(outcome({ findings: [at('/p/3'), at('/p/1'), at('/p/2')] }));
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]!.urls).toEqual(['http://x/p/1', 'http://x/p/2', 'http://x/p/3']);
+  });
+
+  it('a finding seen at one URL has no urls key, even at two viewports', () => {
+    expect(build(outcome({ findings: [at('/p/1')] })).findings[0]).not.toHaveProperty('urls');
+    expect(build(outcome({ findings: [at('/p/1', { viewport: 375 }), at('/p/1', { viewport: 1440 })] })).findings[0]).not.toHaveProperty('urls');
+  });
+
+  it('urls lists each URL once and stops at 20, keeping the first 20 in sorted order', () => {
+    const findings = Array.from({ length: 25 }, (_, i) => at(`/p/${String(i).padStart(2, '0')}`));
+    const urls = build(outcome({ findings: [...findings, at('/p/00', { viewport: 1440 })] })).findings[0]!.urls!;
+    expect(urls).toHaveLength(20);
+    expect(urls[0]).toBe('http://x/p/00');
+    expect(urls[19]).toBe('http://x/p/19');
+  });
+
+  it('ReportSchema refuses more than 20 urls and keeps a report without the key valid', () => {
+    const r = build(outcome({ findings: [at('/p/1'), at('/p/2')] }));
+    const tooMany = Array.from({ length: 21 }, (_, i) => `http://x/${i}`);
+    expect(ReportSchema.safeParse({ ...r, findings: [{ ...r.findings[0]!, urls: tooMany }] }).success).toBe(false);
+    const { urls: _urls, ...without } = r.findings[0]!;
+    expect(ReportSchema.safeParse({ ...r, findings: [without] }).success).toBe(true);
+  });
+});
+
 describe('buildReport drafts (D131)', () => {
   const drafts = [
     { route: '/b', file: 'drafts/b.md', drafted: 'model' as const },

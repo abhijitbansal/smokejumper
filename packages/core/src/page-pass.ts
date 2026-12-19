@@ -408,6 +408,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           severity: 'high',
           gating: true,
           message: `Page did not load: ${navigationError}`,
+          details: { kind: 'unreachable' },
         },
       });
     }

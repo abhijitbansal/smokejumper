@@ -502,6 +502,7 @@ describe('runPagePass', () => {
         gating: true,
         route: '/hang',
         viewport: 1440,
+        details: { kind: 'unreachable' },
       });
       expect(r.findings[0]!.message).toMatch(/^Page did not load: .*Timeout 1000ms exceeded/);
       expect(r.page.status).toBeNull();

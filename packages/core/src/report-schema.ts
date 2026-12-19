@@ -45,6 +45,7 @@ const finding = z.object({
   gating: z.boolean(),
   route: z.string(),
   url: z.string(),
+  urls: z.array(z.string()).max(20).optional(),
   viewports: z.array(z.number()),
   message: z.string(),
   selector: z.string().optional(),

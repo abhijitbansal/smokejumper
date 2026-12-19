@@ -333,6 +333,7 @@ describe('flow pass', () => {
     ]);
     expect(outcome.flows.every((f) => /did not load/.test(f.error ?? ''))).toBe(true);
     expect(outcome.findings.map((f) => [f.checkId, f.target])).toEqual([['page', 'unreachable']]);
+    expect(outcome.findings[0]!.details).toEqual({ kind: 'unreachable' });
   });
 
   it('a flows page sent to another origin records every flow as error too', async () => {

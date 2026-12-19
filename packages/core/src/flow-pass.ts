@@ -303,7 +303,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     const unrun: FlowResult[] = [];
     if (!navigated) {
       const message = `Page did not load: ${navigationError}`;
-      raw.push({ checkId: 'page', target: 'unreachable', severity: 'high', gating: true, message, route, url, viewport: input.width, specId: spec.id, evidence: {} });
+      raw.push({ checkId: 'page', target: 'unreachable', severity: 'high', gating: true, message, details: { kind: 'unreachable' }, route, url, viewport: input.width, specId: spec.id, evidence: {} });
       unrun.push(...spec.frontmatter.flows.map((flow) => unrunFlow(spec, flow, input.width, `the flow did not run: ${message}`)));
     }
     if (landing !== null) {

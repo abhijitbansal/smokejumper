@@ -135,6 +135,7 @@ class A11ySession implements CheckSession {
           details: {
             ruleId: rule.id,
             impact: rule.impact,
+            help: rule.help,
             helpUrl: rule.helpUrl,
             // for the HTML that only axe could give: a secret it shortened is masked on its prefix
             html: redactAndCut(maskCutShapes(node.html), MAX_HTML_CHARS),

@@ -5,6 +5,8 @@ import { ReportSchema } from './report-schema';
 import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
 const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+/** The most URLs `findings[].urls` lists (D311); the schema holds the same bound. */
+const MAX_FINDING_URLS = 20;
 /** The most characters of one string of a report; what is over is cut and counted (`capText`). */
 export const MAX_REPORT_STRING_CHARS = 10_000;
 
@@ -191,6 +193,9 @@ export function buildReport(
     const suppression = group.find((r) => r.suppressedBy)?.suppressedBy;
     if (suppression) finding.suppression = suppression;
     if (first.details !== undefined) finding.details = first.details;
+    // the URLs the group was seen at, when that is more than the one `url` shows (D311)
+    const urls = [...new Set(group.map((r) => r.url))].sort(cmp);
+    if (urls.length >= 2) finding.urls = urls.slice(0, MAX_FINDING_URLS);
     built.push(finding);
   }
 

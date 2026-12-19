@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_LOGIN_PATHS } from '@smokejumper/spec';
-import { classifyLanding, isSameSiteMove, landingFinding } from '../src/landing';
+import { classifyLanding, isSameSiteMove, landingFinding, type LandingProblem } from '../src/landing';
 
 const base = 'http://127.0.0.1:3000';
 const defaults = { loginPaths: DEFAULT_LOGIN_PATHS };
@@ -96,6 +96,16 @@ describe('classifyLanding', () => {
 });
 
 describe('landingFinding', () => {
+  // D311: the kind is data, so a reader never parses it out of the message; the landing origin only (D178)
+  it.each([
+    ['redirected-to-login', 'https://app.test/login?next=%2Fa', 'https://app.test'],
+    ['redirected-offsite', 'https://idp.test/authorize?client_id=1', 'https://idp.test'],
+    ['redirected-elsewhere', 'https://app.test/sso/start?token=abc', 'https://app.test'],
+  ])('landingFinding for %s carries details.kind and the landing origin only', (problem, landedUrl, landed) => {
+    const f = landingFinding(problem as LandingProblem, 'https://app.test/a', landedUrl, {});
+    expect(f.details).toEqual({ kind: problem, landed });
+  });
+
   // Final review A13: an identity provider's landing URL carries state, nonce, client_id and redirect_uri.
   it('names the landing origin and path only, never its query or user info, for an offsite redirect', () => {
     const f = landingFinding(
