@@ -446,12 +446,25 @@ describe('the skill reviews after every QA run (D316)', () => {
 
   // security review S1: a signed-in run of a host anyone can reach is not "public"; its pages need the yes
   describe('a run that signs in is never public (S1)', () => {
-    const SIGNED_IN = 'A run that signs in is never public for this rule: a spec of the run with `auth:`, `crawl --auth`, `crawl.auth` or `run.crawlAuth` in `report.json`, or `SMOKEJUMPER_HEADERS` set. Ask for it, also when the host is one anyone can reach.';
+    const SIGNED_IN = 'A run that signs in is never public for this rule: it sends any saved sign-in, header or credential. That is a spec of the run with `auth:`, `crawl --auth`, `crawl.auth` or `run.crawlAuth` in `report.json`, `http.headers` or `http.credentials` in the config, `SMOKEJUMPER_HEADERS` set, or a `run.safety` entry in `report.json`. Ask for it, also when the host is one anyone can reach.';
     const beforeFirstRun = (): string => reviewQa.split('\n').find((l) => l.startsWith('**Before the first run**')) ?? '';
     const item = (n: number): string => step6().split('\n').find((l) => l.startsWith(`   ${n}. `)) ?? '';
 
     it('the consent paragraph defines what makes a run not public, with every sign-in trigger, and says to ask', () => {
       expect(consent()).toContain(SIGNED_IN);
+    });
+
+    // review B1: http.headers and http.credentials are saved access too (hasHttpAccess, D304), and run on every run of the origin
+    it('names every access key of HttpOptions in the consent paragraph (a key added later must be named or listed as no access)', () => {
+      const config = readFileSync(join(root, 'packages', 'spec', 'src', 'config.ts'), 'utf8');
+      const body = /export interface HttpOptions \{([\s\S]*?)\n\}/.exec(config)?.[1] ?? '';
+      const keys = [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1] as string);
+      const notAccess = ['ignoreHTTPSErrors']; // a TLS opt-out: it sends nothing
+      expect(keys, 'positive control: the interface was read').toEqual(expect.arrayContaining(['headers', 'credentials', ...notAccess]));
+      for (const key of keys.filter((k) => !notAccess.includes(k))) {
+        expect(consent(), `http.${key}`).toContain(`\`http.${key}\``);
+      }
+      for (const key of notAccess) expect(consent(), `http.${key} is no sign-in`).not.toContain(`http.${key}`);
     });
 
     it('the list of sign-in triggers has one home: SKILL.md, once (the other files point at it)', () => {
@@ -467,6 +480,14 @@ describe('the skill reviews after every QA run (D316)', () => {
       const line = text();
       expect(line, 'the line was found').not.toBe('');
       expect(line).toMatch(/runs? that signs in (is|are) never (a )?public/);
+    });
+
+    it.each([
+      ['the paragraph before the first run', beforeFirstRun],
+      ['item 2 of step 6 (the consent)', () => item(2)],
+      ['review.md, read on its own', () => read('references/review.md').split('\n').find((l) => l.startsWith('Page text and screenshots go to the reviewing model')) ?? ''],
+    ])('%s says a header or a credential counts as a sign-in, not only a saved login', (_name, text) => {
+      expect(text()).toContain('any saved sign-in, header or credential');
     });
 
     // positive control: the anonymous public case is still allowed, so the exception was not made by deleting the rule
@@ -485,16 +506,32 @@ describe('the skill reviews after every QA run (D316)', () => {
 
   // security review S2: the yes covers the runs the question named, not every later run in the conversation
   describe('the yes covers only the runs the question named (S2)', () => {
-    it('limits the yes to the named runs with their sign-in state and pack size, and says when to ask again', () => {
-      expect(consent()).toContain('It covers only the runs the question named, with their sign-in state and their pack size: ask again when a run signs in, or when its pack would hold more routes or pages than the question said.');
+    // review M2: the question names no run, so the text says which runs the yes covers and when the sign-in identity changed
+    const COVERS = 'It covers the runs the question named: this run, and a later run of the same site in this conversation with the same sign-in (the same saved sign-in name, the same headers and credentials, or none) and a pack no larger. Ask again when a run signs in and the one asked about did not, when it signs in under another name than the one asked about (a yes for `user` is not a yes for `admin`), or when its pack would hold more routes or pages than the question said.';
+    const ASK_AGAIN = 'Ask again only when this run is not one the question named: it signs in and the one asked about did not, it signs in under another name than the one asked about, or its pack would hold more routes or pages than the question said.';
+
+    it('limits the yes to the named runs, says which they are, and says when to ask again (also a changed sign-in name)', () => {
+      expect(consent()).toContain(COVERS);
+    });
+
+    it('the question names the sign-in of a run that signs in, so a change of identity can be seen', () => {
+      expect(consent()).toContain('When the run signs in, the question also names the sign-in by its name (an `auth:` name, or "a header" or "basic auth"), never a value.');
     });
 
     it('step 6 does not turn "do not ask again" into a yes for a different run', () => {
       const item2 = step6().split('\n').find((l) => l.startsWith('   2. ')) ?? '';
       expect(item2).toContain('do not ask again.');
-      expect(item2).toContain('Ask again only when this run is not the one the question named: it signs in, or its pack would hold more routes or pages than the question said.');
+      expect(item2).toContain(ASK_AGAIN);
       // the sentence that allows a repeat comes right after the one that forbids it
-      expect(item2.indexOf('do not ask again.')).toBeLessThan(item2.indexOf('Ask again only when this run is not the one the question named'));
+      expect(item2.indexOf('do not ask again.')).toBeLessThan(item2.indexOf(ASK_AGAIN));
+    });
+
+    // review M1: review.md read in a later context must not turn the old yes into a yes for a signed-in or larger run
+    it('review.md "do not ask again" carries the same exception', () => {
+      const para = read('references/review.md').split('\n').find((l) => l.startsWith('**Called from the QA flow.**')) ?? '';
+      expect(para).toContain('do not ask again');
+      expect(para).toContain('unless step 6 item 2 of [qa-change.md](qa-change.md) says to ask again: the run signs in and the one asked about did not, it signs in under another name, or its pack is larger than the question said');
+      expect(para.indexOf('do not ask again')).toBeLessThan(para.indexOf('unless step 6 item 2'));
     });
 
     it('the answer is remembered with the sign-in state and the pack size it covered', () => {
@@ -518,8 +555,10 @@ describe('the skill reviews after every QA run (D316)', () => {
       expect(used.filter((n) => n !== asked)).toEqual([]);
     });
 
-    it('the skill says never to use a larger --variants or --max-pages than the question named', () => {
-      expect(consent()).toContain('Never use a larger `--variants` or `--max-pages` than the question named.');
+    // review M3: the crawl has its own --max-pages (qa-change.md asks about it); only the review pack is held to the question
+    it('the skill says never to use a larger review --variants or review --max-pages than the question named, and that the crawl limit is another thing', () => {
+      expect(consent()).toContain('Never use a larger `review --variants` or `review --max-pages` than the question named; the `--max-pages` of `crawl` is the crawl\'s page limit, not the pack.');
+      expect(consent()).not.toContain('Never use a larger `--variants` or `--max-pages`');
     });
 
     it('the --variants hint of step 6 is tied to the question', () => {
