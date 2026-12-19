@@ -318,6 +318,9 @@ describe('slowLoadIssue', () => {
   it.each<[number | null, string | null]>([
     [null, null],
     [0, null],
+    // the time is read in the page's own world, so a page can hand back a value that is no time at all
+    [NaN, null],
+    [Infinity, null],
     [5000, null],
     [5001, 'slow-load warn'],
     [10000, 'slow-load warn'],

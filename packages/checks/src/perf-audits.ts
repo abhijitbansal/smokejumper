@@ -13,7 +13,7 @@ export interface PerfIssue {
   /** pathname and search of the resource, for `checks.perf.ignore` globs */
   path?: string;
   selector?: string;
-  /** This issue fails the run (`slow-request` over the fail limit on the app's own origin); the check decides whether a dev server lets it. */
+  /** This issue fails the run (`slow-request` over the fail limit on the app's own origin, or `slow-load` over its fail limit); the check decides whether a dev server lets it. */
   gates?: boolean;
   /** `slow-load` and `slow-request`: which limit the measure went over. It is part of the target. */
   band?: 'warn' | 'fail';
@@ -261,7 +261,7 @@ const slowRequest: Audit = (located, _all, opts) =>
  * not cover a later failure. Pure.
  */
 export function slowLoadIssue(loadMs: number | null, thresholds: PerfThresholds): PerfIssue | null {
-  if (loadMs === null || loadMs <= 0) return null;
+  if (loadMs === null || !Number.isFinite(loadMs) || loadMs <= 0) return null;
   const { slowWarnMs, slowFailMs } = thresholds;
   if (loadMs <= slowWarnMs) return null;
   const base = { ruleId: 'slow-load', unit: 'ms', actual: loadMs } as const;

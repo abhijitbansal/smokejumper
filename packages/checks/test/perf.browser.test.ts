@@ -547,42 +547,45 @@ describe('perf check', () => {
     });
   });
 
-  // These tests wait on real delays: the slow image of the trigger page takes 2 s or 4.5 s to answer, and the load time and
-  // the request time are the very things under test, so there is nothing to fake. Six of them wait 2 s to 4.5 s each (about
-  // 25 s in all, run in parallel with other files), so they carry a 60 s timeout where the default would be tight.
+  // These tests wait on real delays: the slow image of the trigger page takes 2.5 s or 5.5 s to answer, and the load time and
+  // the request time are the very things under test, so there is nothing to fake. Six of them wait 2.5 s to 5.5 s each (about
+  // 30 s in all, run in parallel with other files), so they carry a 60 s timeout where the default would be tight. The limits
+  // sit at least 1 s from every delay and from a fast page's load, so a slow CI runner does not move a page over a limit.
   describe('slow-load and slow-request', () => {
-    const LIMITS = { slowWarnMs: 1000, slowFailMs: 3000 };
+    const LIMITS = { slowWarnMs: 1500, slowFailMs: 4000 };
     const slowRun = (page: string, extra: Partial<Parameters<Env['run']>[0]> = {}, perfExtra: Partial<PerfContext> = {}) =>
       env.run({ path: `/perf/${page}`, checks: [perf], timeouts: { networkIdleMs: 8000, settleMs: 100 }, perf: { ...withThresholds(LIMITS), ...perfExtra }, ...extra });
     const slowRules = (r: Result) => r.findings.filter((f) => String(f.details?.ruleId).startsWith('slow-') && f.details?.ruleId !== 'slow-api');
 
-    it('a page whose load takes 4.5 s with a 3 s limit gives slow-load fail and gates', { timeout: 60_000 }, async () => {
-      const r = await slowRun('trigger-slow-load.html?ms=4500');
+    it('a page whose load takes 5.5 s with a 4 s limit gives slow-load fail and gates', { timeout: 60_000 }, async () => {
+      const r = await slowRun('trigger-slow-load.html?ms=5500');
       expect(ofRule(r, 'slow-load').map((f) => [f.target, f.severity, f.gating])).toEqual([['slow-load fail', 'high', true]]);
     });
 
-    it('a load of 2 s with a 1 s warn limit gives slow-load warn and does not gate', { timeout: 60_000 }, async () => {
-      const r = await slowRun('trigger-slow-load.html?ms=2000');
+    it('a load of 2.5 s with a 1.5 s warn limit gives slow-load warn and does not gate', { timeout: 60_000 }, async () => {
+      const r = await slowRun('trigger-slow-load.html?ms=2500');
       expect(ofRule(r, 'slow-load').map((f) => [f.target, f.gating])).toEqual([['slow-load warn', false]]);
     });
 
     it('the slow image of that page is a second finding, with the measured time in the details', { timeout: 60_000 }, async () => {
-      const r = await slowRun('trigger-slow-load.html?ms=4500');
+      const r = await slowRun('trigger-slow-load.html?ms=5500');
       const request = ofRule(r, 'slow-request')[0]!;
       expect([request.target, request.severity, request.gating]).toEqual(['slow-request fail GET /img', 'high', true]);
-      expect(request.details).toMatchObject({ band: 'fail', threshold: 3000, unit: 'ms' });
-      expect(request.details!.actual).toBeGreaterThanOrEqual(4500);
-      expect(ofRule(r, 'slow-load').map((f) => f.details?.actual).every((n) => Number(n) >= 4500)).toBe(true);
+      expect(request.details).toMatchObject({ band: 'fail', threshold: 4000, unit: 'ms' });
+      expect(request.details!.actual).toBeGreaterThanOrEqual(5500);
+      const loads = ofRule(r, 'slow-load').map((f) => Number(f.details?.actual));
+      expect(loads).toHaveLength(1);
+      expect(loads[0]).toBeGreaterThanOrEqual(5500);
     });
 
     it('no slow finding gates on a dev server, and both are still reported', { timeout: 60_000 }, async () => {
-      const r = await slowRun('trigger-slow-load.html?ms=4500', { devServer: true });
+      const r = await slowRun('trigger-slow-load.html?ms=5500', { devServer: true });
       expect(slowRules(r).map((f) => f.target).sort()).toEqual(['slow-load fail', 'slow-request fail GET /img']);
       expect(slowRules(r).every((f) => f.gating === false)).toBe(true);
     });
 
     it('a request the config lists in perf.longRequests is not a finding, and the load still is', { timeout: 60_000 }, async () => {
-      const r = await slowRun('trigger-slow-load.html?ms=4500', {}, { longRequests: ['/img'] });
+      const r = await slowRun('trigger-slow-load.html?ms=5500', {}, { longRequests: ['/img'] });
       expect(slowRules(r).map((f) => f.target)).toEqual(['slow-load fail']);
     });
 
@@ -601,7 +604,7 @@ describe('perf check', () => {
       try {
         await blockNonLoopback(context);
         const page = await context.newPage();
-        const url = `${env.server.url}/perf/trigger-slow-load.html?ms=2000`;
+        const url = `${env.server.url}/perf/trigger-slow-load.html?ms=2500`;
         const session = () =>
           perf.create({
             route: '/perf/trigger-slow-load.html', url, origin: env.server.url, viewport: viewportFor(1440), suppressions: [], devServer: false,

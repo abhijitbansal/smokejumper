@@ -6,7 +6,7 @@ Code checks decide pass or fail and need no model or API key. An optional model 
 
 ## What it does
 
-- **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals and advisory performance audits (heavy pages, slow API calls, oversized images and more; they never fail a run unless a spec's budget gates, see [docs/checks.md](checks.md#perf)) and advisory security audits (secrets in the page or a URL, missing headers, cookie flags and more, see [docs/checks.md](checks.md#security)).
+- **Code checks** at 375, 768 and 1440 px: layout overflow, console errors, failed requests, duplicate requests, accessibility (axe), broken links, plus Web Vitals and advisory performance audits (heavy pages, slow API calls, oversized images and more; they never fail a run unless a spec's budget gates, a page loads in over 10 s or a request to your own origin takes over 10 s, see [docs/checks.md](checks.md#perf)) and advisory security audits (secrets in the page or a URL, missing headers, cookie flags and more, see [docs/checks.md](checks.md#security)).
 - **Crawl** any site with no setup (`crawl <url>`), or run **page specs** (`run`) with per-route suppressions, auth states and a baseline for an existing app.
 - **Impact map**: `impact` and `run --changed` run only the specs a git diff touches, failing open to every spec; new routes get a draft spec in the run directory.
 - **Flows** written in plain English, resolved once by a model into a committed action cache and replayed with no model; an **advisory judge** for spec invariants (with no API key, your coding agent's model judges them: `review --judge-only`).
