@@ -387,8 +387,33 @@ describe('redactText', () => {
     ['a password holding two at signs', 'https://ci:p@s@s@host.test:3000/x?a=1', 'https://REDACTED@host.test:3000/x?a=1'],
     ['a password with an at sign, then an e-mail address after a space', 'at https://ci:p@ss@host and me@example.com', 'at https://REDACTED@host and me@example.com'],
     ['a password with an at sign before a query', 'https://ci:p@ss@host?x=a@b', 'https://REDACTED@host?x=a@b'],
+    // a password written raw, as people write it in a .env: the first `/`, `?` or `#` of it is not the end of the authority
+    ['a password holding a slash', 'https://ci:pa/ss@host/x', 'https://REDACTED@host/x'],
+    ['a password holding a question mark', 'https://ci:pa?ss@host/x', 'https://REDACTED@host/x'],
+    ['a password holding a hash sign', 'https://ci:pa#ss@host/x', 'https://REDACTED@host/x'],
+    ['a password holding all three', 'https://ci:a/b?c#d@host/x', 'https://REDACTED@host/x'],
+    ['a password holding a slash, a host with a port and a query', 'https://ci:p/w@host.test:3000/x?a=1', 'https://REDACTED@host.test:3000/x?a=1'],
+    ['a password holding a slash, inside a sentence', 'Run against https://ci:p/w@preview.example.com. Done', 'Run against https://REDACTED@preview.example.com. Done'],
+    ['a password holding a slash, in a quoted attribute', '<a href="https://ci:p/w@host/x">go</a>', '<a href="https://REDACTED@host/x">go</a>'],
+    ['a password holding a slash, in a value that is percent-encoded', 'http://h/login?next=https%3A%2F%2Fci%3Apa%2Fss%40host%2Fx', 'http://h/login?next=REDACTED'],
   ])('redacts user info: %s',(_name, input, expected) => {
     expect(redactText(input)).toBe(expected);
+  });
+
+  // a user info that holds `/`, `?` or `#` must not be taken from text that only has a port or a path before its `@`
+  it.each([
+    ['a port, then an at sign in the path', 'http://localhost:3100/@scope/pkg'],
+    ['a port, a path and an at sign in a later segment', 'https://host.test:8443/a/b@c.test/x'],
+    ['a port and an at sign in the query', 'https://host.test:3000?next=a@b.test'],
+    ['a port and an at sign in the fragment', 'https://host.test:3000#a@b.test'],
+    ['a 5-digit port, then an at sign in the path', 'https://host.test:65535/a@b.test'],
+    ['an IPv6 host with a port, then an at sign in the path', 'http://[::1]:3000/@me'],
+    ['a colon and an at sign in the path', 'https://host.test/a:b/c@d.test'],
+    ['a colon and an at sign in the query', 'https://host.test/a?next=x:y/z@w.test'],
+    ['an e-mail address after a URL with a port', 'see https://host.test:3000/ and write to me@example.com'],
+    ['an e-mail address after a URL with a path and a colon', 'see https://host.test/a:b and write to me@example.com'],
+  ])('keeps a URL with no user info: %s', (_name, input) => {
+    expect(redactText(input)).toBe(input);
   });
 
   it.each([
@@ -516,6 +541,27 @@ describe('redactText on long hostile input', () => {
     const start = performance.now();
     expect(redactText(input)).toBe(input);
     expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  // a password that holds a slash is searched for at every `://` that has a colon before its first `/`: bounded for each
+  it('finishes 25,000 URLs with a colon and no at sign, in one run with no space, in linear time', () => {
+    const input = 'x://a:b/'.repeat(25_000);
+    const start = performance.now();
+    expect(redactText(input)).toBe(input);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  it('finishes 5,000 URLs whose password holds a slash in linear time, and hides each', () => {
+    const start = performance.now();
+    const out = redactText('https://a:b/c@d.test '.repeat(5_000));
+    expect(out).toBe('https://REDACTED@d.test '.repeat(5_000));
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  it('leaves what it wrote for a password that holds a slash as it is when it runs again', () => {
+    const once = redactText('https://ci:a/b?c#d@host/x');
+
+    expect(redactText(once)).toBe(once);
   });
 
   it('still redacts user info after a long scheme-shaped run', () => {

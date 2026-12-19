@@ -52,7 +52,15 @@ const MAY_HOLD_SECRET = /[?&@#;]/;
 // characters (`a.a.a.https://`), and a match starts only at the start of a run, so a run such as `a.a.a.` that never
 // reaches `://` is read once, not again from every letter in it.
 const USER_INFO = /(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/)([^\s/?#"'<>]+)@/gi;
-const HAS_USER_INFO = new RegExp(USER_INFO.source, 'i');
+// The same with a password written raw that holds `/`, `?` or `#` (`https://ci:pa/ss@host/x`), which the rule above stops
+// at. Taken only when the text before the first `/`, `?` or `#` has a `:` and no `@` (so what follows that colon is not a
+// port: `http://localhost:3100/@scope/pkg` stays), does not start with `[` (an IPv6 host with a port), and the `@` is
+// followed by something that reads as a host. The rest of the password is at most 256 characters, so the search of each
+// candidate is bounded. A password of only digits before its first `/`, `?` or `#` reads as a port and is not found, and
+// so is one that holds both `@` and `/` (the rule above takes the part up to the `/`).
+const USER_INFO_WIDE =
+  /(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/)(?!\[)((?=[^\s/?#"'<>@]*:(?!\d{1,5}(?:[/?#]|$)))[^\s/?#"'<>@]+[/?#][^\s"'<>]{0,256}?)@(?=[a-z0-9][a-z0-9.-]*(?::\d{1,5})?(?![\w%@-]))/gi;
+const HAS_USER_INFO = new RegExp(`${USER_INFO.source}|${USER_INFO_WIDE.source}`, 'i');
 // A value is decoded at most this many times before it is searched (`%252F` is a `%2F` that is a `/`)
 const MAX_DECODES = 3;
 
@@ -101,7 +109,7 @@ function valueHoldsCredential(value: string): boolean {
 function urlPartSpans(text: string): Span[] {
   if (!MAY_HOLD_SECRET.test(text)) return [];
   const spans: Span[] = [];
-  for (const m of text.matchAll(USER_INFO)) {
+  for (const m of [...text.matchAll(USER_INFO), ...text.matchAll(USER_INFO_WIDE)]) {
     const start = m.index + (m[1] as string).length;
     spans.push(hiddenSpan(start, start + (m[2] as string).length));
   }
