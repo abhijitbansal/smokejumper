@@ -307,6 +307,17 @@ export interface RunOutcome {
   judgments: Judgment[];
   judgeInputs: JudgeInput[];
   warnings: string[];
+  /**
+   * Every pathname (masked by `maskPath`, sorted, distinct) the run did not request because it carried credentials and
+   * the path is a logout or delete path: each page's `skippedPaths` and the ones crawl admission skipped (D304).
+   * Absent when none; `buildReport` writes it as `run.safety`.
+   */
+  skippedPaths?: string[];
+  /**
+   * Pathnames (masked, sorted, distinct) crawl admission did not visit because an exclude glob matched, in any crawl.
+   * A path in `skippedPaths` is not listed here. Absent when none; `buildReport` writes one warning, no report field.
+   */
+  excludedPaths?: string[];
   startedAt: string;
   durationMs: number;
   budgetExhausted: boolean;
@@ -375,6 +386,8 @@ export interface Report {
     devServer: boolean;
     changed?: { base: string };
     judge: 'off' | 'advisory';
+    /** The paths a run with credentials did not request (D304): at most 50, sorted; `more` counts the rest. Absent when none. */
+    safety?: { skippedPaths: string[]; more: number };
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;

@@ -488,7 +488,58 @@ describe('impact warnings in report.warnings (Task 3.4)', () => {
   });
 });
 
-const pageOf = (over: Partial<RunOutcome['pages'][number]> = {}): RunOutcome['pages'][number] => ({
+describe('what the run skipped (D304)', () => {
+  const withSkips = (over: Partial<RunOutcome>, m: Partial<ReportMeta> = {}) =>
+    buildReport(outcome([], over), { ...meta, ...m }, { baseline: null, specs: [spec('a', 'approved')] });
+
+  it('writes run.safety with sorted paths and a count of the rest', () => {
+    const paths = Array.from({ length: 53 }, (_, i) => `/delete/${String(i).padStart(2, '0')}`);
+    const report = withSkips({ skippedPaths: paths });
+    expect(report.run.safety).toEqual({ skippedPaths: paths.slice(0, 50), more: 3 });
+    expect(report.warnings).toContain(`signed-in safety: 53 path(s) were not requested: ${paths.slice(0, 10).join(', ')} and 43 more`);
+    expect(ReportSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('names every path in the warning, without "and N more", when there are 10 or fewer', () => {
+    const report = withSkips({ skippedPaths: ['/logout', '/users/sign_out'] });
+    expect(report.run.safety).toEqual({ skippedPaths: ['/logout', '/users/sign_out'], more: 0 });
+    expect(report.warnings).toEqual(['signed-in safety: 2 path(s) were not requested: /logout, /users/sign_out']);
+  });
+
+  it('writes no run.safety and no warning when nothing was skipped', () => {
+    expect(withSkips({ skippedPaths: [] }).run.safety).toBeUndefined();
+    const none = withSkips({});
+    expect(none.run.safety).toBeUndefined();
+    expect(none.warnings).toEqual([]);
+  });
+
+  it('puts the safety warning, then the excluded warning, after every warning the run already had, a stall included', () => {
+    const stall = 'the page did not answer a read within 20 s (links); it was closed and its other reads were skipped';
+    const report = withSkips({ warnings: [stall, 'first'], skippedPaths: ['/logout'], excludedPaths: ['/admin'] }, { crash: 'browser closed' });
+    expect(report.warnings).toEqual([
+      stall,
+      'first',
+      'signed-in safety: 1 path(s) were not requested: /logout',
+      'excluded: 1 path(s) matched an exclude glob and were not visited: /admin',
+      'run stopped early: browser closed',
+    ]);
+  });
+
+  it('names the paths an exclude glob kept the crawl from visiting, and writes no report field for them', () => {
+    const report = withSkips({ excludedPaths: ['/Admin/users', '/admin'] });
+    expect(report.warnings).toEqual(['excluded: 2 path(s) matched an exclude glob and were not visited: /Admin/users, /admin']);
+    expect(report.run.safety).toBeUndefined();
+  });
+
+  it('cuts the excluded warning at 10 paths and counts the rest', () => {
+    const paths = Array.from({ length: 12 }, (_, i) => `/admin/${String(i).padStart(2, '0')}`);
+    expect(withSkips({ excludedPaths: paths }).warnings).toEqual([
+      `excluded: 12 path(s) matched an exclude glob and were not visited: ${paths.slice(0, 10).join(', ')} and 2 more`,
+    ]);
+  });
+});
+
+const pageOf =(over: Partial<RunOutcome['pages'][number]> = {}): RunOutcome['pages'][number] => ({
   route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: {}, ...over,
 });
 

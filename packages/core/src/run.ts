@@ -83,6 +83,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   const flowResults: FlowResult[] = [];
   const judgments: Judgment[] = [];
   const judgeInputs: JudgeInput[] = [];
+  // Pathnames (masked) that crawl admission did not request: a destructive link, or a probe that stopped at a destructive
+  // hop. The pages' own `skippedPaths` join them in the outcome (D304).
+  const skippedByAdmission = new Set<string>();
+  // Pathnames (masked) a crawl did not visit because an exclude glob matched: a link the page pass dropped (`runJob`) or
+  // one admission refused. A path the safety list skipped is left out of the outcome's list.
+  const excludedByAdmission = new Set<string>();
   let budgetExhausted = false;
   const keyOwners = new Map<string, string>();
   // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
@@ -314,6 +320,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       findings.push(out);
     }
     reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
+    // a link an exclude glob dropped never reaches admission: a crawl names it here (D304)
+    if (job.discover) for (const p of result.excludedPaths ?? []) excludedByAdmission.add(p);
     return { links: job.discover ? result.links : [], guarded: storageState !== undefined || sendsAccessTo(job.url) };
   }
 
@@ -445,9 +453,6 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       const widest = Math.max(...crawl.viewports);
       const visited = new Set<string>();
       let capped = 0;
-      // Pathnames (masked) that admission did not request: a destructive link, or a probe that stopped at a destructive hop.
-      // The pages' own `skippedPaths` join them in the outcome.
-      const skippedByAdmission = new Set<string>();
 
       const isExcluded = (pathname: string): boolean => matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
 
@@ -479,6 +484,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             // a crawl that starts on an excluded path would visit nothing and read as a pass
             throw new InfraError(`cannot crawl ${url}: the start path ${pathname} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
           }
+          excludedByAdmission.add(maskPath(pathname));
           return null;
         }
         if (destructive) {
@@ -595,6 +601,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           // one line per link, however many pages of the round carry it
           const note = `link ${where.origin}${where.pathname} redirects to the excluded path ${landedPath}; not visited`;
           if (!warnings.includes(note)) warnings.push(note);
+          excludedByAdmission.add(maskPath(landedPath));
           return null;
         }
         if (problem === 'redirected-to-login' && !keepRequested) {
@@ -678,6 +685,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   pages.sort((a, b) => a.url.localeCompare(b.url) || a.viewport - b.viewport || a.kind.localeCompare(b.kind));
   flowResults.sort((a, b) => a.route.localeCompare(b.route) || a.flowId.localeCompare(b.flowId));
   judgeInputs.sort((a, b) => a.route.localeCompare(b.route) || a.specId.localeCompare(b.specId) || a.viewport - b.viewport);
+  // every path is masked already (when each pass or admission recorded it); a path the safety list skipped is not also "excluded"
+  const skippedPaths = [...new Set([...pages.flatMap((p) => p.skippedPaths ?? []), ...skippedByAdmission])].sort();
+  const excludedPaths = [...excludedByAdmission].filter((p) => !skippedPaths.includes(p)).sort();
   const outcome: RunOutcome = {
     pages,
     findings,
@@ -685,6 +695,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     judgments,
     judgeInputs,
     warnings,
+    ...(skippedPaths.length > 0 ? { skippedPaths } : {}),
+    ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted,

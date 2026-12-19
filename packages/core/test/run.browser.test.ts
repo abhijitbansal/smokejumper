@@ -796,6 +796,8 @@ describe('executeRun', () => {
           '/@1440: saw /',
           '/a@1440: saw /a',
         ]);
+        expect(outcome.excludedPaths).toEqual(['/logout']); // the landing path of /bye, which an exclude glob kept the crawl from visiting
+        expect(outcome.skippedPaths).toBeUndefined(); // an anonymous crawl has no safety list
       } finally {
         await site.close();
       }
@@ -2338,6 +2340,8 @@ describe('executeRun', () => {
         expect(requestedPaths(site)).toContain('/bye'); // the probe of the redirecting link ran, and stopped at its second hop
         expect(outcome.pages[0]!.skippedPaths).toEqual(['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out']);
         expect(outcome.pages[1]!.skippedPaths).toBeUndefined();
+        // the outcome holds the union of the pages' lists and what admission skipped, sorted and distinct
+        expect(outcome.skippedPaths).toEqual(['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out']);
       } finally {
         await site.close();
       }
@@ -2350,6 +2354,7 @@ describe('executeRun', () => {
         expect(requestedPaths(site)).toContain('/account/delete');
         expect(requestedPaths(site)).toContain('/Account/LogOff');
         for (const p of outcome.pages) expect(p.skippedPaths, p.url).toBeUndefined();
+        expect(outcome.skippedPaths).toBeUndefined();
       } finally {
         await site.close();
       }
@@ -2365,6 +2370,7 @@ describe('executeRun', () => {
       try {
         const outcome = await crawl(site, '/mail', true);
         expect(outcome.pages.map((p) => p.skippedPaths)).toEqual([['/unsubscribe/REDACTED']]);
+        expect(outcome.skippedPaths).toEqual(['/unsubscribe/REDACTED']);
         expect(requestedPaths(site).some((p) => p.startsWith('/unsubscribe'))).toBe(false);
         const text = JSON.stringify(outcome);
         expect(text).not.toContain(tokenA);

@@ -158,6 +158,7 @@ export const ReportSchema = z.object({
     devServer: z.boolean(),
     changed: z.object({ base: z.string() }).optional(),
     judge: z.enum(['off', 'advisory']),
+    safety: z.object({ skippedPaths: z.array(z.string()).max(50), more: z.number().int().min(0) }).optional(),
   }),
   summary: z.object({
     exitCode,

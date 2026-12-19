@@ -97,6 +97,39 @@ describe('config crawl.exclude and a link written with a trailing slash (D230)',
   });
 });
 
+describe('an anonymous crawl with crawl.exclude names the paths it did not visit', () => {
+  let site: TestServer;
+  beforeAll(async () => {
+    site = await startServer({
+      routes: {
+        '/': respond.html(page('<a href="/Admin/users">users</a> <a href="/about">about</a>')),
+        '/Admin/users': respond.html(page('<p>users</p>')),
+        '/about': respond.html(page('<p>about</p>')),
+      },
+    });
+  });
+  afterAll(() => site.close());
+
+  const config = (exclude: string[]) =>
+    `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${site.url}', viewports: [1440], crawl: { exclude: ${JSON.stringify(exclude)} } });\n`;
+
+  it('does not visit /Admin/users for the glob /admin/** and the warning names it', async () => {
+    const cwd = await tempProject({ 'smokejumper.config.ts': config(['/admin/**']) }, { linkCli: true });
+    const r = await runCli(['crawl', `${site.url}/`, '--viewports', '1440', '--json'], { cwd });
+    const report = JSON.parse(r.stdout);
+    expect(site.requests.map((q) => q.url)).toContain('/about'); // positive control: the crawl reached its other link
+    expect(site.requests.map((q) => q.url)).not.toContain('/Admin/users');
+    expect(report.warnings).toContain('excluded: 1 path(s) matched an exclude glob and were not visited: /Admin/users');
+    expect(report.run.safety).toBeUndefined(); // an exclude glob is not the safety list
+  });
+
+  it('names nothing when no glob matches a link (positive control)', async () => {
+    const cwd = await tempProject({ 'smokejumper.config.ts': config([]) }, { linkCli: true });
+    const r = await runCli(['crawl', `${site.url}/`, '--viewports', '1440', '--json'], { cwd });
+    expect(JSON.parse(r.stdout).warnings.filter((w: string) => w.startsWith('excluded:'))).toEqual([]);
+  });
+});
+
 describe('signed-in safety', () => {
   const DESTRUCTIVE = ['/users/sign_out', '/Account/LogOff', '/account/delete', '/logout'];
   /** An `InfraError` (the crawl cannot start) ends the CLI with exit code 2 (`guarded` in `commands/shared.ts`). */
@@ -167,6 +200,9 @@ describe('signed-in safety', () => {
     expect(report.findings.filter((f: { source: string }) => f.source === 'broken-links')).toEqual([]);
     // report.json carries them (pages[].skippedPaths, see docs/report-schema.md): /logout is the hop of /bye
     expect(report.pages[0].skippedPaths).toEqual(['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out']);
+    // and so does the run, with the warning that names them
+    expect(report.run.safety).toEqual({ skippedPaths: ['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out'], more: 0 });
+    expect(report.warnings).toContain('signed-in safety: 4 path(s) were not requested: /Account/LogOff, /account/delete, /logout, /users/sign_out');
   });
 
   it('a pass that sends http.headers skips destructive links', async () => {
@@ -188,7 +224,9 @@ describe('signed-in safety', () => {
     const r = await runCli(['run', '--json', '--no-model'], { cwd });
     expect(hits('/api/auth/signout')).toEqual({ HEAD: 0, GET: 0 });
     expect(hits('/api/ok').GET).toBe(1); // positive control: other requests continue
-    expect(JSON.parse(r.stdout).pages[0].skippedPaths).toEqual(['/api/auth/signout']); // the abort is recorded without its query
+    const report = JSON.parse(r.stdout);
+    expect(report.pages[0].skippedPaths).toEqual(['/api/auth/signout']); // the abort is recorded without its query
+    expect(report.run.safety?.skippedPaths).toContain('/api/auth/signout');
   });
 
   it('a request the guard stops is not reported as a failed request or a console error', async () => {

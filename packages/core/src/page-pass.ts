@@ -5,7 +5,7 @@ import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesExcludeGlobs,type ChecksConfig,
 import { captureAriaSnapshot } from './aria';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
-import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, recordSkippedProbes } from './destructive-paths';
+import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, maskPath, recordSkippedProbes } from './destructive-paths';
 import { classifyLanding, landingFinding, type LandingProblem } from './landing';
 import type { PerfContext } from './perf';
 import { STALL_WARNING_PREFIX } from './pass-warnings';
@@ -124,6 +124,11 @@ export interface PagePassResult {
   page: PageResult;
   findings: RunOutcome['findings'];
   links: string[];
+  /**
+   * Pathnames (no query, masked, sorted, distinct) of the page's links that an exclude glob dropped from `links`, so a
+   * crawl can name what it did not visit (D304). Not part of the report's page entry. Absent when none.
+   */
+  excludedPaths?: string[];
   warnings: string[];
 }
 
@@ -416,6 +421,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     let pageLinks: string[] = [];
+    const excludedLinks = new Set<string>();
     if (navigated && landing === null && !stalled) {
       try {
         const hrefs = await bounded(
@@ -434,7 +440,10 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
           if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
           u.hash = '';
-          if (matchesExcludeGlobs(excludes, u.pathname)) continue;
+          if (matchesExcludeGlobs(excludes, u.pathname)) {
+            excludedLinks.add(maskPath(u.pathname));
+            continue;
+          }
           // a link to a logout or delete path is neither probed nor crawled by a pass with credentials; the report names it
           if (guard && isDestructivePath(u.pathname)) {
             skippedPaths.add(u.pathname);
@@ -566,7 +575,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     if (incomplete.size > 0) result.incomplete = [...incomplete];
     const skipped = skippedPaths.list();
     if (skipped) result.skippedPaths = skipped;
-    return { page: result, findings, links: pageLinks, warnings };
+    return { page: result, findings, links: pageLinks, ...(excludedLinks.size > 0 ? { excludedPaths: [...excludedLinks].sort() } : {}), warnings };
   } finally {
     // a context of a page that is stuck may not close either: the pass ends without it rather than never
     await bounded(context.close(), readMs).catch((e: unknown) => {
