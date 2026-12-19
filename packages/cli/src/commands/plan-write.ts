@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
 import type { DraftSpecResult } from '@smokejumper/ai';
 import { redactText } from '@smokejumper/core';
 import { appendSpecEntries, ConfigError, listSpecIds, serializeSpec, specEntry, specIdForRoute, type SpecFrontmatter } from '@smokejumper/spec';
@@ -64,13 +64,20 @@ export async function readSpecsYaml(file: string): Promise<SpecsYamlSnapshot> {
 /**
  * Replaces `snapshot.file` with `next` when the file still holds what was read: `next` goes to a temp file the loader
  * never reads, the file is read again and compared with the snapshot (`null`: it must still be absent), then the temp
- * file is renamed over it. The window between the comparison and the rename is accepted (D247).
+ * file is renamed over it. The window between the comparison and the rename is accepted (D247). The temp file is
+ * `.<file name>.<pid>.<uuid>.tmp` beside the file (a name the loader never reads), is created with `wx`, and takes the
+ * permission bits of the file it replaces (`chmod`, because the `mode` option of `writeFile` is cut by the umask).
  * @throws SpecsFileChangedError when the file changed in between; nothing is written and the temp file is removed.
  */
 export async function commitSpecsYaml(snapshot: SpecsYamlSnapshot, next: string): Promise<void> {
-  const tmp = join(dirname(snapshot.file), `.specs.yaml.${process.pid}.${randomUUID()}.tmp`);
+  const tmp = join(dirname(snapshot.file), `.${basename(snapshot.file)}.${process.pid}.${randomUUID()}.tmp`);
   await writeFile(tmp, next, { flag: 'wx' });
   try {
+    const old = await stat(snapshot.file).catch((e: unknown) => {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    });
+    if (old !== null) await chmod(tmp, old.mode & 0o7777);
     const now = await readBytes(snapshot.file);
     if ((now === null ? null : sha256Of(now)) !== snapshot.sha256) throw new SpecsFileChangedError(snapshot.file);
     await rename(tmp, snapshot.file);
