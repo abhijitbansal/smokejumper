@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { fc, it as propIt } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
+import * as index from '../src/index';
 import { checkRefreshedCompact, checkRefreshedMarkdown } from '../src/refresh';
 import {
   parseSpec,
@@ -643,6 +644,13 @@ describe('refreshSpecMarkdown', () => {
     const patch = { summary: 'S', tags: ['a'], flows: [{ id: 'x', steps: ['go'] }] };
     const once = refreshSpecMarkdown(MD, patch, MD_FILE);
     expect(refreshSpecMarkdown(once, patch, MD_FILE)).toBe(once);
+  });
+});
+
+describe('the refresh exports of the package', () => {
+  it('are the public ones; the guard seams stay package internal', () => {
+    const refreshNames = Object.keys(index).filter((name) => /refresh|fingerprint/i.test(name));
+    expect(refreshNames.sort()).toEqual(['REFRESH_KEYS', 'SpecRefreshError', 'refreshSpecMarkdown', 'refreshSpecsYaml', 'specFingerprint']);
   });
 });
 
