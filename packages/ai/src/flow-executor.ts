@@ -61,6 +61,8 @@ class SafetyStopError extends Error {
     this.name = 'SafetyStopError';
   }
 }
+/** The stop on record for the whole flow (a navigation the guard stopped in any tab), or null. */
+type Halted = () => SafetyStopError | null;
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e)).split('\n')[0] as string;
 
 function locate(page: Page, t: Locator): PwLocator {
@@ -129,12 +131,12 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
   };
 
   /** One action, then the origin check: a navigation the guard aborted, or a page that is not on the app origin, fails the step. */
-  async function runAction(page: Page, action: Action, base: URL, guard: OriginGuard): Promise<string | undefined> {
+  async function runAction(page: Page, action: Action, base: URL, guard: OriginGuard, halted: Halted): Promise<string | undefined> {
     let fp: string | undefined;
     // a navigation the signed-in guard stops never commits, so the action would wait for it until its own timeout
     const watch = watchStoppedNavigation(page);
     try {
-      const performing = perform(page, action, base);
+      const performing = perform(page, action, base, halted);
       if (watch === undefined) fp = await performing;
       else {
         performing.catch(() => undefined); // the action that lost the race may still fail later: that is no news
@@ -155,11 +157,18 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     return fp;
   }
 
-  async function perform(page: Page, action: Action, base: URL): Promise<string | undefined> {
+  async function perform(page: Page, action: Action, base: URL, halted: Halted): Promise<string | undefined> {
+    // A stop that is on record when the action is about to act is read here, after the element was found (that can take
+    // seconds) and before it is touched: the per-action watch hears the navigations of its own page only (B3, D354).
+    const stopIfHalted = (): void => {
+      const stop = halted();
+      if (stop !== null) throw stop;
+    };
     switch (action.kind) {
       case 'goto': {
         const url = new URL(resolveSpecUrl(base.href, action.path));
         if (url.origin !== base.origin) throw new Error(`goto ${action.path} leaves ${base.origin}`);
+        stopIfHalted();
         // a redirect hop is not routable, so where the goto ended is checked by runAction
         await page.goto(url.href, { waitUntil: 'load', timeout: 30_000 });
         return undefined;
@@ -169,16 +178,19 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         return undefined;
       case 'press': {
         if (!action.target) {
+          stopIfHalted();
           await page.keyboard.press(action.key);
           return undefined;
         }
         const el = await resolveOne(page, action.target, resolveMs);
+        stopIfHalted();
         const fp = await fingerprintOf(el);
         await el.press(action.key, { timeout: actionMs });
         return fp;
       }
       default: {
         const el = await resolveOne(page, action.target, resolveMs);
+        stopIfHalted();
         const fp = await fingerprintOf(el);
         if (action.kind === 'click') await el.click({ timeout: actionMs });
         else if (action.kind === 'fill') await el.fill(action.value, { timeout: actionMs });
@@ -190,10 +202,13 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     }
   }
 
-  async function runActions(page: Page, actions: Action[], base: URL, guard: OriginGuard): Promise<string | undefined> {
+  async function runActions(page: Page, actions: Action[], base: URL, guard: OriginGuard, halted: Halted): Promise<string | undefined> {
     let first: string | undefined;
     for (const a of actions) {
-      const fp = await runAction(page, a, base, guard);
+      // a stop that landed during an earlier action (a tab it opened, a handler that awaited) ends the step before the next one acts
+      const stop = halted();
+      if (stop !== null) throw stop;
+      const fp = await runAction(page, a, base, guard, halted);
       first ??= fp;
     }
     return first;
@@ -238,6 +253,15 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     await page.waitForTimeout(settleMs);
   }
 
+  type FlowRun = Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean };
+
+  /**
+   * The steps of one attempt of a flow. What its steps would write to the cache is held until the attempt ends and written
+   * only when no stop is on record then: a navigation that the guard stopped can land during the settle of the step that
+   * started it, or during a later step or the expectation, and the step that started it is not told from the one that was
+   * running when it landed, so a flow that ended with a stop remembers none of its steps (F7, B2, D354). A flow that ended for
+   * any other reason writes them all, as before, so a retry finds them.
+   */
   async function runFlow(
     page: Page,
     spec: Spec,
@@ -247,20 +271,39 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     setPhase: (p: string) => void,
     counters: { calls: number },
     stoppedPath: () => string | null,
-  ): Promise<Pick<FlowResult, 'status' | 'steps' | 'expect' | 'error'> & { retryable?: boolean }> {
+  ): Promise<FlowRun> {
     const cache = await cacheFor(spec);
+    const held: CacheEntry[] = [];
+    try {
+      return await runSteps(page, spec, flow, base, guard, setPhase, counters, stoppedPath, cache, held);
+    } finally {
+      if (stoppedPath() === null) for (const entry of held) cache.set(entry);
+    }
+  }
+
+  async function runSteps(
+    page: Page,
+    spec: Spec,
+    flow: Flow,
+    base: URL,
+    guard: OriginGuard,
+    setPhase: (p: string) => void,
+    counters: { calls: number },
+    stoppedPath: () => string | null,
+    cache: ActionCache,
+    held: CacheEntry[],
+  ): Promise<FlowRun> {
     const route = spec.frontmatter.route;
     const steps: StepResult[] = [];
     let offOrigin = false;
     let safetyStopped = false;
     // a navigation the guard stopped after an action had returned (B6): a flow-wide fact, read before every model call and retry
-    const lateStop = (): SafetyStopError | null => {
+    const lateStop: Halted = () => {
       const path = stoppedPath();
       return path === null ? null : new SafetyStopError(path);
     };
 
-    // What the step that is being resolved would write to the cache. It is written only once the step has passed its settle
-    // check: a step that the late stop fails is not remembered as a working action (F7).
+    // What the step that is being resolved would write to the cache: held once the step has passed its settle check (F7).
     const pending: { entry: CacheEntry | undefined } = { entry: undefined };
 
     async function resolveStep(index: number, text: string): Promise<StepResult> {
@@ -319,7 +362,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
 
       if (cached?.kind === 'step' && cached.actions && cached.actions.length > 0) {
         try {
-          const fp = await runActions(page, cached.actions, base, guard);
+          const fp = await runActions(page, cached.actions, base, guard, lateStop);
           if (cached.domFingerprint && fp && fp !== cached.domFingerprint) {
             warn(`${spec.id} flow ${flow.id} step ${index} ("${text}"): the target element differs from the one cached`);
           }
@@ -340,7 +383,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         if (stoppedWhileLooking !== null) return stoppedWhileLooking;
         if (alt) {
           try {
-            const fp = await runActions(page, [alt], base, guard);
+            const fp = await runActions(page, [alt], base, guard, lateStop);
             remember([alt], fp, 'rules');
             return done(healedFrom ? 'healed' : 'passed', 'rules');
           } catch (e) {
@@ -377,7 +420,8 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       }
       counters.calls += 1;
       try {
-        const fp = await runActions(page, res.value.actions, base, guard);
+        // the stop can land while the model is asked (a second or more): runActions reads it before the first action (B3, D354)
+        const fp = await runActions(page, res.value.actions, base, guard, lateStop);
         remember(res.value.actions, fp, 'model');
         return done(healedFrom ? 'healed' : 'passed', 'model');
       } catch (e) {
@@ -407,8 +451,8 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
           steps[steps.length - 1] = { ...step, status: 'failed', error: late.message };
           return { status: 'failed', retryable: false, steps, error: `step ${index} ("${text}") failed: ${late.message}` };
         }
-        // the step passed and nothing stopped it: only now is its action a working one
-        if (pending.entry !== undefined) cache.set(pending.entry);
+        // the step passed and nothing stopped it yet: held, and written when the flow ends with no stop on record (B2)
+        if (pending.entry !== undefined) held.push(pending.entry);
       }
     }
 

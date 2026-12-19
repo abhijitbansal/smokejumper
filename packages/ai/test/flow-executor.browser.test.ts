@@ -8,7 +8,7 @@ import { parseSpec, type Spec } from '@smokejumper/spec';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
-import { Budget, createFlowExecutor, createLlmLogger, createModelClient, type ModelClient } from '../src/index';
+import { Budget, createFlowExecutor, createLlmLogger, createModelClient, type CompletionRequest, type CompletionResult, type ModelClient } from '../src/index';
 import { fakeModel, type FakeModel } from './helpers/fake-model';
 
 const pagesDir = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pages');
@@ -573,12 +573,12 @@ describe('flow executor', () => {
     const settlingSlowExecutor = (cacheDir: string, c: ModelClient | null) =>
       createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, settleMs: LATE_MS * 2, actionMs: LONG_ACTION_MS } });
 
-    async function runSigned(ex: ReturnType<typeof executor>, signedIn: boolean, s: Spec = signOutSpec()) {
+    async function runSigned(ex: ReturnType<typeof executor>, signedIn: boolean, s: Spec = signOutSpec(), skipped = createSkippedPaths()) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       await blockNonLoopback(context);
       if (signedIn) {
         await context.addCookies(SESSION);
-        await guardDestructiveRequests(context, new URL(site.url).origin, createSkippedPaths());
+        await guardDestructiveRequests(context, new URL(site.url).origin, skipped);
       }
       const page = await context.newPage();
       await page.goto(`${site.url}${s.frontmatter.url}`);
@@ -765,6 +765,93 @@ describe('flow executor', () => {
         expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'passed']]);
         expect(confirms()).toBe(1);
         expect(hits()).toBe(1);
+        expect(await cachedSteps(dir)).toHaveLength(2); // control for the B2 row below: both steps are remembered when nothing stops them
+        await close();
+      });
+
+      it('B2: a step whose click started the stopped logout is not remembered when the stop lands during the next step', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, null), true, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
+        expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the handler ran
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'failed']]);
+        expect(result.error).toContain(`step 1 ("${CONFIRM}") failed: signed-in safety did not send a request to /users/sign_out`);
+        expect(await cachedSteps(dir)).toEqual([]);
+        await close();
+      });
+
+      it('B2: the steps that passed before a step that nothing could resolve are still remembered when no stop is on record', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        site.requests.length = 0;
+        // step 1 has no rule and there is no model: the flow ends early, with no stop on record
+        const { result, close } = await runSigned(executor(dir, null), false, signOutSpec('/shop-confirm', [LEAVE, 'Finish the order']));
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'skipped-no-model']]);
+        expect(await cachedSteps(dir)).toHaveLength(1);
+        await close();
+      });
+
+      // B3 (D354): the stop can land while the model is asked, or while a later action of the step looks for its element
+      const answersAfterStop = (skipped: ReturnType<typeof createSkippedPaths>, reply: unknown): FakeModel => {
+        const requests: CompletionRequest[] = [];
+        return {
+          requests,
+          provider: {
+            async complete(req): Promise<CompletionResult> {
+              requests.push(structuredClone(req));
+              // the reply is read only once the guard has stopped the tab: no sleep of a set length, a bounded poll of the fact
+              const end = Date.now() + 8000;
+              while (skipped.list()?.includes('/users/sign_out') !== true) {
+                if (Date.now() > end) throw new Error('the guard never stopped the sign-out tab');
+                await new Promise((resolve) => setTimeout(resolve, 20));
+              }
+              return { text: JSON.stringify(reply), usage: { inputTokens: 200, outputTokens: 40 } };
+            },
+          },
+        };
+      };
+
+      it('B3: a stop that lands while the model is asked fails the step before the model\'s action runs', async () => {
+        const STEP = 'Finish the order';
+        const dir = await makeTempDir('sj-flow-');
+        const skipped = createSkippedPaths();
+        const fake = answersAfterStop(skipped, CONFIRM_REPLY);
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [LEAVE, STEP]), skipped);
+        expect(fake.requests).toHaveLength(1); // positive control: the model was asked, and its reply came after the stop
+        expect(skipped.list()).toEqual(['/users/sign_out']);
+        expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 1 });
+        expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'passed' }), expect.objectContaining({ index: 1, status: 'failed', resolvedBy: 'model' })]);
+        expect(result.error).toContain(`step 1 ("${STEP}") failed: signed-in safety did not send a request to /users/sign_out`);
+        expect(confirms()).toBe(0);
+        expect(await cachedSteps(dir)).toEqual([]);
+        await close();
+      });
+
+      it('B3: a stop that lands between the actions of one step keeps the later action from running', async () => {
+        const STEP = 'Leave and finish the order';
+        const dir = await makeTempDir('sj-flow-');
+        const reply = { actions: [{ kind: 'click', target: { role: 'button', name: 'Leave' } }, CONFIRM_REPLY.actions[0]] };
+        const fake = fakeModel([{ when: STEP, reply }]);
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [STEP]));
+        expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the first action ran
+        expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 1 });
+        expect(result.error).toContain(`step 0 ("${STEP}") failed: signed-in safety did not send a request to /users/sign_out`);
+        expect(confirms()).toBe(0);
+        expect(await cachedSteps(dir)).toEqual([]);
+        await close();
+      });
+
+      it('B3: the same two actions both run when the pass is not signed in (control: Confirm posts, and the step is remembered)', async () => {
+        const STEP = 'Leave and finish the order';
+        const dir = await makeTempDir('sj-flow-');
+        const reply = { actions: [{ kind: 'click', target: { role: 'button', name: 'Leave' } }, CONFIRM_REPLY.actions[0]] };
+        const fake = fakeModel([{ when: STEP, reply }]);
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, client(fake)), false, signOutSpec('/shop-confirm', [STEP]));
+        expect(result).toMatchObject({ status: 'passed', attempts: 1, modelCalls: 1 });
+        expect(confirms()).toBe(1);
+        expect(await cachedSteps(dir)).toHaveLength(1);
         await close();
       });
 
@@ -820,7 +907,8 @@ describe('flow executor', () => {
         expect(result).toMatchObject({ status: 'failed', attempts: 1 });
         expect(result.error).toContain('signed-in safety did not send a request to /users/sign_out');
         expect(hits()).toBe(0);
-        expect(await entryKinds(dir)).toEqual(['step']);
+        // B2: the step whose click started the stopped logout is not remembered as a working action either
+        expect(await entryKinds(dir)).toEqual([]);
         await close();
       });
 
