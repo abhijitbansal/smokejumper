@@ -7,6 +7,11 @@ import type { HttpOptions } from '@smokejumper/spec';
  * requests it sent, so a trace holds them; that is why the Action leaves traces out of the upload by default.
  */
 
+/** Whether `http` holds a header or a credential to send: such a request carries credentials as a saved sign-in does (D304). */
+export function hasHttpAccess(http: HttpOptions | undefined): boolean {
+  return Object.keys(http?.headers ?? {}).length > 0 || http?.credentials !== undefined;
+}
+
 /** Browser context options for `http`. Only the TLS opt-out: a trace writes the context options out in clear. */
 export function httpContextOptions(http: HttpOptions | undefined): Pick<BrowserContextOptions, 'ignoreHTTPSErrors'> {
   return http?.ignoreHTTPSErrors !== undefined ? { ignoreHTTPSErrors: http.ignoreHTTPSErrors } : {};

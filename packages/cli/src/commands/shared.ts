@@ -17,8 +17,11 @@ import {
   buildReport,
   createAuthStates,
   createRunDir,
+  DEFAULT_EXCLUDES,
   executeRun,
+  hasHttpAccess,
   InfraError,
+  isDestructivePath,
   RunInterruptedError,
   carryOverEntries,
   readBaseline,
@@ -38,7 +41,7 @@ import {
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
-import { ConfigError, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
+import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
 import {
@@ -78,6 +81,18 @@ export async function checkReachable(url: string, http?: HttpOptions): Promise<v
   } finally {
     await api.dispose();
   }
+}
+
+/**
+ * The URL the reachability check asks for. A run that sends `http.headers` or `http.credentials` never requests a logout or
+ * delete path or an excluded one (D304), and the check would send them to a start URL that admission refuses afterwards:
+ * the origin's root answers instead, and admission then refuses the start with its own message.
+ */
+export function reachableTarget(url: string, config: ResolvedConfig): string {
+  if (!hasHttpAccess(config.http)) return url;
+  const { origin, pathname } = new URL(url);
+  const skipped = isDestructivePath(pathname) || matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...config.crawl.exclude], pathname);
+  return skipped ? `${origin}/` : url;
 }
 
 /** A free loopback port: bind port 0, read it, close. Another process could take it before Chromium does; the launch then fails and says so. */
@@ -267,8 +282,6 @@ function draftSpecsWarning(targets: SpecTarget[]): string | null {
     : `${total} are status: draft, so their findings do not gate; set status: approved on the ones that should`;
 }
 
-const hasHttpAccess = (http: HttpOptions): boolean => Object.keys(http.headers ?? {}).length > 0 || http.credentials !== undefined;
-
 /**
  * Lighthouse on the pages of a finished run: each result goes on its page entry and every skip is a warning, never a
  * different exit code. It never throws, so a Lighthouse problem cannot cost the report of a run that has finished.
@@ -334,7 +347,7 @@ export async function buildRunReport(
   // http.headers and http.credentials apply to every request of a context and cannot be limited to the app's origin in Lighthouse's tab:
   // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
   const blockedByHttp = hasHttpAccess(config.http);
-  if (!nothingToRun) await checkReachable(args.reachableURL, config.http);
+  if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config), config.http);
 
   const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
   const launched = nothingToRun ? null : await launchRunBrowser(io, lighthouse !== null && !blockedByHttp);

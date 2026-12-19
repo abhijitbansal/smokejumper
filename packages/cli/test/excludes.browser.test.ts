@@ -285,6 +285,42 @@ describe('signed-in safety', () => {
     expect(hits('/api/auth/signout')).toEqual({ HEAD: 0, GET: 0 }); // and the guard is on for a headers-only run
   });
 
+  describe('the reachability check of a crawl whose start URL is a logout or delete path (D304)', () => {
+    const BEARER = { SMOKEJUMPER_HEADERS: 'authorization: Bearer t' };
+
+    it('sends nothing to /account/delete when a header would go with it, then refuses the start, and the header still reaches the origin root', async () => {
+      const cwd = await project({ auth: false, spec: '/' });
+      const r = await runCli(['crawl', `${app.url}/account/delete`, '--json'], { cwd, env: BEARER });
+      expect(r.code).toBe(EXCLUDED_START_CODE);
+      expect(r.stderr).toContain(`cannot crawl ${app.url}/account/delete: the start path /account/delete is a logout or delete path, which a signed-in run never requests`);
+      expect(hits('/account/delete')).toEqual({ HEAD: 0, GET: 0 });
+      // positive control: the app was asked whether it is reachable, with the header
+      expect(headersSeen(app, '/').authorization).toBe('Bearer t');
+    });
+
+    it('sends nothing to an excluded /logout either', async () => {
+      const cwd = await project({ auth: false, spec: '/' });
+      const r = await runCli(['crawl', `${app.url}/logout`, '--json'], { cwd, env: BEARER });
+      expect(r.code).toBe(EXCLUDED_START_CODE);
+      expect(r.stderr).toContain(`cannot crawl ${app.url}/logout: the start path /logout is excluded`);
+      expect(hits('/logout')).toEqual({ HEAD: 0, GET: 0 });
+      expect(headersSeen(app, '/').authorization).toBe('Bearer t');
+    });
+
+    it('asks a start URL that is an ordinary page, header and all (control)', async () => {
+      const cwd = await project({ auth: false, spec: '/' });
+      const r = await runCli(['crawl', `${app.url}/about`, '--json'], { cwd, env: BEARER });
+      expect(r.code).toBe(0);
+      expect(headersSeen(app, '/about').authorization).toBe('Bearer t');
+    });
+
+    it('asks a destructive start URL as before when no header or credential is sent (0.2 behaviour)', async () => {
+      const cwd = await project({ auth: false, spec: '/' });
+      await runCli(['crawl', `${app.url}/account/delete`, '--json'], { cwd });
+      expect(hits('/account/delete').GET).toBeGreaterThan(0);
+    });
+  });
+
   it('a signed-in crawl whose start URL redirects to /logout stops with a clear error', async () => {
     const cwd = await project({ auth: true, spec: '/bye' });
     const r = await runCli(['crawl', `${app.url}/bye`, '--json'], { cwd });
