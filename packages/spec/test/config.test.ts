@@ -163,6 +163,33 @@ describe('resolveConfig', () => {
   });
 });
 
+describe('crawl.auth (one saved sign-in for every crawled page)', () => {
+  const baseURL = 'http://x';
+  const resolveWith = (over: object) => resolveConfig({ baseURL, ...over }, '/r', null);
+
+  it('resolveConfig accepts crawl.auth that names an auth entry', () => {
+    expect(resolveWith({ auth: { user: { storageState: 's.json' } }, crawl: { auth: 'user' } }).crawl.auth).toBe('user');
+  });
+
+  it('resolveConfig leaves crawl.auth unset when the config does not set it', () => {
+    expect(resolveWith({ auth: { user: { storageState: 's.json' } } }).crawl.auth).toBeUndefined();
+  });
+
+  it('resolveConfig refuses crawl.auth that names no auth entry and lists the accepted names', () => {
+    expect(() => resolveWith({ auth: { user: { storageState: 's.json' }, admin: { storageState: 'a.json' } }, crawl: { auth: 'root' } })).toThrow(
+      'invalid config key "crawl.auth": unknown auth "root"; accepted: user, admin',
+    );
+  });
+
+  it('resolveConfig says no auth is configured when crawl.auth is set and the auth map is empty', () => {
+    expect(() => resolveWith({ crawl: { auth: 'user' } })).toThrow('invalid config key "crawl.auth": unknown auth "user"; no auth is configured');
+  });
+
+  it('resolveConfig lists crawl.auth among the accepted crawl keys', () => {
+    expect(() => resolveWith({ crawl: { auht: 'user' } })).toThrow('accepted keys: maxPages, sameOrigin, exclude, auth');
+  });
+});
+
 describe('model.baseURL (the model API key is sent to it)', () => {
   const resolveModelURL = (baseURL: unknown) => resolveConfig({ baseURL: 'http://x', model: { baseURL } }, '/r', null).model.baseURL;
 

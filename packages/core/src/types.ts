@@ -228,7 +228,8 @@ export interface RunPlan {
   mode: 'crawl' | 'run';
   baseURL: string;
   targets: SpecTarget[];
-  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[] };
+  /** `auth`: a key of the config's `auth`; every crawled page without a spec of its own `auth` is requested with it. */
+  crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
   specs: Spec[];
   excludes: string[];
   concurrency: number;
@@ -318,6 +319,8 @@ export interface RunOutcome {
    * A path in `skippedPaths` is not listed here. Absent when none; `buildReport` writes one warning, no report field.
    */
   excludedPaths?: string[];
+  /** The auth state name a crawl used for its pages (`plan.crawl.auth`). Absent when the crawl had none, and in every other run. */
+  crawlAuth?: string;
   startedAt: string;
   durationMs: number;
   budgetExhausted: boolean;

@@ -264,7 +264,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       return { links: [], guarded: false };
     }
     const startedAt = Date.now();
-    const authName = job.spec?.frontmatter.auth;
+    const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
     const { links } = await authFor(authName);
     const storageState = authName !== undefined && deps.auth ? await deps.auth.storageStatePath(authName) : undefined;
     const signInAgain = byHandState(authName);
@@ -284,6 +284,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         ...(plan.apiOrigins ? { apiOrigins: plan.apiOrigins } : {}),
         ...(movedFrom.size > 0 ? { linkOrigins: [...movedFrom] } : {}),
         crawl: plan.mode === 'crawl',
+        // the crawl's own sign-in does not turn on "redirected elsewhere": a single-page app's client redirect is not a failure
+        ...(plan.mode === 'crawl' ? { signedInBySpec: job.spec?.frontmatter.auth !== undefined } : {}),
         fullPage: plan.capture?.fullPage === true,
         perf: {
           thresholds: plan.perf?.thresholds ?? DEFAULT_PERF,
@@ -468,12 +470,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         const pathname = new URL(url).pathname;
         const spec = specForPath(plan.specs, pathname);
-        const { links } = await authFor(spec?.frontmatter.auth, foundOnGuardedPage);
-        // A link is probed and visited with the sign-in of its own spec, or the http access of the crawl's origin: when
-        // it carries credentials a logout or delete path is not requested, as in the page pass that found the link. A
-        // link found on a page that carried credentials is held to the same rule: its own probe may send none, yet the
-        // run does not request `/bye` to `/logout` for the signed-in page that links to it.
-        const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || (hasAccess && trustedOrigins.has(origin));
+        const { links } = await authFor(spec?.frontmatter.auth ?? crawl.auth, foundOnGuardedPage);
+        // A link is probed and visited with the sign-in of its own spec or the crawl's, or the http access of the crawl's
+        // origin: when it carries credentials a logout or delete path is not requested, as in the page pass that found
+        // the link. A link found on a page that carried credentials is held to the same rule: its own probe may send
+        // none, yet the run does not request `/bye` to `/logout` for the signed-in page that links to it.
+        const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || crawl.auth !== undefined || (hasAccess && trustedOrigins.has(origin));
         const destructive = guarded && isDestructivePath(pathname);
         if (destructive && !isStart) {
           skippedByAdmission.add(maskPath(pathname));
@@ -709,6 +711,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     warnings,
     ...(skippedPaths.length > 0 ? { skippedPaths } : {}),
     ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
+    ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted,

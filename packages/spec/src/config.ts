@@ -73,7 +73,8 @@ export interface SmokejumperConfig {
   };
   cache?: { dir?: string };
   budget?: { maxUsdPerRun?: number; maxMinutes?: number };
-  crawl?: { maxPages?: number; sameOrigin?: true; exclude?: string[] };
+  /** `auth`: a key of `auth`; every crawled page is requested with that saved sign-in (a spec's own `auth` wins). */
+  crawl?: { maxPages?: number; sameOrigin?: true; exclude?: string[]; auth?: string };
   baseline?: { file?: string };
   impact?: { ignore?: string[]; global?: string[] };
   /** What each page pass saves besides the viewport screenshot. */
@@ -112,7 +113,7 @@ export interface ResolvedConfig {
   };
   cache: { dir: string };
   budget: { maxUsdPerRun: number; maxMinutes: number };
-  crawl: { maxPages: number; sameOrigin: true; exclude: string[] };
+  crawl: { maxPages: number; sameOrigin: true; exclude: string[]; auth?: string };
   baseline: { file: string };
   impact: { ignore: string[]; global: string[] };
   capture: { fullPage: boolean };
@@ -161,7 +162,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
   cache: ['dir'],
   budget: ['maxUsdPerRun', 'maxMinutes'],
-  crawl: ['maxPages', 'sameOrigin', 'exclude'],
+  crawl: ['maxPages', 'sameOrigin', 'exclude', 'auth'],
   baseline: ['file'],
   impact: ['ignore', 'global'],
   capture: ['fullPage'],
@@ -371,6 +372,7 @@ const ConfigSchema = z.object({
       maxPages: z.number().int().min(1).max(1000).default(50),
       sameOrigin: z.literal(true).default(true),
       exclude: z.array(z.string().min(1)).default([]),
+      auth: z.string().min(1).optional(),
     })
     .prefault({}),
   baseline: z.object({ file: z.string().min(1).default('smokejumper/baseline.json') }).prefault({}),
@@ -468,6 +470,12 @@ export function resolveConfig(input: unknown, root: string, file: string | null)
   }
   const warnings: string[] = [];
   const v = result.data;
+  const crawlAuth = v.crawl.auth;
+  if (crawlAuth !== undefined && !Object.hasOwn(v.auth, crawlAuth)) {
+    const names = Object.keys(v.auth);
+    const accepted = names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured';
+    throw new ConfigError(`${where}: invalid config key "crawl.auth": unknown auth "${crawlAuth}"; ${accepted}`);
+  }
   if (!FRAMEWORKS_WITH_ADAPTER.includes(v.framework)) {
     warnings.push(
       `framework "${v.framework}" has no dedicated adapter in v0.1; the generic adapter is used (coarser, still correct)`,

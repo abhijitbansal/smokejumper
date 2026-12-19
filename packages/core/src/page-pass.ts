@@ -97,6 +97,11 @@ export interface PagePassInput {
   linkOrigins?: string[];
   /** The pass belongs to a crawl: a landing hint names the start URL, not `baseURL` (D228). */
   crawl?: boolean;
+  /**
+   * Whether a spec's `auth` (not the crawl's own sign-in) put the page behind a login: only then is a landing on another
+   * path of the origin a `redirected-elsewhere` finding. Absent means a saved sign-in (`storageState`) decides.
+   */
+  signedInBySpec?: boolean;
   /** The auth state to name on a login redirect: see `LandingFindingOptions.signInAgain`. */
   signInAgain?: string;
   /** Save `screenshots/<key>-full.png`, the whole page up to `FULL_PAGE_MAX_HEIGHT` px. Absent means off. */
@@ -335,7 +340,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     const classify = (): LandingProblem | null =>
       classifyLanding(input.url, page.url(), {
         loginPaths: input.loginPaths ?? DEFAULT_LOGIN_PATHS,
-        signedIn: input.storageState !== undefined,
+        signedIn: input.signedInBySpec ?? input.storageState !== undefined,
       });
     let landing = navigated ? classify() : null;
 
