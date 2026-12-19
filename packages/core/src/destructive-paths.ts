@@ -7,6 +7,8 @@ export const DESTRUCTIVE_WORDS = ['logout', 'logoff', 'signout', 'signoff', 'del
 
 /** A path segment holding a run this long of letters and digits is shown as `REDACTED`: it may be a token. */
 const TOKEN_RUN = /[A-Za-z0-9]{16,}/;
+/** The most letters and digits a segment may hold, with its separators taken out, before a digit or mixed case makes it a token. */
+const TOKEN_LENGTH = 16;
 /** The most characters of a masked path that are kept. */
 const MAX_MASKED_PATH = 200;
 
@@ -30,13 +32,26 @@ export function isDestructivePath(pathname: string): boolean {
 }
 
 /**
+ * Whether a path segment may hold a token or personal data: a run of 16 letters and digits; an email (`@`, also as
+ * `%40`); or, once `-` `_` `.` `~` and percent escapes are taken out (a UUID, base64url, base64 with its `+` and `/`
+ * escaped), 16 or more letters and digits that hold a digit or both letter cases. A long word slug
+ * (`how-to-delete-my-account`) has neither, so it stays readable.
+ */
+function mayHoldToken(segment: string): boolean {
+  if (TOKEN_RUN.test(segment)) return true;
+  if (decodeSegment(segment).includes('@')) return true;
+  const bare = segment.replace(/%[0-9A-Fa-f]{2}/g, '').replace(/[-_.~]/g, '');
+  return bare.length >= TOKEN_LENGTH && /^[A-Za-z0-9]+$/.test(bare) && (/\d/.test(bare) || (/[a-z]/.test(bare) && /[A-Z]/.test(bare)));
+}
+
+/**
  * A pathname made safe to record: secrets redacted, every segment that may hold a token replaced by `REDACTED`, then
  * a cut at 200 characters. A delete-confirm or unsubscribe link often carries a token in its path.
  */
 export function maskPath(pathname: string): string {
   const masked = redactText(pathname)
     .split('/')
-    .map((segment) => (TOKEN_RUN.test(segment) ? 'REDACTED' : segment))
+    .map((segment) => (mayHoldToken(segment) ? 'REDACTED' : segment))
     .join('/');
   return masked.slice(0, MAX_MASKED_PATH);
 }

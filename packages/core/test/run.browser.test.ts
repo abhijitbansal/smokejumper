@@ -806,7 +806,8 @@ describe('executeRun', () => {
     // D304: an excluded pathname can hold a token (an unsubscribe or reset link): it is masked where it is recorded, and
     // each place that records one is held by its own test, because a dropped mask at one of them leaves the rest green
     describe('a token in an excluded path is masked wherever the run names the path', () => {
-      const token = () => randomUUID().replace(/-/g, '');
+      // a UUID as written, hyphens in: its longest run of letters and digits is 12
+      const token = () => randomUUID();
       /** The crawl of `/` of `site`; `plan` and `crawl` are the exclude globs the page pass and the admission each see. */
       const crawlOf = async (site: TestServer, passExcludes: string[], crawlExcludes: string[]) => {
         await fresh();
@@ -818,7 +819,7 @@ describe('executeRun', () => {
 
       it('a link the page pass drops for an exclude glob is named as /members/REDACTED', async () => {
         const t = token();
-        expect(t).toHaveLength(32);
+        expect(t).toHaveLength(36);
         const site = await startServer({ routes: { '/': page('Home', `<a href="/members/${t}">m</a> <a href="/about">about</a>`), '/about': page('About') } });
         try {
           const outcome = await crawlOf(site, ['/members/**'], ['/members/**']);
@@ -2455,9 +2456,9 @@ describe('executeRun', () => {
     });
 
     it('records /unsubscribe/<token> once as /unsubscribe/REDACTED and keeps both tokens out of the outcome', async () => {
-      const tokenA = `${randomUUID()}`.replace(/-/g, '');
-      const tokenB = `${randomUUID()}`.replace(/-/g, '');
-      expect([tokenA.length, tokenB.length]).toEqual([32, 32]);
+      const tokenA = randomUUID();
+      const tokenB = randomUUID();
+      expect([tokenA.length, tokenB.length]).toEqual([36, 36]);
       const site = await startServer({
         routes: { '/mail': page('Mail', `<a href="/unsubscribe/${tokenA}">a</a> <a href="/unsubscribe/${tokenB}">b</a>`) },
       });
