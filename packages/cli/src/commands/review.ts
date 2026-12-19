@@ -20,10 +20,12 @@ export interface ReviewOptions extends GlobalOptions {
   widths?: string;
   ingest?: string;
   judgeOnly?: boolean;
+  variants?: string;
 }
 
 const DEFAULT_MAX_PAGES = 25;
 const MAX_MAX_PAGES = 1000;
+const MAX_VARIANTS = 5;
 const MAX_ERRORS_SHOWN = 50;
 
 /** An answer that names verdicts: a non-empty `judgments` array. Any other value is left to the answer schema, which says what is wrong with it. */
@@ -151,15 +153,25 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const flagProblems: string[] = [];
     let maxPages = DEFAULT_MAX_PAGES;
     let widths: number[] | undefined;
+    let variants = 1;
     if (options.judgeOnly === true) {
       for (const [flag, value] of [['--max-pages', options.maxPages], ['--widths', options.widths], ['--ingest', options.ingest]] as const) {
         if (value !== undefined) flagProblems.push(`--judge-only cannot be combined with ${flag}: ${flag === '--ingest' ? 'it builds a pack, the ingest reads the kind of pack from pack.json' : 'it builds a pack with no routes to review'}`);
       }
+      if (options.variants !== undefined) flagProblems.push('--variants cannot be used with --judge-only');
     } else if (options.ingest !== undefined) {
       for (const [flag, value] of [['--max-pages', options.maxPages], ['--widths', options.widths]] as const) {
         if (value !== undefined) flagProblems.push(`--ingest cannot be combined with ${flag}: it attaches an answer, it does not build a pack`);
       }
+      if (options.variants !== undefined) flagProblems.push('--variants cannot be used with --ingest');
     } else {
+      if (options.variants !== undefined) {
+        if (!/^\d+$/.test(options.variants) || Number(options.variants) < 1 || Number(options.variants) > MAX_VARIANTS) {
+          flagProblems.push(`--variants must be a whole number from 1 to ${MAX_VARIANTS} (got "${plainLine(options.variants)}")`);
+        } else {
+          variants = Number(options.variants);
+        }
+      }
       if (options.maxPages !== undefined) {
         if (!/^\d+$/.test(options.maxPages) || Number(options.maxPages) < 1 || Number(options.maxPages) > MAX_MAX_PAGES) {
           flagProblems.push(`--max-pages must be a whole number from 1 to ${MAX_MAX_PAGES} (got "${plainLine(options.maxPages)}")`);
@@ -201,7 +213,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     for (const text of linked.warnings) io.err(`warning: ${plainLine(text)}\n`);
     const judge = (report.judgeInputs ?? []).length > 0 ? await loadPackSpecs(io, options) : { specs: null, configPath: null };
     const judgeOnly = options.judgeOnly === true;
-    const pack = buildReviewPack(linked.report, dir, { maxPages, ...(widths ? { widths } : {}), specs: judge.specs, configPath: judge.configPath, judgeOnly });
+    const pack = buildReviewPack(linked.report, dir, { maxPages, variants, ...(widths ? { widths } : {}), specs: judge.specs, configPath: judge.configPath, judgeOnly });
     // why there is no invariants section, when that is not a spec's reason: it goes to pack.md and the error, not to pack.json
     const note = buildJudgeSection(linked.report, dir, judge.specs).note;
     if (judgeOnly && pack.invariants.length === 0) {
@@ -239,6 +251,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
     .option('--max-pages <n>', `review at most this many routes (default ${DEFAULT_MAX_PAGES})`)
     .option('--widths <w,w>', 'viewport widths to review, comma-separated (default: the smallest and the largest of the run)')
+    .option('--variants <n>', `offer up to this many URLs of a route that has several, 1 to ${MAX_VARIANTS} (default 1)`)
     .option('--judge-only', 'write a pack of the invariants the run could not judge with a model, with no routes to review')
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack")
     .action(async (run: string | undefined, _opts: ReviewOptions, cmd: Command) => {

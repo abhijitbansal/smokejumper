@@ -281,7 +281,7 @@ Options:
 
 ## review
 
-No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer.
+No browser and no model call: it writes a pack for your own model. `--judge-only` covers only the invariants, and `--ingest <file>` attaches your answer. Add `--variants <n>` when most pages share one pattern route.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -297,6 +297,8 @@ Options:
   --max-pages <n>  review at most this many routes (default 25)
   --widths <w,w>   viewport widths to review, comma-separated (default: the
                    smallest and the largest of the run)
+  --variants <n>   offer up to this many URLs of a route that has several, 1 to
+                   5 (default 1)
   --judge-only     write a pack of the invariants the run could not judge with a
                    model, with no routes to review
   --ingest <file>  attach an agent's answer file to the run's report as an

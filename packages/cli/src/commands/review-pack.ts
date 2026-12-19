@@ -13,6 +13,15 @@ export interface ReviewRoute {
   /** the page text, relative to the run directory; absent when no width of the route saved one */
   snapshot?: string;
   codeFindings: Array<{ severity: string; source: string; message: string }>;
+  /** the other URLs of the route that `--variants` offers, after `url`; absent when the route has one */
+  variants?: ReviewVariant[];
+}
+
+/** One more URL of a route, with its own screenshots and page text (same paths as a `ReviewRoute`). */
+export interface ReviewVariant {
+  url: string;
+  screenshots: Record<string, string>;
+  snapshot?: string;
 }
 
 export interface ReviewPack {
@@ -49,6 +58,8 @@ export interface PackOptions {
   specs?: Spec[] | null;
   configPath?: string | null;
   judgeOnly?: boolean;
+  /** how many URLs of one route to offer, 1 to 5 (default 1) */
+  variants?: number;
 }
 
 type Page = Report['pages'][number];
@@ -137,11 +148,29 @@ function whyNotReviewable(pages: CheckedPage[], widths: number[]): string {
   return 'no screenshot (page did not load)';
 }
 
-/** The URL with a screenshot at the most chosen widths; the lowest URL (by string order) on a tie. */
-function pickUrl(shots: Page[]): string {
+/**
+ * Up to `n` of `urls` (sorted, without duplicates), at most as many as there are (D325): first the ones in `withFindings`,
+ * in order, then, from the rest `r`, the items at index `floor(i * r.length / need)` for `i` from 0 to `need - 1`, so the
+ * rest is spread evenly over the sorted list. With `n` 1 and no URL in `withFindings` the result is the lowest URL.
+ */
+export function pickVariantUrls(urls: readonly string[], withFindings: ReadonlySet<string>, n: number): string[] {
+  const sorted = [...new Set(urls)].sort(byText);
+  const flagged = sorted.filter((u) => withFindings.has(u)).slice(0, n);
+  const rest = sorted.filter((u) => !withFindings.has(u));
+  const need = Math.min(n - flagged.length, rest.length);
+  return [...flagged, ...Array.from({ length: need }, (_, i) => rest[Math.floor((i * rest.length) / need)] as string)];
+}
+
+/**
+ * The URLs of a route the pack offers: from the URLs with a screenshot at the most chosen widths (the lowest URL on a tie,
+ * as before `--variants`) and those with a finding that is not suppressed, up to `n` (`pickVariantUrls`).
+ */
+function offeredUrls(shots: Page[], withFindings: ReadonlySet<string>, n: number): string[] {
   const counts = new Map<string, number>();
   for (const p of shots) counts.set(p.url, (counts.get(p.url) ?? 0) + 1);
-  return [...counts.entries()].sort((a, b) => b[1] - a[1] || byText(a[0], b[0]))[0]?.[0] as string;
+  const most = Math.max(...counts.values());
+  const eligible = [...counts].filter(([url, count]) => count === most || withFindings.has(url)).map(([url]) => url);
+  return pickVariantUrls(eligible, withFindings, n);
 }
 
 /** The snapshot of the widest page that has one, among the chosen widths first. */
@@ -182,6 +211,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const byRoute = new Map<string, CheckedPage[]>();
   for (const page of pages) byRoute.set(page.route, [...(byRoute.get(page.route) ?? []), page]);
 
+  const variants = opts.variants ?? 1;
   const reviewable: ReviewRoute[] = [];
   const notReviewable: ReviewPack['notReviewable'] = [];
   // a judge-only pack has no routes to review: only the invariants
@@ -192,17 +222,23 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
       notReviewable.push({ route, reason: whyNotReviewable(routePages, widths) });
       continue;
     }
-    // A crawl visits several URLs of one route (`/p/1`, `/p/2` of `/p/[id]`): the entry is one of them, so its URL, its
-    // screenshots and its text are of the same page and do not depend on the order of the report.
-    const url = pickUrl(shots);
-    const own = routePages.filter((p) => p.url === url);
-    const snapshot = pickSnapshot(own, widths);
+    // A crawl visits several URLs of one route (`/p/1`, `/p/2` of `/p/[id]`): the entry is one of them (more with
+    // `--variants`), so each URL, its screenshots and its text are of the same page and do not depend on the order of the report.
+    const withFindings = new Set(report.findings.filter((f) => f.route === route && f.status !== 'suppressed').flatMap((f) => f.urls ?? [f.url]));
+    const [first, ...others] = offeredUrls(shots, withFindings, variants).map((url): ReviewVariant => {
+      const own = routePages.filter((p) => p.url === url);
+      const snapshot = pickSnapshot(own, widths);
+      return {
+        url,
+        screenshots: Object.fromEntries(own.filter((p) => shots.includes(p)).map((p) => [String(p.viewport), p.screenshot as string])),
+        ...(snapshot === undefined ? {} : { snapshot }),
+      };
+    });
     reviewable.push({
       route,
-      url,
-      screenshots: Object.fromEntries(own.filter((p) => shots.includes(p)).map((p) => [String(p.viewport), p.screenshot as string])),
-      ...(snapshot === undefined ? {} : { snapshot }),
+      ...(first as ReviewVariant),
       codeFindings: report.findings.filter((f) => f.route === route).map((f) => ({ severity: f.severity, source: f.source, message: capMessage(f.message) })),
+      ...(others.length > 0 ? { variants: others } : {}),
     });
   }
 
@@ -276,6 +312,11 @@ function routeSection(pack: ReviewPack, route: ReviewRoute): string {
   const lines = [`## ${siteValue(route.route)}`, '', `- URL: ${siteValue(route.url)}`, '- Screenshots (first viewport only):'];
   for (const [width, file] of Object.entries(route.screenshots)) lines.push(`  - ${width} px: ${abs(file)}`);
   lines.push(route.snapshot === undefined ? '- Page text: none was saved for this route; review the screenshots only.' : `- Page text: ${abs(route.snapshot)}`);
+  for (const variant of route.variants ?? []) {
+    lines.push(`- Another URL of this route: ${siteValue(variant.url)}`, '  - Screenshots (first viewport only):');
+    for (const [width, file] of Object.entries(variant.screenshots)) lines.push(`    - ${width} px: ${abs(file)}`);
+    lines.push(variant.snapshot === undefined ? '  - Page text: none was saved for this URL; review the screenshots only.' : `  - Page text: ${abs(variant.snapshot)}`);
+  }
   if (route.codeFindings.length === 0) {
     lines.push('- Already reported by the code checks: none.');
   } else {
@@ -329,6 +370,8 @@ const judgeSection = (pack: ReviewPack, note: string | undefined): JudgeSection 
 export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string): string {
   if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote);
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
+  /** the URLs the pack offers over all its routes: a route's own and its variants */
+  const urls = pack.routes.reduce((sum, r) => sum + 1 + (r.variants?.length ?? 0), 0);
   const out: string[] = [];
   out.push(`# Review pack: run ${siteValue(pack.run.id)} of ${siteValue(pack.run.baseURL)}`, '');
   out.push(
@@ -365,11 +408,13 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string): s
     '- Do not change any code or file of the project because of a finding.',
     '',
     ...attachLines(pack),
-    `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes)`,
+    `## Routes to review (${pack.routes.length} of ${pack.routes.length + pack.leftOutRoutes.length} routes${urls > pack.routes.length ? `, ${urls} URLs` : ''})`,
     '',
     'The routes are in the order a review reads them: routes with a finding that fails the run first, then routes with other findings, then the rest.',
     '',
-    'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
+    urls > pack.routes.length
+      ? 'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by some of them, each URL under its heading, one with a finding first; its other pages are not in this pack. A finding names the route; say the URL in its detail.'
+      : 'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
     '',
   );
   if (pack.leftOutRoutes.length > 0) out.push(leftOutParagraph(pack), '');

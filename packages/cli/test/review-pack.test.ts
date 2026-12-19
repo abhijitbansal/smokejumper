@@ -1,7 +1,8 @@
+import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { fingerprint, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { buildReviewPack, orderRoutesForReview, renderPackMarkdown } from '../src/commands/review-pack';
-import { richReport } from './report-fixture';
+import { buildReviewPack, orderRoutesForReview, pickVariantUrls, renderPackMarkdown } from '../src/commands/review-pack';
+import { catchAllReport, richReport } from './report-fixture';
 
 const RUN_DIR = '/runs/20261206-090000-abcd';
 
@@ -551,5 +552,145 @@ describe('renderPackMarkdown answer rules', () => {
     expect(md).toContain('`viewport` (optional) is a width of this run: 375, 768, 1440');
     expect(md).toContain('The screenshots of this pack are at 375 and 1440.');
     expect(md).toContain('## Routes to review (1 of 1 routes)');
+  });
+});
+
+// D325: `--variants <n>` offers up to n URLs of a route that has many (a pattern route such as a catch-all)
+describe('pickVariantUrls', () => {
+  const urls = Array.from({ length: 10 }, (_, i) => `http://localhost:3100/p/${String(i + 1).padStart(2, '0')}`);
+
+  it('puts a URL with a finding first, then spreads over the rest', () => {
+    expect(pickVariantUrls(urls, new Set([urls[6] as string]), 3)).toEqual([urls[6], urls[0], urls[4]]);
+  });
+
+  it('never returns more than there are', () => {
+    expect(pickVariantUrls(urls.slice(0, 2), new Set(), 5)).toEqual(urls.slice(0, 2));
+  });
+
+  it('with one variant and no finding, returns the lowest URL', () => {
+    expect(pickVariantUrls([urls[3] as string, urls[1] as string, urls[1] as string], new Set(), 1)).toEqual([urls[1]]);
+  });
+
+  it('with one variant, a URL with a finding wins over the lowest URL', () => {
+    expect(pickVariantUrls(urls, new Set([urls[8] as string]), 1)).toEqual([urls[8]]);
+  });
+
+  it('with more URLs of findings than variants, keeps the first of them in order', () => {
+    expect(pickVariantUrls(urls, new Set([urls[7] as string, urls[2] as string, urls[5] as string]), 2)).toEqual([urls[2], urls[5]]);
+  });
+
+  it('ignores a finding URL that is not one of the URLs', () => {
+    expect(pickVariantUrls(urls.slice(0, 4), new Set(['http://localhost:3100/elsewhere']), 2)).toEqual([urls[0], urls[2]]);
+  });
+
+  it('gives no URL for none', () => {
+    expect(pickVariantUrls([], new Set(), 3)).toEqual([]);
+  });
+
+  prop.prop([fc.uniqueArray(fc.integer({ min: 0, max: 400 }), { maxLength: 60 }), fc.integer({ min: 1, max: 5 }), fc.nat(60)])(
+    'gives distinct URLs of the list, at most n, and the URL of the first finding first',
+    (numbers, n, at) => {
+      const list = numbers.map((x) => `http://localhost:3100/p/${String(x).padStart(3, '0')}`);
+      const withFinding = new Set(list.length === 0 ? [] : [list[at % list.length] as string]);
+      const picked = pickVariantUrls(list, withFinding, n);
+      expect(picked.length).toBe(Math.min(n, list.length));
+      expect(new Set(picked).size).toBe(picked.length);
+      expect(picked.every((u) => list.includes(u))).toBe(true);
+      if (withFinding.size > 0) expect(picked[0]).toBe([...withFinding][0]);
+    },
+  );
+});
+
+describe('buildReviewPack --variants', () => {
+  const urlOf = (n: number): string => `http://localhost:3100/p/${String(n).padStart(3, '0')}`;
+
+  it('a pattern route with 200 URLs and 3 variants offers three different URLs, the one with the finding first, then an even spread', () => {
+    const [route] = buildReviewPack(catchAllReport({ urls: 200, findingAt: 137 }), RUN_DIR, { maxPages: 25, variants: 3 }).routes;
+    const offered = [route?.url, ...(route?.variants ?? []).map((v) => v.url)];
+    expect(offered).toEqual([urlOf(137), urlOf(1), urlOf(100)]);
+  });
+
+  it('gives each variant the screenshots and the page text of its own URL', () => {
+    const [route] = buildReviewPack(catchAllReport({ urls: 200, findingAt: 137 }), RUN_DIR, { maxPages: 25, variants: 3 }).routes;
+    expect(route).toMatchObject({ screenshots: { '375': 'screenshots/p-137@375.png', '1440': 'screenshots/p-137@1440.png' }, snapshot: 'snapshots/p-137@1440.yml' });
+    expect(route?.variants).toEqual([
+      { url: urlOf(1), screenshots: { '375': 'screenshots/p-1@375.png', '1440': 'screenshots/p-1@1440.png' }, snapshot: 'snapshots/p-1@1440.yml' },
+      { url: urlOf(100), screenshots: { '375': 'screenshots/p-100@375.png', '1440': 'screenshots/p-100@1440.png' }, snapshot: 'snapshots/p-100@1440.yml' },
+    ]);
+  });
+
+  it('with one variant the pack has no variants key', () => {
+    const [route] = buildReviewPack(catchAllReport({ urls: 200 }), RUN_DIR, { maxPages: 25 }).routes;
+    expect(route).not.toHaveProperty('variants');
+  });
+
+  it('a route with one URL has no variants key whatever the number asked for', () => {
+    const [route] = buildReviewPack(reportOf(threeWidths('/a')), RUN_DIR, { maxPages: 25, variants: 5 }).routes;
+    expect(route).not.toHaveProperty('variants');
+  });
+
+  it('takes the finding of a grouped finding from its urls, not only its url', () => {
+    const report = catchAllReport({ urls: 20, findingAt: 2 });
+    const grouped = { ...(report.findings[0] as Finding), url: urlOf(2), urls: [urlOf(2), urlOf(15)] };
+    const [route] = buildReviewPack({ ...report, findings: [grouped] }, RUN_DIR, { maxPages: 25, variants: 2 }).routes;
+    expect([route?.url, ...(route?.variants ?? []).map((v) => v.url)]).toEqual([urlOf(2), urlOf(15)]);
+  });
+
+  it('a suppressed finding does not put its URL first', () => {
+    const report = catchAllReport({ urls: 20, findingAt: 9 });
+    const suppressed = { ...(report.findings[0] as Finding), status: 'suppressed' as const, gating: false };
+    const [route] = buildReviewPack({ ...report, findings: [suppressed] }, RUN_DIR, { maxPages: 25, variants: 2 }).routes;
+    expect([route?.url, ...(route?.variants ?? []).map((v) => v.url)]).toEqual([urlOf(1), urlOf(11)]);
+  });
+
+  it('a finding of another route does not put its URL first', () => {
+    const report = catchAllReport({ urls: 20, findingAt: 9 });
+    const other = { ...(report.findings[0] as Finding), route: '/elsewhere' };
+    const [route] = buildReviewPack({ ...report, findings: [other] }, RUN_DIR, { maxPages: 25, variants: 1 }).routes;
+    expect(route?.url).toBe(urlOf(1));
+  });
+
+  it('--max-pages still counts routes, not URLs', () => {
+    const base = catchAllReport({ urls: 6 });
+    const report = { ...base, pages: [...base.pages, pg('/z', 375)] };
+    const pack = buildReviewPack(report, RUN_DIR, { maxPages: 1, variants: 3 });
+    expect(pack.routes.map((r) => r.route)).toEqual(['/[[...path]]']);
+    expect(pack.routes[0]?.variants).toHaveLength(2);
+    expect(pack.leftOutRoutes).toEqual(['/z']);
+  });
+
+  it('a URL that has a screenshot at fewer widths is not chosen over one that has more, when there is no finding', () => {
+    const base = catchAllReport({ urls: 3 });
+    const pages = base.pages.filter((p) => !(p.url === urlOf(1) && p.viewport === 1440));
+    const [route] = buildReviewPack({ ...base, pages }, RUN_DIR, { maxPages: 25 }).routes;
+    expect(route?.url).toBe(urlOf(2));
+  });
+});
+
+describe('renderPackMarkdown with variants', () => {
+  const pack = buildReviewPack(catchAllReport({ urls: 10, findingAt: 7 }), RUN_DIR, { maxPages: 25, variants: 3 });
+  const md = renderPackMarkdown(pack);
+
+  it('counts routes and URLs apart in the heading when there are more URLs than routes', () => {
+    expect(md).toContain('## Routes to review (1 of 1 routes, 3 URLs)');
+  });
+
+  it('lists each variant under its route with its own screenshots and page text', () => {
+    for (const n of [7, 1, 5]) {
+      expect(md).toContain(`http://localhost:3100/p/${String(n).padStart(3, '0')}`);
+      expect(md).toContain(`${RUN_DIR}/screenshots/p-${n}@375.png`);
+      expect(md).toContain(`${RUN_DIR}/screenshots/p-${n}@1440.png`);
+      expect(md).toContain(`${RUN_DIR}/snapshots/p-${n}@1440.yml`);
+    }
+  });
+
+  it('keeps the heading of before when there is one URL for each route', () => {
+    const plain = renderPackMarkdown(buildReviewPack(catchAllReport({ urls: 10 }), RUN_DIR, { maxPages: 25 }));
+    expect(plain).toContain('## Routes to review (1 of 1 routes)\n');
+    expect(plain).not.toContain(' URLs)');
+  });
+
+  it('lists the code findings of the route once, not once for each URL', () => {
+    expect(md.match(/Already reported by the code checks/g)).toHaveLength(1);
   });
 });

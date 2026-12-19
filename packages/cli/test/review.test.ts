@@ -6,7 +6,7 @@ import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry } from './analyze-fixture';
 import { fakeIo } from './fake-io';
-import { richReport } from './report-fixture';
+import { catchAllReport, richReport } from './report-fixture';
 
 const RUN_ID = '20261206-090000-abcd';
 /** A 1x1 transparent PNG: the pack only names screenshot files, but a run directory holds real ones. */
@@ -321,6 +321,57 @@ describe('review flags', () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("unknown option '--max-page'");
     expect(r.stderr).toMatch(/accepted options for review: .*--max-pages <n>.*--widths <w,w>.*--cwd <dir>/);
+    expect(await readdir(dir)).not.toContain('review');
+  });
+
+  it('--variants 3 offers three URLs of a pattern route, the one with the finding first, and names them in pack.md', async () => {
+    const { cwd, dir } = await project(catchAllReport({ urls: 6, findingAt: 4 }));
+    expect((await review(cwd, [dir, '--variants', '3'])).code).toBe(0);
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
+    expect(pack.routes).toHaveLength(1);
+    expect([pack.routes[0].url, ...pack.routes[0].variants.map((v: { url: string }) => v.url)]).toEqual([
+      'http://localhost:3100/p/004', 'http://localhost:3100/p/001', 'http://localhost:3100/p/003',
+    ]);
+    const md = await readFile(join(dir, 'review', 'pack.md'), 'utf8');
+    expect(md).toContain('## Routes to review (1 of 1 routes, 3 URLs)');
+    expect(md).toContain(join(dir, 'screenshots', 'p-3@375.png'));
+  });
+
+  it('without --variants the pack offers one URL of the route and has no variants', async () => {
+    const { cwd, dir } = await project(catchAllReport({ urls: 6, findingAt: 4 }));
+    expect((await review(cwd, [dir])).code).toBe(0);
+    const pack = JSON.parse(await readFile(join(dir, 'review', 'pack.json'), 'utf8'));
+    expect(pack.routes[0].url).toBe('http://localhost:3100/p/004');
+    expect(pack.routes[0]).not.toHaveProperty('variants');
+    expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain('## Routes to review (1 of 1 routes)\n');
+  });
+
+  it.each([['0'], ['6'], ['2.5'], ['x'], ['-1'], ['']])('--variants %j exits 2 and names the accepted range', async (value) => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--variants', value]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--variants must be a whole number from 1 to 5');
+    expect(await readdir(dir)).not.toContain('review');
+  });
+
+  it.each([['1'], ['5']])('--variants %s is accepted', async (value) => {
+    const { cwd, dir } = await project();
+    expect((await review(cwd, [dir, '--variants', value])).code).toBe(0);
+  });
+
+  it('--variants with --judge-only exits 2 and writes nothing', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--judge-only', '--variants', '2']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--variants cannot be used with --judge-only');
+    expect(await readdir(dir)).not.toContain('review');
+  });
+
+  it('--variants with --ingest exits 2 and writes nothing', async () => {
+    const { cwd, dir } = await project();
+    const r = await review(cwd, [dir, '--ingest', join(dir, 'answer.json'), '--variants', '2']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('--variants cannot be used with --ingest');
     expect(await readdir(dir)).not.toContain('review');
   });
 

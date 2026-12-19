@@ -180,7 +180,27 @@ export function passReport(): Report {
   return { ...base, findings, summary: { ...base.summary, exitCode: 0, findings: 21, gating: 0, new: 20, baseline: 0, suppressed: 1 } };
 }
 
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/**
+ * A report of one pattern route, `/[[...path]]`, that a crawl visited at `opts.urls` URLs (`<base>/p/001`, `<base>/p/002`, ...),
+ * each at `opts.widths` (default 375 and 1440) with its own screenshot and page text. With `opts.findingAt` (a 1-based
+ * number of a URL) it holds one grouped finding of the route whose `url` is that URL.
+ */
+export function catchAllReport(opts: { urls: number; findingAt?: number; widths?: number[] }): Report {
+  const base = richReport();
+  const route = '/[[...path]]';
+  const widths = opts.widths ?? [375, 1440];
+  const urlOf = (n: number): string => `${base.run.baseURL}/p/${String(n).padStart(3, '0')}`;
+  const pages = Array.from({ length: opts.urls }, (_, i) => i + 1).flatMap((n) =>
+    widths.map((viewport) => ({
+      route, url: urlOf(n), viewport, kind: 'page' as const, status: 200, durationMs: 100, metrics: {},
+      screenshot: `screenshots/p-${n}@${viewport}.png`, snapshot: `snapshots/p-${n}@${viewport}.yml`,
+    })),
+  );
+  const findings = opts.findingAt === undefined ? [] : [finding(1, { route, url: urlOf(opts.findingAt) })];
+  return { ...base, pages, findings };
+}
+
+const PNG_SIGNATURE =Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function pngChunk(type: string, data: Buffer): Buffer {
   const head = Buffer.alloc(4);
