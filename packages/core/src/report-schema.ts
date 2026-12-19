@@ -212,4 +212,5 @@ export const ReportSchema = z.object({
       anomalies: z.array(storedAnomalySchema),
     })
     .optional(),
+  analysisStats: z.object({ computedAt: z.string(), passes: z.number().int().nonnegative(), flags: z.number().int().nonnegative() }).optional(),
 }) satisfies z.ZodType<Report>;

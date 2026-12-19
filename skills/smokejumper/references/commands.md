@@ -327,8 +327,8 @@ Options:
   --compare <run>  the run to compare with (default: the previous run of the
                    same group, else of the same command and base URL)
   --no-compare     do not compare with another run
-  --print          print the flagged items and write stats.json only, with no
-                   pack
+  --print          print the flagged items, write stats.json and record the
+                   counts in report.json, with no pack
   --ingest <file>  attach an agent's answer file to the run's report as an
                    advisory anomalies section (replaces an earlier one), instead
                    of computing statistics

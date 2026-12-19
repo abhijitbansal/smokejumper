@@ -1,6 +1,6 @@
 # analyze: network and performance statistics for a run
 
-`smokejumper analyze` reads what a run already recorded (the request log and the vitals of each page pass), computes statistics from it, compares them with an earlier run, and flags what stands out. It reads files only: no browser, no network, no model call, no new dependency. The numbers come from code, so a person or an agent can recompute them from the files. The command never changes a run's verdict: `summary.exitCode`, `junit.xml` and every key of `report.json` stay as they were (`--ingest` adds the key `analysis` and no other). Every flag is a place to look, not a defect.
+`smokejumper analyze` reads what a run already recorded (the request log and the vitals of each page pass), computes statistics from it, compares them with an earlier run, and flags what stands out. It reads files only: no browser, no network, no model call, no new dependency. The numbers come from code, so a person or an agent can recompute them from the files. The command never changes a run's verdict: `summary.exitCode`, `junit.xml` and every key of `report.json` stay as they were (`--ingest` adds the key `analysis`, `--print` adds the key `analysisStats`, and neither adds another). Every flag is a place to look, not a defect.
 
 The command line is in [cli.md](cli.md#analyze); the decisions behind the rules are in [DECISIONS.md D269](DECISIONS.md).
 
@@ -13,7 +13,7 @@ npx smokejumper analyze
 ```
 
 1. `run` (or `crawl`) records the request log of each page pass. A run from 0.1.0 has no sizes; see "Missing data" below.
-2. `analyze --print` writes `analysis/stats.json` and prints the flagged items as a table, so you see what stands out without a pack.
+2. `analyze --print` writes `analysis/stats.json` and prints the flagged items as a table, so you see what stands out without a pack. It also touches the run's report: it records `analysisStats` (`computedAt`, `passes`, `flags`: the number of page passes it read and the number of flags, as printed) in `report.json` and renders `report.html` again, so the report can say that the code found nothing odd in its page passes without a model (the page shows it from a later change) ([D318](DECISIONS.md)). `junit.xml`, `summary.md` and the exit code are not touched.
 3. `analyze` writes the pack too: `pack.md` is the brief for a coding agent, which opens the request logs the pack names and writes its findings to `analysis/answer.json`. The pack tells the agent where to look; the request logs stay the evidence.
 4. `analyze <run dir> --ingest <run dir>/analysis/answer.json` checks the answer and attaches it to the run's report as an advisory "Anomalies" section (see "The answer format" below). Name the run directory, as `pack.md` does: a bare `--ingest` reads `latest`, which a run that started meanwhile may have replaced, and a relative answer path is read from the working directory or `--cwd`, not from the run folder. For a run in `.smokejumper/runs`, from the project root: `npx smokejumper analyze .smokejumper/runs/<run id> --ingest .smokejumper/runs/<run id>/analysis/answer.json`.
 

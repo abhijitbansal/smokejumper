@@ -159,6 +159,20 @@ const SEVERITY_RANK: Record<StoredAnomaly['severity'], number> = { high: 0, medi
 const bySeverity = (anomalies: readonly StoredAnomaly[]): StoredAnomaly[] => [...anomalies].sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]);
 
 /**
+ * `report.html` and `report.json` for a report that gained a key. The page keeps its Network tab and its reference bands: the
+ * extras are read again from the run folder and the project as they are now. report.json comes last: it is the report, and the
+ * file that is replaced only after the others were.
+ */
+async function reportFiles(dir: string, next: Record<string, unknown>, io: Io, options: AnalyzeOptions): Promise<Array<readonly [string, string]>> {
+  const parsed = ReportSchema.parse(next) as Report;
+  const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
+  return [
+    ['report.html', html],
+    ['report.json', `${JSON.stringify(next, null, 2)}\n`],
+  ];
+}
+
+/**
  * `analyze --ingest <file>`: redacts the answer an agent wrote, then checks it against the answer schema, the run (its routes
  * and widths) and the cite list that `analysis/pack.json` froze (not the statistics, which may have changed since), and adds
  * it to `report.json` as `analysis`, in place of any earlier one. Every other key is written back as it was read. `summary.md`
@@ -220,11 +234,7 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
   }
   if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
-  // the page keeps its Network tab and its reference bands: the extras are read again from the run folder and the project as they are now
-  const parsed = ReportSchema.parse(next) as Report;
-  files.push(['report.html', renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)))]);
-  // report.json last: it is the report, and the file that is replaced only after the others were
-  files.push(['report.json', `${JSON.stringify(next, null, 2)}\n`]);
+  files.push(...(await reportFiles(dir, next, io, options)));
   const written = await writeRunFiles(dir, '', files);
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
@@ -236,7 +246,8 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
 /**
  * `smokejumper analyze [run]`: reads the request logs of a run (files only: no browser, no network, no model, D269), computes
  * the statistics, compares them with an earlier run and writes `<run>/analysis/stats.json`, and, without `--print`, the pack an
- * agent's model reads (`pack.md`, `pack.json`, `anomalies.schema.json`). It never changes the exit code of the run.
+ * agent's model reads (`pack.md`, `pack.json`, `anomalies.schema.json`). With `--print` it also records the counts it printed in
+ * `report.json` as `analysisStats` and renders `report.html` again (D318). It never changes the exit code of the run.
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnalysis`).
  * Exit 0, or 2 for a bad flag, a run that cannot be read, one with no page to analyze or an answer that is not accepted.
  */
@@ -310,6 +321,12 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
     const written = await writeRunFiles(run.dir, 'analysis', files, print ? [] : ['answer.json']);
     if (!written.ok) return usageError(io, written.message);
     for (const path of written.removed) io.err(removedAnswerWarning(path));
+    if (print) {
+      // what the code counted, in the report (D318): after stats.json, which the numbers come from
+      const analysisStats = { computedAt: new Date().toISOString(), passes: stats.pages.length, flags: stats.flags.length };
+      const stored = await writeRunFiles(run.dir, '', await reportFiles(run.dir, { ...read.raw, analysisStats }, io, options));
+      if (!stored.ok) return usageError(io, stored.message);
+    }
     if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));
     if (options.quiet !== true) io.err(`${comparedLine(compared, stats)}\n`);
     io.out(`${join(analysisDir, print ? 'stats.json' : 'pack.md')}\n`);
@@ -324,7 +341,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .argument('[run]', 'a run directory, a run id, <name>, <name>/<id>, or "latest" (default)')
     .option('--compare <run>', 'the run to compare with (default: the previous run of the same group, else of the same command and base URL)')
     .option('--no-compare', 'do not compare with another run')
-    .option('--print', 'print the flagged items and write stats.json only, with no pack')
+    .option('--print', 'print the flagged items, write stats.json and record the counts in report.json, with no pack')
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory anomalies section (replaces an earlier one), instead of computing statistics")
     .action(async (run: string | undefined, _opts: AnalyzeOptions, cmd: Command) => {
       // `rawArgs` is set by every parse and is missing from Commander's typings

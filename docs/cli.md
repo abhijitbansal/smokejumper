@@ -618,15 +618,15 @@ Options:
   --compare <run>  the run to compare with (default: the previous run of the
                    same group, else of the same command and base URL)
   --no-compare     do not compare with another run
-  --print          print the flagged items and write stats.json only, with no
-                   pack
+  --print          print the flagged items, write stats.json and record the
+                   counts in report.json, with no pack
   --ingest <file>  attach an agent's answer file to the run's report as an
                    advisory anomalies section (replaces an earlier one), instead
                    of computing statistics
   -h, --help       display help for command
 ```
 
-Computes network and performance statistics for a run from its request logs and vitals, compares them with an earlier run, and writes a pack an agent's own model reads to look for anomalies. It reads files only: no browser, no network, no model call. It never changes a run's verdict: `junit.xml`, the exit code of the run and every key of `report.json` stay as they are (only `--ingest` adds the key `analysis`). The statistics and flags are described in [analyze.md](analyze.md); the decisions are in [D269](DECISIONS.md).
+Computes network and performance statistics for a run from its request logs and vitals, compares them with an earlier run, and writes a pack an agent's own model reads to look for anomalies. It reads files only: no browser, no network, no model call. It never changes a run's verdict: `junit.xml`, the exit code of the run and every key of `report.json` stay as they are (`--ingest` adds the key `analysis`, `--print` adds `analysisStats`). The statistics and flags are described in [analyze.md](analyze.md); the decisions are in [D269](DECISIONS.md) and [D318](DECISIONS.md).
 
 - `[run]`: a run reference, resolved like the one of `review` (see [Run references](#run-references)). It needs the run's `report.json`. A run directory is input: a request log path of the report that is absolute, leaves the run directory or leads out of it by a symbolic link is never read.
 - Order of work: flag conflicts (every one is named, one `error:` line each), the run, a run directory whose path holds a control character, `report.json`, the request logs, the compare run, the statistics, the files. Nothing is written when one of the steps before the files exits 2.
@@ -634,6 +634,7 @@ Computes network and performance statistics for a run from its request logs and 
 - The compare run: `--compare <run>` names it (the same references as `[run]`); the same run as the analyzed one exits 2 (`error: --compare names the run being analyzed`), and a reference that cannot be resolved or a report that cannot be read exits 2 with `error: --compare: <cause>`. `--no-compare` leaves the comparison out. With neither, the run is compared with the newest earlier run of its group, else with the newest earlier run of the same command and base URL (a run id is earlier when it sorts before; a plan pack and a run with no pages never count). Only the 200 newest runs are looked at. A run directory typed from outside the runs directory has no id, so it is not compared unless `--compare` names a run. The reason there is no comparison is `compareNote` in `stats.json` and is printed.
 - `--compare` with `--no-compare` exits 2: `error: --compare cannot be combined with --no-compare`, whichever comes first.
 - Files, in `<run dir>/analysis/`: `stats.json` always; without `--print` also `pack.md` (the brief an agent follows), `pack.json` (the same data, for the ingest) and `anomalies.schema.json` (the JSON Schema of the answer). A second run on the same input writes the same bytes. `stats.json` and `pack.json` are written with 2-space indent and a final newline, after the text was redacted again (a URL's user info and sensitive query values).
+- The report (only with `--print`): after `stats.json`, it records `analysisStats` (`{ computedAt, passes, flags }`, the two numbers it prints) in `<run dir>/report.json` and renders `report.html` again; every other key is written back as it was read, and `junit.xml`, `summary.md` and the exit code of the run are not touched (D318). Without `--print` it writes nothing outside `analysis/`.
 - stdout is one line, also with `--quiet`: the absolute path of `pack.md`, or with `--print` the path of `stats.json`. `--print` prints the flagged items to stderr as a table (`ID`, `KIND`, `ROUTE`, `WIDTH`, `WHAT`), or `no flagged items in <n> page passes`, and does not read the specs for purposes.
 - stderr: one line says what was compared (not with `--quiet`): `compared with <ref> (the previous run of group <name>)`, `compared with <ref> (the previous <command> of <baseURL>)`, `compared with <ref> (--compare)`, or `not compared: <reason>`. Warnings are `warning: <text>`; every value is one line of plain text.
 - Purposes (without `--print`): the pack holds each route's `purpose` from the specs of the project, read through the config found from `--cwd` and `--config`. No config is no purposes and no warning. A config or spec folder that fails prints `warning: purposes left out of the pack: <cause>`, and spec files that are invalid print `warning: <n> spec file(s) in <specsDir> are invalid and were not read: their purposes are not in the pack`; the pack is still written.

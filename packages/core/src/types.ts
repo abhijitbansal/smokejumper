@@ -469,6 +469,16 @@ export interface Report {
     compare: string | null;
     anomalies: StoredAnomaly[];
   };
+  /**
+   * what `smokejumper analyze --print` counted, recorded so the report can say the code found nothing odd without a model (D318):
+   * `passes` is the number of page passes with a request log it read, `flags` the number of flagged items. Never gates.
+   */
+  analysisStats?: {
+    /** ISO time */
+    computedAt: string;
+    passes: number;
+    flags: number;
+  };
 }
 
 export const silentLogger: Logger = {
