@@ -53,14 +53,25 @@ const MAY_HOLD_SECRET = /[?&@#;]/;
 // reaches `://` is read once, not again from every letter in it.
 const USER_INFO = /(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/)([^\s/?#"'<>]+)@/gi;
 // The same with a password written raw that holds `/`, `?` or `#` (`https://ci:pa/ss@host/x`), which the rule above stops
-// at. Taken only when the text before the first `/`, `?` or `#` has a `:` and no `@` (so what follows that colon is not a
-// port: `http://localhost:3100/@scope/pkg` stays), does not start with `[` (an IPv6 host with a port), and the `@` is
-// followed by something that reads as a host. The rest of the password is at most 256 characters, so the search of each
-// candidate is bounded; a longer one is not found. A password of only digits before its first `/`, `?` or `#` reads as a
-// port and is not found either, and neither is one that holds both `@` and `/` (the rule above takes the part up to the
-// `/`).
-const USER_INFO_WIDE =
-  /(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/)(?!\[)((?=[^\s/?#"'<>@]*:(?!\d{1,5}(?:[/?#]|$)))[^\s/?#"'<>@]+[/?#][^\s"'<>]{0,256}?)@(?=(?:[a-z0-9][a-z0-9._-]*|\[[0-9a-f:.]+\])(?::\d{1,5})?(?![\w%@-]))/gi;
+// at. The user info is a name with no `:`, a `:`, a head with no `@`, one of `/ ? #`, and up to 256 more characters (a
+// longer one is not found, and the bound keeps the search of each candidate short), and it ends at the LAST `@` of that
+// window that has a host after it and the end of an authority after the host (`/ ? #`, a `%`, whitespace, a quote, a
+// bracket, `,`, `;`, or the end of the text): a password with an `@` after its slash goes whole. What follows the colon
+// must not read as something else: a port (1 to 5 digits, or `HOST:PORT`, `$PORT`, `${PORT}`, `{port}`, then `/ ? #`, `,`
+// or the end, so `http://localhost:3100/@scope/pkg` and a MongoDB host list stay), nothing at all (an empty port, a drive
+// letter: `file://C:/dir/pkg@1.2.3`), or part of an IPv6 address with no brackets; and a host in brackets is skipped
+// (`http://[::1]:3000/@me`). A head with an `@` (`ci:p@ss/w@host`) is left to the rule above, which takes the part up to
+// the `/`.
+const AFTER_HOST = String.raw`[/?#%\s"'<>)\],;}]|$`;
+const USER_INFO_WIDE = new RegExp(
+  String.raw`(?<![a-z0-9+.-])([a-z0-9+.-]+:\/\/)(?!\[)(` +
+    String.raw`[^\s/?#"'<>@:]*:` +
+    String.raw`(?!(?:\d{1,5}|port|\$\{?port\}?|\{port\})(?:[/?#,]|$))` +
+    String.raw`(?![0-9a-f]*:[0-9a-f:]*(?:[/?#,]|$))` +
+    String.raw`[^\s/?#"'<>@]+[/?#][^\s"'<>]{0,256})@` +
+    String.raw`(?=(?:[a-z0-9_][a-z0-9._-]{0,252}|\[[0-9a-f:.]{1,45}\])(?::\d{1,5})?(?:${AFTER_HOST}))`,
+  'gi',
+);
 const HAS_USER_INFO = new RegExp(`${USER_INFO.source}|${USER_INFO_WIDE.source}`, 'i');
 // A value is decoded at most this many times before it is searched (`%252F` is a `%2F` that is a `/`)
 const MAX_DECODES = 3;

@@ -399,8 +399,31 @@ describe('redactText', () => {
     ['a password holding an at sign and a slash: only the part up to the slash, a documented limit (D302)', 'https://ci:p@s/w@host/x', 'https://REDACTED@s/w@host/x'],
     ['a password holding a slash, in a quoted attribute', '<a href="https://ci:p/w@host/x">go</a>', '<a href="https://REDACTED@host/x">go</a>'],
     ['a password holding a slash, in a value that is percent-encoded', 'http://h/login?next=https%3A%2F%2Fci%3Apa%2Fss%40host%2Fx', 'http://h/login?next=REDACTED'],
+    // an at sign after the first slash: the whole of it goes, up to the last at sign that has a host after it (P25 review F5)
+    ['a password holding an at sign after its slash, and a bang', 'https://ci:pa/ss@w0rd!@host.test/x', 'https://REDACTED@host.test/x'],
+    ['a password holding an at sign after its slash, and a dot', 'https://ci:p/a@b.c@host.test/x', 'https://REDACTED@host.test/x'],
+    ['a password holding an at sign after two slashes', 'https://ci:pa/ss@w0rd/x@host.test/x', 'https://REDACTED@host.test/x'],
+    ['a password holding an at sign after its slash, and a colon', 'https://ci:pa/ss@w:x@host.test/x', 'https://REDACTED@host.test/x'],
+    ['a host that starts with an underscore', 'https://ci:pa/ss@_host/x', 'https://REDACTED@_host/x'],
+    ['a host followed by a percent-encoded slash', 'https://ci:pa/ss@host%2Fx', 'https://REDACTED@host%2Fx'],
+    ['a host followed by a closing bracket', 'see (https://ci:p/w@host.test) and more', 'see (https://REDACTED@host.test) and more'],
+    ['a host followed by a comma', 'https://ci:p/w@host.test, then', 'https://REDACTED@host.test, then'],
+    ['a password holding a slash, next to a URL after a comma: the window runs on (a documented over-redaction)', 'http://a:b/x,http://c@d.test', 'http://REDACTED@d.test'],
+    ['a port made of digits and a letter, taken for a password (a documented over-redaction)', 'http://h:80x/@a', 'http://REDACTED@a'],
   ])('redacts user info: %s',(_name, input, expected) => {
     expect(redactText(input)).toBe(expected);
+  });
+
+  // `capText` and `redactAndCut` need one more pass to change nothing
+  it.each([
+    'https://ci:pa/ss@w0rd!@host.test/x',
+    'https://ci:p/a@b.c@host.test/x',
+    'https://ci:pa/ss@w0rd/x@host.test/x',
+    'https://ci:pa/ss@w:x@host.test/x',
+  ])('leaves what it wrote for %s as it is when it runs again', (input) => {
+    const once = redactText(input);
+
+    expect(redactText(once)).toBe(once);
   });
 
   // a user info that holds `/`, `?` or `#` must not be taken from text that only has a port or a path before its `@`
@@ -415,6 +438,17 @@ describe('redactText', () => {
     ['a colon and an at sign in the query', 'https://host.test/a?next=x:y/z@w.test'],
     ['an e-mail address after a URL with a port', 'see https://host.test:3000/ and write to me@example.com'],
     ['an e-mail address after a URL with a path and a colon', 'see https://host.test/a:b and write to me@example.com'],
+    // P25 review F7: ordinary text that has a colon before its first slash
+    ['a MongoDB host list and an at sign in the query', 'mongodb://h1:27017,h2:27017/db?x=a@b.c'],
+    ['a Windows file URL with a versioned folder', 'file://C:/dir/pkg@1.2.3'],
+    ['a Windows file URL with a longer path', 'file://C:/Users/me/pkg@1.2.3/x'],
+    ['a HOST:PORT placeholder', 'http://HOST:PORT/@scope/pkg'],
+    ['a $PORT placeholder', 'https://registry:$PORT/@scope/pkg'],
+    ['a ${PORT} placeholder', 'https://registry:${PORT}/@scope/pkg'],
+    ['a {host}:{port} placeholder', 'https://{host}:{port}/a@b.test'],
+    ['an empty port', 'https://example.com:/@x'],
+    ['an IPv6 address with no brackets', 'http://fe80::1/x@y.test'],
+    ['an IPv6 address with no brackets and a longer start', 'http://2001:db8::1/x@y.test'],
   ])('keeps a URL with no user info: %s', (_name, input) => {
     expect(redactText(input)).toBe(input);
   });
@@ -546,11 +580,26 @@ describe('redactText on long hostile input', () => {
     expect(performance.now() - start).toBeLessThan(5000);
   });
 
-  // a password that holds a slash is searched for at every `://` that has a colon before its first `/`: bounded for each
-  it('finishes 25,000 URLs with a colon and no at sign, in one run with no space, in linear time', () => {
-    const input = 'x://a:b/'.repeat(25_000);
+  // A password that holds a slash is searched for from every `://` that has a colon before its first `/`, and each search
+  // may read up to 256 characters. The `@%` at the end lets the text pass the check for `? & @ # ;` (without one, the
+  // regex never runs) and has no host after it, so nothing matches and every search reads its whole window. With no limit
+  // on the window each search would read to the end of the 800,000 characters (proved by mutation: the limit `{0,256}`
+  // replaced by `*`, see the fix report).
+  it('finishes 100,000 URLs with a colon and a slash, in one run with no space, in linear time', () => {
+    const input = `${'x://a:b/'.repeat(100_000)}@%`;
     const start = performance.now();
     expect(redactText(input)).toBe(input);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+
+  // every search has about 120 at signs to try, each with a host after it that does not end an authority
+  it('finishes 20,000 URLs whose window holds 120 at signs, in linear time', () => {
+    // the `!` keeps the last host from ending the text
+    const input = `${`x://a:b/${'@a'.repeat(120)}`.repeat(20_000)}!`;
+    const start = performance.now();
+    const out = redactText(input);
+    // compared as a boolean: a failure would print 5 MB
+    expect(out === input).toBe(true);
     expect(performance.now() - start).toBeLessThan(5000);
   });
 
