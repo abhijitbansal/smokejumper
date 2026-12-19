@@ -1,5 +1,5 @@
 import { request as pwRequest, type APIRequestContext } from 'playwright';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { createLinkStatusCache } from '../src/index';
 
@@ -124,6 +124,55 @@ describe('createLinkStatusCache', () => {
       } finally {
         await origin.close();
       }
+    });
+  });
+
+  describe('a skip predicate stops the probe before a destructive URL is requested', () => {
+    const skip = (u: URL): boolean => u.pathname === '/logout';
+    let guarded: TestServer;
+    const hits = (path: string): { HEAD: number; GET: number } => {
+      const count = (method: string): number => guarded.requests.filter((q) => q.method === method && q.url === path).length;
+      return { HEAD: count('HEAD'), GET: count('GET') };
+    };
+
+    beforeEach(async () => {
+      guarded = await startServer({
+        routes: {
+          '/bye': respond.redirect('/logout'),
+          '/logout': respond.text(200, 'logged out', 'text/html'),
+          '/ok': respond.text(200, 'fine', 'text/html'),
+          '/hop': respond.redirect('/ok'),
+        },
+      });
+    });
+    afterEach(async () => {
+      await guarded.close();
+    });
+
+    it('stops before a destructive redirect hop', async () => {
+      const status = await createLinkStatusCache(api, { skip }).check(`${guarded.url}/bye`);
+      expect(status).toMatchObject({ status: null, skipped: true, finalUrl: `${guarded.url}/logout`, method: 'HEAD' });
+      expect(hits('/logout')).toEqual({ HEAD: 0, GET: 0 });
+      expect(hits('/bye')).toEqual({ HEAD: 1, GET: 0 }); // no GET retry after a skip
+    });
+
+    it('sends nothing to a URL the predicate names', async () => {
+      const status = await createLinkStatusCache(api, { skip }).check(`${guarded.url}/logout`);
+      expect(status).toMatchObject({ status: null, skipped: true, finalUrl: `${guarded.url}/logout` });
+      expect(guarded.requests).toEqual([]);
+    });
+
+    it('still follows a redirect the predicate does not name (positive control)', async () => {
+      const status = await createLinkStatusCache(api, { skip }).check(`${guarded.url}/hop`);
+      expect(status).toMatchObject({ status: 200, finalUrl: `${guarded.url}/ok` });
+      expect(status.skipped).toBeUndefined();
+      expect(hits('/ok').HEAD).toBe(1);
+    });
+
+    it('follows a redirect into /logout when no predicate is given (0.2 behaviour)', async () => {
+      const status = await createLinkStatusCache(api).check(`${guarded.url}/bye`);
+      expect(status).toMatchObject({ status: 200, finalUrl: `${guarded.url}/logout` });
+      expect(hits('/logout').HEAD).toBe(1);
     });
   });
 

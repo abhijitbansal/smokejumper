@@ -39,6 +39,8 @@ export interface LinkStatus {
   finalUrl?: string;
   /** The probe stopped at a redirect whose Location is on another origin; `finalUrl` is that Location, never fetched. */
   leftOrigin?: true;
+  /** The probe stopped before requesting `finalUrl` because the `skip` predicate named it; `status` is null and nothing was sent to it. */
+  skipped?: true;
   method: 'HEAD' | 'GET';
 }
 export interface LinkStatusCache {
