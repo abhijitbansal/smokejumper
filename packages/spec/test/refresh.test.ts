@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { fc, it as propIt } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
+import { checkRefreshedCompact, checkRefreshedMarkdown } from '../src/refresh';
 import {
   parseSpec,
   parseSpecsYaml,
@@ -732,6 +733,67 @@ function expected(old: SpecFrontmatter, patch: SpecRefreshPatch): unknown {
   return JSON.parse(JSON.stringify(next));
 }
 const json = (v: unknown): unknown => JSON.parse(JSON.stringify(v));
+
+// The guard is the safety net behind the transforms. These tests hand it texts a broken transform could write, so each
+// refusal is reached on its own: the transform is correct in the suite above, and a guard that did nothing would pass it.
+describe('the refresh guard on a compact file', () => {
+  const GOOD = refreshSpecsYaml(TWO, 'home', { purpose: 'Home page' }, YAML_FILE);
+  const guard = (next: string, changes: Record<string, unknown>) => () => checkRefreshedCompact(TWO, next, 'home', changes, YAML_FILE);
+
+  it('accepts what the transform wrote', () => {
+    expect(guard(GOOD, { purpose: 'Home page' })).not.toThrow();
+  });
+
+  it('refuses a result that lost a comment of the old text, and names the comment', () => {
+    const lost = GOOD.replace(' # the landing page', '');
+    expect(guard(lost, { purpose: 'Home page' })).toThrow(SpecRefreshError);
+    expect(guard(lost, { purpose: 'Home page' })).toThrow('refresh would lose the comment "the landing page" of home; nothing was written');
+  });
+
+  it('refuses a result that lost a comment line above an entry', () => {
+    const lost = GOOD.replace('# shop specs\n', '');
+    expect(guard(lost, { purpose: 'Home page' })).toThrow(/refresh would lose the comment "shop specs" of home/);
+  });
+
+  it('refuses a result that changed a key outside the patch of the target entry', () => {
+    const changed = GOOD.replace('status: draft', 'status: approved');
+    expect(guard(changed, { purpose: 'Home page' })).toThrow('refresh would change status of home; nothing was written');
+  });
+
+  it('refuses a result that changed another entry', () => {
+    const changed = GOOD.replace('purpose: Cart', 'purpose: Basket');
+    expect(guard(changed, { purpose: 'Home page' })).toThrow('refresh would change purpose of cart; nothing was written');
+  });
+
+  it('refuses a result that does not hold the patch', () => {
+    expect(guard(TWO, { purpose: 'Home page' })).toThrow('refresh would change purpose of home; nothing was written');
+  });
+});
+
+describe('the refresh guard on a .md spec', () => {
+  const GOOD = refreshSpecMarkdown(MD, { summary: 'S' }, MD_FILE);
+  const guard = (next: string, changes: Record<string, unknown>) => () => checkRefreshedMarkdown(MD, next, 'home', changes, MD_FILE);
+
+  it('accepts what the transform wrote', () => {
+    expect(guard(GOOD, { summary: 'S' })).not.toThrow();
+  });
+
+  it('refuses a result that lost a comment of the old frontmatter, and names the comment', () => {
+    const lost = GOOD.replace(' # keep me', '');
+    expect(guard(lost, { summary: 'S' })).toThrow(SpecRefreshError);
+    expect(guard(lost, { summary: 'S' })).toThrow('refresh would lose the comment "keep me" of home; nothing was written');
+  });
+
+  it('refuses a result that changed a key outside the patch', () => {
+    const changed = GOOD.replace('status: draft', 'status: approved');
+    expect(guard(changed, { summary: 'S' })).toThrow('refresh would change status of home; nothing was written');
+  });
+
+  it('refuses a result that changed the body', () => {
+    const changed = GOOD.replace('Some text.', 'Other text.');
+    expect(guard(changed, { summary: 'S' })).toThrow('refresh would change the body of home; nothing was written');
+  });
+});
 
 describe('refresh properties', () => {
   propIt.prop([patchArb])('a compact entry gives the old spec with exactly the patch keys replaced, and the other entry and the notes stay', (patch) => {

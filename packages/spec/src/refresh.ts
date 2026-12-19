@@ -289,6 +289,13 @@ function checkCompact(oldText: string, newText: string, id: string, changes: Rec
 }
 
 /**
+ * The guard of `refreshSpecsYaml` on its own, so a test can hand it a result the transform would never write. Package
+ * internal: it is not exported from index.ts. `oldText` and `newText` are LF text, as the transform passes them.
+ * @throws SpecRefreshError when `newText` is not `oldText` with exactly `changes` applied to entry `id`.
+ */
+export const checkRefreshedCompact = checkCompact;
+
+/**
  * The text of a compact file with the patch applied to entry `id`. `file` is the name used in errors. The text is read
  * as `appendSpecEntries` reads it (BOM dropped, CRLF to LF) and written with its formatter options.
  * @throws SpecRefreshError when the key set, the entry or the result is not what the patch allows.
@@ -383,6 +390,15 @@ function checkMarkdown(oldParts: MarkdownParts, newText: string, id: string, cha
   }
   checkPatchApplied(frontmatter, changes, id, file);
   checkComments(oldDoc, newDoc, id, file);
+}
+
+/**
+ * The guard of `refreshSpecMarkdown` on its own, for the same reason as `checkRefreshedCompact`. Package internal.
+ * @throws SpecError when `oldText` has no frontmatter block; SpecRefreshError when `newText` is not `oldText` with
+ * exactly `changes` applied to its frontmatter.
+ */
+export function checkRefreshedMarkdown(oldText: string, newText: string, id: string, changes: Record<string, unknown>, file: string): void {
+  checkMarkdown(splitMarkdown(oldText, file), newText, id, changes, file);
 }
 
 /**
