@@ -14,7 +14,7 @@ import type { Browser } from 'playwright';
 import type { Io } from '../io';
 import { plainLine, redactTyped } from '../text';
 import { draftSpecUrl, draftUrl } from './drafts';
-import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, visit, type Crawled } from './page-data';
+import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, redirectsIntoExcluded, visit, type Crawled } from './page-data';
 import type { GlobalOptions } from './shared';
 
 // The part of `plan` that reads the app: which pages a route or `--all` selects and how each is visited. `plan` drafts
@@ -51,8 +51,6 @@ const isInBase = (prefix: string, pathname: string): boolean => prefix === '' ||
 
 const redirectedOutside = (prefix: string): string => `redirected outside the base path ${prefix}`;
 
-const redirectedToExcluded = (pathname: string): string => `redirected to the excluded path ${redactText(pathname)}`;
-
 /** The built-in and configured exclude globs. They match the full path of a page, base path included (D230). */
 const excludesOf = (config: ResolvedConfig): string[] => [...DEFAULT_EXCLUDES, ...config.crawl.exclude];
 
@@ -69,7 +67,7 @@ const destructiveMessage = (pathname: string): string => `cannot plan ${maskPath
 /** A page `plan` read is refused when it lies outside the base path or on an excluded path (a redirect can land there). */
 function refusal(prefix: string, excludes: readonly string[], pathname: string): string | null {
   if (!isInBase(prefix, pathname)) return redirectedOutside(prefix);
-  return matchesExcludeGlobs(excludes, pathname) ? redirectedToExcluded(pathname) : null;
+  return matchesExcludeGlobs(excludes, pathname) ? redirectsIntoExcluded(pathname) : null;
 }
 
 /** A page `plan` found and could not read, named for a warning. A 2xx or 3xx answer that is not HTML is a file, not a page. */
@@ -116,7 +114,7 @@ export async function crawlAll(
     const worker = async (): Promise<void> => {
       for (let i = next++; i < frontier.length; i = next++) {
         const url = frontier[i] as string;
-        const visited = await visit(browser, url, withScreenshot, config.http);
+        const visited = await visit(browser, url, withScreenshot, config.http, excludes);
         const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
         const r = refused === null ? visited : { status: null, error: refused };
         if ('title' in r) results[i] = r;
@@ -334,7 +332,7 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
   }
   const glob = excludingGlob(excludes, url.pathname);
   if (glob !== undefined) return { error: excludedMessage(url.pathname, glob), why: `it matches the exclude glob ${glob} (a built-in exclude or crawl.exclude), so it is not visited` };
-  const visited = await visit(browser, url.href, withScreenshot, config.http);
+  const visited = await visit(browser, url.href, withScreenshot, config.http, excludes);
   const refused = 'title' in visited ? refusal(prefix, excludes, routeOf(visited)) : null;
   if (refused !== null) return { error: `cannot plan ${redactText(url.pathname)}: ${refused}`, why: refused };
   if (!('title' in visited)) {

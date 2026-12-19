@@ -73,13 +73,16 @@ export function createSkippedPaths(): SkippedPaths {
 
 /**
  * `links` that notes the pathname of every probe the cache ended with `skipped`, whoever asked: a check that probes a
- * link whose redirect leads into a destructive path gets the wrapped cache and the hop is recorded all the same.
+ * link whose redirect leads into a destructive path gets the wrapped cache and the hop is recorded all the same. A crawl's
+ * cache also stops before an excluded hop (D352): that is not the safety list, so only a destructive path is recorded.
  */
 export function recordSkippedProbes(links: LinkStatusCache, skipped: SkippedPaths): LinkStatusCache {
   return {
     check: async (url) => {
       const status = await links.check(url);
-      if (status.skipped && status.finalUrl !== undefined) skipped.add(new URL(status.finalUrl).pathname);
+      if (status.skipped && status.finalUrl !== undefined && isDestructivePath(new URL(status.finalUrl).pathname)) {
+        skipped.add(new URL(status.finalUrl).pathname);
+      }
       return status;
     },
   };

@@ -226,3 +226,80 @@ describe('a page that redirects into a logout or delete path (R1)', () => {
     expect(r.stderr).not.toContain('it redirects to a logout or delete path');
   });
 });
+
+// F2 (D352): an exclude glob is the user's never-visit list. A visit that sends http.headers stops the chain before the hop
+// that a glob names, and does not load the page: the browser would send the header to every hop, and to the landing.
+describe('a page that redirects into an excluded path (F2)', () => {
+  const EXCLUDED = (path: string) => `redirected to the excluded path ${path}`;
+  let app: TestServer;
+  beforeAll(async () => {
+    app = await startServer({
+      routes: {
+        '/': respond.html(page('<a href="/fwd">fwd</a> <a href="/land">land</a> <a href="/ok/">ok</a>')),
+        '/ok/': respond.html(page('<p>Ok</p>')),
+        // a hop in the middle of a chain, then a plain page
+        '/fwd': respond.redirect('/admin/reset?all=1'),
+        '/admin/reset': respond.redirect('/final'),
+        '/final': respond.html(page('<p>Final</p>')),
+        // the landing is the excluded path
+        '/land': respond.redirect('/admin/reset-db'),
+        '/admin/reset-db': respond.html(page('<p>Reset db</p>')),
+      },
+    });
+  });
+  afterAll(() => app.close());
+  beforeEach(() => {
+    app.requests.length = 0;
+  });
+
+  const hits = (prefix: string) => app.requests.filter((q) => q.url.startsWith(prefix)).length;
+  const project = (extra: string) =>
+    tempProject(
+      { 'smokejumper.config.ts': `import { defineConfig } from 'smokejumper';\nexport default defineConfig({ baseURL: '${app.url}', viewports: [1440]${extra} });\n` },
+      { linkCli: true },
+    );
+  const BEARER = ", http: { headers: { authorization: 'Bearer t' } }";
+  const EXCLUDE = ", crawl: { exclude: ['/admin/reset*'] }";
+
+  it('plan <route> refuses a chain that passes through an excluded hop, exit 2, and the hop and the page after it are never asked', async () => {
+    const r = await runCli(['plan', '/fwd', '--no-model'], { cwd: await project(BEARER + EXCLUDE) });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: cannot plan /fwd: ${EXCLUDED('/admin/reset')}\n`);
+    expect(app.requests.find((q) => q.url === '/fwd')?.headers.authorization).toBe('Bearer t'); // positive control: the page was asked, with the header
+    expect(hits('/admin/reset')).toBe(0);
+    expect(hits('/final')).toBe(0);
+  });
+
+  it('plan <route> refuses a page that lands on an excluded path before it loads it: the landing is never asked with the header', async () => {
+    const r = await runCli(['plan', '/land', '--no-model'], { cwd: await project(BEARER + EXCLUDE) });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: cannot plan /land: ${EXCLUDED('/admin/reset-db')}\n`);
+    expect(app.requests.find((q) => q.url === '/land')?.headers.authorization).toBe('Bearer t');
+    expect(hits('/admin/reset-db')).toBe(0);
+  });
+
+  it('plan --all names both pages as skipped, plans the others, and never asks an excluded hop', async () => {
+    const r = await runCli(['plan', '--all', '--no-model'], { cwd: await project(BEARER + EXCLUDE) });
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain(`warning: skipped /fwd: ${EXCLUDED('/admin/reset')}\n`);
+    expect(r.stderr).toContain(`warning: skipped /land: ${EXCLUDED('/admin/reset-db')}\n`);
+    expect(app.requests.find((q) => q.url === '/ok/')?.headers.authorization).toBe('Bearer t'); // positive control
+    expect(hits('/admin/reset')).toBe(0);
+    expect(hits('/admin/reset-db')).toBe(0);
+    expect(hits('/final')).toBe(0);
+  });
+
+  it('the same chain is followed with the header when no glob names a hop (control for the rows above)', async () => {
+    const r = await runCli(['plan', '/fwd', '--no-model'], { cwd: await project(BEARER) });
+    expect(r.code).toBe(0);
+    expect(app.requests.find((q) => q.url.startsWith('/admin/reset'))?.headers.authorization).toBe('Bearer t');
+    expect(hits('/final')).toBeGreaterThan(0);
+  });
+
+  it('with no header or credential nothing is asked by hand first, as in 0.2: the hop is asked and only the landing is refused (control)', async () => {
+    const r = await runCli(['plan', '/fwd', '--no-model'], { cwd: await project(EXCLUDE) });
+    expect(r.code).toBe(0);
+    expect(hits('/admin/reset')).toBeGreaterThan(0);
+    expect(r.stderr).not.toContain('excluded path');
+  });
+});

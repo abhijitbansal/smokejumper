@@ -105,7 +105,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     return `${unique}@${width}`;
   };
 
-  const skipDestructive = (url: URL): boolean => isDestructivePath(url.pathname);
+  // The never-visit list of a crawl: the built-in and configured exclude globs (D304 (5)).
+  const isExcludedPath = (pathname: string): boolean =>
+    matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...(plan.crawl?.excludes ?? [])], pathname);
+  // A probe that carries credentials stops before a logout or delete path and, in a crawl, before an excluded one, the first URL and every hop (D352).
+  const skipHop = (url: URL): boolean => isDestructivePath(url.pathname) || (plan.mode === 'crawl' && isExcludedPath(url.pathname));
 
   /**
    * The probe cache of an auth state (`name`) or of none. `skipDestructive` makes a cache that has no sign-in of its own
@@ -127,7 +131,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // A cache that carries credentials never requests a logout or delete path, nor a redirect hop into one: a saved
         // sign-in (the state file is in `plain`, so the `without` cache below carries cookies too) or the http access of a
         // `secured` cache. Only a cache with neither keeps its 0.2 requests.
-        const guardOptions = name !== undefined || skipDestructiveHops ? { skip: skipDestructive } : {};
+        const guardOptions = name !== undefined || skipDestructiveHops ? { skip: skipHop } : {};
         // With no header and no credential there is nothing to keep from another origin: one context serves them all.
         if (!hasAccess) return { api: plain, links: createLinkStatusCache(plain, guardOptions) };
         // One context per trusted origin: its Basic credentials are tied to that origin, so a crawl that moves to
@@ -139,7 +143,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           if (!entry) {
             entry = pwRequest
               .newContext({ ...(storageState ? { storageState } : {}), ...apiContextOptions(plan.http, origin) })
-              .then((context) => ({ context, cache: createLinkStatusCache(context, { skip: skipDestructive }) }));
+              .then((context) => ({ context, cache: createLinkStatusCache(context, { skip: skipHop }) }));
             secured.set(origin, entry);
           }
           return entry;
@@ -460,7 +464,28 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       const widest = Math.max(...crawl.viewports);
       const visited = new Set<string>();
 
-      const isExcluded = (pathname: string): boolean => matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
+      const isExcluded = isExcludedPath;
+
+      /**
+       * A probe that carries the session stopped before `stopped`, a hop on the safety list or an excluded path, and
+       * requested nothing there. A start URL has nothing to crawl (an `InfraError`); a link is not visited and is named:
+       * the safety list for a logout or delete path (it wins when both match), `excludedPaths` and one warning otherwise.
+       */
+      const refuseStoppedHop = (stopped: URL, url: string, isStart: boolean): null => {
+        const masked = maskPath(stopped.pathname);
+        if (isDestructivePath(stopped.pathname)) {
+          if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which a signed-in run never requests (logout and delete paths are skipped)`);
+          skippedByAdmission.add(masked);
+          return null;
+        }
+        if (isStart) throw new InfraError(`cannot crawl ${url}: it redirects to ${masked}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+        // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
+        const where = new URL(url);
+        const note = `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${masked}; not visited`;
+        if (!warnings.includes(note)) warnings.push(note);
+        excludedByAdmission.add(masked);
+        return null;
+      };
 
       const admit = async (link: string, isStart: boolean, foundOnGuardedPage = false): Promise<string | null> => {
         // A link that names an origin the crawl moved away from is the same page on the current origin; any other
@@ -559,16 +584,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         // A probe that stopped before a hop into a logout or delete path (`/bye` to `/logout`) has no body to judge, and
         // nothing was requested at that hop: a link is not visited, a start URL has nothing to crawl.
-        if (res.skipped) {
-          const skippedPath = maskPath(new URL(res.finalUrl ?? url).pathname);
-          if (isStart) {
-            throw new InfraError(
-              `cannot crawl ${url}: it redirects to ${skippedPath}, which a signed-in run never requests (logout and delete paths are skipped)`,
-            );
-          }
-          skippedByAdmission.add(skippedPath);
-          return null;
-        }
+        if (res.skipped) return refuseStoppedHop(new URL(res.finalUrl ?? url), url, isStart);
         const html = (res.contentType ?? '').toLowerCase().includes('html');
         // a probe that stopped at an off-origin redirect has no body to judge; the landing checks below decide
         if (res.status === null || res.status >= 400 || (!html && res.leftOrigin !== true)) {
@@ -638,14 +654,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         const landingAuth = specForPath(plan.specs, landedPath)?.frontmatter.auth ?? crawl.auth;
         if (landingAuth !== undefined && landingAuth !== (spec?.frontmatter.auth ?? crawl.auth)) {
           const again = await (await authFor(landingAuth, foundOnGuardedPage)).links.check(admitted);
-          if (again.skipped) {
-            const skippedPath = maskPath(new URL(again.finalUrl ?? admitted).pathname);
-            if (isStart) {
-              throw new InfraError(`cannot crawl ${url}: it redirects to ${skippedPath}, which a signed-in run never requests (logout and delete paths are skipped)`);
-            }
-            skippedByAdmission.add(skippedPath);
-            return null;
-          }
+          if (again.skipped) return refuseStoppedHop(new URL(again.finalUrl ?? admitted), url, isStart);
           if (again.status === null) {
             if (isStart) throw new InfraError(`cannot crawl ${url}: ${again.error ?? 'network error'}`);
             return null;

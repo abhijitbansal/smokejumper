@@ -9,9 +9,10 @@ import {
   httpContextOptions,
   isDestructivePath,
   maskPath,
+  redactText,
   sendAccessTo,
 } from '@smokejumper/core';
-import type { HttpOptions } from '@smokejumper/spec';
+import { matchesExcludeGlobs, type HttpOptions } from '@smokejumper/spec';
 import { request as pwRequest, type Browser } from 'playwright';
 
 export interface Crawled {
@@ -37,6 +38,10 @@ export const REDIRECTS_INTO_DESTRUCTIVE = 'it redirects to a logout or delete pa
 const redirectsIntoDestructive = (pathname: string): string =>
   `${REDIRECTS_INTO_DESTRUCTIVE} (${maskPath(pathname)}), which a run that sends http.headers or http.credentials never requests`;
 
+/** The start of the `error` of a page that a redirect (a hop of the chain, or where it lands) leads into an excluded path; the path follows, redacted. */
+export const REDIRECTS_INTO_EXCLUDED = 'redirected to the excluded path';
+export const redirectsIntoExcluded = (pathname: string): string => `${REDIRECTS_INTO_EXCLUDED} ${redactText(pathname)}`;
+
 /**
  * The start of the `error` of a page whose redirect chain the probe could not follow to its end (more than 5 redirects, a
  * timeout or a network error): the browser would follow it, with the header on every hop, so the page is not loaded (B1).
@@ -53,11 +58,16 @@ const REDIRECT_CHAIN_UNSEEN = `${REDIRECT_CHAIN_NOT_FOLLOWED}, and a run that se
  * first other origin. A chain that leaves the origin is not loaded either: the headers are re-applied on every later hop,
  * so it could come back into a logout path through a hop the probe never sees (B2). A probe that cannot finish refuses.
  */
-async function refusalBeforeLoad(url: string, http: HttpOptions | undefined): Promise<string | undefined> {
+async function refusalBeforeLoad(url: string, http: HttpOptions | undefined, excludes: readonly string[]): Promise<string | undefined> {
   const api = await pwRequest.newContext(apiContextOptions(http, new URL(url).origin));
   try {
-    const status = await createLinkStatusCache(api, { skip: (hop) => isDestructivePath(hop.pathname) }).check(url);
-    if (status.skipped && status.finalUrl !== undefined) return redirectsIntoDestructive(new URL(status.finalUrl).pathname);
+    // an exclude glob is the user's never-visit list: the chain stops before such a hop as before a logout path (D352)
+    const skip = (hop: URL): boolean => isDestructivePath(hop.pathname) || matchesExcludeGlobs(excludes, hop.pathname);
+    const status = await createLinkStatusCache(api, { skip }).check(url);
+    if (status.skipped && status.finalUrl !== undefined) {
+      const stopped = new URL(status.finalUrl).pathname;
+      return isDestructivePath(stopped) ? redirectsIntoDestructive(stopped) : redirectsIntoExcluded(stopped);
+    }
     // the origin only: an identity provider's address carries state, nonce and client_id (D178)
     if (status.leftOrigin === true && status.finalUrl !== undefined) return `${OFF_ORIGIN_ERROR} (${new URL(status.finalUrl).origin})`;
     return status.status === null ? REDIRECT_CHAIN_UNSEEN : undefined;
@@ -76,11 +86,12 @@ export async function visit(
   url: string,
   withScreenshot: boolean,
   http?: HttpOptions,
+  excludes: readonly string[] = [],
 ): Promise<Crawled | { status: number | null; error?: string }> {
   const carriesAccess = hasHttpAccess(http);
   if (carriesAccess && isDestructivePath(new URL(url).pathname)) return { status: null, error: DESTRUCTIVE_WITH_ACCESS };
   if (carriesAccess) {
-    const refused = await refusalBeforeLoad(url, http);
+    const refused = await refusalBeforeLoad(url, http, excludes);
     if (refused !== undefined) return { status: null, error: refused };
   }
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...httpContextOptions(http) });

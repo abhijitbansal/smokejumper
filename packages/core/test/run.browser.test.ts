@@ -3052,6 +3052,120 @@ describe('executeRun', () => {
       });
     });
 
+    // An exclude glob is the user's never-visit list: a probe that carries the session stops before an excluded hop as it
+    // does before a destructive one, whether the hop is the landing (F1, also for the first probe) or in the middle of a
+    // chain (F2). A probe with no credentials keeps its 0.2 requests (D352).
+    describe('an exclude glob stops a probe that carries the session before the hop (F1, F2, D352)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      const hits = (site: TestServer, path: string) => site.requests.filter((q) => q.url.split('?')[0] === path).length;
+      const paths = (outcome: { pages: Array<{ url: string }> }) => outcome.pages.map((p) => new URL(p.url).pathname).sort();
+      /** `/go` lands on an excluded path; `/a` passes through one on its way to `/done`. */
+      const resetSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go">go</a> <a href="/a">a</a> <a href="/about">about</a>'),
+            '/go': respond.redirect('/admin/reset-db'),
+            '/a': respond.redirect('/admin/reset?all=1'),
+            '/admin/reset-db': page('Reset db'),
+            '/admin/reset': respond.redirect('/done'),
+            '/done': page('Done'),
+            '/about': page('About'),
+          },
+        });
+      /** A crawl of `/` (or `startPath`); `signedIn` gives it `crawl.auth`, so every probe and page carries the session. */
+      const crawlSigned = async (site: TestServer, over: { signedIn: boolean; excludes: string[]; startPath?: string }) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        return executeRun(
+          basePlan({
+            mode: 'crawl',
+            baseURL: site.url,
+            crawl: {
+              startURL: `${site.url}${over.startPath ?? '/'}`,
+              maxPages: 10,
+              excludes: over.excludes,
+              viewports: [1440],
+              ...(over.signedIn ? { auth: 'user' } : {}),
+            },
+          }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+
+      it('F1: a signed-in first probe never asks an excluded landing, with or without the cookie, and names it as excluded', async () => {
+        const site = await resetSite();
+        try {
+          const outcome = await crawlSigned(site, { signedIn: true, excludes: ['/admin/reset*'] });
+          expect(hits(site, '/go')).toBeGreaterThan(0); // positive control: the link itself was asked
+          expect(hits(site, '/admin/reset-db')).toBe(0);
+          expect(paths(outcome)).not.toContain('/admin/reset-db');
+          expect(outcome.excludedPaths).toEqual(['/admin/reset', '/admin/reset-db']);
+          expect(outcome.skippedPaths).toBeUndefined(); // an exclude is not the safety list
+          expect(outcome.warnings).toContain(`link ${site.url}/go redirects to the excluded path /admin/reset-db; not visited`);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('F2: a signed-in chain that passes through an excluded hop stops there, and the page after it is not admitted', async () => {
+        const site = await resetSite();
+        try {
+          const outcome = await crawlSigned(site, { signedIn: true, excludes: ['/admin/reset*'] });
+          expect(hits(site, '/a')).toBeGreaterThan(0); // positive control: the chain was followed up to the hop
+          expect(hits(site, '/admin/reset')).toBe(0);
+          expect(hits(site, '/done')).toBe(0);
+          expect(paths(outcome)).toEqual(['/', '/about']);
+          expect(outcome.excludedPaths).toContain('/admin/reset');
+          expect(outcome.warnings).toContain(`link ${site.url}/a redirects to the excluded path /admin/reset; not visited`);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('the same signed-in crawl with no exclude asks both chains with the cookie and visits where they land (control)', async () => {
+        const site = await resetSite();
+        try {
+          const outcome = await crawlSigned(site, { signedIn: true, excludes: [] });
+          expect(paths(outcome)).toEqual(['/', '/about', '/admin/reset-db', '/done']);
+          expect(cookieHits(site, '/admin/reset')).toBeGreaterThan(0);
+          expect(cookieHits(site, '/admin/reset-db')).toBeGreaterThan(0);
+          expect(outcome.excludedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('an anonymous crawl keeps its 0.2 requests: the probe walks the chain, no cookie is sent, only a landing that is excluded is refused (control)', async () => {
+        const site = await resetSite();
+        try {
+          const outcome = await crawlSigned(site, { signedIn: false, excludes: ['/admin/reset*'] });
+          expect(hits(site, '/admin/reset')).toBeGreaterThan(0);
+          expect(cookieHits(site, '/admin/reset')).toBe(0);
+          expect(paths(outcome)).toEqual(['/', '/about', '/done']);
+          expect(outcome.excludedPaths).toEqual(['/admin/reset-db']);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('F2: a start URL whose chain passes through an excluded hop is an InfraError that names the hop, and the hop is never asked', async () => {
+        const site = await resetSite();
+        try {
+          const err = await crawlSigned(site, { signedIn: true, excludes: ['/admin/reset*'], startPath: '/a' }).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/a: it redirects to /admin/reset, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          expect(hits(site, '/a')).toBeGreaterThan(0);
+          expect(hits(site, '/admin/reset')).toBe(0);
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
     it('a signed-in crawl whose start URL redirects into a destructive path is an InfraError that names it and requests nothing there', async () => {
       const site = await homeSite();
       try {

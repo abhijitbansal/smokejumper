@@ -297,6 +297,9 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
         '/account/delete': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Delete your account</h1>')); },
         '/logout': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Logged out</h1>')); },
         '/bye': (q, r) => respond.redirect('/logout')(q, r),
+        // a redirect into a path that `crawl.exclude` names (F2, D352)
+        '/fwd': (q, r) => respond.redirect('/admin/reset')(q, r),
+        '/admin/reset': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Reset</h1>')); },
         // seven redirects to /logout: more than the probe follows to the end (B1)
         ...Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`/long${i + 1}`, respond.redirect(i === 6 ? '/logout' : `/long${i + 2}`)])),
       },
@@ -390,6 +393,31 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
       expect(report.warnings).toContain(
         'no draft for /long1: its redirect chain could not be followed to its end, and a run that sends http.headers or http.credentials never loads a page it cannot see the end of',
       );
+    });
+
+    // F2 (D352): an exclude glob is the user's never-visit list, so a draft visit that sends the header stops before such a hop
+    it('a new route that the server redirects into an excluded path is not followed there when http.headers are sent: no draft, a warning that says why (F2)', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }, crawl: { exclude: ['/admin/reset*'] }");
+      for (const p of ['brand-new', 'fwd']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(hits('/admin/reset')).toBe(0);
+      expect(site.requests.find((q) => q.url === '/fwd')?.headers.authorization).toBe('Bearer t'); // positive control: the page was asked
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
+      expect(report.warnings).toContain('no draft for /fwd: redirected to the excluded path /admin/reset');
+    });
+
+    it('the same new route is drafted where it lands when no exclude names it (control for the row above)', async () => {
+      const dir = await make('', ", http: { headers: { authorization: 'Bearer t' } }");
+      for (const p of ['brand-new', 'fwd']) await write(dir, `app/${p}/page.tsx`, page0);
+      site.requests.length = 0;
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(dir);
+      expect(site.requests.find((q) => q.url === '/admin/reset')?.headers.authorization).toBe('Bearer t');
+      expect(report.drafts.map((d: { route: string }) => d.route).sort()).toEqual(['/brand-new', '/fwd']);
     });
 
     it('is visited and drafted as before when nothing is sent with the request (control, 0.2 behaviour)', async () => {
