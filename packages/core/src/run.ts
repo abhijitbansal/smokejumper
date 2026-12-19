@@ -592,6 +592,17 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         const admitted = keepRequested ? normalizeUrl(requested) : final;
         // A redirect can land on a path the requested one did not name: `/bye` to `/logout` must not be visited (F27).
         const landedPath = new URL(admitted).pathname;
+        // The page pass signs in with the spec of the path it is given, which is the landing's, not the requested path's:
+        // a link that an anonymous page sends to a path a spec with `auth` covers would be requested with the session.
+        const landedGuarded = foundOnGuardedPage || specForPath(plan.specs, landedPath)?.frontmatter.auth !== undefined || (hasAccess && trustedOrigins.has(origin));
+        if (landedGuarded && isDestructivePath(landedPath)) {
+          const skippedPath = maskPath(landedPath);
+          if (isStart) {
+            throw new InfraError(`cannot crawl ${url}: it redirects to ${skippedPath}, which a signed-in run never requests (logout and delete paths are skipped)`);
+          }
+          skippedByAdmission.add(skippedPath);
+          return null;
+        }
         if (isExcluded(landedPath)) {
           if (isStart) {
             throw new InfraError(`cannot crawl ${url}: it lands on ${maskPath(landedPath)}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);

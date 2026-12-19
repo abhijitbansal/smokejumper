@@ -2514,6 +2514,76 @@ describe('executeRun', () => {
       }
     });
 
+    describe('a link that an anonymous page redirects into a path that a spec with auth covers (D304)', () => {
+      const cookieHits = (site: TestServer, path: string) =>
+        site.requests.filter((q) => q.url.split('?')[0] === path && String(q.headers.cookie ?? '').includes('sj_session')).length;
+      const redirectSite = () =>
+        startServer({
+          routes: {
+            '/': page('Home', '<a href="/go">go</a> <a href="/go-settings">settings</a> <a href="/about">about</a>'),
+            '/go': respond.redirect('/account/delete'),
+            '/go-settings': respond.redirect('/account/settings'),
+            '/account/delete': page('Delete'),
+            '/account/settings': page('Settings'),
+            '/about': page('About'),
+          },
+        });
+      /** `/` and `/go` have no spec; the one spec signs in for every path under /account. */
+      const crawlFrom = async (site: TestServer, startPath: string, withSpec: boolean) => {
+        await fresh();
+        const stateFile = join(root, 'state.json');
+        await writeFile(stateFile, SIGNED_IN);
+        const specs = withSpec ? [mkSpec('account', 'route: /account/[section]\nurl: /account/settings\npurpose: p\nauth: user\nstatus: approved')] : [];
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, specs, crawl: { startURL: `${site.url}${startPath}`, maxPages: 10, excludes: [], viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser, auth: { storageStatePath: async () => stateFile } },
+        );
+      };
+
+      it('is not visited with the session: the cookie never reaches /account/delete, and the path is on the safety list', async () => {
+        const site = await redirectSite();
+        try {
+          const outcome = await crawlFrom(site, '/', true);
+          // positive control: the signed-in page that the same kind of link lands on is visited with the cookie
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about', '/account/settings']);
+          expect(cookieHits(site, '/account/settings')).toBeGreaterThan(0);
+          expect(cookieHits(site, '/account/delete')).toBe(0);
+          expect(outcome.skippedPaths).toEqual(['/account/delete']);
+          expect(outcome.warnings).toEqual([]);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('is crawled where it lands, with no session, when no spec with auth covers the landing (control)', async () => {
+        const site = await redirectSite();
+        try {
+          const outcome = await crawlFrom(site, '/', false);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about', '/account/delete', '/account/settings']);
+          expect(cookieHits(site, '/account/delete')).toBe(0);
+          expect(site.requests.some((q) => q.url === '/account/delete')).toBe(true);
+          expect(outcome.skippedPaths).toBeUndefined();
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('as the start URL is an InfraError and no request carries the session', async () => {
+        const site = await redirectSite();
+        try {
+          const err = await crawlFrom(site, '/go', true).catch((e: unknown) => e);
+          expect(err).toBeInstanceOf(InfraError);
+          expect((err as Error).message).toBe(
+            `cannot crawl ${site.url}/go: it redirects to /account/delete, which a signed-in run never requests (logout and delete paths are skipped)`,
+          );
+          expect(cookieHits(site, '/account/delete')).toBe(0);
+          expect(site.requests.some((q) => q.url === '/go')).toBe(true); // positive control: the start URL itself was probed
+        } finally {
+          await site.close();
+        }
+      });
+    });
+
     it('a signed-in crawl whose start URL redirects into a destructive path is an InfraError that names it and requests nothing there', async () => {
       const site = await homeSite();
       try {
