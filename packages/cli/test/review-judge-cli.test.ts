@@ -444,6 +444,22 @@ describe('review with invariants to judge (D236)', () => {
       expect(after.judgments.map((j: { reason: string }) => j.reason)).toEqual(['Second pass', 'Second pass']);
     });
 
+    // D314 (4): `reviewer` and `ingestedAt` name the latest ingest, the agent that wrote the judgments; the kept findings and
+    // coverage carry the earlier reviewer's own `reviewed` list and the kind says they came from pages, so the pair is documented, not hidden
+    it('names the agent of the latest ingest as the reviewer, and keeps the earlier reviewed list under it (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir]);
+      const full = { ...answerWith(verdicts(2), [GOOD_FINDING]), reviewed: [{ route: '/about' }] };
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, full)]);
+      await review(cwd, [dir, '--judge-only']);
+      const judge = { reviewer: { model: 'judge-model' }, findings: [], judgments: verdicts(2) };
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, judge, 'judge.json')])).code).toBe(0);
+      const stored = (await readJson(join(dir, 'report.json'))).review;
+      expect(stored.reviewer).toEqual({ model: 'judge-model' });
+      expect(stored.coverage.reviewed).toEqual([{ route: '/about' }]);
+      expect(stored.kind).toBe('pages');
+    });
+
     it('is kind judge-only with no coverage when there was no earlier review (D314)', async () => {
       const { cwd, dir } = await judgeProject();
       await review(cwd, [dir, '--judge-only']);

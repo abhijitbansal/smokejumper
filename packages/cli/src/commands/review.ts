@@ -57,15 +57,18 @@ function storedJudgments(judgments: ReviewJudgment[], packed: PackedJudge): Stor
  * of the run, the routes it could not review, the routes it left out (the first 200 names, `leftOutMore` counts the rest) and,
  * when the answer has one, `reviewed` as the reviewer wrote it. The reviewer's list is its own statement and is not verified.
  */
-function storedCoverage(packed: PackedJudge, reviewed: ReviewedEntry[] | undefined): StoredReviewCoverage {
-  const { leftOut, notReviewable, runWidths } = packed.unreviewed;
+function storedCoverage(packed: PackedJudge, reviewed: ReviewedEntry[] | undefined): StoredReviewCoverage | undefined {
+  // a pack that says nothing of the routes it left out has no coverage to store: "nothing left out" would be a claim it never made
+  if (packed.unreviewed === undefined) return undefined;
+  const { leftOut, leftOutTotal, notReviewable, runWidths } = packed.unreviewed;
+  const kept = leftOut.slice(0, MAX_COVERAGE_LEFT_OUT);
   return redactDeep({
     offered: packed.offered.routes,
     widths: packed.offered.widths,
     runWidths,
     notReviewable,
-    leftOut: leftOut.slice(0, MAX_COVERAGE_LEFT_OUT),
-    leftOutMore: Math.max(0, leftOut.length - MAX_COVERAGE_LEFT_OUT),
+    leftOut: kept,
+    leftOutMore: Math.max(0, leftOutTotal - kept.length),
     ...(reviewed === undefined ? {} : { reviewed }),
   });
 }

@@ -932,6 +932,54 @@ describe('review --ingest stores what the review covered (D314)', () => {
     expect(coverage).not.toHaveProperty('reviewed');
   });
 
+  /** Rewrites review/pack.json as the file a hand edit or another version of the CLI left. */
+  const editPack = async (dir: string, edit: (pack: Record<string, unknown>) => void) => {
+    const file = join(dir, 'review', 'pack.json');
+    const pack = JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>;
+    edit(pack);
+    await writeFile(file, JSON.stringify(pack));
+  };
+
+  it('a pack.json of 0.2 (a count of left-out routes, no names) stores the count and no names, never "nothing left out"', async () => {
+    const { cwd, dir } = await coverageProject(['/a', '/b', '/c', '/d']);
+    await review(cwd, [dir, '--max-pages', '2']);
+    await editPack(dir, (pack) => {
+      delete pack.leftOutRoutes;
+      pack.omittedRoutes = 40;
+    });
+    await ingest(cwd, dir, { reviewer, findings: [] });
+    const { coverage } = await storedReview(dir);
+    expect([coverage.leftOut, coverage.leftOutMore]).toEqual([[], 40]);
+    expect(coverage.offered.map((o: { route: string }) => o.route)).toEqual(['/d', '/c']);
+  });
+
+  it('a pack.json that says nothing of the routes left out stores no coverage', async () => {
+    const { cwd, dir } = await coverageProject(['/a', '/b', '/c', '/d']);
+    await review(cwd, [dir, '--max-pages', '2']);
+    await editPack(dir, (pack) => {
+      delete pack.leftOutRoutes;
+      delete pack.omittedRoutes;
+    });
+    await ingest(cwd, dir, { reviewer, findings: [] });
+    const stored = await storedReview(dir);
+    expect(stored.kind).toBe('pages');
+    expect(stored).not.toHaveProperty('coverage');
+  });
+
+  it('masks a credential in an offered URL and in a left-out name of pack.json before it stores them', async () => {
+    const { cwd, dir } = await coverageProject(['/a', '/b', '/c', '/d']);
+    await review(cwd, [dir, '--max-pages', '2']);
+    await editPack(dir, (pack) => {
+      const first = (pack.routes as Array<{ url: string }>)[0] as { url: string };
+      first.url = `${BASE}/d?token=hunter2`;
+      pack.leftOutRoutes = ['/a?token=hunter3', '/b'];
+    });
+    await ingest(cwd, dir, { reviewer, findings: [] });
+    const text = JSON.stringify((await storedReview(dir)).coverage);
+    expect(text).not.toContain('hunter');
+    expect(text).toContain('token=REDACTED');
+  });
+
   it('a report that holds a coverage still builds the next pack', async () => {
     const { cwd, dir } = await coverageProject(['/a', '/b']);
     await review(cwd, [dir]);

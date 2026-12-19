@@ -206,8 +206,12 @@ export interface PackedJudge {
   judgeOnly: boolean;
   entries: Array<{ specId: string; route: string; invariants: string[] }>;
   offered: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
-  /** what the pack left unreviewed and the widths of the run, for the coverage the ingest stores (D314) */
-  unreviewed: { runWidths: number[]; notReviewable: string[]; leftOut: string[] };
+  /**
+   * what the pack left unreviewed and the widths of the run, for the coverage the ingest stores (D314); `leftOutTotal` is how
+   * many routes it left out (more than `leftOut` holds for a pack of 0.2, which has the count and no names); `undefined` when
+   * the pack says nothing of the routes it left out
+   */
+  unreviewed: { runWidths: number[]; notReviewable: string[]; leftOut: string[]; leftOutTotal: number } | undefined;
 }
 
 /** The routes with their URLs and the widths of a pack.json, in the shape the pack writes; an entry of another shape is dropped. */
@@ -224,13 +228,22 @@ function offeredOf(pack: Record<string, unknown>): PackedJudge['offered'] {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The widths of the run, the names of the routes with nothing to review and the names of the routes left out, from a pack.json; an entry of another shape is dropped. */
+/**
+ * The widths of the run, the names of the routes with nothing to review and the names of the routes left out, from a pack.json; an entry of another shape is dropped.
+ * A pack of 0.2 has no `leftOutRoutes`, only the count `omittedRoutes`: the names are then none and the count is that number. A pack
+ * with neither says nothing of what it left out, and is `undefined` (no coverage is stored for it) rather than "nothing was left out".
+ */
 function unreviewedOf(pack: Record<string, unknown>): PackedJudge['unreviewed'] {
   const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  const named = Array.isArray(pack.leftOutRoutes);
+  const counted = typeof pack.omittedRoutes === 'number' && Number.isInteger(pack.omittedRoutes) && pack.omittedRoutes >= 0;
+  if (!named && !counted) return undefined;
+  const leftOut = list(pack.leftOutRoutes).filter((r): r is string => typeof r === 'string');
   return {
     runWidths: list(pack.runWidths).filter((w): w is number => typeof w === 'number'),
     notReviewable: list(pack.notReviewable).flatMap((n) => (isRecord(n) && typeof n.route === 'string' ? [n.route] : [])),
-    leftOut: list(pack.leftOutRoutes).filter((r): r is string => typeof r === 'string'),
+    leftOut,
+    leftOutTotal: named ? list(pack.leftOutRoutes).length : (pack.omittedRoutes as number),
   };
 }
 
