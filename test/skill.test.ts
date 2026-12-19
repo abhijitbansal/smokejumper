@@ -375,6 +375,45 @@ describe('the skill reviews after every QA run (D316)', () => {
     expect(reviewQa).toContain('--max-pages');
   });
 
+  // review B1: review.md step 4 builds the plain pack, which would overwrite the --variants 3 pack of step 6 item 3
+  it('step 6 sends the agent to review.md steps 5 to 9 and never to its pack-building step 4', () => {
+    const item3 = step6().split('\n').find((l) => l.includes('**With the yes')) ?? '';
+    expect(item3, 'item 3 was found').not.toBe('');
+    expect(item3).toContain('review.md](review.md) steps 5 to 9');
+    expect(item3).not.toMatch(/steps 4 to 9/);
+    const review = read('references/review.md');
+    const note = review.slice(review.indexOf('**Called from the QA flow.**'), review.indexOf('Every command below'));
+    expect(note).toContain('steps 5 to 9');
+    expect(note).toContain('skip steps 1 to 4');
+    expect(note).not.toMatch(/steps 4 to 9|skip steps 1 to 3/);
+  });
+
+  // review B2: a public site with a person present gets no question, so it must not be recorded as declined
+  it('step 6 runs the review for a public site with a person present, without a recorded no', () => {
+    const step = step6();
+    expect(step).toMatch(/\*\*With the yes, or for a public site with a person present:\*\*/);
+    expect(step).toContain('A public site with a person present needs no question and counts as the yes.');
+    // the sentence sits before the "Without it" that records declined
+    expect(step.indexOf('A public site with a person present needs no question')).toBeLessThan(step.indexOf('Without it, do not judge them'));
+  });
+
+  // review B3: one question gives one answer; a split answer is only the user's own words
+  it('step 6 says a plain no blocks both, and what to record for the pages in the judge-only branch', () => {
+    const step = step6();
+    const branch = step.slice(step.indexOf('**When the user said yes to judging'));
+    expect(branch).toContain('a plain no blocks both');
+    expect(branch).toMatch(/after the attach[^\n]*--not-run declined/i);
+    expect(skill).toMatch(/A no blocks both, unless the user splits the answer in their own words/);
+  });
+
+  // review B4: the one-URL quick look sets --max-pages 1 itself, so a full page limit is no news to the user
+  it('the crawl paragraph does not ask about more pages when the user chose the page limit', () => {
+    const crawl = reviewQa.slice(reviewQa.indexOf('A crawl gets the same review block'));
+    expect(crawl).toMatch(/run\.crawl\.moreFound[^\n]*over 0/);
+    expect(crawl).toMatch(/the user asked for (that limit|one URL)[^\n]*do not ask/i);
+    expect(crawl).toMatch(/otherwise[^\n]*(ask|whether to check every page)/i);
+  });
+
   it('the spec drafting of step 7 keeps its own question', () => {
     const step7 = /^7\. .*(?:\n {2,}.*)*/m.exec(reviewQa)?.[0] ?? '';
     expect(step7).toContain('Without it, do not run `plan --pack`; tell the user which routes have no spec. With it:');

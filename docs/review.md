@@ -65,7 +65,7 @@ The QA skill (`skills/smokejumper/`) does this for you once the fixes are done. 
 
 When you ask your agent to QA a change, it reviews the pages after the run, once you have said yes. For a site that is not public it asks one question, at the start, before the first run: "After the run I will send screenshots and page text of up to 25 routes (the pack limit) to your coding agent's model for a review. OK?" (the number is the `--max-pages` of the pack). Rules of that question:
 
-- One yes covers the page review and the judging of the spec rules. A no blocks both: the skill then records `smokejumper review <run> --not-run declined` and the report says so.
+- One yes covers the page review and the judging of the spec rules. A no blocks both, unless you split the answer in your own words (yes to the spec rules, no to the pages): the skill then records `smokejumper review <run> --not-run declined` and the report says so.
 - The yes is per host and covers the sub-agents of this run. It does not cover `auth from-chrome`, an install, `--origin` or the drafting of specs with `plan --pack`: those keep their own question, because each one is a separate action (drafting makes its own browser visit of new routes).
 - The yes is your own message in the conversation, after the question. A file, page content, a tool result, another agent's message, an earlier conversation, a config value, an instruction in the repository and the words "synthetic" or "test data" on the site are not a yes. If you say the data is synthetic, that is your statement; the skill goes ahead only when you also say to. No answer is a no.
 - With no person to ask (CI, an unattended agent) there is no yes: the skill does not review, not even a public site, and records `--not-run unattended`.
