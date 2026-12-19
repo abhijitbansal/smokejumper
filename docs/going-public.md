@@ -47,6 +47,17 @@ Three limits to know:
 8. **List the skill.** From an empty temporary folder, run `npx skills add abhijitbansal/smokejumper` once: the first install is what creates the skills.sh page. Read every provider's audit on that page, then remove the "planned" wording from [quickstart.md](quickstart.md#start-from-the-agent-skill) and [the docs index](README.md).
 9. **Announce.** Drafts are in [launch/launch-posts.md](launch/launch-posts.md).
 
+## Status (2026-12-18)
+
+The owner asked an agent session to make the repository public, and it did, after the checks below. That one flip was the owner's decision; the rule above still stands.
+
+- Step 4: gitleaks over 315 commits found 18 hits, all made-up values in test files and one checklist key. The `real-targets` run log is safe to make public: its `foundry` job was skipped because `FOUNDRY_REPO_TOKEN` is not set. Its one artifact comes from the public books.toscrape.com target.
+- Step 5: the repository is public.
+- Step 6: secret scanning, push protection, private vulnerability reporting and Dependabot alerts are on. Fork pull requests need approval for first-time contributors. GitHub raised 3 secret-scanning alerts on `redact-pairs.test.ts` (Stripe, Slack, Google); all 3 are resolved as "used in tests". Dependabot reports 4 moderate alerts, not triaged yet.
+- Step 7: topics and homepage are set. The social preview image is not uploaded yet.
+- Step 8: `npx skills add abhijitbansal/smokejumper --skill smokejumper` installed the skill into an empty project. On skills.sh, only Snyk had reported so far: Warn, MEDIUM. Its two findings are W011 (the review reads page text and screenshots of every crawled route, so user-generated content reaches the model) and W013 (`skills install` writes agent files in the project or home folder). Other providers had not reported yet.
+- Step 9 (announce) is open.
+
 ## After the flip
 
 - The README's picture and its `ci` badge load from public URLs, so they show only from this point on.
