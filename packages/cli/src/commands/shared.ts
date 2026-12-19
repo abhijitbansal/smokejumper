@@ -311,7 +311,9 @@ async function addLighthouse(input: {
       formFactor,
       runDir: input.runDir,
       deadline: input.deadline,
-      isSignedIn: (specId) => specId !== undefined && args.specs.find((s) => s.id === specId)?.frontmatter.auth !== undefined,
+      // a crawl signed in with `--auth` or `crawl.auth` visits every page signed in, whatever its spec says (D322)
+      isSignedIn: (specId) =>
+        args.crawl?.auth !== undefined || (specId !== undefined && args.specs.find((s) => s.id === specId)?.frontmatter.auth !== undefined),
       progress: (route) => input.log.info(`lighthouse: ${route}`),
     });
     const pages = outcome.pages.map((p) => {

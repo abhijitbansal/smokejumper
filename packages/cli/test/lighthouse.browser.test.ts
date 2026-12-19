@@ -136,6 +136,38 @@ describe('run --lighthouse', { timeout: 120_000 }, () => {
     });
   });
 
+  // D322 (4): a crawl signed in with --auth has no spec that says so, but its pages are signed in all the same. Lighthouse
+  // would load them anonymously, be sent to /login and put the login page's scores on the page's entry.
+  describe('crawl --auth --lighthouse', () => {
+    const crawlProject = () =>
+      tempProject({ 'smokejumper.config.ts': config(", auth: { user: { storageState: 'auth/user.json' } }"), 'auth/user.json': STATE }, { linkCli: true });
+
+    it('skips a route the crawl visited signed in, with the warning, and attaches no scores to it', async () => {
+      server.requests.length = 0;
+      const cwd = await crawlProject();
+      const r = await runCli(['crawl', `${server.url}/prefetch-me`, '--auth', 'user', '--lighthouse', '--viewports', '375'], { cwd });
+      expect(r.code).toBe(0);
+      const { report, dir } = await latestRun(cwd);
+      expect(report.warnings).toContain(
+        'lighthouse: skipped /prefetch-me: its page is signed in, and the requests of a Lighthouse run cannot be kept from a logout or delete path',
+      );
+      expect(withLighthouse(report)).toEqual([]);
+      expect(await exists(join(dir, 'lighthouse'))).toBe(false);
+      // nothing in the Lighthouse tab (Android user agent) reached the server, and the crawl itself loaded the page signed in
+      expect(server.requests.filter((q) => String(q.headers['user-agent']).includes('Android') && q.url === '/login')).toEqual([]);
+      expect(server.requests.some((q) => q.url === '/prefetch-me' && q.headers.cookie === 'sid=1')).toBe(true);
+      expect(report.run.crawlAuth).toBe('user');
+    });
+
+    it('the same crawl without --auth is measured: the skip is for the sign-in alone (positive control)', async () => {
+      const cwd = await crawlProject();
+      const r = await runCli(['crawl', `${server.url}/prefetch`, '--lighthouse', '--viewports', '375'], { cwd });
+      expect(r.code).toBe(0);
+      const { report } = await latestRun(cwd);
+      expect(withLighthouse(report).map((p) => p.route)).toEqual(['/prefetch']);
+    });
+  });
+
   it('http.headers set in the config skips Lighthouse', async () => {
     const cwd = await project('/', ", http: { headers: { 'x-bypass': 'k' } }");
     const r = await runCli(['run', '--no-model', '--lighthouse'], { cwd });
