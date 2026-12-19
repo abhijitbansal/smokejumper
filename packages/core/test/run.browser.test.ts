@@ -2329,9 +2329,9 @@ describe('executeRun', () => {
     it('visits /about, requests no destructive path, and records every path it did not request on the page', async () => {
       const site = await homeSite();
       try {
-        // every followed path has a spec that signs in: a link whose own path has none is probed anonymously (no sign-in is sent to it, so it
-        // cannot log anyone out) until a crawl-wide sign-in exists
-        const outcome = await crawl(site, '/', true, ['/', '/about', '/bye']);
+        // only the start page has a spec that signs in: `/bye` and `/about` have none, yet a link found on the signed-in page is
+        // admitted with a probe that never requests a destructive hop, so `/bye` to `/logout` is not requested
+        const outcome = await crawl(site, '/', true);
         expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
         for (const p of DESTRUCTIVE) expect(requestedPaths(site), p).not.toContain(p);
         expect(requestedPaths(site)).toContain('/about'); // positive control: the crawl ran

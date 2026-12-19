@@ -97,8 +97,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
 
   const skipDestructive = (url: URL): boolean => isDestructivePath(url.pathname);
 
-  const authFor = (name: string | undefined) => {
-    const key = name ?? 'none';
+  /**
+   * The probe cache of an auth state (`name`) or of none. `skipDestructive` makes a cache that has no sign-in of its own
+   * keep from a logout or delete path as well: a link found on a signed-in page is probed so, whoever it belongs to.
+   */
+  const authFor = (name: string | undefined, skipDestructiveHops = false) => {
+    const key = `${name ?? 'none'}${name === undefined && skipDestructiveHops ? '#guarded' : ''}`;
     let p = caches.get(key);
     if (!p) {
       p = (async () => {
@@ -113,7 +117,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // A cache that carries credentials never requests a logout or delete path, nor a redirect hop into one: a saved
         // sign-in (the state file is in `plain`, so the `without` cache below carries cookies too) or the http access of a
         // `secured` cache. Only a cache with neither keeps its 0.2 requests.
-        const guardOptions = name !== undefined ? { skip: skipDestructive } : {};
+        const guardOptions = name !== undefined || skipDestructiveHops ? { skip: skipDestructive } : {};
         // With no header and no credential there is nothing to keep from another origin: one context serves them all.
         if (!hasAccess) return { api: plain, links: createLinkStatusCache(plain, guardOptions) };
         // One context per trusted origin: its Basic credentials are tied to that origin, so a crawl that moves to
@@ -244,13 +248,14 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     return `${redactText(url.pathname + url.search)}@${job.width}`;
   };
 
-  async function runJob(job: Job): Promise<string[]> {
+  /** `links` are the page's same-origin links when the job discovers; `guarded` is true when the pass carried credentials. */
+  async function runJob(job: Job): Promise<{ links: string[]; guarded: boolean }> {
     const label = passLabel(job);
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });
       reportProgress(label, 'skipped');
-      return [];
+      return { links: [], guarded: false };
     }
     const startedAt = Date.now();
     const authName = job.spec?.frontmatter.auth;
@@ -309,7 +314,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       findings.push(out);
     }
     reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
-    return job.discover ? result.links : [];
+    return { links: job.discover ? result.links : [], guarded: storageState !== undefined || sendsAccessTo(job.url) };
   }
 
   async function runFlowJob(spec: Spec, width: number, key: string): Promise<void> {
@@ -446,7 +451,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
 
       const isExcluded = (pathname: string): boolean => matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
 
-      const admit = async (link: string, isStart: boolean): Promise<string | null> => {
+      const admit = async (link: string, isStart: boolean, foundOnGuardedPage = false): Promise<string | null> => {
         // A link that names an origin the crawl moved away from is the same page on the current origin; any other
         // origin is dropped below and never probed (R6).
         const linkURL = new URL(link);
@@ -458,10 +463,12 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         const pathname = new URL(url).pathname;
         const spec = specForPath(plan.specs, pathname);
-        const { links } = await authFor(spec?.frontmatter.auth);
+        const { links } = await authFor(spec?.frontmatter.auth, foundOnGuardedPage);
         // A link is probed and visited with the sign-in of its own spec, or the http access of the crawl's origin: when
-        // it carries credentials a logout or delete path is not requested, as in the page pass that found the link.
-        const guarded = spec?.frontmatter.auth !== undefined || (hasAccess && trustedOrigins.has(origin));
+        // it carries credentials a logout or delete path is not requested, as in the page pass that found the link. A
+        // link found on a page that carried credentials is held to the same rule: its own probe may send none, yet the
+        // run does not request `/bye` to `/logout` for the signed-in page that links to it.
+        const guarded = foundOnGuardedPage || spec?.frontmatter.auth !== undefined || (hasAccess && trustedOrigins.has(origin));
         const destructive = guarded && isDestructivePath(pathname);
         if (destructive && !isStart) {
           skippedByAdmission.add(maskPath(pathname));
@@ -611,7 +618,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       while (frontier.length > 0) {
         round++;
         deps.log.info(`round ${round}: ${frontier.length} new ${frontier.length === 1 ? 'page' : 'pages'}`);
-        const discovered: string[][] = [];
+        // each link found this round, and whether a page that carried credentials linked to it
+        const discovered = new Map<string, boolean>();
         const jobs: Job[] = frontier.flatMap((url) => {
           const pathname = new URL(url).pathname;
           const spec = specForPath(plan.specs, pathname);
@@ -627,12 +635,13 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         });
         scheduled += jobs.length;
         await pool(jobs, plan.concurrency, async (job) => {
-          discovered.push(await runJob(job));
+          const found = await runJob(job);
+          for (const url of found.links) discovered.set(url, found.guarded || discovered.get(url) === true);
         });
         const next: string[] = [];
-        for (const url of discovered.flat().sort()) {
+        for (const url of [...discovered.keys()].sort()) {
           try {
-            const admitted = await admit(url, false);
+            const admitted = await admit(url, false, discovered.get(url) === true);
             if (admitted) next.push(admitted);
           } catch (e) {
             // an auth state that fails to load here (first matched by a link of this round) must not lose the pages

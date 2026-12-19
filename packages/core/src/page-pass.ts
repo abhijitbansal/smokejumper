@@ -196,7 +196,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     // tracing first: sendAccessTo sets the credentials, and a trace writes the options it starts with out in clear
     await context.tracing.start({ screenshots: true, snapshots: true });
     await sendAccessTo(context, input.http, origin);
-    if (guard) await guardDestructiveRequests(context, origin, skippedPaths);
+    if (guard) await guardDestructiveRequests(context, origin, skippedPaths, { allowNavigationTo: input.url });
     await input.onContext?.(context);
     // Each attempt gets its own page and its own check sessions, so a request that failed during a
     // discarded attempt never reaches a check's findings or the request log (D139).

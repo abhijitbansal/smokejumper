@@ -110,7 +110,7 @@ export async function runFlowPass(input: FlowPassInput): Promise<FlowPassResult>
     // tracing first: sendAccessTo sets the credentials, and a trace writes the options it starts with out in clear
     await context.tracing.start({ screenshots: true, snapshots: true });
     await sendAccessTo(context, input.http, new URL(url).origin);
-    if (guard) await guardDestructiveRequests(context, new URL(url).origin, skippedPaths);
+    if (guard) await guardDestructiveRequests(context, new URL(url).origin, skippedPaths, { allowNavigationTo: url });
     await input.onContext?.(context);
     let phase = 'load';
     // Each attempt gets its own page and its own check sessions, so a request that failed during a

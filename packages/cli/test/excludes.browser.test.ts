@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';import { latestRun, page, runCli, tempProject } from './helpers';
+import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { latestRun, page, runCli, tempProject } from './helpers';
 
 describe('config crawl.exclude', () => {
   let server: TestServer;
@@ -120,6 +121,8 @@ describe('signed-in safety', () => {
         '/prefetch': respond.html(
           page(`<img src="${elsewhere.url}/pixel.png" alt="px"><script>fetch('/api/auth/signout?_rsc=1'); fetch('/api/ok');</script>`),
         ),
+        '/leaves': respond.html(page(`<p>Leaving.</p><script>addEventListener('load', () => { location.href = '/users/sign_out'; });</script>`)),
+        '/deleted-items': respond.html(page('<p>Items you removed.</p>')),
         '/api/ok': respond.json(200, { ok: true }),
         '/api/auth/signout': respond.json(200, { signedOut: true }),
       },
@@ -186,6 +189,35 @@ describe('signed-in safety', () => {
     expect(hits('/api/auth/signout')).toEqual({ HEAD: 0, GET: 0 });
     expect(hits('/api/ok').GET).toBe(1); // positive control: other requests continue
     expect(JSON.parse(r.stdout).pages[0].skippedPaths).toEqual(['/api/auth/signout']); // the abort is recorded without its query
+  });
+
+  it('a request the guard stops is not reported as a failed request or a console error', async () => {
+    // the tool stopped it, not the app: the page must read clean (exit 0, no finding at all)
+    const cwd = await project({ auth: true, spec: '/prefetch' });
+    const r = await runCli(['run', '--json', '--no-model'], { cwd });
+    const report = JSON.parse(r.stdout);
+    expect(report.findings.map((f: { source: string; title?: string }) => `${f.source}: ${f.title ?? ''}`)).toEqual([]);
+    expect(r.code).toBe(0);
+    expect(hits('/api/ok').GET).toBe(1); // positive control: the page ran its script
+  });
+
+  it('a signed-in page whose script navigates to a sign-out path stays on the page, requests nothing and reads clean', async () => {
+    const cwd = await project({ auth: true, spec: '/leaves' });
+    const r = await runCli(['run', '--json', '--no-model'], { cwd });
+    const report = JSON.parse(r.stdout);
+    expect(hits('/users/sign_out')).toEqual({ HEAD: 0, GET: 0 });
+    expect(hits('/leaves').GET).toBeGreaterThan(0); // positive control: the page itself loaded
+    expect(report.pages[0].skippedPaths).toEqual(['/users/sign_out']);
+    expect(report.findings.filter((f: { source: string }) => f.source === 'page')).toEqual([]);
+  });
+
+  it('a signed-in spec whose own route looks destructive still loads (the spec author chose that page)', async () => {
+    const cwd = await project({ auth: true, spec: '/deleted-items' });
+    const r = await runCli(['run', '--json', '--no-model'], { cwd });
+    const report = JSON.parse(r.stdout);
+    expect(hits('/deleted-items').GET).toBe(1);
+    expect(report.findings.filter((f: { source: string }) => f.source === 'page')).toEqual([]);
+    expect(r.code).toBe(0);
   });
 
   it('an anonymous pass lets the same script request through (0.2 behaviour)', async () => {

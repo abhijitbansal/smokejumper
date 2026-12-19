@@ -70,23 +70,51 @@ export function recordSkippedProbes(links: LinkStatusCache, skipped: SkippedPath
   };
 }
 
+/** The empty answer given to a request the guard stops: it ends the request without a failure the app did not cause. */
+const GUARDED_STATUS = 204;
+
+export interface GuardOptions {
+  /**
+   * The URL the pass itself navigates to (a spec route or a flow's start page). The spec author chose that page, so a
+   * navigation to exactly this URL is let through even when its path looks destructive (`/deleted-items`).
+   */
+  allowNavigationTo?: string;
+}
+
 /**
  * Ends every request of `context` to `origin` whose path is destructive (a framework prefetch of a sign-out link, a
  * script navigation) and passes every other request on with `route.fallback()`, never `route.continue()`: the newest
  * route runs first, and `continue()` would skip the header route of `sendAccessTo` and a test context's blocker.
+ * A stopped request is answered with an empty 204 and never reaches the server. An abort would show up in the run as
+ * `net::ERR_BLOCKED_BY_CLIENT` and a rejected `fetch`, a defect the tool itself caused. A 204 to a navigation leaves
+ * the page where it is.
  * Playwright does not hand a redirect hop to a route, so a request the server redirects into a destructive path is not
  * stopped. Playwright turns the browser's HTTP cache off for a context that has a route.
  */
-export async function guardDestructiveRequests(context: BrowserContext, origin: string, skipped: SkippedPaths): Promise<void> {
+export async function guardDestructiveRequests(
+  context: BrowserContext,
+  origin: string,
+  skipped: SkippedPaths,
+  options: GuardOptions = {},
+): Promise<void> {
+  const own = options.allowNavigationTo === undefined ? undefined : withoutHash(options.allowNavigationTo);
   await context.route('**/*', (route) => {
+    const request = route.request();
     let url: URL;
     try {
-      url = new URL(route.request().url());
+      url = new URL(request.url());
     } catch {
       return route.fallback();
     }
     if (url.origin !== origin || !isDestructivePath(url.pathname)) return route.fallback();
+    if (own !== undefined && request.isNavigationRequest() && withoutHash(url.href) === own) return route.fallback();
     skipped.add(url.pathname);
-    return route.abort('blockedbyclient');
+    return route.fulfill({ status: GUARDED_STATUS });
   });
+}
+
+function withoutHash(href: string): string {
+  const url = new URL(href);
+  url.hash = '';
+  return url.href;
 }
