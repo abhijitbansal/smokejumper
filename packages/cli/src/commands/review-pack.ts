@@ -90,11 +90,15 @@ function capMessage(message: string): string {
  */
 function landedPasses(report: Report): Set<string> {
   const landed = new Set<string>();
-  for (const f of report.findings) {
-    if (f.source !== 'page' || !LANDING_TARGETS.some((target) => fingerprint('page', f.route, target) === f.fingerprint)) continue;
+  for (const f of report.findings.filter(isLandingFinding)) {
     for (const width of f.viewports) landed.add(`${f.route}\u0000${width}`);
   }
   return landed;
+}
+
+/** The `page` finding that records a landing elsewhere (`LANDING_TARGETS`): about a page that is not worth a review, not about the page's own problems. */
+function isLandingFinding(f: Report['findings'][number]): boolean {
+  return f.source === 'page' && LANDING_TARGETS.some((target) => fingerprint('page', f.route, target) === f.fingerprint);
 }
 
 /** `'...'` with each `'` inside as `'\''`: a shell expands nothing in single quotes (`$`, a backtick and `\` stay as they are). */
@@ -224,7 +228,10 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     }
     // A crawl visits several URLs of one route (`/p/1`, `/p/2` of `/p/[id]`): the entry is one of them (more with
     // `--variants`), so each URL, its screenshots and its text are of the same page and do not depend on the order of the report.
-    const withFindings = new Set(report.findings.filter((f) => f.route === route && f.status !== 'suppressed').flatMap((f) => f.urls ?? [f.url]));
+    // a landing finding names the page that landed elsewhere, which has nothing to review: it does not put its URL first (D232 (4))
+    const withFindings = new Set(
+      report.findings.filter((f) => f.route === route && f.status !== 'suppressed' && !isLandingFinding(f)).flatMap((f) => f.urls ?? [f.url]),
+    );
     const [first, ...others] = offeredUrls(shots, withFindings, variants).map((url): ReviewVariant => {
       const own = routePages.filter((p) => p.url === url);
       const snapshot = pickSnapshot(own, widths);

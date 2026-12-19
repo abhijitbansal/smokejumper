@@ -527,6 +527,28 @@ describe('buildReviewPack routes whose pages landed elsewhere', () => {
     expect(pack.routes[0]).toMatchObject({ url: 'http://localhost:3100/p/2', screenshots: { '375': 'screenshots/p-2@375.png', '1440': 'screenshots/p-2@1440.png' }, snapshot: 'snapshots/p-2@1440.yml' });
   });
 
+  // D232 (4): "review another page that did not land instead". The landing finding names the URL that landed, and the
+  // variant choice puts a URL with a finding first, so it must not count a landing as a problem worth a place.
+  it('does not put the URL of a landing finding first: another URL that did not land is reviewed instead', () => {
+    const page = (n: number, width: number, over: Partial<PageResult> = {}): PageResult =>
+      pg('/p/[id]', width, { url: `http://localhost:3100/p/${n}`, screenshot: `screenshots/p-${n}@${width}.png`, snapshot: `snapshots/p-${n}@${width}.yml`, ...over });
+    // /p/1 landed at 375 only: it keeps one screenshot of a page that did not land (1440); /p/2 has both
+    const pages = [page(1, 375, { snapshot: undefined }), page(1, 1440), page(2, 375), page(2, 1440)];
+    const finding = landing('/p/[id]', [375], 'redirected-to-login', { url: 'http://localhost:3100/p/1' });
+    const [route] = buildReviewPack(reportOf(pages, [finding]), RUN_DIR, { maxPages: 25 }).routes;
+    expect(route?.url).toBe('http://localhost:3100/p/2');
+    expect(route?.screenshots).toEqual({ '375': 'screenshots/p-2@375.png', '1440': 'screenshots/p-2@1440.png' });
+  });
+
+  it('still puts the URL of a finding that is not a landing first, though it has fewer screenshots (control)', () => {
+    const page = (n: number, width: number, over: Partial<PageResult> = {}): PageResult =>
+      pg('/p/[id]', width, { url: `http://localhost:3100/p/${n}`, screenshot: `screenshots/p-${n}@${width}.png`, snapshot: `snapshots/p-${n}@${width}.yml`, ...over });
+    const pages = [page(1, 375, { screenshot: undefined, snapshot: undefined }), page(1, 1440), page(2, 375), page(2, 1440)];
+    const finding = fnd(4, '/p/[id]', { url: 'http://localhost:3100/p/1' });
+    const [route] = buildReviewPack(reportOf(pages, [finding]), RUN_DIR, { maxPages: 25 }).routes;
+    expect(route?.url).toBe('http://localhost:3100/p/1');
+  });
+
   it('does not take a landing of another route or a page finding of another kind for a landing (controls)', () => {
     const findings = [
       landing('/other', [375]),
