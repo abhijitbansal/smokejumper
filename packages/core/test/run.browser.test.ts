@@ -1155,6 +1155,34 @@ describe('executeRun', () => {
       expect(seen().map((s) => s.perf)).toEqual([{ thresholds, widest: true }]);
     });
 
+    it('run mode: plan.perf.longRequests reaches the check context of every viewport, and a plan without it gives none (control)', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const target = { spec: a, url: '/a', viewports: [375, 1440], flowViewport: null };
+      const longRequests = ['/api/poll/**', '/events'];
+      const withList = perfSpy();
+      await executeRun(basePlan({ perf: { thresholds: DEFAULT_PERF, longRequests }, targets: [target] }), { checks: [withList.check], log: silentLogger, browser });
+      expect(withList.seen().map((s) => s.perf?.longRequests)).toEqual([longRequests, longRequests]);
+
+      const without = perfSpy();
+      await executeRun(basePlan({ perf: { thresholds: DEFAULT_PERF }, targets: [target] }), { checks: [without.check], log: silentLogger, browser });
+      expect(without.seen().map((s) => s.perf?.longRequests)).toEqual([undefined, undefined]);
+    });
+
+    it('crawl mode: plan.perf.longRequests reaches the check context', async () => {
+      await fresh();
+      const { check, seen } = perfSpy();
+      await executeRun(
+        basePlan({
+          mode: 'crawl',
+          perf: { thresholds: DEFAULT_PERF, longRequests: ['/events'] },
+          crawl: { startURL: `${server.url}/b`, maxPages: 1, excludes: [], viewports: [1440] },
+        }),
+        { checks: [check], log: silentLogger, browser },
+      );
+      expect(seen().map((s) => s.perf?.longRequests)).toEqual([['/events']]);
+    });
+
     it('crawl mode: widest only at the widest crawl viewport', async () => {
       await fresh();
       const { check, seen } = perfSpy();
