@@ -482,7 +482,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         if (isExcluded(pathname)) {
           if (isStart) {
             // a crawl that starts on an excluded path would visit nothing and read as a pass
-            throw new InfraError(`cannot crawl ${url}: the start path ${pathname} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+            throw new InfraError(`cannot crawl ${url}: the start path ${maskPath(pathname)} is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
           }
           excludedByAdmission.add(maskPath(pathname));
           return null;
@@ -594,14 +594,15 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         const landedPath = new URL(admitted).pathname;
         if (isExcluded(landedPath)) {
           if (isStart) {
-            throw new InfraError(`cannot crawl ${url}: it lands on ${landedPath}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
+            throw new InfraError(`cannot crawl ${url}: it lands on ${maskPath(landedPath)}, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`);
           }
-          // the path only: a query can carry a credential
+          // the path only: a query can carry a credential; both paths masked, a token can sit in either (D304)
           const where = new URL(url);
+          const maskedLanding = maskPath(landedPath);
           // one line per link, however many pages of the round carry it
-          const note = `link ${where.origin}${where.pathname} redirects to the excluded path ${landedPath}; not visited`;
+          const note = `link ${where.origin}${maskPath(where.pathname)} redirects to the excluded path ${maskedLanding}; not visited`;
           if (!warnings.includes(note)) warnings.push(note);
-          excludedByAdmission.add(maskPath(landedPath));
+          excludedByAdmission.add(maskedLanding);
           return null;
         }
         if (problem === 'redirected-to-login' && !keepRequested) {

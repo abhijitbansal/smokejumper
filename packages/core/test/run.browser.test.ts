@@ -802,6 +802,100 @@ describe('executeRun', () => {
         await site.close();
       }
     });
+
+    // D304: an excluded pathname can hold a token (an unsubscribe or reset link): it is masked where it is recorded, and
+    // each place that records one is held by its own test, because a dropped mask at one of them leaves the rest green
+    describe('a token in an excluded path is masked wherever the run names the path', () => {
+      const token = () => randomUUID().replace(/-/g, '');
+      /** The crawl of `/` of `site`; `plan` and `crawl` are the exclude globs the page pass and the admission each see. */
+      const crawlOf = async (site: TestServer, passExcludes: string[], crawlExcludes: string[]) => {
+        await fresh();
+        return executeRun(
+          basePlan({ mode: 'crawl', baseURL: site.url, excludes: passExcludes, crawl: { startURL: `${site.url}/`, maxPages: 10, excludes: crawlExcludes, viewports: [1440] } }),
+          { checks: [], log: silentLogger, browser },
+        );
+      };
+
+      it('a link the page pass drops for an exclude glob is named as /members/REDACTED', async () => {
+        const t = token();
+        expect(t).toHaveLength(32);
+        const site = await startServer({ routes: { '/': page('Home', `<a href="/members/${t}">m</a> <a href="/about">about</a>`), '/about': page('About') } });
+        try {
+          const outcome = await crawlOf(site, ['/members/**'], ['/members/**']);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']); // positive control: the crawl ran
+          expect(site.requests.map((q) => q.url)).not.toContain(`/members/${t}`);
+          expect(outcome.excludedPaths).toEqual(['/members/REDACTED']);
+          expect(JSON.stringify(outcome)).not.toContain(t);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a link that only the crawl exclude list matches (admission) is named as /members/REDACTED', async () => {
+        const t = token();
+        const site = await startServer({ routes: { '/': page('Home', `<a href="/members/${t}">m</a> <a href="/about">about</a>`), '/about': page('About') } });
+        try {
+          const outcome = await crawlOf(site, [], ['/members/**']);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(site.requests.map((q) => q.url)).not.toContain(`/members/${t}`);
+          expect(outcome.excludedPaths).toEqual(['/members/REDACTED']);
+          expect(JSON.stringify(outcome)).not.toContain(t);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a link redirected to an excluded path is named with both paths masked, in the warning and in excludedPaths', async () => {
+        const [from, to] = [token(), token()];
+        const site = await startServer({
+          routes: {
+            '/': page('Home', `<a href="/${from}">go</a> <a href="/about">about</a>`),
+            [`/${from}`]: respond.redirect(`/members/${to}`),
+            [`/members/${to}`]: page('Members'),
+            '/about': page('About'),
+          },
+        });
+        try {
+          const outcome = await crawlOf(site, [], ['/members/**']);
+          expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']);
+          expect(outcome.warnings).toEqual([`link ${site.url}/REDACTED redirects to the excluded path /members/REDACTED; not visited`]);
+          expect(outcome.excludedPaths).toEqual(['/members/REDACTED']);
+          const text = JSON.stringify(outcome);
+          expect(text).not.toContain(from);
+          expect(text).not.toContain(to);
+        } finally {
+          await site.close();
+        }
+      });
+
+      it('a start URL that is itself excluded, or that lands on an excluded path, is an InfraError with the path masked', async () => {
+        const [start, landed] = [token(), token()];
+        const site = await startServer({
+          routes: { [`/members/${start}`]: page('Start'), '/bye': respond.redirect(`/members/${landed}`), [`/members/${landed}`]: page('Members') },
+        });
+        try {
+          await fresh();
+          const run = (path: string) =>
+            executeRun(
+              basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}${path}`, maxPages: 5, excludes: ['/members/**'], viewports: [1440] } }),
+              { checks: [], log: silentLogger, browser },
+            ).catch((e: unknown) => e);
+          const excluded = await run(`/members/${start}`);
+          expect(excluded).toBeInstanceOf(InfraError);
+          expect((excluded as Error).message).toBe(
+            `cannot crawl ${site.url}/members/${start}: the start path /members/REDACTED is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          const redirected = await run('/bye');
+          expect(redirected).toBeInstanceOf(InfraError);
+          expect((redirected as Error).message).toBe(
+            `cannot crawl ${site.url}/bye: it lands on /members/REDACTED, which is excluded (a built-in exclude or crawl.exclude), so no page would be visited`,
+          );
+          expect((redirected as Error).message).not.toContain(landed);
+        } finally {
+          await site.close();
+        }
+      });
+    });
   });
 
   describe('a check that did not complete is never a pass (D140)', () => {
@@ -2375,6 +2469,31 @@ describe('executeRun', () => {
         const text = JSON.stringify(outcome);
         expect(text).not.toContain(tokenA);
         expect(text).not.toContain(tokenB);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a direct link to /logout on a signed-in page is on the safety list, not on the excluded list (D304)', async () => {
+      const site = await startServer({ routes: { '/': page('Home', '<a href="/logout">out</a> <a href="/Logout">out</a> <a href="/about">about</a>'), '/about': page('About') } });
+      try {
+        const outcome = await crawl(site, '/', true);
+        expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/about']); // positive control: the crawl ran
+        expect(requestedPaths(site)).not.toContain('/logout');
+        expect(requestedPaths(site)).not.toContain('/Logout');
+        expect(outcome.skippedPaths).toEqual(['/Logout', '/logout']);
+        expect(outcome.excludedPaths).toBeUndefined();
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('the same link on an anonymous page is only excluded (control)', async () => {
+      const site = await startServer({ routes: { '/': page('Home', '<a href="/logout">out</a> <a href="/about">about</a>'), '/about': page('About') } });
+      try {
+        const outcome = await crawl(site, '/', false);
+        expect(outcome.skippedPaths).toBeUndefined();
+        expect(outcome.excludedPaths).toEqual(['/logout']);
       } finally {
         await site.close();
       }

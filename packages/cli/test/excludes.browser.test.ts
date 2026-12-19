@@ -151,6 +151,7 @@ describe('signed-in safety', () => {
         '/bye': respond.redirect('/logout'),
         '/blog/how-to-delete-x': respond.html(page('<p>A post.</p>')),
         '/about': respond.html(page('<p>About.</p>')),
+        '/direct': respond.html(page('<a href="/logout">out</a> <a href="/about">about</a>')),
         '/prefetch': respond.html(
           page(`<img src="${elsewhere.url}/pixel.png" alt="px"><script>fetch('/api/auth/signout?_rsc=1'); fetch('/api/ok');</script>`),
         ),
@@ -203,6 +204,16 @@ describe('signed-in safety', () => {
     // and so does the run, with the warning that names them
     expect(report.run.safety).toEqual({ skippedPaths: ['/Account/LogOff', '/account/delete', '/logout', '/users/sign_out'], more: 0 });
     expect(report.warnings).toContain('signed-in safety: 4 path(s) were not requested: /Account/LogOff, /account/delete, /logout, /users/sign_out');
+  });
+
+  it('a signed-in spec run names a direct /logout link in run.safety although a built-in exclude also matches it', async () => {
+    const cwd = await project({ auth: true, spec: '/direct' });
+    const r = await runCli(['run', '--json', '--no-model'], { cwd });
+    const report = JSON.parse(r.stdout);
+    expect(hits('/logout')).toEqual({ HEAD: 0, GET: 0 });
+    expect(hits('/about').HEAD + hits('/about').GET).toBeGreaterThan(0); // positive control: the other link was probed
+    expect(report.run.safety).toEqual({ skippedPaths: ['/logout'], more: 0 });
+    expect(report.warnings).toContain('signed-in safety: 1 path(s) were not requested: /logout');
   });
 
   it('a pass that sends http.headers skips destructive links', async () => {

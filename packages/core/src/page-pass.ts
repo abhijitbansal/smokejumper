@@ -440,13 +440,14 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
           if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
           if (u.origin !== pageOrigin && !input.linkOrigins?.includes(u.origin)) continue;
           u.hash = '';
-          if (matchesExcludeGlobs(excludes, u.pathname)) {
-            excludedLinks.add(maskPath(u.pathname));
-            continue;
-          }
           // a link to a logout or delete path is neither probed nor crawled by a pass with credentials; the report names it
+          // on the safety list, also when a built-in exclude matches it too (D304): that list is checked first
           if (guard && isDestructivePath(u.pathname)) {
             skippedPaths.add(u.pathname);
+            continue;
+          }
+          if (matchesExcludeGlobs(excludes, u.pathname)) {
+            excludedLinks.add(maskPath(u.pathname));
             continue;
           }
           seen.add(u.href);
