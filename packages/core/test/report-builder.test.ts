@@ -555,6 +555,29 @@ describe('the sign-in a crawl used (D322)', () => {
   });
 });
 
+describe('the page limit a crawl met (D309)', () => {
+  const build = (over: Partial<RunOutcome>) => buildReport(outcome([], over), meta, { baseline: null, specs: [spec('a', 'approved')] });
+
+  it('writes run.crawl with the limit and the count the outcome carries, and the schema keeps both', () => {
+    const report = build({ crawl: { maxPages: 2, moreFound: 4 } });
+    expect(report.run.crawl).toEqual({ maxPages: 2, moreFound: 4 });
+    const parsed = ReportSchema.safeParse(report);
+    expect(parsed.success && parsed.data.run.crawl).toEqual({ maxPages: 2, moreFound: 4 });
+  });
+
+  it('writes no run.crawl when the outcome has none', () => {
+    expect('crawl' in build({}).run).toBe(false);
+  });
+
+  it.each([
+    ['a limit of 0', { maxPages: 0, moreFound: 0 }],
+    ['a negative count', { maxPages: 2, moreFound: -1 }],
+    ['a fractional count', { maxPages: 2, moreFound: 1.5 }],
+  ])('the report schema refuses %s', (_name, crawl) => {
+    expect(() => build({ crawl })).toThrow(/crawl/); // buildReport parses its own output
+  });
+});
+
 const pageOf =(over: Partial<RunOutcome['pages'][number]> = {}): RunOutcome['pages'][number] => ({
   route: '/a', url: 'http://localhost:3100/a', viewport: 375, kind: 'page', status: 200, durationMs: 1, metrics: {}, ...over,
 });

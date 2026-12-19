@@ -20,6 +20,7 @@ import { runFlowPass } from './flow-pass';
 import { classifyLanding, isSameSiteMove } from './landing';
 import { DEFAULT_EXCLUDES, runPagePass, type PagePassResult } from './page-pass';
 import { pageKey } from './page-key';
+import { pageLimitSentence } from './page-limit';
 import { redactText } from './redact';
 import { mergePassWarnings, STALL_WARNING_PREFIX, type PassWarning } from './pass-warnings';
 import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
@@ -89,6 +90,9 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   // Pathnames (masked) a crawl did not visit because an exclude glob matched: a link the page pass dropped (`runJob`) or
   // one admission refused. A path the safety list skipped is left out of the outcome's list.
   const excludedByAdmission = new Set<string>();
+  // URLs (hash removed) that passed every admission test and were refused only because `crawl.maxPages` was reached.
+  // A set, so a URL linked from many pages and rounds counts once (D309).
+  const refusedByLimit = new Set<string>();
   let budgetExhausted = false;
   const keyOwners = new Map<string, string>();
   // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
@@ -455,7 +459,6 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       trustedOrigins.add(origin);
       const widest = Math.max(...crawl.viewports);
       const visited = new Set<string>();
-      let capped = 0;
 
       const isExcluded = (pathname: string): boolean => matchesExcludeGlobs([...DEFAULT_EXCLUDES, ...plan.excludes, ...crawl.excludes], pathname);
 
@@ -655,7 +658,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         if (visited.has(admitted)) return null;
         if (visited.size >= crawl.maxPages) {
-          capped++;
+          refusedByLimit.add(admitted);
           return null;
         }
         visited.add(admitted);
@@ -702,7 +705,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         }
         frontier = next;
       }
-      if (capped > 0) warnings.push(`crawl stopped at maxPages (${crawl.maxPages}); ${capped} more link(s) not visited`);
+      if (refusedByLimit.size > 0) warnings.push(pageLimitSentence(crawl.maxPages, refusedByLimit.size));
     }
   } catch (e) {
     if (!(e instanceof PoolFailure)) throw e;
@@ -742,6 +745,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     ...(skippedPaths.length > 0 ? { skippedPaths } : {}),
     ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
     ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
+    ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: refusedByLimit.size } } : {}),
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted,

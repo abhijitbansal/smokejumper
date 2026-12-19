@@ -323,6 +323,12 @@ export interface RunOutcome {
   excludedPaths?: string[];
   /** The auth state name a crawl used for its pages (`plan.crawl.auth`). Absent when the crawl had none, and in every other run. */
   crawlAuth?: string;
+  /**
+   * Present for every crawl, absent in a run. `maxPages` is the page limit; `moreFound` is the number of distinct URLs
+   * (hash removed) that passed every admission test and were not visited only because of it, so a floor, 0 when the
+   * crawl ended on its own (D309).
+   */
+  crawl?: { maxPages: number; moreFound: number };
   startedAt: string;
   durationMs: number;
   budgetExhausted: boolean;
@@ -395,6 +401,8 @@ export interface Report {
     safety?: { skippedPaths: string[]; more: number };
     /** The key of the config's `auth` that a crawl requested its pages with (D322). Absent when it used none. */
     crawlAuth?: string;
+    /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
+    crawl?: { maxPages: number; moreFound: number };
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;

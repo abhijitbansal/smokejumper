@@ -30,6 +30,7 @@ import {
   redactText,
   writeBaseline,
   silentLogger,
+  pageLimitSentence,
   type AuthStates,
   type FlowExecutor,
   type ImpactSummary,
@@ -457,6 +458,10 @@ export async function buildRunReport(
     },
     { baseline, specs: args.specs },
   );
+  // a crawl cut short by its page limit says so and by how much (also one that stopped early, and `baseline --crawl`);
+  // it reports and never asks (D309)
+  const limit = report.run.crawl;
+  if (limit && limit.moreFound > 0 && !cli.quiet) io.err(`${pageLimitSentence(limit.maxPages, limit.moreFound)}\n`);
   // the request logs are on disk by now; building the extras never throws and prints nothing, so the run's output is as it was
   const extras = await buildReportExtras(runDir, report, { specs: args.specs, perf: config.perf });
   // the caller reports the original error and exits 2

@@ -459,6 +459,38 @@ describe('smokejumper CLI (built dist/cli.js)', () => {
     });
   });
 
+  describe('crawl stopped by the page limit (D309)', () => {
+    let six: TestServer;
+    beforeAll(async () => {
+      // block links with room around them, so the target-size rule has nothing to say
+      const links = [0, 1, 2, 3, 4, 5].map((i) => `<p><a href="/p${i}" style="display:inline-block;padding:12px">page number ${i}</a></p>`).join('');
+      const routes: Record<string, RouteHandler> = {};
+      for (let i = 0; i < 6; i++) routes[`/p${i}`] = respond.html(page(`<p>page ${i}</p>${links}`));
+      six = await startServer({ routes });
+    });
+    afterAll(() => six.close());
+    const SENTENCE = (checked: number, more: number) =>
+      `page limit reached: checked ${checked} pages and found at least ${more} more; raise it with --max-pages <n> (up to 1000)`;
+
+    it('reports run.crawl in the report and the sentence on stderr, and still exits by its findings', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', `${six.url}/p0`, '--max-pages', '2', '--viewports', '1440', '--json'], { cwd });
+      const report = JSON.parse(r.stdout);
+      expect(r.code).toBe(0); // the pages are clean: the limit alone does not fail a run
+      expect(report.run.crawl).toEqual({ maxPages: 2, moreFound: 4 });
+      expect(report.pages).toHaveLength(2); // positive control: the limit stopped the crawl
+      expect(report.warnings).toContain(SENTENCE(2, 4));
+      expect(r.stderr).toContain(SENTENCE(2, 4));
+    });
+
+    it('a crawl that fits the limit says nothing on stderr and reports moreFound 0 (positive control)', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(['crawl', `${six.url}/p0`, '--max-pages', '6', '--viewports', '1440', '--json'], { cwd });
+      expect(JSON.parse(r.stdout).run.crawl).toEqual({ maxPages: 6, moreFound: 0 });
+      expect(r.stderr).not.toContain('page limit reached');
+    });
+  });
+
   it('crawl --max-pages takes 1 to 1000, like crawl.maxPages in the config (Lane G item 12)', async () => {
     const cwd = await tempProject();
     for (const bad of ['0', '1001', 'many']) {

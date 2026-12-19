@@ -793,7 +793,7 @@ describe('executeRun', () => {
         );
         expect(outcome.warnings).toEqual([
           `link ${site.url}/bye redirects to the excluded path /logout; not visited`,
-          `crawl stopped at maxPages (2); 1 more link(s) not visited`,
+          'page limit reached: checked 2 pages and found at least 1 more; raise it with --max-pages <n> (up to 1000)',
           '/@1440: saw /',
           '/a@1440: saw /a',
         ]);
@@ -1097,7 +1097,77 @@ describe('executeRun', () => {
       { checks: [], log: silentLogger, browser },
     );
     expect(outcome.pages).toHaveLength(2);
-    expect(outcome.warnings.some((w) => w.includes('maxPages (2)'))).toBe(true);
+    expect(outcome.warnings.some((w) => w.includes('page limit reached: checked 2 pages'))).toBe(true);
+  });
+
+  // D309: the page limit says how many more URLs it found, each URL once
+  describe('crawl: the page limit counts what it left out', () => {
+    const LIMIT_SENTENCE = (checked: number, more: number) =>
+      `page limit reached: checked ${checked} pages and found at least ${more} more; raise it with --max-pages <n> (up to 1000)`;
+    /** Six pages, each linking to all six (and, when asked, to a path the crawl never visits, and to a page twice with a hash). */
+    const sixPages = async (extra = '') => {
+      const links = [0, 1, 2, 3, 4, 5].map((i) => `<a href="/p${i}">p${i}</a> <a href="/p${i}#again">again</a>`).join(' ') + extra;
+      const routes: Record<string, RouteHandler> = { '/logout': page('Out') };
+      for (let i = 0; i < 6; i++) routes[`/p${i}`] = page(`P${i}`, links);
+      return startServer({ routes });
+    };
+    const crawl = async (site: TestServer, over: { maxPages: number; excludes?: string[] }) => {
+      await fresh();
+      return executeRun(
+        basePlan({
+          mode: 'crawl',
+          baseURL: site.url,
+          crawl: { startURL: `${site.url}/p0`, maxPages: over.maxPages, excludes: over.excludes ?? [], viewports: [1440] },
+        }),
+        { checks: [], log: silentLogger, browser },
+      );
+    };
+
+    it('a crawl stopped by the limit counts each unvisited URL once', async () => {
+      const site = await sixPages();
+      try {
+        const outcome = await crawl(site, { maxPages: 2 });
+        expect(outcome.pages).toHaveLength(2); // positive control: the limit was what stopped it
+        expect(outcome.crawl).toEqual({ maxPages: 2, moreFound: 4 });
+        expect(outcome.warnings).toContain(LIMIT_SENTENCE(2, 4));
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a crawl that ends exactly at the limit found no more', async () => {
+      const site = await sixPages();
+      try {
+        const outcome = await crawl(site, { maxPages: 6 });
+        expect(outcome.pages).toHaveLength(6);
+        expect(outcome.crawl).toEqual({ maxPages: 6, moreFound: 0 });
+        expect(outcome.warnings.filter((w) => w.startsWith('page limit reached'))).toEqual([]);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('an excluded or destructive link is not counted as found', async () => {
+      const site = await sixPages('<a href="/logout">out</a>');
+      try {
+        const outcome = await crawl(site, { maxPages: 2, excludes: ['/p5'] });
+        expect(outcome.pages).toHaveLength(2);
+        expect(outcome.crawl!.moreFound).toBe(3); // p2, p3, p4: not p5 (excluded) and not /logout (built-in exclude)
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a run that is not a crawl has no crawl field', async () => {
+      await fresh();
+      const spec = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const outcome = await executeRun(
+        basePlan({ targets: [{ spec, url: '/a', viewports: [1440], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser },
+      );
+      expect(outcome.pages.length).toBeGreaterThan(0);
+      expect('crawl' in outcome).toBe(false);
+    });
   });
 
   it('crawl: tests every viewport but reads links from the widest, and applies a matching spec route and config', async () => {
@@ -2577,7 +2647,8 @@ describe('executeRun', () => {
             { checks: [], log: silentLogger, browser },
           );
           expect(outcome.pages.map((p) => new URL(p.url).pathname).sort()).toEqual(['/', '/fine']);
-          expect(outcome.warnings.some((w) => w.includes('maxPages'))).toBe(false);
+          expect(outcome.warnings.some((w) => w.startsWith('page limit reached'))).toBe(false);
+          expect(outcome.crawl).toEqual({ maxPages: 2, moreFound: 0 });
         } finally {
           await site.close();
         }
