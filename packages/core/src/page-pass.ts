@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
-import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, matchesExcludeGlobs,type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
+import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, DEFAULT_PERF, matchesExcludeGlobs,type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
 import { captureAriaSnapshot } from './aria';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
@@ -11,7 +11,7 @@ import type { PerfContext } from './perf';
 import { STALL_WARNING_PREFIX } from './pass-warnings';
 import { NETWORK_IDLE_MS } from './timeouts';
 import { redactText } from './redact';
-import { recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
+import { isLongRequest, recordRequests, type RequestLogEntry, type RequestRecorder } from './request-log';
 import type { SecurityContext } from './security';
 import { viewportFor } from './viewport';
 import type {
@@ -345,10 +345,12 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       });
     let landing = navigated ? classify() : null;
 
+    let idleTimedOut = false;
     if (navigated && landing === null) {
       try {
         await page.waitForLoadState('networkidle', { timeout: networkIdleMs });
       } catch {
+        idleTimedOut = true;
         warnings.push(`network did not go idle within ${networkIdleMs} ms on ${input.url}; continuing`);
       }
       await page.waitForTimeout(settleMs);
@@ -364,6 +366,14 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     if (navigated && landing === null) {
+      // A page whose network never went idle may have a request still open that is about to pass the `slow-request`
+      // limit: wait for each one that is not a stream and not a path of `perf.longRequests`, until it has ended or been
+      // open for `slowFailMs` and a margin. Only the `perf` check reads the result, so only a pass that has it waits.
+      if (idleTimedOut && input.checks.some((plugin) => plugin.id === 'perf')) {
+        const longRequests = input.perf?.longRequests ?? [];
+        const slowFailMs = (input.perf?.thresholds ?? DEFAULT_PERF).slowFailMs;
+        await recorder.settlePending(slowFailMs, (entry) => isLongRequest(entry.url, longRequests));
+      }
       // every request that finished by now has its sizes, headers and timing, and Resource Timing is joined on
       // before a check reads the log (it never rejects)
       await recorder.settle();

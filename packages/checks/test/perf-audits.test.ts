@@ -12,7 +12,7 @@ const e = (over: Partial<RequestLogEntry> = {}): RequestLogEntry => ({
   phase: 'load',
   ...over,
 });
-const opts = { origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, thresholds: DEFAULT_PERF };
+const opts = { origin: 'http://app.test', apiOrigins: ['http://api.test'], devServer: false, thresholds: DEFAULT_PERF, longRequests: [] as string[] };
 
 /** The rule ids one rule gave: a script row also meets `no-cache-static` and the like, which is not what the row is about. */
 const only = (rule: PerfRuleId, log: RequestLogEntry[]): string[] =>
@@ -198,6 +198,114 @@ describe('auditRequests: slow-api', () => {
   it('keeps a POST and a GET of one path apart', () => {
     const issues = auditRequests([e({ url: 'http://app.test/api/a', ms: 2000 }), e({ method: 'POST', url: 'http://app.test/api/a', ms: 2000 })], opts);
     expect(issues.map((i) => i.target)).toEqual(['slow-api GET /api/a', 'slow-api POST /api/a']);
+  });
+});
+
+describe('auditRequests: slow-request', () => {
+  // a finished same-origin fetch of /api/x?v=1; a finished script of another site; an own fetch with no `ms` that is still open
+  const own = (ms: number, extra: Partial<RequestLogEntry> = {}): RequestLogEntry => e({ url: 'http://app.test/api/x?v=1', ms, ...extra });
+  const thirdParty = (ms: number): RequestLogEntry => e({ url: 'https://cdn.example.test/lib.js?v=9', resourceType: 'script', ms });
+  const pending = (pendingMs: number, extra: Partial<RequestLogEntry> = {}): RequestLogEntry =>
+    e({ url: 'http://app.test/api/x?v=1', status: undefined, pendingMs, ...extra });
+  const slow = (log: RequestLogEntry[], extra: Partial<typeof opts> = {}) => auditRequests(log, { ...opts, ...extra }).filter((i) => i.ruleId === 'slow-request');
+  const targets = (log: RequestLogEntry[], extra: Partial<typeof opts> = {}) => slow(log, extra).map((i) => i.target);
+
+  it.each<[number, string[]]>([
+    [5000, []],
+    [5001, ['slow-request warn GET /api/x']],
+    [10000, ['slow-request warn GET /api/x']],
+    [10001, ['slow-request fail GET /api/x']],
+  ])('slowRequest at %i ms gives %j, with no query in the target', (ms, expected) => expect(targets([own(ms)])).toEqual(expected));
+
+  it('a warning over the warn limit words the duration with one decimal and the limit it went over', () => {
+    expect(slow([own(7000)])[0]).toMatchObject({
+      severity: 'medium', band: 'warn', actual: 7000, threshold: 5000, unit: 'ms',
+      message: 'GET /api/x took 7.0 s (over 5 s)', path: '/api/x?v=1', url: 'http://app.test/api/x?v=1',
+    });
+    expect(slow([own(7000)])[0]!.gates).toBeUndefined();
+  });
+
+  it('a finished request over the limit on the page origin gates', () => {
+    expect(slow([own(12000)])[0]).toMatchObject({
+      severity: 'high', gates: true, band: 'fail', actual: 12000, threshold: 10000, unit: 'ms',
+      message: 'GET /api/x took 12.0 s (over 10 s)', path: '/api/x?v=1',
+    });
+  });
+  it('a finished request over the limit on a configured API origin gates', () => {
+    const [issue] = slow([thirdParty(12000)], { apiOrigins: ['https://cdn.example.test'] });
+    expect(issue).toMatchObject({ target: 'slow-request fail GET cdn.example.test/lib.js', gates: true });
+  });
+  it('a slow request to another site is a warning however long it takes', () => {
+    const [issue] = slow([thirdParty(12000)]);
+    expect(issue).toMatchObject({
+      target: 'slow-request warn GET cdn.example.test/lib.js', severity: 'medium', band: 'warn', threshold: 5000,
+      message: 'GET cdn.example.test/lib.js took 12.0 s (over 5 s; another site, so it does not fail the run)',
+    });
+    expect(issue!.gates).toBeUndefined();
+  });
+  it('a request still pending after the limit warns and never gates', () => {
+    const [issue] = slow([pending(11200)]);
+    expect(issue).toMatchObject({
+      target: 'slow-request warn GET /api/x', severity: 'medium', band: 'warn', pending: true, actual: 11200, threshold: 10000,
+      message: 'GET /api/x did not finish within 10 s',
+    });
+    expect(issue!.gates).toBeUndefined();
+  });
+  it('a request pending under the limit is not judged', () => expect(targets([pending(9000)])).toEqual([]));
+  it('a request pending exactly at the limit is not judged', () => expect(targets([pending(10000)])).toEqual([]));
+  it('the limits move with the thresholds', () => {
+    const thresholds = { ...DEFAULT_PERF, slowWarnMs: 2000, slowFailMs: 3000 };
+    expect(targets([own(2500), pending(3500)], { thresholds })).toEqual(['slow-request warn GET /api/x']);
+    expect(slow([own(2500)], { thresholds })[0]).toMatchObject({ message: 'GET /api/x took 2.5 s (over 2 s)', threshold: 2000 });
+    expect(slow([pending(3500)], { thresholds })[0]).toMatchObject({ message: 'GET /api/x did not finish within 3 s', threshold: 3000 });
+  });
+  it.each<[string, RequestLogEntry]>([
+    ['a failed request', own(12000, { failure: 'net::ERR_FAILED' })],
+    ['an EventSource', own(12000, { resourceType: 'eventsource' })],
+    ['a WebSocket', own(12000, { resourceType: 'websocket' })],
+    ['a finished event stream', own(12000, { contentType: 'text/event-stream; charset=utf-8' })],
+    ['an open event stream', pending(60000, { status: 200, contentType: 'text/event-stream' })],
+    ['media', own(12000, { resourceType: 'media' })],
+    ['a failed pending-looking request', pending(60000, { failure: 'net::ERR_ABORTED' })],
+  ])('slowRequest does not count %s', (_n, entry) => expect(targets([entry])).toEqual([]));
+  it('a response of another type that started and never ends is pending, not a stream: it warns', () => {
+    const [issue] = slow([pending(11200, { status: 200, contentType: 'application/x-ndjson' })]);
+    expect(issue).toMatchObject({ target: 'slow-request warn GET /api/x', pending: true });
+    expect(issue!.gates).toBeUndefined();
+  });
+  it('a path of perf.longRequests is never counted, finished or pending, and other paths still are', () => {
+    const log = [own(12000), pending(60000), { ...own(12000), url: 'http://app.test/api/other' }];
+    expect(targets(log, { longRequests: ['/API/x'] })).toEqual(['slow-request fail GET /api/other']);
+    // positive control: with no list all three are counted, the first two under one target
+    expect(targets(log)).toEqual(['slow-request fail GET /api/other', 'slow-request fail GET /api/x', 'slow-request warn GET /api/x']);
+  });
+  it('a longRequests glob matches the pathname, not the query', () => {
+    expect(targets([own(12000)], { longRequests: ['/api/*'] })).toEqual([]);
+    expect(targets([own(12000, { url: 'http://app.test/other?next=/api/x' })], { longRequests: ['/api/x'] })).toEqual(['slow-request fail GET /other']);
+  });
+  it('gives one issue per target with the slowest time, whatever the query', () => {
+    const log = [own(6000), { ...own(8000), url: 'http://app.test/api/x?v=2' }];
+    expect(slow(log).map((i) => [i.target, i.actual])).toEqual([['slow-request warn GET /api/x', 8000]]);
+  });
+  it('a warning and a failure of one path have different targets', () => {
+    const log = [own(6000), { ...own(12000), url: 'http://app.test/api/x?v=2' }];
+    expect(targets(log)).toEqual(['slow-request fail GET /api/x', 'slow-request warn GET /api/x']);
+  });
+  it('slow-api is not raised for a request that slow-request reports', () => {
+    const rules = auditRequests([own(7000)], opts).map((i) => i.ruleId);
+    expect(rules).toContain('slow-request');
+    expect(rules).not.toContain('slow-api');
+  });
+  it('slow-api is still raised for a 2 s API call (positive control)', () => {
+    expect(auditRequests([own(2000)], opts).map((i) => i.ruleId)).toEqual(['slow-api']);
+  });
+  it('slow-api is still raised for a 7 s call that slow-request does not count (an event stream or a listed path)', () => {
+    const stream = own(7000, { contentType: 'text/event-stream' });
+    expect(auditRequests([stream], opts).map((i) => i.ruleId)).toEqual(['slow-api']);
+    expect(auditRequests([own(7000)], { ...opts, longRequests: ['/api/**'] }).map((i) => i.ruleId)).toEqual(['slow-api']);
+  });
+  it('slow-request still reports with devServer', () => {
+    expect(targets([own(12000)], { devServer: true })).toEqual(['slow-request fail GET /api/x']);
   });
 });
 

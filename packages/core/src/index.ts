@@ -40,10 +40,14 @@ export { viewportFor } from './viewport';
 export { createLinkStatusCache } from './link-status';
 export { runPagePass, DEFAULT_EXCLUDES, FULL_PAGE_MAX_HEIGHT, type PagePassInput, type PagePassResult } from './page-pass';
 export {
+  isLongRequest,
+  isStream,
   KEPT_RESPONSE_HEADERS,
+  PENDING_MARGIN_MS,
   recordRequests,
   REQUEST_LOG_KEYS,
   type RequestLogEntry,
+  type RequestRecorder,
   type RequestTiming,
 } from './request-log';
 export type { LighthouseSummary, PerfContext, PerfFindingDetails } from './perf';

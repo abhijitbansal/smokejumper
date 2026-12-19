@@ -1,18 +1,30 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import type { Browser } from 'playwright';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Browser, BrowserContext, Page } from 'playwright';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
 import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { recordRequests, REQUEST_LOG_KEYS, runPagePass, type LinkStatusCache, type PagePassResult, type RequestLogEntry } from '../src/index';
+import { DEFAULT_PERF } from '@smokejumper/spec';
+import {
+  isStream,
+  recordRequests,
+  REQUEST_LOG_KEYS,
+  runPagePass,
+  type CheckPlugin,
+  type LinkStatusCache,
+  type PagePassResult,
+  type PerfContext,
+  type RequestLogEntry,
+  type RequestRecorder,
+} from '../src/index';
 
 const links: LinkStatusCache = { check: async () => ({ status: 200, method: 'HEAD' }) };
 
 const KEYS_WRITTEN_OUT = [
   'method', 'url', 'status', 'resourceType', 'failure', 'phase', 'ms', 'transferBytes', 'bodyBytes',
-  'contentType', 'contentEncoding', 'cacheControl', 'fromCache', 'timing', 'initiatorType', 'renderBlocking',
+  'contentType', 'contentEncoding', 'cacheControl', 'fromCache', 'timing', 'initiatorType', 'renderBlocking', 'pendingMs',
 ];
 
 const html = (head: string, body = '<main><h1>Page</h1></main>'): string =>
@@ -32,6 +44,7 @@ describe('request log fields', () => {
   async function pass(
     routes: Record<string, RouteHandler>,
     timeouts = { networkIdleMs: 2000, settleMs: 100 },
+    extra: { checks?: CheckPlugin[]; perf?: PerfContext } = {},
   ): Promise<{ result: PagePassResult; log: RequestLogEntry[]; text: string; server: TestServer }> {
     const server = await startServer({ routes });
     try {
@@ -41,7 +54,8 @@ describe('request log fields', () => {
         route: '/page',
         url: `${server.url}/page`,
         width: 1440,
-        checks: [],
+        checks: extra.checks ?? [],
+        ...(extra.perf ? { perf: extra.perf } : {}),
         devServer: false,
         links,
         excludes: [],
@@ -138,7 +152,7 @@ describe('request log fields', () => {
     }
   });
 
-  it('keeps the old fields and adds none for a request that never finishes', async () => {
+  it('keeps the old fields and adds only pendingMs for a request that never finishes', async () => {
     const { result, log, server } = await pass(
       {
         '/page': respond.html(html('', `<main><h1>Page</h1></main><script>fetch('/hang');</script>`)),
@@ -147,10 +161,181 @@ describe('request log fields', () => {
       { networkIdleMs: 300, settleMs: 100 },
     );
     const hung = log.find((e) => e.url.endsWith('/hang'));
-    expect(hung && Object.keys(hung)).toEqual(['method', 'url', 'resourceType', 'phase']);
+    // the old fields, and `pendingMs`: the request has neither finished nor failed, and has no response to read headers from
+    expect(hung && Object.keys(hung)).toEqual(['method', 'url', 'resourceType', 'phase', 'pendingMs']);
+    expect(hung?.pendingMs).toBeGreaterThanOrEqual(0);
     expect(result.warnings).toEqual([`network did not go idle within 300 ms on ${server.url}/page; continuing`]);
     expect(result.page.incomplete).toBeUndefined();
     // positive control: the document of the same pass did get the new fields
     expect(log.find((e) => e.resourceType === 'document')?.transferBytes).toBeGreaterThan(0);
+  });
+
+  describe('the page pass waits for requests that are still open (only when the idle wait timed out and perf is a check)', () => {
+    // a `perf` check that holds nothing: the pass only asks whether one with that id is among its checks
+    const perfCheck: CheckPlugin = {
+      id: 'perf',
+      listener: false,
+      needsPage: false,
+      create: () => ({ setup: async () => {}, collect: async () => {}, evaluate: async () => [] }),
+    };
+    const pageWith = (path: string): Record<string, RouteHandler> => ({
+      '/page': respond.html(html('', `<main><h1>Page</h1></main><script>fetch('${path}');</script>`)),
+      [path]: () => {},
+    });
+    const routes = pageWith('/hold');
+    const idle = { networkIdleMs: 300, settleMs: 100 };
+    // the limit is 1000 ms, so a request that is waited for is open for 2000 ms (limit and margin) before the log is read
+    const perf = (longRequests: string[]): PerfContext => ({ thresholds: { ...DEFAULT_PERF, slowFailMs: 1000 }, widest: true, longRequests });
+    const pendingOf = (log: RequestLogEntry[], path: string): number | undefined => log.find((e) => e.url.endsWith(path))?.pendingMs;
+
+    it('waits for a request that is open, until it has been open for the limit and the margin', async () => {
+      const { log } = await pass(routes, idle, { checks: [perfCheck], perf: perf([]) });
+      expect(pendingOf(log, '/hold')).toBeGreaterThanOrEqual(2000);
+      expect(pendingOf(log, '/hold')).toBeLessThan(8000);
+    });
+
+    it('does not wait for a request on a path of perf.longRequests', async () => {
+      const { log } = await pass(pageWith('/poll/1'), idle, { checks: [perfCheck], perf: perf(['/poll/**']) });
+      expect(pendingOf(log, '/poll/1')).toBeLessThan(2000);
+      // positive control: the same page with no list is waited for
+      const control = await pass(pageWith('/poll/1'), idle, { checks: [perfCheck], perf: perf([]) });
+      expect(pendingOf(control.log, '/poll/1')).toBeGreaterThanOrEqual(2000);
+    });
+
+    it('does not wait when the pass has no perf check', async () => {
+      const { log } = await pass(routes, idle, { checks: [], perf: perf([]) });
+      expect(pendingOf(log, '/hold')).toBeLessThan(2000);
+    });
+
+    it('does not wait when the network went idle', async () => {
+      const { log } = await pass({ ...routes, '/page': respond.html(html('', '<main><h1>Page</h1></main>')) }, { networkIdleMs: 2000, settleMs: 100 }, { checks: [perfCheck], perf: perf([]) });
+      expect(log.map((e) => e.pendingMs)).toEqual(log.map(() => undefined));
+      expect(log.some((e) => e.resourceType === 'document')).toBe(true); // positive control: the pass recorded its requests
+    });
+  });
+});
+
+describe('recordRequests: requests that are still running', () => {
+  let browser: Browser;
+  let server: TestServer;
+  let context: BrowserContext;
+  let page: Page;
+  let recorder: RequestRecorder;
+
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    server = await startServer({
+      routes: {
+        '/': respond.html(html('')),
+        // never answers
+        '/hold': () => {},
+        // answers after `ms` milliseconds
+        '/late': (req, res) => {
+          const ms = Number(new URL(req.url ?? '/', 'http://x').searchParams.get('ms'));
+          setTimeout(() => {
+            res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+            res.end('late');
+          }, ms);
+        },
+        // one event at once, then the connection stays open
+        '/events': (_req, res) => {
+          res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+          res.write('data: 1\n\n');
+        },
+      },
+    });
+  });
+  afterAll(async () => {
+    await server.close();
+    await browser.close();
+  });
+  beforeEach(async () => {
+    context = await browser.newContext();
+    await blockNonLoopback(context);
+    page = await context.newPage();
+    recorder = recordRequests(page);
+    await page.goto(`${server.url}/`, { waitUntil: 'load' });
+  });
+  afterEach(async () => {
+    await context.close();
+  });
+
+  /** Starts `fetch(path)` in the page and returns once the recorder has the request: its event can arrive after `evaluate` returns. */
+  async function startFetch(path: string): Promise<void> {
+    const seen = page.waitForRequest((r) => r.url().endsWith(path)); // listen first, then trigger; the recorder's listener ran first
+    // The body is read, as an app reads it. Probed: in this Chromium a `cache-control: no-store` response whose body
+    // is never read does not report `requestfinished` (3 s after its answer it was still open), while one without
+    // `no-store` does; `/late` sends `no-store`, so a fetch that is not read would look pending for ever.
+    await page.evaluate((p) => { void fetch(p).then((r) => r.text()); }, path);
+    await seen;
+  }
+
+  it('settlePending waits for a pending request to pass the limit', async () => {
+    await startFetch('/hold');
+    await recorder.settlePending(2000);
+    await recorder.settle();
+    const entry = recorder.entries.find((e) => e.url.endsWith('/hold'))!;
+    expect(entry.ms).toBeUndefined();
+    expect(entry.status).toBeUndefined();
+    expect(entry.pendingMs).toBeGreaterThanOrEqual(3000); // limit 2000 + margin 1000
+    expect(entry.pendingMs).toBeLessThan(8000); // and it did not wait for ever
+  });
+
+  it('settlePending returns as soon as the pending request finishes', async () => {
+    await startFetch('/late?ms=2000');
+    await recorder.settlePending(60_000);
+    await recorder.settle();
+    const entry = recorder.entries.find((e) => e.url.includes('/late'))!;
+    expect(entry.pendingMs).toBeUndefined();
+    expect(entry.ms).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('settlePending resolves at once when nothing is pending', async () => {
+    await expect(recorder.settlePending(60_000)).resolves.toBeUndefined();
+  });
+
+  it('an open event stream is not counted and not waited for', async () => {
+    // a fetch-read stream and an EventSource: both stay open for the life of the page
+    const answered = page.waitForResponse((r) => r.url().endsWith('/events')); // listen first, then trigger
+    const eventSource = page.waitForRequest((r) => r.url().endsWith('/events?es=1'));
+    await page.evaluate(() => { void fetch('/events'); new EventSource('/events?es=1'); });
+    await Promise.all([answered, eventSource]);
+    const started = Date.now();
+    await recorder.settlePending(60_000); // would take 61 s if it waited for a stream
+    expect(Date.now() - started).toBeLessThan(5000);
+    await recorder.settle();
+    const stream = recorder.entries.find((e) => e.url.endsWith('/events'))!;
+    expect(stream.contentType).toBe('text/event-stream'); // recorded at the response event: the request never finished
+    expect(stream.ms).toBeUndefined();
+    const streams = recorder.entries.filter((e) => e.url.includes('/events'));
+    expect(streams).toHaveLength(2); // positive control: both requests were logged
+    expect(streams.every(isStream)).toBe(true);
+  });
+
+  it('a pending request that is not a stream is still waited for beside an open stream (positive control)', async () => {
+    const answered = page.waitForResponse((r) => r.url().endsWith('/events'));
+    await startFetch('/events');
+    await answered;
+    await startFetch('/hold');
+    await recorder.settlePending(2000);
+    await recorder.settle();
+    const hold = recorder.entries.find((e) => e.url.endsWith('/hold'))!;
+    expect(isStream(hold)).toBe(false);
+    expect(hold.pendingMs).toBeGreaterThanOrEqual(3000);
+  });
+
+  it('settlePending does not wait for a request the caller names', async () => {
+    await startFetch('/hold');
+    const started = Date.now();
+    await recorder.settlePending(60_000, (e) => new URL(e.url).pathname === '/hold');
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it('a finished request keeps the headers it had before this change', async () => {
+    await page.evaluate(() => fetch('/late?ms=0').then((r) => r.text()));
+    await recorder.settle();
+    const entry = recorder.entries.find((e) => e.url.includes('/late'))!;
+    expect(entry).toMatchObject({ status: 200, contentType: 'text/plain', cacheControl: 'no-store' });
+    expect(entry.ms).toBeGreaterThanOrEqual(0);
   });
 });

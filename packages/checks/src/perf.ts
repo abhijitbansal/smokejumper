@@ -21,6 +21,8 @@ function toFinding(issue: PerfIssue, ctx: CheckContext): RawFinding {
     threshold: issue.threshold,
     unit: issue.unit,
     ...(issue.url !== undefined ? { url: issue.url } : {}),
+    ...(issue.band !== undefined ? { band: issue.band } : {}),
+    ...(issue.pending === true ? { pending: true as const } : {}),
     devServer: ctx.devServer,
   };
   // an audit is advisory; a budget finding gates only when the run asks for it, and never on a dev server (D262)
@@ -163,6 +165,7 @@ class PerfSession implements CheckSession {
       apiOrigins: this.ctx.apiOrigins ?? [],
       devServer: this.ctx.devServer,
       thresholds,
+      longRequests: this.ctx.perf?.longRequests ?? [],
     });
     if (this.imageRead) issues.push(...auditImages(this.imageRead.images, log, { origin: this.ctx.origin, ...this.imageRead, thresholds }));
     issues.push(...auditUnusedJs(this.scripts, { origin: this.ctx.origin, thresholds }));

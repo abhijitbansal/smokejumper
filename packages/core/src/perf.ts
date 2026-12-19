@@ -10,6 +10,10 @@ export interface PerfFindingDetails {
   unit: 'bytes' | 'ms' | 'ratio' | 'percent' | 'px' | 'count' | 'score';
   /** the resource, redacted; absent for a page-level rule */
   url?: string;
+  /** `slow-load` and `slow-request`: which limit was passed. The band is part of the finding's target. */
+  band?: 'warn' | 'fail';
+  /** `slow-request`: the request had not finished when the page pass ended, and `actual` is how long it had been open. */
+  pending?: true;
   devServer: boolean;
 }
 
