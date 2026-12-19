@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { storedAnomalySchema } from './analysis-schema';
-import { storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
+import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
 import type { Report } from './types';
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
@@ -197,7 +197,9 @@ export const ReportSchema = z.object({
     .object({
       reviewer: z.object({ model: z.string().optional(), harness: z.string().optional() }),
       ingestedAt: z.string(),
+      kind: z.enum(REVIEW_KINDS).optional(),
       findings: z.array(storedReviewFindingSchema),
+      coverage: storedReviewCoverageSchema.optional(),
       judgments: z.array(storedReviewJudgmentSchema).optional(),
     })
     .optional(),

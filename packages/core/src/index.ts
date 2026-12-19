@@ -22,6 +22,7 @@ export {
   REVIEW_CATEGORIES,
   REVIEW_LEVELS,
   REVIEW_VERDICTS,
+  MAX_COVERAGE_LEFT_OUT,
   reviewAnswerJsonSchema,
   reviewAnswerSchema,
   reviewFindingSchema,
@@ -32,7 +33,9 @@ export {
   type ReviewAnswerContext,
   type ReviewAnswerResult,
   type ReviewFinding,
+  type ReviewedEntry,
   type ReviewJudgment,
+  type StoredReviewCoverage,
   type StoredReviewJudgment,
 } from './review-schema';
 export { NETWORK_IDLE_MS } from './timeouts';

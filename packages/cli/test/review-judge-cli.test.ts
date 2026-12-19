@@ -289,7 +289,7 @@ describe('review with invariants to judge (D236)', () => {
       expect(rest.judgments).toEqual(originalRest.judgments);
       expect(rest.summary).toEqual(originalRest.summary);
       expect(rest.summary.exitCode).toBe(1);
-      expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'findings', 'judgments']);
+      expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'kind', 'findings', 'coverage', 'judgments']);
       expect(attached.judgments).toEqual([
         { specId: 'pricing', route: '/pricing', invariant: INVARIANTS[0], verdict: 'pass', reason: 'Reason 0', evidence: 'heading "Pricing"' },
         { specId: 'pricing', route: '/pricing', invariant: INVARIANTS[1], verdict: 'fail', reason: 'Reason 1', evidence: 'heading "Pricing"' },
@@ -360,7 +360,7 @@ describe('review with invariants to judge (D236)', () => {
       const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { reviewer: {}, findings: [GOOD_FINDING] })]);
       expect(r).toMatchObject({ code: 0, stderr: '' });
       const stored = (await readJson(join(dir, 'report.json'))).review;
-      expect(Object.keys(stored)).toEqual(['reviewer', 'ingestedAt', 'findings']);
+      expect(Object.keys(stored)).toEqual(['reviewer', 'ingestedAt', 'kind', 'findings']);
     });
 
     it('lists the invariants with no verdict and writes nothing', async () => {
@@ -425,6 +425,55 @@ describe('review with invariants to judge (D236)', () => {
       const stored = (await readJson(join(dir, 'report.json'))).review;
       expect(stored.findings).toEqual([]);
       expect(stored.judgments).toHaveLength(2);
+    });
+
+    // D314: the coverage and the kind are those of the review that looked at the pages; a judge-only pack looked at none
+    it('keeps the findings, the coverage and the kind of an earlier full review (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir]);
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2), [GOOD_FINDING]))]);
+      const before = (await readJson(join(dir, 'report.json'))).review;
+      expect(before.coverage.offered.map((o: { route: string }) => o.route)).toEqual(['/about', '/pricing']);
+      await review(cwd, [dir, '--judge-only']);
+      const second = verdicts(2).map((v) => ({ ...v, verdict: 'unsure', reason: 'Second pass' }));
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(second), 'second.json')])).code).toBe(0);
+      const after = (await readJson(join(dir, 'report.json'))).review;
+      expect(after.findings).toEqual(before.findings);
+      expect(after.coverage).toEqual(before.coverage);
+      expect(after.kind).toBe('pages');
+      expect(after.judgments.map((j: { reason: string }) => j.reason)).toEqual(['Second pass', 'Second pass']);
+    });
+
+    it('is kind judge-only with no coverage when there was no earlier review (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      const stored = (await readJson(join(dir, 'report.json'))).review;
+      expect(stored).toMatchObject({ kind: 'judge-only', findings: [] });
+      expect(stored).not.toHaveProperty('coverage');
+    });
+
+    it('keeps a review stored before 0.3.0 as it was: its findings, no kind and no coverage (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      const legacy = { reviewer: { model: 'old' }, ingestedAt: '2026-12-01T09:00:00.000Z', findings: [GOOD_FINDING] };
+      await writeFile(join(dir, 'report.json'), JSON.stringify({ ...(await readJson(join(dir, 'report.json'))), review: legacy }));
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      const stored = (await readJson(join(dir, 'report.json'))).review;
+      expect(stored.findings).toEqual([GOOD_FINDING]);
+      expect(stored).not.toHaveProperty('kind');
+      expect(stored).not.toHaveProperty('coverage');
+    });
+
+    it('a second judge-only ingest stays kind judge-only (D314)', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))]);
+      await review(cwd, [dir, '--judge-only']);
+      await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2, { reason: 'Again' })), 'again.json')]);
+      const stored = (await readJson(join(dir, 'report.json'))).review;
+      expect(stored).toMatchObject({ kind: 'judge-only', findings: [] });
+      expect(stored).not.toHaveProperty('coverage');
     });
 
     it('rejects findings in the answer, since the pack has no routes, and writes nothing', async () => {

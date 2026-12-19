@@ -429,7 +429,7 @@ describe('review --ingest', () => {
     expect(rest).toEqual(originalRest);
     expect(attached.reviewer).toEqual({ model: 'claude-haiku-5-5', harness: 'claude-code' });
     expect(attached.findings).toEqual([GOOD_FINDING]);
-    expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'findings']);
+    expect(Object.keys(attached)).toEqual(['reviewer', 'ingestedAt', 'kind', 'findings']);
     expect(attached.ingestedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     expect(Date.parse(attached.ingestedAt)).toBeGreaterThanOrEqual(before);
     expect(Date.parse(attached.ingestedAt)).toBeLessThanOrEqual(Date.now());
@@ -838,6 +838,104 @@ describe('review --ingest', () => {
   it('accepts the report it wrote: a second review of the same run still builds the pack', async () => {
     const { cwd, dir } = await ingestProject();
     await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+    expect((await review(cwd, [dir])).code).toBe(0);
+  });
+});
+
+describe('review --ingest stores what the review covered (D314)', () => {
+  const BASE = 'http://localhost:3100';
+  const WIDTHS = [375, 768, 1440];
+  const reviewer = { model: 'claude-haiku-5-5', harness: 'claude-code' };
+
+  /** A run with the given routes at three widths; /d has a gating finding and /c another one, so the pack reads /d, /c, then the rest by name. */
+  async function coverageProject(routes: string[]) {
+    const pages = routes.flatMap((route) => WIDTHS.map((w) => pg(route, w)));
+    const findings = [
+      { ...gatingFinding(), route: '/d', url: `${BASE}/d` },
+      { ...gatingFinding(), route: '/c', url: `${BASE}/c`, gating: false, fingerprint: 'c'.repeat(64), groupKey: 'c'.repeat(64) },
+    ];
+    const rep = report(pages, findings);
+    const p = await project(rep);
+    await writeFile(join(p.dir, 'report.json'), `${JSON.stringify(rep, null, 2)}\n`);
+    return p;
+  }
+  const ingest = async (cwd: string, dir: string, answer: unknown) => {
+    await mkdir(join(dir, 'review'), { recursive: true });
+    const file = join(dir, 'review', 'answer.json');
+    await writeFile(file, JSON.stringify(answer));
+    const r = await review(cwd, [dir, '--ingest', file]);
+    expect(r).toMatchObject({ code: 0, stderr: '' });
+  };
+  const storedReview = async (dir: string) => JSON.parse(await readFile(join(dir, 'report.json'), 'utf8')).review;
+
+  it('a full ingest stores the offered routes and URLs, the widths and the left-out routes', async () => {
+    const { cwd, dir } = await coverageProject(['/a', '/b', '/c', '/d']);
+    expect((await review(cwd, [dir, '--max-pages', '2', '--variants', '2'])).code).toBe(0);
+    await ingest(cwd, dir, { reviewer, findings: [], reviewed: [{ route: '/d', viewports: [375] }] });
+    const stored = await storedReview(dir);
+    expect(stored.kind).toBe('pages');
+    expect(stored.coverage).toEqual({
+      offered: [{ route: '/d', urls: [`${BASE}/d`] }, { route: '/c', urls: [`${BASE}/c`] }],
+      widths: [375, 1440],
+      runWidths: [375, 768, 1440],
+      notReviewable: [],
+      leftOut: ['/a', '/b'],
+      leftOutMore: 0,
+      reviewed: [{ route: '/d', viewports: [375] }],
+    });
+  });
+
+  it('stores every URL a route offered, the first and its variants', async () => {
+    const rep = report([...WIDTHS.map((w) => pg('/p/[id]', w, { url: `${BASE}/p/1` })), ...WIDTHS.map((w) => pg('/p/[id]', w, { url: `${BASE}/p/2` }))]);
+    const p = await project(rep);
+    expect((await review(p.cwd, [p.dir, '--variants', '2'])).code).toBe(0);
+    await ingest(p.cwd, p.dir, { reviewer, findings: [] });
+    expect((await storedReview(p.dir)).coverage.offered).toEqual([{ route: '/p/[id]', urls: [`${BASE}/p/1`, `${BASE}/p/2`] }]);
+  });
+
+  it('stores the names of the routes that could not be reviewed, and no reviewed key when the answer has none', async () => {
+    const rep = report([pg('/a', 375), pg('/a', 1440), pg('/gone', 375, { screenshot: undefined, snapshot: undefined, status: null })]);
+    const p = await project(rep);
+    expect((await review(p.cwd, [p.dir])).code).toBe(0);
+    await ingest(p.cwd, p.dir, { reviewer, findings: [] });
+    const { coverage } = await storedReview(p.dir);
+    expect(coverage.notReviewable).toEqual(['/gone']);
+    expect(coverage).not.toHaveProperty('reviewed');
+  });
+
+  it('leftOut stops at 200 names and counts the rest', async () => {
+    const routes = Array.from({ length: 230 }, (_v, i) => `/r${String(i).padStart(3, '0')}`);
+    const { cwd, dir } = await coverageProject(routes);
+    expect((await review(cwd, [dir, '--max-pages', '5'])).code).toBe(0);
+    await ingest(cwd, dir, { reviewer, findings: [] });
+    const { coverage } = await storedReview(dir);
+    expect([coverage.leftOut.length, coverage.leftOutMore]).toEqual([200, 25]);
+    expect(coverage.offered).toHaveLength(5);
+  });
+
+  it('a full ingest with no pack.json is kind pages with no coverage', async () => {
+    const { cwd, dir } = await coverageProject(['/a']);
+    await ingest(cwd, dir, { reviewer, findings: [] });
+    const stored = await storedReview(dir);
+    expect(stored.kind).toBe('pages');
+    expect(stored).not.toHaveProperty('coverage');
+  });
+
+  it('a second full ingest replaces the coverage of the first', async () => {
+    const { cwd, dir } = await coverageProject(['/a', '/b', '/c', '/d']);
+    await review(cwd, [dir, '--max-pages', '2']);
+    await ingest(cwd, dir, { reviewer, findings: [], reviewed: [{ route: '/d' }] });
+    await review(cwd, [dir, '--max-pages', '4']);
+    await ingest(cwd, dir, { reviewer, findings: [] });
+    const { coverage } = await storedReview(dir);
+    expect([coverage.offered.length, coverage.leftOut]).toEqual([4, []]);
+    expect(coverage).not.toHaveProperty('reviewed');
+  });
+
+  it('a report that holds a coverage still builds the next pack', async () => {
+    const { cwd, dir } = await coverageProject(['/a', '/b']);
+    await review(cwd, [dir]);
+    await ingest(cwd, dir, { reviewer, findings: [] });
     expect((await review(cwd, [dir])).code).toBe(0);
   });
 });

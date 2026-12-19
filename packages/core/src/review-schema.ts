@@ -73,6 +73,23 @@ export const storedReviewJudgmentSchema = z.object({
   evidence: z.string().optional(),
 });
 
+/** At most this many left-out route names are stored in `review.coverage.leftOut`; `leftOutMore` counts the rest (D314). */
+export const MAX_COVERAGE_LEFT_OUT = 200;
+
+/** What a review pack offered and what the reviewer said it looked at, as `report.json` stores it under `review.coverage` (D314): lenient like the stored findings. */
+export const storedReviewCoverageSchema = z.object({
+  offered: z.array(z.object({ route: z.string(), urls: z.array(z.string()) })),
+  widths: z.array(z.number()),
+  runWidths: z.array(z.number()),
+  notReviewable: z.array(z.string()),
+  leftOut: z.array(z.string()),
+  leftOutMore: z.number().int().min(0),
+  reviewed: z.array(z.object({ route: z.string(), url: z.string().optional(), viewports: z.array(z.number()).optional() })).optional(),
+});
+
+/** `pages`: the review of a pack of routes; `judge-only`: only verdicts on invariants, no page was reviewed (D314). */
+export const REVIEW_KINDS = ['pages', 'judge-only'] as const;
+
 /**
  * One entry of the reviewer's own statement of what it looked at: a route of the pack, optionally the URL and the widths.
  * `route`, `url` and `viewports` are checked against the pack in `validateReviewAnswer`.
@@ -98,6 +115,7 @@ export type ReviewFinding = z.infer<typeof reviewFindingSchema>;
 export type ReviewedEntry = z.infer<typeof reviewedEntrySchema>;
 export type ReviewJudgment = z.infer<typeof reviewJudgmentSchema>;
 export type StoredReviewJudgment = z.infer<typeof storedReviewJudgmentSchema>;
+export type StoredReviewCoverage = z.infer<typeof storedReviewCoverageSchema>;
 export type ReviewAnswer = z.infer<typeof reviewAnswerSchema>;
 
 export type ReviewAnswerResult = { ok: true; answer: ReviewAnswer } | { ok: false; errors: string[] };

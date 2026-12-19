@@ -224,6 +224,42 @@ describe('the review stored in a report', () => {
     expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: stored.findings }).success).toBe(false);
   });
 
+  describe('kind and coverage (D314)', () => {
+    const coverage = {
+      offered: [{ route: '/d', urls: ['http://localhost:3100/d'] }],
+      widths: [375, 1440],
+      runWidths: [375, 768, 1440],
+      notReviewable: ['/gone'],
+      leftOut: ['/a'],
+      leftOutMore: 3,
+      reviewed: [{ route: '/d', url: 'http://localhost:3100/d', viewports: [375] }, { route: '/c' }],
+    };
+    const parse = (over: Record<string, unknown>) => ReportSchema.shape.review.safeParse({ ...stored, ...over });
+
+    it('keeps the kind and every field of the coverage', () => {
+      expect(parse({ kind: 'pages', coverage })).toMatchObject({ success: true, data: { kind: 'pages', coverage } });
+      expect(parse({ kind: 'judge-only' })).toMatchObject({ success: true, data: { kind: 'judge-only' } });
+    });
+
+    it('reads a review written before 0.3.0, with neither key, and adds neither', () => {
+      const parsed = ReportSchema.shape.review.parse(stored);
+      expect(parsed).not.toHaveProperty('kind');
+      expect(parsed).not.toHaveProperty('coverage');
+    });
+
+    it('reads a coverage without reviewed, and drops a key it does not know', () => {
+      const { reviewed: _r, ...bare } = coverage;
+      const parsed = ReportSchema.shape.review.parse({ ...stored, coverage: { ...bare, addedByANewerWriter: 1 } });
+      expect(parsed?.coverage).toEqual(bare);
+    });
+
+    it('rejects a kind outside the list and a coverage that lacks a field (positive control)', () => {
+      expect(parse({ kind: 'both' }).success).toBe(false);
+      const { leftOutMore: _m, ...short } = coverage;
+      expect(parse({ coverage: short }).success).toBe(false);
+    });
+  });
+
   describe('judgments', () => {
     const storedJudgment = { specId: 'checkout', route: '/checkout', invariant: 'The total equals the sum of the lines', verdict: 'fail', reason: 'Shipping is missing.', evidence: 'total 40.00' };
     const parse = (judgments: unknown) => ReportSchema.shape.review.safeParse({ ...stored, judgments });

@@ -206,6 +206,8 @@ export interface PackedJudge {
   judgeOnly: boolean;
   entries: Array<{ specId: string; route: string; invariants: string[] }>;
   offered: { routes: Array<{ route: string; urls: string[] }>; widths: number[] };
+  /** what the pack left unreviewed and the widths of the run, for the coverage the ingest stores (D314) */
+  unreviewed: { runWidths: number[]; notReviewable: string[]; leftOut: string[] };
 }
 
 /** The routes with their URLs and the widths of a pack.json, in the shape the pack writes; an entry of another shape is dropped. */
@@ -221,6 +223,16 @@ function offeredOf(pack: Record<string, unknown>): PackedJudge['offered'] {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The widths of the run, the names of the routes with nothing to review and the names of the routes left out, from a pack.json; an entry of another shape is dropped. */
+function unreviewedOf(pack: Record<string, unknown>): PackedJudge['unreviewed'] {
+  const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+  return {
+    runWidths: list(pack.runWidths).filter((w): w is number => typeof w === 'number'),
+    notReviewable: list(pack.notReviewable).flatMap((n) => (isRecord(n) && typeof n.route === 'string' ? [n.route] : [])),
+    leftOut: list(pack.leftOutRoutes).filter((r): r is string => typeof r === 'string'),
+  };
+}
 
 /**
  * The invariants of `<run>/review/pack.json`, which the ingest checks an answer against (never the spec files, which may
@@ -249,5 +261,5 @@ export async function readPackedJudge(runDir: string): Promise<PackedJudge | und
     if (!Array.isArray(item.invariants) || !item.invariants.every((text) => typeof text === 'string')) continue;
     entries.push({ specId: item.specId, route: item.route, invariants: item.invariants as string[] });
   }
-  return { judgeOnly: pack.judgeOnly === true, entries, offered: offeredOf(pack) };
+  return { judgeOnly: pack.judgeOnly === true, entries, offered: offeredOf(pack), unreviewed: unreviewedOf(pack) };
 }

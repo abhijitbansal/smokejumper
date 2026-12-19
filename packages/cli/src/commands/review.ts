@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewJudgment, type StoredReviewJudgment } from '@smokejumper/core';
+import { MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml } from '@smokejumper/report';
 import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
@@ -53,11 +53,29 @@ function storedJudgments(judgments: ReviewJudgment[], packed: PackedJudge): Stor
 }
 
 /**
+ * What the review covered, as `report.json` stores it (D314): the routes and URLs the pack offered, its widths and the widths
+ * of the run, the routes it could not review, the routes it left out (the first 200 names, `leftOutMore` counts the rest) and,
+ * when the answer has one, `reviewed` as the reviewer wrote it. The reviewer's list is its own statement and is not verified.
+ */
+function storedCoverage(packed: PackedJudge, reviewed: ReviewedEntry[] | undefined): StoredReviewCoverage {
+  const { leftOut, notReviewable, runWidths } = packed.unreviewed;
+  return redactDeep({
+    offered: packed.offered.routes,
+    widths: packed.offered.widths,
+    runWidths,
+    notReviewable,
+    leftOut: leftOut.slice(0, MAX_COVERAGE_LEFT_OUT),
+    leftOutMore: Math.max(0, leftOut.length - MAX_COVERAGE_LEFT_OUT),
+    ...(reviewed === undefined ? {} : { reviewed }),
+  });
+}
+
+/**
  * `review --ingest <file>`: redacts the text of the answer an agent wrote like the findings of the report, then checks
  * it against the answer schema and the run (its routes and widths) and, for the verdicts, against the invariants that
  * `review/pack.json` froze (not the spec files, which may have changed since), so the limits apply to the text as it is
- * stored, and adds it to `report.json` as `review`, in place of any earlier one. A judge-only pack (D236) keeps the
- * findings of an earlier review and replaces only the judgments. Every other key of `report.json` is written back as it
+ * stored, and adds it to `report.json` as `review`, in place of any earlier one, with its `kind` and the `coverage` of the
+ * pack (D314). A judge-only pack (D236) keeps the findings, the coverage and the kind of an earlier review and replaces only the judgments. Every other key of `report.json` is written back as it
  * was read, `report.html` is rendered again with the advisory section, and `summary.md`, `junit.xml` and the exit code of
  * the run are not touched: the review never gates (D233). Nothing is written when the answer is not accepted.
  */
@@ -103,13 +121,19 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
     const more = problems.length - MAX_ERRORS_SHOWN;
     return usageError(io, `${plainLine(answerFile)} is not a valid review answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
-  // a judge-only answer holds no findings: it keeps the ones an earlier review stored, as they were read
-  const keptFindings = (raw.review as { findings?: unknown } | undefined)?.findings;
-  const findings = packed?.judgeOnly === true ? (Array.isArray(keptFindings) ? keptFindings : []) : checked.answer.findings;
+  // a judge-only answer holds no findings and looked at no page: it keeps the findings, the coverage and the kind that an
+  // earlier review stored, as they were read, and with none it is a judge-only review with no coverage (D314)
+  const earlier = raw.review as { kind?: unknown; findings?: unknown; coverage?: unknown } | undefined;
+  const judgeOnly = packed?.judgeOnly === true;
+  const findings = judgeOnly ? (Array.isArray(earlier?.findings) ? earlier.findings : []) : checked.answer.findings;
+  const kind = judgeOnly ? (earlier === undefined ? 'judge-only' : earlier.kind) : 'pages';
+  const coverage = judgeOnly ? earlier?.coverage : packed === undefined ? undefined : storedCoverage(packed, checked.answer.reviewed);
   const review = {
     reviewer: checked.answer.reviewer,
     ingestedAt: new Date().toISOString(),
+    ...(kind === undefined ? {} : { kind }),
     findings,
+    ...(coverage === undefined ? {} : { coverage }),
     ...(packed !== undefined && packed.entries.length > 0 ? { judgments: storedJudgments(checked.answer.judgments ?? [], packed) } : {}),
   };
   const next = { ...raw, review };
