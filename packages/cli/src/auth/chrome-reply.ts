@@ -19,7 +19,8 @@ export const MAX_STORAGE_CHARS = 8 * 1024 * 1024;
 /**
  * The most bytes one read keeps, over all origins and cookies together, counted as the state file writes them (D301): each
  * text as JSON.stringify writes it, escapes included, in UTF-8, and ENTRY_OVERHEAD_BYTES for each entry and cookie. The
- * large synthetic profile keeps 28,251,140: five origins at Chrome's quota and 550 cookies of 4,000 characters.
+ * large synthetic profile (five origins at Chrome's quota, 100,230 entries, and 550 cookies of 4,000 characters) holds
+ * 28,251,140 characters, about 34.7 million counted so, if its text has no escape. Text of 3-byte characters counts 3 times.
  */
 export const MAX_KEPT_BYTES = 64_000_000;
 /**

@@ -344,16 +344,12 @@ describe('the cap of what one read keeps, in bytes written', () => {
     expect(MAX_KEPT_BYTES).toBe(CAP);
   });
 
-  // an entry whose name is empty and whose value is COUNT of `char` costs 64 and COUNT times what one is written as
+  // an entry whose name is empty and whose value is COUNT of `char` costs 64 and COUNT times what one is written as. Each row
+  // builds and counts 64 MB of text twice, about 1 s: the price of a cap of 64 million at its edge. The other kinds of
+  // character are in the table and the property above; these three are a plain one, the most escaped and a pair of units.
   it.each([
     ['a plain character', 'v', 1],
-    ['a quote', '"', 2],
-    ['a backslash', '\\', 2],
-    ['a newline', '\n', 2],
-    ['a control character', '\u0001', 6],
     ['a lone surrogate', '\ud800', 6],
-    ['a two-byte character', 'é', 2],
-    ['a three-byte character', '€', 3],
     ['a character outside the BMP', '😀', 4],
   ])('holds the most when %s fills what an earlier entry leaves, and no more', (_what, char, perChar) => {
     const filler = CAP - 2 * ENTRY_COST - perChar * COUNT;
@@ -367,6 +363,7 @@ describe('the cap of what one read keeps, in bytes written', () => {
     expect({ takenOver, isOver: over.isOver }).toEqual({ takenOver: [true, false], isOver: true });
   });
 
+  // 64 MB of text again, about 0.5 s
   it('charges 64 for an entry that holds no text', () => {
     const kept = new KeptBytes();
     kept.take('v'.repeat(CAP - 64));

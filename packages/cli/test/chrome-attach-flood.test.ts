@@ -98,6 +98,7 @@ describe('the load events it keeps', () => {
     const run = await read(flood(sent));
 
     expect(run.why).toBe(REFUSED);
+    expect(run.why).not.toBe(READ_TOO_SLOW);
   });
 
   it('takes an id of 256 characters that is not the one waited for (control)', async () => {
