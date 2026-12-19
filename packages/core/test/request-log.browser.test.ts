@@ -237,6 +237,11 @@ describe('recordRequests: requests that are still running', () => {
             res.end('late');
           }, ms);
         },
+        // answers at once; `no-store`, so a page that does not read the body never sees the request end
+        '/unread': (_req, res) => {
+          res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+          res.end('answered');
+        },
         // one event at once, then the connection stays open
         '/events': (_req, res) => {
           res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -288,6 +293,20 @@ describe('recordRequests: requests that are still running', () => {
     const entry = recorder.entries.find((e) => e.url.includes('/late'))!;
     expect(entry.pendingMs).toBeUndefined();
     expect(entry.ms).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('settlePending does not wait out the limit for a request that was answered and whose body nobody reads', async () => {
+    const answered = page.waitForResponse((r) => r.url().endsWith('/unread')); // listen first, then trigger
+    await page.evaluate(() => { void fetch('/unread'); }); // fire and forget: the body is never read
+    await answered;
+    const started = Date.now();
+    await recorder.settlePending(10_000); // would take 11 s if it treated an answered request as hung
+    expect(Date.now() - started).toBeLessThan(5000);
+    await recorder.settle();
+    const entry = recorder.entries.find((e) => e.url.endsWith('/unread'))!;
+    expect(entry).toMatchObject({ status: 200, contentType: 'text/plain' });
+    // positive control: the browser did not report this request finished, so the test is about the case it names
+    expect(entry.ms).toBeUndefined();
   });
 
   it('settlePending resolves at once when nothing is pending', async () => {

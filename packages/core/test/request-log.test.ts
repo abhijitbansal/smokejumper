@@ -374,11 +374,31 @@ describe('recordRequests settlePending', () => {
     expect(await resolvedAt(work, [0])).toBe(0);
   });
 
-  it('keeps waiting for a response of another type that has started and not ended', async () => {
+  // The browser reports a request finished only when the page has read its body: an answered request whose body nobody
+  // reads (a fire-and-forget `fetch` of a `no-store` response, a framework prefetch) never ends and is not hung.
+  it('stops waiting 1 s after the response has started, whatever its type, and not a millisecond sooner', async () => {
     const { recorder, fire, req } = started();
-    const work = recorder.settlePending(2000);
+    const work = recorder.settlePending(60_000);
     fire('response', fakeResponse(req, { 'content-type': 'application/x-ndjson' }));
-    expect(await resolvedAt(work, [2999, 3000])).toBe(3000);
+    expect(await resolvedAt(work, [999, 1000])).toBe(1000);
+  });
+
+  it('gives a response that started late no more time than the request had left', async () => {
+    const { recorder, fire, req } = started();
+    const work = recorder.settlePending(2000); // the request may be open until 3000
+    await vi.advanceTimersByTimeAsync(2800);
+    fire('response', fakeResponse(req, { 'content-type': 'text/plain' }));
+    expect(await resolvedAt(work, [199, 200])).toBe(200);
+  });
+
+  it('returns when a response that started finishes within that second, with its time recorded', async () => {
+    const { recorder, fire, req } = started();
+    const work = recorder.settlePending(60_000);
+    fire('response', fakeResponse(req, { 'content-type': 'text/plain' }));
+    await vi.advanceTimersByTimeAsync(400);
+    fire('requestfinished', req);
+    expect(await resolvedAt(work, [0])).toBe(0);
+    expect(recorder.entries[0]?.ms).toBe(400);
   });
 
   it('does not wait for a stream that is open at the call, nor for a request the caller names', async () => {
@@ -397,5 +417,30 @@ describe('recordRequests settlePending', () => {
     const work = recorder.settlePending(60_000);
     fire('request', fakeRequest({ sizes: async () => ({}) }));
     expect(await resolvedAt(work, [0])).toBe(0);
+  });
+
+  // spec 8.4: "A request that started later is judged only if it finished."
+  it('gives pendingMs only to a request that was open at the call, not to one that started during the wait', async () => {
+    const { page, fire } = fakePage();
+    const recorder = recordRequests(page);
+    fire('request', fakeRequest({ sizes: async () => ({}) }));
+    const work = recorder.settlePending(2000);
+    await vi.advanceTimersByTimeAsync(500);
+    fire('request', fakeRequest({ sizes: async () => ({}) }));
+    await vi.advanceTimersByTimeAsync(2500);
+    await work;
+    await recorder.settle();
+    expect(recorder.entries.map((e) => e.pendingMs)).toEqual([3000, undefined]);
+  });
+
+  it('gives pendingMs to every open request when there was no wait', async () => {
+    const { page, fire } = fakePage();
+    const recorder = recordRequests(page);
+    fire('request', fakeRequest({ sizes: async () => ({}) }));
+    await vi.advanceTimersByTimeAsync(500);
+    fire('request', fakeRequest({ sizes: async () => ({}) }));
+    await vi.advanceTimersByTimeAsync(100);
+    await recorder.settle();
+    expect(recorder.entries.map((e) => e.pendingMs)).toEqual([600, 100]);
   });
 });

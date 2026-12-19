@@ -198,7 +198,8 @@ const limitOf = (ms: number): string => `${ms / 1000} s`;
 /**
  * What `slow-request` says about one request, or null. Never read, finished or not: a failed request, media, a stream
  * (`isStream`) and a path of `perf.longRequests`. A finished request is judged by its time; one that has not finished is
- * judged by how long it had been open (`pendingMs`, set when the pass ended) and only ever warns.
+ * judged by how long it had been open (`pendingMs`, set when the pass ended) and only ever warns, and only while it has had
+ * no response at all.
  */
 function slowRequestIssue(located: Located, { thresholds, longRequests }: AuditOptions): PerfIssue | null {
   const { entry, own, path, labelNoQuery } = located;
@@ -208,6 +209,9 @@ function slowRequestIssue(located: Located, { thresholds, longRequests }: AuditO
   const { slowWarnMs, slowFailMs } = thresholds;
   const base = { ruleId: 'slow-request', unit: 'ms', url: entry.url, path } as const;
   if (entry.ms === undefined) {
+    // an answered request that never ended is not hung: the browser reports a request finished only once the page has read
+    // its body, so a fire-and-forget fetch or a framework prefetch would be open for ever
+    if (entry.status !== undefined) return null;
     if (entry.pendingMs === undefined || entry.pendingMs <= slowFailMs) return null;
     return {
       ...base,

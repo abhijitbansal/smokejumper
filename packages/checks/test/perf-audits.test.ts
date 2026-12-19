@@ -268,10 +268,13 @@ describe('auditRequests: slow-request', () => {
     ['media', own(12000, { resourceType: 'media' })],
     ['a failed pending-looking request', pending(60000, { failure: 'net::ERR_ABORTED' })],
   ])('slowRequest does not count %s', (_n, entry) => expect(targets([entry])).toEqual([]));
-  it('a response of another type that started and never ends is pending, not a stream: it warns', () => {
-    const [issue] = slow([pending(11200, { status: 200, contentType: 'application/x-ndjson' })]);
-    expect(issue).toMatchObject({ target: 'slow-request warn GET /api/x', pending: true });
-    expect(issue!.gates).toBeUndefined();
+  // The browser reports a request finished only once the page has read the body, so an answered request with an unread
+  // body (a fire-and-forget fetch, a framework prefetch) is open for ever: it is not hung and is not warned about.
+  it('a request that was answered and has not finished is not "did not finish", whatever its type', () => {
+    expect(targets([pending(11200, { status: 200, contentType: 'application/x-ndjson' })])).toEqual([]);
+    expect(targets([pending(11200, { status: 404 })])).toEqual([]);
+    // positive control: the same request with no response yet is the one that warns
+    expect(targets([pending(11200)])).toEqual(['slow-request warn GET /api/x']);
   });
   it('a path of perf.longRequests is never counted, finished or pending, and other paths still are', () => {
     const log = [own(12000), pending(60000), { ...own(12000), url: 'http://app.test/api/other' }];
