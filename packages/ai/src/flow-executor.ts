@@ -259,6 +259,10 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       return path === null ? null : new SafetyStopError(path);
     };
 
+    // What the step that is being resolved would write to the cache. It is written only once the step has passed its settle
+    // check: a step that the late stop fails is not remembered as a working action (F7).
+    const pending: { entry: CacheEntry | undefined } = { entry: undefined };
+
     async function resolveStep(index: number, text: string): Promise<StepResult> {
       const key = cacheKey(route, flow.id, index, text);
       const cached = cache.get(key);
@@ -272,7 +276,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         ...(error !== undefined ? { error } : {}),
       });
       const remember = (actions: Action[], fp: string | undefined, by: 'rules' | 'model'): void => {
-        const entry: CacheEntry = {
+        pending.entry = {
           key,
           flowId: flow.id,
           stepIndex: index,
@@ -285,7 +289,6 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
           updatedAt: new Date().toISOString(),
           ...(healedFrom ? { healedFrom } : {}),
         };
-        cache.set(entry);
       };
 
       // leaving the app is deterministic: the step fails without a retry, and a retry would request the other origin again
@@ -303,6 +306,16 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       // a page that drifted off the app (a timer, a late redirect) is never snapshotted or sent to the model
       const drifted = guard.foreignOrigin(page);
       if (drifted !== null) return leftApp(drifted);
+
+      // A navigation that the guard stopped after an earlier step returned, in another tab, or while the page loaded is on record:
+      // a cached or rule action must not act on the half-navigating page, and no step goes on once the flow cannot (F5, D352).
+      const resolvedBy = (): StepResult['resolvedBy'] => (healedFrom ? 'cache' : lastError ? 'rules' : undefined);
+      const stopBefore = (): StepResult | null => {
+        const halted = lateStop();
+        return halted === null ? null : stoppedBy(halted, resolvedBy());
+      };
+      const stoppedAtStart = stopBefore();
+      if (stoppedAtStart !== null) return stoppedAtStart;
 
       if (cached?.kind === 'step' && cached.actions && cached.actions.length > 0) {
         try {
@@ -322,6 +335,9 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       const alternatives = parseStepRule(text);
       if (alternatives) {
         const alt = await firstResolvable(page, alternatives);
+        // the stop can land while the element is looked for; the action is what it would act on (F5)
+        const stoppedWhileLooking = stopBefore();
+        if (stoppedWhileLooking !== null) return stoppedWhileLooking;
         if (alt) {
           try {
             const fp = await runActions(page, [alt], base, guard);
@@ -335,6 +351,10 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         }
       }
 
+      // a stopped navigation leaves the page half-navigating: with no model it is a failure, not a step left to a model that is not there (F6),
+      // and with one it is not snapshotted and no paid call is made for a flow that cannot go on
+      const stoppedBeforeModel = stopBefore();
+      if (stoppedBeforeModel !== null) return stoppedBeforeModel;
       if (!client) {
         if (healedFrom) return done('failed', undefined, `the cached actions no longer work (${lastError}) and no model is configured to heal the step`);
         // a rule action that ran and threw is a real failure; only a step nothing could resolve needs a model
@@ -342,10 +362,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       }
       // an earlier attempt (cached or rule actions) can have left the app without the guard seeing it: a redirect hop is not routed
       const strayed = guard.foreignOrigin(page);
-      if (strayed !== null) return leftApp(strayed, healedFrom ? 'cache' : lastError ? 'rules' : undefined);
-      // a stopped navigation leaves the page half-navigating: it is not snapshotted, and no paid call is made for a flow that cannot go on
-      const halted = lateStop();
-      if (halted !== null) return stoppedBy(halted, healedFrom ? 'cache' : lastError ? 'rules' : undefined);
+      if (strayed !== null) return leftApp(strayed, resolvedBy());
       const prompt = buildResolverPrompt({
         mode: 'step',
         text,
@@ -377,6 +394,7 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
         continue;
       }
       setPhase(`flow:${flow.id}:${index}`);
+      pending.entry = undefined;
       const step = await resolveStep(index, text);
       steps.push(step);
       if (step.status === 'failed') return { status: 'failed', retryable: !offOrigin && !safetyStopped && stoppedPath() === null, steps, error: `step ${index} ("${text}") failed: ${step.error ?? ''}` };
@@ -389,6 +407,8 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
           steps[steps.length - 1] = { ...step, status: 'failed', error: late.message };
           return { status: 'failed', retryable: false, steps, error: `step ${index} ("${text}") failed: ${late.message}` };
         }
+        // the step passed and nothing stopped it: only now is its action a working one
+        if (pending.entry !== undefined) cache.set(pending.entry);
       }
     }
 
@@ -467,11 +487,17 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       return { assertions: res.value.assertions };
     };
 
+    // The checks poll, so a navigation that the guard stopped can land while one runs: what it read is of a half-navigating
+    // page, and it is not remembered as a working expectation (F6).
+    const stoppedWhileChecking = (): NonNullable<FlowResult['expect']> | null => {
+      const late = lateStop();
+      return late === null ? null : { text, status: 'failed', error: late.message };
+    };
     const cached = cache.get(key);
     if (cached?.kind === 'expect' && cached.assertions && cached.assertions.length > 0) {
       try {
         await check(page, base, cached.assertions);
-        return { text, status: 'passed' };
+        return stoppedWhileChecking() ?? { text, status: 'passed' };
       } catch (e) {
         // D34: a cached assertion never heals; the model may only propose a replacement for a person to review.
         const error = msg(e);
@@ -487,6 +513,8 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
       } catch (e) {
         return { text, status: 'failed', error: msg(e) };
       }
+      const stoppedByRule = stoppedWhileChecking();
+      if (stoppedByRule !== null) return stoppedByRule;
       remember(byRule, 'rules');
       return { text, status: 'passed' };
     }
@@ -499,6 +527,8 @@ export function createFlowExecutor(opts: FlowExecutorOptions): ConfiguredFlowExe
     } catch (e) {
       return { text, status: 'failed', error: msg(e), proposed: answer.assertions };
     }
+    const stoppedByModel = stoppedWhileChecking();
+    if (stoppedByModel !== null) return stoppedByModel;
     remember(answer.assertions, 'model');
     return { text, status: 'passed' };
   }

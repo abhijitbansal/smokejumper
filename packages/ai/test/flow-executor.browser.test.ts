@@ -534,6 +534,25 @@ describe('flow executor', () => {
             '<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><button onclick="fetch(\'/api/late\').then(() => { location.href = \'/users/sign_out\'; })">Sign out</button></main></body></html>',
           ),
           '/api/late': respond.delay(LATE_MS, respond.json(200, { ok: true })),
+          // F5: the click opens a tab after an await; the Confirm form (a POST that is not the user's to give) appears 2.6 s after load,
+          // well after the stop has landed (about 1.3 s after load), and never before it
+          '/shop-confirm': respond.html(
+            '<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><button onclick="fetch(\'/api/late\').then(() => { window.open(\'/users/sign_out\'); })">Leave</button>' +
+              '<form id="f" method="post" action="/api/confirm" hidden><button>Confirm</button></form></main>' +
+              '<script>setTimeout(() => { document.getElementById(\'f\').hidden = false; }, 2600);</script></body></html>',
+          ),
+          // F5: the tab is opened while the page loads (the image holds the load event back 1.5 s), and Confirm is there from the start
+          '/shop-startup': respond.html(
+            '<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><form method="post" action="/api/confirm"><button>Confirm</button></form></main>' +
+              '<script>window.open(\'/users/sign_out\');</script><img alt="" src="/api/slow-img"></body></html>',
+          ),
+          '/api/slow-img': respond.delay(1500, respond.text(200, 'x', 'image/png')),
+          '/api/confirm': respond.html('<!doctype html><html lang="en"><title>confirmed</title><body><main><h1>Confirmed</h1></main></body></html>'),
+          // F6: the stop lands while the expectation polls for a text that shows 3 s after load
+          '/shop-expect': respond.html(
+            '<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><button onclick="fetch(\'/api/late\').then(() => { location.href = \'/users/sign_out\'; })">Sign out</button><h2 id="done" hidden>Done</h2></main>' +
+              '<script>setTimeout(() => { document.getElementById(\'done\').hidden = false; }, 3000);</script></body></html>',
+          ),
           // the navigation happens in a tab of its own, which no action watches
           '/shop-blank': respond.html('<!doctype html><html lang="en"><title>shop</title><body><main><h1>Shop</h1><a href="/users/sign_out" target="_blank">Sign out</a></main></body></html>'),
         },
@@ -706,6 +725,117 @@ describe('flow executor', () => {
         expect(result.steps.map((s) => s.status)).toEqual(['passed', 'skipped-no-model']);
         expect(hits()).toBe(1);
         await close();
+      });
+    });
+
+    // F5, F6, F7 (D352): a stop on record ends the flow before the next step acts, however the step would have been resolved,
+    // and what the stop failed is not remembered
+    describe('a stop that is on record when a step is about to act (F5, F6, F7)', () => {
+      const LEAVE = 'Click Leave';
+      const CONFIRM = 'Click Confirm';
+      const CONFIRM_REPLY = { actions: [{ kind: 'click', target: { role: 'button', name: 'Confirm' } }] };
+      const confirms = () => site.requests.filter((q) => q.url === '/api/confirm').length;
+      // a locator wait that outlasts the page's 2.6 s, so the Confirm form is found after the stop has landed
+      const awaitingExecutor = (cacheDir: string, c: ModelClient | null) =>
+        createFlowExecutor({ cacheDir, client: c, model: 'claude-haiku-4-5', log: silentLogger, timeouts: { ...QUICK, idleMs: 100, resolveMs: 4000, actionMs: LONG_ACTION_MS } });
+      const entryKinds = (dir: string) =>
+        readFile(join(dir, 'shop.json'), 'utf8').then(
+          (text) => Object.values((JSON.parse(text) as { entries: Record<string, { kind: string }> }).entries).map((e) => e.kind),
+          () => [] as string[],
+        );
+
+      it('F5: the rule action of the next step does not run when the stop landed while its element was being looked for', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        const fake = fakeModel([{ when: CONFIRM, reply: CONFIRM_REPLY }]);
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, client(fake)), true, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
+        expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the handler ran and asked for its answer
+        expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'failed']]);
+        expect(result.error).toContain(`step 1 ("${CONFIRM}") failed: signed-in safety did not send a request to /users/sign_out`);
+        expect(confirms()).toBe(0);
+        expect(fake.requests).toHaveLength(0);
+        await close();
+      });
+
+      it('the same page lets the tab open and the Confirm form post when the pass is not signed in (control for the row above)', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, null), false, signOutSpec('/shop-confirm', [LEAVE, CONFIRM]));
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'passed']]);
+        expect(confirms()).toBe(1);
+        expect(hits()).toBe(1);
+        await close();
+      });
+
+      it('F5: a stop recorded while the page loads fails the first step before its rule action', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, null), true, signOutSpec('/shop-startup', [CONFIRM]));
+        expect(site.requests.map((q) => q.url)).toContain('/shop-startup'); // positive control: the page was loaded
+        expect(result).toMatchObject({ status: 'failed', attempts: 1 });
+        expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed' })]);
+        expect(result.error).toContain(`step 0 ("${CONFIRM}") failed: signed-in safety did not send a request to /users/sign_out`);
+        expect(confirms()).toBe(0);
+        await close();
+      });
+
+      it('F5: a cached action of the first step does not run either, and the cache entry of the earlier run is kept', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        const first = await runSigned(awaitingExecutor(dir, null), false, signOutSpec('/shop-startup', [CONFIRM])); // anonymous: Confirm is clicked and cached
+        expect(first.result.status).toBe('passed');
+        await first.close();
+        expect(await cachedSteps(dir)).toHaveLength(1);
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, null), true, signOutSpec('/shop-startup', [CONFIRM]));
+        expect(result).toMatchObject({ status: 'failed', attempts: 1 });
+        expect(result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed' })]);
+        expect(confirms()).toBe(0);
+        expect(await cachedSteps(dir)).toHaveLength(1); // a pre-existing entry is not rewritten or dropped by a stop
+        await close();
+      });
+
+      it('F6: with no model, a stop that lands while the next step looks for an element fails the flow, it is not skipped-no-model', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        site.requests.length = 0;
+        const { result, close } = await runSigned(patientSlowExecutor(dir, null), true, signOutSpec('/shop-late', [SIGN_OUT_STEP, 'Click Sign in again']));
+        expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the handler ran
+        expect(result).toMatchObject({ status: 'failed', attempts: 1, modelCalls: 0 });
+        expect(result.steps.map((s) => [s.index, s.status])).toEqual([[0, 'passed'], [1, 'failed']]);
+        expect(result.error).toContain('step 1 ("Click Sign in again") failed: signed-in safety did not send a request to /users/sign_out');
+        expect(hits()).toBe(0);
+        await close();
+      });
+
+      it('F6: a stop that lands while the expectation polls fails the flow, and the expectation is not remembered', async () => {
+        const dir = await makeTempDir('sj-flow-');
+        const s = parseSpec(
+          `---\nroute: /shop\nurl: /shop-expect\npurpose: p\nflows:\n  - id: leave\n    steps: [${SIGN_OUT_STEP}]\n    expect: 'shows "Done"'\nstatus: approved\n---\n`,
+          '/r/specs/shop.md',
+          '/r',
+        ).spec;
+        site.requests.length = 0;
+        const { result, close } = await runSigned(awaitingExecutor(dir, null), true, s);
+        expect(site.requests.map((q) => q.url)).toContain('/api/late'); // positive control: the handler ran
+        expect(result).toMatchObject({ status: 'failed', attempts: 1 });
+        expect(result.error).toContain('signed-in safety did not send a request to /users/sign_out');
+        expect(hits()).toBe(0);
+        expect(await entryKinds(dir)).toEqual(['step']);
+        await close();
+      });
+
+      it('F7: the step that the late stop fails is not in the cache file, and the same step passes into it when nothing stops it (control)', async () => {
+        const stoppedDir = await makeTempDir('sj-flow-');
+        const stopped = await runSigned(settlingSlowExecutor(stoppedDir, null), true, signOutSpec('/shop-late', [SIGN_OUT_STEP]));
+        expect(stopped.result).toMatchObject({ status: 'failed' });
+        expect(stopped.result.steps).toEqual([expect.objectContaining({ index: 0, status: 'failed', resolvedBy: 'rules' })]);
+        expect(await cachedSteps(stoppedDir)).toEqual([]);
+        await stopped.close();
+        const freeDir = await makeTempDir('sj-flow-');
+        const free = await runSigned(settlingSlowExecutor(freeDir, null), false, signOutSpec('/shop-late', [SIGN_OUT_STEP]));
+        expect(free.result.steps).toEqual([expect.objectContaining({ index: 0, status: 'passed', resolvedBy: 'rules' })]);
+        expect(await cachedSteps(freeDir)).toHaveLength(1);
+        await free.close();
       });
     });
 
