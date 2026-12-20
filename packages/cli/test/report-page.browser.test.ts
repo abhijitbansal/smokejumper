@@ -10,7 +10,9 @@ import { passReport, sheetExtras, sheetReport, writeReportFixture } from './repo
 
 // The colours are the light tokens of the theme (Task 8): the page holds none of its own. The tabs still use the 0.2 names, which map to
 // tokens: ground to bg, hair to line, track to surface, band to line, band-edge to muted, crit to must (three different colours for the
-// strip, its band and the band's edge). Task 9 renames them and rewrites these tests for the new page.
+// strip, its band and the band's edge). Task 9 renames them and rewrites these tests for the new page; the colour tests (ink on white, the
+// band and its edge, the green run with nothing red) are replaced by the browser colour tests of Task 15, so these are superseded by D320.
+// They are kept until then on purpose, as a guard that the interim 0.2 page takes every colour from THEME.
 const rgbOf = (hex: string): string => `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
 const INK = rgbOf(THEME.light.ink);
 const GROUND = rgbOf(THEME.light.bg);
