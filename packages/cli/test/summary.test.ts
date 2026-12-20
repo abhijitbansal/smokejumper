@@ -117,9 +117,10 @@ describe('summary: the shareable copy (D339)', () => {
     expect(summary(richReport(), '/r/report.html', {}, copy)).toContain(`shareable copy: ${copy}`);
   });
 
-  it('with no fourth argument the summary is byte for byte what it was (control)', () => {
-    expect(summary(richReport(), '/r/report.html', {})).toBe(summary(richReport(), '/r/report.html', {}, undefined));
-    expect(summary(richReport(), '/r/report.html', {})).not.toContain('shareable copy:');
+  it('with no fourth argument the summary ends on the report line and names no copy (control; the whole text is pinned above)', () => {
+    const out = lines(summary(richReport(), '/r/report.html', {}));
+    expect(out.slice(-2)).toEqual(['report: /r/report.html', '']);
+    expect(out.filter((l) => l.startsWith('shareable copy:'))).toEqual([]);
   });
 
   it('prints the path of the copy as one plain line', () => {

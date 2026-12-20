@@ -932,7 +932,9 @@ Puts the agent skills that ship in the package into your project, or reports whe
 │ app 2.4.1 (package.json)                                                   │
 │ 2 warnings (see the report, or use --verbose)                              │
 │ open /app/.smokejumper/runs/20261203-153012-a1b2/report.html               │
+│ copy /app/.smokejumper/runs/20261203-153012-a1b2/smokejumper-20261203-153… │
 ╰────────────────────────────────────────────────────────────────────────────╯
+shareable copy: /app/.smokejumper/runs/20261203-153012-a1b2/smokejumper-20261203-153012-a1b2.html
 report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html
 ```
 
