@@ -3,6 +3,7 @@
 // holds; the names of every filter driver any config defines; and which modified paths a filter attribute covers.
 import { mkdir, realpath, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fc, test } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { filterNamesOf, findGit, gitEnvFor, lfsPathsOf } from '../src/git-env';
@@ -108,5 +109,18 @@ describe('lfsPathsOf', () => {
 
   it('lists nothing in an empty answer', () => {
     expect(lfsPathsOf('')).toEqual([]);
+  });
+
+  // the never-rule of the ruling: a path whose filter is not exactly lfs is never left out, whatever the value or the path holds
+  const noNul = (s: string): string => s.replaceAll('\0', '');
+  const entry = fc.record({
+    path: fc.string({ maxLength: 12 }).map(noNul),
+    lfs: fc.boolean(),
+    other: fc.string({ maxLength: 12 }).map(noNul).map((v) => (v === 'lfs' ? 'lfs ' : v)),
+  });
+  test.prop([fc.array(entry, { maxLength: 8 })], { numRuns: 300 })('lists exactly the paths marked lfs, in order, and never one of another value', (entries) => {
+    const answer = entries.map((e) => `${e.path}\0filter\0${e.lfs ? 'lfs' : e.other}\0`).join('');
+
+    expect(lfsPathsOf(answer)).toEqual(entries.filter((e) => e.lfs).map((e) => e.path));
   });
 });
