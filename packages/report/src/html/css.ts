@@ -1,6 +1,15 @@
 import { THEME, themeCss } from './theme';
 
 /**
+ * The legend's marks. With the whole legend on every page (`all`) a mark is in ink: a green run then shows nothing in the Must fix colour
+ * (the level of a finding is coloured where there is a finding). With only the levels present, each mark has its level's colour.
+ */
+const LEGEND_COLOURS =
+  THEME.layout.legend === 'all'
+    ? '[data-part="legend"] [data-level]{color:var(--ink)}'
+    : (['must', 'should', 'look', 'ignored'] as const).map((level) => `[data-part="legend"] [data-level="${level}"]{color:var(--sj-${level})}`).join('\n');
+
+/**
  * The page's stylesheet. It holds no colour of its own: every colour is a token of `THEME` (`theme.ts`), written once by
  * `themeCss` as `--sj-<token>` for the light scheme and again for the dark one. The short names below (`--ink`, `--hair`, ...)
  * are the names the rules were written with; each one is another name for a theme token. No radius, shadow, gradient or
@@ -37,12 +46,29 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .verdict{display:flex;align-items:center;gap:14px;margin:0;padding:10px 20px;border:3px solid var(--ink);color:var(--ink);font-weight:700}
 .verdict strong{font-size:46px;line-height:1;letter-spacing:.04em}
 .verdict span{font-size:15px;font-weight:600;line-height:1.3}
-.verdict-fail{border-color:var(--crit);color:var(--crit)}
+.verdict-fail{border-color:var(--sj-fail);color:var(--sj-fail)}
+.verdict-pass{border-color:var(--sj-pass);color:var(--sj-pass)}
+.verdict-incomplete{border-color:var(--sj-incomplete);color:var(--sj-incomplete)}
 .tabs{position:relative;border-bottom:1px solid var(--hair);margin-top:14px}
 .tabs ul{display:flex;gap:4px;list-style:none;margin:0;padding:0}
 .tabs a{display:block;padding:12px 20px 9px;font-size:17px;color:var(--muted);text-decoration:none;border-bottom:3px solid transparent}
 .tabs a[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
 .tabs a b{margin-left:6px;font-size:14px;font-weight:600}
+.tabs a .tab-c{margin-left:6px;font-size:13px;font-weight:600;white-space:nowrap}
+/* the key to the marks: one line of chips, each a level's shape, word and colour; under 720 px the short line replaces the long one */
+[data-part="legend"] ul{display:flex;flex-wrap:wrap;gap:6px 18px;list-style:none;margin:0;padding:10px 0 4px;font-size:13px;color:var(--muted)}
+[data-part="legend"] li{display:flex;align-items:center;gap:8px}
+[data-part="legend"] [data-level]{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
+[data-part="legend"] svg{flex:none;fill:currentColor}
+${LEGEND_COLOURS}
+[data-part="legend"] .lg-ai{color:var(--sj-ai)}
+[data-part="legend"] .lg-short{display:none}
+@media (max-width:719px){
+[data-part="legend"] .lg-line{display:none}
+[data-part="legend"] .lg-short{display:inline}
+[data-part="legend"] ul{gap:2px 12px;padding-top:6px;font-size:12px}
+[data-part="legend"] .lg-ai{flex-basis:100%}
+}
 .tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 0}
 .tools input,.tools select{min-width:0;padding:6px 8px;border:1px solid var(--ink);background:var(--ground)}
 .tools input{flex:1 1 14rem;max-width:26rem}
@@ -148,7 +174,8 @@ h1{font-size:28px}
 .verdict span{font-size:14px}
 .tabs{overflow-x:auto;margin-top:10px}
 .tabs ul{flex-wrap:nowrap}
-.tabs a{padding:8px 12px;font-size:15px;white-space:nowrap}
+.tabs a{padding:8px 9px;font-size:15px;white-space:nowrap}
+.tabs a .tab-c{margin-left:4px;font-size:12px}
 .tab-title{margin:14px 0 0;font-size:18px}
 h2{margin-top:12px}
 /* the head of the gating table is read by a screen reader and not drawn: three narrow columns would wrap it letter by letter */

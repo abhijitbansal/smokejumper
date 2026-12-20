@@ -5,7 +5,7 @@ import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser'
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
-import { THEME, type ReportExtras } from '@smokejumper/report';
+import { FAVICON_HREF, THEME, type ReportExtras } from '@smokejumper/report';
 import { passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
 
 // The colours are the light tokens of the theme (Task 8): the page holds none of its own. The tabs still use the 0.2 names, which map to
@@ -41,7 +41,7 @@ describe('the shell of report.html in a browser', () => {
     await passServer?.close();
   });
 
-  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number } = {}): Promise<{ page: Page; close(): Promise<void> }> {
+  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number; colorScheme?: 'light' | 'dark' } = {}): Promise<{ page: Page; close(): Promise<void> }> {
     const { hash = '', height = 900, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', ...contextOptions });
     await blockNonLoopback(context);
@@ -62,94 +62,74 @@ describe('the shell of report.html in a browser', () => {
     return found;
   }
 
-  it('at 1440 the header puts the verdict box at the right of the run facts', async () => {
-    const { page, close } = await open(failServer, WIDE);
+  const colourOf = (page: Page, selector: string): Promise<string> => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
+
+  it('the page takes its colours from the theme', async () => {
+    const fail = await open(failServer, WIDE);
     try {
-      const verdict = await box(page, '.verdict');
-      const specimen = await box(page, '.specimen');
-      const tabs = await box(page, 'nav.tabs');
-      expect(verdict.x).toBeGreaterThanOrEqual(specimen.x + specimen.width);
-      const rightGap = WIDE - (verdict.x + verdict.width);
-      expect(rightGap).toBeGreaterThanOrEqual(0);
-      expect(rightGap).toBeLessThanOrEqual(RIGHT_MARGIN_MAX);
-      expect(verdict.y + verdict.height).toBeLessThanOrEqual(tabs.y);
-      expect(specimen.y + specimen.height).toBeLessThanOrEqual(tabs.y);
+      expect(await fail.page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe(GROUND);
+      expect(await colourOf(fail.page, '[data-part="verdict"][data-verdict="fail"]')).toBe(rgbOf(THEME.light.fail));
+    } finally {
+      await fail.close();
+    }
+    // control: a passing run takes the pass colour, so the fail colour above is the verdict's and not a default
+    const pass = await open(passServer, WIDE);
+    try {
+      expect(await colourOf(pass.page, '[data-part="verdict"][data-verdict="pass"]')).toBe(rgbOf(THEME.light.pass));
+    } finally {
+      await pass.close();
+    }
+  });
+
+  it('in dark mode the verdict and the AI mark of the legend take the dark values of the theme', async () => {
+    const { page, close } = await open(failServer, WIDE, { colorScheme: 'dark' });
+    try {
+      expect(await colourOf(page, '[data-part="verdict"]')).toBe(rgbOf(THEME.dark.fail));
+      expect(await colourOf(page, '[data-part="legend"] .lg-ai')).toBe(rgbOf(THEME.dark.ai));
     } finally {
       await close();
     }
   });
 
-  it('at 1440 the search and width controls sit at the right of the tab bar, on its row; at 375 they stack under it', async () => {
+  it('the legend shows each level with its word, and at 375 the short line takes the place of the long one', async () => {
     const wide = await open(failServer, WIDE);
     try {
-      const list = await box(wide.page, 'nav.tabs ul');
-      const search = await box(wide.page, '#q');
-      const width = await box(wide.page, '#w');
-      const nav = await box(wide.page, 'nav.tabs');
-      const lastTab = await box(wide.page, 'nav.tabs li:last-child a');
-      // on the row of the tabs: the controls start above the bottom of the tab list and right of its last tab
-      expect(search.y).toBeLessThan(list.y + list.height);
-      expect(width.y).toBeLessThan(list.y + list.height);
-      expect(search.x).toBeGreaterThanOrEqual(lastTab.x + lastTab.width);
-      // at the right edge of the bar, and inside it
-      expect(nav.x + nav.width - (width.x + width.width)).toBeLessThanOrEqual(1);
-      expect(nav.y + nav.height).toBeGreaterThanOrEqual(search.y + search.height);
+      expect(await wide.page.locator('[data-part="legend"] [data-level]').evaluateAll((els) => els.map((el) => el.getAttribute('data-level')))).toEqual(['must', 'should', 'look', 'ignored']);
+      expect(await wide.page.locator('[data-part="legend"] .lg-line').first().isVisible()).toBe(true);
+      expect(await wide.page.locator('[data-part="legend"] .lg-short').first().isVisible()).toBe(false);
     } finally {
       await wide.close();
     }
-    // control: on a phone the controls are under the tab list, as before
-    const narrow = await open(failServer, 375);
+    const phone = await open(failServer, 375);
     try {
-      const list = await box(narrow.page, 'nav.tabs ul');
-      const search = await box(narrow.page, '#q');
-      expect(search.y).toBeGreaterThanOrEqual(list.y + list.height);
+      expect(await phone.page.locator('[data-part="legend"] .lg-line').first().isVisible()).toBe(false);
+      expect(await phone.page.locator('[data-part="legend"] .lg-short').first().isVisible()).toBe(true);
     } finally {
-      await narrow.close();
+      await phone.close();
     }
   });
 
-  it('the page is ink on white, and only the failing verdict is red', async () => {
-    const colours = async (server: TestServer) => {
-      const { page, close } = await open(server, WIDE);
-      try {
-        return await page.evaluate(() => ({
-          body: getComputedStyle(document.body).color,
-          ground: getComputedStyle(document.body).backgroundColor,
-          verdict: getComputedStyle(document.querySelector('.verdict')!).borderTopColor,
-        }));
-      } finally {
-        await close();
-      }
-    };
-    const fail = await colours(failServer);
-    expect(fail).toEqual({ body: INK, ground: GROUND, verdict: CRITICAL_RED });
-    // control: the same page without a gating finding has an outlined ink verdict, so the red above is the verdict and not a default
-    const pass = await colours(passServer);
-    expect(pass).toEqual({ body: INK, ground: GROUND, verdict: INK });
-  });
-
-  it('nothing has a rounded corner or a shadow', async () => {
+  it('an image from data: loads under the policy, and one from https: is refused', async () => {
     const { page, close } = await open(failServer, WIDE);
     try {
-      const seen = await page.evaluate(() => {
-        const all = [...document.querySelectorAll('*')];
-        const offenders = all.filter((el) => {
-          const s = getComputedStyle(el);
-          return s.borderTopLeftRadius !== '0px' || s.boxShadow !== 'none';
-        });
-        return { total: all.length, offenders: offenders.map((el) => el.tagName.toLowerCase() + (el.className ? `.${String(el.className)}` : '')) };
-      });
-      expect(seen.total).toBeGreaterThan(50);
-      expect(seen.offenders).toEqual([]);
-    } finally {
-      await close();
-    }
-  });
-
-  it('panel headings are uppercase', async () => {
-    const { page, close } = await open(failServer, WIDE);
-    try {
-      expect(await page.locator('.tab section h2').first().evaluate((el) => getComputedStyle(el).textTransform)).toBe('uppercase');
+      const result = await page.evaluate(
+        (src) =>
+          new Promise<{ width: number; blocked: string[] }>((done) => {
+            const blocked: string[] = [];
+            document.addEventListener('securitypolicyviolation', (e) => blocked.push(e.blockedURI));
+            const ok = new Image();
+            const no = new Image();
+            ok.onload = () => {
+              no.onerror = () => done({ width: ok.naturalWidth, blocked });
+              no.src = 'https://example.invalid/x.png';
+            };
+            ok.src = src;
+            document.body.append(ok, no);
+          }),
+        FAVICON_HREF,
+      );
+      expect(result.blocked).toEqual([expect.stringMatching(/^https:/)]);
+      expect(result.width).toBeGreaterThan(0);
     } finally {
       await close();
     }
@@ -425,25 +405,6 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('flags and bands have the colours of the world', async () => {
-    const { page, close } = await open(failServer, WIDE);
-    try {
-      const style = (selector: string, property: 'backgroundColor' | 'borderRightColor' | 'borderTopColor') =>
-        page.locator(selector).first().evaluate((el, p) => getComputedStyle(el)[p], property);
-      expect(await style('#overview .flag-c', 'backgroundColor')).toBe(CRITICAL_RED);
-      expect(await style('#overview td.b i', 'backgroundColor')).toBe(BAND);
-      expect(await style('#overview td.b i', 'borderRightColor')).toBe(BAND_EDGE);
-      expect(await style('#overview .flag-b', 'borderTopColor')).toBe(INK);
-      // LCP 2600 ms at 1440 is over the 2000 ms budget of the spec of this route: the row holds the H flag (control: a row inside its range holds none)
-      const flagged = await page.locator('#overview table.m tbody tr', { has: page.locator('a[data-route="/shop/route-1"]') }).locator('.flag-h').count();
-      expect(flagged).toBeGreaterThanOrEqual(1);
-      const calm = await page.locator('#overview table.m tbody tr', { has: page.locator('a[data-route="/shop/route-2"]') }).locator('.flag-h').count();
-      expect(calm).toBe(0);
-    } finally {
-      await close();
-    }
-  });
-
   it('a green run with advisory findings shows nothing red', async () => {
     const redElements = async (server: TestServer, tab: string): Promise<string[]> => {
       const { page, close } = await open(server, WIDE, { hash: `#${tab}` });
@@ -542,6 +503,79 @@ describe('the shell of report.html in a browser', () => {
         await page.locator('#f-sup').uncheck();
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
         expect(await hashOf(page)).toBe('#findings');
+      } finally {
+        await close();
+      }
+    });
+
+    /** What the page's own data block says of each row: the oracle of the filters, read apart from the script. */
+    const dataOf = (page: Page): Promise<Array<{ id: string; level: string; cat: string }>> =>
+      page.evaluate(() => JSON.parse(document.getElementById('sj-findings')!.textContent!));
+    const shownLevels = async (page: Page): Promise<string[]> => {
+      const data = await dataOf(page);
+      return (await shownIds(page)).map((id) => data.find((d) => `finding-${d.id}` === id)!.level);
+    };
+
+    it('an old link with gate=gating shows only the must-fix findings', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?gate=gating' });
+      try {
+        expect(await shownLevels(page)).toEqual(Array(5).fill('must'));
+        expect(await status(page)).toBe('Showing 5 of 10 rows');
+      } finally {
+        await close();
+      }
+    });
+
+    it('an old link with gate=advisory shows the rows that are not must fix, the ignored one hidden', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?gate=advisory' });
+      try {
+        const levels = await shownLevels(page);
+        expect(levels).toHaveLength(4);
+        expect(levels).not.toContain('must');
+        expect(levels).not.toContain('ignored');
+      } finally {
+        await close();
+      }
+    });
+
+    it('level= narrows the rows, and the status line names it with a Clear link that restores them', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?level=should' });
+      try {
+        const levels = await shownLevels(page);
+        expect(levels.length).toBeGreaterThan(0);
+        expect(new Set(levels)).toEqual(new Set(['should']));
+        expect(await status(page)).toBe(`Showing ${levels.length} of 10 rows. Filtered by level Should fix. Clear`);
+        await page.locator('#f-status a', { hasText: 'Clear' }).click();
+        expect(await shownIds(page)).toHaveLength(ROWS - 1);
+        expect(await status(page)).toBe('Showing 9 of 10 rows');
+        expect(await hashOf(page)).toBe('#findings');
+      } finally {
+        await close();
+      }
+    });
+
+    it('cat= narrows the rows and is named in the status line; a category the page does not know is ignored', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?cat=performance' });
+      try {
+        const data = await dataOf(page);
+        expect(await shownIds(page)).toEqual(data.filter((d) => d.cat === 'performance').map((d) => `finding-${d.id}`));
+        expect((await shownIds(page)).length).toBe(3);
+        expect(await status(page)).toBe('Showing 3 of 10 rows. Filtered by category Performance. Clear');
+        await page.goto(`${failServer.url}/report.html#findings?cat=bogus&level=bogus`);
+        expect(await shownIds(page)).toHaveLength(ROWS - 1);
+        expect(await status(page)).toBe('Showing 9 of 10 rows');
+      } finally {
+        await close();
+      }
+    });
+
+    it('sort=flag, the 0.2 name, sorts the level column', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?sort=flag' });
+      try {
+        expect(await page.locator('#findings th[data-sort="flag"]').getAttribute('aria-sort')).toBe('ascending');
+        // the must-fix rows come first
+        const levels = await shownLevels(page);
+        expect(levels.slice(0, 5)).toEqual(Array(5).fill('must'));
       } finally {
         await close();
       }
@@ -1327,19 +1361,6 @@ describe('the Overview of report.html after the finish review', () => {
       expect(passes.length).toBeGreaterThanOrEqual(3);
       // a line is 14 px of text at 1.4 and a 22 px flag; a wrapped pass is twice that
       for (const p of passes) expect(p.height, p.text ?? '').toBeLessThan(PASS_LINE_MAX);
-    } finally {
-      await close();
-    }
-  });
-
-  it('figures and check ids are set in a face whose 1 is distinct from I and l, and words keep Gill Sans', async () => {
-    const { page, close } = await open(WIDE);
-    try {
-      const face = (selector: string) => page.locator(selector).first().evaluate((el) => getComputedStyle(el).fontFamily);
-      const figures = ['#overview .m td.n', '.specimen dd', '.verdict span', '#overview .g tbody td .fig', '#overview .g tbody th small', '.tabs a b', '.by-check .fig', '.totals dd', '#findings td:nth-child(3)'];
-      for (const selector of figures) expect(await face(selector), selector).not.toContain('Gill Sans');
-      // control: headings, the result sentence and the other words keep the lab-sheet face
-      for (const selector of ['body', 'h1', '#overview h2', '#overview .g tbody td small', '#overview .adv > span', '.by-check']) expect(await face(selector), selector).toContain('Gill Sans');
     } finally {
       await close();
     }

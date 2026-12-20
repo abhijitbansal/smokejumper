@@ -1,14 +1,37 @@
 import type { Finding, Report } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
+import type { ReportExtras } from '../src/html/extras';
 import { renderHtml } from '../src/index';
 import { CSS } from '../src/html/css';
 import { THEME, themeCss } from '../src/html/theme';
+
 import { TAB_IDS } from '../src/html/context';
 import { evidenceLinks, flagBox, fmtBytes, fmtCollected, fmtDuration, fmtMs, isRunPath, panel } from '../src/html/parts';
-import { finding, report, tab } from './helpers';
+import { buildCtx } from '../src/html/context';
+import { COPY } from '../src/html/copy';
+import { FAVICON_HREF, FAVICON_SVG } from '../src/html/favicon';
+import { csp, scriptHash } from '../src/html/script';
+import { legend, tabCounts } from '../src/html/shell';
+import type { Level } from '../src/classify';
+import type { NetworkPage } from '../src/html/extras';
+import { dataValues, finding, report, tab, textOf } from './helpers';
 
 const count = (haystack: string, needle: string): number => haystack.split(needle).length - 1;
 const withExit = (r: Report, exitCode: Report['summary']['exitCode']): Report => ({ ...r, summary: { ...r.summary, exitCode } });
+const ctxOf = (r: Report, extras: ReportExtras = {}) => buildCtx(r, extras);
+type Review = NonNullable<Report['review']>;
+const aiFinding = (): Review['findings'][number] => ({
+  route: '/products', category: 'wording', severity: 'low', confidence: 'medium', title: 'Odd label', detail: 'The label reads oddly.', evidence: 'screenshot',
+});
+const review = (over: Partial<Review>): Review => ({ reviewer: { model: 'm' }, ingestedAt: '2026-12-03T12:00:00.000Z', findings: [], ...over });
+const judgment = (): Report['judgments'][number] => ({ specId: 'a', route: '/a', invariant: 'Looks right', verdict: 'pass', reason: 'ok', evidence: {} });
+const page = (over: Partial<Report['pages'][number]>): Report['pages'][number] => ({ ...report().pages[0]!, ...over });
+const netPage = (over: Partial<NetworkPage>): NetworkPage => ({
+  route: '/a', viewport: 375, requestLog: 'requests/a@375.json', requests: 3, transferBytes: 100, failedCount: 0, failed: [], slowest: [],
+  thirdParty: { requests: 0, transferBytes: null, share: null }, ...over,
+});
+/** The policy of 0.2 (the one before `data:` images), written out so a change to another source shows. */
+const CSP_OF_0_2 = (): string => `default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash()}'; base-uri 'none'; form-action 'none'`;
 
 describe('the shell of report.html', () => {
   it('the header names the tool, the title and the run facts', () => {
@@ -17,7 +40,7 @@ describe('the shell of report.html', () => {
     expect(html).toContain('<dt>Run reference</dt><dd><code>pr-42/20261203-120000-abcd</code></dd>');
     expect(html).toContain('<dt>Collected</dt><dd>2026-12-03 12:00 UTC</dd>');
     expect(html).toContain('<dt>Duration</dt><dd>1 s · command crawl</dd>');
-    expect(html).toContain('<p class="verdict verdict-fail"><strong>FAIL</strong> <span>exit 1 · 1 gating</span></p>');
+    expect(html).toContain('<p class="verdict verdict-fail" data-part="verdict" data-verdict="fail"><strong>FAIL</strong> <span>exit 1 · 1 gating</span></p>');
   });
 
   it('a run without a name or a command shows its id and its mode', () => {
@@ -40,19 +63,19 @@ describe('the shell of report.html', () => {
   });
 
   it.each<[Report['summary']['exitCode'], string, string]>([
-    [0, 'verdict-pass', 'PASS'],
-    [2, 'verdict-incomplete', 'INCOMPLETE'],
-    [3, 'verdict-incomplete', 'INCOMPLETE'],
-  ])('the verdict box names the exit code and the gating count (exit %i)', (exitCode, cls, label) => {
+    [0, 'pass', 'PASS'],
+    [2, 'incomplete', 'INCOMPLETE'],
+    [3, 'incomplete', 'INCOMPLETE'],
+  ])('the verdict box names the exit code and the gating count (exit %i)', (exitCode, verdict, label) => {
     const html = renderHtml(withExit(report([]), exitCode));
-    expect(html).toContain(`<p class="verdict ${cls}"><strong>${label}</strong> <span>exit ${exitCode} · 0 gating</span></p>`);
+    expect(html).toContain(`<p class="verdict verdict-${verdict}" data-part="verdict" data-verdict="${verdict}"><strong>${label}</strong> <span>exit ${exitCode} · 0 gating</span></p>`);
   });
 
   it('a defect on 20 routes counts once in the verdict box and in the tab', () => {
     const twenty = Array.from({ length: 20 }, (_, i): Finding => finding({ id: `id${String(i).padStart(10, '0')}`, fingerprint: `${i}`.padEnd(64, 'f'), groupKey: 'g'.repeat(64), route: `/r${i}` }));
     const html = renderHtml(report(twenty));
     expect(html).toContain('exit 1 · 1 gating');
-    expect(html).toContain('Findings <b>1</b>');
+    expect(html).toContain(`Findings <span class="tab-c">${COPY.shell.tab.findings(1)}</span>`);
   });
 
   it('the tab index links the seven sections in order', () => {
@@ -69,8 +92,6 @@ describe('the shell of report.html', () => {
 
   it('a tab shows its count and what it counts', () => {
     const html = renderHtml(report());
-    expect(html).toContain('<a href="#findings">Findings <b>1</b><span class="vh"> gating</span></a>');
-    expect(renderHtml(report([]))).toContain('Findings <b>0</b>');
     const analysis = (n: number): NonNullable<Report['analysis']> => ({
       reviewer: {}, ingestedAt: '2026-12-13T10:20:00.000Z', compare: null,
       anomalies: Array.from({ length: n }, (_, i) => ({ route: '/a', kind: 'n-plus-one' as const, severity: 'medium' as const, confidence: 'high' as const, title: `t${i}`, evidence: 'e', suggestion: 's', cites: ['F1'] })),
@@ -80,29 +101,6 @@ describe('the shell of report.html', () => {
     expect(renderHtml(report([], { analysis: analysis(0) }))).toContain('<a href="#anomalies">Anomalies <b>0</b>');
     expect(html).toContain('<a href="#network">Network</a>');
     expect(renderHtml(report([], { analysis: analysis(2) }))).toContain('<a href="#network">Network</a>');
-  });
-
-  it('the tab of the routes counts distinct routes, not page passes', () => {
-    const base = report([]);
-    const pass = base.pages[0]!;
-    const html = renderHtml({ ...base, pages: [pass, { ...pass, viewport: 1440 }, { ...pass, route: '/other' }] });
-    expect(html).toContain('<a href="#routes">Routes <b>2</b><span class="vh"> routes</span></a>');
-  });
-
-  it('the tab of the performance counts the perf groups that are not suppressed', () => {
-    const perf = (i: number, over: Partial<Finding> = {}): Finding => finding({ id: `perf${String(i).padStart(8, '0')}`, fingerprint: `${i}`.padEnd(64, 'a'), groupKey: `k${i}`.padEnd(64, 'a'), source: 'perf', gating: false, status: 'new', ...over });
-    const html = renderHtml(report([perf(1), perf(2), perf(3, { status: 'suppressed' }), finding()]));
-    expect(html).toContain('<a href="#performance">Performance <b>2</b><span class="vh"> findings</span></a>');
-    expect(renderHtml(report([finding()]))).toContain('Performance <b>0</b>');
-  });
-
-  it('the tab of the review counts its findings and its judgments', () => {
-    const review: NonNullable<Report['review']> = {
-      reviewer: {}, ingestedAt: '2026-12-10T09:00:00.000Z', findings: [],
-      judgments: [{ specId: 'a', route: '/a', invariant: 'i', verdict: 'pass', reason: 'r' }],
-    };
-    expect(renderHtml(report([], { review }))).toContain('<a href="#review">Review <b>1</b></a>');
-    expect(renderHtml(report([]))).toContain('<a href="#review">Review</a>');
   });
 
   it('no tab section is hidden in the markup', () => {
@@ -212,5 +210,134 @@ describe('the parts of report.html', () => {
   it('fmtCollected writes an ISO instant as minutes in UTC and returns other text as it is', () => {
     expect(fmtCollected('2026-12-03T12:00:00.000Z')).toBe('2026-12-03 12:00 UTC');
     expect(fmtCollected('not a date')).toBe('not a date');
+  });
+});
+
+describe('the theme, the icon and the policy of the shell', () => {
+  it('the page names its theme and its icon', () => {
+    const html = renderHtml(report());
+    expect(html).toMatch(new RegExp(`<html[^>]* data-theme="${THEME.name}"`));
+    expect(html).toMatch(/<\/title><link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,[^"]+">/);
+  });
+
+  it('the icon is inside its byte budget and has a dark rule', () => {
+    expect(Buffer.byteLength(FAVICON_HREF)).toBeLessThanOrEqual(1024);
+    expect(FAVICON_SVG).toContain('prefers-color-scheme: dark');
+  });
+
+  it('the icon is the SVG of the theme: its plate and mark are the light values', () => {
+    expect(FAVICON_SVG).toContain(`.p{fill:${THEME.favicon.plate}}`);
+    expect(FAVICON_SVG).toContain(`.m{fill:${THEME.favicon.mark}}`);
+    expect(FAVICON_SVG).toContain(THEME.favicon.path);
+    expect(decodeURIComponent(FAVICON_HREF)).toBe(`data:image/svg+xml,${FAVICON_SVG}`);
+  });
+
+  it('the policy lets data: images in and nothing else new', () => {
+    expect(csp()).toContain("img-src 'self' file: data:");
+    expect(csp().replace(' data:', '')).toBe(CSP_OF_0_2());
+  });
+
+  it('a data: path from the report never becomes an image', () => {
+    const evil = ['data:image/svg+xml,', '<svg onload=alert(1)>'].join('');
+    const html = renderHtml(report([finding({ evidence: { screenshot: evil } })], { pages: [page({ screenshot: evil, screenshotFull: evil })] }));
+    expect(html).not.toMatch(/<img[^>]*src="data:/);
+    expect(html).not.toMatch(/<a[^>]*href="data:/);
+  });
+
+  it('a run path still becomes an image (control)', () => {
+    expect(renderHtml(report([finding({ evidence: { screenshot: 'screenshots/a@375.png' } })]))).toContain('src="screenshots/a@375.png"');
+  });
+});
+
+describe('the legend', () => {
+  const twoLevels = report([finding({ id: 'must00000001', gating: true }), finding({ id: 'look00000002', gating: false, severity: 'low' })]);
+
+  it.runIf(THEME.layout.legend === 'all')('lists all four levels', () => {
+    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(['must', 'should', 'look', 'ignored']);
+  });
+
+  it.runIf(THEME.layout.legend === 'present')('lists only the levels that have a finding', () => {
+    expect(dataValues(legend(ctxOf(twoLevels)), 'level')).toEqual(['must', 'look']);
+  });
+
+  it('gives every entry its word and its line', () => {
+    const html = legend(ctxOf(report([finding({ gating: true })])));
+    const levels = dataValues(html, 'level') as Level[];
+    expect(levels.length).toBeGreaterThan(0);
+    for (const level of levels) {
+      expect(textOf(html)).toContain(COPY.level[level]);
+      expect(textOf(html)).toContain(COPY.shell.legendLong[level]);
+    }
+    expect(textOf(html)).toContain(COPY.shell.legendAi);
+  });
+
+  it('is one element of the page, between the tab bar and the first tab', () => {
+    const html = renderHtml(twoLevels).slice(renderHtml(twoLevels).indexOf('</style>')); // the stylesheet names the part too
+    expect(count(html, 'data-part="legend"')).toBe(1);
+    expect(html.indexOf('data-part="legend"')).toBeGreaterThan(html.indexOf('</nav>'));
+    expect(html.indexOf('data-part="legend"')).toBeLessThan(html.indexOf('<main>'));
+  });
+});
+
+describe('the counts of the tabs', () => {
+  const countsOf = (r: Report, extras: ReportExtras = {}) => tabCounts(ctxOf(r, extras));
+  const perf = (id: string, ruleId: string, over: Partial<Finding> = {}): Finding =>
+    finding({ id, fingerprint: id.padEnd(64, 'a'), groupKey: id.padEnd(64, 'b'), source: 'perf', gating: false, severity: 'low', status: 'new', details: { ruleId }, ...over });
+
+  it.each([
+    [{}, { count: null, countLabel: COPY.shell.tab.reviewNotRun }],
+    [{ review: review({ kind: 'pages', findings: [aiFinding(), aiFinding()] }) }, { count: 2, countLabel: COPY.shell.tab.reviewItems(2) }],
+    [{ review: review({ kind: 'pages', findings: [] }) }, { count: 0, countLabel: COPY.shell.tab.reviewItems(0) }],
+    [{ judgments: [judgment(), judgment(), judgment()] }, { count: 3, countLabel: COPY.shell.tab.reviewJudged(3) }], // the CLI's judgments, no review
+    [{ review: review({ kind: 'judge-only', judgments: [{ specId: 'a', route: '/a', invariant: 'i', verdict: 'pass', reason: 'r' }] }) }, { count: 1, countLabel: COPY.shell.tab.reviewJudged(1) }],
+  ] as const)('the Review tab of case %# says %j', (over, label) => {
+    expect(countsOf(report([], over as Partial<Report>)).review).toEqual(label);
+  });
+
+  it('the Review tab counts suggestions only, not the agent judgments beside them', () => {
+    const judged = review({ kind: 'pages', findings: [aiFinding()], judgments: [{ specId: 'a', route: '/a', invariant: 'i', verdict: 'pass', reason: 'r' }] });
+    expect(countsOf(report([], { review: judged })).review).toEqual({ count: 1, countLabel: COPY.shell.tab.reviewItems(1) });
+  });
+
+  it('the Findings tab counts the must-fix groups and says so', () => {
+    const counts = countsOf(report([finding({ id: 'must00000001', gating: true }), finding({ id: 'soft00000002', gating: false })]));
+    expect(counts.findings).toEqual({ count: 1, countLabel: COPY.shell.tab.findings(1) });
+  });
+
+  it('a defect on 20 routes is one must-fix group in the Findings tab', () => {
+    const twenty = Array.from({ length: 20 }, (_, i): Finding => finding({ id: `id${String(i).padStart(10, '0')}`, fingerprint: `${i}`.padEnd(64, 'f'), groupKey: 'g'.repeat(64), route: `/r${i}` }));
+    expect(countsOf(report(twenty)).findings).toEqual({ count: 1, countLabel: COPY.shell.tab.findings(1) });
+  });
+
+  it('the Routes tab counts routes, not page passes', () => {
+    const base = report([]);
+    const counts = countsOf({ ...base, pages: [page({}), page({ viewport: 1440 }), page({ route: '/other' })] });
+    expect(counts.routes).toEqual({ count: 2, countLabel: COPY.shell.tab.routes(2) });
+  });
+
+  it('the Performance tab counts the performance findings that are not ignored', () => {
+    const counts = countsOf(report([perf('perf00000001', 'oversized-image'), perf('perf00000002', 'large-js'), perf('perf00000003', 'large-js', { status: 'suppressed' }), finding()]));
+    expect(counts.performance).toEqual({ count: 2, countLabel: COPY.shell.tab.performance(2) });
+  });
+
+  it('the Network tab has no count when nothing was summarised and no finding is about the network', () => {
+    expect(countsOf(report([finding()])).network).toEqual({ count: null });
+  });
+
+  it('the Network tab counts a pass with a failed call and a slow call, and not a clean pass', () => {
+    const extras: ReportExtras = { network: { pages: [netPage({ failedCount: 2 }), netPage({ route: '/b' })], notAnalyzed: [] } };
+    expect(countsOf(report([perf('perf00000001', 'slow-api'), perf('perf00000002', 'heavy-page'), perf('perf00000003', 'slow-request'), perf('perf00000004', 'large-js')]), extras).network)
+      .toEqual({ count: 4, countLabel: COPY.shell.tab.network(4) });
+  });
+
+  it('the Network tab says 0 problems when a summary holds none', () => {
+    const extras: ReportExtras = { network: { pages: [netPage({})], notAnalyzed: [] } };
+    expect(countsOf(report([]), extras).network).toEqual({ count: 0, countLabel: COPY.shell.tab.network(0) });
+  });
+
+  it('the tab link of a counted tab shows its phrase once', () => {
+    const html = renderHtml(report([finding()]));
+    expect(html).toContain(`<a href="#findings">Findings <span class="tab-c">${COPY.shell.tab.findings(1)}</span></a>`);
+    expect(html).toContain(`<a href="#review">Review <span class="tab-c">${COPY.shell.tab.reviewNotRun}</span></a>`);
   });
 });

@@ -1,15 +1,22 @@
 import { createHash } from 'node:crypto';
+import { CATEGORIES, LEVELS } from '../classify';
+import { COPY } from './copy';
+
+/** A constant list as the text of a JS array of strings: the script holds the classifier's own lists and never a copy typed twice. */
+const listText = (items: readonly string[]): string => `[${items.map((item) => `'${item}'`).join(', ')}]`;
 
 /**
  * The one script of `report.html`: vanilla JS in one IIFE. It is a constant string, not a serialised function (a
  * bundler may rewrite a function's text, and the CSP hash below is of this exact text), and no report data is ever
- * interpolated into it: data reaches it only through `dataBlock` elements. The page is untrusted text, so the script
+ * interpolated into it: data reaches it only through `dataBlock` elements (the lists and words written above are constants of the tool). The page is untrusted text, so the script
  * never turns text into markup or code (no HTML sink, no eval); `location.hash` is input and is only compared with
  * known values, written to a form control's `value`, or matched against ids.
  *
  * The hash grammar (the one contract of every tab):
  *   #<tab>                an empty or unknown hash means the first tab, overview
- *   #<tab>?<params>       URLSearchParams text; keys q, w, route, sev, check, gate, sup, sort, dir
+ *   #<tab>?<params>       URLSearchParams text; keys q, w, route, sev, check, gate, level, cat, sup, sort, dir
+ *                         level and cat are the classifier's own lists. gate=gating is the Must fix rows, gate=advisory the others;
+ *                         sort=flag is the old name of sort=level. A level or cat filter has no control: the status line names it.
  *   #<element id>         the tab that holds the element is selected, then the element is scrolled into view
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
  * writes `#<tab>` only) and read on load and on hashchange.
@@ -22,8 +29,21 @@ import { createHash } from 'node:crypto';
  */
 export const SCRIPT = `(function () {
   'use strict';
-  var KEYS = ['q', 'w', 'route', 'sev', 'check', 'gate', 'sup', 'sort', 'dir'];
-  var ENUMS = { gate: ['gating', 'advisory'], sup: ['1'], sort: ['flag', 'route', 'width', 'check'], dir: ['asc', 'desc'] };
+  var KEYS = ['q', 'w', 'route', 'sev', 'check', 'gate', 'level', 'cat', 'sup', 'sort', 'dir'];
+  var ENUMS = {
+    gate: ['gating', 'advisory'],
+    level: ${listText(LEVELS)},
+    cat: ${listText(CATEGORIES)},
+    sup: ['1'],
+    sort: ['level', 'flag', 'route', 'width', 'check'],
+    dir: ['asc', 'desc']
+  };
+  // the words of the two filters that have no control on the page (the status line names them), from the page's own copy
+  var WORDS = { level: ${JSON.stringify(COPY.level)}, cat: ${JSON.stringify(COPY.category)} };
+  var NO_CONTROL = ['level', 'cat'];
+  var LEVELS = ${listText(LEVELS)};
+  // flag is the 0.2 name of the level column
+  function canonSort(key) { return key === 'flag' ? 'level' : key; }
   var nav = document.querySelector('nav.tabs');
   var list = nav ? nav.querySelector('ul') : null;
   if (!list) return;
@@ -59,7 +79,8 @@ export const SCRIPT = `(function () {
 
   function validRow(d) {
     return d !== null && typeof d === 'object' && typeof d.text === 'string' && typeof d.rule === 'string' && typeof d.check === 'string'
-      && typeof d.sev === 'string' && typeof d.gate === 'string' && typeof d.sup === 'boolean' && Array.isArray(d.routes) && Array.isArray(d.widths);
+      && typeof d.sev === 'string' && typeof d.gate === 'string' && typeof d.sup === 'boolean'
+      && (d.level === undefined || typeof d.level === 'string') && (d.cat === undefined || typeof d.cat === 'string') && Array.isArray(d.routes) && Array.isArray(d.widths);
   }
 
   if (fBody && fBlock) {
@@ -116,6 +137,7 @@ export const SCRIPT = `(function () {
       if (ENUMS[k] && ENUMS[k].indexOf(v) < 0) return;
       next[k] = v;
     });
+    next.sort = canonSort(next.sort);
     return next;
   }
 
@@ -199,6 +221,7 @@ export const SCRIPT = `(function () {
 
   // The order of two rows by the column that is sorted; flag is report order. Ties fall back to report order.
   function byColumn(a, b, key) {
+    if (key === 'level') return compare(LEVELS.indexOf(a.d.level), LEVELS.indexOf(b.d.level));
     if (key === 'route') return compare(String(a.d.routes[0]), String(b.d.routes[0]));
     if (key === 'width') return compare(Math.min.apply(null, a.d.widths), Math.min.apply(null, b.d.widths));
     if (key === 'check') return compare(a.d.check, b.d.check) || compare(a.d.rule, b.d.rule);
@@ -208,7 +231,7 @@ export const SCRIPT = `(function () {
   var appliedSort = '';
 
   function applySort() {
-    var key = state.sort;
+    var key = canonSort(state.sort);
     var sign = key !== '' && state.dir === 'desc' ? -1 : 1;
     var id = key === '' ? '' : key + '/' + sign;
     if (appliedSort === id) return;
@@ -238,12 +261,48 @@ export const SCRIPT = `(function () {
         && (state.route === '' || d.routes.indexOf(state.route) >= 0)
         && (state.sev === '' || d.sev === state.sev)
         && (state.check === '' || d.check === state.check)
-        && (state.gate === '' || d.gate === state.gate);
+        && (state.gate === '' || gateOf(d) === state.gate)
+        && (state.level === '' || d.level === state.level)
+        && (state.cat === '' || d.cat === state.cat);
       row.el.hidden = !on;
       if (on) shown++;
     });
     var clean = state.route !== '' && !fRows.some(function (row) { return row.d.routes.indexOf(state.route) >= 0; });
-    if (fStatus) fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows' + (clean ? '. No finding is on ' + state.route + '.' : '');
+    if (fStatus) {
+      fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows' + (clean ? '. No finding is on ' + state.route + '.' : '');
+      hiddenFilters();
+    }
+  }
+
+  // The Must fix rows are the rows of level must, so an old link with gate=gating and a new one with level=must show the same rows.
+  function gateOf(d) {
+    if (d.level === undefined) return d.gate;
+    return d.level === 'must' ? 'gating' : 'advisory';
+  }
+
+  // A filter with no control on the page (level, cat) is named after the count, with a link that clears every filter.
+  var fClearLink = null;
+  function hiddenFilters() {
+    var named = NO_CONTROL.filter(function (k) { return state[k] !== '' && !fControls[k]; });
+    if (named.length === 0) return;
+    var words = named.map(function (k) { return (k === 'level' ? 'level ' : 'category ') + WORDS[k][state[k]]; });
+    fStatus.appendChild(document.createTextNode('. Filtered by ' + words.join(' and ') + '. '));
+    if (!fClearLink) {
+      fClearLink = document.createElement('a');
+      fClearLink.href = '#findings';
+      fClearLink.textContent = 'Clear';
+      fClearLink.addEventListener('click', function (event) {
+        event.preventDefault();
+        clearAll();
+      });
+    }
+    fStatus.appendChild(fClearLink);
+  }
+
+  function clearAll() {
+    KEYS.forEach(function (k) { state[k] = ''; });
+    render();
+    write();
   }
 
   function render() {
@@ -325,15 +384,11 @@ export const SCRIPT = `(function () {
       });
     }
     if (fClear) {
-      fClear.addEventListener('click', function () {
-        KEYS.forEach(function (k) { state[k] = ''; });
-        render();
-        write();
-      });
+      fClear.addEventListener('click', clearAll);
     }
     // the head cells that sort: their text moves into a button, so the column is reachable by keyboard
     Array.prototype.forEach.call(document.querySelectorAll('#findings th[data-sort]'), function (th) {
-      var key = th.getAttribute('data-sort');
+      var key = canonSort(th.getAttribute('data-sort'));
       if (ENUMS.sort.indexOf(key) < 0) return;
       var button = document.createElement('button');
       button.type = 'button';
@@ -390,10 +445,10 @@ export function scriptHash(): string {
 
 /**
  * The policy of `report.html`, unescaped. The page is opened from disk, so `file:` is in `img-src` (the thumbnails
- * of the run folder; `isRunPath` is what keeps an image inside the folder); the one script is allowed by its hash and
+ * of the run folder; `isRunPath` is what keeps an image inside the folder, and refuses any text with a `:`, so a `data:` path of the report is never an image) and `data:` is there for the page's own icon (D319); the one script is allowed by its hash and
  * nothing else runs; the style is the one inline `<style>`; `base-uri` and `form-action` are hardening beyond the
  * design (the page has no `<base>` and no form that submits).
  */
 export function csp(): string {
-  return `default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash()}'; base-uri 'none'; form-action 'none'`;
+  return `default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'sha256-${scriptHash()}'; base-uri 'none'; form-action 'none'`;
 }

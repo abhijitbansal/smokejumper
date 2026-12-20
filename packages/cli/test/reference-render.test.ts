@@ -17,6 +17,8 @@ import {
 /** The seven tabs, in order; each is also the id of its section. (The renderer's `TAB_IDS` is not exported by the package.) */
 const TAB_IDS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
+/** The page's one `<link>`: its own icon, a `data:` URL (D319). */
+const ICON_LINK = /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,[^"]*">/;
 // a placeholder standing alone as a cell's or an attribute's whole value; a console message may hold the word
 const PLACEHOLDER = />\s*(undefined|NaN|null)\s*<|="(undefined|NaN)"|\[object Object\]/;
 
@@ -34,7 +36,10 @@ describe.each(REFERENCE_NAMES)('reference report %s', (name) => {
     expect(html).not.toMatch(PLACEHOLDER);
   });
   it('no reference report gives the page an element or link it did not write', () => {
-    expect(html).not.toMatch(/<script>alert|(href|src)="(javascript|data):|<img[^>]*src="data:/i);
+    // the page's own icon is a data: link; it is taken out first, and the control shows the pattern would have caught it
+    const page = html.replace(ICON_LINK, '');
+    expect(html).toMatch(/href="data:/);
+    expect(page).not.toMatch(/<script>alert|(href|src)="(javascript|data):|<img[^>]*src="data:/i);
   });
   it('is written to SJ_RENDER_DIR when the variable is set', () => {
     const dir = process.env.SJ_RENDER_DIR;
