@@ -128,18 +128,30 @@ describe('run --changed', () => {
       expect(report.impact.warnings).toEqual([warning]);
     });
 
-    it('a run with one uncommitted file warns once, records the commit and the count, and exits as a clean run does (D346)', async () => {
-      const cleanDir = await make();
-      const clean = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: cleanDir });
-      // control: a clean tree says nothing and records no dirty state
+    it('a run with one uncommitted file warns once, records the commit and the count, and runs and exits as the same run on a clean tree does (D346)', async () => {
+      // the same run in both: spec `a` (site/a.html changed in the last commit); the second tree also holds one uncommitted file,
+      // README.md, which no spec reads
+      const committedChange = async (): Promise<string> => {
+        const folder = await make();
+        await write(folder, 'site/a.html', '<h1>a changed</h1>');
+        git(folder, 'commit', '-q', '-am', 'change a');
+        return folder;
+      };
+      const cleanDir = await committedChange();
+      const clean = await runCli(['run', '--changed', '--base', 'HEAD~1', '--no-model'], { cwd: cleanDir });
+      // control: a clean tree runs spec a, says nothing and records no dirty state
+      const cleanRun = (await latestRun(cleanDir)).report;
+      expect(clean.code).toBe(0);
       expect(clean.stderr).not.toContain('not committed');
-      expect((await latestRun(cleanDir)).report.run.git).toMatchObject({ dirty: false, changedFiles: 0 });
+      expect(cleanRun.run.git).toMatchObject({ dirty: false, changedFiles: 0 });
+      expect(cleanRun.pages.map((p: { route: string }) => p.route)).toEqual(['/a.html']);
 
-      dir = await make();
-      await write(dir, 'site/a.html', '<h1>a changed</h1>');
-      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      dir = await committedChange();
+      await write(dir, 'README.md', '# docs changed\n');
+      const r = await runCli(['run', '--changed', '--base', 'HEAD~1', '--no-model'], { cwd: dir });
 
       expect(r.code).toBe(clean.code);
+      expect((await latestRun(dir)).report.pages.map((p: { route: string }) => p.route)).toEqual(['/a.html']);
       const head = git(dir, 'rev-parse', 'HEAD').trim();
       expect(r.stderr.split('\n').filter((l) => l === 'warning: 1 file is not committed; the report is marked dirty')).toHaveLength(1);
       expect(r.stderr).toContain(`  dirty: 1 file is not committed (commit ${head.slice(0, 7)} on main)\n`);
@@ -156,7 +168,9 @@ describe('run --changed', () => {
       git(dir, 'commit', '-q', '-am', 'stop ignoring the runs folder');
       const first = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
       expect(first.code).toBe(0);
-      // control: git itself sees the files of the first run as not committed
+      // a new file of the action cache (`cache.dir` is `.smokejumper/cache` by default), which nothing has committed
+      await write(dir, '.smokejumper/cache/entry.json', '{}');
+      // control: git itself sees the files of the first run, and the cache file, as not committed
       expect(git(dir, 'status', '--porcelain')).toContain('?? .smokejumper/');
 
       const second = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
@@ -164,6 +178,21 @@ describe('run --changed', () => {
       expect(second.code).toBe(0);
       expect(second.stderr).not.toContain('not committed');
       expect((await latestRun(dir)).report.run.git).toMatchObject({ dirty: false, changedFiles: 0 });
+    });
+
+    it('an edit of a committed file of the action cache is counted, and a new cache file is not (D346)', async () => {
+      dir = await make();
+      await write(dir, '.smokejumper/cache/entry.json', '{"v":1}');
+      git(dir, 'add', '-f', '.smokejumper/cache/entry.json');
+      git(dir, 'commit', '-q', '-m', 'commit the action cache');
+      await write(dir, '.smokejumper/cache/entry.json', '{"v":2}');
+      await write(dir, '.smokejumper/cache/new.json', '{}');
+
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+
+      expect(r.code).toBe(0);
+      expect(r.stderr.split('\n').filter((l) => l === 'warning: 1 file is not committed; the report is marked dirty')).toHaveLength(1);
+      expect((await latestRun(dir)).report.run.git).toMatchObject({ dirty: true, changedFiles: 1 });
     });
 
     it('--spec that excludes every affected spec is exit 2 and starts no browser run; --allow-empty makes it exit 0', async () => {
