@@ -80,7 +80,9 @@ async function runRefresh(routes: readonly string[], options: PlanOptions, io: I
   const requests: RouteRequest[] = [];
   const errors: string[] = [];
   for (const arg of routes) {
-    const read = parseRouteArg(arg);
+    // the route of a dynamic spec, as the spec writes it (`/products/[id]`), selects that spec; its page is read at the spec's `url`
+    const pattern = arg.startsWith('/') && !(arg.split(/[?#]/, 1)[0] as string).includes('=') && (arg.split(/[?#]/, 1)[0] as string).includes('[');
+    const read = pattern ? { route: arg, target: arg } : parseRouteArg(arg);
     if ('error' in read) errors.push(plainLine(redactTyped(read.error)));
     else requests.push(read);
   }

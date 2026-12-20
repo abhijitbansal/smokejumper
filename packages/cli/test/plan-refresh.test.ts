@@ -174,6 +174,19 @@ describe('plan --refresh flags', () => {
     expect(r.stderr).toContain('cannot reach');
   });
 
+  it('plan --refresh takes the route of a dynamic spec as the spec writes it, and a pattern no spec has covers nothing (control)', async () => {
+    const f = await project();
+    await writeFile(join(f.specsDir, 'product.md'), '---\nroute: /products/[id]\nurl: /products/1\npurpose: A product.\nstatus: draft\n---\n');
+
+    const covered = await plan(f.cwd, ['--refresh', '/products/[id]']);
+    const uncovered = await plan(f.cwd, ['--refresh', '/orders/[id]']);
+
+    expect(covered.stderr).not.toContain('no spec covers');
+    expect(covered.stderr).toContain('cannot reach');
+    expect(uncovered.code).toBe(2);
+    expect(uncovered.stderr).toBe('error: no spec covers /orders/[id]; draft one with plan --pack\n');
+  });
+
   it('plan --refresh rejects a run name that breaks the rule, as --pack does', async () => {
     const f = await project();
 
@@ -472,7 +485,7 @@ describe('plan --ingest of a refresh pack', () => {
       const f = await project();
       const pack = await refreshPackOf(f);
       const [first, ...rest] = pack.refreshable as Array<Record<string, unknown>>;
-      await writeFile(f.packPath, JSON.stringify({ ...pack, refreshable: [{ ...first, relFile: undefined, path: '/etc/passwd' }, ...rest] }));
+      await writeFile(f.packPath, JSON.stringify({ ...pack, refreshable: [{ ...first, path: '/etc/passwd' }, ...rest] }));
       const before = await sameText([f.yamlPath]);
 
       const r = await ingest(f, answerOf([{ specId: 'pricing', summary: 'S' }]));
@@ -502,10 +515,14 @@ describe('plan --ingest of a refresh pack', () => {
   });
 
   describe('a pack.json that is a link', () => {
+    // each answer is valid for its pack and would write a spec file if the pack were read: the refusal is what stops it
+    const REFRESH_ANSWER = answerOf([{ specId: 'pricing', summary: 'A summary that would be written.' }]);
+    const DRAFT_ANSWER = { drafter: {}, drafts: [{ route: '/new', purpose: 'A new page.' }] };
+
     it.each([
-      ['a refresh pack', async () => refreshProject()],
-      ['a draft pack', async () => draftProject()],
-    ])('is refused for %s, the target keeps its bytes and no spec is written', async (_name, build) => {
+      ['a refresh pack', async () => refreshProject(), REFRESH_ANSWER],
+      ['a draft pack', async () => draftProject(), DRAFT_ANSWER],
+    ])('is refused for %s, the target keeps its bytes and no spec is written', async (_name, build, answer) => {
       const f = await build();
       const real = await makeTempDir('sj-plan-refresh-target-');
       const target = join(real, 'pack.json');
@@ -515,18 +532,32 @@ describe('plan --ingest of a refresh pack', () => {
       const specsBefore = await sameText([f.yamlPath, f.mdPath]);
       const targetBefore = await read(target);
 
-      const r = await ingest(f, { drafter: {}, drafts: [], specUpdates: [] });
+      const r = await ingest(f, answer);
 
       expect(r.code).toBe(2);
       expect(r.stderr).toContain('it is a symbolic link');
       expect(await read(target)).toBe(targetBefore);
       expect(await sameText([f.yamlPath, f.mdPath])).toEqual(specsBefore);
       expect(await specIds(f)).toEqual(['about', 'contact', 'pricing']);
+      expect(await readOptional(join(f.runDir, 'spec-proposals.json'))).toBeNull();
     });
 
-    it('a pack.json that is a regular file is read as before (control)', async () => {
+    it('a refresh pack that is a regular file is read, and the same answer writes (control)', async () => {
+      const f = await refreshProject();
+
+      const r = await ingest(f, REFRESH_ANSWER);
+
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain(`spec pricing: refreshed summary (draft, ${YAML_REL})`);
+    });
+
+    it('a draft pack that is a regular file is read, and the same answer writes (control)', async () => {
       const f = await draftProject();
-      expect((await ingest(f, { drafter: {}, drafts: [{ route: '/new', purpose: 'A new page.' }] })).code).toBe(0);
+
+      const r = await ingest(f, DRAFT_ANSWER);
+
+      expect(r.code).toBe(0);
+      expect(r.stdout).toBe(`drafted new in ${YAML_REL} (/new)\n`);
     });
   });
 });

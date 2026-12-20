@@ -99,7 +99,7 @@ function attachLines(pack: PlanPack): string[] {
 function notRefreshableLines(list: readonly NotRefreshable[]): string[] {
   if (list.length === 0) return [];
   const out = ['## Not refreshable', '', 'These specs are not in this pack and cannot be named in an answer:', ''];
-  for (const item of list) out.push(`- ${siteValue(item.specId)} (${siteValue(redactText(item.relFile))}, route ${siteValue(redactText(item.route))}): ${plainLine(redactText(item.why))}`);
+  for (const item of list) out.push(`- ${siteValue(item.specId)} (${siteValue(redactText(item.relFile))}, route ${siteValue(redactText(item.route))}): ${siteValue(redactText(item.why))}`);
   return [...out, ''];
 }
 
