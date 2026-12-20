@@ -678,12 +678,81 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
     expect(qaChange).toContain('Never edit a spec with `status: approved`, and never remove or loosen a suppression, without telling the user what you changed and why.');
   });
 
-  it('step 7 gives an approved spec with auth a way: show the edit, apply it only on the user\'s yes', () => {
+  // security review after T9 (B4, D356): the fallback of step 7 is no hand edit by the agent, which would keep the tool's `# from:` mark
+  describe('step 7 gives a spec that plan --refresh cannot read a way that is no hand edit (D356)', () => {
     const step7 = /^7\. .*(?:\n {2,}.*)*/m.exec(qaChange)?.[0] ?? '';
     const intro = (step7.split('\n')[0] ?? '').split('For each route')[0] ?? '';
-    expect(intro.length, 'positive control: the intro of step 7 was found').toBeGreaterThan(0);
-    expect(intro).toContain('A spec with `auth` is not refreshed by `plan --refresh`');
-    expect(intro).toContain('show the user the edit and apply it only when the user says yes to it');
+
+    it('names the spec with auth, shows the edit to the user and leaves the edit to the user, with the mark from: you', () => {
+      expect(intro.length, 'positive control: the intro of step 7 was found').toBeGreaterThan(0);
+      expect(intro).toContain('A spec with `auth` is not refreshed by `plan --refresh`');
+      expect(intro).toContain('never edit the file yourself');
+      expect(intro).toContain('Show the user the edit and say it is theirs to make');
+      expect(intro).toContain('`# from: you`');
+    });
+
+    it('does not offer to apply a hand edit, and does not say that the user sees every edit before it is written', () => {
+      expect(intro).not.toContain('apply it only when the user says yes');
+      expect(intro).not.toContain('the user sees it before anything is written');
+      expect(intro).toContain('only by `spec accept` after the user\'s yes');
+    });
+
+    it('agrees with the two rules it sits beside: review.md and refresh-specs.md forbid a hand edit of a refresh', () => {
+      expect(review).toContain('Never edit a spec file by hand to apply one');
+      expect(refresh).toContain('never edit a spec file by hand to apply a refresh');
+    });
+  });
+
+  // security review after T9 (B1, D356): plan --refresh sends the config's headers and credentials, so its question names the sign-in
+  describe('refresh-specs.md names the sign-in of a plan --refresh that is signed in (D356)', () => {
+    const question = refresh.slice(refresh.indexOf('## Ask first'), refresh.indexOf('## The steps'));
+
+    it('has a second question for a run that signs in: the sign-in by name, never a value, and every change a proposal', () => {
+      expect(question.length, 'positive control: the section was found').toBeGreaterThan(0);
+      expect(question).toContain('signed in with <a header or basic auth>');
+      expect(question).toContain('They may show data of the account.');
+      expect(question).toContain('Every change becomes a proposal that you accept one at a time; nothing is rewritten in place.');
+      expect(question).toContain('never a value');
+    });
+
+    it('says which config makes the run signed in by pointing at SKILL.md, and does not repeat that list', () => {
+      expect(question).toContain('`SMOKEJUMPER_HEADERS`');
+      expect(question).toContain('What counts as the yes, in [SKILL.md](../SKILL.md)');
+      expect(question).not.toContain('a spec of the run with `auth:`');
+    });
+
+    it('keeps the first question for a run that does not sign in, with drafts rewritten in place', () => {
+      expect(question).toContain('The tool-written fields of draft specs are rewritten in place; approved specs and fields marked as yours get proposals that you accept one at a time.');
+    });
+
+    it('says plan --refresh reads a page with the config\'s access, so it is not anonymous', () => {
+      expect(question).not.toMatch(/anonymous/i);
+      expect(question).toContain('with the same access a run has');
+    });
+  });
+
+  // security review after T9 (B3, D356): a notice on a public site has no turn in which the user can answer it
+  describe('the notice of a public site promises no opt-out the flow cannot give (D356)', () => {
+    const before = qaChange.slice(qaChange.indexOf('**Before the first run**'), qaChange.indexOf('\n0. **Check the CLI is there**'));
+    const notice = review.slice(review.indexOf('**Spec changes.**'), review.indexOf('**Called from the QA flow.**'));
+
+    it.each([
+      ['qa-change.md', before],
+      ['review.md', notice],
+    ])('%s offers "no spec changes" with the question and tells a public site that the files are listed after and undone with git checkout', (_name, text) => {
+      expect(text.length, 'positive control: the paragraph was found').toBeGreaterThan(0);
+      expect(text).toContain("Say 'no spec changes' and I leave the spec files alone.");
+      expect(text).not.toMatch(/(In both cases|Either way) add/);
+      expect(text).toContain('A notice has no turn in which the user can answer');
+      expect(text).toContain('undo them with `git checkout`');
+    });
+
+    it.each([
+      ['qa-change.md', before],
+      ['review.md', notice],
+    ])('%s still builds the pack with --no-spec-refresh when the user already said no spec changes', (_name, text) => {
+      expect(text).toContain('--no-spec-refresh');
+    });
   });
 
   it('the consent heading still stands once in all the skill files, refresh-specs.md included', () => {
