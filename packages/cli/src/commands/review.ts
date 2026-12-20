@@ -168,7 +168,7 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   const refreshing = {
     names: refresh.refreshable.length > 0 ? [PROPOSALS_FILE] : [],
     run: async (): Promise<SpecRefreshRun> => {
-      const { proposals, changed } = await refreshSpecs({ dir, report, packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options });
+      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options });
       return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };

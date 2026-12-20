@@ -411,6 +411,118 @@ describe('plan --pack', () => {
     });
   });
 
+  it('every new pack records packedAt, an ISO time within the run of the command (D333)', async () => {
+    const cwd = await project();
+    const before = Date.now();
+
+    expect((await runCli(['plan', '--all', '--pack'], { cwd })).code).toBe(0);
+
+    const { packedAt } = await readJson(join(await runDirOf(cwd), 'plan', 'pack.json'));
+    expect(new Date(packedAt).toISOString()).toBe(packedAt);
+    expect(Date.parse(packedAt)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(packedAt)).toBeLessThanOrEqual(Date.now());
+    // a draft pack has no kind: an ingest of 0.2 and of 0.3 read it as a draft pack
+    expect((await readJson(join(await runDirOf(cwd), 'plan', 'pack.json'))).kind).toBeUndefined();
+  });
+
+  describe('plan --refresh (D333)', () => {
+    const PRODUCT = '---\nroute: /products/[id]\nurl: /products/1\npurpose: A product.\nstatus: draft\n---\n';
+    const SECURE = '---\nroute: /links\nauth: admin\npurpose: Signed in links.\nstatus: draft\n---\n';
+    const GONE = '---\nroute: /gone\npurpose: A page that is not there.\nstatus: draft\n---\n';
+    const refreshProject = () =>
+      tempProject(
+        {
+          'smokejumper.config.ts': config(),
+          'smokejumper/specs/about.md': ABOUT,
+          'smokejumper/specs/deals.md': DEALS,
+          'smokejumper/specs/product.md': PRODUCT,
+          'smokejumper/specs/secure.md': SECURE,
+          'smokejumper/specs/gone.md': GONE,
+        },
+        { linkCli: true },
+      );
+    const specFiles = (cwd: string) => readdir(join(cwd, 'smokejumper', 'specs'));
+
+    it('packs the page of each spec it can read, lists the ones it cannot as not refreshable with the reason, and makes no model call and writes no spec', async () => {
+      fake.requests.length = 0;
+      const cwd = await refreshProject();
+      const aboutBefore = await readFile(join(cwd, 'smokejumper', 'specs', 'about.md'), 'utf8');
+
+      const r = await runCli(['plan', '--refresh'], { cwd });
+
+      expect(r.code).toBe(0);
+      expect(fake.requests).toHaveLength(0);
+      const runDir = await runDirOf(cwd);
+      expect(r.stdout).toBe(`${join(runDir, 'plan', 'pack.md')}\n`);
+      expect(r.stderr).toContain('warning: not refreshable gone: status 404');
+      expect(r.stderr).toContain('plan --refresh: packed 3 specs, 2 not refreshable');
+      const pack = await readJson(join(runDir, 'plan', 'pack.json'));
+      expect(pack.kind).toBe('refresh');
+      expect(new Date(pack.packedAt).toISOString()).toBe(pack.packedAt);
+      expect(pack.refreshable.map((s: { specId: string }) => s.specId)).toEqual(['about', 'deals', 'product']);
+      expect(pack.routes.map((x: { route: string; url: string }) => [x.route, new URL(x.url).pathname]).sort()).toEqual([
+        ['/about', '/about'],
+        ['/deals', '/deals'],
+        ['/products/[id]', '/products/1'],
+      ]);
+      expect((await readdir(join(runDir, 'plan'))).sort()).toEqual(['1.png', '1.yml', '2.png', '2.yml', '3.png', '3.yml', 'pack.json', 'pack.md', 'updates.schema.json']);
+      const md = await readFile(join(runDir, 'plan', 'pack.md'), 'utf8');
+      expect(md).toContain('refresh these specs from their pages');
+      expect(md).toContain('## Not refreshable');
+      expect(md).toContain('`gone`');
+      expect(md).toContain('status 404');
+      expect(md).toContain('`secure`');
+      expect(md).toContain('it needs the sign-in "admin", which plan --refresh does not use');
+      expect(await readJson(join(runDir, 'plan', 'updates.schema.json'))).toMatchObject({ type: 'object', required: ['drafter', 'specUpdates'] });
+      // a refresh pack writes no spec
+      expect((await specFiles(cwd)).sort()).toEqual(['about.md', 'deals.md', 'gone.md', 'product.md', 'secure.md']);
+      expect(await readFile(join(cwd, 'smokejumper', 'specs', 'about.md'), 'utf8')).toBe(aboutBefore);
+    });
+
+    it('packs only the specs that cover the routes given, a concrete path selecting a dynamic spec, and exits 2 for a route no spec covers', async () => {
+      const cwd = await refreshProject();
+
+      const r = await runCli(['plan', '--refresh', '/about', '/products/1'], { cwd });
+
+      expect(r.code).toBe(0);
+      const pack = await readJson(join(await runDirOf(cwd), 'plan', 'pack.json'));
+      expect(pack.refreshable.map((s: { specId: string }) => s.specId)).toEqual(['about', 'product']);
+
+      const none = await runCli(['plan', '--refresh', '/about', '/nope'], { cwd });
+      expect(none.code).toBe(2);
+      expect(none.stderr).toContain('error: no spec covers /nope; draft one with plan --pack');
+    });
+
+    it('writes no pack and exits 2 when no spec can be read', async () => {
+      const cwd = await tempProject({ 'smokejumper.config.ts': config(), 'smokejumper/specs/gone.md': GONE }, { linkCli: true });
+
+      const r = await runCli(['plan', '--refresh'], { cwd });
+
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('warning: not refreshable gone: status 404');
+      expect(r.stderr).toContain('error: no spec could be refreshed');
+      await expect(readdir(join(cwd, '.smokejumper', 'runs'))).rejects.toThrow();
+    });
+
+    it('a pack, an answer and the ingest command of pack.md propose the edit of an approved spec and leave the file as it was', async () => {
+      const cwd = await refreshProject();
+      expect((await runCli(['plan', '--refresh', '/about'], { cwd })).code).toBe(0);
+      const runDir = await runDirOf(cwd);
+      const pack = await readJson(join(runDir, 'plan', 'pack.json'));
+      await writeFile(pack.answerPath, JSON.stringify({ drafter: { harness: 'claude-code' }, specUpdates: [{ specId: 'about', purpose: 'Tell the story of the company.' }] }));
+      const aboutBefore = await readFile(join(cwd, 'smokejumper', 'specs', 'about.md'), 'utf8');
+
+      const ingest = await runCli(['plan', '--ingest', pack.answerPath], { cwd });
+
+      expect(ingest.code).toBe(0);
+      expect(ingest.stderr).toContain('spec about: proposal for an approved spec (purpose);');
+      expect(await readFile(join(cwd, 'smokejumper', 'specs', 'about.md'), 'utf8')).toBe(aboutBefore);
+      const proposals = await readJson(join(runDir, 'spec-proposals.json'));
+      expect([proposals.source, proposals.proposals.map((p: { specId: string }) => p.specId)]).toEqual(['plan', ['about']]);
+      expect((await specFiles(cwd)).sort()).toEqual(['about.md', 'deals.md', 'gone.md', 'product.md', 'secure.md']);
+    });
+  });
+
   it('a pack, an answer and the ingest command that pack.md names write a draft spec that parses, from the shell form', async () => {
     fake.requests.length = 0;
     const cwd = await tempProject({ 'smokejumper.config.ts': config(), 'smokejumper/specs/about.md': ABOUT }, { linkCli: true });

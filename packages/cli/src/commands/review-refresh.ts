@@ -1,5 +1,5 @@
 import { join, resolve } from 'node:path';
-import { redactText, type Report } from '@smokejumper/core';
+import { redactText } from '@smokejumper/core';
 import { loadConfig, loadSpecs, ownerOf, type Spec } from '@smokejumper/spec';
 import { z } from 'zod';
 import type { Io } from '../io';
@@ -124,14 +124,23 @@ function describe(item: RefreshItem, ctx: Context): string {
 }
 
 export interface RefreshInput {
+  /** the run folder: where `spec-proposals.json` goes and what `spec proposals` is asked about */
   dir: string;
-  report: Report;
+  /** when the pages the model read were read: `run.startedAt` of a review, `packedAt` of a `plan --refresh` pack; its UTC day dates `reviewed.at` */
+  evidenceAt: string;
+  /** which ingest this is: it names the command to run again, and `source` of `spec-proposals.json` */
+  source: 'review' | 'plan';
   packed: PackedRefresh;
+  /** the specs of the project, when the caller has already checked that the pack is of it (`plan --ingest` does, and exits 2 otherwise) */
+  specs?: readonly Spec[];
   updates: SpecUpdate[];
   reviewer: { model?: string | undefined; harness?: string | undefined };
   io: Io;
   options: GlobalOptions;
 }
+
+/** The sentence that tells the user how to get a fresh pack when a spec changed since the pack was built. */
+const rerunOf = (source: RefreshInput['source'], dir: string): string => (source === 'review' ? `run smokejumper review ${shellQuote(dir)} again` : 'run smokejumper plan --refresh again');
 
 /** `proposals`: the text of `spec-proposals.json` (`null` when the pack offered no spec); `changed`: the spec files this ingest rewrote, as the project names them. */
 export interface RefreshOutcome {
@@ -139,19 +148,18 @@ export interface RefreshOutcome {
   changed: string[];
 }
 
-const proposalsOnly =(stamp: RefreshStamp, items: readonly RefreshItem[]): string => proposalsText(proposalsFileOf('review', stamp, items));
-
 /**
  * Applies the validated `specUpdates` of an answer: writes the drafts whose changed fields are the tool's, proposes the rest,
  * prints one line per update on stderr, then the line of the files that changed, and returns the text of `spec-proposals.json`
  * for the ingest to write with the report (`null` when the pack offered no spec: there is no proposal file then) and the files
  * it changed. All of it is printed before the page is rendered, so a later failure still leaves the user told. A spec that cannot be refreshed is a line, never an
- * error: the review is stored whatever happened here.
+ * error: the review is stored whatever happened here. `plan --ingest` of a refresh pack (D333) calls it the same way.
  */
 export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome> {
-  const { dir, report, packed, updates, reviewer, io, options } = input;
+  const { dir, source, packed, updates, reviewer, io, options } = input;
+  const proposalsOnly = (stamp: RefreshStamp, items: readonly RefreshItem[]): string => proposalsText(proposalsFileOf(source, stamp, items));
   if (packed.refreshable.length === 0) return { proposals: null, changed: [] };
-  const day = reviewDay(report.run.startedAt);
+  const day = reviewDay(input.evidenceAt);
   if (day === null && updates.length > 0) io.err(NOT_DATE_WARNING);
   const stamp: RefreshStamp = {
     at: day ?? new Date().toISOString().slice(0, 10),
@@ -160,9 +168,9 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
   };
   if (updates.length === 0) return { proposals: proposalsOnly(stamp, []), changed: [] };
 
-  const ctx: Context = { rerun: `run smokejumper review ${shellQuote(dir)} again`, show: `show it with: smokejumper spec proposals ${shellQuote(dir)}` };
+  const ctx: Context = { rerun: rerunOf(source, dir), show: `show it with: smokejumper spec proposals ${shellQuote(dir)}` };
   const say = (id: string, text: string): void => void io.err(`spec ${plainLine(id)}: ${text}\n`);
-  const project = await currentProject(packed, io, options);
+  const project = input.specs === undefined ? await currentProject(packed, io, options) : { specs: [...input.specs] };
   if ('problem' in project) {
     for (const update of updates) say(update.specId, `not refreshed: ${project.problem}`);
     return { proposals: proposalsOnly(stamp, []), changed: [] };

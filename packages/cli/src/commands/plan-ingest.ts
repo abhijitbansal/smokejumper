@@ -9,7 +9,8 @@ import { parsePlanPack, PlanAnswerSchema, type PlanPack, type PlanPackRoute } fr
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
 import { draftEntry, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, writeDrafts, type DraftFormat } from './plan-write';
-import { notJson } from './run-files';
+import { ingestRefresh } from './plan-refresh-ingest';
+import { notJson, readRunFile } from './run-files';
 
 const MAX_ERRORS_SHOWN = 50;
 const MAX_ROUTES_LISTED = 20;
@@ -133,7 +134,8 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
   const packFile = join(dirname(answerFile), 'pack.json');
   let packText: string;
   try {
-    packText = await readFile(packFile, 'utf8');
+    // a run folder may be a downloaded artifact or a hand edit (D270): a regular file of at most 20 MB, never through a link
+    packText = await readRunFile(dirname(answerFile), 'pack.json');
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
       return usageError(io, `no pack.json beside ${plainLine(answerFile)}: write the answer where "smokejumper plan --pack" says (<run>/plan/answer.json)`);
@@ -147,8 +149,16 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
     return usageError(io, `${plainLine(packFile)} ${notJson(packText, e)}`);
   }
   const read = parsePlanPack(rawPack);
-  if ('error' in read) return usageError(io, `${plainLine(packFile)} ${read.error}`);
+  if ('error' in read) return usageError(io, `${plainLine(packFile)}${read.error.startsWith(':') ? '' : ' '}${read.error}`);
   const { pack } = read;
+  // a refresh pack never reaches the code below, which writes new specs (D333)
+  if (pack.kind === 'refresh') {
+    const here = async () => {
+      const found = await projectOf(pack, io, options);
+      return typeof found === 'string' ? found : { specs: found.specs };
+    };
+    return ingestRefresh({ pack, answer, answerFile, options, io, project: here });
+  }
 
   const project = await projectOf(pack, io, options);
   if (typeof project === 'string') return usageError(io, project);

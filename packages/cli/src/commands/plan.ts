@@ -3,12 +3,14 @@ import { join, resolve } from 'node:path';
 import { Option, type Command } from 'commander';
 import { draftSpec, type DraftSpecResult } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
+import type { Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { firstLine, plainLine, redactTyped } from '../text';
 import type { Crawled } from './page-data';
-import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCovered, routeOf, visitPages, type PlanFlags, type RouteRequest } from './plan-pages';
+import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCovered, routeOf, specsCoveringRequest, visitPages, type PlanFlags, type RouteRequest } from './plan-pages';
 import { runPlanIngest } from './plan-ingest';
 import { runPlanPack } from './plan-pack';
+import { runPlanRefresh } from './plan-refresh-pack';
 import { runNameFrom } from './run-name';
 import { draftLabel, writeDrafts, type DraftFormat } from './plan-write';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
@@ -24,6 +26,8 @@ export interface PlanOptions extends PlanFlags {
   runId?: string;
   /** with --pack: a file with one route per line (`#` starts a comment) */
   routesFile?: string;
+  /** write the pages of the specs that exist, for an agent to refresh them from (D333) */
+  refresh?: boolean;
   /** write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows) */
   format?: DraftFormat;
 }
@@ -66,12 +70,56 @@ async function routeRequests(routes: readonly string[], options: PlanOptions, io
   return errors.length > 0 ? { errors } : distinctRequests(requests);
 }
 
+/**
+ * `plan --refresh [route...]` (D333): the specs that cover the routes (every spec without a route), packed with the page of each.
+ * A route that no spec covers is exit 2 with nothing visited; the browser is started by `runPlanRefresh`, after the site answers.
+ */
+async function runRefresh(routes: readonly string[], options: PlanOptions, io: Io, fail: (message: string) => number): Promise<number> {
+  const named = runNameFrom(options, io.env);
+  if ('error' in named) return fail(named.error);
+  const requests: RouteRequest[] = [];
+  const errors: string[] = [];
+  for (const arg of routes) {
+    const read = parseRouteArg(arg);
+    if ('error' in read) errors.push(plainLine(redactTyped(read.error)));
+    else requests.push(read);
+  }
+  const setup = await planSetup(io, options, true);
+  if ('error' in setup) return fail(setup.error);
+  const selected = new Map<string, Spec>();
+  for (const request of distinctRequests(requests)) {
+    const covering = specsCoveringRequest(setup, request);
+    // the route is redacted on its own: a credential path parameter runs up to the next ";" of the sentence
+    if (covering.length === 0) errors.push(`no spec covers ${plainLine(redactTyped(request.route ?? request.target))}; draft one with plan --pack`);
+    for (const spec of covering) selected.set(spec.id, spec);
+  }
+  if (errors.length > 0) {
+    for (const message of errors) io.err(`error: ${message}\n`);
+    return 2;
+  }
+  const specs = requests.length === 0 ? setup.specs : [...selected.values()];
+  if (specs.length === 0) {
+    io.err('plan --refresh: no spec to refresh; draft specs with plan --pack\n');
+    return 0;
+  }
+  await checkReachable(setup.baseURL, setup.config.http);
+  return runPlanRefresh(io, setup, specs, named.name);
+}
+
 export async function runPlan(routes: string[], options: PlanOptions, io: Io): Promise<number> {
   return guarded(io, options, async () => {
     const fail = (message: string): number => {
       io.err(`error: ${message}\n`);
       return 2;
     };
+    if (options.refresh === true) {
+      if (options.pack === true) return fail('--refresh already writes a pack: drop --pack');
+      if (options.ingest !== undefined) return fail('--refresh and --ingest cannot be combined: --refresh writes the evidence for an agent, --ingest reads the answer it wrote');
+      if (options.all) return fail('--refresh cannot be combined with --all: it refreshes the specs that exist; name routes to narrow it');
+      if (options.format !== undefined) return fail('--format cannot be combined with --refresh: a refresh pack writes no spec');
+      if (options.routesFile !== undefined) return fail('--routes-file only applies together with --pack: --refresh takes its routes as arguments');
+      return runRefresh(routes, options, io, fail);
+    }
     if (options.pack === true && options.ingest !== undefined) return fail('--pack and --ingest cannot be combined: --pack writes the evidence for an agent, --ingest reads the answer it wrote');
     if (options.pack === true && options.format !== undefined) return fail('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
     if (options.ingest !== undefined) {
@@ -159,14 +207,15 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
   program
     .command('plan')
     .description('draft a spec (status: draft) for each route that has none; never overwrites an existing spec')
-    .argument('[routes...]', 'a path such as /checkout, or a full URL on the base origin; with --pack several, a dynamic one as <route>=<path>')
+    .argument('[routes...]', 'a path such as /checkout, or a full URL on the base origin; with --pack several, a dynamic one as <route>=<path>; with --refresh, the routes whose specs to refresh')
     .option('--all', 'crawl from the base URL and draft every route without a spec')
     .option('--base-url <url>', 'override baseURL from the config')
     .option('--no-model', 'never call the model: write skeleton specs')
     .option('--pack', "write the evidence for an agent's own model to draft the specs from (no model call here), instead of drafting")
-    .option('--ingest <file>', "validate the drafts an agent wrote for a pack and write them as status: draft specs")
+    .option('--refresh', "write the pages of the specs that exist (or of the routes given) for an agent's own model to refresh them from (no model call here)")
+    .option('--ingest <file>', "validate the drafts (or, for a --refresh pack, the spec updates) an agent wrote for a pack and write them")
     .option('--routes-file <file>', 'with --pack: a file with one route per line')
-    .option('--run-id <name>', 'with --pack: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
+    .option('--run-id <name>', 'with --pack or --refresh: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
     .addOption(
       new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows)').choices([
         'md',

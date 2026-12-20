@@ -341,7 +341,7 @@ Options:
 
 ## plan
 
-Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`.
+Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs the pages of existing specs the same way.
 
 ```text
 Usage: smokejumper plan [options] [routes...]
@@ -352,7 +352,8 @@ existing spec
 Arguments:
   routes                a path such as /checkout, or a full URL on the base
                         origin; with --pack several, a dynamic one as
-                        <route>=<path>
+                        <route>=<path>; with --refresh, the routes whose specs
+                        to refresh
 
 Options:
   --all                 crawl from the base URL and draft every route without a
@@ -361,11 +362,14 @@ Options:
   --no-model            never call the model: write skeleton specs
   --pack                write the evidence for an agent's own model to draft the
                         specs from (no model call here), instead of drafting
-  --ingest <file>       validate the drafts an agent wrote for a pack and write
-                        them as status: draft specs
+  --refresh             write the pages of the specs that exist (or of the
+                        routes given) for an agent's own model to refresh them
+                        from (no model call here)
+  --ingest <file>       validate the drafts (or, for a --refresh pack, the spec
+                        updates) an agent wrote for a pack and write them
   --routes-file <file>  with --pack: a file with one route per line
-  --run-id <name>       with --pack: file the pack run under <runsDir>/<name>/
-                        (also SMOKEJUMPER_RUN_ID)
+  --run-id <name>       with --pack or --refresh: file the pack run under
+                        <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)
   --format <format>     write every draft as a .md file or as an entry of
                         specs.yaml (default: specs.yaml, and .md for a draft
                         with flows) (choices: "md", "yaml")

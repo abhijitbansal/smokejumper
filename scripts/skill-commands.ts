@@ -27,7 +27,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
     'No browser or model call: it writes a pack for your model. `--judge-only`: invariants only; `--ingest <file>` attaches your answer; `--variants <n>`: pattern routes; `--not-run <reason>`: why none ran; `--no-spec-refresh`: no spec edits.',
   analyze:
     'No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.',
-  plan: 'Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`.',
+  plan: 'Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs the pages of existing specs the same way.',
   'spec proposals':
     'Lists the spec edits a review proposed (an approved spec, a field the user wrote, a flow change) as now and proposed. It writes nothing. Show every one to the user.',
   'spec accept':

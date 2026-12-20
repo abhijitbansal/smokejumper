@@ -4,6 +4,7 @@ import { clipLine } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Io } from '../io';
 import { plainLine } from '../text';
+import type { Crawled } from './page-data';
 import { planAnswerJsonSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
 import { requestCovered, routeCovered, routeOf, visitPages, visitRoutes, type PlanFlags, type PlannedPage, type PlanSetup, type RouteRequest } from './plan-pages';
 import { shellQuote } from './review-pack';
@@ -44,9 +45,29 @@ export function packLinks(links: string[], baseURL: string): string[] {
 }
 
 // C0 controls (newline and ESC included) and DEL: a run directory that holds one breaks the command pack.md prints
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
+export const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
-const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
+export const plural = (n: number, one: string, many: string): string => (n === 1 ? one : many);
+
+/**
+ * Writes the screenshot (`plan/<n>.png`) and the page text (`plan/<n>.yml`) of one page into the run directory and returns its
+ * entry of `pack.json`. The page text goes to the agent's model: redacted like a finding (D178), as the pack of `review` reads its
+ * snapshots. The route is redacted too (`;jsessionid=` in a path is a credential): the agent answers with this form and so does the spec (D237).
+ */
+export async function writePackRoute(runDir: string, n: number, page: Crawled, route: string, baseURL: string): Promise<PlanPackRoute> {
+  const screenshot = join('plan', `${n}.png`);
+  const snapshot = join('plan', `${n}.yml`);
+  if (page.screenshot) await writeFile(join(runDir, screenshot), page.screenshot);
+  await writeFile(join(runDir, snapshot), `${packPageText(page.ariaSnapshot)}\n`);
+  return {
+    route: redactText(route),
+    url: redactText(page.url),
+    title: redactText(page.title),
+    links: packLinks(page.links, baseURL),
+    ...(page.screenshot ? { screenshot } : {}),
+    snapshot,
+  };
+}
 
 const EXAMPLE_ANSWER = `{
   "drafter": { "model": "claude-haiku-5-5", "harness": "claude-code" },
@@ -92,14 +113,14 @@ function attachLines(pack: PlanPack): string[] {
   ];
 }
 
-function routeSection(pack: PlanPack, route: PlanPackRoute): string {
+export function routeSection(pack: PlanPack, route: PlanPackRoute, verb: 'draft' | 'refresh' = 'draft'): string {
   const abs = (rel: string): string => join(pack.runDir, rel);
   const lines = [
     `## ${siteValue(route.route)}`,
     '',
     `- URL: ${siteValue(route.url)}`,
     `- Title: ${route.title === '' ? '(none)' : siteValue([...route.title].slice(0, MAX_TITLE_SHOWN).join(''))}`,
-    route.screenshot === undefined ? '- Screenshot: none was saved for this route; draft from the page text only.' : `- Screenshot (first viewport only): ${abs(route.screenshot)}`,
+    route.screenshot === undefined ? `- Screenshot: none was saved for this route; ${verb} from the page text only.` : `- Screenshot (first viewport only): ${abs(route.screenshot)}`,
     `- Page text: ${abs(route.snapshot)}`,
   ];
   if (route.links.length === 0) {
@@ -208,26 +229,12 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
   const planDir = join(runDir, 'plan');
   await mkdir(planDir, { recursive: true });
   const routes: PlanPackRoute[] = [];
-  for (const [i, { page, route }] of fresh.entries()) {
-    const n = i + 1;
-    const screenshot = join('plan', `${n}.png`);
-    const snapshot = join('plan', `${n}.yml`);
-    if (page.screenshot) await writeFile(join(runDir, screenshot), page.screenshot);
-    // the page text goes to the agent's model: redacted like a finding (D178), as the pack of `review` reads its snapshots
-    await writeFile(join(runDir, snapshot), `${packPageText(page.ariaSnapshot)}\n`);
-    routes.push({
-      // the route is redacted too (`;jsessionid=` in a path is a credential): the agent answers with this form and so does the spec (D237)
-      route: redactText(route),
-      url: redactText(page.url),
-      title: redactText(page.title),
-      links: packLinks(page.links, baseURL),
-      ...(page.screenshot ? { screenshot } : {}),
-      snapshot,
-    });
-  }
+  for (const [i, { page, route }] of fresh.entries()) routes.push(await writePackRoute(runDir, i + 1, page, route, baseURL));
   const answerPath = join(planDir, 'answer.json');
   const pack: PlanPack = {
     schemaVersion: 1,
+    // every pack records when it was written: a refresh dates its `reviewed` stamp by it, and so does a first draft (D333)
+    packedAt: new Date().toISOString(),
     runDir,
     configPath: config.file ?? '',
     specsDir,
