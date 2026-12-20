@@ -1,6 +1,8 @@
 // Where a run's app version comes from (D347): the owner's word, the project's package.json, then the page. Temp folders, no browser.
+import { execFile } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { redactText } from '@smokejumper/core';
 import { APP_VERSION_PATTERN, APP_VERSION_RULE, ConfigError, resolveConfig, type ResolvedConfig } from '@smokejumper/spec';
@@ -165,6 +167,13 @@ describe('resolveAppVersion', () => {
       await mkdir(join(root, 'package.json'));
       expect(await resolveAppVersion({ env: {}, config: configIn(root), baseURL: LOCAL, page: PAGE })).toEqual({ version: '4.0.0', source: 'meta' });
     });
+
+    // Opening a pipe waits for a writer that never comes: the file must be tested before it is opened.
+    it.skipIf(process.platform === 'win32')('is skipped when it is a pipe, and is not opened', async () => {
+      const root = await projectWith(null);
+      await promisify(execFile)('mkfifo', [join(root, 'package.json')]);
+      expect(await resolveAppVersion({ env: {}, config: configIn(root), baseURL: LOCAL, page: PAGE })).toEqual({ version: '4.0.0', source: 'meta' });
+    }, 10_000);
 
   });
 
