@@ -1,6 +1,7 @@
 /**
  * The Overview tab, one block per question and in a fixed order (D320): did it pass (health), what to fix first, what the
- * problems are by kind and by route, whether a secret leaked, what limited the run, whether an AI looked, how the run was made.
+ * problems are by kind and by route, whether a secret leaked (on a green run straight after the health block, D364), what limited the
+ * run, whether an AI looked, how the run was made.
  * Each block is its own function, in `overview-*.ts`; this file puts them in order and keeps the three panels no other tab shows
  * (warnings, new routes, impact).
  */
@@ -12,7 +13,7 @@ import { healthBlock } from './overview-health';
 import { fixList, kindTable } from './overview-fix';
 import { limitsBlock } from './overview-limits';
 import { aiStatus, runDetails, secretCallout } from './overview-run';
-import { panel } from './parts';
+import { panel, verdictOf } from './parts';
 
 export { aiStatus, fixList, healthBlock, kindTable, limitsBlock, runDetails, secretCallout };
 export { OVERVIEW_ROUTES } from './overview-fix';
@@ -27,7 +28,11 @@ function impactPanel(impact: NonNullable<Report['impact']>): string {
 
 export function renderOverview(ctx: PageCtx): string {
   const { report } = ctx;
-  const parts = [healthBlock(ctx), fixList(ctx), kindTable(ctx), secretCallout(ctx), limitsBlock(ctx), aiStatus(ctx), runDetails(ctx)];
+  // On a green run the list below is suggestions and can fill the page; a leaked secret must still be on the first screen, so its callout
+  // follows the health block there (D364). On a failing run it keeps its place after the kinds.
+  const callout = secretCallout(ctx);
+  const green = verdictOf(report).cls === 'pass';
+  const parts = [healthBlock(ctx), ...(green ? [callout] : []), fixList(ctx), kindTable(ctx), ...(green ? [] : [callout]), limitsBlock(ctx), aiStatus(ctx), runDetails(ctx)];
   if (report.warnings.length > 0) parts.push(panel('Warnings', `<ul>${report.warnings.map((w) => `<li>${e(w)}</li>`).join('')}</ul>`, { hint: COPY.hint.warnings }));
   if (report.newRoutes.length > 0) parts.push(panel('New routes', `<ul>${report.newRoutes.map((r) => `<li><code>${e(r)}</code></li>`).join('')}</ul>`, { hint: COPY.hint.newRoutes }));
   if (report.impact) parts.push(impactPanel(report.impact));

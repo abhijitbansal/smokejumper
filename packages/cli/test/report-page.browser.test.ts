@@ -26,6 +26,11 @@ const PHONE_HEIGHT = 667;
 const RIGHT_MARGIN_MAX = 60;
 const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
+/** Draws the page in a wide fallback face (the context must have been opened with `bypassCSP`, or the style tag is refused). */
+const useWideFace = async (page: Page): Promise<void> => {
+  await page.addStyleTag({ content: '*{font-family:Verdana,"DejaVu Sans",sans-serif!important}' });
+};
+
 /** A pattern route crawled at three URLs, with one finding at the first: its card lists that one URL, which the route does not say. */
 const catchAll = catchAllReport({ urls: 3, findingAt: 1 });
 
@@ -520,7 +525,7 @@ describe('the shell of report.html in a browser', () => {
   it('at 375 the verdict stays on the first screen in a wide fallback face', async () => {
     const { page, close } = await open(failServer, 375, { height: PHONE_HEIGHT, bypassCSP: true });
     try {
-      await page.addStyleTag({ content: '*{font-family:Verdana,"DejaVu Sans",sans-serif!important}' });
+      await useWideFace(page);
       const verdict = await box(page, '#overview [data-part="verdict"]');
       expect(verdict.y + verdict.height).toBeLessThanOrEqual(PHONE_HEIGHT);
       // the search and the width share one line under the tabs, whatever the face
@@ -1602,6 +1607,151 @@ describe('the Overview of report.html after the finish review', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     } finally {
       await close();
+    }
+  });
+});
+
+/**
+ * Task 15: the built page of each reference report, measured. These are the acceptance rule of the redesign (spec 8.8): the first screen
+ * holds the verdict and the first fix at 1280 and at 390, on the reports whose extras hold the spec fields, the run facts and the limits
+ * (10 tags, a 1000-character summary). A fold test is never loosened: when one fails, the layout in css.ts or theme.ts is what changes.
+ */
+describe('the first screen of the reference reports', () => {
+  const NAMES = ['buggy-shop', 'buggy-shop-pass', 'catch-all'] as const;
+  let browser: Browser;
+  const servers = new Map<(typeof NAMES)[number], TestServer>();
+  beforeAll(async () => {
+    browser = await connectBrowser();
+    for (const name of NAMES) {
+      const { report, extras } = referenceReport(name);
+      servers.set(name, await startServer({ dir: await writeReportFixture(await makeTempDir(`sj-rep-ref-${name}-`), report, extras) }));
+    }
+  });
+  afterAll(async () => {
+    await browser.close();
+    for (const server of servers.values()) await server.close();
+  });
+
+  async function open(name: (typeof NAMES)[number], viewport: { width: number; height: number }, hash = '', bypassCSP = false): Promise<Page> {
+    const context = await browser.newContext({ viewport, colorScheme: 'light', bypassCSP });
+    await blockNonLoopback(context);
+    const page = await context.newPage();
+    await page.goto(`${servers.get(name)!.url}/report.html${hash}`);
+    return page;
+  }
+  const bottomOf = async (page: Page, selector: string): Promise<number> => {
+    const found = await page.locator(selector).first().boundingBox();
+    if (found === null) throw new Error(`${selector} has no box`);
+    return found.y + found.height;
+  };
+  const colourOf = (page: Page, selector: string): Promise<string> => page.locator(selector).first().evaluate((el) => getComputedStyle(el).color);
+
+  describe.each([[1280, 800], [390, 844]] as const)('at %i x %i', (width, height) => {
+    it.each(['buggy-shop', 'catch-all'] as const)('holds the verdict and the first fix (%s)', async (name) => {
+      const page = await open(name, { width, height });
+      try {
+        // the Overview's own verdict: `[data-part="verdict"]` alone first matches the stamp in the header, which is on the first screen by its place
+        for (const selector of ['#overview [data-part="verdict"]', '[data-fix]']) expect(await bottomOf(page, selector), selector).toBeLessThanOrEqual(height);
+      } finally {
+        await page.context().close();
+      }
+    });
+    it('holds the verdict and the secret callout on a green run', async () => {
+      const page = await open('buggy-shop-pass', { width, height });
+      try {
+        expect(await bottomOf(page, '#overview [data-part="verdict"]')).toBeLessThanOrEqual(height);
+        expect(await bottomOf(page, '[data-part="secret-callout"]')).toBeLessThanOrEqual(height);
+      } finally {
+        await page.context().close();
+      }
+    });
+  });
+
+  it('at 390 the first fix stays on the first screen in a wide fallback face', async () => {
+    const page = await open('buggy-shop', { width: 390, height: 844 }, '', true);
+    try {
+      await useWideFace(page);
+      expect(await bottomOf(page, '[data-fix]')).toBeLessThanOrEqual(844);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('a green run shows nothing in the must-fix or fail colour', async () => {
+    const page = await open('buggy-shop-pass', { width: 1280, height: 800 });
+    try {
+      const colours = await page.evaluate(() => [...document.querySelectorAll('body *')].flatMap((el) => {
+        const s = getComputedStyle(el);
+        return el.getClientRects().length > 0 ? [s.color, s.backgroundColor, s.borderTopColor] : [];
+      }));
+      expect(colours.length).toBeGreaterThan(0); // control: the scan saw elements
+      expect(colours).not.toContain(rgbOf(THEME.light.must));
+      expect(colours).not.toContain(rgbOf(THEME.light.fail));
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('a failing run does show the fail colour (control)', async () => {
+    const page = await open('buggy-shop', { width: 1280, height: 800 });
+    try {
+      expect(await colourOf(page, '#overview [data-part="verdict"]')).toBe(rgbOf(THEME.light.fail));
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it.each(TABS)('at 390 the tab %s of the catch-all report does not scroll sideways', async (id) => {
+    const page = await open('catch-all', { width: 390, height: 844 }, `#${id}`);
+    try {
+      expect(await page.locator(`section#${id}`).isVisible()).toBe(true); // control: the tab the hash names is the one measured
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('the page the fold tests measure holds the spec fields', async () => {
+    const page = await open('buggy-shop', { width: 390, height: 844 });
+    try {
+      expect(await page.locator('[data-fix]').first().locator('[data-criticality="high"]').isVisible()).toBe(true);
+      expect(await page.locator('[data-part="spec-refresh"]').count()).toBe(1);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  // what p6 records, on the built page (the reference report of buggy-shop holds the pinned commit, a dirty tree and an app version).
+  // The run details are a panel of the Overview, not a fold, so there is nothing to open (the brief's `summary` click is dropped).
+  it.each([[1280, 800], [390, 844]] as const)('at %i wide the dirty mark and the run details show the commit, the app version and the tool version', async (width, height) => {
+    const page = await open('buggy-shop', { width, height });
+    try {
+      expect(await page.locator('[data-part="dirty"]').isVisible()).toBe(true);
+      expect(await page.locator('[data-fact="commit"]').textContent()).toContain('0123456');
+      expect(await page.locator('[data-fact="app-version"]').textContent()).toContain('1.4.2');
+      expect(await page.locator('[data-fact="tool"]').textContent()).toMatch(/smokejumper \d+\.\d+\.\d+/);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('the catch-all report says the run was not made in a git repository', async () => {
+    const page = await open('catch-all', { width: 1280, height: 800 });
+    try {
+      expect(await page.locator('[data-fact="git-unknown"]').textContent()).toContain(COPY.run.gitUnknown('not-a-repo'));
+      expect(await page.locator('[data-fact="commit"]').count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  it('the dirty mark is not in the must-fix or fail colour', async () => {
+    const page = await open('buggy-shop-pass', { width: 1280, height: 800 }); // a green run of a dirty tree
+    try {
+      expect(await page.locator('[data-part="dirty"]').isVisible()).toBe(true); // control: the mark is on the page
+      expect([rgbOf(THEME.light.must), rgbOf(THEME.light.fail)]).not.toContain(await colourOf(page, '[data-part="dirty"]'));
+    } finally {
+      await page.context().close();
     }
   });
 });

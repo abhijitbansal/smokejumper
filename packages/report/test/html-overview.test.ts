@@ -243,6 +243,15 @@ describe('the order of the Overview', () => {
     expect(order).toEqual(['health', 'fix-list', 'by-kind', 'secret-callout', 'limits', 'ai-status', 'run-details']);
   });
 
+  // Task 15 (D364): on a green run the suggestions can fill the page, and a leaked secret must still be on the first screen, so the callout
+  // comes straight after the health block there; on a failing run it keeps its place after the kinds
+  it('on a green run the secret callout follows the health block and comes before the suggestions', () => {
+    const green = report([secretFinding(), finding({ gating: false, severity: 'medium', route: '/other' })]);
+    expect(dataValues(overviewOf(green), 'verdict')).toEqual(['pass']); // control: the run is green
+    const order = partsOf(overviewOf(green)).filter((p) => ['health', 'fix-list', 'by-kind', 'secret-callout'].includes(p));
+    expect(order).toEqual(['health', 'secret-callout', 'fix-list', 'by-kind']);
+  });
+
   it('a run with nothing to report still has the health block, the all-clear and the run details, and none of the optional parts (control)', () => {
     const present = partsOf(overviewOf(report([])));
     expect(present).toEqual(expect.arrayContaining(['health', 'all-clear', 'ai-status', 'run-details']));

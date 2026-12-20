@@ -325,6 +325,45 @@ h2{margin-top:12px}
 #overview .signals{margin-top:6px}
 #overview .signals li{padding:5px 0}
 }
+/* Task 15: the verdict and the first fix are on the first screen of a 1280 x 800 window (and of a 390 x 844 phone, below). The tests hold the
+   page to it on the built reports, so these are the rows of the shell and of the health block that gave room. */
+@media (min-width:900px){
+.top{padding:20px 0 14px}
+h1{font-size:34px}
+.specimen{margin-top:8px}
+.verdict{padding:6px 18px}
+.verdict strong{font-size:34px}
+.tabs{margin-top:8px}
+.tools{padding:6px 0}
+[data-part="legend"] ul{padding-top:6px}
+#overview [data-part="verdict"]{margin-top:12px}
+#overview [data-part="verdict"] span{max-width:60ch}
+#overview .signals li{padding:5px 0}
+#overview [data-part="fix-list"] h2{margin-top:16px}
+}
+@media (max-width:720px){
+body{line-height:1.3}
+.top{padding:10px 0 8px;gap:6px}
+.mark{font-size:14px}
+h1{font-size:22px}
+.specimen{margin-top:4px;font-size:13px}
+.specimen div:first-child{grid-column:1/-1}
+.verdict{padding:2px 10px}
+.verdict strong{font-size:22px}
+.verdict span{font-size:13px}
+.tabs{margin-top:6px}
+.tools{padding:6px 0}
+[data-part="legend"] ul{padding-top:4px;padding-bottom:0}
+#overview [data-part="verdict"]{gap:0 10px}
+#overview [data-part="verdict"] svg{width:32px;height:32px}
+#overview [data-part="verdict"] span{font-size:20px}
+#overview [data-part="secret-callout"]{margin-top:12px;padding:10px 12px}
+.tabs a{padding:6px 9px}
+#overview .fixes li{padding:8px 0}
+#overview .fixes h3{margin:4px 0 0;font-size:17px}
+#overview .fixes p{margin:1px 0}
+#overview .covered,#overview .cause{margin-top:2px}
+}
 @media print{
 .tab[hidden]{display:block!important}
 .tools{display:none}
