@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } from '@smokejumper/ai';
 import { redactDeep, redactText } from '@smokejumper/core';
-import { loadConfig, loadSpecs, parseSpec, parseSpecsYaml, type Spec } from '@smokejumper/spec';
+import { loadConfig, loadSpecs, parseSpec, parseSpecsYaml, type Flow, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { useConfig, type Session } from '../session';
 import { firstLine, plainLine } from '../text';
@@ -10,10 +10,11 @@ import { parsePlanPack, PlanAnswerSchema, type PlanAnswer, type PlanPack, type P
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
 import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, todayUtc, writeDrafts, type DraftFormat, type DraftWho } from './plan-write';
+import { flowsTarget, proposeFlows } from './plan-ingest-flows';
 import { ingestRefresh } from './plan-refresh-ingest';
 import { configSignsIn } from './review-refresh';
 import { notJson, readRunFile } from './run-files';
-import { reviewDay } from './spec-refresh-plan';
+import { reviewDay, type RefreshStamp } from './spec-refresh-plan';
 
 const MAX_ERRORS_SHOWN = 50;
 const MAX_ROUTES_LISTED = 20;
@@ -208,8 +209,9 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
   const packDay = pack.packedAt === undefined ? null : reviewDay(pack.packedAt);
   const mark = { who: drafter, day: packDay ?? todayUtc() };
 
-  // each draft the answer holds that no spec covers yet, checked as the file it would become
-  const todo: Array<{ route: string; draft: ReturnType<typeof draftFromPlannerOutput> }> = [];
+  // each draft the answer holds that no spec covers yet, checked as the file it would become. The flows of an item are not part of
+  // the draft: they are kept apart, for the proposal file (F1, D368)
+  const todo: Array<{ route: string; draft: ReturnType<typeof draftFromPlannerOutput>; flows: Flow[] }> = [];
   const covered = new Set<string>();
   if (parsed.success && problems.length === 0) {
     for (const [index, item] of parsed.data.drafts.entries()) {
@@ -218,8 +220,9 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
         covered.add(packRoute.route);
         continue;
       }
+      const planned = PlannerOutputSchema.parse(item);
       const draft = withFirstReview(
-        draftFromPlannerOutput({ route: packRoute.route, url: packRoute.url }, PlannerOutputSchema.parse(item), note),
+        draftFromPlannerOutput({ route: packRoute.route, url: packRoute.url }, { ...planned, flows: [] }, note),
         item,
         drafter,
         packDay,
@@ -230,7 +233,7 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
         problems.push({ index, text: `drafts[${index}]: the spec file would not parse: ${firstLine((e as Error).message)}` });
         continue;
       }
-      todo.push({ route: packRoute.route, draft });
+      todo.push({ route: packRoute.route, draft, flows: planned.flows });
     }
   }
   if (problems.length > 0) {
@@ -238,6 +241,11 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
     const more = problems.length - MAX_ERRORS_SHOWN;
     return usageError(io, `${plainLine(answerFile)} is not a valid plan answer:${shown}${more > 0 ? `\n  and ${more} more` : ''}`);
   }
+
+  // every check that can refuse the flows runs before the first spec file is written
+  const stamp: RefreshStamp = { at: mark.day, ...(drafter.model === undefined ? {} : { model: drafter.model }), ...(drafter.harness === undefined ? {} : { harness: drafter.harness }) };
+  const target = todo.some((t) => t.flows.length > 0) ? await flowsTarget(answerFile, stamp) : null;
+  if (target !== null && !target.ok) return usageError(io, target.message);
 
   const written = await writeDrafts({
     specsDir: project.specsDir,
@@ -254,5 +262,5 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io, 
     const label = labelOf.get(r.route);
     io.out(label !== undefined ? `drafted ${plainLine(label)} (${shown})\n` : covered.has(r.route) ? `skipped: a spec now covers ${shown}\n` : `not drafted: ${shown}\n`);
   }
-  return 0;
+  return target?.ok === true ? await proposeFlows({ specsDir: project.specsDir, root: project.root, todo, written, stamp, target, io }) : 0;
 }

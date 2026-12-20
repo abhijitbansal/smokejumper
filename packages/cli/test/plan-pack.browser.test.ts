@@ -570,11 +570,14 @@ describe('plan --pack', () => {
     const r = await runCli(['plan', '--ingest', pack.answerPath], { cwd });
 
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe(`drafted ${join('smokejumper', 'specs', 'deals.md')} (/deals)\n`);
+    // the flow of the answer is a proposal of the run folder, not a step of the draft (F1, D368)
+    expect(r.stdout).toBe(`drafted deals in ${join('smokejumper', 'specs', 'specs.yaml')} (/deals)\n`);
+    expect(r.stderr).toContain('spec deals: proposal (flows)');
     const loaded = await loadSpecs(join(cwd, 'smokejumper', 'specs'), cwd);
     expect(loaded.errors).toEqual([]);
     const deals = loaded.specs.find((s) => s.id === 'deals');
-    expect([deals?.frontmatter.route, deals?.frontmatter.status, deals?.frontmatter.invariants]).toEqual(['/deals', 'draft', ['The page lists at least one deal']]);
+    expect([deals?.frontmatter.route, deals?.frontmatter.status, deals?.frontmatter.flows, deals?.frontmatter.invariants]).toEqual(['/deals', 'draft', [], ['The page lists at least one deal']]);
+    expect((await readJson(join(runDir, 'spec-proposals.json'))).proposals[0]).toMatchObject({ specId: 'deals', why: 'flows', changes: [{ field: 'flows', after: [{ id: 'open-deal', steps: ['Click Deals'] }] }] });
     expect(deals?.body.trim()).toBe('Drafted by claude-code from smokejumper plan --pack. Review it, then set status to approved in a pull request.');
     expect(fake.requests).toHaveLength(0);
   });
