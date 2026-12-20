@@ -102,7 +102,7 @@ function notRefreshed(reason: WriteFailure, detail: string, rerun: string): stri
     case 'write-conflict':
       return `the spec changed since the pack was built; ${rerun}`;
     case 'needs-yes':
-      return `the spec is not a draft any more, so a change needs your yes; ${rerun}`;
+      return `${detail}; ${rerun}`;
     case 'linked-file':
       return detail;
     case 'cannot-rewrite':
@@ -194,7 +194,7 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
   const doWrite = items.filter((item) => item.outcome === 'refresh');
   const results = await writeSpecRefresh(
     doWrite.map((item) => ({ spec: specs.get(item.specId) as Spec, patch: item.patch, base: item.base })),
-    { mode: 'refresh', stamp },
+    { mode: 'refresh', stamp, signedIn },
   );
 
   const lines = new Map<RefreshItem, string>();

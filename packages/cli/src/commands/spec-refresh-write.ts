@@ -30,7 +30,7 @@ import { firstLine, plainLine } from '../text';
 import { commitSpecsYaml, readSpecsYaml, SpecsFileChangedError } from './plan-write';
 import { notJson, readRunFile } from './run-files';
 import { MAX_SPEC_UPDATES, SpecUpdateSchema, UPDATE_FIELDS, type RefreshField } from './spec-refresh-answer';
-import type { ProposeWhy, RefreshChange, RefreshItem, RefreshStamp } from './spec-refresh-plan';
+import { keepsMask, type ProposeWhy, type RefreshChange, type RefreshItem, type RefreshStamp } from './spec-refresh-plan';
 
 /**
  * Spec files and the proposal file (v0.3). The only path a spec write takes is `spec.file`, the path `loadSpecs` gave;
@@ -47,6 +47,18 @@ export type WriteResult = { specId: string; written: true } | { specId: string; 
  * In both modes the spec in those bytes must still be the one the item was made from (`base`).
  */
 export type WriteMode = 'refresh' | 'accept';
+
+/**
+ * How a write is made. In mode 'refresh' the write also refuses (`needs-yes`) a spec that has `auth` in the bytes it replaces,
+ * a patch that keeps a mask beside a change (`keepsMask`, judged on the redacted patch), and any patch when `signedIn` is true:
+ * the pages were read with a header, basic auth or a sign-in of the run (D355, D356, D357). `signedIn` is ignored in mode 'accept',
+ * which is a yes.
+ */
+export interface WriteHow {
+  mode: WriteMode;
+  stamp: RefreshStamp;
+  signedIn?: boolean;
+}
 
 /**
  * One spec and what to write to it. `base`: the fingerprint of the spec the patch was made from (a plan's `base`, a
@@ -107,7 +119,7 @@ function markFor(mode: WriteMode, stamp: RefreshStamp, old: FieldMark | undefine
 type Applied = { ok: true; text: string } | { ok: false; result: WriteResult };
 
 /** One item applied to the running text of its file; the text is returned only when every step succeeded. */
-function applyItem(text: string, kind: FileKind, entry: Entry, how: { mode: WriteMode; stamp: RefreshStamp }): Applied {
+function applyItem(text: string, kind: FileKind, entry: Entry, how: WriteHow): Applied {
   const { spec } = entry;
   const { file } = spec;
   const patch = redactDeep(entry.patch);
@@ -124,6 +136,14 @@ function applyItem(text: string, kind: FileKind, entry: Entry, how: { mode: Writ
   if (how.mode === 'refresh') {
     if (now !== null && now.frontmatter.status !== 'draft') {
       return refuse('needs-yes', `${spec.id} is ${now.frontmatter.status} now; a refresh changes a draft only, so this change needs the yes of \`spec accept\``);
+    }
+    // a page read signed in may show the account's data (D355, D356): the plan proposes it, and the writer refuses it as well
+    if (how.signedIn === true || now?.frontmatter.auth !== undefined) {
+      return refuse('needs-yes', `${spec.id} was read signed in (the spec has auth, or the run signed in); a refresh does not write it, so this change needs the yes of \`spec accept\``);
+    }
+    // the patch is redacted above, so this is the text that would be written: a kept mask would replace the real secret (D357)
+    if (now !== null && keepsMask(now.frontmatter, fields.map((field) => patch[field]))) {
+      return refuse('needs-yes', `${spec.id} keeps a masked value, and writing it replaces the real value with the mask; a refresh does not write it, so this change needs the yes of \`spec accept\``);
     }
     const yours = fields.filter((field) => ownerOf(marks[field], hasValue(now?.frontmatter ?? null, field)) === 'user');
     if (yours.length > 0) {
@@ -149,7 +169,7 @@ function applyItem(text: string, kind: FileKind, entry: Entry, how: { mode: Writ
 }
 
 /** Every item of one file, in order: checked, patched on one read of the text, and replaced once. Never throws for a file it could not write. */
-async function writeOneFile(entries: readonly Entry[], how: { mode: WriteMode; stamp: RefreshStamp }, io: { commit: typeof commitSpecsYaml }): Promise<WriteResult[]> {
+async function writeOneFile(entries: readonly Entry[], how: WriteHow, io: { commit: typeof commitSpecsYaml }): Promise<WriteResult[]> {
   const [first] = entries;
   if (first === undefined) return [];
   const { file, relFile } = first.spec;
@@ -205,7 +225,7 @@ async function writeOneFile(entries: readonly Entry[], how: { mode: WriteMode; s
  */
 export async function writeSpecRefresh(
   items: readonly RefreshWrite[],
-  how: { mode: WriteMode; stamp: RefreshStamp },
+  how: WriteHow,
   io: { commit: typeof commitSpecsYaml } = { commit: commitSpecsYaml },
 ): Promise<WriteResult[]> {
   const byFile = new Map<string, Array<{ index: number; entry: Entry }>>();
