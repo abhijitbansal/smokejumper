@@ -214,6 +214,14 @@ describe('renderBanner', () => {
     expect(lines).toEqual(['▲ smokejumper 0.3.0  run', expected]);
   });
 
+  // L5: a branch name is typed by a person and may hold a token; the terminal and a CI log must not show it (the plain control row is the 'main' one above)
+  it('a branch name that holds a token is masked, and the rest of the branch name is kept', () => {
+    const token = `ghp_${'A1b2C3d4E5'.repeat(4)}`;
+    const lines = renderBanner({ version: '0.3.0', command: 'run', git: { commit: 'a1b2c3d4'.padEnd(40, '0'), branch: `fix/${token}`, dirty: false, changedFiles: 0 } }, PLAIN_STYLE);
+    expect(lines[1]?.includes(token)).toBe(false);
+    expect(lines[1]).toMatch(/^ {2}commit a1b2c3d on fix\/\S*REDACTED\S*$/);
+  });
+
   it('says where the app version came from, in words', () => {
     const lines = renderBanner({ version: '0.3.0', command: 'run', app: { version: '9.9.9', source: 'header' } }, PLAIN_STYLE);
     expect(lines[1]).toBe('  app 9.9.9 (the x-app-version header)');

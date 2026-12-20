@@ -1,4 +1,4 @@
-import { appSourceLabel, type RunApp, type RunGit } from '@smokejumper/core';
+import { appSourceLabel, redactText, type RunApp, type RunGit } from '@smokejumper/core';
 import { plainLine } from '../text';
 import { fitLine } from './lines';
 import type { Style } from './style';
@@ -22,7 +22,7 @@ function dirtyPart(git: RunGit): string {
 }
 
 function commitLine(git: RunGit): string {
-  const where = git.branch === null ? ' (detached)' : ` on ${plainLine(git.branch)}`;
+  const where = git.branch === null ? ' (detached)' : ` on ${plainLine(redactText(git.branch))}`;
   return `  commit ${plainLine(git.commit.slice(0, COMMIT_CHARS))}${where}${dirtyPart(git)}`;
 }
 
