@@ -159,10 +159,17 @@ function aiLine(report: Report): string {
   return `<li data-part="ai-line" data-state="${reviewState(report)}"><b>${e(COPY.ai.badge)}</b> ${e(reviewSentence(report))}</li>`;
 }
 
-/** The mark of a run made on a tree with uncommitted changes; nothing when the tree was clean or its state is not known. */
+/** How many git-lfs files were not compared; 0 for a missing, zero or invalid count (a hand-edited report). */
+export function notComparedCount(count: number | undefined): number {
+  return Number.isInteger(count) && (count as number) >= 1 ? (count as number) : 0;
+}
+
+/** The mark of a run made on a tree with uncommitted changes, and of the git-lfs files not compared; nothing when the tree was clean or its state is not known. */
 function dirtyMark(report: Report): string {
   const git = report.run.git;
-  return git?.dirty === true ? ` <span data-part="dirty">${e(COPY.run.dirty(git.changedFiles))}</span>` : '';
+  const dirty = git?.dirty === true ? ` <span data-part="dirty">${e(COPY.run.dirty(git.changedFiles))}</span>` : '';
+  const left = notComparedCount(git?.notCompared);
+  return left > 0 ? `${dirty} <span data-part="not-compared">${e(COPY.run.notCompared(left))}</span>` : dirty;
 }
 
 /** The health block: the verdict sentence, what the run covered, the speed line and the AI line. */

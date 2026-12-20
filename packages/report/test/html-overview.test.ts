@@ -501,6 +501,33 @@ describe('the dirty mark and the run details (p6)', () => {
     expect(runDetails(ctxOf(report([], { run: { ...baseRun, git: gitFacts } })))).toContain(`title="${gitFacts.commit}"`);
   });
 
+  it.each([1, 3])('a run with %i git-lfs files that were not compared says so in the health block and in a row after the dirty row', (count) => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, notCompared: count } } }));
+    expect(partsOf(healthBlock(ctx))).toContain('not-compared');
+    expect(textOf(healthBlock(ctx))).toContain(COPY.run.notCompared(count));
+    expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['dirty', 'not-compared'].includes(f))).toEqual(['dirty', 'not-compared']);
+    expect(textOf(runDetails(ctx))).toContain(COPY.run.notCompared(count));
+  });
+
+  it('the count words are 1 git-lfs file was and N git-lfs files were not compared', () => {
+    expect(COPY.run.notCompared(1)).toBe('1 git-lfs file was not compared');
+    expect(COPY.run.notCompared(3)).toBe('3 git-lfs files were not compared');
+  });
+
+  it('a run whose every changed file is git-lfs (dirty: null, filters) has the not-compared row after the dirty row', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: null, changedFiles: null, notCompared: 2 }, gitReason: 'filters' } }));
+    expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['dirty', 'not-compared'].includes(f))).toEqual(['dirty', 'not-compared']);
+    expect(textOf(runDetails(ctx))).toContain(COPY.run.notCompared(2));
+  });
+
+  it.each([undefined, 0])('a run with notCompared %s shows no not-compared mark and no row (control)', (count) => {
+    const git = count === undefined ? gitFacts : { ...gitFacts, notCompared: count };
+    const ctx = ctxOf(report([], { run: { ...baseRun, git } }));
+    expect(partsOf(healthBlock(ctx))).not.toContain('not-compared');
+    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('not-compared');
+    expect(textOf(runDetails(ctx))).not.toContain('not compared');
+  });
+
   it('a clean run has no dirty mark and no dirty row (control)', () => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: false, changedFiles: 0 } } }));
     expect(partsOf(healthBlock(ctx))).not.toContain('dirty');

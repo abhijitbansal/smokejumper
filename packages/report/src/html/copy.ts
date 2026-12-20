@@ -413,7 +413,7 @@ export const COPY = {
   run: {
     label: {
       started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Mode', widths: 'Screen sizes', signIn: 'Sign-in',
-      commit: 'Commit', branch: 'Branch', dirty: 'Uncommitted changes', git: 'Git', app: 'App', tool: 'Made by',
+      commit: 'Commit', branch: 'Branch', dirty: 'Uncommitted changes', notCompared: 'Not compared', git: 'Git', app: 'App', tool: 'Made by',
     },
     crawlAuth: (key: string) => `crawled signed in as "${key}"`,
     commit: (short: string, branch: string | null) => (branch === null ? `commit ${short} (detached)` : `commit ${short} on ${branch}`),
@@ -421,6 +421,8 @@ export const COPY = {
       changedFiles === null
         ? 'dirty: files were not committed when this run was made'
         : `dirty: ${changedFiles === 1 ? '1 file was' : `${changedFiles} files were`} not committed when this run was made`,
+    /** git-lfs files that read modified and were not compared (`run.git.notCompared`, at least 1). */
+    notCompared: (count: number) => `${count === 1 ? '1 git-lfs file was' : `${count} git-lfs files were`} not compared`,
     /** The commit was read and the uncommitted changes were not. p6 writes `timeout`, `error`, `index-flags` and `filters` here; any other value, or none, gives the sentence with no reason. */
     dirtyUnknown: (reason: GitReason | undefined) => {
       const why = reason === undefined ? undefined : DIRTY_UNKNOWN[reason];

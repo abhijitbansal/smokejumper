@@ -287,7 +287,7 @@ h2{margin-top:12px}
 #overview [data-verdict="pass"]{color:var(--sj-pass)}
 #overview [data-verdict="incomplete"]{color:var(--sj-incomplete)}
 #overview .cause,#overview .covered{margin:6px 0 0;color:var(--muted)}
-#overview [data-part="dirty"]{margin-left:12px;font-weight:600;color:var(--ink)}
+#overview [data-part="dirty"],#overview [data-part="not-compared"]{margin-left:12px;font-weight:600;color:var(--ink)}
 #overview .signals,#overview .ai-rows,#overview .limits{list-style:none;margin:10px 0 0;padding:0}
 #overview .signals li,#overview .ai-rows li,#overview .limits li{padding:7px 0;border-bottom:1px solid var(--hair)}
 #overview [data-part="speed"][data-band="fail"] b{color:var(--sj-fail)}

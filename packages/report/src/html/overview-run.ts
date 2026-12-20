@@ -7,7 +7,7 @@ import { analysisState, isSecretLeak, reviewedState, reviewState } from '../clas
 import { escapeHtml as e } from '../escape';
 import type { PageCtx } from './context';
 import { COPY } from './copy';
-import { reviewSentence } from './overview-health';
+import { notComparedCount, reviewSentence } from './overview-health';
 import { fmtCollected, fmtDuration, panel } from './parts';
 
 /** The callout for a key or token a visitor could read: one entry per fix, and a link to the first. Empty without one. */
@@ -101,6 +101,8 @@ function facts(report: Report): Fact[] {
     if (git.branch !== null) list.push(['branch', label.branch, git.branch]);
     if (git.dirty === true) list.push(['dirty', label.dirty, COPY.run.dirty(git.changedFiles)]);
     else if (git.dirty === null) list.push(['dirty', label.dirty, COPY.run.dirtyUnknown(run.gitReason)]);
+    const left = notComparedCount(git.notCompared);
+    if (left > 0) list.push(['not-compared', label.notCompared, COPY.run.notCompared(left)]);
   }
   if (run.app !== undefined) list.push(['app-version', label.app, COPY.run.app(run.app.version, run.app.source)]);
   list.push(['tool', label.tool, COPY.run.tool(report.tool.version)]);
