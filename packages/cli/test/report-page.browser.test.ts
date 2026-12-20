@@ -9,13 +9,14 @@ import { THEME, type ReportExtras } from '@smokejumper/report';
 import { passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
 
 // The colours are the light tokens of the theme (Task 8): the page holds none of its own. The tabs still use the 0.2 names, which map to
-// tokens: ground to bg, hair to line, track and band to surface, crit to must. Task 9 renames them and rewrites these tests for the new page.
+// tokens: ground to bg, hair to line, track to surface, band to line, band-edge to muted, crit to must (three different colours for the
+// strip, its band and the band's edge). Task 9 renames them and rewrites these tests for the new page.
 const rgbOf = (hex: string): string => `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
 const INK = rgbOf(THEME.light.ink);
 const GROUND = rgbOf(THEME.light.bg);
 const CRITICAL_RED = rgbOf(THEME.light.must);
-const BAND = rgbOf(THEME.light.surface);
-const BAND_EDGE = rgbOf(THEME.light.line);
+const BAND = rgbOf(THEME.light.line);
+const BAND_EDGE = rgbOf(THEME.light.muted);
 const WIDE = 1440;
 const HEIGHT = 900;
 const PHONE_HEIGHT = 667;

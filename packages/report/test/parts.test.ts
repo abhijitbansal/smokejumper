@@ -64,6 +64,11 @@ describe('textOf', () => {
   it('decodes &amp; last, so &amp;lt; stays the text &lt;', () => {
     expect(textOf('<p>&amp;lt;</p>')).toBe('&lt;');
   });
+  it('keeps two blocks apart and two inline tags together', () => {
+    expect(textOf('<p>one</p><p>two</p><ul><li>a</li><li>b</li></ul>')).toBe('one two a b');
+    expect(textOf('<td>x</td><td>y<br>z</td>')).toBe('x y z');
+    expect(textOf('<p><code>/logout</code>, <code>/x</code>.</p>')).toBe('/logout, /x.');
+  });
   it('drops an svg with its path, and keeps the words around it', () => {
     expect(textOf('<span><svg aria-hidden="true"><path d="M0 0"/></svg>Must fix</span>')).toBe('Must fix');
   });

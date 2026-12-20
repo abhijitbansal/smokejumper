@@ -81,6 +81,9 @@ describe('COPY: the sentences that count', () => {
     [COPY.verdict.passWithSuggestions(19, 15), 'Nothing must be fixed. 19 suggestions on 15 routes.'],
     [COPY.verdict.passWithSuggestions(1, 1), 'Nothing must be fixed. 1 suggestion on 1 route.'],
     [COPY.analysis.flagged(1), 'code flagged 1 number; the AI was not asked'],
+    [COPY.review.judgeOnly('declined'), 'The spec rules were judged by an AI, but the pages were not reviewed (declined).'],
+    [COPY.review.judgeOnly('unattended'), 'The spec rules were judged by an AI, but the pages were not reviewed.'], // names no reason it was not told
+    [COPY.review.judgeOnly(), 'The spec rules were judged by an AI, but the pages were not reviewed.'],
     [COPY.ai.notRun('declined'), 'not run (declined)'],
   ])('%s', (actual, expected) => expect(actual).toBe(expected));
 });

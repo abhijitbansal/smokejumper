@@ -180,7 +180,8 @@ export const COPY = {
     difference: 'How it differs from AI anomalies: this tab looks at pages; AI anomalies looks at numbers.',
     ran: (n: number) => `An AI reviewed the pages and made ${plural(n, 'suggestion')}. They are advice and never fail the run.`,
     ranEmpty: 'An AI reviewed the pages and found nothing to suggest.',
-    judgeOnly: 'The spec rules were judged by an AI, but the pages were not reviewed (declined).',
+    /** `reason` is the `reviewStatus.reason` kept by a judge-only ingest; only a person's refusal is named, and with no reason nothing is claimed. */
+    judgeOnly: (reason?: 'unattended' | 'declined') => `The spec rules were judged by an AI, but the pages were not reviewed${reason === 'declined' ? ' (declined)' : ''}.`,
     notRunUnattended:
       'Nobody was there to say yes to sending page screenshots and text to a model, so the review did not run. It never runs unattended.',
     notRunDeclined: 'A person was asked and said no, or did not answer, so the review did not run.',

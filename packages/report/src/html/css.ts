@@ -8,7 +8,7 @@ import { THEME, themeCss } from './theme';
  */
 export const CSS = `
 ${themeCss(THEME)}
-:root{--ground:var(--sj-bg);--ink:var(--sj-ink);--muted:var(--sj-muted);--hair:var(--sj-line);--track:var(--sj-surface);--band:var(--sj-surface);--band-edge:var(--sj-line);--crit:var(--sj-must);--on-crit:var(--sj-bg)}
+:root{--ground:var(--sj-bg);--ink:var(--sj-ink);--muted:var(--sj-muted);--hair:var(--sj-line);--track:var(--sj-surface);--band:var(--sj-line);--band-edge:var(--sj-muted);--crit:var(--sj-must);--on-crit:var(--sj-bg)}
 *{box-sizing:border-box}
 /* an author rule such as .tools{display:flex} would beat the browser's [hidden]; the print rule below shows the sections again */
 [hidden]{display:none!important}

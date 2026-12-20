@@ -36,9 +36,14 @@ export function dataValues(html: string, name: string): string[] {
   return [...html.matchAll(pattern)].map((m) => m[1]!);
 }
 
-/** What a reader sees of `html`: tags removed, the five entities `escapeHtml` writes decoded (`&amp;` last), runs of space collapsed. */
+/**
+ * What a reader sees of `html`: tags removed, the five entities `escapeHtml` writes decoded (`&amp;` last), runs of space collapsed.
+ * The end of a block (`</p>`, `</li>`, `</td>`, ...) and a `<br>` leave a space, so two blocks never run together; an inline tag leaves none,
+ * so `<code>/a</code>, <code>/b</code>.` reads `/a, /b.`.
+ */
 export function textOf(html: string): string {
   return html
+    .replace(/<\/(?:p|li|h[1-6]|div|tr|td|th|dt|dd|summary|section|header|figure|figcaption|caption|ul|ol|table)>|<br\s*\/?>/gi, ' ')
     .replace(/<[^>]*>/g, '')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
