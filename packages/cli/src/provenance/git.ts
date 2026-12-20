@@ -75,8 +75,8 @@ function reasonOfSilence(call: Call, whenFailed: GitReason): GitReason | null {
   return whenFailed;
 }
 
-/** `:(exclude,literal)<path>` for an entry of `ignore` that lies inside `cwd`; null for any other. */
-async function excludeFor(cwd: string, entry: string): Promise<string | null> {
+/** An entry of `ignore` that lies inside `cwd`, as a path relative to it with `/` for a separator; null for any other. */
+async function insidePath(cwd: string, entry: string): Promise<string | null> {
   const realOr = (path: string): Promise<string> => realpath(path).catch(() => path);
   const realCwd = await realOr(cwd);
   let inside: string | null;
@@ -87,7 +87,7 @@ async function excludeFor(cwd: string, entry: string): Promise<string | null> {
     if (entry.split(/[\\/]/).includes('..')) return null;
     inside = relativeInside(realCwd, await realOr(resolve(realCwd, entry)));
   }
-  return inside === null ? null : `:(exclude,literal)${inside.split(sep).join('/')}`;
+  return inside === null ? null : inside.split(sep).join('/');
 }
 
 /** `path` relative to `folder`, or null when it is the folder itself or lies outside it. */
@@ -150,15 +150,38 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const off = filterOffFlags(names);
   if (off === null) return unknown('error');
 
-  const excludes = (await Promise.all((opts.ignore ?? []).map((entry) => excludeFor(cwd, entry)))).filter((e): e is string => e !== null);
-  const status = await call(
-    [...off, 'status', '--porcelain=v1', '-z', '--untracked-files=normal', '--ignore-submodules=all', '--no-renames', '--', ':/', ...excludes],
-    statusMs,
-  );
-  if (status.kind === 'timeout') return unknown('timeout');
-  if (status.kind !== 'ok') return unknown('error');
-  const changedFiles = status.stdout.split('\0').filter((record) => record !== '').length;
-  return { git: { commit, branch, dirty: changedFiles > 0, changedFiles } };
+  const ignored = (await Promise.all((opts.ignore ?? []).map((entry) => insidePath(cwd, entry)))).filter((p): p is string => p !== null);
+  const counted = await countUncommitted((args) => call(args, statusMs), off, ignored);
+  if (typeof counted !== 'number') return unknown(counted);
+  return { git: { commit, branch, dirty: counted > 0, changedFiles: counted } };
+}
+
+/**
+ * How many files are not committed, or why that is not known. The run's own files (`ignored`: the runs folder, the cache) are
+ * left out, but only their untracked files: the cache is committed by design, and an edited cache entry changes what a run
+ * replays. So one `status` counts everything outside the ignored paths, and a second, at the same time, counts the tracked
+ * files inside them (`--untracked-files=no`).
+ */
+async function countUncommitted(call: (args: string[]) => Promise<Call>, off: string[], ignored: string[]): Promise<number | GitReason> {
+  const statusArgs = (untracked: 'normal' | 'no', pathspecs: string[]): string[] => [
+    ...off,
+    'status',
+    '--porcelain=v1',
+    '-z',
+    `--untracked-files=${untracked}`,
+    '--ignore-submodules=all',
+    '--no-renames',
+    '--',
+    ...pathspecs,
+  ];
+  const [outside, insideTracked] = await Promise.all([
+    call(statusArgs('normal', [':/', ...ignored.map((p) => `:(exclude,literal)${p}`)])),
+    ignored.length === 0 ? Promise.resolve<Call>({ kind: 'ok', stdout: '' }) : call(statusArgs('no', ignored.map((p) => `:(literal)${p}`))),
+  ]);
+  if (outside.kind === 'timeout' || insideTracked.kind === 'timeout') return 'timeout';
+  if (outside.kind !== 'ok' || insideTracked.kind !== 'ok') return 'error';
+  const records = (stdout: string): number => stdout.split('\0').filter((record) => record !== '').length;
+  return records(outside.stdout) + records(insideTracked.stdout);
 }
 
 /** '3 files are not committed; the report is marked dirty' ('1 file is not committed; ...'); null when not dirty or not known. */

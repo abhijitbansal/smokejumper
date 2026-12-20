@@ -3,9 +3,11 @@
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
 import { chmod, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { devNull } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { GIT_GUARDS, gitEnvFor } from '../src/git-env';
 import { dirtyWarning, readRunGit } from '../src/provenance/git';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
 
@@ -92,6 +94,46 @@ describe('readRunGit', () => {
     writeFiles(repo, { '.smokejumper/runs/x/report.json': '{}', '.smokejumper/cache/y.json': '{}' });
 
     expect(await readRunGit(repo, { env, ignore: ['.smokejumper/runs'] })).toMatchObject({ git: { dirty: true, changedFiles: 1 } });
+  });
+
+  // the action cache is committed by design (docs/PLAN.md): an edited cache entry changes what a flow replays, so it is a change
+  it.each([
+    ['edited', async (repo: string) => writeFiles(repo, { '.smokejumper/cache/a.json': '{"edited":true}' })],
+    ['deleted', async (repo: string) => rm(join(repo, '.smokejumper/cache/a.json'))],
+    ['edited and staged', async (repo: string) => {
+      writeFiles(repo, { '.smokejumper/cache/a.json': '{"edited":true}' });
+      git(repo, 'add', '.smokejumper/cache/a.json');
+    }],
+  ])('a committed file under an ignored path that is %s counts, and the untracked files under it do not', async (_name, change) => {
+    const { repo, head } = await cleanRepo({ '.smokejumper/cache/a.json': '{}' });
+    await change(repo);
+    writeFiles(repo, { '.smokejumper/cache/new.json': '{}', '.smokejumper/runs/x/report.json': '{}' });
+
+    // control: without `ignore` the edit, the new cache file and the run folder are three
+    expect(await readRunGit(repo, { env })).toMatchObject({ git: { dirty: true, changedFiles: 3 } });
+    expect(await readRunGit(repo, { env, ignore: ['.smokejumper/runs', '.smokejumper/cache'] })).toEqual({
+      git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 },
+    });
+  });
+
+  it('an ignored path that holds the sources leaves out their new files, and still counts an edit of a committed source', async () => {
+    const { repo, head } = await cleanRepo({ 'src/main.ts': 'x\n' });
+    writeFiles(repo, { 'src/main.ts': 'y\n', 'src/new.ts': 'n\n' });
+
+    expect(await readRunGit(repo, { env })).toMatchObject({ git: { changedFiles: 2 } });
+    expect(await readRunGit(repo, { env, ignore: ['src'] })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 } });
+  });
+
+  // POSIX only: a shell script named `git`
+  it.skipIf(process.platform === 'win32')('a status of the ignored paths that does not answer in time keeps the commit and gives reason timeout', async () => {
+    const { repo, head } = await cleanRepo({ '.smokejumper/cache/a.json': '{}' });
+    // the call that looks at tracked files under the ignored paths is the one with `--untracked-files=no`
+    const bin = await binWith(`for a in "$@"; do\n  if [ "$a" = --untracked-files=no ]; then exec /bin/sleep 30; fi\ndone\nexec "${realGit()}" "$@"`);
+
+    expect(await readRunGit(repo, { env: { ...env, PATH: bin }, ignore: ['.smokejumper/cache'], statusTimeoutMs: 200 })).toEqual({
+      git: { commit: head, branch: 'main', dirty: null, changedFiles: null },
+      reason: 'timeout',
+    });
   });
 
   it('an absolute entry of `ignore` inside the folder is left out like a relative one', async () => {
@@ -288,22 +330,39 @@ describe('a repository whose config names commands', () => {
     return { repo, head, marker, touch: await script(`touch "${marker}"`), filter: await script(`touch "${marker}"\ncat`) };
   }
 
+  const nextStamp = (): Date => {
+    tick += 1;
+    return new Date(1_900_000_000_000 + tick * 60_000);
+  };
+
   /**
    * A tracked file with other content of the SAME length and a time stamp git has not seen: git runs a clean filter only
-   * when it must hash the file again, and writes the index (which fires post-index-change) only when a stamp changed.
+   * when it must hash the file again.
    */
   async function rearm(repo: string): Promise<void> {
     await writeFile(tracked(repo), 'two\n');
-    tick += 1;
-    const stamp = new Date(1_900_000_000_000 + tick * 60_000);
+    const stamp = nextStamp();
+    await utimes(tracked(repo), stamp, stamp);
+  }
+
+  /**
+   * A new time stamp on a tracked file whose content is unchanged, and one untracked file (the change the read counts). A plain
+   * `git status` finds the entry stale, looks, finds the same content and must write the refreshed index: that write fires
+   * post-index-change, whatever second of the clock it is (a file with other content is left alone by git, and writes the index
+   * only when its stamp falls in the second of the index file: a dependency on the clock).
+   */
+  async function restamp(repo: string): Promise<void> {
+    writeFiles(repo, { 'extra.txt': 'e\n' });
+    const stamp = nextStamp();
     await utimes(tracked(repo), stamp, stamp);
   }
 
   it.each([
-    ['core.fsmonitor', 1, async (t: Trap) => void git(t.repo, 'config', 'core.fsmonitor', t.touch)],
+    ['core.fsmonitor', 1, rearm, async (t: Trap) => void git(t.repo, 'config', 'core.fsmonitor', t.touch)],
     [
       'core.hooksPath with a post-index-change hook',
       1,
+      restamp,
       async (t: Trap) => {
         const hooks = await realpath(await makeTempDir('sj-prov-hooks-'));
         await writeFile(join(hooks, 'post-index-change'), `#!/bin/sh\ntouch "${t.marker}"\n`);
@@ -314,6 +373,7 @@ describe('a repository whose config names commands', () => {
     [
       'filter.evil.clean, with `* filter=evil` in .gitattributes and a modified file',
       2,
+      rearm,
       async (t: Trap) => {
         writeFiles(t.repo, { '.gitattributes': '* filter=evil\n' });
         git(t.repo, 'config', 'filter.evil.clean', t.filter);
@@ -322,6 +382,7 @@ describe('a repository whose config names commands', () => {
     [
       'filter.evil.process (a long-running filter) with the same attribute',
       2,
+      rearm,
       async (t: Trap) => {
         writeFiles(t.repo, { '.gitattributes': '* filter=evil\n' });
         git(t.repo, 'config', 'filter.evil.process', t.touch);
@@ -330,6 +391,7 @@ describe('a repository whose config names commands', () => {
     [
       'the clean filter with filter.evil.required = true',
       2,
+      rearm,
       async (t: Trap) => {
         writeFiles(t.repo, { '.gitattributes': '* filter=evil\n' });
         git(t.repo, 'config', 'filter.evil.clean', t.filter);
@@ -340,25 +402,58 @@ describe('a repository whose config names commands', () => {
     [
       'a clean filter whose name holds a double quote and a backslash: [filter "a\\"b\\\\c"]',
       2,
+      rearm,
       async (t: Trap) => {
         writeFiles(t.repo, { '.gitattributes': '* filter=a"b\\c\n' });
         appendFileSync(join(t.repo, '.git', 'config'), `[filter "a\\"b\\\\c"]\n\tclean = ${t.filter}\n`);
       },
     ],
-  ])('%s is not run by readRunGit', async (_name, changedFiles, arm) => {
+  ])('%s is not run by readRunGit', async (_name, changedFiles, rearmWith, arm) => {
     const t = await trapRepo();
     await arm(t);
-    await rearm(t.repo);
+    await rearmWith(t.repo);
     // positive control: plain `git status` runs the trap
     plainGit(t.repo, ['status']);
     expect(existsSync(t.marker)).toBe(true);
     await rm(t.marker);
-    await rearm(t.repo);
+    await rearmWith(t.repo);
 
     const read = await readRunGit(t.repo, { env });
 
     expect(existsSync(t.marker)).toBe(false);
     expect(read).toEqual({ git: { commit: t.head, branch: 'main', dirty: true, changedFiles } });
+  });
+
+  describe('a post-index-change hook, each guard against it on its own', () => {
+    // the hook fires when status writes the index; `--no-optional-locks` with GIT_OPTIONAL_LOCKS=0 stop the write and
+    // `core.hooksPath` stops the hook, so each alone is enough, and a row that only runs readRunGit proves neither
+    const HOOKS_PATH = `core.hooksPath=${devNull}`;
+    /** GIT_GUARDS without the named guards (a `-c` flag goes with its value). */
+    const guardsWithout = (...dropped: string[]): string[] =>
+      GIT_GUARDS.filter((arg, i) => !dropped.includes(arg) && !(arg === '-c' && dropped.includes(GIT_GUARDS[i + 1] ?? '')));
+
+    it.each([
+      ['neither guard (the control: the hook runs)', [HOOKS_PATH, '--no-optional-locks'], false, true],
+      ['core.hooksPath alone', ['--no-optional-locks'], false, false],
+      ['the index-write guard alone', [HOOKS_PATH], true, false],
+    ])('%s', async (_name, dropped, keepsLockEnv, expectedMarker) => {
+      const t = await trapRepo();
+      const hooks = await realpath(await makeTempDir('sj-prov-hooks-'));
+      await writeFile(join(hooks, 'post-index-change'), `#!/bin/sh\ntouch "${t.marker}"\n`);
+      await chmod(join(hooks, 'post-index-change'), 0o755);
+      git(t.repo, 'config', 'core.hooksPath', hooks);
+      await restamp(t.repo);
+      const guarded = gitEnvFor(env);
+      if (!keepsLockEnv) delete guarded.GIT_OPTIONAL_LOCKS;
+
+      try {
+        execFileSync('git', [...guardsWithout(...dropped), 'status'], { cwd: t.repo, stdio: 'ignore', env: guarded });
+      } catch {
+        // the exit code is not what this looks at
+      }
+
+      expect(existsSync(t.marker)).toBe(expectedMarker);
+    });
   });
 
   it('a filter whose name cannot be passed with -c keeps the commit, runs no status and gives reason error', async () => {
@@ -378,9 +473,12 @@ describe('a repository whose config names commands', () => {
     expect(read).toEqual({ git: { commit: t.head, branch: 'main', dirty: null, changedFiles: null }, reason: 'error' });
   });
 
-  it('a partial clone does not fetch: no transport command of the repository runs', async () => {
-    // origin: a bare repository with one commit and uploadpack.allowFilter. repo: a clone with no checkout and no trees
-    // (the commit is there, its tree is not); then the config of repo names a command for the transport
+  /**
+   * origin: a bare repository with one commit and uploadpack.allowFilter. `partialClone(name)`: a clone with no checkout and no
+   * trees (the commit is there, its tree is not) whose config names a command for the transport; the command makes `marker`.
+   * A clone of its own for each call: a fetch that the first one makes would leave the tree in the second.
+   */
+  async function partialCloneFixture(): Promise<{ head: string; marker: string; partialClone: (name: string) => string }> {
     const source = await cleanRepo();
     const parent = await realpath(await makeTempDir('sj-prov-clone-'));
     const origin = join(parent, 'origin.git');
@@ -388,7 +486,6 @@ describe('a repository whose config names commands', () => {
     git(origin, 'config', 'uploadpack.allowFilter', 'true');
     const marker = join(parent, 'ran');
     const uploadpack = await script(`touch "${marker}"\nexec git upload-pack "$@"`);
-    // a clone of its own for each call: a fetch that the first one makes would leave the tree in the second
     const partialClone = (name: string): string => {
       const clone = join(parent, name);
       git(parent, 'clone', '-q', '--no-checkout', '--filter=tree:0', `file://${origin}`, clone);
@@ -396,17 +493,47 @@ describe('a repository whose config names commands', () => {
       git(clone, 'config', 'protocol.file.allow', 'always');
       return clone;
     };
+    return { head: source.head, marker, partialClone };
+  }
+
+  it('a partial clone does not fetch: no transport command of the repository runs', async () => {
+    const { head, marker, partialClone } = await partialCloneFixture();
 
     // positive control: plain `git status` fetches the missing tree and runs the command
     plainGit(partialClone('control'), ['status']);
     expect(existsSync(marker)).toBe(true);
     await rm(marker);
 
-    const repo = partialClone('repo');
-    const read = await readRunGit(repo, { env });
+    const read = await readRunGit(partialClone('repo'), { env });
 
     expect(existsSync(marker)).toBe(false);
-    expect(read).toMatchObject({ git: { commit: source.head, dirty: null }, reason: 'error' });
+    expect(read).toMatchObject({ git: { commit: head, dirty: null }, reason: 'error' });
+  });
+
+  // GIT_NO_LAZY_FETCH exists from git 2.45.1: this git stands for an older one, which ignores it, so only the `protocol` guards
+  // stand between the repository's transport command and `status`
+  it.skipIf(process.platform === 'win32').each([
+    ['with nothing in the environment of the caller', {}, ['status'], {}],
+    [
+      'with GIT_ALLOW_PROTOCOL=file in the environment of the caller (it overrides every protocol guard of git)',
+      { GIT_ALLOW_PROTOCOL: 'file' },
+      [...GIT_GUARDS, 'status'],
+      { GIT_ALLOW_PROTOCOL: 'file' },
+    ],
+  ])('on a git that ignores GIT_NO_LAZY_FETCH, a partial clone does not fetch %s', async (_name, caller, controlArgs, controlEnv) => {
+    const { head, marker, partialClone } = await partialCloneFixture();
+    const old = await binWith(`unset GIT_NO_LAZY_FETCH\nexec "${realGit()}" "$@"`);
+
+    // positive control: git with its guards (none, for the first row) and the same caller fetches the missing tree and runs the command
+    plainGit(partialClone('control'), controlArgs, { ...process.env, ...controlEnv });
+    expect(existsSync(marker)).toBe(true);
+    await rm(marker);
+
+    // the folder of the old git comes first, and the rest of PATH stays: the transport command of the repository needs `touch`
+    const read = await readRunGit(partialClone('repo'), { env: { ...env, PATH: `${old}${delimiter}${process.env.PATH}`, ...caller } });
+
+    expect(existsSync(marker)).toBe(false);
+    expect(read).toMatchObject({ git: { commit: head, dirty: null }, reason: 'error' });
   });
 });
 
