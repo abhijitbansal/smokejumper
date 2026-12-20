@@ -385,6 +385,23 @@ describe('review --tag (D334)', () => {
     expect(await readOptional(join(fx.dir, 'review', 'pack.json'))).toBeNull();
   });
 
+  it('exits 2 and says so when no route of a tagged spec is among the pages of the run', async () => {
+    const fx = await tagged();
+    await writeFile(join(fx.specsDir, 'ghost.md'), '---\nroute: /ghost\npurpose: A page the run never visited.\ntags: [orphan]\nstatus: approved\n---\n');
+
+    const r = await review(fx.cwd, [fx.dir, '--tag', 'orphan']);
+
+    expect(r).toEqual({ code: 2, stdout: '', stderr: `error: no page with a screenshot to review in ${fx.dir}: no route of a spec with --tag "orphan" is among the pages of the run\n` });
+    expect(await readOptional(join(fx.dir, 'review', 'pack.json'))).toBeNull();
+  });
+
+  it('a judge-only pack for a tag whose specs have no invariant to judge says which tag, not that the run has no judgeInputs', async () => {
+    const fx = await tagged();
+    const r = await review(fx.cwd, [fx.dir, '--judge-only', '--tag', 'support']);
+
+    expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: nothing to judge: no invariants to judge: none of the specs with --tag "support" is among the invariants this run could not judge\n' });
+  });
+
   it('exits 2 when the project has no config, so no spec could be loaded', async () => {
     const fx = await fixture({ config: false, specs: false });
     const r = await review(fx.cwd, [fx.dir, '--tag', 'shop']);

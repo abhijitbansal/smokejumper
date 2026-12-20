@@ -89,6 +89,8 @@ describe('run --tag selects specs', () => {
     ['--tag checkout', { tag: ['checkout'] }, null, ['a', 'b']],
     ['--tag checkout --tag admin (a union)', { tag: ['checkout', 'admin'] }, null, ['a', 'b', 'd']],
     ['--tag checkout --spec a (an intersection)', { tag: ['checkout'], spec: 'a' }, null, ['a']],
+    ['--tag checkout --spec b (the spec is narrower than the tag)', { tag: ['checkout'], spec: 'b' }, null, ['b']],
+    ['--tag checkout --spec "*" (the tag is narrower than the spec)', { tag: ['checkout'], spec: '*' }, null, ['a', 'b']],
     ['--tag admin --spec a (each matches a spec, together none)', { tag: ['admin'], spec: 'a' }, null, 2, 'error: --spec "a" and --tag "admin" select no spec together\n'],
     ['--tag nope (no spec carries it)', { tag: ['nope'] }, null, 2, 'error: --tag "nope" matches no spec. Tags in use: admin, checkout, payments\n'],
     ['--tag Checkout (not a tag)', { tag: ['Checkout'] }, null, 2, 'error: --tag "Checkout": a tag is lowercase letters, digits and "-", at most 32 characters\n'],

@@ -413,7 +413,11 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       ...(tagged === undefined ? {} : { taggedSpecs: tagged }),
     });
     // why there is no invariants section, when that is not a spec's reason: it goes to pack.md and the error, not to pack.json
-    const note = buildJudgeSection(scoped, dir, judge.specs).note;
+    // with --tag, the run's judgeInputs may all belong to other specs: the section's own note would say the run has none
+    const tagsLeftNone = tagged !== undefined && (linked.report.judgeInputs ?? []).length > 0 && (scoped.judgeInputs ?? []).length === 0;
+    const note = tagsLeftNone
+      ? `no invariants to judge: none of the specs with ${tags.map((t) => `--tag "${t}"`).join(' or ')} is among the invariants this run could not judge`
+      : buildJudgeSection(scoped, dir, judge.specs).note;
     if (judgeOnly && pack.invariants.length === 0) {
       const why = note !== undefined ? ` ${note}` : pack.notJudgeable.map((n) => `\n  ${plainLine(n.specId)} (${plainLine(n.route)}): ${plainLine(n.reason)}`).join('');
       return usageError(io, `nothing to judge:${why}`);
