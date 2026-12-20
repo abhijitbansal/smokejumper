@@ -13,6 +13,7 @@ import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
 import { runNameFrom } from './run-name';
 import { draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
+import { selectByTags, collectTag } from './spec-tags';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
 
 export interface PlanOptions extends PlanFlags {
@@ -28,6 +29,8 @@ export interface PlanOptions extends PlanFlags {
   routesFile?: string;
   /** write the pages of the specs that exist, for an agent to refresh them from (D333) */
   refresh?: boolean;
+  /** with --refresh: only the specs that carry one of these tags (repeatable, D334) */
+  tag?: string[];
   /** write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows) */
   format?: DraftFormat;
 }
@@ -99,7 +102,14 @@ async function runRefresh(routes: readonly string[], options: PlanOptions, io: I
     for (const message of errors) io.err(`error: ${message}\n`);
     return 2;
   }
-  const specs = requests.length === 0 ? setup.specs : [...selected.values()];
+  // --tag (D334): each tag must match a spec of the project; with routes, only the specs that both select are refreshed
+  const tags = options.tag ?? [];
+  const tagged = selectByTags(setup.specs, tags);
+  if ('error' in tagged) return fail(tagged.error);
+  const bySelection = requests.length === 0 ? setup.specs : [...selected.values()];
+  const carrying = new Set(tagged.specs.map((s) => s.id));
+  const specs = tags.length === 0 ? bySelection : bySelection.filter((s) => carrying.has(s.id));
+  if (tags.length > 0 && requests.length > 0 && specs.length === 0) return fail(`the routes and ${tags.map((t) => `--tag "${t}"`).join(' ')} select no spec together`);
   if (specs.length === 0) {
     io.err('plan --refresh: no spec to refresh; draft specs with plan --pack\n');
     return 0;
@@ -122,6 +132,7 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
       if (options.routesFile !== undefined) return fail('--routes-file only applies together with --pack: --refresh takes its routes as arguments');
       return runRefresh(routes, options, io, fail);
     }
+    if (options.tag !== undefined) return fail('--tag only applies together with --refresh');
     if (options.pack === true && options.ingest !== undefined) return fail('--pack and --ingest cannot be combined: --pack writes the evidence for an agent, --ingest reads the answer it wrote');
     if (options.pack === true && options.format !== undefined) return fail('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
     if (options.ingest !== undefined) {
@@ -219,6 +230,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--refresh', "write the pages of the specs that exist (or of the routes given) for an agent's own model to refresh them from (no model call here)")
     .option('--ingest <file>', "validate the drafts (or, for a --refresh pack, the spec updates) an agent wrote for a pack and write them")
     .option('--routes-file <file>', 'with --pack: a file with one route per line')
+    .option('--tag <tag>', 'with --refresh: only the specs that carry this tag (repeat it for more: any of them)', collectTag)
     .option('--run-id <name>', 'with --pack or --refresh: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
     .addOption(
       new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows)').choices([

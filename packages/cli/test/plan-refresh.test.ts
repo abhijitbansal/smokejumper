@@ -207,6 +207,49 @@ describe('plan --refresh flags', () => {
     expect(overridden.stderr).toContain('--run-id "../y"');
   });
 
+  it('plan --tag without --refresh exits 2, before anything is read', async () => {
+    // no config in this folder: the flag check comes before anything is read
+    const cwd = await makeTempDir('sj-plan-tag-flags-');
+
+    const r = await plan(cwd, ['/pricing', '--tag', 'shop']);
+
+    expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: --tag only applies together with --refresh\n' });
+  });
+
+  describe('plan --refresh --tag (D334)', () => {
+    const tagged = async (): Promise<Fixture> => {
+      const f = await project();
+      await writeFile(f.yamlPath, SPECS_YAML.replace('  status: draft\nabout:', '  tags: [shop]\n  status: draft\nabout:'));
+      await writeFile(f.mdPath, CONTACT_MD.replace('status: approved', 'tags: [support]\nstatus: approved'));
+      return f;
+    };
+
+    it('exits 2 for a tag no spec carries, naming the tags in use, before it asks the site anything', async () => {
+      const f = await tagged();
+
+      const r = await plan(f.cwd, ['--refresh', '--tag', 'nope']);
+
+      expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: --tag "nope" matches no spec. Tags in use: shop, support\n' });
+    });
+
+    it('exits 2 for a route and a tag that each match a spec and together none', async () => {
+      const f = await tagged();
+
+      const r = await plan(f.cwd, ['--refresh', '/pricing', '--tag', 'support']);
+
+      expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: the routes and --tag "support" select no spec together\n' });
+    });
+
+    it('is past the selection when the tag and the route meet in a spec (control for the two lines above)', async () => {
+      const f = await tagged();
+
+      const r = await plan(f.cwd, ['--refresh', '/pricing', '--tag', 'shop']);
+
+      // the site at 127.0.0.1:1 is not there, which is the next thing the command asks
+      expect(r.stderr).toContain('cannot reach');
+    });
+  });
+
   it('plan --refresh in a project with no spec says so and exits 0 without visiting anything', async () => {
     const cwd = await makeTempDir('sj-plan-refresh-empty-');
     await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);

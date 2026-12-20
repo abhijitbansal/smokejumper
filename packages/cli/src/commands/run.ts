@@ -15,6 +15,7 @@ import type { Io } from '../io';
 import { plainLine, redactTyped } from '../text';
 import { runNameFrom } from './run-name';
 import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
+import { collectTag, selectByTags } from './spec-tags';
 
 export interface RunOptions extends GlobalOptions {
   spec?: string;
@@ -30,7 +31,9 @@ export interface RunOptions extends GlobalOptions {
   changed?: boolean;
   base?: string;
   head?: string;
-  /** with --changed and --spec: exit 0 when the diff's affected specs are all left out by --spec */
+  /** only the specs that carry one of these tags (repeatable, D334); with --spec, only the specs both select */
+  tag?: string[];
+  /** with --changed and --spec or --tag: exit 0 when the diff's affected specs are all left out by them */
   allowEmpty?: boolean;
   /** file the run under `<runsDir>/<name>/` (also SMOKEJUMPER_RUN_ID) */
   runId?: string;
@@ -101,6 +104,22 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
         return 2;
       }
     }
+    // --tag (D334): each tag must match a spec of the project, and with --spec only the specs that both flags select run
+    const tags = options.tag ?? [];
+    if (tags.length > 0) {
+      const tagged = selectByTags(loaded.specs, tags);
+      if ('error' in tagged) {
+        io.err(`error: ${tagged.error}\n`);
+        return 2;
+      }
+      const carrying = new Set(tagged.specs.map((s) => s.id));
+      specs = specs.filter((s) => carrying.has(s.id));
+      if (specs.length === 0) {
+        const tagsNamed = tags.map((t) => `--tag "${t}"`).join(' ');
+        io.err(`error: ${options.spec === undefined ? tagsNamed : `--spec "${plainLine(options.spec)}" and ${tagsNamed}`} select no spec together\n`);
+        return 2;
+      }
+    }
     // A project that has just run init has no spec. A plain run then has nothing to run, which is an error; the
     // pull request check (--changed) is told below, once the diff is known, whether a new page needs a draft.
     if (specs.length === 0 && !options.changed) {
@@ -122,9 +141,9 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
         io.err('error: --changed needs --base <ref> (the git ref the change is compared with, such as origin/main)\n');
         return 2;
       }
-      // --allow-empty excuses a --spec that leaves out every affected spec; without --spec it would do nothing, quietly
-      if (options.allowEmpty && options.spec === undefined) {
-        io.err('error: --allow-empty only applies together with --spec\n');
+      // --allow-empty excuses a --spec or --tag that leaves out every affected spec; without either it would do nothing, quietly
+      if (options.allowEmpty && options.spec === undefined && tags.length === 0) {
+        io.err('error: --allow-empty only applies together with --spec or --tag\n');
         return 2;
       }
       const impact = await computeImpact({
@@ -150,16 +169,19 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
       }
       const affected = new Set(impact.affected);
       const selected = specs.filter((s) => affected.has(s.id));
-      // The diff affects specs and --spec leaves every one of them out: nothing would run, and a quiet
+      // The diff affects specs and --spec or --tag leaves every one of them out: nothing would run, and a quiet
       // PASS would read as "checked". Exit 2 unless the caller said an empty run is fine.
-      if (selected.length === 0 && options.spec !== undefined && impact.affected.length > 0) {
-        const line = `impact: ${plural(impact.affected.length, 'spec')} affected, none selected by --spec ${options.spec}\n`;
+      if (selected.length === 0 && (options.spec !== undefined || tags.length > 0) && impact.affected.length > 0) {
+        const flags = [...(options.spec !== undefined ? [`--spec ${options.spec}`] : []), ...tags.map((t) => `--tag ${t}`)].join(' ');
+        const line = `impact: ${plural(impact.affected.length, 'spec')} affected, none selected by ${flags}\n`;
         if (options.allowEmpty) {
           if (!options.quiet) io.err(line);
           return 0;
         }
         io.err(line);
-        io.err('error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that --spec leaves out, or change --spec\n');
+        const both = options.spec !== undefined && tags.length > 0;
+        const names = options.spec === undefined ? '--tag' : both ? '--spec and --tag' : '--spec';
+        io.err(`error: nothing to run. Pass --allow-empty to exit 0 when the diff affects specs that ${names} ${both ? 'leave' : 'leaves'} out, or change ${both ? '--spec or --tag' : names}\n`);
         return 2;
       }
       if (!options.quiet) printImpact(io, impact, loaded.specs.length, config.framework);
@@ -206,6 +228,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .command('run')
     .description('run code checks, flows and the advisory judge for the specs in the config')
     .option('--spec <glob>', 'only specs whose id or file matches this glob')
+    .option('--tag <tag>', 'only specs that carry this tag (repeat it for more: a spec with any of them runs; with --spec, a spec must match both)', collectTag)
     .option('--base-url <url>', 'override baseURL from the config')
     .option('--dev-server', 'the target is a dev server: duplicate requests do not gate, the perf audits that measure the build are skipped, and the security check does not ask for a CSP or HSTS, a slow page or request only warns')
     .option('--lighthouse', 'run Lighthouse on each route after the checks; needs the lighthouse package; never gates')
@@ -215,7 +238,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--changed', 'run only the specs the git diff affects (needs --base)')
     .option('--base <ref>', 'with --changed: the git ref the change is compared with')
     .option('--head <ref>', 'with --changed: the git ref with the change (default: HEAD plus the working tree)')
-    .option('--allow-empty', 'with --changed and --spec: exit 0, not 2, when --spec leaves out every affected spec')
+    .option('--allow-empty', 'with --changed and --spec or --tag: exit 0, not 2, when they leave out every affected spec')
     .option('--run-id <name>', 'file this run under <runsDir>/<name>/, a named group of runs (also SMOKEJUMPER_RUN_ID)')
     .action(async (_opts: RunOptions, cmd: Command) => {
       setCode(await runRun(cmd.optsWithGlobals<RunOptions>(), io));

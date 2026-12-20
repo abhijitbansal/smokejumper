@@ -320,6 +320,89 @@ describe('review --no-spec-refresh', () => {
   });
 });
 
+describe('review --tag (D334)', () => {
+  const judgeInput = (specId: string) => ({ specId, route: `/${specId}`, url: `http://localhost:3100/${specId}`, viewport: 1440, screenshot: `screenshots/${specId}@1440.png`, snapshot: `snapshots/${specId}@1440.yml`, reason: 'no model' as const });
+  const idsOf = (rows: Array<{ specId: string }>): string[] => rows.map((r) => r.specId);
+
+  /** The fixture of this file, with `pricing` tagged shop, `contact` tagged support and `about` tagged nothing; `pricing` and `about` have invariants to judge. */
+  async function tagged(): Promise<Fixture> {
+    const fx = await fixture({ report: { judgeInputs: [judgeInput('pricing'), judgeInput('about')] } });
+    await writeFile(fx.yamlPath, SPECS_YAML.replace('  status: draft\nabout:', '  tags: [shop]\n  status: draft\nabout:').replace('Who we are', 'Who we are\n  invariants:\n    - The page names the company'));
+    await writeFile(fx.mdPath, CONTACT_MD.replace('status: approved', 'tags: [support]\nstatus: approved'));
+    return fx;
+  }
+
+  it('packs only the routes of the tagged specs, chosen before --max-pages cuts the list', async () => {
+    const fx = await tagged();
+
+    expect((await review(fx.cwd, [fx.dir, '--tag', 'shop', '--max-pages', '1'])).code).toBe(0);
+
+    const pack = await packJson(fx);
+    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/pricing']);
+    expect(pack.leftOutRoutes).toEqual([]);
+    expect(idsOf(pack.refreshable)).toEqual(['pricing']);
+    expect(idsOf(pack.invariants)).toEqual(['pricing']);
+    expect(pack.notJudgeable).toEqual([]);
+    const md = await packMd(fx);
+    expect(md).toContain('## `/pricing`');
+    expect(md).not.toContain('## `/about`');
+  });
+
+  it('control: without --tag the same --max-pages keeps the first route in string order, and every spec is offered', async () => {
+    const fx = await tagged();
+
+    expect((await review(fx.cwd, [fx.dir, '--max-pages', '1'])).code).toBe(0);
+
+    const pack = await packJson(fx);
+    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/about']);
+    expect(pack.leftOutRoutes).toEqual(['/contact', '/pricing']);
+    expect(idsOf(pack.invariants)).toEqual(['about', 'pricing']);
+  });
+
+  it('several --tag are a union', async () => {
+    const fx = await tagged();
+
+    expect((await review(fx.cwd, [fx.dir, '--tag', 'shop', '--tag', 'support'])).code).toBe(0);
+
+    const pack = await packJson(fx);
+    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/contact', '/pricing']);
+    expect(idsOf(pack.refreshable)).toEqual(['contact', 'pricing']);
+  });
+
+  it('a judge-only pack keeps only the invariants of the tagged specs', async () => {
+    const fx = await tagged();
+
+    expect((await review(fx.cwd, [fx.dir, '--judge-only', '--tag', 'shop'])).code).toBe(0);
+
+    expect(idsOf((await packJson(fx)).invariants)).toEqual(['pricing']);
+  });
+
+  it('a tag no spec carries exits 2 with the tags in use, and writes no pack', async () => {
+    const fx = await tagged();
+    const r = await review(fx.cwd, [fx.dir, '--tag', 'nope']);
+
+    expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: --tag "nope" matches no spec. Tags in use: shop, support\n' });
+    expect(await readOptional(join(fx.dir, 'review', 'pack.json'))).toBeNull();
+  });
+
+  it('exits 2 when the project has no config, so no spec could be loaded', async () => {
+    const fx = await fixture({ config: false, specs: false });
+    const r = await review(fx.cwd, [fx.dir, '--tag', 'shop']);
+
+    expect(r).toEqual({ code: 2, stdout: '', stderr: 'error: --tag needs the specs of the project, and none could be loaded\n' });
+  });
+
+  it.each([
+    ['--ingest', ['--ingest', 'a.json'], 'error: --tag cannot be used with --ingest\n'],
+    ['--not-run', ['--not-run', 'declined'], 'error: --not-run cannot be used with --tag\n'],
+  ])('exits 2 together with %s', async (_flag, args, message) => {
+    const fx = await tagged();
+    const r = await review(fx.cwd, [fx.dir, ...args, '--tag', 'shop']);
+
+    expect(r).toEqual({ code: 2, stdout: '', stderr: message });
+  });
+});
+
 describe('the pack loads the project config and specs on every run', () => {
   const BROKEN = '---\nroute: [unclosed\n---\nbody\n';
 

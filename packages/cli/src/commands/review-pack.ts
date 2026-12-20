@@ -74,6 +74,11 @@ export interface PackOptions {
   judgeOnly?: boolean;
   /** how many URLs of one route to offer, 1 to 5 (default 1) */
   variants?: number;
+  /**
+   * `--tag` (D334): the specs that carry a tag. The pack then offers only the routes of these specs, chosen before `maxPages` cuts
+   * the list, and only these specs for refresh. The caller scopes `report.judgeInputs` to them for the invariants.
+   */
+  taggedSpecs?: readonly Spec[];
 }
 
 type Page = Report['pages'][number];
@@ -232,8 +237,9 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const variants = opts.variants ?? 1;
   const reviewable: ReviewRoute[] = [];
   const notReviewable: ReviewPack['notReviewable'] = [];
+  const taggedRoutes = opts.taggedSpecs === undefined ? undefined : new Set(opts.taggedSpecs.map((s) => s.frontmatter.route));
   // a judge-only pack has no routes to review: only the invariants
-  for (const route of opts.judgeOnly ? [] : orderRoutesForReview(report)) {
+  for (const route of opts.judgeOnly ? [] : orderRoutesForReview(report).filter((r) => taggedRoutes === undefined || taggedRoutes.has(r))) {
     const routePages = (byRoute.get(route) ?? []).sort((a, b) => a.viewport - b.viewport);
     const shots = routePages.filter((p) => widths.includes(p.viewport) && p.screenshot !== undefined && p.landed !== true);
     if (shots.length === 0) {
@@ -269,7 +275,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const kept = reviewable.slice(0, opts.maxPages);
   // a crawl visits URLs that stand for a route (`/p/1` for `/p/[id]`), and a judge-only pack reviews no route: neither offers a spec
   const refresh = opts.refresh !== false && !opts.judgeOnly && report.run.mode !== 'crawl' && opts.specs != null && opts.specsDir !== undefined;
-  const refreshable = refresh ? offeredSpecs(opts.specs ?? [], new Set(kept.map((r) => r.route))) : [];
+  const refreshable = refresh ? offeredSpecs(opts.taggedSpecs ?? opts.specs ?? [], new Set(kept.map((r) => r.route))) : [];
   return {
     schemaVersion: 1,
     runDir: absDir,

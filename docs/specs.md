@@ -51,7 +51,7 @@ How much a break on this route matters to the business: `high`, `normal` or `low
 
 ### `tags`
 
-Free labels to group routes in the report, for example `[checkout, payments]`. At most 10; each tag is lowercase letters, digits and `-`, 1 to 32 characters, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]{0,31}$/`); no tag twice. The error names the tag and the rule: `tags.0: a tag is lowercase letters, digits and "-", ...`, `tags.1: tag "a" is listed twice`, `tags: at most 10 tags`. A person or an AI refresh writes them; no check reads them.
+Free labels to group routes in the report, for example `[checkout, payments]`. At most 10; each tag is lowercase letters, digits and `-`, 1 to 32 characters, starting with a letter or digit (`/^[a-z0-9][a-z0-9-]{0,31}$/`); no tag twice. The error names the tag and the rule: `tags.0: a tag is lowercase letters, digits and "-", ...`, `tags.1: tag "a" is listed twice`, `tags: at most 10 tags`. A person or an AI refresh writes them; no check reads them. `--tag` selects specs by them (D334): `smokejumper run --tag checkout` runs the specs that carry `checkout`, `smokejumper review --tag checkout` packs only their routes, and `smokejumper plan --refresh --tag checkout` refreshes only them. Several `--tag` are a union, a tag that no spec carries is an error that lists the tags in use, and `--spec` with `--tag` is an intersection ([cli.md](cli.md#run)).
 
 ### `reviewed`
 
@@ -242,11 +242,11 @@ Only these keys carry a mark: `route`, `url`, `purpose`, `summary`, `criticality
 
 A spec describes a page, and the page changes. The AI review (D332, [review.md](review.md#spec-updates)) can bring a spec back in line with what an agent saw on the page. The loop:
 
-1. `smokejumper review` writes a pack that offers the specs of the routes it covers.
+1. `smokejumper review` writes a pack that offers the specs of the routes it covers. With `--tag <tag>` it covers only the routes of the specs that carry a tag, and offers only those specs.
 2. The agent's answer carries a `specUpdates` list, and `smokejumper review --ingest` applies what may be applied without you and writes the rest to `spec-proposals.json` in the run folder.
 3. `smokejumper spec proposals` shows each proposal as now and proposed, and `smokejumper spec accept` applies the ones you say yes to ([review.md](review.md#reading-and-accepting-a-proposal)). A proposal you do not accept is never applied.
 
-**On demand: `plan --refresh`.** The review refreshes the specs of the routes it looked at. `smokejumper plan --refresh [route...]` (D333, [cli.md](cli.md#plan)) does the same for specs that no review covered: it makes its own browser run, packs the page of each spec (every spec, or the ones that cover the routes you name) and writes no spec. The agent answers with `specUpdates` and `smokejumper plan --ingest` applies them by the rules below and writes the proposals to `spec-proposals.json` in the run folder of the pack, where `smokejumper spec proposals` reads them. The `reviewed` day of an update is the day the pack was written. A spec that needs a sign-in (`auth`), whose page did not load or that is past `crawl.maxPages` is listed in the pack as not refreshable and left alone; the ingest never writes a new spec.
+**On demand: `plan --refresh`.** The review refreshes the specs of the routes it looked at. `smokejumper plan --refresh [route...]` (D333, [cli.md](cli.md#plan)) does the same for specs that no review covered: it makes its own browser run, packs the page of each spec (every spec, or the ones that cover the routes you name; `--tag <tag>` keeps only the specs that carry a tag) and writes no spec. The agent answers with `specUpdates` and `smokejumper plan --ingest` applies them by the rules below and writes the proposals to `spec-proposals.json` in the run folder of the pack, where `smokejumper spec proposals` reads them. The `reviewed` day of an update is the day the pack was written. A spec that needs a sign-in (`auth`), whose page did not load or that is past `crawl.maxPages` is listed in the pack as not refreshable and left alone; the ingest never writes a new spec.
 
 **What a refresh may change.** Only `purpose`, `summary`, `flows`, `invariants`, `criticality`, `tags` and the `reviewed` stamp. Every other key (`route`, `url`, `sources`, `auth`, `viewports`, `checks`, `budgets`, `status`, the notes and the body) is never changed, by a refresh or by an accept: an approved spec stays approved and a draft stays a draft.
 

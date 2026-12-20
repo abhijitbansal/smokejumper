@@ -15,6 +15,7 @@ import { readPackedRefresh, refreshSpecs } from './review-refresh';
 import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { guarded, type GlobalOptions } from './shared';
+import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema, validateSpecUpdates } from './spec-refresh-answer';
 import { PROPOSALS_FILE, readSpecMarks } from './spec-refresh-write';
 
@@ -25,6 +26,8 @@ export interface ReviewOptions extends GlobalOptions {
   judgeOnly?: boolean;
   variants?: string;
   notRun?: string;
+  /** a pack of the specs that carry one of these tags only (repeatable, D334) */
+  tag?: string[];
   /** commander's key for `--no-spec-refresh`: `true` unless the flag was given */
   specRefresh?: boolean;
 }
@@ -316,7 +319,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     let variants = 1;
     if (options.notRun !== undefined) {
       if (!isNotRunReason(options.notRun)) flagProblems.push(`--not-run "${plainLine(options.notRun)}": accepted reasons: ${NOT_RUN_REASONS.join(', ')}`);
-      const shaping = [['--ingest', options.ingest], ['--judge-only', options.judgeOnly === true ? 'set' : undefined], ['--variants', options.variants], ['--max-pages', options.maxPages], ['--widths', options.widths], ['--no-spec-refresh', options.specRefresh === false ? 'set' : undefined]] as const;
+      const shaping = [['--ingest', options.ingest], ['--judge-only', options.judgeOnly === true ? 'set' : undefined], ['--variants', options.variants], ['--max-pages', options.maxPages], ['--widths', options.widths], ['--no-spec-refresh', options.specRefresh === false ? 'set' : undefined], ['--tag', options.tag === undefined ? undefined : 'set']] as const;
       for (const [flag, value] of shaping) {
         if (value !== undefined) flagProblems.push(`--not-run cannot be used with ${flag}`);
       }
@@ -331,6 +334,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       }
       if (options.variants !== undefined) flagProblems.push('--variants cannot be used with --ingest');
       if (options.specRefresh === false) flagProblems.push('--no-spec-refresh cannot be used with --ingest');
+      if (options.tag !== undefined) flagProblems.push('--tag cannot be used with --ingest');
     } else {
       if (options.variants !== undefined) {
         if (!/^\d+$/.test(options.variants) || Number(options.variants) < 1 || Number(options.variants) > MAX_VARIANTS) {
@@ -384,8 +388,20 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     // pack and a crawl offer none, and with --no-spec-refresh a run with no judgeInputs reads no config at all
     const judging = (report.judgeInputs ?? []).length > 0;
     const refreshing = options.specRefresh !== false && !judgeOnly && report.run.mode !== 'crawl';
-    const judge: PackSpecs = judging || refreshing ? await loadPackSpecs(io, options, judging) : { specs: null, configPath: null };
-    const pack = buildReviewPack(linked.report, dir, {
+    const tags = options.tag ?? [];
+    const judge: PackSpecs = judging || refreshing || tags.length > 0 ? await loadPackSpecs(io, options, judging) : { specs: null, configPath: null };
+    // --tag (D334): the pack holds only the specs that carry a tag, so it needs the project's specs
+    let tagged: Spec[] | undefined;
+    if (tags.length > 0) {
+      if (judge.specs === null) return usageError(io, '--tag needs the specs of the project, and none could be loaded');
+      const selected = selectByTags(judge.specs, tags);
+      if ('error' in selected) return usageError(io, selected.error);
+      tagged = selected.specs;
+    }
+    const taggedIds = new Set((tagged ?? []).map((s) => s.id));
+    // the invariants to judge are those of the tagged specs; the cap of 200 then counts only them
+    const scoped: Report = tagged === undefined || linked.report.judgeInputs === undefined ? linked.report : { ...linked.report, judgeInputs: linked.report.judgeInputs.filter((i) => taggedIds.has(i.specId)) };
+    const pack = buildReviewPack(scoped, dir, {
       maxPages,
       variants,
       ...(widths ? { widths } : {}),
@@ -394,16 +410,18 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       ...(judge.specsDir === undefined ? {} : { specsDir: judge.specsDir }),
       refresh: refreshing,
       judgeOnly,
+      ...(tagged === undefined ? {} : { taggedSpecs: tagged }),
     });
     // why there is no invariants section, when that is not a spec's reason: it goes to pack.md and the error, not to pack.json
-    const note = buildJudgeSection(linked.report, dir, judge.specs).note;
+    const note = buildJudgeSection(scoped, dir, judge.specs).note;
     if (judgeOnly && pack.invariants.length === 0) {
       const why = note !== undefined ? ` ${note}` : pack.notJudgeable.map((n) => `\n  ${plainLine(n.specId)} (${plainLine(n.route)}): ${plainLine(n.reason)}`).join('');
       return usageError(io, `nothing to judge:${why}`);
     }
     if (!judgeOnly && pack.routes.length === 0) {
       const why = pack.notReviewable.map((n) => `\n  ${plainLine(n.route)}: ${plainLine(n.reason)}`).join('');
-      return usageError(io, `no page with a screenshot to review in ${dir}${why}`);
+      const none = tags.length > 0 && why === '' ? `: no route of a spec with ${tags.map((t) => `--tag "${t}"`).join(' or ')} is among the pages of the run` : '';
+      return usageError(io, `no page with a screenshot to review in ${dir}${none}${why}`);
     }
 
     // the marks say which fields of an offered draft are the user's, for the section of pack.md; they are not part of pack.json
@@ -439,6 +457,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--ingest <file>', "attach an agent's answer file to the run's report as an advisory review (replaces an earlier one), instead of writing a pack")
     .option('--not-run <reason>', `record why no AI review ran (${NOT_RUN_REASONS.join(' or ')}) in the run's report, instead of writing a pack`)
     .option('--no-spec-refresh', 'offer no spec to refresh in the pack, so an answer that updates a spec is refused')
+    .option('--tag <tag>', 'pack only the routes and invariants of the specs that carry this tag, and offer only those specs to refresh (repeat it for more: any of them)', collectTag)
     .action(async (run: string | undefined, _opts: ReviewOptions, cmd: Command) => {
       setCode(await runReview(run, cmd.optsWithGlobals<ReviewOptions>(), io));
     });

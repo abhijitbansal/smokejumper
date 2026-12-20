@@ -493,6 +493,21 @@ describe('plan --pack', () => {
       expect(none.stderr).toContain('error: no spec covers /nope; draft one with plan --pack');
     });
 
+    it('--tag packs only the specs that carry a tag, and several tags are a union (D334)', async () => {
+      // a project per run: `runDirOf` reads the one run directory of a project
+      const packedWith = async (tags: string[]): Promise<string[]> => {
+        const cwd = await refreshProject();
+        await writeFile(join(cwd, 'smokejumper', 'specs', 'about.md'), ABOUT.replace('status: approved', 'tags: [company]\nstatus: approved'));
+        await writeFile(join(cwd, 'smokejumper', 'specs', 'product.md'), PRODUCT.replace('status: draft', 'tags: [shop]\nstatus: draft'));
+        expect((await runCli(['plan', '--refresh', ...tags.flatMap((t) => ['--tag', t])], { cwd })).code).toBe(0);
+        const pack = await readJson(join(await runDirOf(cwd), 'plan', 'pack.json'));
+        return pack.refreshable.map((s: { specId: string }) => s.specId);
+      };
+
+      expect(await packedWith(['company'])).toEqual(['about']);
+      expect(await packedWith(['company', 'shop'])).toEqual(['about', 'product']);
+    });
+
     it('writes no pack and exits 2 when no spec can be read', async () => {
       const cwd = await tempProject({ 'smokejumper.config.ts': config(), 'smokejumper/specs/gone.md': GONE }, { linkCli: true });
 

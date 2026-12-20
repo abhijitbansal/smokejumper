@@ -197,6 +197,8 @@ run code checks, flows and the advisory judge for the specs in the config
 
 Options:
   --spec <glob>     only specs whose id or file matches this glob
+  --tag <tag>       only specs that carry this tag (repeat it for more: a spec
+                    with any of them runs; with --spec, a spec must match both)
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     the perf audits that measure the build are skipped, and the
@@ -212,8 +214,8 @@ Options:
   --base <ref>      with --changed: the git ref the change is compared with
   --head <ref>      with --changed: the git ref with the change (default: HEAD
                     plus the working tree)
-  --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
-                    out every affected spec
+  --allow-empty     with --changed and --spec or --tag: exit 0, not 2, when they
+                    leave out every affected spec
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
@@ -310,6 +312,9 @@ Options:
                       the run's report, instead of writing a pack
   --no-spec-refresh   offer no spec to refresh in the pack, so an answer that
                       updates a spec is refused
+  --tag <tag>         pack only the routes and invariants of the specs that
+                      carry this tag, and offer only those specs to refresh
+                      (repeat it for more: any of them)
   -h, --help          display help for command
 ```
 
@@ -368,6 +373,8 @@ Options:
   --ingest <file>       validate the drafts (or, for a --refresh pack, the spec
                         updates) an agent wrote for a pack and write them
   --routes-file <file>  with --pack: a file with one route per line
+  --tag <tag>           with --refresh: only the specs that carry this tag
+                        (repeat it for more: any of them)
   --run-id <name>       with --pack or --refresh: file the pack run under
                         <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)
   --format <format>     write every draft as a .md file or as an entry of
