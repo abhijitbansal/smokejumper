@@ -861,6 +861,20 @@ describe('logLine: what a line can hold is what the type allows, at run time too
     expect(withOs.os).toEqual({ platform: 'linux', release: '6.1', arch: 'x64' });
   });
 
+  it.each([
+    ['a count of 2 is kept', 2, { notCompared: 2 }],
+    ['a count of 1 is kept', 1, { notCompared: 1 }],
+    ['0 is left out (the report never holds it)', 0, {}],
+    ['a negative count is left out', -1, {}],
+    ['a fraction is left out', 1.5, {}],
+    ['a text is left out', '2', {}],
+    ['NaN is left out', Number.NaN, {}],
+  ] as const)('the run event keeps git.notCompared only as a positive whole number: %s', (_label, value, extra) => {
+    const run = SAMPLES[1] as Extract<LogEvent, { event: 'run' }>;
+    const line = JSON.parse(logLine({ ...run, git: { ...run.git!, dirty: true, changedFiles: 1, notCompared: value as number } }, 0)) as { git: object };
+    expect(line.git).toEqual({ commit: 'abc', branch: 'main', dirty: true, changedFiles: 1, ...extra });
+  });
+
   it('leaves out an optional field that is not set, and keeps the one that is', () => {
     const base = { event: 'run', runId: RUN_ID, runRef: 'ref', runDir: '/r', mode: 'run', baseURL: 'http://localhost:3100/', git: null } as const;
     expect(keysOf(logLine(base, 0))).not.toContain('gitReason');

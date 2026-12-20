@@ -92,6 +92,8 @@ export function pickEvent(e: LogEvent): LogEvent | null {
           commit: str(git['commit']), branch: typeof git['branch'] === 'string' ? git['branch'] : null,
           dirty: typeof git['dirty'] === 'boolean' ? git['dirty'] : null,
           changedFiles: typeof git['changedFiles'] === 'number' && Number.isFinite(git['changedFiles']) ? git['changedFiles'] : null,
+          // the count of git-lfs files left out of `changedFiles`: a positive whole number, as the report holds it, or absent
+          ...(typeof git['notCompared'] === 'number' && Number.isInteger(git['notCompared']) && git['notCompared'] >= 1 ? { notCompared: git['notCompared'] } : {}),
         },
         ...(f['gitReason'] === undefined ? {} : { gitReason: str(f['gitReason']) as GitReason }),
       };
