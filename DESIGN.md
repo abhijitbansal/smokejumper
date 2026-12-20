@@ -130,7 +130,7 @@ components:
 
 # Design System: smokejumper report.html
 
-Scope: this system covers one surface, the generated `report.html` (renderer in `packages/report/src/html/`). smokejumper has no other UI. It records the direction picked by the owner on 2026-12-20 (D320), which the 0.3 rebuild builds in `theme.ts`, `css.ts` and the tab modules. Where this file and an older build disagree, this file is the target.
+Scope: this system covers one surface, the generated `report.html` (renderer in `packages/report/src/html/`). smokejumper has no other UI. It records the direction picked on 2026-12-20 (D320: recorded as the owner's pick, not yet confirmed against the measured fold), which the 0.3 rebuild builds in `theme.ts`, `css.ts` and the tab modules. Where this file and an older build disagree, this file is the target.
 
 ## Overview
 
@@ -202,11 +202,11 @@ Tabular figures on for the whole page. Body is 1rem / 1.45.
 
 One centred column, max width 1100px, side padding 40px (16px at 720px and below). The masthead is centred: the brand, an italic run line (hidden at 720px and below), then a 3px double ink rule. The tab strip is centred under a 1px line (it scrolls sideways on a phone). Under the tabs, the legend of the four levels, then the active section.
 
-The Overview is a `stack`: the health block (headline, counts, the speed line and the AI line), the fix list (4 shown, then "Show N more on Findings"), the issues by kind and by route side by side from 720px, the secret callout, and then limits, AI status and run details in a row of three. On a Passed run with a leaked secret the callout is lifted above the fix list, so it is above the fold. Findings are `cards`, one per finding, in a grid of 22rem-wide columns. Performance is a `table` (the vitals as bordered cells, the slow rules and the tips below). Routes: problem routes first as rows with a width mark per screen size and a 180px thumbnail, clean routes folded.
+The Overview is a `stack`: the health block (headline, counts, the speed line and the AI line), the fix list (4 shown, then "Show N more on Findings"), the issues by kind and by route side by side from 720px, the secret callout, and then limits, AI status and run details in a row of three. On a Passed run with a leaked secret the callout is lifted above the fix list. Measured on the M3 mock, that puts its bottom at 736px on 1280x800 (inside the fold) and at 915px on 390x844 (outside it, 71px over); the phone rule below is what brings it to 828px (D320 (8)). Findings are `cards`, one per finding, in a grid of 22rem-wide columns. Performance is a `table` (the vitals as bordered cells, the slow rules and the tips below). Routes: problem routes first as rows with a width mark per screen size and a 180px thumbnail, clean routes folded.
 
-Tables sit in a scroll box that scrolls sideways inside itself, so the page never scrolls sideways. A long URL or selector breaks anywhere; a word in a table cell does not.
+Tables sit in a scroll box that scrolls sideways inside itself, so the page never scrolls sideways. A long URL or selector breaks anywhere; a word in a table cell does not. The M3 mock broke this rule: its issues-by-kind table is 453px wide at 390px, in no scroll box, so the mock page scrolled sideways (measured); the rebuild must not.
 
-**Phone (max-width 720px):** one column; the run line is hidden; the legend turns into its short form, one level per line; the headline and the verdict icon shrink; the Overview blocks stack.
+**Phone (max-width 720px):** one column; the run line is hidden; the legend is the four level chips (icon and word) in two columns with the AI item on its own row, and no line of meaning; the secret callout lists one route (the others are on Findings, one link away); the headline and the verdict icon shrink; the Overview blocks stack. The picked mock used one level per line with a short line each; measured at 390x844 that leaves the first fix at 858px and the callout at 915px, over the 844px fold, so this rule replaces it (D320 (8)). The cold read was not run on the new phone legend.
 
 **Print:** every tab shows, stacked with its title; hints, the glossary, the tab strip and the copy buttons are hidden. A closed `<details>` hint does not print.
 
@@ -225,7 +225,7 @@ Square. Every box has a 0 radius: cards, callouts, controls, thumbnails, badges.
 ## Components
 
 ### Level chip and legend
-The icon, then the word, in the level colour (ink in the legend). The legend is a wrapping row on a desktop and one level per line on a phone, each with one short line of meaning.
+The icon, then the word, in the level colour (ink in the legend). The legend is a wrapping row on a desktop, each level with its line of meaning, and on a phone the four chips in two columns with no line of meaning (see Layout, Phone).
 
 ### Verdict
 The icon and the small uppercase word, then the headline. Failed, Passed and Incomplete take their own colour.
@@ -258,7 +258,7 @@ Collapsed borders, 1px line rules, muted column heads (700, 0.8rem), figure face
 - **Do** keep the page one offline file: inline CSS, one inline script allowed by its sha256 in the CSP, `img-src 'self' file: data:`, no network.
 - **Do** keep every section readable with no script, and every section visible in print.
 - **Do** escape all tested-page text, and link evidence only when `isRunPath` accepts its path.
-- **Do** put the verdict and the first fix above the fold at 1280x800 and at 390x844.
+- **Do** put the verdict and the first fix above the fold at 1280x800 and at 390x844 (on a Passed run with a leaked secret, the verdict and the callout). Met by the M3 mock at 1280x800 (measured); at 390x844 it is met only with the phone rule of Layout (measured on a CSS probe of the mock, not on a built page; Task 15's fold test is the check).
 
 ### Don't:
 - **Don't** use a radius, a shadow, a blur, a transition, an animation or a decorative gradient.
