@@ -34,6 +34,11 @@ const STRINGS: Record<string, string> = {
   'shell.legendShort.look': 'Low importance',
   'shell.legendShort.ignored': 'Hidden by config',
   'shell.legendAi': 'AI: written by a model, advisory, never fails the run.',
+  'shell.scanned': 'Scanned',
+  'shell.scannedNone': 'not recorded',
+  'shell.runReference': 'Run reference',
+  'shell.command': 'Command',
+  'shell.modeToggle': 'Night mode',
   'shell.tab.reviewNotRun': 'not run',
   'shell.tab.anomaliesNothingOdd': 'nothing odd',
   'shell.tab.anomaliesNotComputed': 'not computed',
@@ -271,6 +276,19 @@ const STRINGS: Record<string, string> = {
 
 /** Every function of COPY: its path, a call with the samples of copy.md, and the sentence it must give. */
 const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expected: string]> = [
+  // the stats line of the header: the numbers of the run, one name per thing
+  ['shell.stat.urls', () => COPY.shell.stat.urls(1), '1 URL visited'],
+  ['shell.stat.urls', () => COPY.shell.stat.urls(60), '60 URLs visited'],
+  ['shell.stat.routes', () => COPY.shell.stat.routes(1), '1 route'],
+  ['shell.stat.routes', () => COPY.shell.stat.routes(35), '35 routes'],
+  ['shell.stat.widths', () => COPY.shell.stat.widths(1), '1 screen size'],
+  ['shell.stat.widths', () => COPY.shell.stat.widths(3), '3 screen sizes'],
+  ['shell.stat.checks', () => COPY.shell.stat.checks(1), '1 check'],
+  ['shell.stat.checks', () => COPY.shell.stat.checks(105), '105 checks'],
+  ['shell.stat.must', () => COPY.shell.stat.must(0), '0 Must fix'],
+  ['shell.stat.must', () => COPY.shell.stat.must(4), '4 Must fix'],
+  ['shell.stat.should', () => COPY.shell.stat.should(2), '2 Should fix'],
+  ['shell.stat.took', () => COPY.shell.stat.took('1m 48s'), 'took 1m 48s'],
   ['shell.tab.findings', () => COPY.shell.tab.findings(9), '9 must fix'],
   ['shell.tab.routes', () => COPY.shell.tab.routes(35), '35 routes'],
   ['shell.tab.routes', () => COPY.shell.tab.routes(1), '1 route'],

@@ -52,19 +52,25 @@ describe('rendered HTML report', () => {
     }
   });
 
-  it('follows prefers-color-scheme: a dark page background in dark mode, a light one otherwise', async () => {
-    const brightness = async (scheme: 'light' | 'dark'): Promise<number> => {
-      const { page, close } = await openFixture(375, scheme);
+  // Day is the default whatever the computer prefers (owner, 2026-12-20); Night is the reader's own choice, kept in localStorage
+  it('is a light page by default on a light and on a dark computer, and a dark page once Night is chosen', async () => {
+    const brightness = async (scheme: 'light' | 'dark', storedMode?: 'night'): Promise<number> => {
+      const context = await browser.newContext({ viewport: { width: 375, height: PHONE_HEIGHT }, colorScheme: scheme });
+      await blockNonLoopback(context);
+      if (storedMode !== undefined) await context.addInitScript((m) => { localStorage.setItem('sj-report-mode', m); }, storedMode);
       try {
+        const page = await context.newPage();
+        await page.goto(`${fixtureServer.url}/report.html`);
         return await page.evaluate(() => {
           const [r, g, b] = getComputedStyle(document.body).backgroundColor.match(/\d+/g)!.map(Number);
           return (r! + g! + b!) / 3;
         });
       } finally {
-        await close();
+        await context.close();
       }
     };
     expect(await brightness('light')).toBeGreaterThan(200);
-    expect(await brightness('dark')).toBeLessThan(60);
+    expect(await brightness('dark')).toBeGreaterThan(200);
+    expect(await brightness('light', 'night')).toBeLessThan(60);
   });
 });

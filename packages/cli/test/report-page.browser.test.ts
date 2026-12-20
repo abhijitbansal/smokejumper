@@ -82,10 +82,12 @@ describe('the shell of report.html in a browser', () => {
     await staleSpecServer?.close();
   });
 
-  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number; colorScheme?: 'light' | 'dark'; permissions?: string[] } = {}): Promise<{ page: Page; close(): Promise<void> }> {
-    const { hash = '', height = 900, ...contextOptions } = options;
+  /** `mode` is the choice the reader stored on an earlier visit (the key is part of the page's contract, so a stored choice survives an upgrade). */
+  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number; colorScheme?: 'light' | 'dark'; permissions?: string[]; mode?: 'day' | 'night' } = {}): Promise<{ page: Page; close(): Promise<void> }> {
+    const { hash = '', height = 900, mode, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', ...contextOptions });
     await blockNonLoopback(context);
+    if (mode !== undefined) await context.addInitScript((m) => { try { localStorage.setItem('sj-report-mode', m); } catch { /* storage refused */ } }, mode);
     const page = await context.newPage();
     await page.goto(`${server.url}/report.html${hash}`);
     return { page, close: () => context.close() };
@@ -122,14 +124,211 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('in dark mode the verdict and the AI mark of the legend take the dark values of the theme', async () => {
-    const { page, close } = await open(failServer, WIDE, { colorScheme: 'dark' });
+  it('in Night the verdict and the AI mark of the legend take the dark values of the theme', async () => {
+    const { page, close } = await open(failServer, WIDE, { mode: 'night' });
     try {
       expect(await colourOf(page, '[data-part="verdict"]')).toBe(rgbOf(THEME.dark.fail));
       expect(await colourOf(page, '[data-part="legend"] .lg-ai')).toBe(rgbOf(THEME.dark.ai));
     } finally {
       await close();
     }
+  });
+
+  describe('Day and Night', () => {
+    const backgroundOf = (page: Page): Promise<string> => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const modeOf = (page: Page): Promise<string | null> => page.evaluate(() => document.documentElement.getAttribute('data-mode'));
+    const stored = (page: Page): Promise<string | null> => page.evaluate(() => localStorage.getItem('sj-report-mode'));
+    const toggle = (page: Page) => page.getByRole('button', { name: COPY.shell.modeToggle });
+
+    it('is Day when nothing is stored, even on a computer that prefers dark', async () => {
+      const { page, close } = await open(failServer, WIDE, { colorScheme: 'dark' });
+      try {
+        expect(await modeOf(page)).toBe('day');
+        expect(await backgroundOf(page)).toBe(GROUND);
+        expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(true); // control: the computer does prefer dark
+        expect(await toggle(page).getAttribute('aria-pressed')).toBe('false');
+      } finally {
+        await close();
+      }
+    });
+
+    it('is Night from a stored choice, drawn in the Night values and with the switch pressed', async () => {
+      const { page, close } = await open(failServer, WIDE, { mode: 'night' });
+      try {
+        expect(await modeOf(page)).toBe('night');
+        expect(await backgroundOf(page)).toBe(rgbOf(THEME.dark.bg));
+        expect(await toggle(page).getAttribute('aria-pressed')).toBe('true');
+      } finally {
+        await close();
+      }
+    });
+
+    it('the switch flips the page, keeps the choice, and a reload restores it', async () => {
+      const { page, close } = await open(failServer, WIDE);
+      try {
+        expect(await toggle(page).isVisible()).toBe(true);
+        await toggle(page).click();
+        expect(await modeOf(page)).toBe('night');
+        expect(await backgroundOf(page)).toBe(rgbOf(THEME.dark.bg));
+        expect(await toggle(page).getAttribute('aria-pressed')).toBe('true');
+        expect(await stored(page)).toBe('night');
+        await page.reload();
+        expect(await modeOf(page)).toBe('night');
+        await toggle(page).click();
+        expect(await modeOf(page)).toBe('day');
+        expect(await backgroundOf(page)).toBe(GROUND);
+        expect(await stored(page)).toBe('day');
+        await page.reload();
+        expect(await modeOf(page)).toBe('day');
+      } finally {
+        await close();
+      }
+    });
+
+    it('the switch is reachable by keyboard and shows focus', async () => {
+      const { page, close } = await open(failServer, WIDE);
+      try {
+        await toggle(page).focus();
+        expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).not.toBe('none');
+        await page.keyboard.press('Enter');
+        expect(await modeOf(page)).toBe('night');
+      } finally {
+        await close();
+      }
+    });
+
+    it('does not paint a Day frame before a stored Night: the mode is set before the body exists', async () => {
+      const context = await browser.newContext({ viewport: { width: WIDE, height: HEIGHT }, colorScheme: 'light' });
+      await blockNonLoopback(context);
+      await context.addInitScript(() => {
+        try { localStorage.setItem('sj-report-mode', 'night'); } catch { /* storage refused */ }
+        const seen: string[] = [];
+        (window as unknown as { __seen: string[] }).__seen = seen;
+        new MutationObserver((records) => {
+          for (const r of records) {
+            if (r.type === 'attributes') seen.push(`mode:${(r.target as HTMLElement).getAttribute('data-mode')}`);
+            for (const added of r.addedNodes) if ((added as HTMLElement).tagName === 'BODY') seen.push('body');
+          }
+        }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-mode'] });
+      });
+      try {
+        const page = await context.newPage();
+        await page.goto(`${failServer.url}/report.html`);
+        const seen = await page.evaluate(() => (window as unknown as { __seen: string[] }).__seen);
+        expect(seen.indexOf('mode:night')).toBeGreaterThanOrEqual(0);
+        expect(seen.indexOf('body')).toBeGreaterThanOrEqual(0);
+        expect(seen.indexOf('mode:night')).toBeLessThan(seen.indexOf('body'));
+      } finally {
+        await context.close();
+      }
+    });
+
+    it('stays Day, and raises no error, when the browser refuses its storage; the switch still works for the visit', async () => {
+      const context = await browser.newContext({ viewport: { width: WIDE, height: HEIGHT }, colorScheme: 'light' });
+      await blockNonLoopback(context);
+      await context.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', { get: () => { throw new DOMException('blocked', 'SecurityError'); } });
+      });
+      const problems: string[] = [];
+      try {
+        const page = await context.newPage();
+        page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+        page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+        await page.goto(`${failServer.url}/report.html`);
+        expect(await modeOf(page)).toBe('day');
+        await toggle(page).click();
+        expect(await modeOf(page)).toBe('night'); // the click is the proof that the script went on past the refused storage
+        expect(problems).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
+
+    it('prints in Day even when the page is in Night', async () => {
+      const { page, close } = await open(failServer, WIDE, { mode: 'night' });
+      try {
+        expect(await backgroundOf(page)).toBe(rgbOf(THEME.dark.bg)); // control: on screen it is Night
+        await page.emulateMedia({ media: 'print' });
+        expect(await backgroundOf(page)).toBe(GROUND);
+        expect(await toggle(page).isVisible()).toBe(false);
+      } finally {
+        await close();
+      }
+    });
+
+    it('with scripts off the page is Day and has no switch', async () => {
+      const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false, colorScheme: 'dark', mode: 'night' });
+      try {
+        expect(await backgroundOf(page)).toBe(GROUND);
+        expect(await page.locator('[data-part="mode-toggle"]').isVisible()).toBe(false);
+      } finally {
+        await close();
+      }
+    });
+  });
+
+  describe('the scanned address and the stats under the title', () => {
+    it.each([['1280 x 800', 1280, 800], ['390 x 844', 390, 844]] as const)('are on the first screen with the verdict, at %s', async (_label, width, height) => {
+      const { page, close } = await open(failServer, width, { height });
+      try {
+        const url = page.locator('header a.scanned-url');
+        expect(await url.innerText()).toBe('http://localhost:3100');
+        expect(await url.getAttribute('href')).toBe('http://localhost:3100');
+        const urlBox = await box(page, 'header .scanned-url');
+        const stats = await box(page, 'header [data-part="run-stats"]');
+        const verdict = await box(page, '#overview [data-part="verdict"]');
+        expect(urlBox.y + urlBox.height).toBeLessThanOrEqual(stats.y); // the address comes first
+        expect(stats.y + stats.height).toBeLessThanOrEqual(height);
+        expect(verdict.y + verdict.height).toBeLessThanOrEqual(height);
+        // the address is the large type of the header: bigger than the stats line under it
+        const sizes = await page.evaluate(() => [...['header .scanned-url', 'header .stats']].map((sel) => parseFloat(getComputedStyle(document.querySelector(sel)!).fontSize)));
+        expect(sizes[0]!).toBeGreaterThan(sizes[1]!);
+      } finally {
+        await close();
+      }
+    });
+
+    // counted by hand from the fixture: route-1 and the skipped route-3 are pages (2 URLs), the journey page of route-2 is a third route and no URL,
+    // route-1 ran at 375 and 1440 (2 checks; the skipped one is none), 5 gating findings of their own groups, 1 non-gating one of medium severity
+    it('show the numbers of the run, counted by hand from the fixture', async () => {
+      const { page, close } = await open(failServer, WIDE);
+      try {
+        expect(await page.locator('header [data-part="run-stats"] li').allInnerTexts()).toEqual([
+          '2 URLs visited', '3 routes', '2 screen sizes', '2 checks', '5 Must fix', '1 Should fix', 'took 48 s', '2026-12-06 09:00 UTC',
+        ]);
+      } finally {
+        await close();
+      }
+    });
+
+    describe('with a very long address', () => {
+      const LONG = `https://example.test/${'segment/'.repeat(90)}end`;
+      let longServer: TestServer;
+      beforeAll(async () => {
+        const base = sheetReport();
+        longServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-longurl-'), { ...base, run: { ...base.run, baseURL: LONG } }) });
+      });
+      afterAll(async () => {
+        await longServer?.close();
+      });
+
+      it.each([['1280 x 800', 1280, 800], ['390 x 844', 390, 844]] as const)('keeps the full text in the title, clamps it to two lines and keeps the fix list on the first screen, at %s', async (_label, width, height) => {
+        const { page, close } = await open(longServer, width, { height });
+        try {
+          const url = page.locator('header a.scanned-url');
+          expect(await url.getAttribute('title')).toBe(LONG);
+          const lines = await url.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+          expect(lines).toBe(2);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+          for (const selector of ['#overview [data-part="verdict"]', '#overview [data-fix]']) {
+            const found = await box(page, selector);
+            expect(found.y + found.height, selector).toBeLessThanOrEqual(height);
+          }
+        } finally {
+          await close();
+        }
+      });
+    });
   });
 
   it('the legend shows each level with its word, and at 375 the short line takes the place of the long one', async () => {
@@ -475,7 +674,7 @@ describe('the shell of report.html in a browser', () => {
 
   // D336: a stale spec is advice, never a warning. The colour is read from the page, so a rule that paints it in a warning colour fails here.
   it.each([['light', THEME.light], ['dark', THEME.dark]] as const)('the stale spec-refresh row is in the muted ink and no warning colour (%s)', async (scheme, tokens) => {
-    const { page, close } = await open(staleSpecServer, WIDE, { colorScheme: scheme });
+    const { page, close } = await open(staleSpecServer, WIDE, { mode: scheme === 'dark' ? 'night' : 'day' });
     try {
       const stale = '#overview [data-part="spec-refresh"][data-reviewed="stale"]';
       expect(await page.locator(stale).count()).toBe(1); // control: the page has the stale row this test reads

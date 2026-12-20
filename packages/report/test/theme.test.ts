@@ -41,6 +41,30 @@ describe('THEME', () => {
     }
   });
 
+  // the inverted pairs the page paints: a filled flag, a problem mark and the pressed switch set the page colour on ink or on a level colour
+  it.each(['light', 'dark'] as const)('in %s, text on a filled ink or Must fix block reaches 4.5:1', (scheme) => {
+    const t = THEME[scheme];
+    expect(contrast(t.bg, t.ink), 'bg on ink').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.bg, t.must), 'bg on must').toBeGreaterThanOrEqual(4.5);
+    expect(contrast(t.surface, t.ink), 'surface on ink').toBeGreaterThanOrEqual(4.5);
+  });
+
+  // WCAG 1.4.11: a mark that carries meaning (a level icon, a band's edge, a marker, a control's border, a verdict ring) reaches 3:1 on what it sits on
+  it.each(['light', 'dark'] as const)('in %s, every mark that carries meaning reaches 3:1 on the page and on a surface', (scheme) => {
+    const t = THEME[scheme];
+    for (const name of ['ink', 'muted', 'must', 'should', 'look', 'ignored', 'pass', 'fail', 'incomplete', 'ai', 'critHigh', 'critLow'] as const) {
+      expect(contrast(t[name], t.bg), `${name} on bg`).toBeGreaterThanOrEqual(3);
+      expect(contrast(t[name], t.surface), `${name} on surface`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  // the hairline between rows and around cards is decoration: every card and row also has its content and its own text, so it is not a 1.4.11 mark
+  it.each(['light', 'dark'] as const)('in %s, the hairline is the one colour left under 3:1, and it is only a rule', (scheme) => {
+    const t = THEME[scheme];
+    expect(contrast(t.line, t.bg)).toBeLessThan(3);
+    expect(contrast(t.line, t.bg)).toBeGreaterThan(1);
+  });
+
   it.each(['light', 'dark'] as const)('in %s, the focus ring reaches 3:1 on the page and on a surface', (scheme) => {
     const t = THEME[scheme];
     expect(contrast(t.focus, t.bg)).toBeGreaterThanOrEqual(3);
@@ -75,12 +99,33 @@ describe('themeCss', () => {
     for (const name of TOKEN_NAMES) expect(css.split(`--sj-${name}:`).length - 1, name).toBe(2);
   });
 
-  it('writes the light values on :root and the dark values in the dark media block', () => {
+  it('writes the Day values on :root and the Night values under data-mode="night"', () => {
     const css = themeCss(THEME);
-    const dark = css.slice(css.indexOf('@media (prefers-color-scheme:dark)'));
+    const night = css.slice(css.indexOf('@media screen'));
     expect(css.slice(0, css.indexOf('@media')).includes(`--sj-bg:${THEME.light.bg}`)).toBe(true);
-    expect(dark).toContain(`--sj-bg:${THEME.dark.bg}`);
-    expect(dark).not.toContain(THEME.light.bg);
+    expect(night).toContain(':root[data-mode="night"]');
+    expect(night).toContain(`--sj-bg:${THEME.dark.bg}`);
+    expect(night).not.toContain(THEME.light.bg);
+  });
+
+  it('puts Night on screen only, so print is Day with no rule of its own', () => {
+    const css = themeCss(THEME);
+    expect(css.indexOf(':root[data-mode="night"]')).toBeGreaterThan(css.indexOf('@media screen'));
+    expect(css).not.toContain('@media print');
+  });
+
+  it('does not follow the computer: no media query on its colour scheme, so Day is the default', () => {
+    expect(themeCss(THEME)).not.toContain('prefers-color-scheme');
+    expect(CSS).not.toContain('prefers-color-scheme');
+  });
+
+  it('draws native controls in the scheme of the mode: light on Day, dark on Night', () => {
+    const css = themeCss(THEME);
+    const day = css.slice(0, css.indexOf('@media'));
+    const night = css.slice(css.indexOf('@media screen'));
+    expect(day).toContain('color-scheme:light');
+    expect(day).not.toContain('color-scheme:light dark');
+    expect(night).toContain('color-scheme:dark');
   });
 });
 

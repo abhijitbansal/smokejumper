@@ -6,7 +6,7 @@ export type TokenName = (typeof TOKEN_NAMES)[number];
 
 export interface Theme {
   name: string;
-  /** `#rrggbb` */
+  /** `#rrggbb`. `light` is the Day palette (the default), `dark` is the Night palette. */
   light: Record<TokenName, string>;
   dark: Record<TokenName, string>;
   /** system font stacks; no web font */
@@ -73,7 +73,11 @@ export const THEME: Theme = {
 
 const declarations = (colours: Record<TokenName, string>): string => TOKEN_NAMES.map((name) => `--sj-${name}:${colours[name]}`).join(';');
 
-/** `:root` with the light tokens, then the same tokens with the dark values inside the dark media query. */
+/**
+ * `:root` with the light tokens, which are Day and are the default whatever the computer prefers; then the same tokens with the dark
+ * values (Night) under `data-mode="night"` on the page element, on screen only, so print is Day with no rule of its own.
+ * `color-scheme` follows the mode, so a native control is drawn in the scheme of the page.
+ */
 export function themeCss(theme: Theme): string {
-  return `:root{color-scheme:light dark;${declarations(theme.light)}}\n@media (prefers-color-scheme:dark){:root{${declarations(theme.dark)}}}`;
+  return `:root{color-scheme:light;${declarations(theme.light)}}\n@media screen{:root[data-mode="night"]{color-scheme:dark;${declarations(theme.dark)}}}`;
 }

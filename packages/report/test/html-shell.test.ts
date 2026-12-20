@@ -38,15 +38,17 @@ describe('the shell of report.html', () => {
     const html = renderHtml(report([finding()], { run: { ...report().run, runName: 'pr-42', command: 'crawl' } }));
     expect(html).toContain('<p class="mark">smokejumper</p><h1>Run result report</h1>');
     expect(html).toContain('<dt>Run reference</dt><dd><code>pr-42/20261203-120000-abcd</code></dd>');
-    expect(html).toContain('<dt>Collected</dt><dd>2026-12-03 12:00 UTC</dd>');
-    expect(html).toContain('<dt>Duration</dt><dd>1 s · command crawl</dd>');
+    expect(html).toContain('<dt>Command</dt><dd>crawl</dd>');
+    // the address, the date and the duration moved up into the scanned line and the stats line (html-header.test.ts)
+    expect(html).toContain('<li data-stat="date">2026-12-03 12:00 UTC</li>');
+    expect(html).toContain('<li data-stat="took">took 1 s</li>');
     expect(html).toContain('<p class="verdict verdict-fail" data-part="verdict" data-verdict="fail"><strong>FAIL</strong> <span>exit 1 · 1 gating</span></p>');
   });
 
   it('a run without a name or a command shows its id and its mode', () => {
     const html = renderHtml(report());
     expect(html).toContain('<dd><code>20261203-120000-abcd</code></dd>');
-    expect(html).toContain('command crawl');
+    expect(html).toContain('<dt>Command</dt><dd>crawl</dd>');
   });
 
   it('a null run name is no name', () => {
@@ -56,7 +58,7 @@ describe('the shell of report.html', () => {
 
   it('the stylesheet holds the theme tokens and nothing the world forbids', () => {
     // the colours themselves are the theme's (theme.test.ts); here the sheet holds all of them, for both schemes
-    for (const text of [themeCss(THEME), '@media print', 'prefers-color-scheme:dark', '.nowrap{white-space:nowrap}', '.review-text{min-width:11rem;overflow-wrap:break-word}']) expect(CSS).toContain(text);
+    for (const text of [themeCss(THEME), '@media print', ':root[data-mode="night"]', '.nowrap{white-space:nowrap}', '.review-text{min-width:11rem;overflow-wrap:break-word}']) expect(CSS).toContain(text);
     expect(CSS).not.toMatch(/gradient\(|transition|animation/);
     expect(CSS.match(/border-radius:[^;}]*/g) ?? []).toEqual(CSS.match(/border-radius:0(?=[;}])/g) ?? []);
     expect(CSS.match(/box-shadow:[^;}]*/g) ?? []).toEqual(CSS.match(/box-shadow:none(?=[;}])/g) ?? []);

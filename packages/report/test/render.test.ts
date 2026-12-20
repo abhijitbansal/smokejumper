@@ -98,7 +98,7 @@ describe('renderHtml', () => {
 
   it('is a labelled, accessible document with the verdict in text', () => {
     const fail = renderHtml(report());
-    expect(fail).toMatch(/^<html lang="en" data-theme="[a-z-]+">$/m);
+    expect(fail).toMatch(/^<html lang="en" data-theme="[a-z-]+" data-mode="day">$/m);
     expect(fail).toContain('<main');
     expect((fail.match(/<h1\b/g) ?? []).length).toBe(1);
     expect(fail).toContain('FAIL');

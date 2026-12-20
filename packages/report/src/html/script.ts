@@ -34,6 +34,40 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  */
 export const SCRIPT = `(function () {
   'use strict';
+  // Day or Night. The page is written as Day. This script runs in the head, so a stored Night is on the page element before the body
+  // exists and the first paint is already Night; the rest waits for the body (init, below). Storage is read and written inside try:
+  // a file: page or a private window may refuse it, and then the page stays Day and the switch still works for this visit.
+  var MODE_KEY = 'sj-report-mode';
+  var root = document.documentElement;
+  function storedMode() {
+    try {
+      var value = window.localStorage.getItem(MODE_KEY);
+      return value === 'night' || value === 'day' ? value : null;
+    } catch (err) {
+      return null;
+    }
+  }
+  if (storedMode() === 'night') root.setAttribute('data-mode', 'night');
+
+  function init() {
+  var modeButton = document.querySelector('[data-part="mode-toggle"]');
+  function showMode() {
+    if (modeButton) modeButton.setAttribute('aria-pressed', root.getAttribute('data-mode') === 'night' ? 'true' : 'false');
+  }
+  if (modeButton) {
+    modeButton.hidden = false;
+    showMode();
+    modeButton.addEventListener('click', function () {
+      var next = root.getAttribute('data-mode') === 'night' ? 'day' : 'night';
+      root.setAttribute('data-mode', next);
+      showMode();
+      try {
+        window.localStorage.setItem(MODE_KEY, next);
+      } catch (err) {
+        // the choice holds for this visit only
+      }
+    });
+  }
   var KEYS = ['q', 'w', 'route', 'sev', 'check', 'gate', 'level', 'cat', 'sup', 'sort', 'dir', 'tag'];
   var ENUMS = {
     gate: ['gating', 'advisory'],
@@ -386,6 +420,10 @@ ${ROUTES_PART}
   window.addEventListener('hashchange', fromAddress);
   render();
   if (state.target) state.target.scrollIntoView();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
 })();`;
 
 const SCRIPT_HASH = createHash('sha256').update(SCRIPT).digest('base64');

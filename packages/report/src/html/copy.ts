@@ -62,6 +62,22 @@ export const COPY = {
     } satisfies Record<Level, string>,
     legendShort: { must: 'Fails the run', should: 'Fix soon', look: 'Low importance', ignored: 'Hidden by config' } satisfies Record<Level, string>,
     legendAi: 'AI: written by a model, advisory, never fails the run.',
+    /** The masthead: the address that was scanned, the run facts that stay under it, and the switch between Day and Night. */
+    scanned: 'Scanned',
+    scannedNone: 'not recorded',
+    runReference: 'Run reference',
+    command: 'Command',
+    modeToggle: 'Night mode',
+    /** The stats line under the address: the run's own numbers, each with its unit, in the names of the rest of the page. */
+    stat: {
+      urls: (n: number) => `${plural(n, 'URL')} visited`,
+      routes: (n: number) => plural(n, 'route'),
+      widths: (n: number) => plural(n, 'screen size'),
+      checks: (n: number) => plural(n, 'check'),
+      must: (n: number) => `${n} Must fix`,
+      should: (n: number) => `${n} Should fix`,
+      took: (duration: string) => `took ${duration}`,
+    },
     tab: {
       findings: (mustFix: number) => `${mustFix} must fix`,
       routes: (n: number) => plural(n, 'route'),

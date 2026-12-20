@@ -25,7 +25,7 @@ ${themeCss(THEME)}
 @media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
-.fig,.m .n,.specimen dd,.verdict span,.tabs a b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+.fig,.m .n,.specimen dd,.verdict span,.tabs a b,.scanned-url,.stats,.mode{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
 :focus-visible{outline:2px solid var(--sj-focus);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
@@ -35,10 +35,24 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}
 .vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 button,input,select{border-radius:0;box-shadow:none;font:inherit;color:inherit}
 .top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px 36px;padding:30px 0 18px;border-bottom:3px solid var(--ink)}
-.ident{min-width:0}
+.ident{flex:1 1 20rem;min-width:0}
 .mark{margin:0;font-size:22px;font-weight:700;letter-spacing:.02em}
 h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-height:1.1}
-.specimen{display:grid;grid-template-columns:repeat(4,auto);justify-content:start;gap:6px 36px;margin:14px 0 0;font-size:16px}
+/* what was scanned, large, right under the title: a long address wraps anywhere and is clamped to two lines (its title holds the full text) */
+.scanned{margin:12px 0 0}
+.scanned-label{display:block;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.scanned-url,.scanned-none{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;max-width:100%;font-size:24px;font-weight:600;line-height:1.2;overflow-wrap:anywhere;word-break:break-all;color:var(--ink)}
+.scanned-none{font-weight:400;color:var(--muted)}
+/* the run in one line of numbers; plain ink, since a level colour belongs to a finding */
+.stats{display:flex;flex-wrap:wrap;gap:2px 0;list-style:none;margin:8px 0 0;padding:0;font-size:15px}
+.stats li:not(:last-child)::after{content:"\\00b7" / "";margin:0 .6em;color:var(--muted)}
+/* the switch, the verdict and the run's reference share a column at the right of the title; on a phone they wrap under it */
+.side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none}
+.side .specimen{margin:0;justify-content:end;text-align:right}
+.mode{padding:5px 12px;border:1px solid var(--ink);background:var(--ground);color:var(--ink);font-size:14px;font-weight:600;cursor:pointer}
+.mode[aria-pressed="true"]{background:var(--ink);color:var(--ground)}
+.mode[aria-pressed="true"]::before{content:"\\2713" / "";margin-right:6px}
+.specimen{display:grid;grid-template-columns:repeat(2,auto);justify-content:start;gap:6px 36px;margin:12px 0 0;font-size:16px}
 .specimen div{min-width:0}
 .specimen dt{font-size:12px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .specimen dd{margin:0}
@@ -330,7 +344,6 @@ h2{margin-top:12px}
 @media (min-width:900px){
 .top{padding:20px 0 14px}
 h1{font-size:34px}
-.specimen{margin-top:8px}
 .verdict{padding:6px 18px}
 .verdict strong{font-size:34px}
 .tabs{margin-top:8px}
@@ -346,8 +359,17 @@ body{line-height:1.3}
 .top{padding:10px 0 8px;gap:6px}
 .mark{font-size:14px}
 h1{font-size:22px}
-.specimen{margin-top:4px;font-size:13px}
-.specimen div:first-child{grid-column:1/-1}
+/* on a phone the caption sits on the line of the address, which takes the rest of the width */
+.scanned{display:flex;gap:8px;align-items:baseline;margin-top:6px}
+.scanned-label{flex:none;font-size:11px}
+.scanned-url,.scanned-none{flex:1;min-width:0;font-size:18px}
+.stats{margin-top:4px;font-size:13px}
+.side{flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;width:100%;gap:4px 10px}
+.mode{padding:2px 10px;font-size:13px}
+/* one line for the run's reference; the command is in Run details (Mode) */
+.side .specimen{flex-basis:100%;grid-template-columns:minmax(0,1fr);justify-content:start;text-align:left;font-size:13px}
+.specimen div{display:flex;gap:6px;align-items:baseline}
+.specimen div:nth-child(2){display:none}
 .verdict{padding:2px 10px}
 .verdict strong{font-size:22px}
 .verdict span{font-size:13px}
