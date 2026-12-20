@@ -734,6 +734,17 @@ describe('runPagePass', () => {
       expect(direct.appVersion).toEqual({ version: '3.1.0', source: 'meta' });
     });
 
+    it('gives no version, no warning and no incomplete entry when the read of the page hangs', async () => {
+      const timeouts = { networkIdleMs: 1500, settleMs: 50, readMs: 1000, phaseMs: 3000, traceMs: 1000 };
+      const r = await read('/app-version/hang.html', { timeouts });
+      expect(r.appVersion).toBeUndefined();
+      expect(r.warnings).toEqual([]);
+      expect(r.findings).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+      // control: the links of the same pass were read before it, so the page answered and only the read of the version was stuck
+      expect(r.links).toEqual([`${versioned.url}/app-version/none.html`]);
+    });
+
     it('makes no request: the request log of a pass that reads has as many entries as one that does not', async () => {
       const entries = async (over: Partial<PagePassInput>): Promise<number> => {
         const r = await read('/app-version/next-data.html', over);

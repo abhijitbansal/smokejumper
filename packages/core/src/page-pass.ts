@@ -647,8 +647,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
             }
             try {
               const text = document.querySelector('script#__NEXT_DATA__')?.textContent;
-              // a build id is near the start of a real page's data; a megabyte of JSON is not parsed for it
-              if (typeof text === 'string' && text.length <= 1_000_000) {
+              if (typeof text === 'string') {
                 const buildId: unknown = JSON.parse(text)?.buildId;
                 if (typeof buildId === 'string') found[3] = buildId.slice(0, max);
               }

@@ -207,7 +207,7 @@ Origins of an API on another host from the page, such as `https://api.example.co
 
 `app.version` names the version of the app under test, so a report says which build it tested (D347). The report records `run.app = { version, source }`, from the first of these that gives a version: `SMOKEJUMPER_APP_VERSION` (`source: env`, the owner's word for this one run: a CI step that knows the build sets it); `app.version` (`config`); the `version` of `package.json` in the config's folder, only when `baseURL` is `localhost`, `127.0.0.1` or `[::1]` (`package.json`; a deployed site is not the build of this folder, and the file is read only when it is a regular file of at most 1 MiB); then what the first page of the run says (`meta`: a `<meta name="version">`, `<meta name="app-version">` or `<meta name="build">`, in that order; `next-data`: the `buildId` of `script#__NEXT_DATA__`; `header`: the `x-app-version` header of the page's response). With none of them, `run.app` is absent.
 
-A version is 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-`, and starts with a letter or a digit (`1.4.2`, `v2.0.0-rc.1+build.5`, `a1b2c3d`). A value of the config or of the variable that is anything else exits 2 (`invalid config key "app.version": must be 1 to 64 characters ...`, `SMOKEJUMPER_APP_VERSION must be 1 to 64 characters ...`); the variable's message does not print the value. A page's value that is not a version is dropped, and the next source is tried, with no warning. A value that has the shape of a secret (an access key id is letters and digits, so it matches) is refused too, because the report is redacted as a whole and a masked version would no longer be one: `must not have the shape of a secret`. A crawl of a URL that is not the config's `baseURL` ignores `app.version` (it is anonymous, D152); `SMOKEJUMPER_APP_VERSION` applies to any run.
+A version is 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-`, and starts with a letter or a digit (`1.4.2`, `v2.0.0-rc.1+build.5`, `a1b2c3d`). A value of the config or of the variable that is anything else exits 2 (`invalid config key "app.version": must be 1 to 64 characters ...`, `SMOKEJUMPER_APP_VERSION must be 1 to 64 characters ...`); the variable's message does not print the value. A page's value that is not a version is dropped, and the next source is tried, with no warning. A value that has the shape of a secret (an access key id is letters and digits, so it matches) is refused too, because the report is redacted as a whole and a masked version would no longer be one: `must not have the shape of a secret`. A crawl of a URL that is not the config's `baseURL` ignores `app.version` and does not read `package.json` either (it is anonymous, D152: the folder is not that app's build); `SMOKEJUMPER_APP_VERSION` applies to any run.
 
 ### `model`
 
@@ -297,7 +297,7 @@ How many page passes run at once, all in one browser: an integer from 1 to 16. T
 
 ## A config with every key
 
-Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, the `crawl.exclude` and `impact` entries, and `concurrency`:
+Every key at its default, except `baseURL`, `framework`, `auth`, `http`, `apiOrigins`, `app`, the `crawl.exclude` and `impact` entries, and `concurrency`:
 
 ```ts
 import { defineConfig } from 'smokejumper';
@@ -311,6 +311,7 @@ export default defineConfig({
   loginPaths: ['**/login', '**/log-in', '**/signin', '**/sign-in', '**/sign_in', '/auth', '/auth/**', '/api/auth/signin/**'],
   http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_BYPASS_SECRET ?? '' } },
   apiOrigins: ['https://api.example.com'],
+  app: { version: '1.4.2' },
   model: {
     baseURL: 'https://api.anthropic.com/v1',
     name: 'claude-haiku-5-5',
