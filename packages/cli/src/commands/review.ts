@@ -410,7 +410,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       ...(judge.specsDir === undefined ? {} : { specsDir: judge.specsDir }),
       refresh: refreshing,
       judgeOnly,
-      ...(tagged === undefined ? {} : { taggedSpecs: tagged }),
+      ...(tagged === undefined ? {} : { taggedSpecs: tagged, tags }),
     });
     // why there is no invariants section, when that is not a spec's reason: it goes to pack.md and the error, not to pack.json
     // with --tag, the run's judgeInputs may all belong to other specs: the section's own note would say the run has none

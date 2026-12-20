@@ -37,10 +37,12 @@ export interface ReviewPack {
   runWidths: number[];
   routes: ReviewRoute[];
   notReviewable: Array<{ route: string; reason: string }>;
-  /** every reviewable route past `maxPages`, in pack order */
+  /** every reviewable route past `maxPages`, in pack order, then (with `--tag`) every route of the run that no tagged spec has (D334) */
   leftOutRoutes: string[];
   /** `leftOutRoutes.length` */
   omittedRoutes: number;
+  /** with `--tag` (D334): the tags, and the routes of the run they left out, which are also the last entries of `leftOutRoutes`. Additive; absent without `--tag`. */
+  tagFilter?: { tags: string[]; leftOut: string[] };
   /** the specs whose invariants an agent judges (D236): frozen here, the ingest checks the answer against them, not against the spec files */
   invariants: JudgeEntry[];
   notJudgeable: NotJudgeable[];
@@ -79,6 +81,8 @@ export interface PackOptions {
    * the list, and only these specs for refresh. The caller scopes `report.judgeInputs` to them for the invariants.
    */
   taggedSpecs?: readonly Spec[];
+  /** the `--tag` values that chose `taggedSpecs`; the pack names them where it says which routes the tags left out */
+  tags?: readonly string[];
 }
 
 type Page = Report['pages'][number];
@@ -239,7 +243,10 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const notReviewable: ReviewPack['notReviewable'] = [];
   const taggedRoutes = opts.taggedSpecs === undefined ? undefined : new Set(opts.taggedSpecs.map((s) => s.frontmatter.route));
   // a judge-only pack has no routes to review: only the invariants
-  for (const route of opts.judgeOnly ? [] : orderRoutesForReview(report).filter((r) => taggedRoutes === undefined || taggedRoutes.has(r))) {
+  const ordered = opts.judgeOnly ? [] : orderRoutesForReview(report);
+  // a route no tagged spec has is not looked at: it is left out, so the coverage never reads as a review of the whole run (D314, D334)
+  const leftOutByTag = taggedRoutes === undefined ? [] : ordered.filter((r) => !taggedRoutes.has(r));
+  for (const route of taggedRoutes === undefined ? ordered : ordered.filter((r) => taggedRoutes.has(r))) {
     const routePages = (byRoute.get(route) ?? []).sort((a, b) => a.viewport - b.viewport);
     const shots = routePages.filter((p) => widths.includes(p.viewport) && p.screenshot !== undefined && p.landed !== true);
     if (shots.length === 0) {
@@ -269,7 +276,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     });
   }
 
-  const leftOut = reviewable.slice(opts.maxPages).map((r) => r.route);
+  const leftOut = [...reviewable.slice(opts.maxPages).map((r) => r.route), ...leftOutByTag];
   const judge = buildJudgeSection(report, absDir, opts.specs ?? null);
   const answerPath = join(absDir, 'review', 'answer.json');
   const kept = reviewable.slice(0, opts.maxPages);
@@ -286,6 +293,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     notReviewable,
     leftOutRoutes: leftOut,
     omittedRoutes: leftOut.length,
+    ...(taggedRoutes === undefined ? {} : { tagFilter: { tags: [...(opts.tags ?? [])], leftOut: leftOutByTag } }),
     invariants: judge.invariants,
     notJudgeable: judge.notJudgeable,
     judgeOnly: opts.judgeOnly === true,
@@ -341,12 +349,23 @@ const MAX_LEFT_OUT_NAMES = 200;
 const LARGEST_MAX_PAGES = 1000;
 
 /** The routes the pack left out, named in one code span (a route is page-controlled text), and the `--max-pages` that would hold them. */
-function leftOutParagraph(pack: ReviewPack): string {
-  const names = pack.leftOutRoutes.slice(0, MAX_LEFT_OUT_NAMES);
-  const more = pack.leftOutRoutes.length - names.length;
-  const total = pack.routes.length + pack.leftOutRoutes.length;
-  const list = siteValue(names.join(', ')) + (more > 0 ? ` and ${more} more` : '');
-  return `${pack.leftOutRoutes.length} ${plural(pack.leftOutRoutes.length, 'route was', 'routes were')} left out to keep the review small: ${list}. Ask the user before sending more routes: the yes covered only the pack limit they were asked about. Raise the number with --max-pages ${Math.min(total, LARGEST_MAX_PAGES)}.`;
+function leftOutParagraph(pack: ReviewPack): string[] {
+  const nameList = (routes: string[]): string => {
+    const names = routes.slice(0, MAX_LEFT_OUT_NAMES);
+    return siteValue(names.join(', ')) + (routes.length > names.length ? ` and ${routes.length - names.length} more` : '');
+  };
+  const byTag = pack.tagFilter?.leftOut ?? [];
+  const cut = pack.leftOutRoutes.slice(0, pack.leftOutRoutes.length - byTag.length);
+  const total = pack.routes.length + cut.length;
+  const paragraphs: string[] = [];
+  if (cut.length > 0) {
+    paragraphs.push(`${cut.length} ${plural(cut.length, 'route was', 'routes were')} left out to keep the review small: ${nameList(cut)}. Ask the user before sending more routes: the yes covered only the pack limit they were asked about. Raise the number with --max-pages ${Math.min(total, LARGEST_MAX_PAGES)}.`);
+  }
+  if (byTag.length > 0) {
+    const tags = (pack.tagFilter?.tags ?? []).map((t) => `"${t}"`).join(', ');
+    paragraphs.push(`${byTag.length} ${plural(byTag.length, 'route was', 'routes were')} left out because no spec with --tag ${tags} has ${plural(byTag.length, 'its route', 'their route')}: ${nameList(byTag)}.`);
+  }
+  return paragraphs;
 }
 
 function routeSection(pack: ReviewPack, route: ReviewRoute): string {
@@ -461,7 +480,7 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, ma
       : 'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
     '',
   );
-  if (pack.leftOutRoutes.length > 0) out.push(leftOutParagraph(pack), '');
+  for (const paragraph of leftOutParagraph(pack)) out.push(paragraph, '');
   if (pack.notReviewable.length > 0) {
     out.push('Not reviewable:', '');
     for (const n of pack.notReviewable) out.push(`- ${siteValue(n.route)}: ${plainLine(n.reason)}`);

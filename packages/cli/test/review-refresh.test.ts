@@ -325,8 +325,8 @@ describe('review --tag (D334)', () => {
   const idsOf = (rows: Array<{ specId: string }>): string[] => rows.map((r) => r.specId);
 
   /** The fixture of this file, with `pricing` tagged shop, `contact` tagged support and `about` tagged nothing; `pricing` and `about` have invariants to judge. */
-  async function tagged(): Promise<Fixture> {
-    const fx = await fixture({ report: { judgeInputs: [judgeInput('pricing'), judgeInput('about')] } });
+  async function tagged(judge = true): Promise<Fixture> {
+    const fx = await fixture({ report: judge ? { judgeInputs: [judgeInput('pricing'), judgeInput('about')] } : {} });
     await writeFile(fx.yamlPath, SPECS_YAML.replace('  status: draft\nabout:', '  tags: [shop]\n  status: draft\nabout:').replace('Who we are', 'Who we are\n  invariants:\n    - The page names the company'));
     await writeFile(fx.mdPath, CONTACT_MD.replace('status: approved', 'tags: [support]\nstatus: approved'));
     return fx;
@@ -339,13 +339,68 @@ describe('review --tag (D334)', () => {
 
     const pack = await packJson(fx);
     expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/pricing']);
-    expect(pack.leftOutRoutes).toEqual([]);
     expect(idsOf(pack.refreshable)).toEqual(['pricing']);
     expect(idsOf(pack.invariants)).toEqual(['pricing']);
     expect(pack.notJudgeable).toEqual([]);
     const md = await packMd(fx);
     expect(md).toContain('## `/pricing`');
     expect(md).not.toContain('## `/about`');
+  });
+
+  it('names the routes a tag leaves out as left out, not as nothing (D314)', async () => {
+    const fx = await tagged();
+
+    expect((await review(fx.cwd, [fx.dir, '--tag', 'shop'])).code).toBe(0);
+
+    const pack = await packJson(fx);
+    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/pricing']);
+    expect(pack.leftOutRoutes).toEqual(['/about', '/contact']);
+    expect(pack.omittedRoutes).toBe(2);
+    expect(pack.notReviewable).toEqual([]);
+    const md = await packMd(fx);
+    expect(md).toContain('## Routes to review (1 of 3 routes)');
+    expect(md).toContain('2 routes were left out because no spec with --tag "shop" has their route: `/about, /contact`.');
+    expect(md).not.toContain('--max-pages');
+  });
+
+  it('keeps the routes cut by --max-pages apart from the routes a tag left out', async () => {
+    const fx = await tagged();
+
+    expect((await review(fx.cwd, [fx.dir, '--tag', 'shop', '--tag', 'support', '--max-pages', '1'])).code).toBe(0);
+
+    const pack = await packJson(fx);
+    expect(pack.routes.map((r: { route: string }) => r.route)).toEqual(['/contact']);
+    expect(pack.leftOutRoutes).toEqual(['/pricing', '/about']);
+    const md = await packMd(fx);
+    expect(md).toContain('1 route was left out to keep the review small: `/pricing`.');
+    expect(md).toContain('Raise the number with --max-pages 2.');
+    expect(md).toContain('1 route was left out because no spec with --tag "shop", "support" has its route: `/about`.');
+  });
+
+  it('stores the routes a tag left out in the coverage and in the review line of the summary', async () => {
+    const fx = await tagged(false);
+    expect((await review(fx.cwd, [fx.dir, '--tag', 'shop'])).code).toBe(0);
+
+    const r = await ingest(fx, answerOf());
+
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    const stored = (await readJson(join(fx.dir, 'report.json'))).review;
+    expect(stored.kind).toBe('pages');
+    expect(stored.coverage.offered).toEqual([{ route: '/pricing', urls: ['http://localhost:3100/pricing'] }]);
+    expect(stored.coverage.leftOut).toEqual(['/about', '/contact']);
+    expect(stored.coverage.leftOutMore).toBe(0);
+    expect(await read(join(fx.dir, 'summary.md'))).toContain('AI review (advisory): 1 route in the pack, 0 suggestions; 2 more routes were not in the pack');
+  });
+
+  it('control: a review of the whole run leaves nothing out', async () => {
+    const fx = await tagged(false);
+    expect((await review(fx.cwd, [fx.dir])).code).toBe(0);
+
+    const r = await ingest(fx, answerOf());
+
+    expect({ code: r.code, stderr: r.stderr }).toEqual({ code: 0, stderr: '' });
+    const stored = (await readJson(join(fx.dir, 'report.json'))).review;
+    expect([stored.coverage.leftOut, stored.coverage.leftOutMore]).toEqual([[], 0]);
   });
 
   it('control: without --tag the same --max-pages keeps the first route in string order, and every spec is offered', async () => {
