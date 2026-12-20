@@ -107,8 +107,39 @@ export function gitEnvFor(env: Readonly<Record<string, string | undefined>>): Re
 export const GIT_PROTOCOLS = ['file', 'ext', 'ssh', 'git', 'http', 'https', 'ftp', 'ftps', 'fd'] as const;
 
 /**
- * Before the git subcommand: no command from the repository's config (the file system monitor, a hook), no index write,
- * no pager, no transport, no replace ref. `GIT_NO_LAZY_FETCH` exists only from git 2.45.1, and an older git ignores it: in a
+ * The call that lists the repository's filters, and what to do with its answer. A filter of the repository's config
+ * (`filter.<name>.clean`, `smudge`, `process`) is a command that git starts when it must hash a file whose stat changed
+ * (`status`, `diff HEAD`). The names cannot be in the fixed list of `GIT_GUARDS`, so a caller reads them (`FILTER_LIST_ARGS`, exit 1
+ * is "none") and puts `filterOffFlags(filterNamesOf(stdout))` in front of the subcommand.
+ */
+export const FILTER_LIST_ARGS: readonly string[] = ['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$'];
+
+const FILTER_KEY = /^filter\.(.*)\.(?:clean|smudge|process|required)$/s;
+
+/** The filter names in the NUL separated answer of `FILTER_LIST_ARGS`, each once. */
+export function filterNamesOf(stdout: string): string[] {
+  return [...new Set(stdout.split('\0').flatMap((key) => FILTER_KEY.exec(key)?.[1] ?? []))];
+}
+
+/** The `-c` flags that switch off every filter command of the repository, or null when a name cannot be passed with `-c`. */
+export function filterOffFlags(names: readonly string[]): string[] | null {
+  if (names.some((name) => name.includes('=') || name.includes('\n'))) return null;
+  return names.flatMap((name) => [
+    '-c',
+    `filter.${name}.clean=`,
+    '-c',
+    `filter.${name}.smudge=`,
+    '-c',
+    `filter.${name}.process=`,
+    '-c',
+    `filter.${name}.required=false`,
+  ]);
+}
+
+/**
+ * Before the git subcommand: no command from the repository's config that is not named per repository (the file system monitor,
+ * a hook), no index write, no pager, no transport, no replace ref. Filters are named per repository, see `filterOffFlags`.
+ * `GIT_NO_LAZY_FETCH` exists only from git 2.45.1, and an older git ignores it: in a
  * partial clone `status` could then fetch a missing object and start what the config names for the transport
  * (`remote.<name>.uploadpack`, `core.sshCommand`, the `ext::` transport, a credential helper) or open a connection to a host
  * the repository names. `protocol.allow=never` refuses every transport on any git from 2.12, and a `-c` value wins over the

@@ -6,7 +6,7 @@ import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { capText, type GitReason, type RunGit } from '@smokejumper/core';
-import { findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
+import { FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
 /** The most time a call that only reads a name or a hash is given: the run is waiting for it. */
@@ -17,8 +17,6 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 /** The characters of a branch name kept in front of the note `capText` adds. */
 const BRANCH_CHARS = 200;
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-/** `filter.<name>.clean` and the three other keys that make git start a command to compare a file. */
-const FILTER_KEY = /^filter\.(.*)\.(?:clean|smudge|process|required)$/s;
 
 export type GitRead = { git: RunGit; reason?: GitReason } | { git: null; reason: GitReason };
 
@@ -98,21 +96,6 @@ function relativeInside(folder: string, path: string): string | null {
   return rel;
 }
 
-/** The `-c` flags that switch off every filter command of the repository, or null when a name cannot be passed with `-c`. */
-function filterOffFlags(names: readonly string[]): string[] | null {
-  if (names.some((name) => name.includes('=') || name.includes('\n'))) return null;
-  return names.flatMap((name) => [
-    '-c',
-    `filter.${name}.clean=`,
-    '-c',
-    `filter.${name}.smudge=`,
-    '-c',
-    `filter.${name}.process=`,
-    '-c',
-    `filter.${name}.required=false`,
-  ]);
-}
-
 /**
  * The commit, the branch and the number of uncommitted files of the work tree that holds `cwd`, in at most
  * 2 + 2 + 5 seconds. It never throws: what could not be read is a `reason`. The commit outlives a failed dirty read.
@@ -132,7 +115,7 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const [head, branchCall, filters, topCall, sparseCall] = await Promise.all([
     call(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']),
     call(['symbolic-ref', '--quiet', '--short', 'HEAD']),
-    call(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$']),
+    call([...FILTER_LIST_ARGS]),
     call(['rev-parse', '--show-toplevel']),
     call(['config', '--bool', 'core.sparseCheckout']),
   ]);
@@ -149,7 +132,7 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   let names: string[] = [];
   if (filters.kind === 'timeout') return unknown('timeout');
   if (filters.kind === 'ok') {
-    names = [...new Set(filters.stdout.split('\0').flatMap((key) => FILTER_KEY.exec(key)?.[1] ?? []))];
+    names = filterNamesOf(filters.stdout);
   } else if (filters.kind !== 'failed' || filters.code !== 1) {
     return unknown('error');
   }

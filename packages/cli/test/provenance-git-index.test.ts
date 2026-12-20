@@ -1,5 +1,6 @@
-// What the index and the submodules can hide from `status` (D346 (3a), (3b)): an assume-unchanged or skip-worktree bit on an entry
-// whose file is there makes the dirty read unknown, and the commit a submodule is at is part of the read, with no git started in it.
+// What the index and the submodules can hide from `status` (D346 (3a), (3b)): an assume-unchanged bit, or a skip-worktree bit that is
+// not a sparse checkout's, on an entry makes the dirty read unknown, whether its file is there or was deleted; and the commit a
+// submodule is at is part of the read, with no git started in it.
 // Real git in temp folders.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';

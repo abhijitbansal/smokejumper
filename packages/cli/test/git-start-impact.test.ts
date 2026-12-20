@@ -71,6 +71,25 @@ describe.skipIf(!POSIX)('a program named git in the project folder', () => {
     expect(existsSync(join(dir, 'ran'))).toBe(false);
   });
 
+  it('is not a git to fall back to: with no git in an absolute PATH entry `impact` escalates on a git error, and `routes` still lists the routes', async () => {
+    const dir = await plantedProject();
+    vi.stubEnv('PATH', '.');
+    const f = fakeIo(dir);
+
+    expect(await runImpact({ base: 'main', json: true }, f.io)).toBe(0);
+    const result = JSON.parse(f.stdout()) as { affected: string[]; escalated: boolean; escalations: Array<{ rule: string; detail: string }> };
+    expect(result.affected).toEqual(['cart', 'index']);
+    expect(result.escalated).toBe(true);
+    expect(result.escalations.map((e) => e.rule)).toEqual(['git-error']);
+    expect(result.escalations[0]?.detail).toContain('no git program found in an absolute entry of PATH');
+
+    const g = fakeIo(dir);
+    expect(await runCli(['routes', '--json'], g.io)).toBe(0);
+    // the folder walk lists the route that git ignores
+    expect((JSON.parse(g.stdout()) as { routes: Array<{ route: string }> }).routes.map((r) => r.route)).toEqual(['/', '/cart', '/hidden']);
+    expect(existsSync(join(dir, 'ran'))).toBe(false);
+  });
+
   it('is never run by `run --changed`, which answers from the real git', async () => {
     const dir = await plantedProject();
     vi.stubEnv('PATH', `.${delimiter}${realGitDir()}`);

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
+import { FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
 import type { ChangedFile } from './types';
 
 // Plumbing flags left out of error messages so they read like the command a person would type.
@@ -36,19 +36,20 @@ export interface GitStart {
 /**
  * How every git of this package is started (D346 (5a), (11)): by the absolute path of the git on PATH, never by the bare name,
  * because `cwd` is the project, which may be somebody else's clone with a program named git in it; with the guards that keep a
- * repository's config from running a command (a file system monitor, a hook, a filter); and in an environment without the variables
- * that point git at another repository. Null when no absolute entry of PATH holds a git.
+ * repository's config from running a command (a file system monitor, a hook; `before` carries the per-repository ones, see
+ * `filterGuards`); and in an environment without the variables that point git at another repository. Null when no absolute entry of
+ * PATH holds a git.
  */
-export function guardedGit(cwd: string, args: readonly string[]): GitStart | null {
+export function guardedGit(cwd: string, args: readonly string[], before: readonly string[] = []): GitStart | null {
   const env = gitEnvFor(process.env);
   const file = findGit(env, cwd);
-  return file === null ? null : { file, args: [...GIT_GUARDS, ...args], env };
+  return file === null ? null : { file, args: [...GIT_GUARDS, ...before, ...args], env };
 }
 
-/** Runs git in `cwd` and resolves with stdout; rejects with GitError. Never prompts. */
-export function runGit(cwd: string, args: readonly string[]): Promise<string> {
+/** Runs git in `cwd` and resolves with stdout; rejects with GitError. Never prompts. `before` goes in front of the subcommand. */
+export function runGit(cwd: string, args: readonly string[], before: readonly string[] = []): Promise<string> {
   return new Promise((resolve, reject) => {
-    const start = guardedGit(cwd, args);
+    const start = guardedGit(cwd, args, before);
     if (start === null) {
       reject(new GitError(args, 'no git program found in an absolute entry of PATH', null));
       return;
@@ -73,6 +74,25 @@ export function runGit(cwd: string, args: readonly string[]): Promise<string> {
       },
     );
   });
+}
+
+/**
+ * The `-c` flags that switch off every filter command (`filter.<name>.clean`, `smudge`, `process`) of the repository's config, for the
+ * calls that compare the work tree with the index: `git diff HEAD` hashes a file whose stat changed, through its clean filter, which
+ * is a command (D346 (11), measured). A name that cannot be passed with `-c` is a git error.
+ */
+async function filterGuards(gitRoot: string): Promise<string[]> {
+  let listed: string;
+  try {
+    listed = await runGit(gitRoot, FILTER_LIST_ARGS);
+  } catch (error) {
+    // exit 1 is "no key matches": no filter
+    if (error instanceof GitError && error.exitCode === 1) return [];
+    throw error;
+  }
+  const flags = filterOffFlags(filterNamesOf(listed));
+  if (flags === null) throw new GitError(FILTER_LIST_ARGS, 'a filter of the repository has a name that cannot be switched off', null);
+  return flags;
 }
 
 // Flags that keep the output machine-readable whatever the user's git config says
@@ -131,6 +151,7 @@ export async function collectChanges(
   const head = opts.head ?? 'HEAD';
   // The working tree belongs to HEAD; comparing another ref leaves it out unless asked.
   const workingTree = opts.workingTree ?? head === 'HEAD';
+  const off = workingTree ? await filterGuards(gitRoot) : [];
   const commands: Array<{ cwd: string; args: readonly string[] }> = [{ cwd: gitRoot, args: [...DIFF, `${base}...${head}`, '--'] }];
   if (workingTree) {
     // staged and unstaged changes to tracked files
@@ -143,7 +164,7 @@ export async function collectChanges(
       args: ['ls-files', '-z', '--others', '--exclude-standard', '--full-name', '--', opts.untrackedFrom === undefined ? ':/' : '.'],
     });
   }
-  const [committed = '', tracked = '', untracked = ''] = await Promise.all(commands.map(({ cwd, args }) => runGit(cwd, args)));
+  const [committed = '', tracked = '', untracked = ''] = await Promise.all(commands.map(({ cwd, args }) => runGit(cwd, args, off)));
 
   const renames = new Map<string, string>();
   const entries = [...parseNameStatus(committed, renames), ...parseNameStatus(tracked, renames)];

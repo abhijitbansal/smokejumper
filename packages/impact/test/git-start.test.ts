@@ -2,7 +2,7 @@
 // PATH, never a program named git in the project folder, and with no command from the repository's config. Real git in temp folders;
 // POSIX only (the planted program and the monitor are shell scripts).
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, rmSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, rmSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getChangedFiles } from '../src/git';
@@ -113,6 +113,43 @@ describe.skipIf(!POSIX)('a command named in the config of the repository', () =>
     rmSync(marker);
 
     expect(await getChangedFiles(dir, 'HEAD')).toEqual([{ path: 'a.txt', status: 'M' }]);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('a filter of the repository is not run by the changed-file list (control: a plain `git diff HEAD` hashes the edited file through it)', async () => {
+    const dir = makeTempDir('sj-impact-filter-');
+    initRepo(dir);
+    writeFile(dir, '.gitattributes', '* filter=probe\n');
+    writeFile(dir, 'a.txt', 'one\n');
+    commitAll(dir, 'base');
+    const side = makeTempDir('sj-impact-filter-side-');
+    const marker = join(side, 'ran');
+    writeFile(side, 'clean.sh', `#!/bin/sh\ntouch "${marker}"\ncat\n`);
+    chmodSync(join(side, 'clean.sh'), 0o755);
+    git(dir, 'config', 'filter.probe.clean', join(side, 'clean.sh'));
+    writeFile(dir, 'a.txt', 'edited\n');
+    execFileSync('git', ['diff', 'HEAD'], { cwd: dir, stdio: 'ignore' });
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    expect(await getChangedFiles(dir, 'HEAD')).toEqual([{ path: 'a.txt', status: 'M' }]);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('a filter whose name cannot be passed with -c makes the changed-file list a git error, and the filter is not run', async () => {
+    const dir = makeTempDir('sj-impact-filter-name-');
+    initRepo(dir);
+    writeFile(dir, 'a.txt', 'one\n');
+    commitAll(dir, 'base');
+    const side = makeTempDir('sj-impact-filter-name-side-');
+    const marker = join(side, 'ran');
+    writeFile(side, 'clean.sh', `#!/bin/sh\ntouch "${marker}"\ncat\n`);
+    chmodSync(join(side, 'clean.sh'), 0o755);
+    writeFile(dir, '.gitattributes', '* filter=a=b\n');
+    appendFileSync(join(dir, '.git', 'config'), `[filter "a=b"]\n\tclean = ${join(side, 'clean.sh')}\n`);
+    writeFile(dir, 'a.txt', 'edited\n');
+
+    await expect(getChangedFiles(dir, 'HEAD')).rejects.toMatchObject({ name: 'GitError', exitCode: null });
     expect(existsSync(marker)).toBe(false);
   });
 
