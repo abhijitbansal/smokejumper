@@ -1,4 +1,4 @@
-import { countPhrase, countRun, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
+import { appSourceLabel, countPhrase, countRun, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
@@ -120,6 +120,38 @@ function codeSpan(text: string): string {
   if (longestRun === 0) return `\`${text}\``;
   const fence = '`'.repeat(longestRun + 1);
   return `${fence} ${text} ${fence}`;
+}
+
+const SHORT_COMMIT_CHARS = 7;
+
+/**
+ * The line about the commit, the dirty tree and the app version (D346, D347), or null when the run has neither `git` as an
+ * object nor `app`. Every value from the report is a code span of a one-line text, so none can end the span, make a link, an
+ * image or a mention, or start a new line (the schema holds the commit and the version to their patterns when a report is
+ * read; the span is the second defence for a report object that did not come through it).
+ */
+function provenanceLine(run: Report['run']): string | null {
+  const sentences: string[] = [];
+  const git = run.git;
+  if (git !== undefined && git !== null) {
+    const commit = codeSpan(oneLine(String(git.commit).slice(0, SHORT_COMMIT_CHARS)));
+    const place = git.branch === null ? '(detached)' : `on ${codeSpan(oneLine(git.branch))}`;
+    if (git.dirty === true) {
+      const count = git.changedFiles === null ? 'some files were' : `${git.changedFiles} ${git.changedFiles === 1 ? 'file was' : 'files were'}`;
+      sentences.push(`Commit ${commit} ${place}, **dirty: ${count} not committed**.`);
+    } else if (git.dirty === null) {
+      sentences.push(`Commit ${commit} ${place} (uncommitted changes were not checked).`);
+    } else {
+      sentences.push(`Commit ${commit} ${place}.`);
+    }
+  }
+  if (run.app !== undefined) {
+    const label = appSourceLabel(run.app.source);
+    // `ai` reads "read from the page ..." on its own; the code sources read "from <where>"
+    const where = run.app.source === 'ai' ? label : `from ${label}`;
+    sentences.push(`App version ${codeSpan(oneLine(run.app.version))} (${where}).`);
+  }
+  return sentences.length === 0 ? null : sentences.join(' ');
 }
 
 /** The specs folder as the adopt line names it: no trailing slash, then one. */
@@ -314,6 +346,9 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
     blocks.push(block);
     whole.add(block);
   }
+  // after the review block: `spliceReview` puts that block right after the summary sentence, and a render must agree with it
+  const provenance = provenanceLine(report.run);
+  if (provenance !== null) blocks.push([provenance]);
   if (runHref !== null) blocks.push([`Full report, screenshots and traces: [workflow run](<${runHref}>)`]);
 
   const fresh = report.findings.filter((f) => f.status === 'new');

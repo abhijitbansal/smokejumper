@@ -837,3 +837,94 @@ describe('the AI review line (D317)', () => {
     });
   });
 });
+
+describe('renderMarkdown: the commit, the dirty tree and the app version (D346, D347)', () => {
+  const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  type RunGit = NonNullable<NonNullable<Report['run']['git']>>;
+  const git = (over: Partial<RunGit> = {}): RunGit => ({ commit: COMMIT, branch: 'main', dirty: false, changedFiles: 0, ...over });
+  const withRun = (part: Partial<Report['run']>): Report => {
+    const base = report([]);
+    return { ...base, run: { ...base.run, ...part } };
+  };
+  /** The block this feature adds: the first line after the summary paragraph that starts with `Commit` or `App version`. */
+  const block = (md: string): string | undefined => md.split('\n').find((l) => l.startsWith('Commit `') || l.startsWith('Commit ``') || l.startsWith('App version '));
+  /** The text with every inline code span cut out: what is left is what GitHub would read as Markdown. */
+  const outsideSpans = (line: string): string => line.replace(/(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g, '');
+
+  it.each([
+    ['clean, on a branch', { git: git() }, 'Commit `a1b2c3d` on `main`.'],
+    ['dirty, 3 files', { git: git({ dirty: true, changedFiles: 3 }) }, 'Commit `a1b2c3d` on `main`, **dirty: 3 files were not committed**.'],
+    ['dirty, 1 file', { git: git({ dirty: true, changedFiles: 1 }) }, 'Commit `a1b2c3d` on `main`, **dirty: 1 file was not committed**.'],
+    ['detached', { git: git({ branch: null }) }, 'Commit `a1b2c3d` (detached).'],
+    ['detached and dirty', { git: git({ branch: null, dirty: true, changedFiles: 2 }) }, 'Commit `a1b2c3d` (detached), **dirty: 2 files were not committed**.'],
+    ['the dirty read failed', { git: git({ dirty: null, changedFiles: null }) }, 'Commit `a1b2c3d` on `main` (uncommitted changes were not checked).'],
+    ['app from a code source', { app: { version: '1.4.2', source: 'package.json' } }, 'App version `1.4.2` (from package.json).'],
+    ['app from the environment', { app: { version: '1.4.2', source: 'env' } }, 'App version `1.4.2` (from SMOKEJUMPER_APP_VERSION).'],
+    ['app from a header', { app: { version: '1.4.2', source: 'header' } }, 'App version `1.4.2` (from the x-app-version header).'],
+    ['app read by the AI review', { app: { version: '2.14.0', source: 'ai' } }, 'App version `2.14.0` (read from the page by the AI review, not verified).'],
+    ['commit and app together', { git: git(), app: { version: '1.4.2', source: 'config' } }, 'Commit `a1b2c3d` on `main`. App version `1.4.2` (from the config).'],
+    ['app with git null', { git: null, gitReason: 'not-a-repo' as const, app: { version: '1.4.2', source: 'meta' } }, 'App version `1.4.2` (from a meta tag of the page).'],
+  ] as const)('says %s', (_label, part, line) => {
+    const md = renderMarkdown(withRun(part as Partial<Report['run']>));
+    expect(block(md)).toBe(line);
+    // right after the summary paragraph (a blank line between), and above the findings and the footer
+    const lines = md.split('\n');
+    const at = lines.indexOf(line);
+    expect(lines[at - 2]).toMatch(/^\*\*No gating findings\.\*\* Crawl of /);
+    expect(lines[at - 1]).toBe('');
+  });
+
+  it('the first 7 characters of the commit, and a 64-character commit as well', () => {
+    expect(block(renderMarkdown(withRun({ git: git({ commit: 'f'.repeat(64) }) })))).toBe('Commit `fffffff` on `main`.');
+  });
+
+  it.each([
+    ['no keys', {}],
+    ['git null and no app', { git: null }],
+    ['only a reason', { gitReason: 'not-a-repo' as const }],
+  ])('a report with %s has no block and renders byte for byte as without the keys', (_label, part) => {
+    const plain = renderMarkdown(report([]));
+    const md = renderMarkdown(withRun(part as Partial<Report['run']>));
+    expect(md).toBe(plain);
+    expect(block(md)).toBeUndefined();
+  });
+
+  it('puts the block after the review line, so a render with a review and a splice into a render without one agree byte for byte', () => {
+    const run = { git: git({ dirty: true, changedFiles: 2 }), app: { version: '1.4.2', source: 'env' } } as const;
+    const plain = renderMarkdown(withRun(run), { runUrl: 'https://ci.example/run/1' });
+    const rich: Report = { ...withRun(run), reviewStatus: { state: 'not-run', reason: 'declined', recordedAt: '2026-12-19T10:00:00.000Z' } };
+    expect(spliceReview(plain, renderReviewLine(rich))).toBe(renderMarkdown(rich, { runUrl: 'https://ci.example/run/1' }));
+  });
+
+  describe('a value from the report never leaves its code span', () => {
+    const evil = 'x`](http://evil) @team';
+    it('control: the branch main is one code span', () => {
+      const line = block(renderMarkdown(withRun({ git: git() }))) as string;
+      expect(line).toContain('on `main`');
+      expect(outsideSpans(line)).toBe('Commit  on .');
+    });
+    it('a branch with a backtick, a link and a mention renders in one code span', () => {
+      const line = block(renderMarkdown(withRun({ git: git({ branch: evil }) }))) as string;
+      expect(line).toBe('Commit `a1b2c3d` on `` x`](http://evil) @team ``.');
+      expect(outsideSpans(line)).toBe('Commit  on .');
+      expect(outsideSpans(line)).not.toContain('](');
+      expect(outsideSpans(line)).not.toContain('@team');
+    });
+    it('an app version with a backtick, a link and a mention (an object that did not come through the schema) renders in one code span', () => {
+      const line = block(renderMarkdown(withRun({ app: { version: `${evil}`, source: 'ai' } }))) as string;
+      expect(line).toBe('App version `` x`](http://evil) @team `` (read from the page by the AI review, not verified).');
+      expect(outsideSpans(line)).toBe('App version  (read from the page by the AI review, not verified).');
+    });
+    it('a commit that starts with a backtick and a mention renders in one code span', () => {
+      const line = block(renderMarkdown(withRun({ git: git({ commit: 'a` @team0123456789' }) }))) as string;
+      expect(line).toBe('Commit `` a` @tea `` on `main`.');
+      expect(outsideSpans(line)).toBe('Commit  on .');
+    });
+    it('a newline or a control character in a value cannot start a new line of the comment', () => {
+      const md = renderMarkdown(withRun({ git: git({ branch: 'dev\n::error::pwned\u001b[31m' }), app: { version: '1.0\n# heading', source: 'ai' } }));
+      const line = block(md) as string;
+      expect(line).toBe('Commit `a1b2c3d` on `dev ::error::pwned[31m`. App version `1.0 # heading` (read from the page by the AI review, not verified).');
+      expect(md.split('\n').some((l) => l.startsWith('::') || l.startsWith('# heading'))).toBe(false);
+    });
+  });
+});
