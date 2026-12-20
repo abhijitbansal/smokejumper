@@ -139,10 +139,10 @@ export function pickEvent(e: LogEvent): LogEvent | null {
  * bounded in size and not only in count. A cut string (`slice`) is a view of the whole string it was cut from, which it keeps
  * alive, so each string is copied out through a buffer: what is held is then the 8192 characters and not their parent. Only a
  * held event is cut: a line that is written at once is cut by the line cap alone, after the secrets are removed. Redaction
- * waits for the line, because a secret may be added before then. A lone surrogate becomes U+FFFD in the copy.
+ * waits for the line, because a secret may be added before then. UTF-16 keeps every code unit as it is, a lone surrogate too.
  */
 export function cutEvent(event: LogEvent): LogEvent {
-  return mapStrings(event, (text) => Buffer.from(text.length > MAX_HELD_TEXT ? text.slice(0, MAX_HELD_TEXT) : text, 'utf8').toString('utf8'));
+  return mapStrings(event, (text) => Buffer.from(text.length > MAX_HELD_TEXT ? text.slice(0, MAX_HELD_TEXT) : text, 'utf16le').toString('utf16le'));
 }
 
 /** The characters of every string of an event (its type name too): what it adds to the held text of the log. */
