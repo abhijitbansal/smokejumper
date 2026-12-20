@@ -173,6 +173,23 @@ export function logger(io: Io, opts: GlobalOptions, rich = false): Logger {
   };
 }
 
+/** The logger of a run: silent with `--quiet`, and in the terminal layout (`session.mode.layout`) without the `info` lines the session draws itself. */
+export function runLogger(io: Io, opts: GlobalOptions, session?: Pick<Session, 'mode'>): Logger {
+  return opts.quiet ? silentLogger : logger(io, opts, session?.mode.layout === 'rich');
+}
+
+/**
+ * Lighthouse's progress line for a page. The terminal layout has no `info` line: this one goes through the session's stream,
+ * dim like the area's running lines. Elsewhere it is the logger's `info` line, as before.
+ */
+export function lighthouseProgress(session: Pick<Session, 'mode' | 'style' | 'io'> | undefined, log: Logger, route: string): void {
+  if (session !== undefined && session.mode.layout === 'rich') {
+    session.io.err(`${session.style.tone('dim', `lighthouse: ${redactText(route)}`)}\n`);
+    return;
+  }
+  log.info(`lighthouse: ${route}`);
+}
+
 export interface ExecuteArgs {
   io: Io;
   opts: GlobalOptions & { json?: boolean; devServer?: boolean; model?: boolean; judge?: boolean; lighthouse?: boolean };
@@ -341,15 +358,7 @@ async function addLighthouse(input: {
       // a crawl signed in with `--auth` or `crawl.auth` visits every page signed in, whatever its spec says (D322)
       isSignedIn: (specId) =>
         args.crawl?.auth !== undefined || (specId !== undefined && args.specs.find((s) => s.id === specId)?.frontmatter.auth !== undefined),
-      progress: (route) => {
-        const session = args.session;
-        // the terminal layout has no `info` line: this one goes through the session's stream, dim like the area's running lines
-        if (session !== undefined && session.mode.layout === 'rich') {
-          session.io.err(`${session.style.tone('dim', `lighthouse: ${redactText(route)}`)}\n`);
-          return;
-        }
-        input.log.info(`lighthouse: ${route}`);
-      },
+      progress: (route) => lighthouseProgress(args.session, input.log, route),
     });
     const pages = outcome.pages.map((p) => {
       const summary = p.kind === 'page' ? byKey.get(requestKey(p.requestLog) ?? '') : undefined;
@@ -389,7 +398,7 @@ export function logResult(session: Session, report: Report, runDir: string): voi
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** What the banner says of the run's size: the specs of a `run`, the page limit and screen sizes of a `crawl`. */
-function bannerDetail(args: ExecuteArgs): string {
+export function bannerDetail(args: { mode: 'crawl' | 'run'; targets: readonly unknown[]; crawl?: { maxPages: number; viewports: readonly number[] } }): string {
   if (args.mode === 'run') return plural(args.targets.length, 'spec', 'specs');
   const { maxPages = 0, viewports = [] } = args.crawl ?? {};
   return `up to ${plural(maxPages, 'page', 'pages')} at ${plural(viewports.length, 'screen size', 'screen sizes')}`;
@@ -402,7 +411,7 @@ export async function buildRunReport(
   const { io, opts: cli, config, session } = args;
   // a crawl of another site is not of this project: it keeps the default, whatever the project's config says
   session?.log.setKeep(args.anonymous === true ? DEFAULT_LOG_KEEP : config.logs.keep);
-  const log = cli.quiet ? silentLogger : logger(io, cli, session?.mode.layout === 'rich');
+  const log = runLogger(io, cli, session);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
   // a version the owner gave that cannot be stored is an exit 2 before any browser starts (D347)

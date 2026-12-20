@@ -206,6 +206,8 @@ describe('renderBanner', () => {
     [{ branch: null, dirty: false, changedFiles: 0 }, '  commit a1b2c3d (detached)'],
     [{ branch: null, dirty: true, changedFiles: 2 }, '  commit a1b2c3d (detached), dirty: 2 files not committed'],
     [{ branch: 'main', dirty: null, changedFiles: null }, '  commit a1b2c3d on main, uncommitted changes not checked'],
+    // dirty, but the count could not be read
+    [{ branch: 'main', dirty: true, changedFiles: null }, '  commit a1b2c3d on main, dirty'],
     [{ branch: 'fix/\u001b[2Jx', dirty: false, changedFiles: 0 }, '  commit a1b2c3d on fix/ [2Jx'],
   ])('the commit line of %j', (git, expected) => {
     const lines = renderBanner({ version: '0.3.0', command: 'run', git: { commit: 'a1b2c3d4'.padEnd(40, '0'), ...git } }, PLAIN_STYLE);
