@@ -30,15 +30,20 @@ describe('the shell of report.html in a browser', () => {
   let browser: Browser;
   let failServer: TestServer;
   let passServer: TestServer;
+  /** The failing report with its findings in the opposite order, so report order is not level order. */
+  let shuffledServer: TestServer;
   beforeAll(async () => {
     browser = await connectBrowser();
     failServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-fail-')) });
+    const failing = sheetReport();
+    shuffledServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-shuffled-'), { ...failing, findings: [...failing.findings].reverse() }) });
     passServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-pass-'), passReport()) });
   });
   afterAll(async () => {
     await browser.close();
     await failServer?.close();
     await passServer?.close();
+    await shuffledServer?.close();
   });
 
   async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number; colorScheme?: 'light' | 'dark' } = {}): Promise<{ page: Page; close(): Promise<void> }> {
@@ -558,7 +563,8 @@ describe('the shell of report.html in a browser', () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings?cat=performance' });
       try {
         const data = await dataOf(page);
-        expect(await shownIds(page)).toEqual(data.filter((d) => d.cat === 'performance').map((d) => `finding-${d.id}`));
+        // the same rows as the data block names, whatever order the sort puts them in
+        expect([...(await shownIds(page))].sort()).toEqual(data.filter((d) => d.cat === 'performance').map((d) => `finding-${d.id}`).sort());
         expect((await shownIds(page)).length).toBe(3);
         expect(await status(page)).toBe('Showing 3 of 10 rows. Filtered by category Performance. Clear');
         await page.goto(`${failServer.url}/report.html#findings?cat=bogus&level=bogus`);
@@ -569,13 +575,44 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('sort=flag, the 0.2 name, sorts the level column', async () => {
-      const { page, close } = await open(failServer, WIDE, { hash: '#findings?sort=flag' });
+    // On the shuffled report the rows come in the opposite of level order, so a level sort moves them and report order does not look like one.
+    const RANK = ['must', 'should', 'look', 'ignored'];
+    const ranks = (levels: string[]): number[] => levels.map((l) => RANK.indexOf(l));
+    const ascending = (values: number[]): number[] => [...values].sort((a, b) => a - b);
+    const reportedRanks = async (page: Page): Promise<number[]> => ranks((await dataOf(page)).map((d) => d.level));
+
+    it.each(['flag', 'level'])('sort=%s sorts the level column, must fix first, though the report lists them last', async (key) => {
+      const { page, close } = await open(shuffledServer, WIDE, { hash: `#findings?sup=1&sort=${key}` });
       try {
+        // control: the report is not in level order, so the order below was made by the sort
+        const reported = await reportedRanks(page);
+        expect(reported).not.toEqual(ascending(reported));
         expect(await page.locator('#findings th[data-sort="flag"]').getAttribute('aria-sort')).toBe('ascending');
-        // the must-fix rows come first
-        const levels = await shownLevels(page);
-        expect(levels.slice(0, 5)).toEqual(Array(5).fill('must'));
+        const shown = ranks(await shownLevels(page));
+        expect(shown).toHaveLength(ROWS);
+        expect(shown).toEqual(ascending(shown));
+        expect(shown[0]).toBe(0);
+      } finally {
+        await close();
+      }
+    });
+
+    it('with no sort key the rows are in level order and the Flag head says so; a click reverses them', async () => {
+      const { page, close } = await open(shuffledServer, WIDE, { hash: '#findings?sup=1' });
+      try {
+        const reported = await reportedRanks(page);
+        expect(reported).not.toEqual(ascending(reported)); // control, as above
+        const head = page.locator('#findings th[data-sort="flag"]');
+        const shown = ranks(await shownLevels(page));
+        expect(shown).toEqual(ascending(shown));
+        expect(await head.getAttribute('aria-sort')).toBe('ascending');
+        // the first click is on the sort in force: it reverses it, and the address then names it
+        await head.getByRole('button').click();
+        const reversed = ranks(await shownLevels(page));
+        expect(reversed).toEqual(ascending(reversed).reverse());
+        expect(await head.getAttribute('aria-sort')).toBe('descending');
+        expect(await paramOf(page, 'sort')).toBe('level');
+        expect(await paramOf(page, 'dir')).toBe('desc');
       } finally {
         await close();
       }

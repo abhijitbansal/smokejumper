@@ -1,0 +1,100 @@
+/**
+ * The sort and filter half of the page script: a part of the one IIFE of `script.ts`, concatenated into `SCRIPT` at the
+ * place its functions stood, so it shares that closure (state, fRows, fBody, fStatus, fControls, KEYS, LEVELS, WORDS,
+ * NO_CONTROL, canonSort, render and write are all defined there). Like `SCRIPT` it is a constant string with no report
+ * data in it and holds no `</script`, no `<!--` and no `<script`.
+ */
+export const FINDINGS_PART = `  function compare(a, b) {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+
+  // The order of two rows by the column that is sorted. Ties fall back to report order.
+  function byColumn(a, b, key) {
+    if (key === 'level') return compare(LEVELS.indexOf(a.d.level), LEVELS.indexOf(b.d.level));
+    if (key === 'route') return compare(String(a.d.routes[0]), String(b.d.routes[0]));
+    if (key === 'width') return compare(Math.min.apply(null, a.d.widths), Math.min.apply(null, b.d.widths));
+    if (key === 'check') return compare(a.d.check, b.d.check) || compare(a.d.rule, b.d.rule);
+    return compare(a.i, b.i);
+  }
+
+  // The column in force: the one the address names, and level (the Flag column, must fix first) when it names none.
+  function sortKey() {
+    return canonSort(state.sort) || 'level';
+  }
+
+  var appliedSort = '';
+
+  function applySort() {
+    var key = sortKey();
+    var sign = state.dir === 'desc' ? -1 : 1;
+    var id = key + '/' + sign;
+    if (appliedSort === id) return;
+    appliedSort = id;
+    var order = fRows.slice().sort(function (a, b) {
+      return sign * byColumn(a, b, key) || compare(a.i, b.i);
+    });
+    order.forEach(function (row) { fBody.appendChild(row.el); });
+    fHeads.forEach(function (head) {
+      if (head.key === key) head.th.setAttribute('aria-sort', sign === 1 ? 'ascending' : 'descending');
+      else head.th.removeAttribute('aria-sort');
+    });
+  }
+
+  // A row is shown exactly when it passes every filter; a filter that is empty passes everything.
+  function applyFindings() {
+    if (fRows.length === 0) return;
+    applySort();
+    var q = state.q.toLowerCase();
+    var width = Number(state.w);
+    var shown = 0;
+    fRows.forEach(function (row) {
+      var d = row.d;
+      var on = (state.sup === '1' || !d.sup)
+        && (q === '' || d.text.indexOf(q) >= 0)
+        && (state.w === '' || d.widths.indexOf(width) >= 0)
+        && (state.route === '' || d.routes.indexOf(state.route) >= 0)
+        && (state.sev === '' || d.sev === state.sev)
+        && (state.check === '' || d.check === state.check)
+        && (state.gate === '' || gateOf(d) === state.gate)
+        && (state.level === '' || d.level === state.level)
+        && (state.cat === '' || d.cat === state.cat);
+      row.el.hidden = !on;
+      if (on) shown++;
+    });
+    var clean = state.route !== '' && !fRows.some(function (row) { return row.d.routes.indexOf(state.route) >= 0; });
+    if (fStatus) {
+      fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows' + (clean ? '. No finding is on ' + state.route + '.' : '');
+      hiddenFilters();
+    }
+  }
+
+  // The Must fix rows are the rows of level must, so an old link with gate=gating and a new one with level=must show the same rows.
+  function gateOf(d) {
+    if (d.level === undefined) return d.gate;
+    return d.level === 'must' ? 'gating' : 'advisory';
+  }
+
+  // A filter with no control on the page (level, cat) is named after the count, with a link that clears every filter.
+  var fClearLink = null;
+  function hiddenFilters() {
+    var named = NO_CONTROL.filter(function (k) { return state[k] !== '' && !fControls[k]; });
+    if (named.length === 0) return;
+    var words = named.map(function (k) { return (k === 'level' ? 'level ' : 'category ') + WORDS[k][state[k]]; });
+    fStatus.appendChild(document.createTextNode('. Filtered by ' + words.join(' and ') + '. '));
+    if (!fClearLink) {
+      fClearLink = document.createElement('a');
+      fClearLink.href = '#findings';
+      fClearLink.textContent = 'Clear';
+      fClearLink.addEventListener('click', function (event) {
+        event.preventDefault();
+        clearAll();
+      });
+    }
+    fStatus.appendChild(fClearLink);
+  }
+
+  function clearAll() {
+    KEYS.forEach(function (k) { state[k] = ''; });
+    render();
+    write();
+  }`;

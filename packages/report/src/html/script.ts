@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { CATEGORIES, LEVELS } from '../classify';
 import { COPY } from './copy';
+import { FINDINGS_PART } from './script-findings';
 
 /** A constant list as the text of a JS array of strings: the script holds the classifier's own lists and never a copy typed twice. */
 const listText = (items: readonly string[]): string => `[${items.map((item) => `'${item}'`).join(', ')}]`;
@@ -16,7 +17,8 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  *   #<tab>                an empty or unknown hash means the first tab, overview
  *   #<tab>?<params>       URLSearchParams text; keys q, w, route, sev, check, gate, level, cat, sup, sort, dir
  *                         level and cat are the classifier's own lists. gate=gating is the Must fix rows, gate=advisory the others;
- *                         sort=flag is the old name of sort=level. A level or cat filter has no control: the status line names it.
+ *                         sort=flag is the old name of sort=level, and level (must fix first) is the sort when none is named.
+ *                         A level or cat filter has no control: the status line names it.
  *   #<element id>         the tab that holds the element is selected, then the element is scrolled into view
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
  * writes `#<tab>` only) and read on load and on hashchange.
@@ -215,95 +217,7 @@ export const SCRIPT = `(function () {
     });
   }
 
-  function compare(a, b) {
-    return a < b ? -1 : a > b ? 1 : 0;
-  }
-
-  // The order of two rows by the column that is sorted; flag is report order. Ties fall back to report order.
-  function byColumn(a, b, key) {
-    if (key === 'level') return compare(LEVELS.indexOf(a.d.level), LEVELS.indexOf(b.d.level));
-    if (key === 'route') return compare(String(a.d.routes[0]), String(b.d.routes[0]));
-    if (key === 'width') return compare(Math.min.apply(null, a.d.widths), Math.min.apply(null, b.d.widths));
-    if (key === 'check') return compare(a.d.check, b.d.check) || compare(a.d.rule, b.d.rule);
-    return compare(a.i, b.i);
-  }
-
-  var appliedSort = '';
-
-  function applySort() {
-    var key = canonSort(state.sort);
-    var sign = key !== '' && state.dir === 'desc' ? -1 : 1;
-    var id = key === '' ? '' : key + '/' + sign;
-    if (appliedSort === id) return;
-    appliedSort = id;
-    var order = fRows.slice().sort(function (a, b) {
-      return (key === '' ? 0 : sign * byColumn(a, b, key)) || compare(a.i, b.i);
-    });
-    order.forEach(function (row) { fBody.appendChild(row.el); });
-    fHeads.forEach(function (head) {
-      if (head.key === key) head.th.setAttribute('aria-sort', sign === 1 ? 'ascending' : 'descending');
-      else head.th.removeAttribute('aria-sort');
-    });
-  }
-
-  // A row is shown exactly when it passes every filter; a filter that is empty passes everything.
-  function applyFindings() {
-    if (fRows.length === 0) return;
-    applySort();
-    var q = state.q.toLowerCase();
-    var width = Number(state.w);
-    var shown = 0;
-    fRows.forEach(function (row) {
-      var d = row.d;
-      var on = (state.sup === '1' || !d.sup)
-        && (q === '' || d.text.indexOf(q) >= 0)
-        && (state.w === '' || d.widths.indexOf(width) >= 0)
-        && (state.route === '' || d.routes.indexOf(state.route) >= 0)
-        && (state.sev === '' || d.sev === state.sev)
-        && (state.check === '' || d.check === state.check)
-        && (state.gate === '' || gateOf(d) === state.gate)
-        && (state.level === '' || d.level === state.level)
-        && (state.cat === '' || d.cat === state.cat);
-      row.el.hidden = !on;
-      if (on) shown++;
-    });
-    var clean = state.route !== '' && !fRows.some(function (row) { return row.d.routes.indexOf(state.route) >= 0; });
-    if (fStatus) {
-      fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows' + (clean ? '. No finding is on ' + state.route + '.' : '');
-      hiddenFilters();
-    }
-  }
-
-  // The Must fix rows are the rows of level must, so an old link with gate=gating and a new one with level=must show the same rows.
-  function gateOf(d) {
-    if (d.level === undefined) return d.gate;
-    return d.level === 'must' ? 'gating' : 'advisory';
-  }
-
-  // A filter with no control on the page (level, cat) is named after the count, with a link that clears every filter.
-  var fClearLink = null;
-  function hiddenFilters() {
-    var named = NO_CONTROL.filter(function (k) { return state[k] !== '' && !fControls[k]; });
-    if (named.length === 0) return;
-    var words = named.map(function (k) { return (k === 'level' ? 'level ' : 'category ') + WORDS[k][state[k]]; });
-    fStatus.appendChild(document.createTextNode('. Filtered by ' + words.join(' and ') + '. '));
-    if (!fClearLink) {
-      fClearLink = document.createElement('a');
-      fClearLink.href = '#findings';
-      fClearLink.textContent = 'Clear';
-      fClearLink.addEventListener('click', function (event) {
-        event.preventDefault();
-        clearAll();
-      });
-    }
-    fStatus.appendChild(fClearLink);
-  }
-
-  function clearAll() {
-    KEYS.forEach(function (k) { state[k] = ''; });
-    render();
-    write();
-  }
+${FINDINGS_PART}
 
   function render() {
     applyTabs();
@@ -397,7 +311,7 @@ export const SCRIPT = `(function () {
       th.appendChild(button);
       fHeads.push({ key: key, th: th });
       button.addEventListener('click', function () {
-        state.dir = state.sort === key && state.dir !== 'desc' ? 'desc' : 'asc';
+        state.dir = sortKey() === key && state.dir !== 'desc' ? 'desc' : 'asc';
         state.sort = key;
         render();
         write();
