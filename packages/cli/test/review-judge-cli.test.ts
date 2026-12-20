@@ -173,7 +173,7 @@ describe('review with invariants to judge (D236)', () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await review(cwd, [dir]);
       expect(Object.keys(await readJson(join(dir, 'review', 'pack.json'))).sort()).toEqual([
-        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
+        'answerPath', 'asksAppVersion', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
       ]);
       expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
         'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
@@ -526,6 +526,25 @@ describe('review with invariants to judge (D236)', () => {
       expect(r.code).toBe(2);
       expect(r.stderr).toContain('findings: a judge-only pack has no routes to review; write "findings": []');
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    // D348: a judge-only pack looked at no page, so it has no version to report and never touches run.app
+    it('refuses an answer that names appVersion, exits 2 and leaves report.json byte for byte', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      const before = await readFile(join(dir, 'report.json'), 'utf8');
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerWith(verdicts(2)), appVersion: '2.14.0' })]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack');
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    it('keeps run.app as it was, whatever its source, when the answer has none', async () => {
+      const base = { ...TWO_ROUTES(), judgeInputs: [judgeInput()] };
+      const { cwd, dir } = await judgeProject({ ...base, run: { ...base.run, app: { version: '2.14.0', source: 'ai' } } } as Report);
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      expect((await readJson(join(dir, 'report.json'))).run.app).toEqual({ version: '2.14.0', source: 'ai' });
     });
 
     it('a full-pack ingest after a judge-only one replaces the whole review', async () => {

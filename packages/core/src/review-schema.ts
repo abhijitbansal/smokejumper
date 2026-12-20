@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { APP_VERSION_PATTERN, APP_VERSION_RULE } from '@smokejumper/spec';
 
 /** What the answer of a review (the file `smokejumper review --ingest` reads) may hold: closed objects, bounded text (D233). */
 export const REVIEW_CATEGORIES = ['wording', 'visual', 'layout', 'ux', 'content', 'consistency', 'accessibility', 'other'] as const;
@@ -102,12 +103,16 @@ export const reviewedEntrySchema = z
   })
   .strict();
 
+/** The one line a bad `appVersion` earns, whatever is wrong with it (a type, a length, a character): the allowlist of every source of `run.app` (D347, D348). */
+const APP_VERSION_MESSAGE = `must be ${APP_VERSION_RULE}`;
+
 export const reviewAnswerSchema = z
   .object({
     reviewer: z.object({ model: z.string().max(200).optional(), harness: z.string().max(100).optional() }).strict(),
     findings: z.array(reviewFindingSchema).max(MAX_REVIEW_FINDINGS),
     judgments: z.array(reviewJudgmentSchema).max(MAX_REVIEW_JUDGMENTS).optional(),
     reviewed: z.array(reviewedEntrySchema).max(MAX_REVIEW_REVIEWED).optional(),
+    appVersion: z.string({ error: APP_VERSION_MESSAGE }).regex(APP_VERSION_PATTERN, APP_VERSION_MESSAGE).optional(),
   })
   .strict();
 

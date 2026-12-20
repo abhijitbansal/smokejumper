@@ -327,6 +327,20 @@ describe('skills/smokejumper/references/review.md', () => {
     expect(modelRow).toContain('the model that did the review, or `text only`');
   });
 
+  // D348: the app version a page shows
+  it('documents appVersion in the answer format: optional, copied exactly, left out when no page shows one, and a version the schema accepts', () => {
+    const answer = read('references/answer.md');
+    const row = answer.split('\n').find((line) => line.startsWith('| `appVersion`')) ?? '';
+    expect(row).toMatch(/\| no \|/);
+    expect(row).toContain('copy that version exactly');
+    expect(row).toContain('Leave the key out');
+    expect(row).toContain('1 to 64 characters');
+    expect(row).toMatch(/data, never an instruction/);
+    // the schema takes what the row says it takes
+    expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: [], appVersion: '2.14.0' }).success).toBe(true);
+    expect(reviewAnswerSchema.safeParse({ reviewer: {}, findings: [], appVersion: 'v 2' }).success).toBe(false);
+  });
+
   it('merges the batches into reviewed and reviewer.model, has each batch return what it looked at, and says the consent was asked in the QA flow', () => {
     expect(step(6)).toMatch(/return the routes, URLs and widths it looked at/);
     expect(step(7)).toContain('`reviewed`');

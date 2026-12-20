@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { Command } from 'commander';
-import { MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
+import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportSchema, reviewAnswerJsonSchema, validateReviewAnswer, type Report, type ReviewedEntry, type ReviewJudgment, type StoredReviewCoverage, type StoredReviewJudgment } from '@smokejumper/core';
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
@@ -94,6 +94,9 @@ function storedCoverage(packed: PackedJudge, reviewed: ReviewedEntry[] | undefin
  * markers (D317) and nothing else; `junit.xml` and the exit code of the run are not touched: the review never gates (D233).
  * Nothing is written when the answer is not accepted.
  *
+ * A full ingest also sets or removes `run.app` from the answer's `appVersion` when the run has no version of the code's own
+ * (D348, `storedRun`); a judge-only ingest never touches it and refuses the key.
+ *
  * The answer may also carry `specUpdates` (D332): they are checked with the rest (the review's errors first, then theirs) against
  * the specs the pack offered, and applied only after the review is stored and every file of the report can be written: a draft's
  * tool-written fields are rewritten in place, every other change is a proposal in `spec-proposals.json` (`refreshSpecs`). A spec
@@ -127,7 +130,7 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   }
   const invariants = (packed?.entries ?? []).map((e) => ({ specId: e.specId, count: e.invariants.length }));
   // `specUpdates` is not part of the review: it is taken out and checked against the specs the pack offered (read back from pack.json)
-  const { rest, specUpdates } = splitSpecUpdates(redactDeep(answer));
+  const { rest, specUpdates } = splitSpecUpdates(withReadAppVersion(redactDeep(answer), answer));
   const checked = validateReviewAnswer(rest, {
     routes: runRoutes(report),
     widths: runWidths(report),
@@ -139,6 +142,9 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   const problems: string[] = checked.ok ? [] : [...checked.errors];
   if (checked.ok && packed?.judgeOnly === true && checked.answer.findings.length > 0) {
     problems.push('findings: a judge-only pack has no routes to review; write "findings": []');
+  }
+  if (checked.ok && packed?.judgeOnly === true && checked.answer.appVersion !== undefined) {
+    problems.push('appVersion: not accepted with a judge-only pack');
   }
   if (!updates.ok) problems.push(...updates.errors);
   if (!checked.ok || !updates.ok || problems.length > 0) {
@@ -161,7 +167,7 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
     ...(coverage === undefined ? {} : { coverage }),
     ...(packed !== undefined && packed.entries.length > 0 ? { judgments: storedJudgments(checked.answer.judgments ?? [], packed) } : {}),
   };
-  const next: Record<string, unknown> = { ...raw, review };
+  const next: Record<string, unknown> = { ...raw, ...(judgeOnly ? {} : storedRun(raw, report, checked.answer.appVersion, io)), review };
   // a review of the pages answers "why is there none" (D315); a judge-only one looked at no page, so a recorded status still holds
   if (!judgeOnly) delete next.reviewStatus;
   // the review above is built from the pack's own invariant texts, so a spec this ingest rewrites cannot change a stored judgment
@@ -188,6 +194,36 @@ function answerJsonSchema(): object {
 interface SpecRefreshRun {
   files: Array<readonly [string, string]>;
   changed: string[];
+}
+
+/**
+ * The redacted answer with its `appVersion` as the answer wrote it (D348). The allowlist of a version and `checkAppVersion` are
+ * the check of this one value: a secret-shaped version redacted first would read as plain bad text and the ingest could not
+ * say why it was not kept. The unredacted value is only tested, never stored, printed or echoed in an error.
+ */
+function withReadAppVersion(redacted: unknown, original: unknown): unknown {
+  const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!isRecord(redacted) || !isRecord(original) || !('appVersion' in original)) return redacted;
+  return { ...redacted, appVersion: original.appVersion };
+}
+
+/**
+ * The key `run` of a full ingest (D348): `run.app` is set to `{ version, source: 'ai' }` from the answer's `appVersion` when the
+ * run has no version or one the AI review stored earlier, and removed when this answer has none (or a secret-shaped one, which
+ * is not kept and is said on stderr). A version the code read (any other source) is never changed, and no other key of `run`
+ * is. Returns nothing to change as `{}`, so a report that needs no change is written back as it was read.
+ */
+function storedRun(raw: Record<string, unknown>, report: Report, appVersion: string | undefined, io: Io): { run?: Record<string, unknown> } {
+  const current = report.run.app;
+  if (current !== undefined && current.source !== 'ai') return {};
+  const checked = appVersion === undefined ? undefined : checkAppVersion(appVersion);
+  if (checked !== undefined && 'problem' in checked && checked.problem === 'secret-shape') io.err('warning: appVersion was not kept: it has the shape of a secret\n');
+  const version = checked !== undefined && 'version' in checked ? checked.version : undefined;
+  const rawRun = raw.run as Record<string, unknown>;
+  if (version !== undefined) return { run: { ...rawRun, app: { version, source: 'ai' } } };
+  if (current === undefined) return {};
+  const { app: _earlier, ...withoutApp } = rawRun;
+  return { run: withoutApp };
 }
 
 /** An answer with `specUpdates` taken out, and the list; any other value is left as it is for the answer schema to judge. */
