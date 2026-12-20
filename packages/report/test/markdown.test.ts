@@ -920,6 +920,15 @@ describe('renderMarkdown: the commit, the dirty tree and the app version (D346, 
       expect(line).toBe('Commit `` a` @tea `` on `main`.');
       expect(outsideSpans(line)).toBe('Commit  on .');
     });
+    it('an empty branch (a name of only bidi controls, emptied by the one-line pass) is still a closed span that cannot pair with a later fence', () => {
+      const line = block(renderMarkdown(withRun({ git: git({ branch: '' }), app: { version: 'v`1', source: 'ai' } }))) as string;
+      expect(line).toBe('Commit `a1b2c3d` on ` `. App version `` v`1 `` (read from the page by the AI review, not verified).');
+      expect(outsideSpans(line)).toBe('Commit  on . App version  (read from the page by the AI review, not verified).');
+    });
+    it('an empty app version is a closed span as well', () => {
+      const line = block(renderMarkdown(withRun({ app: { version: '', source: 'ai' } }))) as string;
+      expect(line).toBe('App version ` ` (read from the page by the AI review, not verified).');
+    });
     it('a newline or a control character in a value cannot start a new line of the comment', () => {
       const md = renderMarkdown(withRun({ git: git({ branch: 'dev\n::error::pwned\u001b[31m' }), app: { version: '1.0\n# heading', source: 'ai' } }));
       const line = block(md) as string;

@@ -113,9 +113,11 @@ function draftPre(text: string): { pre: string; cut: boolean } {
 /**
  * A one-line value inside an inline code span (already `oneLine`d or `clip`ped by the caller): markup is
  * literal there, so no escaping; the fence is one backtick longer than the longest run of
- * backticks in the text, which keeps the text from ending the span.
+ * backticks in the text, which keeps the text from ending the span. An empty text becomes one space: two bare
+ * backticks are an unclosed fence that could pair with a later fence and pull the text between them out of its span.
  */
 function codeSpan(text: string): string {
+  if (text === '') return '` `';
   const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
   if (longestRun === 0) return `\`${text}\``;
   const fence = '`'.repeat(longestRun + 1);
