@@ -110,15 +110,31 @@ export const GIT_PROTOCOLS = ['file', 'ext', 'ssh', 'git', 'http', 'https', 'ftp
  * The call that lists the repository's filters, and what to do with its answer. A filter of the repository's config
  * (`filter.<name>.clean`, `smudge`, `process`) is a command that git starts when it must hash a file whose stat changed
  * (`status`, `diff HEAD`). The names cannot be in the fixed list of `GIT_GUARDS`, so a caller reads them (`FILTER_LIST_ARGS`, exit 1
- * is "none") and puts `filterOffFlags(filterNamesOf(stdout))` in front of the subcommand.
+ * is "none") and puts `filterOffFlags(filterNamesOf(stdout))` in front of the subcommand. `--show-scope` makes the answer a NUL
+ * separated list of `<scope>`, `<key>` pairs (git 2.26 and later; measured on 2.54.0, an include file of the repository's config is
+ * `local` too), so that `filterNamesOf` can tell the user's own filters from the repository's.
  */
-export const FILTER_LIST_ARGS: readonly string[] = ['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$'];
+export const FILTER_LIST_ARGS: readonly string[] = ['config', '-z', '--show-scope', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$'];
 
 const FILTER_KEY = /^filter\.(.*)\.(?:clean|smudge|process|required)$/s;
 
-/** The filter names in the NUL separated answer of `FILTER_LIST_ARGS`, each once. */
+/** The scopes of a config that the user, not the repository, controls: a filter named there is trusted (D346 (6)), git-lfs is one. */
+const TRUSTED_SCOPES = new Set(['system', 'global']);
+
+/**
+ * The names of the filters to switch off, in the answer of `FILTER_LIST_ARGS`, each once: a name that has a key in any scope but
+ * `system` and `global` (`local`, `worktree`, `command`, or a scope this code does not know), because the repository's config can
+ * name a command for it. A name that only the user's own config defines stays on: git-lfs is such a filter, and with it off a
+ * fresh clone of an LFS repository would read as changed.
+ */
 export function filterNamesOf(stdout: string): string[] {
-  return [...new Set(stdout.split('\0').flatMap((key) => FILTER_KEY.exec(key)?.[1] ?? []))];
+  const fields = stdout.split('\0');
+  const names = new Set<string>();
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const name = FILTER_KEY.exec(fields[i + 1] ?? '')?.[1];
+    if (name !== undefined && !TRUSTED_SCOPES.has(fields[i] ?? '')) names.add(name);
+  }
+  return [...names];
 }
 
 /** The `-c` flags that switch off every filter command of the repository, or null when a name cannot be passed with `-c`. */

@@ -101,6 +101,24 @@ describe.skipIf(!POSIX)('a program named git in the project folder', () => {
     expect(existsSync(join(dir, 'ran'))).toBe(false);
   });
 
+  it('is not a git to fall back to: with no git in an absolute PATH entry `run --changed` escalates to every spec and says why on stderr', async () => {
+    const dir = await plantedProject();
+    const f = fakeIo(dir);
+    const control = await prepareRun({ changed: true, base: 'main' }, f.io);
+    if (typeof control === 'number') throw new Error(`expected something to execute, got exit ${control}: ${f.stderr()}`);
+    // control: with the real git on PATH only the edited cart spec is affected
+    expect(control.targets.map((t) => t.spec.id)).toEqual(['cart']);
+
+    vi.stubEnv('PATH', '.');
+    const g = fakeIo(dir);
+    const result = await prepareRun({ changed: true, base: 'main' }, g.io);
+    if (typeof result === 'number') throw new Error(`expected something to execute, got exit ${result}: ${g.stderr()}`);
+    expect(result.targets.map((t) => t.spec.id)).toEqual(['cart', 'index']);
+    expect(g.stderr()).toContain('impact: escalation git-error');
+    expect(g.stderr()).toContain('no git program found in an absolute entry of PATH');
+    expect(existsSync(join(dir, 'ran'))).toBe(false);
+  });
+
   it('is never run by `routes`, which lists the files the real git lists: the ignored route is not one', async () => {
     const dir = await plantedProject();
     vi.stubEnv('PATH', `.${delimiter}${realGitDir()}`);
@@ -127,6 +145,41 @@ describe.skipIf(!POSIX)('a command named in the config of the repository', () =>
 
     expect(await runImpact({ base: 'main', json: true }, f.io)).toBe(0);
     expect((JSON.parse(f.stdout()) as { affected: string[] }).affected).toEqual(['cart']);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it.each([
+    [
+      '`impact`',
+      async (dir: string): Promise<string[]> => {
+        const f = fakeIo(dir);
+        expect(await runImpact({ base: 'main', json: true }, f.io)).toBe(0);
+        return (JSON.parse(f.stdout()) as { affected: string[] }).affected;
+      },
+    ],
+    [
+      '`run --changed`',
+      async (dir: string): Promise<string[]> => {
+        const f = fakeIo(dir);
+        const result = await prepareRun({ changed: true, base: 'main' }, f.io);
+        if (typeof result === 'number') throw new Error(`expected something to execute, got exit ${result}: ${f.stderr()}`);
+        return result.targets.map((t) => t.spec.id);
+      },
+    ],
+  ])('is not run by %s when it is a filter (control: a plain `git diff HEAD` hashes the edited file through it)', async (_name, affected) => {
+    const dir = await plantedProject();
+    const side = await makeTempDir('sj-impact-git-filter-');
+    const marker = join(side, 'ran');
+    writeFiles(side, { 'clean.sh': `#!/bin/sh\ntouch "${marker}"\ncat\n` });
+    chmodSync(join(side, 'clean.sh'), 0o755);
+    // the attribute is in .git/info, so no change of the work tree is added to the diff
+    writeFiles(dir, { '.git/info/attributes': '* filter=probe\n' });
+    git(dir, 'config', 'filter.probe.clean', join(side, 'clean.sh'));
+    execFileSync('git', ['diff', 'HEAD'], { cwd: dir, stdio: 'ignore' });
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    expect(await affected(dir)).toEqual(['cart']);
     expect(existsSync(marker)).toBe(false);
   });
 });

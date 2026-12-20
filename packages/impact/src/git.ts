@@ -3,7 +3,7 @@ import { FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, g
 import type { ChangedFile } from './types';
 
 // Plumbing flags left out of error messages so they read like the command a person would type.
-const OUTPUT_FLAGS = new Set(['-z', '--no-color', '--no-ext-diff', '--no-relative', '--end-of-options', '--']);
+const OUTPUT_FLAGS = new Set(['-z', '--no-color', '--no-ext-diff', '--no-relative', '--ignore-submodules=dirty', '--end-of-options', '--']);
 
 /** A git command failed (unknown base, shallow history, not a repository, git missing). */
 export class GitError extends Error {
@@ -97,8 +97,11 @@ async function filterGuards(gitRoot: string): Promise<string[]> {
 
 // Flags that keep the output machine-readable whatever the user's git config says
 // (diff.relative, color.diff, diff.external), and --end-of-options so a ref that starts
-// with "-" is read as a revision, never as an option.
-const DIFF = ['diff', '--name-status', '-z', '-M', '--no-color', '--no-ext-diff', '--no-relative', '--end-of-options'];
+// with "-" is read as a revision, never as an option. --ignore-submodules=dirty: the work-tree diff would otherwise start a git
+// inside each checked-out submodule to look for edits, and that git reads the config of the submodule (`.git/modules/<name>/config`),
+// whose filters (`filterGuards` knows only the names of the repository) are commands (D346 (11)). A submodule counts by the commit it
+// is at, as in the provenance read (D346 (3b)); an edit inside its own folder does not.
+const DIFF = ['diff', '--name-status', '-z', '-M', '--no-color', '--no-ext-diff', '--no-relative', '--ignore-submodules=dirty', '--end-of-options'];
 
 interface DiffEntry {
   status: ChangedFile['status'];

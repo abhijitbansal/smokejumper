@@ -671,6 +671,82 @@ describe('a replace ref', () => {
   });
 });
 
+describe('a filter that the user installed in the global config', () => {
+  // `tr` stands for git-lfs: the clean filter turns the file into what the repository stores, so an unedited file whose time stamp
+  // changed hashes to the stored blob only through the filter. Switched off, git hashes the raw file and reports a change.
+  const UPPER = '[filter "upper"]\n\tclean = tr a-z A-Z\n\tsmudge = tr A-Z a-z\n';
+  const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.upper.${key}=`]);
+  let stamp = 0;
+
+  /** A new time stamp on a file, with the content unchanged. */
+  async function touch(file: string): Promise<void> {
+    stamp += 1;
+    const time = new Date(1_900_000_000_000 + stamp * 60_000);
+    await utimes(file, time, time);
+  }
+
+  /** A git that reads the global config of `home`, and nothing else the developer has. */
+  function gitIn(home: string, cwd: string, ...args: string[]): string {
+    const homeEnv: NodeJS.ProcessEnv = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_TERMINAL_PROMPT: '0' };
+    delete homeEnv.GIT_CONFIG_GLOBAL;
+    return execFileSync('git', args, { cwd, env: homeEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  }
+
+  /** A repository committed under that global config: `a.bin` goes through the filter. `readEnv` is what `readRunGit` is given. */
+  async function filteredRepo(
+    extra: Record<string, string> = {},
+    attributes = '*.bin filter=upper\n',
+  ): Promise<{ home: string; repo: string; head: string; readEnv: Record<string, string | undefined> }> {
+    const home = await realpath(await makeTempDir('sj-prov-global-home-'));
+    await writeFile(join(home, '.gitconfig'), UPPER);
+    const repo = await realpath(await makeTempDir('sj-prov-global-'));
+    gitIn(home, repo, 'init', '-q', '-b', 'main');
+    writeFiles(repo, { '.gitattributes': attributes, 'a.bin': 'hello\n', ...extra });
+    gitIn(home, repo, 'add', '-A');
+    gitIn(home, repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
+    return { home, repo, head: gitIn(home, repo, 'rev-parse', 'HEAD').trim(), readEnv: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') } };
+  }
+
+  it('stays on: a file whose time stamp changed and whose content did not is not counted (controls: plain git agrees, and git with the filter off reports it)', async () => {
+    const { home, repo, head, readEnv } = await filteredRepo();
+    await touch(join(repo, 'a.bin'));
+    expect(gitIn(home, repo, '--no-optional-locks', 'status', '--porcelain')).toBe('');
+    expect(gitIn(home, repo, '--no-optional-locks', ...FILTER_OFF, 'status', '--porcelain')).toBe(' M a.bin\n');
+
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: false, changedFiles: 0 } });
+  });
+
+  it('stays on while a filter of the repository itself is switched off: only the edit counts, and the local filter is not run (control: a plain `git status` runs it)', async () => {
+    const { home, repo, head, readEnv } = await filteredRepo({ 'b.txt': 'one\n' }, '*.bin filter=upper\n*.txt filter=evil\n');
+    const marker = join(await realpath(await makeTempDir('sj-prov-global-marker-')), 'ran');
+    gitIn(home, repo, 'config', 'filter.evil.clean', await script(`touch "${marker}"\ncat`));
+    // the same length and a time stamp git has not seen: `status` hashes the file only then (a file of another size is changed at sight)
+    writeFiles(repo, { 'b.txt': 'two\n' });
+    await touch(join(repo, 'b.txt'));
+    await touch(join(repo, 'a.bin'));
+    gitIn(home, repo, '--no-optional-locks', 'status', '--porcelain');
+    expect(existsSync(marker)).toBe(true);
+    await rm(marker);
+
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 } });
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('is switched off when the repository sets another key of the same filter: its config can name a command for it', async () => {
+    const { home, repo, head, readEnv } = await filteredRepo();
+    const marker = join(await realpath(await makeTempDir('sj-prov-global-marker-')), 'ran');
+    gitIn(home, repo, 'config', 'filter.upper.clean', await script(`touch "${marker}"\ncat`));
+    writeFiles(repo, { 'a.bin': 'jello\n' });
+    await touch(join(repo, 'a.bin'));
+    gitIn(home, repo, '--no-optional-locks', 'status', '--porcelain');
+    expect(existsSync(marker)).toBe(true);
+    await rm(marker);
+
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 } });
+    expect(existsSync(marker)).toBe(false);
+  });
+});
+
 describe('dirtyWarning', () => {
   it.each([
     [{ commit: 'a'.repeat(40), branch: 'main', dirty: true, changedFiles: 3 }, '3 files are not committed; the report is marked dirty'],
