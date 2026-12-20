@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { parseSpec } from '@smokejumper/spec';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { collectChanges, getChangedFiles, GIT_LIMITS, GitError } from '../src/git';
 import { listProjectFiles } from '../src/graph';
 import { computeImpact } from '../src/impact';
@@ -14,11 +14,6 @@ scrubGitEnv();
 
 const POSIX = process.platform !== 'win32';
 const FIRST_LIMITS = { ...GIT_LIMITS };
-
-beforeEach(() => {
-  // short enough to keep the rows fast, long enough for a git that does answer (the control rows)
-  GIT_LIMITS.timeoutMs = 1000;
-});
 
 afterEach(() => {
   Object.assign(GIT_LIMITS, FIRST_LIMITS);
@@ -37,8 +32,12 @@ function repo(): string {
   return dir;
 }
 
-/** After the last plain `git` call of the arrangement: its config includes a FIFO that nobody writes to, so any git there blocks. */
+/**
+ * After the last plain `git` call of the arrangement: its config includes a FIFO that nobody writes to, so any git there blocks.
+ * Only a blocked row lowers the time limit (a git that does answer, under load, must never meet it).
+ */
 function block(dir: string): void {
+  GIT_LIMITS.timeoutMs = 1000;
   const fifo = join(makeTempDir('sj-impact-fifo-'), 'blocker');
   execFileSync('mkfifo', [fifo]);
   git(dir, 'config', 'include.path', fifo);
@@ -109,6 +108,11 @@ describe('the bounds of a git call', () => {
     const dir = repo();
     GIT_LIMITS.maxBuffer = 2; // the edit alone is 8 bytes of `git diff --name-status -z`
 
-    await expect(getChangedFiles(dir, 'HEAD')).rejects.toMatchObject({ name: 'GitError', exitCode: null });
+    const failure = await getChangedFiles(dir, 'HEAD').catch((e: unknown) => e);
+
+    expect(failure).toBeInstanceOf(GitError);
+    expect(failure).toMatchObject({ exitCode: null });
+    expect((failure as GitError).message).toContain('its output is longer than');
+    expect((failure as GitError).message).not.toContain('did not finish');
   });
 });

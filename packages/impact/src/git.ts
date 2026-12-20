@@ -35,7 +35,7 @@ export const GIT_LIMITS = { timeoutMs: 30_000, maxBuffer: 64 * 1024 * 1024 };
 const MIB = 1024 * 1024;
 
 /** What a person reads when git was stopped by a bound: the message of the `GitError`, built from the bound that was hit. */
-function stoppedMessage(error: NodeJS.ErrnoException & { killed?: boolean }): string | null {
+function stoppedMessage(error: { code?: string | number | null | undefined; killed?: boolean | undefined }): string | null {
   if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return `its output is longer than ${GIT_LIMITS.maxBuffer / MIB} MiB`;
   if (error.killed === true) return `it did not finish within ${GIT_LIMITS.timeoutMs / 1000} s and was stopped`;
   return null;
