@@ -133,7 +133,7 @@ describe('smokejumper comment', () => {
     expect(gh.auth).toEqual([`Bearer ${TOKEN}`, `Bearer ${TOKEN}`]);
     const posted = gh.comments[1]?.body ?? '';
     expect(posted.startsWith(`${MARKER}\n## smokejumper: FAIL\n`)).toBe(true);
-    expect(posted).toContain('\n| yes | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |\n');
+    expect(posted).toContain('\n| Must fix | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |\n');
   });
 
   it('updates its own comment on the next run, so the pull request keeps one smokejumper comment', async () => {
@@ -157,7 +157,7 @@ describe('smokejumper comment', () => {
     const posted = gh.comments[0]?.body ?? '';
     // right after the summary sentence, above the findings table
     expect(posted.indexOf(line)).toBeGreaterThan(posted.indexOf('0 suppressed).'));
-    expect(posted.indexOf(line)).toBeLessThan(posted.indexOf('| Gates |'));
+    expect(posted.indexOf(line)).toBeLessThan(posted.indexOf('| Level |'));
     // control: a report with neither review nor status has no line
     const plain = await workspace();
     const gh2 = fakeGitHub();
@@ -420,9 +420,9 @@ describe('smokejumper comment: drafts of new routes', () => {
         '',
         '**No gating findings.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 1 finding (1 new, 0 baseline, 0 suppressed).',
         '',
-        '| Gates | Severity | Check | Route | Viewports | Finding | Element or request |',
+        '| Level | Severity | Check | Route | Viewports | Finding | Element or request |',
         '| --- | --- | --- | --- | --- | --- | --- |',
-        '| no | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |',
+        '| Should fix | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |',
         '',
         '### New routes without a spec',
         '',

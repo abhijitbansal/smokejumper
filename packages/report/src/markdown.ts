@@ -1,8 +1,10 @@
 import { appSourceLabel, countPhrase, countRun, redactText, type Finding, type FlowResult, type Judgment, type Report } from '@smokejumper/core';
 import { ANOMALIES_END, ANOMALIES_START } from './anomalies';
+import { levelOf } from './classify';
 import { crashMessage } from './crash';
 import { COMMENT_MARKER } from './github';
 import { groupFindings, seenOn, type FindingGroup } from './groups';
+import { COPY } from './html/copy';
 import { incompleteCauses, joinCauses } from './incomplete';
 import { renderReviewLine, REVIEW_END, REVIEW_START } from './review-line';
 
@@ -361,8 +363,8 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   } else {
     blocks.push(
       table(
-        ['Gates', 'Severity', 'Check', 'Route', 'Viewports', 'Finding', 'Element or request'],
-        listed.map((g) => [g.gating ? 'yes' : 'no', g.severity, g.first.source, routeCell(g, maxRows), g.viewports.join(', '), g.first.message, target(g.first)]),
+        ['Level', 'Severity', 'Check', 'Route', 'Viewports', 'Finding', 'Element or request'],
+        listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), g.viewports.join(', '), g.first.message, target(g.first)]),
         maxRows,
       ),
     );

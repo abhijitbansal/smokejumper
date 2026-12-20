@@ -40,7 +40,7 @@ function impact(over: Partial<ImpactSummary> = {}): ImpactSummary {
 /** The table rows (lines starting with "| ") after the header and delimiter of the first table. */
 function findingRows(md: string): string[] {
   const lines = md.split('\n');
-  const start = lines.findIndex((l) => l.startsWith('| Gates |'));
+  const start = lines.findIndex((l) => l.startsWith('| Level |'));
   if (start === -1) return [];
   const rows: string[] = [];
   for (let i = start + 2; i < lines.length && (lines[i] as string).startsWith('| '); i++) rows.push(lines[i] as string);
@@ -92,10 +92,10 @@ describe('renderMarkdown', () => {
         '',
         'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
         '',
-        '| Gates | Severity | Check | Route | Viewports | Finding | Element or request |',
+        '| Level | Severity | Check | Route | Viewports | Finding | Element or request |',
         '| --- | --- | --- | --- | --- | --- | --- |',
-        '| yes | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
-        '| no | medium | a11y | /checkout | 375 | Form elements must have labels | #email |',
+        '| Must fix | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
+        '| Should fix | medium | a11y | /checkout | 375 | Form elements must have labels | #email |',
         '',
         'Not listed: 1 baseline finding.',
         '',
@@ -163,7 +163,7 @@ describe('renderMarkdown', () => {
     const md = renderMarkdown(r);
     expect(md.split('\n')[1]).toBe('## smokejumper: PASS');
     expect(md).toContain('\n**No gating findings.** ');
-    expect(findingRows(md)).toEqual(['| no | low | a11y | /products | 375 | Minor | .card |']);
+    expect(findingRows(md)).toEqual(['| Worth a look | low | a11y | /products | 375 | Minor | .card |']);
     expect(md).toContain('\nNot listed: 1 suppressed finding.\n');
   });
 
@@ -295,11 +295,22 @@ describe('renderMarkdown', () => {
     expect(renderMarkdown(flows(0))).toContain('\n1 passed, 0 healed, 0 failed, 0 skipped.\n');
   });
 
+  // Task 15 (F39): the names of the report page, not a bare yes or no, so a reader of the comment and of report.html sees one set of words
+  it('names the level of each row with the words of the report page', () => {
+    const md = renderMarkdown(report([
+      make(1, { gating: true, message: 'one' }),
+      make(2, { gating: false, severity: 'critical', message: 'two' }),
+      make(3, { gating: false, severity: 'low', message: 'three' }),
+    ]));
+    expect(findingRows(md).map((row) => row.split(' | ')[0])).toEqual(['| Must fix', '| Should fix', '| Worth a look']);
+    expect(md).not.toMatch(/^\| (yes|no) \|/m);
+  });
+
   it('says so when there is no new finding', () => {
     const md = renderMarkdown(report([make(1, { status: 'baseline', gating: false }), make(2, { status: 'baseline', gating: false })]));
     expect(md).toContain('\nNo new findings.\n');
     expect(md).toContain('\nNot listed: 2 baseline findings.\n');
-    expect(md).not.toContain('| Gates |');
+    expect(md).not.toContain('| Level |');
   });
 
   it('lists gating findings before the other new ones and counts baseline and suppressed ones instead of listing them', () => {
@@ -317,7 +328,7 @@ describe('renderMarkdown', () => {
 
   it('escapes | and HTML such as <img> in table cells', () => {
     const md = renderMarkdown(report([make(1, { message: 'a | b <img src=x onerror=alert(1)>', selector: 'td > a[href="x"]' })]));
-    expect(findingRows(md)).toEqual(['| yes | high | overflow | /products | 375 | a \\| b &lt;img src=x onerror=alert(1)&gt; | td &gt; a\\[href="x"\\] |']);
+    expect(findingRows(md)).toEqual(['| Must fix | high | overflow | /products | 375 | a \\| b &lt;img src=x onerror=alert(1)&gt; | td &gt; a\\[href="x"\\] |']);
     expect(md).not.toContain('<img');
   });
 
@@ -383,7 +394,7 @@ describe('renderMarkdown', () => {
     expect(md.startsWith(`${COMMENT_MARKER}\n## smokejumper: FAIL\n`)).toBe(true);
     expect(md.endsWith(TRUNCATED)).toBe(true);
     const last = md.slice(0, -TRUNCATED.length).split('\n').at(-1) as string;
-    expect(last).toMatch(/^\| yes \| high \| overflow \| \/products \| 375 \| m\d+ long text .*… \| \.card \|$/);
+    expect(last).toMatch(/^\| Must fix \| high \| overflow \| \/products \| 375 \| m\d+ long text .*… \| \.card \|$/);
     expect(Array.from(last.split(' | ')[5] as string)).toHaveLength(140);
   });
 

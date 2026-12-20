@@ -41,7 +41,7 @@ const footerOn20 = () => build(routes.map((route) => raw(route)));
 /** The data rows (not the header or the separator) of the findings table of a PR comment. */
 function findingRows(markdown: string): string[] {
   const lines = markdown.split('\n');
-  const start = lines.findIndex((l) => l.startsWith('| Gates |'));
+  const start = lines.findIndex((l) => l.startsWith('| Level |'));
   if (start === -1) return [];
   const rows: string[] = [];
   for (const line of lines.slice(start + 2)) {
@@ -137,7 +137,7 @@ describe('one footer defect on 20 routes renders as one row', () => {
     const md = renderMarkdown(r);
     const [row] = findingRows(md);
     expect(findingRows(md)).toHaveLength(1);
-    expect(row).toMatch(/^\| yes \| high \| overflow \|/);
+    expect(row).toMatch(/^\| Must fix \| high \| overflow \|/);
     expect(row).toContain('375, 1440');
     expect(md).toContain('1 gating finding');
   });

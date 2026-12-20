@@ -249,6 +249,15 @@ describe('skills/smokejumper/SKILL.md', () => {
     expect(signIn).toContain('no Allow dialog');
   });
 
+  // 0.3 (F39): the words of the report page and of the PR comment, so what the skill tells the user matches what the user reads
+  it('"Reading a finding" names the four levels of the report and what makes each, with route and screen size as the words for where', () => {
+    const section = qa().split('## Reading a finding')[1]!.split('\n## ')[0]!;
+    for (const level of ['Must fix', 'Should fix', 'Worth a look', 'Ignored']) expect(section, level).toContain(level);
+    expect(section).toMatch(/Must fix[^.\n]*`gating: true`/);
+    expect(section).toMatch(/Ignored \(`status: suppressed`/);
+    expect(section).toContain('screen size');
+  });
+
   it('stays under 120 lines', () => {
     const { raw } = loadSkill();
     expect(raw.trimEnd().split('\n').length).toBeLessThan(120);
