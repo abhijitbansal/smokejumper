@@ -24,7 +24,22 @@ export class GitError extends Error {
   }
 }
 
-const MAX_BUFFER = 512 * 1024 * 1024;
+/**
+ * The bounds of every git call of this package (v0.3 final security review, M-2): a repository config can name a FIFO as an include
+ * or an excludes file, and git then waits for ever. A call over the time is killed with SIGKILL and is a `GitError` with no exit
+ * code, which `computeImpact` escalates; the file listing falls back to the folder walk. The numbers are mutable only so that a
+ * test can lower them.
+ */
+export const GIT_LIMITS = { timeoutMs: 30_000, maxBuffer: 64 * 1024 * 1024 };
+
+const MIB = 1024 * 1024;
+
+/** What a person reads when git was stopped by a bound: the message of the `GitError`, built from the bound that was hit. */
+function stoppedMessage(error: NodeJS.ErrnoException & { killed?: boolean }): string | null {
+  if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') return `its output is longer than ${GIT_LIMITS.maxBuffer / MIB} MiB`;
+  if (error.killed === true) return `it did not finish within ${GIT_LIMITS.timeoutMs / 1000} s and was stopped`;
+  return null;
+}
 
 /** One git call as it is started: the program, the arguments with the guards in front, and the environment. */
 export interface GitStart {
@@ -64,7 +79,9 @@ export function runGit(cwd: string, args: readonly string[], before: readonly st
       {
         cwd,
         encoding: 'utf8',
-        maxBuffer: MAX_BUFFER,
+        maxBuffer: GIT_LIMITS.maxBuffer,
+        timeout: GIT_LIMITS.timeoutMs,
+        killSignal: 'SIGKILL',
         windowsHide: true,
         env: start.env,
       },
@@ -74,7 +91,7 @@ export function runGit(cwd: string, args: readonly string[], before: readonly st
           return;
         }
         const exitCode = typeof error.code === 'number' ? error.code : null;
-        reject(new GitError(args, stderr || error.message, exitCode));
+        reject(new GitError(args, stoppedMessage(error) ?? (stderr || error.message), exitCode));
       },
     );
     // a git that exits before it reads its input fails in the callback above; the broken pipe is not a second failure

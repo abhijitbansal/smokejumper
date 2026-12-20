@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
-import { guardedGit } from './git';
+import { GIT_LIMITS, guardedGit } from './git';
 import type { ImportGraph } from './types';
 
 const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts']);
@@ -35,7 +35,10 @@ function gitListFiles(root: string): string[] | null {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: 512 * 1024 * 1024,
+      maxBuffer: GIT_LIMITS.maxBuffer,
+      // a git that waits for ever (a FIFO named by the repository config) is killed: the folder walk answers instead
+      timeout: GIT_LIMITS.timeoutMs,
+      killSignal: 'SIGKILL',
       windowsHide: true,
       env: start.env,
     });
