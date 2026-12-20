@@ -197,8 +197,9 @@ function touch(file: string): void {
 
 describe.skipIf(!POSIX)('a file that git-lfs covers, in a checkout like the one `actions/checkout` with `lfs: true` makes', () => {
   const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.lfs.${key}=`]);
-  // one text for `impact` and `run --changed`: `impact` has no --changed flag, and staging the file is what has it compared in both
-  const TEXT = '1 file uses git-lfs (filter=lfs) and was not compared; stage it (git add) to have it compared';
+  // each command words the warning for itself (R4-m3): `impact` has no --changed flag, so only `run --changed` names it
+  const TEXT = '1 file uses git-lfs (filter=lfs) and was not compared; only a staged or committed edit of such a file is compared';
+  const RUN_TEXT = `${TEXT}; run without --changed to test every spec`;
 
   /** The planted project with `assets/logo.bin` committed through a filter of the repository config, then given a new time stamp. */
   async function lfsProject(): Promise<string> {
@@ -227,7 +228,7 @@ describe.skipIf(!POSIX)('a file that git-lfs covers, in a checkout like the one 
 
     expect(result.targets.map((t) => t.spec.id)).toEqual(['cart']);
     expect(f.stderr()).not.toContain('impact: escalation');
-    expect(f.stderr().split(`warning: ${TEXT}\n`).length - 1).toBe(1);
+    expect(f.stderr().split(`warning: ${RUN_TEXT}\n`).length - 1).toBe(1);
   });
 
   it('`impact --json` leaves it out of changedFiles and lists the warning', async () => {
