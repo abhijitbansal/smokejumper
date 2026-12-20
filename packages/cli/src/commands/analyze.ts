@@ -167,7 +167,9 @@ const bySeverity = (anomalies: readonly StoredAnomaly[]): StoredAnomaly[] => [..
  */
 async function reportFiles(dir: string, place: RunPlace, next: Record<string, unknown>, io: Io, options: AnalyzeOptions): Promise<Array<readonly [string, string]>> {
   const parsed = ReportSchema.parse(next) as Report;
-  const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), { ...(await loadExtrasSources(io, options)), place }));
+  // the folder is input (D270): the page, and the shareable copies that hold the same bytes, are drawn from the redacted report (S1)
+  const shown = redactDeep(parsed);
+  const html = renderHtml(shown, await buildReportExtras(dir, shown, { ...(await loadExtrasSources(io, options)), place }));
   return [
     ['report.html', html],
     ['report.json', `${JSON.stringify(next, null, 2)}\n`],

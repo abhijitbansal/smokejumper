@@ -1,12 +1,13 @@
 import { access, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Report } from '@smokejumper/core';
+import type { Finding, Report } from '@smokejumper/core';
 import { ANOMALIES_START, renderMarkdown } from '@smokejumper/report';
 import { textOf } from '../../report/test/helpers';
 import { runCli } from '../src/program';
 import { twoRuns } from './analyze-fixture';
 import { fakeIo } from './fake-io';
+import { richReport } from './report-fixture';
 
 /** An anomaly the pack of `twoRuns` can back: /a at 1440, citing flag F1 and the request log of that page. */
 const GOOD = {
@@ -209,6 +210,23 @@ describe('analyze --ingest attaches an answer', () => {
     expect((await analyze(p.cwd, [p.dir, '--ingest', await writeAnswer(p.dir, answer)])).code).toBe(0);
     for (const name of ['report.json', 'report.html', 'summary.md']) expect(await read(p.dir, name), name).not.toMatch(/abc123|zzz/);
     expect(await read(p.dir, 'report.json')).toContain('token=REDACTED');
+  });
+
+  it('draws the page and the shareable copy from the redacted report: a token in a field of report.json that the page shows is masked (S1)', async () => {
+    const p = await ingestProject();
+    const planted = JSON.parse(await read(p.dir, 'report.json')) as Report;
+    planted.findings = [{ ...richReport().findings[1], urls: ['http://localhost:3100/cb?token=sk9x-planted'] } as Finding];
+    await writeFile(join(p.dir, 'report.json'), `${JSON.stringify(planted, null, 2)}\n`);
+    const copy = `smokejumper-${p.dir.split('/').at(-1)}.html`;
+    await writeFile(join(p.dir, copy), 'the page as the run wrote it');
+
+    expect((await ingest(p, GOOD)).code).toBe(0);
+
+    const page = await read(p.dir, 'report.html');
+    // booleans, so that a failure does not print the whole page
+    expect(page.includes('/cb?token=REDACTED')).toBe(true);
+    expect(page.includes('sk9x-planted')).toBe(false);
+    expect((await read(p.dir, copy)) === page).toBe(true);
   });
 
   it('redacts the compare run the pack names, which is input too', async () => {

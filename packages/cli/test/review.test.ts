@@ -611,6 +611,24 @@ describe('review --ingest', () => {
     expect(await readFile(join(dir, 'report.html'), 'utf8')).not.toContain('token=sk9x');
   });
 
+  it('draws the page and the shareable copy from the redacted report: a token in a field of report.json that the page shows is masked (S1)', async () => {
+    const { cwd, dir } = await ingestProject();
+    const planted = JSON.parse(await reportText(dir)) as Report;
+    planted.findings[0] = { ...(planted.findings[0] as Finding), urls: ['http://localhost:3100/cb?token=sk9x-planted'] };
+    await writeFile(join(dir, 'report.json'), `${JSON.stringify(planted, null, 2)}\n`);
+    const copy = `smokejumper-${RUN_ID}.html`;
+    await writeFile(join(dir, copy), 'the page as the run wrote it');
+
+    const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
+
+    expect(r.code).toBe(0);
+    const page = await readFile(join(dir, 'report.html'), 'utf8');
+    // booleans, so that a failure does not print the whole page
+    expect(page.includes('/cb?token=REDACTED')).toBe(true);
+    expect(page.includes('sk9x-planted')).toBe(false);
+    expect((await readFile(join(dir, copy), 'utf8')) === page).toBe(true);
+  });
+
   it('accepts a title that is exactly 120 characters once redacted, and stores it in full', async () => {
     const { cwd, dir } = await ingestProject();
     const title = `${'x'.repeat(106)} ?key=1`;

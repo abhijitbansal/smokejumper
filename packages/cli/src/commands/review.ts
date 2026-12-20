@@ -273,7 +273,9 @@ async function writeReport(
   // From here the spec files may be rewritten and the review is not stored yet: a failure of the render or of the write must say so.
   // The lines of the refresh, with the list of the files that changed, were printed before this point.
   try {
-    const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), { ...(await loadExtrasSources(io, options)), place }));
+    // the folder is input (D270): the page, and the shareable copies that hold the same bytes, are drawn from the redacted report (S1)
+    const shown = redactDeep(parsed);
+    const html = renderHtml(shown, await buildReportExtras(dir, shown, { ...(await loadExtrasSources(io, options)), place }));
     const files: Array<readonly [string, string]> = [];
     // the one AI review line (D317); a run with no summary.md gets none, and no summary.md is created
     if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
