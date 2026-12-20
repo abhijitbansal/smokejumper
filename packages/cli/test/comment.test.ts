@@ -183,6 +183,22 @@ describe('smokejumper comment', () => {
     expect(ghBad.comments).toEqual([]);
   });
 
+  // m8 of the re-review (a sibling of S1, D367): a report.json that was hand edited, or written before a secret shape existed, is posted to a pull request
+  // that may be public. The comment is drawn from the redacted report, as the page of `review --ingest` is.
+  it('posts a report whose finding holds a secret with the secret redacted (D373)', async () => {
+    const planted = sampleReport();
+    const finding = { ...planted.findings[0]!, message: 'GET /api/cart?token=sk9x-planted was sent twice', route: '/cart?token=sk9x-planted', urls: ['http://localhost:3100/cart?token=sk9x-planted'] };
+    const { dir, env } = await workspace({ report: JSON.stringify({ ...planted, findings: [finding] }) });
+    const gh = fakeGitHub();
+    const r = await comment(dir, { report: 'report.json', fetch: gh.fetch }, env);
+    expect(r).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    const body = gh.comments[0]?.body ?? '';
+    // positive control: the finding is in the body, so the check below looks at the text that was posted
+    expect(body).toContain('was sent twice');
+    expect(body).toContain('token=REDACTED');
+    expect(body).not.toContain('sk9x-planted');
+  });
+
   it('lets --repo and --pr win over the environment', async () => {
     const { dir, env } = await workspace();
     const gh = fakeGitHub();

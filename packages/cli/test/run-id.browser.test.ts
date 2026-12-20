@@ -104,6 +104,47 @@ describe('--run-id on the commands that make a run', () => {
     expect(await readdir(outside)).toEqual(before);
   });
 
+  // m1 of the re-review: the natural plant in a clone is a link at .smokejumper itself. It is refused only when the caller passes `root`, so these rows
+  // fail when `root: config.root` is dropped from the call site of the command (the rows above hold with the runs folder alone).
+  it('a crawl with no config exits 2 and writes nothing when .smokejumper is a link', async () => {
+    const cwd = await tempProject();
+    const outside = await tempProject();
+    await symlink(outside, join(cwd, '.smokejumper'));
+    const before = await readdir(outside);
+    const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: ${join(cwd, '.smokejumper')} is a symbolic link; smokejumper does not write through a link.`);
+    expect(await readdir(outside)).toEqual(before);
+  });
+
+  it('a run in a project exits 2 and writes nothing when .smokejumper is a link', async () => {
+    const cwd = await project();
+    const outside = await tempProject();
+    await symlink(outside, join(cwd, '.smokejumper'));
+    const r = await runCli(['run'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: ${join(cwd, '.smokejumper')} is a symbolic link; smokejumper does not write through a link.`);
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it('plan --pack exits 2 and writes nothing when .smokejumper is a link', async () => {
+    const cwd = await project();
+    const outside = await tempProject();
+    await symlink(outside, join(cwd, '.smokejumper'));
+    const r = await runCli(['plan', '/about', '--pack'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: ${join(cwd, '.smokejumper')} is a symbolic link; smokejumper does not write through a link.`);
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it('a crawl with no config in a real .smokejumper folder runs (control)', async () => {
+    const cwd = await tempProject();
+    await mkdir(join(cwd, '.smokejumper'));
+    const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
+    expect(r.code).toBe(0);
+    expect(await top(cwd)).toMatch(new RegExp(`^${ID}\n$`));
+  });
+
   it('run reads SMOKEJUMPER_RUN_ID, and --run-id wins over it', async () => {
     const cwd = await project();
     const env = { SMOKEJUMPER_RUN_ID: 'nightly' };
