@@ -1,7 +1,7 @@
 // How smokejumper starts git in a folder that may be somebody else's repository (D295 F4, D346). A repository's config
 // can name commands, and a git hook (or a parent git) sets variables that point git at another repository. It lives in
 // `spec`, the one package `cli` and `impact` both import (D14), so every git the product starts is started this way.
-import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, realpathSync, statSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { posix, win32 } from 'node:path';
 
@@ -186,6 +186,20 @@ export function filterNamesOf(stdout: string): string[] {
  * hashes to what git stored only by chance, so a path that reads modified in the work tree is not compared (D346 (6)).
  */
 export const FILTER_ATTR_ARGS: readonly string[] = ['check-attr', '-z', '--stdin', 'filter'];
+
+/**
+ * Of `paths` (relative to `top`), the ones that are a regular file in the work tree: git sends only a regular file through a filter,
+ * so a link or a submodule that reads modified is compared without one, and is counted. A path that cannot be read is counted too.
+ */
+export function regularFilesIn(top: string, paths: readonly string[]): string[] {
+  return paths.filter((path) => {
+    try {
+      return lstatSync(posix.join(top, path)).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
 
 /** The values `check-attr` gives a `filter` attribute that names no driver. */
 const NO_DRIVER = new Set(['unspecified', 'unset', 'set']);

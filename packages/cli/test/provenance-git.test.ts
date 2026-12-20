@@ -320,6 +320,24 @@ describe('readRunGit', () => {
       expect(read).toEqual({ git: { commit: head, branch: 'main', dirty: false, changedFiles: 0 } });
     });
 
+    it('is not run from an absolute PATH entry inside the work tree, node_modules/.bin as npx puts it in front', async () => {
+      const { repo } = await repoWithPlantedGit();
+      writeFiles(repo, { 'node_modules/.bin/git': '#!/bin/sh\ntouch "$(dirname "$0")/ran"\n' });
+      await chmod(join(repo, 'node_modules/.bin/git'), 0o755);
+      commitAll(repo, 'a local bin');
+      const head = git(repo, 'rev-parse', 'HEAD').trim();
+      const withEntry = { ...env, PATH: `${join(repo, 'node_modules/.bin')}${delimiter}${dirname(realGit())}` };
+      // control: a bare `git` started anywhere with this PATH is the planted one
+      execFileSync('git', [], { cwd: repo, env: withEntry });
+      expect(existsSync(join(repo, 'node_modules/.bin/ran'))).toBe(true);
+      await rm(join(repo, 'node_modules/.bin/ran'));
+
+      const read = await readRunGit(repo, { env: withEntry });
+
+      expect(existsSync(join(repo, 'node_modules/.bin/ran'))).toBe(false);
+      expect(read).toEqual({ git: { commit: head, branch: 'main', dirty: false, changedFiles: 0 } });
+    });
+
     it('is not run when the PATH names only the folder: git is not found, reason no-git', async () => {
       const { repo } = await repoWithPlantedGit();
 
@@ -750,7 +768,9 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
       expect(existsSync(marker)).toBe(true);
       await rm(marker);
       await touch(join(repo, 'a.bin'));
-      expect(gitUnder(gitEnvFor(homeEnv(home, path), repo), repo, '--no-optional-locks', 'status', '--porcelain')).toBe('');
+      // this call throws rather than read as '' when git does not start, so the control cannot pass on a git that never ran
+      const guarded = execFileSync('git', ['--no-optional-locks', 'status', '--porcelain'], { cwd: repo, env: gitEnvFor(homeEnv(home, path), repo), encoding: 'utf8' });
+      expect(guarded).toBe('');
       expect(existsSync(marker)).toBe(false);
       await touch(join(repo, 'a.bin'));
 
@@ -770,10 +790,10 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     await chmod(join(side, 'bin', 'git-lfs'), 0o755);
     const path = `${join(side, 'bin')}${delimiter}${process.env.PATH ?? ''}`;
     const home = await realpath(await makeTempDir('sj-prov-lfs-home-'));
-    await writeFile(join(home, '.gitconfig'), '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\trequired = true\n');
+    await writeFile(join(home, '.gitconfig'), '[filter "sjlfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\trequired = true\n');
     const repo = await realpath(await makeTempDir('sj-prov-lfs-repo-'));
     gitUnder(homeEnv(home, path), repo, 'init', '-q', '-b', 'main');
-    writeFiles(repo, { '.gitattributes': '*.bin filter=lfs\n', 'a.bin': 'hello\n' });
+    writeFiles(repo, { '.gitattributes': '*.bin filter=sjlfs\n', 'a.bin': 'hello\n' });
     gitUnder(homeEnv(home, path), repo, 'add', '-A');
     gitUnder(homeEnv(home, path), repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
     const head = gitUnder(homeEnv(home, path), repo, 'rev-parse', 'HEAD').trim();
@@ -827,6 +847,39 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     await touch(join(repo, 'a.bin'));
 
     expect(await readRunGit(repo, { env: readEnv, ignore: ['.smokejumper/cache'] })).toEqual(notCompared(head, 2));
+  });
+
+  it('a link the filter pattern matches, given another target, is counted: git applies no filter to a link', async () => {
+    const { home, repo, readEnv } = await filteredRepo();
+    await symlink('a.bin', join(repo, 'l.bin'));
+    gitUnder(homeEnv(home), repo, 'add', 'l.bin');
+    gitUnder(homeEnv(home), repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'link');
+    const head = gitUnder(homeEnv(home), repo, 'rev-parse', 'HEAD').trim();
+    await rm(join(repo, 'l.bin'));
+    await symlink('elsewhere.bin', join(repo, 'l.bin'));
+
+    // a.bin, written in the second of the commit, may be read again by git (racily clean): it is not compared either way
+    const read = await readRunGit(repo, { env: readEnv });
+    expect(read.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+  });
+
+  it('a submodule the filter pattern matches, checked out at another commit and not staged, is counted: git applies no filter to it', async () => {
+    const source = await realpath(await makeTempDir('sj-prov-sub-src-'));
+    git(source, 'init', '-q', '-b', 'main');
+    writeFiles(source, { 'f.txt': 'one\n' });
+    commitAll(source, 'sub');
+    const { home, repo, readEnv } = await filteredRepo();
+    writeFiles(repo, { '.gitattributes': '* filter=upper\n' });
+    git(repo, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source, 'sub.bin');
+    gitUnder(homeEnv(home), repo, 'add', '-A');
+    gitUnder(homeEnv(home), repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'add the submodule');
+    const head = gitUnder(homeEnv(home), repo, 'rev-parse', 'HEAD').trim();
+    writeFiles(repo, { 'sub.bin/g.txt': 'two\n' });
+    commitAll(join(repo, 'sub.bin'), 'next');
+
+    // as above, a racily clean file is not compared either way; the submodule is the one counted change
+    const read = await readRunGit(repo, { env: readEnv });
+    expect(read.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
   });
 
   it('reads from a subfolder: the paths status gives are compared at the top of the work tree', async () => {

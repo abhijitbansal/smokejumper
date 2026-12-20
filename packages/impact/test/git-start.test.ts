@@ -2,7 +2,7 @@
 // PATH, never a program named git in the project folder, and with no command from the repository's config. Real git in temp folders;
 // POSIX only (the planted program and the monitor are shell scripts).
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, chmodSync, existsSync, rmSync, utimesSync } from 'node:fs';
+import { appendFileSync, chmodSync, existsSync, rmSync, symlinkSync, utimesSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gitEnvFor } from '@smokejumper/spec';
@@ -79,6 +79,30 @@ describe.skipIf(!POSIX)('a program named git in the project folder', () => {
     expect(await getChangedFiles(dir, 'HEAD')).toEqual([{ path: 'a.txt', status: 'M' }]);
     expect(listProjectFiles(dir)).toEqual(['.gitignore', 'a.txt', 'git']);
     expect(existsSync(join(dir, 'ran'))).toBe(false);
+  });
+
+  it('is never run from an absolute PATH entry inside the work tree, node_modules/.bin as npx puts it in front', async () => {
+    const dir = plantedRepo();
+    const bin = join(dir, 'node_modules', '.bin');
+    writeFile(dir, 'node_modules/.bin/git', '#!/bin/sh\ntouch "$(dirname "$0")/ran"\nexit 1\n');
+    chmodSync(join(bin, 'git'), 0o755);
+    writeFile(dir, '.gitignore', 'ignored.txt\nnode_modules/\n');
+    commitAll(dir, 'ignore node_modules');
+    writeFile(dir, 'a.txt', 'edited\n');
+    const path = `${bin}${delimiter}${realGitDir()}`;
+    // control: a bare `git` started there with this PATH is the planted one
+    try {
+      execFileSync('git', ['--version'], { cwd: dir, env: { PATH: path }, stdio: 'ignore' });
+    } catch {
+      // the planted program exits 1: what the control looks at is the file it leaves
+    }
+    expect(existsSync(join(bin, 'ran'))).toBe(true);
+    rmSync(join(bin, 'ran'));
+    vi.stubEnv('PATH', path);
+
+    expect(await getChangedFiles(dir, 'HEAD')).toEqual([{ path: 'a.txt', status: 'M' }]);
+    expect(listProjectFiles(dir)).toEqual(['.gitignore', 'a.txt', 'git']);
+    expect(existsSync(join(bin, 'ran'))).toBe(false);
   });
 
   it('is not a git to fall back to: with no git in an absolute PATH entry the changed-file list fails with a git error and the listing walks the folder', async () => {
@@ -306,7 +330,9 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
       expect(existsSync(marker)).toBe(true);
       rmSync(marker);
       touch(join(dir, 'a.bin'));
-      expect(plainGit(gitEnvFor(homeEnv(home, path), dir), dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD')).toBe('');
+      // this call throws rather than read as '' when git does not start, so the control cannot pass on a git that never ran
+      const guarded = execFileSync('git', ['--no-optional-locks', 'diff', '--name-status', 'HEAD'], { cwd: dir, env: gitEnvFor(homeEnv(home, path), dir), encoding: 'utf8' });
+      expect(guarded).toBe('');
       expect(existsSync(marker)).toBe(false);
       touch(join(dir, 'a.bin'));
       vi.stubEnv('PATH', path);
@@ -326,14 +352,14 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
     chmodSync(join(side, 'bin', 'git-lfs'), 0o755);
     const path = `${join(side, 'bin')}${delimiter}${process.env.PATH ?? ''}`;
     vi.stubEnv('PATH', path);
-    const lfs = '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\trequired = true\n';
+    const lfs = '[filter "sjlfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\trequired = true\n';
     const home = makeTempDir('sj-impact-home-');
     writeFile(home, '.gitconfig', lfs);
     vi.stubEnv('HOME', home);
     vi.stubEnv('XDG_CONFIG_HOME', join(home, 'xdg'));
     const dir = makeTempDir('sj-impact-lfs-repo-');
     initRepo(dir);
-    writeFile(dir, '.gitattributes', '*.bin filter=lfs\n');
+    writeFile(dir, '.gitattributes', '*.bin filter=sjlfs\n');
     writeFile(dir, 'a.bin', 'hello\n');
     plainGit(homeEnv(home, path), dir, 'add', '-A');
     plainGit(homeEnv(home, path), dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
@@ -394,5 +420,38 @@ describe.skipIf(!POSIX)('a filter of any config', () => {
     rmSync(join(dir, 'a.bin'));
 
     expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'a.bin', status: 'D' }], notCompared: [] });
+  });
+
+  it('a link the filter pattern matches, given another target, is a change: git applies no filter to a link', async () => {
+    const { home, dir } = filteredRepo();
+    symlinkSync('a.bin', join(dir, 'l.bin'));
+    plainGit(homeEnv(home), dir, 'add', 'l.bin');
+    plainGit(homeEnv(home), dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'link');
+    rmSync(join(dir, 'l.bin'));
+    symlinkSync('elsewhere.bin', join(dir, 'l.bin'));
+
+    // a file written in the second of the commit may be read again by git (racily clean) and join notCompared; the link never does
+    const changes = await collectChanges(dir, 'HEAD');
+    expect(changes.files).toEqual([{ path: 'l.bin', status: 'M' }]);
+    expect(changes.notCompared).not.toContain('l.bin');
+  });
+
+  it('a submodule the filter pattern matches, checked out at another commit and not staged, is a change: git applies no filter to it', async () => {
+    const source = makeTempDir('sj-impact-sub-src-');
+    initRepo(source);
+    writeFile(source, 'f.txt', 'one\n');
+    commitAll(source, 'sub');
+    const { home, dir } = filteredRepo();
+    writeFile(dir, '.gitattributes', '* filter=upper\n');
+    git(dir, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', source, 'sub.bin');
+    plainGit(homeEnv(home), dir, 'add', '-A');
+    plainGit(homeEnv(home), dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'add the submodule');
+    writeFile(dir, 'sub.bin/g.txt', 'two\n');
+    commitAll(join(dir, 'sub.bin'), 'next');
+
+    // as in the row above, a racily clean file may join notCompared; the submodule never does
+    const changes = await collectChanges(dir, 'HEAD');
+    expect(changes.files).toEqual([{ path: 'sub.bin', status: 'M' }]);
+    expect(changes.notCompared).not.toContain('sub.bin');
   });
 });

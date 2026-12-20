@@ -127,6 +127,28 @@ describe('isExposedToGit', () => {
     expect(existsSync(join(folder, 'ran'))).toBe(false);
   });
 
+  it.skipIf(process.platform === 'win32')('starts no git of an absolute PATH entry inside the work tree, node_modules/.bin as npx puts it in front', async () => {
+    const root = await workTree();
+    const bin = join(root, 'node_modules', '.bin');
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, 'git'), '#!/bin/sh\ntouch "$(dirname "$0")/ran"\nexit 1\n');
+    await chmod(join(bin, 'git'), 0o755);
+    const realDir = (process.env.PATH ?? '').split(delimiter).filter((d) => d !== '' && d !== '.').find((d) => existsSync(join(d, 'git')));
+    const env = { PATH: `${bin}${delimiter}${realDir}` };
+    // control: a bare git started with this PATH is the planted one
+    try {
+      execFileSync('git', ['--version'], { cwd: root, env, stdio: 'ignore' });
+    } catch {
+      // the planted program exits 1: what the control looks at is the file it leaves
+    }
+    expect(existsSync(join(bin, 'ran'))).toBe(true);
+    await rm(join(bin, 'ran'));
+
+    // the repository ignores nothing, so the real git says "not ignored" (true); the planted one would say 1 as well, and leave `ran`
+    expect(await isExposedToGit(join(root, '.auth', 'user.json'), { env })).toBe(true);
+    expect(existsSync(join(bin, 'ran'))).toBe(false);
+  });
+
   // a git hook sets these for its own run; they can name an ignore file of their own and so change the answer
   it.each([
     [

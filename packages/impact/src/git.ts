@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterDriverPathsOf, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
+import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterDriverPathsOf, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, regularFilesIn } from '@smokejumper/spec';
 import type { ChangedFile } from './types';
 
 // Plumbing flags left out of error messages so they read like the command a person would type.
@@ -87,8 +87,10 @@ export function runGit(cwd: string, args: readonly string[], before: readonly st
  * without a call when `paths` is.
  */
 async function filteredPaths(gitRoot: string, paths: readonly string[], off: readonly string[]): Promise<Set<string>> {
-  if (paths.length === 0) return new Set();
-  return new Set(filterDriverPathsOf(await runGit(gitRoot, FILTER_ATTR_ARGS, off, `${paths.join('\0')}\0`)));
+  // only a regular file goes through a filter: a link or a submodule is compared without one
+  const files = regularFilesIn(gitRoot, paths);
+  if (files.length === 0) return new Set();
+  return new Set(filterDriverPathsOf(await runGit(gitRoot, FILTER_ATTR_ARGS, off, `${files.join('\0')}\0`)));
 }
 
 /**

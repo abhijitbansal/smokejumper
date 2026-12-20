@@ -6,7 +6,7 @@ import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { capText, type GitReason, type RunGit } from '@smokejumper/core';
-import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterDriverPathsOf, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
+import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterDriverPathsOf, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, regularFilesIn } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
 /** The most time a call that only reads a name or a hash is given: the run is waiting for it. */
@@ -157,8 +157,13 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const counted = await countUncommitted(
     (args) => call(args, statusMs),
     () => scanIndexFlags(gitPath, cwd, env, top, sparse, statusMs),
-    // `status` gives paths relative to the top of the work tree, and check-attr reads them relative to where it starts
-    (paths) => callGit(gitPath, top, env, [...off, ...FILTER_ATTR_ARGS], readMs, `${paths.join('\0')}\0`),
+    // `status` gives paths relative to the top of the work tree, and check-attr reads them relative to where it starts; only a
+    // regular file goes through a filter, so a link or a submodule is not asked about, and counts
+    (paths) => {
+      const files = regularFilesIn(top, paths);
+      if (files.length === 0) return Promise.resolve<Call>({ kind: 'ok', stdout: '' });
+      return callGit(gitPath, top, env, [...off, ...FILTER_ATTR_ARGS], readMs, `${files.join('\0')}\0`);
+    },
     off,
     ignored,
   );

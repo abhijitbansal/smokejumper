@@ -196,16 +196,16 @@ function touch(file: string): void {
 }
 
 describe.skipIf(!POSIX)('a file that a git filter covers, in a checkout like the one `actions/checkout` with `lfs: true` makes', () => {
-  const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.lfs.${key}=`]);
+  const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.sjlfs.${key}=`]);
   const WARNING = 'warning: 1 file uses a git filter (for example git-lfs) and was not compared; run without --changed to cover them\n';
 
   /** The planted project with `assets/logo.bin` committed through a filter of the repository config, then given a new time stamp. */
   async function lfsProject(): Promise<string> {
     const dir = await plantedProject();
     // `git lfs install --local` writes the filter to the repository config; `tr` stands for git-lfs
-    git(dir, 'config', 'filter.lfs.clean', 'tr a-z A-Z');
-    git(dir, 'config', 'filter.lfs.smudge', 'tr A-Z a-z');
-    writeFiles(dir, { '.gitattributes': '*.bin filter=lfs\n', 'assets/logo.bin': 'logo\n' });
+    git(dir, 'config', 'filter.sjlfs.clean', 'tr a-z A-Z');
+    git(dir, 'config', 'filter.sjlfs.smudge', 'tr A-Z a-z');
+    writeFiles(dir, { '.gitattributes': '*.bin filter=sjlfs\n', 'assets/logo.bin': 'logo\n' });
     git(dir, 'add', '.gitattributes', 'assets/logo.bin');
     git(dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'logo');
     // controls: plain git reads the touched file as unchanged, and with the filter off as changed, which alone would escalate
