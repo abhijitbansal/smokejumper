@@ -87,7 +87,8 @@ async function main(): Promise<void> {
       const child = spawn(process.execPath, [cliBin, 'run', '--spec', '{checkout,deals}'], {
         cwd: fixtureDir,
         stdio: 'inherit',
-        env: { ...process.env, PREVIEW_URL: baseURL, SMOKEJUMPER_MODEL_BASE_URL: modelURL },
+        // the ceiling: the run reads no git state of this repository, so what it prints does not depend on its tree (D346)
+        env: { ...process.env, GIT_CEILING_DIRECTORIES: root, PREVIEW_URL: baseURL, SMOKEJUMPER_MODEL_BASE_URL: modelURL },
       });
       child.on('error', reject);
       child.on('close', resolve);

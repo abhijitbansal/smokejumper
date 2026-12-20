@@ -64,6 +64,17 @@ describe('plainLine', () => {
     expect(plainLine(input)).toBe(expected);
   });
 
+  it.each([
+    ['an 8-bit CSI (U+009B) is a control and becomes a space', 'a\u009b31mb', 'a 31mb'],
+    ['a run of C1 controls becomes one space', 'a\u0085\u0090b', 'a b'],
+    ['the bidi overrides and isolates are removed', 'a\u202eb\u2066c\u2069', 'abc'],
+    ['every bidi control of both ranges is removed', '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069x', 'x'],
+    ['text above U+00A0 is kept (control)', 'día ñ 日本', 'día ñ 日本'],
+    ['U+00A0, the first character after the C1 range, is kept (boundary)', 'a\u00a0b', 'a\u00a0b'],
+  ])('%s', (_label, input, expected) => {
+    expect(plainLine(input)).toBe(expected);
+  });
+
   it('removes a lone surrogate and keeps a valid pair', () => {
     expect(plainLine('a\ud800b')).toBe('ab');
     expect(plainLine('a\udc00b')).toBe('ab');

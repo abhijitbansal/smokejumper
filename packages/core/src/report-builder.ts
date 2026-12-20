@@ -1,6 +1,6 @@
 import type { Spec } from '@smokejumper/spec';
 import { findingId, fingerprint, groupKey } from './findings';
-import { capDeep, redactDeep, redactText } from './redact';
+import { capDeep, capText, redactDeep, redactText } from './redact';
 import { ReportSchema } from './report-schema';
 import type { Baseline, Finding, PageResult, Report, ReportMeta, RunOutcome, Severity } from './types';
 
@@ -9,6 +9,14 @@ const SEVERITY_RANK: Record<Severity, number> = { critical: 0, high: 1, medium: 
 const MAX_FINDING_URLS = 20;
 /** The most characters of one string of a report; what is over is cut and counted (`capText`). */
 export const MAX_REPORT_STRING_CHARS = 10_000;
+/**
+ * The most characters of a branch name a report keeps (D346). The reader of git (`readRunGit`) already keeps 200 and adds
+ * the note of `capText`, which is about 30 characters more; this bound lets that one pass unchanged and cuts a name that
+ * comes from anywhere else, so a branch never fills a report and a note is never added twice.
+ */
+const MAX_GIT_BRANCH_CHARS = 300;
+
+const cappedBranch = (branch: string | null): string | null => (branch === null ? null : capText(branch, MAX_GIT_BRANCH_CHARS));
 
 /**
  * 1 when a finding gates, 3 when the run is incomplete (budget, skipped passes, a check that
@@ -254,6 +262,8 @@ export function buildReport(
         : {}),
       ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
       ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
+      ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...meta.git, branch: cappedBranch(meta.git.branch) } } : {}),
+      ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
     },
     summary: {
       exitCode: 0,

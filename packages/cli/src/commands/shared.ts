@@ -43,6 +43,7 @@ import {
   type SpecTarget,
 } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
+import { dirtyWarning, readRunGit } from '../provenance/git';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
 import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
@@ -244,6 +245,15 @@ function buildAi(args: ExecuteArgs, runDir: string, log: Logger): Ai {
   return { client, flows, judge, captureJudgeInputs: wantsJudge, warnings };
 }
 
+/** `  dirty: 3 files are not committed (commit a1b2c3d on main)`, or null when the tree was clean or not checked. */
+function dirtyLineOf(git: Report['run']['git']): string | null {
+  if (!git || git.dirty !== true || git.changedFiles === null) return null;
+  const files = `${git.changedFiles} ${git.changedFiles === 1 ? 'file is' : 'files are'} not committed`;
+  const commit = git.commit.slice(0, 7);
+  const where = git.branch === null ? `commit ${commit}, detached` : `commit ${commit} on ${plainLine(git.branch)}`;
+  return `  dirty: ${files} (${where})`;
+}
+
 export function summary(report: Report, reportPath: string, opts: GlobalOptions): string {
   const s = report.summary;
   const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
@@ -272,6 +282,8 @@ export function summary(report: Report, reportPath: string, opts: GlobalOptions)
       if (opts.verbose) for (const w of report.warnings) lines.push(`    ${plainLine(w)}`);
     }
   }
+  const dirtyLine = opts.quiet ? null : dirtyLineOf(report.run.git);
+  if (dirtyLine !== null) lines.push(dirtyLine);
   lines.push(`report: ${reportPath}`);
   return lines.join('\n') + '\n';
 }
@@ -358,6 +370,11 @@ export async function buildRunReport(
   // known now, so no DevTools port is opened for a run that skips Lighthouse anyway
   const blockedByHttp = hasHttpAccess(config.http);
   if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config), config.http);
+
+  // after the checks that can stop the command and before anything is written: the run's own files are left out of the count
+  const gitRead = await readRunGit(config.root, { env: io.env, ignore: [config.runsDir, config.cache.dir] });
+  const dirty = dirtyWarning(gitRead.git);
+  if (dirty !== null && !cli.quiet) io.err(`warning: ${dirty}\n`);
 
   const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
   const launched = nothingToRun ? null : await launchRunBrowser(io, lighthouse !== null && !blockedByHttp);
@@ -450,6 +467,8 @@ export async function buildRunReport(
       baseURL: args.baseURL,
       devServer: cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
+      git: gitRead.git,
+      ...(gitRead.reason ? { gitReason: gitRead.reason } : {}),
       modelCalls: (ai?.client ?? draftClient)?.calls ?? 0,
       costUsd: (ai?.client ?? draftClient)?.spentUsd ?? 0,
       ...(drafts.length > 0 ? { drafts } : {}),

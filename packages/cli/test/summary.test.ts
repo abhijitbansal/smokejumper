@@ -22,6 +22,67 @@ describe('summary: text from the report is one plain line', () => {
   });
 });
 
+describe('summary: the whole text of a run with no git data', () => {
+  it('is the text this tool printed before the git line was added', () => {
+    // copied from the output of this function before the git line was added (a pin, not a red-first test)
+    expect(summary(richReport(), '/r/report.html', {})).toBe(
+      [
+        'smokejumper FAIL (exit 1): 3 routes at 1 screen size, 1 check, plus 1 user journey; 7 findings (5 fail the run, 1 suppressed, 1 baseline)',
+        '  [critical] a11y /shop/route-2@375,768,1440: Images must have alternative text (image-alt) at main > section.catalogue > ul.product-grid > li.product-card:nth-child(3) > div.product-card__body > a.product-card__link > span.product-card__title--truncated-without-spaces',
+        '  [high] overflow /shop/route-1@375,768,1440: Text is clipped horizontally',
+        '  [high] failed-requests /shop/route-3@375,768,1440: Request failed with 500',
+        `  [medium] console /shop/route-4@375,768,1440: Uncaught TypeError: Cannot read properties of undefined (reading '${'x'.repeat(90)}')`,
+        '  [medium] broken-links /shop/route-5@375,768,1440: Broken link',
+        '  1 warning(s) (see the report, or use --verbose)',
+        'report: /r/report.html',
+        '',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('summary: a dirty working tree (D346)', () => {
+  const sha = 'a'.repeat(40);
+  const withGit = (git: NonNullable<Report['run']['git']>): Report => {
+    const base = richReport();
+    return { ...base, run: { ...base.run, git } };
+  };
+  const dirty3 = { commit: sha, branch: 'main', dirty: true, changedFiles: 3 };
+  const clean = summary(richReport(), '/r/report.html', {});
+
+  it('adds exactly one line, just before the report line, with the short commit and the branch', () => {
+    const out = lines(summary(withGit(dirty3), '/r/report.html', {}));
+    const without = lines(clean);
+    const reportLine = out.indexOf('report: /r/report.html');
+    expect(out).toHaveLength(without.length + 1);
+    expect(out[reportLine - 1]).toBe('  dirty: 3 files are not committed (commit aaaaaaa on main)');
+    expect(out.filter((_, i) => i !== reportLine - 1)).toEqual(without);
+  });
+
+  it('says a detached HEAD, and "1 file" for one', () => {
+    const out = lines(summary(withGit({ ...dirty3, branch: null, changedFiles: 1 }), '/r/report.html', {}));
+    expect(out[out.indexOf('report: /r/report.html') - 1]).toBe('  dirty: 1 file is not committed (commit aaaaaaa, detached)');
+  });
+
+  it('prints the branch as one plain line', () => {
+    const out = summary(withGit({ ...dirty3, branch: 'x\n::error::pwned\u009b31m' }), '/r/report.html', {});
+    expect(out).toContain('  dirty: 3 files are not committed (commit aaaaaaa on x ::error::pwned 31m)\n');
+    for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
+  });
+
+  it('prints no dirty line with --quiet (control: the same report prints it without)', () => {
+    expect(summary(withGit(dirty3), '/r/report.html', {})).toContain('dirty:');
+    expect(summary(withGit(dirty3), '/r/report.html', { quiet: true })).not.toContain('dirty:');
+  });
+
+  it.each([
+    ['a clean tree', { commit: sha, branch: 'main', dirty: false, changedFiles: 0 }],
+    ['a dirty state that was not read', { commit: sha, branch: 'main', dirty: null, changedFiles: null }],
+  ])('adds no line for %s', (_name, git) => {
+    expect(summary(withGit(git), '/r/report.html', {})).toBe(clean);
+  });
+});
+
 describe('summary: the first line counts the run in one phrase (D310)', () => {
   /** 35 routes at 3 widths and 2 flow passes, with 29 findings of which 9 gate. */
   function wide(): Report {

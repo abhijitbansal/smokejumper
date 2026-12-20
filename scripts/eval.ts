@@ -105,7 +105,7 @@ async function runCli(target: Target, mode: EvalMode, ws: string): Promise<CliRu
   const started = Date.now();
   let r: Awaited<ReturnType<typeof exec>>;
   try {
-    r = await exec(process.execPath, [cliBin, ...args], target.dir, { ...target.env, SMOKEJUMPER_BROWSER_WS: ws, SMOKEJUMPER_RUNS_DIR: runsDir }, true);
+    r = await exec(process.execPath, [cliBin, ...args], target.dir, { ...target.env, GIT_CEILING_DIRECTORIES: root, SMOKEJUMPER_BROWSER_WS: ws, SMOKEJUMPER_RUNS_DIR: runsDir }, true);
   } finally {
     await rm(runsDir, { recursive: true, force: true });
   }

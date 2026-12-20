@@ -360,6 +360,20 @@ export interface ImpactSummary {
   warnings: string[];
 }
 
+/**
+ * The git state of the working tree a run read (D346). `changedFiles` is a count, never a list of names. `dirty: null` with
+ * `changedFiles: null`: the commit was read, the uncommitted changes were not (git was too slow, or failed).
+ */
+export interface RunGit {
+  commit: string;
+  branch: string | null;
+  dirty: boolean | null;
+  changedFiles: number | null;
+}
+/** Why something about the git state is not known (`ReportMeta.gitReason`). */
+export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error'] as const;
+export type GitReason = (typeof GIT_REASONS)[number];
+
 export interface ReportMeta {
   toolVersion: string;
   runId: string;
@@ -372,6 +386,10 @@ export interface ReportMeta {
   devServer: boolean;
   judge: 'off' | 'advisory';
   changed?: { base: string };
+  /** Absent: git was not read. `null`: it was read and is not known (`gitReason` says why). */
+  git?: RunGit | null;
+  /** Set when `git` is null or `git.dirty` is null, and never otherwise. */
+  gitReason?: GitReason;
   impact?: ImpactSummary;
   newRoutes?: string[];
   drafts?: ReportDraft[];
@@ -403,6 +421,10 @@ export interface Report {
     crawlAuth?: string;
     /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
     crawl?: { maxPages: number; moreFound: number };
+    /** The commit, branch and dirty state of the working tree the run read (D346). Absent in a report written before 0.3.0; `null`: read and not known. */
+    git?: RunGit | null;
+    /** Why `git` is null or `git.dirty` is null. Absent otherwise. */
+    gitReason?: GitReason;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;

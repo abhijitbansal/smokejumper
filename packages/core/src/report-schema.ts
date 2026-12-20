@@ -1,7 +1,19 @@
 import { z } from 'zod';
 import { storedAnomalySchema } from './analysis-schema';
 import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
-import type { Report } from './types';
+import { GIT_REASONS, type Report } from './types';
+
+/**
+ * What a run read of git (D346). The commit is a hash and nothing else, so no reader of a `report.json` on disk can be
+ * handed one with a backtick or markup in it; the branch is free text (a ref name may hold almost any character), which
+ * every surface escapes.
+ */
+const runGit = z.object({
+  commit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+  branch: z.string().nullable(),
+  dirty: z.boolean().nullable(),
+  changedFiles: z.number().int().min(0).nullable(),
+});
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);
 const source = z.enum([
@@ -162,6 +174,8 @@ export const ReportSchema = z.object({
     safety: z.object({ skippedPaths: z.array(z.string()).max(50), more: z.number().int().min(0) }).optional(),
     crawlAuth: z.string().optional(),
     crawl: z.object({ maxPages: z.number().int().min(1), moreFound: z.number().int().min(0) }).optional(),
+    git: runGit.nullable().optional(),
+    gitReason: z.enum(GIT_REASONS).optional(),
   }),
   summary: z.object({
     exitCode,

@@ -119,10 +119,34 @@ describe('run --changed', () => {
         'impact: 2 of 2 specs affected (a, b); framework generic',
         "impact: escalation unmapped site/extra.txt: no spec's sources glob matches it",
         `warning: ${warning}`,
+        // site/extra.txt is not committed; printImpact printed the three lines above before the run read git (D346)
+        'warning: 1 file is not committed; the report is marked dirty',
       ]);
       const { report } = await latestRun(dir);
+      // the dirty sentence is not a report warning
       expect(report.warnings).toEqual([warning]);
       expect(report.impact.warnings).toEqual([warning]);
+    });
+
+    it('a run with one uncommitted file warns once, records the commit and the count, and exits as a clean run does (D346)', async () => {
+      const cleanDir = await make();
+      const clean = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: cleanDir });
+      // control: a clean tree says nothing and records no dirty state
+      expect(clean.stderr).not.toContain('not committed');
+      expect((await latestRun(cleanDir)).report.run.git).toMatchObject({ dirty: false, changedFiles: 0 });
+
+      dir = await make();
+      await write(dir, 'site/a.html', '<h1>a changed</h1>');
+      const r = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+
+      expect(r.code).toBe(clean.code);
+      const head = git(dir, 'rev-parse', 'HEAD').trim();
+      expect(r.stderr.split('\n').filter((l) => l === 'warning: 1 file is not committed; the report is marked dirty')).toHaveLength(1);
+      expect(r.stderr).toContain(`  dirty: 1 file is not committed (commit ${head.slice(0, 7)} on main)\n`);
+      const { report } = await latestRun(dir);
+      // the files of the run folder (report.json, screenshots) are not counted
+      expect(report.run.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+      expect(report.run).not.toHaveProperty('gitReason');
     });
 
     it('--spec that excludes every affected spec is exit 2 and starts no browser run; --allow-empty makes it exit 0', async () => {
