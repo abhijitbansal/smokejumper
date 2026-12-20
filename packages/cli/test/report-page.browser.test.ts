@@ -763,10 +763,11 @@ describe('the shell of report.html in a browser', () => {
         try {
           expect(await shownRoutes(page)).toEqual(['/c', '/b', '/a']);
           expect(await page.locator('#f-sort').inputValue()).toBe('route');
-          // choosing another sort starts again from the first direction
-          await page.locator('#f-sort').selectOption('route');
+          // choosing another sort starts again from the first direction: route is ascending again, where the address had it descending
           await page.locator('#f-sort').selectOption('width');
-          expect(await shownRoutes(page)).toEqual(['/c', '/b', '/a']);
+          expect(await paramOf(page, 'sort')).toBe('width');
+          await page.locator('#f-sort').selectOption('route');
+          expect(await shownRoutes(page)).toEqual(['/a', '/b', '/c']);
           expect(await paramOf(page, 'dir')).toBeNull();
         } finally {
           await close();
