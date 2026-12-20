@@ -33,9 +33,12 @@ function parseCount(value: string): number | null {
   return n >= 1 && n <= MAX_COUNT ? n : null;
 }
 
-/** A value from a log as one line of plain text, `-` when the log does not hold it. A log is data: nothing in it reaches a terminal as it is. */
+/** The most characters a table cell shows. A column is as wide as its widest cell, so a cell that a log makes long would make every row long. */
+const MAX_CELL = 200;
+
+/** A value from a log as one line of plain text, `-` when the log does not hold it, cut to `MAX_CELL` characters ending in `…`. A log is data: nothing in it reaches a terminal as it is. */
 function cell(value: unknown): string {
-  if (typeof value === 'string') return plainLine(value);
+  if (typeof value === 'string') return plainLine(value.length > MAX_CELL ? `${value.slice(0, MAX_CELL - 1)}…` : value);
   if (typeof value === 'number' && Number.isFinite(value)) return String(value);
   return '-';
 }
@@ -56,7 +59,8 @@ function clock(iso: unknown, from: number, to: number): string {
 
 function renderTable(head: string[], rows: string[][]): string {
   const all = [head, ...rows];
-  const widths = head.map((_, i) => Math.max(...all.map((row) => row[i]?.length ?? 0)));
+  // a loop: `Math.max(...rows)` passes one argument per row and throws for a few hundred thousand rows
+  const widths = head.map((_, i) => all.reduce((widest, row) => Math.max(widest, row[i]?.length ?? 0), 0));
   return all.map((row) => row.map((text, i) => (i === row.length - 1 ? text : text.padEnd(widths[i] ?? 0))).join('  ')).join('\n') + '\n';
 }
 

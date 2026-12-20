@@ -10,6 +10,10 @@ export const MAX_LOG_BYTES = 16 * 1024 * 1024;
 export const LIST_HEAD_BYTES = 16 * 1024;
 /** ... this much of the end. */
 export const LIST_TAIL_BYTES = 4 * 1024;
+/** The most levels a line may nest, the record itself being level 1. The writer makes two (`start.os`, `finding.viewports`); one more is room. */
+export const MAX_RECORD_DEPTH = 3;
+/** `--route` is not matched against a route longer than this: a glob with several `**` costs more than the square of the length of what it reads. */
+export const MAX_MATCHED_ROUTE = 2048;
 
 const LOG_SUFFIX = '.jsonl';
 const KNOWN_EVENTS = new Set(['start', 'run', 'round', 'pass-start', 'pass-end', 'finding', 'warning', 'error', 'result', 'truncated', 'end']);
@@ -143,12 +147,43 @@ function readBytes(fd: number, position: number, length: number): Buffer {
   return buffer.subarray(0, have);
 }
 
-/** The JSON object of each line that has a known `event`, in file order, and how many lines were something else. */
+/**
+ * Whether the JSON text of a line nests objects and arrays more than `max` levels deep. A scan of the brackets outside strings, so
+ * a line of a million `[` is turned away before `JSON.parse` builds a million arrays, and no recursion is used.
+ */
+function nestsDeeperThan(line: string, max: number): boolean {
+  let depth = 0;
+  let inString = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line.charCodeAt(i);
+    if (inString) {
+      if (c === 92) i++;
+      else if (c === 34) inString = false;
+    } else if (c === 34) {
+      inString = true;
+    } else if (c === 91 || c === 123) {
+      if (++depth > max) return true;
+    } else if (c === 93 || c === 125) {
+      depth--;
+    }
+  }
+  return false;
+}
+
+/**
+ * The JSON object of each line that has a known `event`, in file order, and how many lines were something else. A line that nests
+ * deeper than `MAX_RECORD_DEPTH` is something else: the writer makes none, and `--json` prints a value with a number of characters that
+ * grows with the square of its depth.
+ */
 function parseLines(lines: readonly string[]): { records: LogRecord[]; skipped: number } {
   const records: LogRecord[] = [];
   let skipped = 0;
   for (const line of lines) {
     if (line.trim() === '') continue;
+    if (nestsDeeperThan(line, MAX_RECORD_DEPTH)) {
+      skipped++;
+      continue;
+    }
     let value: unknown;
     try {
       value = JSON.parse(line);
@@ -286,7 +321,11 @@ export function orderPasses(
   passes: readonly LogRecord[],
   options: { sort?: PassSort; route?: string; slowest?: number },
 ): LogRecord[] {
-  const kept = options.route === undefined ? [...passes] : passes.filter((p) => matchesPathGlobs([options.route as string], routeOf(p)));
+  const matches = (p: LogRecord): boolean => {
+    const route = routeOf(p);
+    return route.length <= MAX_MATCHED_ROUTE && matchesPathGlobs([options.route as string], route);
+  };
+  const kept = options.route === undefined ? [...passes] : passes.filter(matches);
   const sort = options.slowest === undefined ? (options.sort ?? 'time') : 'duration';
   if (sort === 'duration') kept.sort((a, b) => numberOf(b['ms']) - numberOf(a['ms']));
   if (sort === 'route') {

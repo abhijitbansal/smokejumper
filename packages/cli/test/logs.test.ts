@@ -400,29 +400,41 @@ describe('smokejumper logs reads only regular files, as plain text', () => {
   });
 
   /** a log written by hand: logLine would strip the controls this test is about */
-  const HOSTILE_ROUTE = '/a\u001b[31m\u009b31m\u202e\n::error::x';
+  const HOSTILE_ROUTE = '/a\u001b[31m\u009b31m\u202e\u2066\u2069\u007f\n::error::x';
+  // a column of the list table (the command and the target), so the list tests below see the controls
+  const HOSTILE_COMMAND = 'ru\u009b2J\u202en\u2066x\u007f\n::error::y';
+  const HOSTILE_TARGET = 'http://h/\u009b\u2067\u202e\u001b[2J';
   const hostile = (): string[] => [
-    `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:00.000Z', ...START, tool: '\u001b[2J0.3.0' })}\n`,
+    `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:00.000Z', ...START, command: HOSTILE_COMMAND, tool: '\u001b[2J0.3.0' })}\n`,
+    `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:00.000Z', ...RUN, baseURL: HOSTILE_TARGET })}\n`,
     `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:01.000Z', ...passEnd(HOSTILE_ROUTE, 375, 5), kind: 'pa\u009bge' })}\n`,
     `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:02.000Z', event: 'warning', text: 'w\u009b2J' })}\n`,
   ];
+  /** what a terminal acts on: C0 but newline and tab, DEL, C1, the bidi embeddings, overrides and isolates */
+  const TERMINAL_CONTROLS = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
 
   it('a route with an escape sequence is printed as plain text', async () => {
     const { dir } = await logFolder({ [SHOW_ID]: hostile() });
     // control: the file holds the raw controls, so the output is clean only because of the command
-    expect(hostile().join('')).toContain('\u009b');
-    expect(hostile().join('')).toContain('\u202e');
+    for (const raw of ['\u009b', '\u202e', '\u2066', '\u2069', '\u007f']) expect(hostile().join('')).toContain(raw);
     const r = await runLogs(['show'], dir);
     expect(r.code).toBe(0);
-    for (const text of [r.out, r.err]) {
-      expect(text).not.toContain('\u001b');
-      expect(text).not.toContain('\u009b');
-      expect(text).not.toContain('\u202e');
-    }
+    for (const text of [r.out, r.err]) expect(text).not.toMatch(TERMINAL_CONTROLS);
     expect(r.out.split('\n').filter((l) => l.startsWith('::'))).toEqual([]);
     expect(r.out.split('\n').some((l) => l.includes('::error::x'))).toBe(true);
-    const list = await runLogs(['list'], dir);
-    expect(list.out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e]/);
+  });
+
+  it('list prints the command and the target of a log as plain text, one row for one log', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: hostile() });
+    const r = await runLogs(['list'], dir);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe('');
+    expect(r.out).not.toMatch(TERMINAL_CONTROLS);
+    // the header, one row (the newline of the command is a space) and the end of the text
+    const rows = r.out.split('\n');
+    expect(rows).toHaveLength(3);
+    expect(rows[1]).toContain('ru 2Jnx ::error::y');
+    expect(rows[1]).toContain('http://h/ [2J');
   });
 
   it('--json output holds no raw C1 or bidi control and parses to the stored value', async () => {
@@ -433,10 +445,118 @@ describe('smokejumper logs reads only regular files, as plain text', () => {
     // the escapes are written out, so a reader that decodes them gets the stored text back
     expect(r.out).toContain('\\u009b31m');
     expect(r.out).toContain('\\u202e');
+    expect(r.out).toContain('\\u2066\\u2069\\u007f');
     expect((JSON.parse(r.out) as { passes: Array<{ route: string }> }).passes[0]?.route).toBe(HOSTILE_ROUTE);
-    const list = await runLogs(['list', '--json'], dir);
-    expect(list.out).not.toMatch(/[\u007f-\u009f\u202a-\u202e]/);
-    expect((JSON.parse(list.out) as { logs: Array<{ tool: string }> }).logs[0]?.tool).toBe('\u001b[2J0.3.0');
+  });
+
+  it('list --json escapes the controls JSON leaves raw, and parses to the stored command and target', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: hostile() });
+    const r = await runLogs(['list', '--json'], dir);
+    expect(r.out).not.toMatch(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    expect(r.out).toContain('\\u009b2J\\u202en\\u2066x\\u007f');
+    const [log] = (JSON.parse(r.out) as { logs: Array<{ command: string; baseURL: string; tool: string }> }).logs;
+    expect(log?.command).toBe(HOSTILE_COMMAND);
+    expect(log?.baseURL).toBe(HOSTILE_TARGET);
+    expect(log?.tool).toBe('\u001b[2J0.3.0');
+  });
+});
+
+describe('smokejumper logs holds its output and its time to the size of the log, not to what one value makes of it', () => {
+  /** a log line written by hand: logLine cuts a text at 500 characters, and a log that was edited is not cut */
+  const raw = (at: number, event: Record<string, unknown>): string =>
+    `${JSON.stringify({ log: 'smokejumper', v: 1, t: new Date(T0 + at * 1000).toISOString(), ...event })}\n`;
+  const CUT = `/${'a'.repeat(198)}…`;
+
+  it('show cuts a long route to 200 characters, so the table is not rows times the longest route', async () => {
+    const rows = Array.from({ length: 40 }, (_, i) => raw(i + 1, { ...passEnd('/p', 375, 5), route: `/${'a'.repeat(100_000)}` }));
+    const { dir } = await logFolder({ [SHOW_ID]: [raw(0, START), ...rows, raw(50, { ...passEnd('/short', 1440, 7) })] });
+    const r = await runLogs(['show'], dir);
+    expect(r.code).toBe(0);
+    const table = r.out.split('\n').filter((l) => /^\d\d:\d\d:\d\d /.test(l));
+    expect(table).toHaveLength(41);
+    expect(table[0]).toBe(`22:15:01  ${CUT}  375    page  0         0.0s`);
+    expect(table[40]).toBe(`22:15:50  /short${' '.repeat(200 - '/short'.length)}  1440   page  0         0.0s`);
+    expect(r.out.length).toBeLessThan(41 * 260);
+  });
+
+  it('a route of exactly 200 characters is printed whole and one of 201 is cut', async () => {
+    const at200 = `/${'b'.repeat(199)}`;
+    const { dir } = await logFolder({ [SHOW_ID]: [raw(0, START), raw(1, { ...passEnd('/x', 375, 5), route: at200 }), raw(2, { ...passEnd('/x', 375, 5), route: `${at200}c` })] });
+    const r = await runLogs(['show'], dir);
+    expect(r.out).toContain(`22:15:01  ${at200}  375`);
+    expect(r.out).toContain(`22:15:02  /${'b'.repeat(198)}…  375`);
+  });
+
+  it('list cuts a long command and target to 200 characters', async () => {
+    const files = Object.fromEntries(
+      ['20261219-000001-0001', '20261219-000002-0002', '20261219-000003-0003'].map((id) => [
+        id,
+        [raw(0, { ...START, command: `r${'u'.repeat(9000)}` }), raw(0, { ...RUN, baseURL: `http://h/${'p'.repeat(9000)}` }), raw(1, { event: 'end', exitCode: 0, ms: 800, passes: 1 })],
+      ]),
+    );
+    const { dir } = await logFolder(files);
+    const r = await runLogs(['list'], dir);
+    expect(r.code).toBe(0);
+    const rows = r.out.split('\n').filter((l) => l !== '');
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(row.length).toBeLessThan(200 + 330);
+    expect(rows[1]).toContain(`${`r${'u'.repeat(198)}…`}  0     0.8s  1       http://h/${'p'.repeat(190)}…`);
+  });
+
+  it('show prints a log of 300000 rows (the widths are not found by spreading the rows into one call)', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: [raw(0, START), '{"event":"pass-end"}\n'.repeat(300_000)] });
+    const r = await runLogs(['show'], dir);
+    expect(r.err).toBe('');
+    expect(r.code).toBe(0);
+    expect(r.out.split('\n').filter((l) => l.startsWith('-  '))).toHaveLength(300_000);
+  });
+
+  it('a record nested deeper than 3 levels is skipped and counted, in show and show --json', async () => {
+    const nest = (depth: number): string => `${'['.repeat(depth)}${']'.repeat(depth)}`;
+    const warning = (text: string, deep: string): string => `{"log":"smokejumper","v":1,"event":"warning","text":"${text}","deep":${deep}}\n`;
+    const { dir } = await logFolder({
+      [SHOW_ID]: [
+        raw(0, START),
+        // the record is level 1: an array in an object in an array is level 3 and is read, one more is not
+        warning('within', '{"a":[1]}'),
+        warning('over', '[[[1]]]'),
+        warning('bomb', nest(3000)),
+        raw(1, passEnd('/a', 375, 5)),
+      ],
+    });
+    const json = await runLogs(['show', '--json'], dir);
+    expect(json.code).toBe(0);
+    expect(json.err).toBe(`warning: 2 lines of ${SHOW_ID} could not be read\n`);
+    expect(json.out.length).toBeLessThan(5000);
+    const data = JSON.parse(json.out) as { warnings: Array<{ text: string; deep: unknown }>; passes: unknown[] };
+    expect(data.warnings.map((w) => w.text)).toEqual(['within']);
+    expect(data.warnings[0]?.deep).toEqual({ a: [1] });
+    expect(data.passes).toHaveLength(1);
+    const text = await runLogs(['show'], dir);
+    expect(text.out).toContain('1 warnings, 0 errors');
+  });
+
+  it('a bracket inside a string does not count as nesting', async () => {
+    const line = `{"log":"smokejumper","v":1,"event":"warning","text":"${'[{'.repeat(50)}\\"${']'.repeat(10)}"}\n`;
+    const { dir } = await logFolder({ [SHOW_ID]: [raw(0, START), line] });
+    const r = await runLogs(['show', '--json'], dir);
+    expect(r.err).toBe('');
+    expect((JSON.parse(r.out) as { warnings: unknown[] }).warnings).toHaveLength(1);
+  });
+
+  it('--route does not match a route longer than 2048 characters, and matches one of exactly 2048', async () => {
+    const at2048 = `/${'a'.repeat(2047)}`;
+    const { dir } = await logFolder({
+      [SHOW_ID]: [raw(0, START), raw(1, { ...passEnd('/x', 375, 5), route: at2048 }), raw(2, { ...passEnd('/x', 375, 5), route: `${at2048}a` }), raw(3, passEnd('/short', 375, 5))],
+    });
+    const routeLengths = async (glob: string): Promise<number[]> => {
+      const r = await runLogs(['show', '--json', '--route', glob], dir);
+      return (JSON.parse(r.out) as { passes: Array<{ route: string }> }).passes.map((p) => p.route.length);
+    };
+    expect(await routeLengths('/**')).toEqual([2048, 6]);
+    // control: without the flag all three passes are there
+    const all = await runLogs(['show', '--json'], dir);
+    expect((JSON.parse(all.out) as { passes: unknown[] }).passes).toHaveLength(3);
   });
 });
 
