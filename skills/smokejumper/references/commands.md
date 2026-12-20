@@ -188,7 +188,7 @@ Options:
 
 ## run
 
-The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec. Do not add `--json`: read `report.json` in the run directory instead.
+The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec, `--tag <tag>` for the specs with that tag. Do not add `--json`: read `report.json` in the run directory instead.
 
 ```text
 Usage: smokejumper run [options]
@@ -285,7 +285,7 @@ Options:
 
 ## review
 
-No browser or model call: it writes a pack for your model. `--judge-only`: invariants only; `--ingest <file>` attaches your answer; `--variants <n>`: pattern routes; `--not-run <reason>`: why none ran; `--no-spec-refresh`: no spec edits.
+No browser or model call: it writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answer; `--variants <n>`: pattern routes; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -346,7 +346,7 @@ Options:
 
 ## plan
 
-Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs the pages of existing specs the same way.
+Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs existing specs the same way; `--tag <tag>` picks specs.
 
 ```text
 Usage: smokejumper plan [options] [routes...]

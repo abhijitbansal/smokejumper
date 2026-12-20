@@ -19,15 +19,15 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   impact: 'Run it first on a change: no browser, and with `--json` it prints the affected spec ids and the routes that have no spec.',
   routes:
     'Lists every route the CLI can find and the spec that covers each; no browser unless `--crawl`. When `adapterCoverage` is `none`, read the router source and pass the routes to `plan --pack --routes-file`.',
-  run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec. Do not add `--json`: read `report.json` in the run directory instead.',
+  run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec, `--tag <tag>` for the specs with that tag. Do not add `--json`: read `report.json` in the run directory instead.',
   baseline: "Only when the user asks: it records today's findings as known, so later runs fail only on new ones.",
   report: 'Opens `report.html` for the user; `--print` prints its path and opens nothing.',
   runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',
   review:
-    'No browser or model call: it writes a pack for your model. `--judge-only`: invariants only; `--ingest <file>` attaches your answer; `--variants <n>`: pattern routes; `--not-run <reason>`: why none ran; `--no-spec-refresh`: no spec edits.',
+    'No browser or model call: it writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answer; `--variants <n>`: pattern routes; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.',
   analyze:
     'No browser or model call: it computes network and performance statistics for a run, compared with the previous run. `--print` lists the flags; without it, it also writes a pack for your own model, and `--ingest <file>` attaches your answer.',
-  plan: 'Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs the pages of existing specs the same way.',
+  plan: 'Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs existing specs the same way; `--tag <tag>` picks specs.',
   'spec proposals':
     'Lists the spec edits a review proposed (an approved spec, a field the user wrote, a flow change) as now and proposed. It writes nothing. Show every one to the user.',
   'spec accept':

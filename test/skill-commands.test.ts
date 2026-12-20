@@ -107,7 +107,7 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
     expect(cli.commands.get('plan')?.has('--routes-file')).toBe(true);
     expect(cli.commands.get('routes')?.has('--routes-file')).toBe(false);
     // positive control: the check reads flags from a line that has some
-    expect([...(SKILL_COMMAND_GUIDANCE.run ?? '').matchAll(/--[a-z][\w-]*/g)].map((m) => m[0])).toEqual(['--changed', '--base', '--spec', '--json']);
+    expect([...(SKILL_COMMAND_GUIDANCE.run ?? '').matchAll(/--[a-z][\w-]*/g)].map((m) => m[0])).toEqual(['--changed', '--base', '--spec', '--tag', '--json']);
   });
 });
 
