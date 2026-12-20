@@ -189,7 +189,7 @@ Options:
 
 ## run
 
-The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec, `--tag <tag>` for the specs with that tag. Do not add `--json`: read `report.json` in the run directory instead. `SMOKEJUMPER_RUN_ID_HOST=0` leaves the name of this computer out of the run id and the shareable file name (any other value exits 2).
+The main check. `--changed --base <ref>` for a change, `--spec <id>` for one spec, `--tag <tag>` for tagged specs. No `--json`: read `report.json` in the run directory. `SMOKEJUMPER_RUN_ID_HOST=0` drops the computer name from the run id.
 
 ```text
 Usage: smokejumper run [options]
