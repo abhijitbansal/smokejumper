@@ -19,7 +19,7 @@ export type LogEvent =
   | { event: 'warning'; text: string }
   | { event: 'error'; text: string }
   | { event: 'result'; verdict: 'PASS' | 'FAIL' | 'INCOMPLETE'; exitCode: number; findings: number; gating: number; report: string; app?: RunApp }
-  | { event: 'truncated'; dropped: number }
+  | { event: 'truncated'; dropped?: number }
   | { event: 'end'; exitCode: number; ms: number; passes: number };
 
 /** The longest a string of a line is, before the cap (`capText`) cuts it and says how much it left out. */
@@ -127,7 +127,8 @@ export function pickEvent(e: LogEvent): LogEvent | null {
       };
     }
     case 'truncated':
-      return { event: 'truncated', dropped: num(f['dropped']) };
+      // `dropped` is the count of events left out; the marker of a cut that is still going on has none
+      return f['dropped'] === undefined ? { event: 'truncated' } : { event: 'truncated', dropped: num(f['dropped']) };
     case 'end':
       return { event: 'end', exitCode: num(f['exitCode']), ms: num(f['ms']), passes: num(f['passes']) };
     default:
