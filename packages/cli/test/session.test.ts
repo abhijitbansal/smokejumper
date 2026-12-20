@@ -324,6 +324,78 @@ describe('withSession on a terminal', () => {
   });
 });
 
+describe('withSession on a terminal: the header and the result line of a command with no run banner', () => {
+  const VERSION = cliVersion();
+
+  it.each(['plan', 'review', 'analyze', 'auth from-chrome', 'auth login'] as const)('%s prints a header and "done" for exit 0', async (command) => {
+    const { fake, deps } = await richSetup();
+    const code = await withSession(fake.io, {}, command, async () => 0, deps);
+    expect(code).toBe(0);
+    expect(fake.stderr()).toBe(`▲ smokejumper ${VERSION}  ${command}\n✓ done in 0.0s\n`);
+  });
+
+  it('prints the exit code and the seconds the body took when it is not 0', async () => {
+    const { fake, deps, time } = await richSetup();
+    const code = await withSession(fake.io, {}, 'review', async () => {
+      time.advance(12_340);
+      return 3;
+    }, deps);
+    expect(code).toBe(3);
+    expect(fake.stderr()).toBe(`▲ smokejumper ${VERSION}  review\n✗ exit 3 after 12.3s\n`);
+  });
+
+  it('prints the result line of exit 2 after the error line of a body that throws', async () => {
+    const { fake, deps } = await richSetup();
+    const code = await withSession(fake.io, {}, 'plan', async () => {
+      throw new ConfigError('bad');
+    }, deps);
+    expect(code).toBe(2);
+    expect(fake.stderr()).toBe(`▲ smokejumper ${VERSION}  plan\nerror: bad\n✗ exit 2 after 0.0s\n`);
+  });
+
+  it('gives run, crawl and baseline neither the header nor the result line (they have the run banner and the box)', async () => {
+    for (const command of ['run', 'crawl', 'baseline'] as const) {
+      const { fake, deps } = await richSetup();
+      await withSession(fake.io, {}, command, async () => 0, deps);
+      expect(fake.stderr(), command).toBe('');
+    }
+  });
+
+  it('colours the mark of the result line only when colour is on', async () => {
+    const { fake, deps } = await richSetup();
+    delete fake.io.env['NO_COLOR'];
+    await withSession(fake.io, {}, 'review', async () => 1, deps);
+    expect(fake.stderr().endsWith('\u001b[31m✗ exit 1 after 0.0s\u001b[39m\n')).toBe(true);
+  });
+
+  it.each([
+    ['a pipe', {}, false],
+    ['CI', { CI: 'true' }, true],
+    ['SMOKEJUMPER_PLAIN', { SMOKEJUMPER_PLAIN: '1' }, true],
+  ] as const)('on %s the stderr of the same body is empty', async (_name, env, tty) => {
+    const { fake, deps } = await setup(env);
+    fake.io.stderrIsTTY = tty;
+    const code = await withSession(fake.io, {}, 'review', async () => 3, deps);
+    expect(code).toBe(3);
+    expect(fake.stderr()).toBe('');
+  });
+
+  it.each([
+    ['rich', true],
+    ['plain', false],
+  ] as const)('leaves the stdout of the body as it wrote it in the %s layout', async (_name, tty) => {
+    const { fake, deps } = await setup({ NO_COLOR: '1' });
+    fake.io.stderrIsTTY = tty;
+    fake.io.stderrColumns = () => 100;
+    fake.io.stderrRows = () => 30;
+    await withSession(fake.io, {}, 'review', async (s) => {
+      s.io.out('/work/project/prompt.md\n');
+      return 0;
+    }, deps);
+    expect(fake.stdout()).toBe('/work/project/prompt.md\n');
+  });
+});
+
 describe('logger on a terminal', () => {
   it('prints no info line when rich, and the same warn, error and debug lines as before', () => {
     const lines: string[] = [];

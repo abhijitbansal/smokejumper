@@ -687,6 +687,71 @@ describe('smokejumper logs writes a table in pieces and keeps the columns of a n
 });
 
 /** a log line written by hand, as `raw` of the describe above (logLine cuts texts, and a log that was edited is not cut) */
+describe('smokejumper logs on a terminal (D340)', () => {
+  const BOLD = (text: string): string => `\u001b[1m${text}\u001b[22m`;
+  const DIM = (text: string): string => `\u001b[2m${text}\u001b[22m`;
+
+  async function onTty(args: string[], dir: string, env: Record<string, string | undefined> = {}) {
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir, ...env });
+    f.io.stdoutIsTTY = true;
+    const code = await programWith(registerLogs, f.io).run(['logs', ...args]);
+    return { code, out: f.stdout(), err: f.stderr() };
+  }
+
+  it('list writes the table head in bold and the rows as they are, with the columns where they are on a pipe', async () => {
+    const { dir } = await logFolder(LIST_FILES());
+    const tty = await onTty(['list'], dir);
+    const pipe = await runLogs(['list'], dir);
+    const [head, ...rows] = tty.out.split('\n');
+    expect(head).toBe(BOLD('ID                    STARTED           COMMAND  EXIT  TIME    PASSES  TARGET'));
+    expect(rows).toEqual(pipe.out.split('\n').slice(1));
+    expect(tty.out.replace(/\u001b\[\d+m/g, '')).toBe(pipe.out);
+  });
+
+  it('show writes the table head in bold and a skipped duration dim, and nothing else changes', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const tty = await onTty(['show'], dir);
+    const pipe = await runLogs(['show'], dir);
+    const out = tty.out.split('\n');
+    expect(out[5]).toBe(BOLD('TIME      ROUTE      WIDTH  KIND  FINDINGS  DURATION'));
+    expect(out[9]).toBe(`22:15:04  /p/2       1440   page  0         ${DIM('skipped')}`);
+    expect(out[6]).toBe('22:15:01  /checkout  375    page  1         1.5s');
+    expect(tty.out.replace(/\u001b\[\d+m/g, '')).toBe(pipe.out);
+  });
+
+  it('a route called skipped is not dimmed: only the duration cell is', async () => {
+    const lineSet = lines([[0, START], [0, RUN], [1, passEnd('skipped', 375, 900)]]);
+    const { dir } = await logFolder({ [SHOW_ID]: lineSet });
+    const tty = await onTty(['show'], dir);
+    expect(tty.out).toContain('22:15:01  skipped  375');
+    expect(tty.out).not.toContain(DIM('skipped'));
+  });
+
+  it.each([
+    ['NO_COLOR', { NO_COLOR: '1' }, ['show']],
+    ['SMOKEJUMPER_PLAIN', { SMOKEJUMPER_PLAIN: '1' }, ['show']],
+    ['CI', { CI: 'true' }, ['show']],
+    ['--json', {}, ['show', '--json']],
+    ['NO_COLOR', { NO_COLOR: '1' }, ['list']],
+    ['SMOKEJUMPER_PLAIN', { SMOKEJUMPER_PLAIN: '1' }, ['list']],
+    ['CI', { CI: 'true' }, ['list']],
+    ['--json', {}, ['list', '--json']],
+  ] as const)('with %s on a terminal %j the output of %j holds no escape sequence', async (_name, env, args) => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const tty = await onTty([...args], dir, env);
+    expect(tty.code).toBe(0);
+    expect(tty.out).not.toContain('\u001b');
+    // control: the same command with none of them does colour
+    expect((await onTty([...args.filter((a) => a !== '--json')], dir)).out).toContain('\u001b[1m');
+  });
+
+  it('FORCE_COLOR does not colour a pipe', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const pipe = await runLogs(['show'], dir, { FORCE_COLOR: '1' });
+    expect(pipe.out).not.toContain('\u001b');
+  });
+});
+
 function raw0(at: number, event: Record<string, unknown>): string {
   return `${JSON.stringify({ log: 'smokejumper', v: 1, t: new Date(T0 + at * 1000).toISOString(), ...event })}\n`;
 }

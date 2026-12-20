@@ -11,7 +11,7 @@ import { knownSecrets } from './log/secrets';
 import { renderBanner, type BannerInput } from './ui/banner';
 import { renderPassLine } from './ui/live';
 import { createLiveArea, intervalTicker, type LiveArea, type Ticker, type TtyOut } from './ui/live-area';
-import { fitLine, styleLine } from './ui/lines';
+import { fitLine, renderResultLine, styleLine } from './ui/lines';
 import { uiMode, type UiMode } from './ui/mode';
 import { styleFor, type Style } from './ui/style';
 import { cliVersion } from './version';
@@ -43,6 +43,9 @@ export interface SessionDeps {
   /** where the rich layout writes (it is the terminal): by default the caller's `io.err` */
   out?: TtyOut;
 }
+
+/** The commands that print no run banner and no closing box, so a terminal gets a header and a result line from the session itself (D349). */
+const HEADED_COMMANDS: ReadonlySet<string> = new Set(['plan', 'review', 'analyze', 'auth from-chrome', 'auth login']);
 
 const LINE_PREFIXES = [
   ['warning: ', 'warning'],
@@ -241,6 +244,8 @@ export async function withSession(
     os: { platform: io.platform, release: release(), arch: arch() },
     cwd: resolve(io.cwd, opts.cwd ?? '.'),
   });
+  const headed = terminal !== null && HEADED_COMMANDS.has(command);
+  if (headed) session.banner({ version: cliVersion(), command });
   let code = 2;
   try {
     // the area is erased before `guarded` prints an error line, so that line stays under no frame
@@ -255,7 +260,11 @@ export async function withSession(
     session.stopLive();
     // a partial last line is never lost
     stderr.flush();
-    log.end(code);
+    try {
+      if (headed && terminal !== null) terminal.emit(`${renderResultLine(code, now() - startMs, style)}\n`);
+    } finally {
+      log.end(code);
+    }
   }
   return code;
 }

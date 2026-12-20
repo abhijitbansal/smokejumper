@@ -5,7 +5,17 @@ export function fitLine(text: string, style: Style): string {
   return fit(text, style.width(), style.mode.unicode ? '…' : '...');
 }
 
-const VERDICT = /^smokejumper (PASS|FAIL|INCOMPLETE)(?= |$)/;
+/**
+ * The last line of a command that has no closing box (D340): `✓ done in 12.3s` for exit 0, `✗ exit 3 after 12.3s` otherwise.
+ * The time is in tenths of a second and never below 0.
+ */
+export function renderResultLine(exitCode: number, durationMs: number, style: Style): string {
+  const seconds = (Math.max(0, durationMs) / 1000).toFixed(1);
+  if (exitCode === 0) return style.tone('ok', fitLine(`${style.glyph.ok} done in ${seconds}s`, style));
+  return style.tone('fail', fitLine(`${style.glyph.fail} exit ${exitCode} after ${seconds}s`, style));
+}
+
+const VERDICT =/^smokejumper (PASS|FAIL|INCOMPLETE)(?= |$)/;
 const VERDICT_TONE = { PASS: 'ok', FAIL: 'fail', INCOMPLETE: 'warn' } as const;
 /** the progress lines whose prefix, up to the colon, is dimmed */
 const DIM_PREFIX = /^(?:impact|baseline|plan --pack|crawl|round \d+):(?= )/;

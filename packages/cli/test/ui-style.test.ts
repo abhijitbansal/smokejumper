@@ -1,6 +1,6 @@
 import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
-import { styleLine } from '../src/ui/lines';
+import { renderResultLine, styleLine } from '../src/ui/lines';
 import type { UiMode } from '../src/ui/mode';
 import { fit, styleFor, visibleWidth, WIDE_RANGES } from '../src/ui/style';
 
@@ -76,6 +76,12 @@ describe('styleLine', () => {
     expect(styleLine(line, style)).toBe(expected);
   });
 
+  it('styles the lines baseline writes: the prefix dim, the rest as it is', () => {
+    expect(styleLine('baseline: wrote 3 findings to .smokejumper/baseline.json', style)).toBe('\u001b[2mbaseline:\u001b[22m wrote 3 findings to .smokejumper/baseline.json');
+    expect(styleLine('baseline: kept 2 entries of routes this run did not visit', style)).toBe('\u001b[2mbaseline:\u001b[22m kept 2 entries of routes this run did not visit');
+    expect(styleLine('baseline: pruned 1 entry of routes this run did not visit', style)).toBe('\u001b[2mbaseline:\u001b[22m pruned 1 entry of routes this run did not visit');
+  });
+
   it('leaves every line byte for byte when colour is off', () => {
     for (const line of ['warning: slow', 'error: x', 'debug: y', 'smokejumper FAIL (exit 1)', 'impact: z', 'round 3: q']) {
       expect(styleLine(line, styleFor(NO_COLOR)), line).toBe(line);
@@ -86,6 +92,24 @@ describe('styleLine', () => {
     for (const mode of [RICH, NO_COLOR, ASCII, PLAIN]) {
       expect(styleLine('report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html', styleFor(mode))).toBe('report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html');
     }
+  });
+});
+
+describe('renderResultLine', () => {
+  it.each([
+    [0, 0, '\u001b[32m✓ done in 0.0s\u001b[39m'],
+    [0, 12_340, '\u001b[32m✓ done in 12.3s\u001b[39m'],
+    [0, 59_960, '\u001b[32m✓ done in 60.0s\u001b[39m'],
+    [1, 800, '\u001b[31m✗ exit 1 after 0.8s\u001b[39m'],
+    [3, 1_500, '\u001b[31m✗ exit 3 after 1.5s\u001b[39m'],
+    [2, -5, '\u001b[31m✗ exit 2 after 0.0s\u001b[39m'],
+  ])('exit %i after %i ms', (code, ms, expected) => {
+    expect(renderResultLine(code, ms, styleFor(RICH))).toBe(expected);
+  });
+
+  it('is plain text with no colour, and uses the ASCII glyphs without unicode', () => {
+    expect(renderResultLine(0, 0, styleFor(NO_COLOR))).toBe('✓ done in 0.0s');
+    expect(renderResultLine(1, 0, styleFor({ ...ASCII, color: false }))).toBe('x exit 1 after 0.0s');
   });
 });
 

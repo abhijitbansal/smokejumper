@@ -5,6 +5,8 @@ import type { Io } from '../io';
 import { checkLogDir, logDirFor } from '../log/dir';
 import { listLogs, logFileOf, logIds, LogRefused, orderPasses, readLog, routeGlobProblem, type LogRecord, type LogSummary, type PassSort } from '../log/read';
 import { jsonText, plainLine } from '../text';
+import { uiMode } from '../ui/mode';
+import { styleFor, type Style } from '../ui/style';
 import { guarded, type GlobalOptions } from './shared';
 
 export interface LogsListOptions extends GlobalOptions {
@@ -25,6 +27,8 @@ const SORTS: readonly PassSort[] = ['time', 'duration', 'route'];
 const LIST_HEAD = ['ID', 'STARTED', 'COMMAND', 'EXIT', 'TIME', 'PASSES', 'TARGET'];
 const SHOW_HEAD = ['TIME', 'ROUTE', 'WIDTH', 'KIND', 'FINDINGS', 'DURATION'];
 const RECENT = 5;
+/** the DURATION cell of a pass that did not run */
+const SKIPPED = 'skipped';
 
 /** The value of a count flag as a number, or null when it is not a whole number from 1 to MAX_COUNT. */
 function parseCount(value: string): number | null {
@@ -71,8 +75,9 @@ const ROWS_PER_PIECE = 500;
  * Writes a table of `items` to `io.out`: the head, then the rows in pieces of `ROWS_PER_PIECE`. The cells of a row are made by `cells`
  * twice (once to find the widths, once to write the row), so no list of rows is held. A loop finds the widths:
  * `Math.max(...rows)` passes one argument per row and throws for a few hundred thousand rows.
+ * With a `style` the head is bold and a last cell equal to `dimLast` is dim; the text and the columns are the same.
  */
-function writeTable<T>(io: Io, head: string[], items: readonly T[], cells: (item: T) => string[]): void {
+function writeTable<T>(io: Io, style: Style | null, head: string[], items: readonly T[], cells: (item: T) => string[], dimLast?: string): void {
   const widths = head.map((h) => h.length);
   for (const item of items) {
     cells(item).forEach((text, i) => {
@@ -80,15 +85,30 @@ function writeTable<T>(io: Io, head: string[], items: readonly T[], cells: (item
     });
   }
   const line = (row: string[]): string => row.map((text, i) => (i === row.length - 1 ? text : text.padEnd(widths[i] ?? 0))).join('  ');
-  io.out(`${line(head)}\n`);
+  // colour is added after the padding, to whole cells of the last column, so no width changes (D349)
+  const row = (cellsOfRow: string[]): string => {
+    const last = cellsOfRow[cellsOfRow.length - 1];
+    if (style === null || dimLast === undefined || last !== dimLast) return line(cellsOfRow);
+    return `${line(cellsOfRow.slice(0, -1).concat(''))}${style.tone('dim', last)}`;
+  };
+  io.out(`${style === null ? line(head) : style.tone('bold', line(head))}\n`);
   for (let from = 0; from < items.length; from += ROWS_PER_PIECE) {
-    io.out(`${items.slice(from, from + ROWS_PER_PIECE).map((item) => line(cells(item))).join('\n')}\n`);
+    io.out(`${items.slice(from, from + ROWS_PER_PIECE).map((item) => row(cells(item))).join('\n')}\n`);
   }
 }
 
-function writeLogTable(io: Io, logs: readonly LogSummary[]): void {
+/**
+ * The style of the tables of `logs` (D349, D340): on a terminal stdout, with `CI`, `SMOKEJUMPER_PLAIN`, `--json`, `NO_COLOR` all off.
+ * Null: the plain text. `logs` has no stderr layout of its own, so the size of the terminal is not asked.
+ */
+function tableStyle(io: Io, json: boolean | undefined): Style | null {
+  const mode = uiMode({ env: io.env, stderrIsTTY: io.stdoutIsTTY, platform: io.platform, ...(json === true ? { json: true } : {}) });
+  return mode.layout === 'rich' && mode.color ? styleFor(mode) : null;
+}
+
+function writeLogTable(io: Io, style: Style | null, logs: readonly LogSummary[]): void {
   const startedAt = (log: LogSummary): string => (log.startedAt === null ? '-' : `${clock(log.startedAt, 0, 10)} ${clock(log.startedAt, 11, 16)}`);
-  writeTable(io, LIST_HEAD, logs, (l) => [l.id, startedAt(l), cell(l.command), num(l.exitCode), l.durationMs === null ? '-' : duration(l.durationMs), num(l.passes), cell(l.baseURL)]);
+  writeTable(io, style, LIST_HEAD, logs, (l) => [l.id, startedAt(l), cell(l.command), num(l.exitCode), l.durationMs === null ? '-' : duration(l.durationMs), num(l.passes), cell(l.baseURL)]);
 }
 
 /** The log folder, or null after the exit-2 line was printed. */
@@ -144,7 +164,7 @@ export function runLogsList(options: LogsListOptions, io: Io): Promise<number> {
     }
     if (listed.logs.length === 0) io.err(`no logs found in ${plainLine(dir)}\n`);
     if (options.json) io.out(`${jsonText({ logDir: dir, logs: listed.logs })}\n`);
-    else if (listed.logs.length > 0) writeLogTable(io, listed.logs);
+    else if (listed.logs.length > 0) writeLogTable(io, tableStyle(io, options.json), listed.logs);
     return 0;
   });
 }
@@ -179,7 +199,7 @@ function showFlags(options: LogsShowOptions): { sort?: PassSort; slowest?: numbe
 }
 
 /** The text of `show` written to `io.out` in pieces: four head lines, the table, and the count of warnings and errors. */
-function writeShowText(io: Io, id: string, file: string, log: ReturnType<typeof readLog>, passes: readonly LogRecord[]): void {
+function writeShowText(io: Io, style: Style | null, id: string, file: string, log: ReturnType<typeof readLog>, passes: readonly LogRecord[]): void {
   const end = log.end ?? {};
   const run = log.run ?? {};
   const head = [
@@ -189,14 +209,14 @@ function writeShowText(io: Io, id: string, file: string, log: ReturnType<typeof 
     `file: ${plainLine(file)}`,
   ];
   io.out(`${head.join('\n')}\n\n`);
-  writeTable(io, SHOW_HEAD, passes, (p) => [
+  writeTable(io, style, SHOW_HEAD, passes, (p) => [
     clock(p['t'], 11, 19),
     cell(p['route']),
     num(p['width']),
     cell(p['kind'], MAX_KIND),
     num(p['findings']),
-    p['outcome'] === 'skipped' ? 'skipped' : duration(p['ms']),
-  ]);
+    p['outcome'] === 'skipped' ? SKIPPED : duration(p['ms']),
+  ], SKIPPED);
   io.out(`\n${log.warnings.length} warnings, ${log.errors.length} errors (--json lists them)\n`);
 }
 
@@ -235,7 +255,7 @@ export function runLogsShow(arg: string | undefined, options: LogsShowOptions, i
       if (options.json) {
         io.out(`${jsonText({ file, start: log.start, run: log.run, passes, findings: log.findings, warnings: log.warnings, errors: log.errors, result: log.result, end: log.end })}\n`);
       } else {
-        writeShowText(io, id, file, log, passes);
+        writeShowText(io, tableStyle(io, options.json), id, file, log, passes);
       }
       return 0;
     } catch (e) {
