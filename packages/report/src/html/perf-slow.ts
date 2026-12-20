@@ -77,15 +77,17 @@ function whatWasAsked(finding: Finding): string {
   return typeof url === 'string' ? pathOf(url, finding.message) : finding.message;
 }
 
-/** Whether a request went to another origin than the run's own address; a request that gates is the app's own. */
-function isOtherSite(row: SlowRow, baseURL: string): boolean {
-  const url = row.finding.details?.url;
-  if (typeof url !== 'string' || row.finding.gating) return false;
-  try {
-    return new URL(url).origin !== new URL(baseURL).origin;
-  } catch {
-    return false;
-  }
+/**
+ * What the `slow-request` check writes in the message of a finished request that is past the fail limit and went to another
+ * site (`packages/checks/src/perf-audits.ts`, D362). It is the check's own judgment, which knows `perf.apiOrigins` and
+ * `perf.slowFailMs`; the report knows neither, so it reads the judgment and does not guess from the origin.
+ */
+const OTHER_SITE_MESSAGE = 'another site, so it does not fail the run';
+
+/** Whether the check judged the request as another site's: a warning that is not a pending request and says so. A fail row is the app's own. */
+function isOtherSite(row: SlowRow): boolean {
+  if (row.band !== 'warn' || row.finding.details?.pending === true) return false;
+  return row.finding.message.includes(OTHER_SITE_MESSAGE);
 }
 
 function flags(row: SlowRow, otherSite: boolean): string {
@@ -106,10 +108,11 @@ function rowText(row: SlowRow): string {
   return finding.details?.pending === true ? COPY.performance.slowPending(where) : COPY.performance.slowRequest(where, secs(actual), secs(threshold));
 }
 
-function requestItem(row: SlowRow, ctx: PageCtx, underLoad: boolean): string {
-  const otherSite = isOtherSite(row, ctx.report.run.baseURL);
+/** A request row; `lead` is what goes before its text (the page line of a request that stands alone). */
+function requestItem(row: SlowRow, underLoad: boolean, lead = ''): string {
+  const otherSite = isOtherSite(row);
   const marks = `${row.finding.details?.pending === true ? ' data-pending' : ''}${otherSite ? ' data-other-site' : ''}${underLoad ? ' data-under-load' : ''}`;
-  return `<li data-slow="request" data-band="${row.band}"${marks}>${e(rowText(row))} ${flags(row, otherSite)}</li>`;
+  return `<li data-slow="request" data-band="${row.band}"${marks}>${lead}${e(rowText(row))} ${flags(row, otherSite)}</li>`;
 }
 
 const sharesWidth = (a: readonly number[], b: readonly number[]): boolean => a.some((w) => b.includes(w));
@@ -125,13 +128,13 @@ function pageLine(finding: Finding, ctx: PageCtx): string {
 }
 
 function loadItem(load: SlowRow, nested: readonly SlowRow[], ctx: PageCtx): string {
-  const list = nested.length === 0 ? '' : `<ul class="nest">${nested.map((r) => requestItem(r, ctx, true)).join('')}</ul>`;
+  const list = nested.length === 0 ? '' : `<ul class="nest">${nested.map((r) => requestItem(r, true)).join('')}</ul>`;
   return `<li data-slow="load" data-band="${load.band}">${pageLine(load.finding, ctx)}<p>${e(rowText(load))} ${flags(load, false)}</p>${list}</li>`;
 }
 
-/** A request with no slow load of its page and screen size above it: the page and sizes are said on its row. */
+/** A request with no slow load of its page and screen size above it: a top row of the list, with the page and sizes said on it. */
 function aloneItem(row: SlowRow, ctx: PageCtx): string {
-  return `<li class="alone">${pageLine(row.finding, ctx)}<ul class="nest">${requestItem(row, ctx, false)}</ul></li>`;
+  return requestItem(row, false, pageLine(row.finding, ctx));
 }
 
 /** Per page, a row for the slow load and, under it, the slow requests of the same page and screen size; then the requests with no slow load. */

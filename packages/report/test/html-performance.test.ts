@@ -54,6 +54,8 @@ interface SlowOver {
   pending?: boolean;
   /** the request went to another origin than `run.baseURL` */
   otherSite?: boolean;
+  /** the address of the request, when it is neither the app's own nor `otherSite` (an own API origin, `perf.apiOrigins`) */
+  url?: string;
   viewports?: number[];
   actual?: number;
 }
@@ -63,16 +65,18 @@ const SLOW_ACTUAL_MS = { warn: 6200, fail: 12_400 } as const;
 /** A `slow-load` or `slow-request` finding in the form the perf check writes it (`packages/checks/src/perf-audits.ts`): the band, the time and the limit in ms, the page's URL on the finding, the request's URL in `details.url`. */
 function slow(rule: 'slow-load' | 'slow-request', band: 'warn' | 'fail', over: SlowOver = {}): Finding {
   const route = over.route ?? '/products';
-  const actual = over.actual ?? SLOW_ACTUAL_MS[band];
+  // another site is judged past the fail limit and only warns: the check says so in its message (perf-audits.ts:242)
+  const actual = over.actual ?? (over.otherSite === true ? SLOW_ACTUAL_MS.fail : SLOW_ACTUAL_MS[band]);
   const threshold = over.pending === true ? SLOW_LIMIT_MS.fail : SLOW_LIMIT_MS[band];
   const seconds = (ms: number): string => `${Number((ms / 1000).toFixed(1))} s`;
+  const elsewhere = over.otherSite === true ? '; another site, so it does not fail the run' : '';
   const message =
     rule === 'slow-load'
       ? `Page took ${seconds(actual)} to load (over ${seconds(threshold)})`
       : over.pending === true
         ? `GET /api/feed did not finish within ${seconds(threshold)}`
-        : `GET /api/feed took ${seconds(actual)} (over ${seconds(threshold)})`;
-  const requestUrl = over.otherSite === true ? 'https://cdn.example.test/feed' : `${BASE_URL}/api/feed`;
+        : `GET /api/feed took ${seconds(actual)} (over ${seconds(threshold)}${elsewhere})`;
+  const requestUrl = over.url ?? (over.otherSite === true ? 'https://cdn.example.test/feed' : `${BASE_URL}/api/feed`);
   const id = `${rule}-${band}-${route}-${over.pending === true ? 'p' : 'f'}${over.otherSite === true ? 'o' : 'w'}`.replace(/\W+/g, '_');
   return finding({
     id, fingerprint: id.padEnd(64, '0'), source: 'perf', route, url: `${BASE_URL}${route}`, viewports: over.viewports ?? [375],
@@ -440,6 +444,17 @@ describe('the Performance tab, slow pages and requests', () => {
     expect(html).not.toContain('data-under-load');
   });
 
+  it('a slow request with no slow load is a top row of the list, with its page, and not a nested one', () => {
+    const html = slowOf([slow('slow-request', 'warn', { route: '/b' })]);
+    const row = /<ul class="slowlist">(<li data-slow="request" data-band="warn"[\s\S]*?<\/li>)<\/ul>/.exec(html)?.[1] ?? '';
+    expect(row).toContain('/b');
+    expect(textOf(row)).toContain('GET /api/feed took 6.2 s (over 5 s)');
+    expect(row).not.toContain('class="nest"');
+    // control: a request under a slow load is inside the nested list, not a top row
+    const nested = slowOf([slow('slow-load', 'fail', { route: '/a' }), slow('slow-request', 'fail', { route: '/a' })]);
+    expect(/<ul class="slowlist"><li data-slow="request"/.test(nested)).toBe(false);
+  });
+
   it.each([
     [{ pending: true }, 'data-pending'],
     [{ otherSite: true }, 'data-other-site'],
@@ -481,6 +496,33 @@ describe('the Performance tab, slow pages and requests', () => {
   it('a request of another site says that it does not fail the run', () => {
     expect(textOf(slowOf([slow('slow-request', 'warn', { otherSite: true })]))).toContain(COPY.performance.slowOtherSite);
     expect(textOf(slowOf([slow('slow-request', 'warn')]))).not.toContain(COPY.performance.slowOtherSite);
+  });
+
+  it('a request to an own API origin is never said to be another site, at 6 s or at 12 s', () => {
+    // the check judges `perf.apiOrigins` as the app's own: no "another site" in its message, and a fail at 12 s
+    const apiUrl = 'https://api.shop.test/feed';
+    const slowApi = slowOf([slow('slow-request', 'warn', { url: apiUrl, actual: 6000 })]);
+    expect(slowApi).toContain('data-slow="request"');
+    expect(slowApi).not.toContain('data-other-site');
+    expect(textOf(slowApi)).not.toContain(COPY.performance.slowOtherSite);
+    // the dev-server case: band fail, not gating, an own API origin
+    const devFail = slowOf([slow('slow-request', 'fail', { url: apiUrl, gating: false })]);
+    expect(devFail).toContain('data-band="fail"');
+    expect(devFail).not.toContain('data-other-site');
+    expect(textOf(devFail)).not.toContain(COPY.performance.slowOtherSite);
+  });
+
+  it('a warn row past 10 s whose message does not name another site is not said to be one (a raised perf.slowFailMs)', () => {
+    const html = slowOf([slow('slow-request', 'warn', { actual: 12_400 })]);
+    expect(html).toContain('data-slow="request"');
+    expect(html).not.toContain('data-other-site');
+  });
+
+  it('a request of another site is marked and still has the band the check gave it', () => {
+    const html = slowOf([slow('slow-request', 'warn', { otherSite: true })]);
+    expect(html).toContain('data-other-site');
+    expect(html).toContain('data-band="warn"');
+    expect(textOf(html)).toContain('GET /api/feed took 12.4 s');
   });
 
   it('a run with no slow finding says no page or request took over 5 s, and has no row', () => {
