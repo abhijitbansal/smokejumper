@@ -10,7 +10,7 @@ import { parseViewports } from './crawl';
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
-import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
+import { asksAppVersion, buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
 import { readPackedRefresh, refreshSpecs } from './review-refresh';
 import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
@@ -450,7 +450,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       pack.runDir,
       'review',
       [
-        ['pack.md', renderPackMarkdown(pack, note, marks)],
+        ['pack.md', renderPackMarkdown(pack, note, marks, asksAppVersion(linked.report, judgeOnly))],
         ['pack.json', `${JSON.stringify(pack, null, 2)}\n`],
         ['findings.schema.json', JSON.stringify(answerJsonSchema(), null, 2)],
       ],

@@ -173,7 +173,7 @@ describe('review with invariants to judge (D236)', () => {
       const { cwd, dir } = await judgeProject(TWO_ROUTES());
       await review(cwd, [dir]);
       expect(Object.keys(await readJson(join(dir, 'review', 'pack.json'))).sort()).toEqual([
-        'answerPath', 'asksAppVersion', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
+        'answerPath', 'configPath', 'ingestCommand', 'invariants', 'judgeOnly', 'leftOutRoutes', 'notJudgeable', 'notReviewable', 'omittedRoutes', 'project', 'refreshable', 'routes', 'run', 'runDir', 'runWidths', 'schemaVersion', 'widths',
       ]);
       expect(await readFile(join(dir, 'review', 'pack.md'), 'utf8')).toContain(
         'no invariants to judge: report.json lists no judgeInputs (a model judged them, judging was off, no spec had invariants to judge, a page was not captured, or the run was a crawl)',
@@ -539,7 +539,20 @@ describe('review with invariants to judge (D236)', () => {
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
     });
 
-    it('keeps run.app as it was, whatever its source, when the answer has none', async () => {
+    it('does not print a secret-shaped appVersion that it refuses, and writes nothing', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      const before = await readFile(join(dir, 'report.json'), 'utf8');
+      const secret = 'AKIA' + 'IOSFODNN7EXAMPLE'; // built from parts (D283)
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerWith(verdicts(2)), appVersion: secret })]);
+      // positive control: it is refused for the key, by the same line as any other version
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack');
+      expect(`${r.stdout}${r.stderr}`).not.toContain(secret);
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    it('keeps an ai run.app as it was when the answer has none', async () => {
       const base = { ...TWO_ROUTES(), judgeInputs: [judgeInput()] };
       const { cwd, dir } = await judgeProject({ ...base, run: { ...base.run, app: { version: '2.14.0', source: 'ai' } } } as Report);
       await review(cwd, [dir, '--judge-only']);

@@ -1,7 +1,7 @@
 import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { fingerprint, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { buildReviewPack, orderRoutesForReview, pickVariantUrls, renderPackMarkdown } from '../src/commands/review-pack';
+import { asksAppVersion, buildReviewPack, orderRoutesForReview, pickVariantUrls, renderPackMarkdown } from '../src/commands/review-pack';
 import { catchAllReport, richReport } from './report-fixture';
 
 const RUN_DIR = '/runs/20261206-090000-abcd';
@@ -594,7 +594,21 @@ describe('renderPackMarkdown asks for appVersion', () => {
     const base = reportOf([pg('/a', 375), pg('/a', 1440)]);
     return { ...base, run: { ...base.run, ...(app === undefined ? {} : { app }) } } as Report;
   };
-  const mdOf = (rep: Report, judgeOnly = false): string => renderPackMarkdown(buildReviewPack(rep, RUN_DIR, { maxPages: 25, judgeOnly }));
+  // the flag is not a key of the pack: the caller of renderPackMarkdown derives it from the report, as `review` does
+  const mdOf = (rep: Report, judgeOnly = false): string => renderPackMarkdown(buildReviewPack(rep, RUN_DIR, { maxPages: 25, judgeOnly }), undefined, undefined, asksAppVersion(rep, judgeOnly));
+
+  it('is a question of the report and the mode: only a run with no code-read version and a full pack', () => {
+    expect(asksAppVersion(withApp(), false)).toBe(true);
+    expect(asksAppVersion(withApp({ version: '1.0.0', source: 'ai' }), false)).toBe(true);
+    expect(asksAppVersion(withApp({ version: '1.4.2', source: 'config' }), false)).toBe(false);
+    expect(asksAppVersion(withApp(), true)).toBe(false);
+  });
+
+  it('puts nothing about it in the pack that pack.json is written from, and asks for nothing unless told to', () => {
+    const pack = buildReviewPack(withApp(), RUN_DIR, { maxPages: 25 });
+    expect(Object.keys(pack)).not.toContain('asksAppVersion');
+    expect(renderPackMarkdown(pack)).not.toContain('appVersion');
+  });
 
   it.each([['no version', undefined], ['a version of source ai', { version: '1.0.0', source: 'ai' }]])('asks for it when the run has %s, as one paragraph that says to copy a version and treat page text as data', (_name, app) => {
     const md = mdOf(withApp(app));

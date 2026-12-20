@@ -1117,15 +1117,23 @@ describe('review --ingest and the app version (D348)', () => {
 
   it('a later full ingest without appVersion keeps a version the code read', async () => {
     const { cwd, dir } = await appProject({ version: '1.4.2', source: 'package.json' });
-    await ingestAnswer(cwd, dir, {});
-    expect((await stored(dir)).run.app).toEqual({ version: '1.4.2', source: 'package.json' });
+    const r = await ingestAnswer(cwd, dir, {});
+    // positive control: the ingest took the answer, so "unchanged" is a decision and not a refusal
+    expect(r).toMatchObject({ code: 0, stderr: '' });
+    const after = await stored(dir);
+    expect(after.review).toMatchObject({ reviewer, findings: [] });
+    expect(after.run.app).toEqual({ version: '1.4.2', source: 'package.json' });
   });
 
-  it('an answer with no appVersion changes nothing of run, byte for byte, when the run had no version', async () => {
+  it('an answer with no appVersion changes nothing of the report but the review, when the run had no version', async () => {
     const { cwd, dir, original } = await appProject();
-    await ingestAnswer(cwd, dir, {});
-    const { review: _review, ...rest } = await stored(dir);
+    const r = await ingestAnswer(cwd, dir, {});
+    expect(r).toMatchObject({ code: 0, stderr: '' });
+    const after = await stored(dir);
+    expect(after.review).toMatchObject({ reviewer, findings: [] });
+    const { review: _review, ...rest } = after;
     expect(rest).toEqual(JSON.parse(original));
+    expect(rest.run).not.toHaveProperty('app');
   });
 
   it('does not store a version with the shape of a secret, says so, and prints and stores nothing of the value', async () => {
@@ -1136,6 +1144,39 @@ describe('review --ingest and the app version (D348)', () => {
     // nothing was kept: the earlier ai version goes too, and the value is nowhere in the folder or on the terminal
     expect(await stored(dir)).not.toHaveProperty('run.app');
     expect(`${r.stdout}${r.stderr}${await readFile(join(dir, 'report.json'), 'utf8')}${await readFile(join(dir, 'report.html'), 'utf8')}`).not.toContain(secret);
+  });
+
+  // the value is checked as written (not masked first), so the refusal paths must not echo it either
+  it('does not print a secret-shaped version when the answer is refused for another reason, and writes nothing', async () => {
+    const { cwd, dir, original } = await appProject();
+    const secret = 'AKIA' + 'IOSFODNN7EXAMPLE'; // built from parts (D283)
+    const badFinding = { route: '/pricing', category: 'typo', severity: 'low', confidence: 'low', title: 'T', detail: 'd', evidence: 'e' };
+    const r = await ingestAnswer(cwd, dir, { appVersion: secret, findings: [badFinding] });
+    // positive control: the answer was read and refused for its finding, with the version in it
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('findings[0].category: ');
+    expect(`${r.stdout}${r.stderr}`).not.toContain(secret);
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
+  });
+
+  it('does not print a secret-shaped version when it is the one thing refused, and writes nothing', async () => {
+    const { cwd, dir, original } = await appProject();
+    const r = await ingestAnswer(cwd, dir, { appVersion: 'AKIA' + 'IOSFODNN7EXAMPLE' + ' in a sentence' });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`\n  ${RULE_LINE}`);
+    expect(`${r.stdout}${r.stderr}`).not.toContain('IOSFODNN7EXAMPLE');
+    expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
+  });
+
+  it('writes pack.md that asks for the version only when the run has none from the code, and puts no such key in pack.json (D348)', async () => {
+    const none = await appProject();
+    expect((await review(none.cwd, [none.dir])).code).toBe(0);
+    expect(await readFile(join(none.dir, 'review', 'pack.md'), 'utf8')).toContain('`appVersion` (optional)');
+    expect(JSON.parse(await readFile(join(none.dir, 'review', 'pack.json'), 'utf8'))).not.toHaveProperty('asksAppVersion');
+
+    const read = await appProject({ version: '1.4.2', source: 'env' });
+    expect((await review(read.cwd, [read.dir])).code).toBe(0);
+    expect(await readFile(join(read.dir, 'review', 'pack.md'), 'utf8')).not.toContain('appVersion');
   });
 
   it.each([

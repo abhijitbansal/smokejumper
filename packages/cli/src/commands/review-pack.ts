@@ -46,11 +46,6 @@ export interface ReviewPack {
   notJudgeable: NotJudgeable[];
   /** a pack of the invariants only (`review --judge-only`): no routes to review */
   judgeOnly: boolean;
-  /**
-   * Whether `pack.md` asks for the version a page shows (D348): true when the run's `run.app` is absent or of source `ai`, never
-   * for a judge-only pack. Additive in `pack.json`; the ingest decides from the report, not from this.
-   */
-  asksAppVersion: boolean;
   /** the config the spec texts were read through; null when there was none, or it could not be loaded */
   configPath: string | null;
   /**
@@ -288,7 +283,6 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     invariants: judge.invariants,
     notJudgeable: judge.notJudgeable,
     judgeOnly: opts.judgeOnly === true,
-    asksAppVersion: opts.judgeOnly !== true && (report.run.app === undefined || report.run.app.source === 'ai'),
     configPath: opts.configPath ?? null,
     refreshable,
     ...(refresh ? { project: { configPath: opts.configPath ?? '', specsDir: opts.specsDir as string } } : {}),
@@ -322,6 +316,12 @@ const EXAMPLE_ANSWER = `{
   ],
   "reviewed": [{ "route": "/pricing", "viewports": [375] }]
 }`;
+
+/**
+ * Whether `pack.md` asks for the version a page shows (D348): when the run's `run.app` is absent or of source `ai`, and never for
+ * a judge-only pack. Not a key of `pack.json`: it is for the one text, and the ingest decides from the report.
+ */
+export const asksAppVersion = (report: Report, judgeOnly: boolean): boolean => !judgeOnly && (report.run.app === undefined || report.run.app.source === 'ai');
 
 /** The one line of `pack.md` that asks for the version a page shows (D348); the pack has it only when the code read none. */
 const APP_VERSION_ASK =
@@ -412,8 +412,10 @@ const judgeSection = (pack: ReviewPack, note: string | undefined): JudgeSection 
 /**
  * `pack.md`: everything an agent needs to do the review, with no other file of this tool in hand. `invariantsNote` is why
  * the pack has no invariants section, when that is not a spec's reason (`buildJudgeSection(...).note`); it is not in `pack.json`.
+ * `asksVersion` (`asksAppVersion(report, judgeOnly)`, D348) adds the line that asks for the version a page shows; it is not in
+ * `pack.json` either.
  */
-export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, marks: ReadonlyMap<string, SpecMarks> = new Map()): string {
+export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, marks: ReadonlyMap<string, SpecMarks> = new Map(), asksVersion = false): string {
   if (pack.judgeOnly) return renderJudgeOnlyMarkdown(pack, invariantsNote);
   const schema = join(pack.runDir, 'review', 'findings.schema.json');
   const refreshing = pack.refreshable.length > 0;
@@ -447,7 +449,7 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, ma
     '- `reviewed` (optional) lists what you looked at: `{ route, url?, viewports? }`, each a route, a URL and widths of this pack. A finding may also carry `url`, the page it was seen on: a URL this pack lists under its route.',
     '- `category` is one of ' + CHECKLIST.map(([name]) => name).join(', ') + ', other. `severity` and `confidence` are high, medium or low.',
     '- `title` is 1 to 120 characters, `detail` 1 to 1000, `evidence` 1 to 500, `suggestion` up to 500. `reviewer.model` is up to 200 characters and `reviewer.harness` up to 100.',
-    ...(pack.asksAppVersion ? [APP_VERSION_ASK] : []),
+    ...(asksVersion ? [APP_VERSION_ASK] : []),
     '',
     '## Rules',
     '',
