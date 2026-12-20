@@ -4,6 +4,7 @@ import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } fro
 import { redactText } from '@smokejumper/core';
 import { appendSpecEntries, loadConfig, loadSpecs, parseSpec, parseSpecsYaml, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { useConfig, type Session } from '../session';
 import { firstLine, plainLine } from '../text';
 import { parsePlanPack, PlanAnswerSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
 import type { PlanOptions } from './plan';
@@ -75,10 +76,11 @@ const noteFor = (drafter: { model?: string | undefined; harness?: string | undef
 };
 
 /** The project the ingest runs in, or why the pack is not of it (the config, then the specs folder). */
-async function projectOf(pack: PlanPack, io: Io, options: PlanOptions): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string } | string> {
+async function projectOf(pack: PlanPack, io: Io, options: PlanOptions, session?: Session): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string } | string> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const config = await loadConfig(cwd, options.config);
   if (config === null) return `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init`;
+  useConfig(session, config, io.env);
   const specsDir = resolve(config.root, config.specsDir);
   const here = config.file ?? ''; // as `plan --pack` records it
   if (pack.configPath !== here) return `this pack was built for ${plainLine(pack.configPath)}; the current project is ${plainLine(here)}`;
@@ -115,7 +117,7 @@ function checkDraftParses(
  * A route a spec now covers is skipped, a file that exists is never overwritten. Prints one line per route of the pack.
  * It makes no model call and no browser run.
  */
-export async function runPlanIngest(file: string, options: PlanOptions, io: Io): Promise<number> {
+export async function runPlanIngest(file: string, options: PlanOptions, io: Io, session?: Session): Promise<number> {
   const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
   let answerText: string;
   try {
@@ -150,7 +152,7 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
   if ('error' in read) return usageError(io, `${plainLine(packFile)} ${read.error}`);
   const { pack } = read;
 
-  const project = await projectOf(pack, io, options);
+  const project = await projectOf(pack, io, options, session);
   if (typeof project === 'string') return usageError(io, project);
 
   // an agent may write a route as it was shown to it, redacted: that is the same route

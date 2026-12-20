@@ -30,10 +30,10 @@ export default defineConfig({
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf` and `lighthouse`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -91,6 +91,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `perf.gateBudgets` | boolean | `false` | `perf` check: a spec's `budgets` finding of an approved spec gates (see [specs.md](specs.md#budgets)); never with `--dev-server` |
 | `lighthouse.enabled` | boolean | `false` | `run`, `crawl`: run Lighthouse on each route after the checks, as `--lighthouse` does (needs the `lighthouse` package; see [checks.md](checks.md#lighthouse-opt-in)) |
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
+| `logs.keep` | integer from 0 to 10000 | `200` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: how many run-log files stay in the log folder; `0` stops this command writing a log (see [`logs`](#logs)) |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
@@ -287,6 +288,10 @@ Three defaults are floors that keep an ordinary production framework page quiet;
 
 `lighthouse.enabled` (boolean, default `false`) is the config form of `--lighthouse` on `run` and `crawl`: Lighthouse runs on each route after the checks. `baseline` never runs it. `lighthouse.formFactor` (`mobile`, the default, or `desktop`) is the form factor of its one run per route; `desktop` uses Lighthouse's own desktop settings. Any other value is an error that lists the two. Lighthouse is advisory and never gates. It needs the `lighthouse` package (`npm i -D lighthouse@13.8.0`) and is skipped, with a warning, when `http.headers` or `http.credentials` is set. What it writes, every skip and the DevTools port it needs: [checks.md](checks.md#lighthouse-opt-in).
 
+### `logs`
+
+`logs.keep` (a whole number from 0 to 10000, default `200`) is how many run-log files stay in the log folder after a command ends: the oldest beyond it are removed, and only files that are run logs of this tool and were last written more than an hour ago (see [The run log](cli.md#the-run-log)). That folder is `~/.smokejumper/logs`, shared by every project of the user, and this key belongs to one project, so when projects differ the smallest value that runs wins: a command with `keep: 20` prunes the folder down to 20 files, whatever another project says. `0` only stops the command that reads it from writing a log (nothing is made and nothing is removed); it does not delete the logs that exist. A crawl of a URL that is not the project's `baseURL` uses the default 200. Any other key under `logs` (a `logs.dir`, for one) is an error that lists `keep`: the folder moves with the environment variable `SMOKEJUMPER_LOG_DIR`, never with the config.
+
 ### `runsDir`
 
 Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>/<run id>/` with `--run-id <name>`, and `<runsDir>/latest.txt` for the latest run. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
@@ -357,6 +362,7 @@ export default defineConfig({
     gateBudgets: false,
   },
   lighthouse: { enabled: false, formFactor: 'mobile' },
+  logs: { keep: 200 },
   runsDir: '.smokejumper/runs',
   concurrency: 4,
 });

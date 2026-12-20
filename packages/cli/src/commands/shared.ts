@@ -50,6 +50,9 @@ import { buildReportExtras } from './report-extras';
 import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
+import { DEFAULT_LOG_KEEP } from '../log/dir';
+import { findingEvents } from '../log/events';
+import type { Session } from '../session';
 import {
   CDP_PORT_ENV,
   cdpPortFromEnv,
@@ -190,6 +193,8 @@ export interface ExecuteArgs {
   crawl?: { startURL: string; maxPages: number; excludes: string[]; viewports: number[]; auth?: string };
   /** set by `run --changed`: the diff's impact; with no affected spec the run needs no browser */
   changed?: { base: string; head?: string; impact: ImpactSummary };
+  /** the run log of the command (D344); `io` is then the session's io */
+  session?: Session;
 }
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
@@ -355,11 +360,29 @@ export function planPerf(perf: ResolvedConfig['perf']): NonNullable<RunPlan['per
   return { thresholds, gateBudgets, longRequests };
 }
 
+/** The findings, the warnings and the result of a built report, to the run log (what the log may hold is `LogEvent`: no message, no evidence). */
+function logResult(session: Session, report: Report, runDir: string): void {
+  for (const event of findingEvents(report)) session.log.event(event);
+  for (const text of report.warnings) session.log.event({ event: 'warning', text });
+  const { exitCode } = report.summary;
+  session.log.event({
+    event: 'result',
+    verdict: exitCode === 0 ? 'PASS' : exitCode === 1 ? 'FAIL' : 'INCOMPLETE',
+    exitCode,
+    findings: report.summary.findings,
+    gating: report.summary.gating,
+    report: join(runDir, 'report.html'),
+    ...(report.run.app ? { app: report.run.app } : {}),
+  });
+}
+
 export async function buildRunReport(
   args: ExecuteArgs,
   opts: { useBaseline: boolean },
 ): Promise<{ report: Report; runDir: string }> {
-  const { io, opts: cli, config } = args;
+  const { io, opts: cli, config, session } = args;
+  // a crawl of another site is not of this project: it keeps the default, whatever the project's config says
+  session?.log.setKeep(args.anonymous === true ? DEFAULT_LOG_KEEP : config.logs.keep);
   const log = cli.quiet ? silentLogger : logger(io, cli);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
@@ -380,7 +403,14 @@ export async function buildRunReport(
   const dirty = dirtyWarning(gitRead.git);
   if (dirty !== null && !cli.quiet) io.err(`warning: ${dirty}\n`);
 
-  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
+  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
+  if (session) {
+    session.log.adopt(runId);
+    session.log.event({
+      event: 'run', runId, runRef, runDir, mode: args.mode, baseURL: args.baseURL, git: gitRead.git,
+      ...(gitRead.reason ? { gitReason: gitRead.reason } : {}),
+    });
+  }
   const launched = nothingToRun ? null : await launchRunBrowser(io, lighthouse !== null && !blockedByHttp);
   const browser = launched?.browser ?? null;
   const auth = browser ? createAuthStates(config, { browser, baseURL: args.baseURL }) : undefined;
@@ -417,6 +447,7 @@ export async function buildRunReport(
         browser,
         ...(auth ? { auth } : {}),
         log,
+        ...(session ? { onEvent: session.onEvent } : {}),
         ...(ai ? { flows: ai.flows, ...(ai.judge ? { judge: ai.judge } : {}), ...(ai.captureJudgeInputs ? { captureJudgeInputs: true } : {}) } : {}),
       },
     );
@@ -489,6 +520,7 @@ export async function buildRunReport(
     },
     { baseline, specs: args.specs },
   );
+  if (session) logResult(session, report, runDir);
   // a crawl cut short by its page limit says so and by how much (also one that stopped early, and `baseline --crawl`);
   // it reports and never asks (D309)
   const limit = report.run.crawl;

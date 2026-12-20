@@ -13,8 +13,9 @@ import {
 import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
 import type { Io } from '../io';
 import { plainLine, redactTyped } from '../text';
+import { addConfigSecrets, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
-import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
+import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface RunOptions extends GlobalOptions {
   spec?: string;
@@ -54,8 +55,11 @@ export function printImpact(io: Io, impact: ImpactSummary, specCount: number, fr
   for (const w of impact.warnings) io.err(`warning: ${plainLine(w)}\n`);
 }
 
-/** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
-export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteArgs | number> {
+/**
+ * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
+ * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
+ */
+export async function prepareRun(options: RunOptions, io: Io, session?: Session): Promise<ExecuteArgs | number> {
   {
     const named = runNameFrom(options, io.env);
     if ('error' in named) {
@@ -68,6 +72,8 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
       io.err(`error: no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init\n`);
       return 2;
     }
+    // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either
+    addConfigSecrets(session, loadedConfig, io.env);
     const found = applyEnvHeaders(loadedConfig, io.env);
     let baseURL = found.baseURL;
     if (options.baseUrl !== undefined) {
@@ -190,13 +196,14 @@ export async function prepareRun(options: RunOptions, io: Io): Promise<ExecuteAr
       specs: loaded.specs,
       targets,
       ...(changed ? { changed } : {}),
+      ...(session ? { session } : {}),
     };
   }
 }
 
 export async function runRun(options: RunOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
-    const prepared = await prepareRun(options, io);
+  return withSession(io, options, 'run', async (session) => {
+    const prepared = await prepareRun(options, session.io, session);
     return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
   });
 }

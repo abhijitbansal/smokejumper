@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { renderMarkdown, REVIEW_END, REVIEW_START } from '@smokejumper/report';
+import { applyEnvHeaders, ConfigError, resolveConfig } from '@smokejumper/spec';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry } from './analyze-fixture';
@@ -1559,5 +1560,63 @@ describe('review never writes through a symbolic link in the run folder (D270)',
       expect(text).toContain('pricing@1440.png');
       expect(text).toContain('about@1440.yml');
     }
+  });
+});
+
+describe('review writes its run log (D344)', () => {
+  const CONFIG = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic' };\n";
+  const CONFIG_KEEP_0 = "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', logs: { keep: 0 } };\n";
+
+  /** a log folder that does not exist yet, of this test alone: the shared folder is written and pruned by every worker */
+  const ownLogDir = async (): Promise<string> => join(await makeTempDir('sj-review-logs-'), 'logs');
+  const logFiles = async (dir: string): Promise<string[]> => (await readdir(dir)).sort();
+
+  async function reviewWith(cwd: string, env: Record<string, string>) {
+    const f = fakeIo(cwd, env);
+    const code = await runCli(['review'], f.io);
+    return { code, stderr: f.stderr() };
+  }
+
+  it('writes one log of a start and an end with exit code 0', async () => {
+    const { cwd } = await project();
+    const dir = await ownLogDir();
+    const r = await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: dir });
+    expect(r).toEqual({ code: 0, stderr: '' });
+    const files = await logFiles(dir);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}\.jsonl$/);
+    const lines = (await readFile(join(dir, files[0] as string), 'utf8')).trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(lines.map((l) => l['event'])).toEqual(['start', 'end']);
+    // option names only: `specRefresh` is the default value commander gives `--no-spec-refresh`
+    expect(lines[0]).toMatchObject({ command: 'review', flags: ['specRefresh'] });
+    expect(lines[1]).toMatchObject({ exitCode: 0 });
+  });
+
+  it('writes none and makes no folder when the config says logs.keep 0', async () => {
+    // control: a project whose config has the default keep writes its log
+    const writing = await project();
+    await writeFile(join(writing.cwd, 'smokejumper.config.mjs'), CONFIG);
+    const dir = await ownLogDir();
+    expect((await reviewWith(writing.cwd, { SMOKEJUMPER_LOG_DIR: dir })).code).toBe(0);
+    expect(await logFiles(dir)).toHaveLength(1);
+
+    // a config file of its own folder: the loader caches a module by its path
+    const quiet = await project();
+    await writeFile(join(quiet.cwd, 'smokejumper.config.mjs'), CONFIG_KEEP_0);
+    const stopped = await ownLogDir();
+    expect(await reviewWith(quiet.cwd, { SMOKEJUMPER_LOG_DIR: stopped })).toEqual({ code: 0, stderr: '' });
+    await expect(lstat(stopped)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('exits with the code it has without a malformed SMOKEJUMPER_HEADERS, and prints no error line', async () => {
+    const { cwd } = await project();
+    await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+    // control: applyEnvHeaders throws a ConfigError for this value (no colon), as `run` would exit 2 on it
+    expect(() => applyEnvHeaders(resolveConfig({ baseURL: 'http://x' }, '/r', null), { SMOKEJUMPER_HEADERS: 'x-preview secret-canary-11' })).toThrow(ConfigError);
+    const without = await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: await ownLogDir() });
+    const withBad = await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: await ownLogDir(), SMOKEJUMPER_HEADERS: 'x-preview secret-canary-11' });
+    expect(without.code).toBe(0);
+    expect(withBad).toEqual(without);
+    expect(withBad.stderr).not.toContain('error:');
   });
 });

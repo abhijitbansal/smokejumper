@@ -16,7 +16,8 @@ import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { runRoutes, runWidths } from './review-pack';
 import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
-import { guarded, type GlobalOptions } from './shared';
+import { useConfig, withSession, type Session } from '../session';
+import type { GlobalOptions } from './shared';
 
 /** How many of the newest runs are read to find the run to compare with. */
 export const COMPARE_SCAN_LIMIT = 200;
@@ -132,11 +133,12 @@ function comparedLine(compared: Extract<Compared, { ok: true }>, stats: Analysis
 }
 
 /** The purpose of each route, from the spec files of the project; a failure is a warning and an empty map. A crawl has no config, which is no warning. */
-async function loadPurposes(io: Io, options: AnalyzeOptions, warn: (text: string) => void): Promise<Map<string, string>> {
+async function loadPurposes(io: Io, options: AnalyzeOptions, warn: (text: string) => void, session: Session): Promise<Map<string, string>> {
   const purposes = new Map<string, string>();
   try {
     const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
     if (config === null) return purposes;
+    useConfig(session, config, io.env);
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) warn(`${loaded.errors.length} spec file(s) in ${config.specsDir} are invalid and were not read: their purposes are not in the pack`);
     for (const spec of [...loaded.specs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
@@ -251,8 +253,10 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnalysis`).
  * Exit 0, or 2 for a bad flag, a run that cannot be read, one with no page to analyze or an answer that is not accepted.
  */
-export async function runAnalyze(runArg: string | undefined, options: AnalyzeOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
+export async function runAnalyze(runArg: string | undefined, options: AnalyzeOptions, callerIo: Io): Promise<number> {
+  return withSession(callerIo, options, 'analyze', async (session) => {
+    // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
+    const { io } = session;
     // every flag problem is named in one run, so an agent that passed two wrong flags fixes both at once
     const flagProblems: string[] = [];
     if (options.compareConflict === true) flagProblems.push('--compare cannot be combined with --no-compare');
@@ -304,7 +308,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
       ...(compared.input === null ? { compareNote: compared.note } : {}),
     });
     const print = options.print === true;
-    const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, warn);
+    const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, warn, session);
 
     const analysisDir = join(run.dir, 'analysis');
     const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];

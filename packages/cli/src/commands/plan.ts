@@ -11,7 +11,8 @@ import { runPlanIngest } from './plan-ingest';
 import { runPlanPack } from './plan-pack';
 import { runNameFrom } from './run-name';
 import { draftLabel, writeDrafts, type DraftFormat } from './plan-write';
-import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
+import { withSession } from '../session';
+import { checkReachable, clientFromConfig, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
 
 export interface PlanOptions extends PlanFlags {
   /** false with --no-model */
@@ -66,8 +67,10 @@ async function routeRequests(routes: readonly string[], options: PlanOptions, io
   return errors.length > 0 ? { errors } : distinctRequests(requests);
 }
 
-export async function runPlan(routes: string[], options: PlanOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
+export async function runPlan(routes: string[], options: PlanOptions, callerIo: Io): Promise<number> {
+  return withSession(callerIo, options, 'plan', async (session) => {
+    // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
+    const { io } = session;
     const fail = (message: string): number => {
       io.err(`error: ${message}\n`);
       return 2;
@@ -82,7 +85,7 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
         ...(options.routesFile !== undefined ? ['--routes-file'] : []),
       ];
       if (given.length > 0) return fail(`--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL`);
-      return runPlanIngest(options.ingest, options, io);
+      return runPlanIngest(options.ingest, options, io, session);
     }
     // only a pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack
     if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack: plan writes specs, and only a pack is a run');
@@ -99,12 +102,12 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
       return 2;
     }
 
-    const setup = await planSetup(io, options, requests.length > 0);
+    const setup = await planSetup(io, options, requests.length > 0, session);
     if ('error' in setup) return fail(setup.error);
     const { config, baseURL, specsDir, specs } = setup;
 
     await checkReachable(baseURL, config.http);
-    if (options.pack === true) return runPlanPack(io, setup, requests, options, runName);
+    if (options.pack === true) return runPlanPack(io, setup, requests, options, runName, session);
     const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
     for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);

@@ -998,7 +998,7 @@ describe('finding and reaching Chrome', () => {
     const chrome = signedIn();
     const endpoints: string[] = [];
     const read: string[] = [];
-    const f = fakeIo(cwd, { HOME: '/h' });
+    const f = fakeIo(cwd, { HOME: '/h', SMOKEJUMPER_LOG_DIR: await makeTempDir('sj-auth-logs-') });
     f.io.platform = 'darwin';
 
     const code = await run(
@@ -1025,7 +1025,7 @@ describe('finding and reaching Chrome', () => {
     ['ENOENT', `DevToolsActivePort was not found. ${HINT_9222} ${CHROME_NOT_OPEN}`],
     ['EACCES', `DevToolsActivePort could not be read. ${HINT_9222} Reason: ${UNREADABLE_REASON}`],
   ])('a port file that fails with %s exits 1 with its text and names --default-port', async (errno, sentence) => {
-    const f = fakeIo(await project(), { HOME: '/h' });
+    const f = fakeIo(await project(), { HOME: '/h', SMOKEJUMPER_LOG_DIR: await makeTempDir('sj-auth-logs-') });
     const readFile = (): string => {
       throw Object.assign(new Error('x'), { code: errno });
     };
@@ -1349,7 +1349,7 @@ describe('--default-port', () => {
     connect?: CdpConnect;
   }) {
     const { addressAt = fakeAddressAt({ [FAKE]: PRODUCT }), connect = fakeChromeOn(FAKE) } = input;
-    const f = fakeIo(await project(), { HOME: '/h' });
+    const f = fakeIo(await project(), { HOME: '/h', SMOKEJUMPER_LOG_DIR: await makeTempDir('sj-auth-logs-') });
     f.io.platform = 'darwin';
     const asked: string[] = [];
     const addressesAsked: string[] = [];
@@ -1480,7 +1480,7 @@ describe('--default-port', () => {
     const exits: number[] = [];
     // the port of the file never answers; any other port is a Chrome that would allow
     const silentOn51111 = reached((address) => (portOf(address) === 51111 ? new Promise<never>(() => {}) : fakeChromeOn(FAKE)(address)));
-    const f = fakeIo(await project(), { HOME: '/h' });
+    const f = fakeIo(await project(), { HOME: '/h', SMOKEJUMPER_LOG_DIR: await makeTempDir('sj-auth-logs-') });
     f.io.platform = 'darwin';
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let settled = false;

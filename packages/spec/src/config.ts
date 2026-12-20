@@ -96,6 +96,11 @@ export interface SmokejumperConfig {
    * package, uses one form factor (default `mobile`) and never gates.
    */
   lighthouse?: { enabled?: boolean; formFactor?: 'mobile' | 'desktop' };
+  /**
+   * The run log (`~/.smokejumper/logs`, shared by every project of the user): `keep` is how many of its files stay after a
+   * command ends, a whole number from 0 to 10000 (default 200). `0` stops this command writing a log and removes none.
+   */
+  logs?: { keep?: number };
   runsDir?: string;
   concurrency?: number;
 }
@@ -126,6 +131,7 @@ export interface ResolvedConfig {
   checks: { security: { enabled: boolean; rules: SecurityRuleSwitches } };
   perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
+  logs: { keep: number };
   runsDir: string;
   concurrency: number;
   root: string;
@@ -161,9 +167,13 @@ const TOP_KEYS = [
   'checks',
   'perf',
   'lighthouse',
+  'logs',
   'runsDir',
   'concurrency',
 ] as const;
+/** The most `logs.keep` takes, and the default of `logs.keep`. */
+const MAX_LOG_KEEP = 10_000;
+const DEFAULT_LOG_KEEP = 200;
 /** The most entries `perf.longRequests` takes. */
 const MAX_LONG_REQUESTS = 50;
 const NESTED_KEYS: Record<string, readonly string[]> = {
@@ -179,6 +189,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   checks: ['security'],
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
+  logs: ['keep'],
 };
 
 /** The keys under `checks.security`: `NESTED_KEYS` validates one level only, this is the second and the third. */
@@ -416,6 +427,7 @@ const ConfigSchema = z.object({
       formFactor: z.enum(['mobile', 'desktop'], { error: 'must be one of mobile, desktop' }).default('mobile'),
     })
     .prefault({}),
+  logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),
   concurrency: z.number().int().min(1).max(16).optional(),
 });

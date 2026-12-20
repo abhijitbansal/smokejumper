@@ -27,6 +27,22 @@ describe('resolveConfig', () => {
     expect(() => resolve({ lighthouse: { enabled: 'yes' } })).toThrow(/invalid config key "lighthouse\.enabled"/);
   });
 
+  it('logs.keep defaults to 200 and takes a whole number from 0 to 10000', () => {
+    expect(resolve({}).logs).toEqual({ keep: 200 });
+    expect(resolve({ logs: {} }).logs).toEqual({ keep: 200 });
+    expect(resolve({ logs: { keep: 0 } }).logs).toEqual({ keep: 0 });
+    expect(resolve({ logs: { keep: 50 } }).logs).toEqual({ keep: 50 });
+    expect(resolve({ logs: { keep: 10000 } }).logs).toEqual({ keep: 10000 });
+  });
+
+  it.each([[-1], [1.5], ['x'], [10001], [Number.NaN]])('rejects logs.keep %j', (keep) => {
+    expect(() => resolve({ logs: { keep } })).toThrow(/invalid config key "logs\.keep"/);
+  });
+
+  it('rejects an unknown logs key and says what is accepted', () => {
+    expect(() => resolve({ logs: { dir: '/x' } })).toThrow(/unknown config key "logs\.dir"; accepted keys: keep/);
+  });
+
   it('rejects an unknown capture key and a non-boolean value', () => {
     expect(() => resolve({ capture: { fullpage: true } })).toThrow(/unknown config key "capture\.fullpage"; accepted keys: fullPage/);
     expect(() => resolve({ capture: { fullPage: 'yes' } })).toThrow(/invalid config key "capture\.fullPage"/);

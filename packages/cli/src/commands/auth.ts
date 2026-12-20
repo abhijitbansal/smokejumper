@@ -57,7 +57,8 @@ import {
 import { DEBUG_VARIABLES } from '../debug-env';
 import type { Io } from '../io';
 import { plainLine } from '../text';
-import { guarded, type GlobalOptions } from './shared';
+import { withSession } from '../session';
+import type { GlobalOptions } from './shared';
 
 export interface AuthOptions extends GlobalOptions {
   origin?: string[];
@@ -342,11 +343,16 @@ async function readChrome(
   }
 }
 
-export async function runAuthFromChrome(name: string, options: FromChromeOptions, io: Io, deps: AuthDeps = {}): Promise<number> {
+export async function runAuthFromChrome(name: string, options: FromChromeOptions, callerIo: Io, givenDeps: AuthDeps = {}): Promise<number> {
   /** the read succeeded and the socket to Chrome did not close */
   let hung = false;
-  const code = await guarded(io, options, async () => {
-    const target = await authSetup(name, options, io);
+  /** the exit a failed read asks for: made below, once the run log has its `end`, so a log is never cut off by the exit */
+  let exitWith: number | undefined;
+  const deps: AuthDeps = { ...givenDeps, exit: (exitCode) => void (exitWith = exitCode) };
+  const code = await withSession(callerIo, options, 'auth from-chrome', async (session) => {
+    // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
+    const { io } = session;
+    const target = await authSetup(name, options, io, session);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     const debugging = debugRefusal(io.env);
     if (debugging) return refuse(io, debugging, USAGE_EXIT);
@@ -410,7 +416,8 @@ export async function runAuthFromChrome(name: string, options: FromChromeOptions
     }
   });
   // out here, so the process is also ended when the save failed, and only once `guarded` has said why
-  if (hung) (deps.exit ?? exitOnceDrained)(code);
+  if (exitWith !== undefined) (givenDeps.exit ?? exitOnceDrained)(exitWith);
+  else if (hung) (givenDeps.exit ?? exitOnceDrained)(code);
   return code;
 }
 
@@ -421,9 +428,11 @@ function noWindowHere(io: Io): string | null {
   return debugRefusal(io.env);
 }
 
-export function runAuthLogin(name: string, options: AuthOptions, io: Io, deps: AuthDeps = {}): Promise<number> {
-  return guarded(io, options, async () => {
-    const target = await authSetup(name, options, io);
+export function runAuthLogin(name: string, options: AuthOptions, callerIo: Io, deps: AuthDeps = {}): Promise<number> {
+  return withSession(callerIo, options, 'auth login', async (session) => {
+    // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
+    const { io } = session;
+    const target = await authSetup(name, options, io, session);
     if ('error' in target) return refuse(io, target.error, USAGE_EXIT);
     const refusal = noWindowHere(io);
     if (refusal !== null) return refuse(io, refusal, USAGE_EXIT);

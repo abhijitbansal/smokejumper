@@ -1,3 +1,11 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// A command of the CLI writes a run log (D344). A test that spawns the built CLI passes `process.env` on, so this keeps every
+// such log out of the real home folder. A test that reads a log gives its own command a folder of its own: this one is
+// written and pruned by every test worker at once.
+process.env.SMOKEJUMPER_LOG_DIR ??= join(tmpdir(), 'smokejumper-test-logs');
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const realFetch = globalThis.fetch;
 

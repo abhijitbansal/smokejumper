@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { clipLine } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
 import type { Io } from '../io';
+import type { Session } from '../session';
 import { plainLine } from '../text';
 import { planAnswerJsonSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
 import { requestCovered, routeCovered, routeOf, visitPages, visitRoutes, type PlanFlags, type PlannedPage, type PlanSetup, type RouteRequest } from './plan-pages';
@@ -156,7 +157,7 @@ export function renderPlanPackMarkdown(pack: PlanPack): string {
  * call and writes no spec (D237). A route a spec covers is skipped, as in `plan`. A dynamic route is given as
  * `<route>=<path>` and is packed under its pattern, read at the path (D251).
  */
-export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly RouteRequest[], options: PlanFlags, runName?: string): Promise<number> {
+export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly RouteRequest[], options: PlanFlags, runName?: string, session?: Session): Promise<number> {
   const { config, baseURL, specsDir, specs } = setup;
   // a route a spec already covers is not visited and does not count against crawl.maxPages (a rerun of a bootstrap lists them first)
   const toVisit = options.all ? requests : requests.filter((r) => !requestCovered(setup, r));
@@ -199,7 +200,9 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
     return 0;
   }
 
-  const { runDir } = await createRunDir(resolve(config.root, config.runsDir), runName);
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName);
+  // the log of a pack is named by the run folder it makes (D344)
+  session?.log.adopt(runId);
   // the pack names this path in lines of pack.md and in a shell block: a newline would break them
   if (CONTROL_CHARACTER.test(runDir)) {
     io.err(`error: the run directory ${plainLine(runDir)} holds a control character (a newline, a tab or similar); change runsDir or --cwd to a path that has none\n`);

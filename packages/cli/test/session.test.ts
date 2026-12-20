@@ -1,0 +1,203 @@
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { applyEnvHeaders, ConfigError, resolveConfig } from '@smokejumper/spec';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { knownSecrets } from '../src/log/secrets';
+import { LOGGED_COMMANDS, withSession, type SessionDeps } from '../src/session';
+import { cliVersion } from '../src/version';
+import { fakeIo } from './fake-io';
+
+const OWN_ID = '20261219-101500-0a1b';
+const CANARY = 'canary-header-value-9d3f';
+
+/** the lines of `<dir>/<id>.jsonl`, parsed, in order */
+function events(dir: string, id: string): Array<Record<string, unknown>> {
+  return readFileSync(join(dir, `${id}.jsonl`), 'utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as Record<string, unknown>);
+}
+
+/** a `now` the test moves by hand */
+function clock(startMs = 0): { now: () => number; advance: (ms: number) => void } {
+  let at = startMs;
+  return { now: () => at, advance: (ms) => void (at += ms) };
+}
+
+async function setup(env: Record<string, string | undefined> = {}): Promise<{ dir: string; fake: ReturnType<typeof fakeIo>; deps: SessionDeps; time: ReturnType<typeof clock> }> {
+  const dir = join(await makeTempDir('sj-session-'), 'logs');
+  const time = clock(Date.parse('2026-12-19T10:15:00Z'));
+  return { dir, fake: fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: dir, ...env }), deps: { now: time.now, newId: () => OWN_ID }, time };
+}
+
+describe('withSession', () => {
+  it('lists the eight commands that write a log', () => {
+    expect([...LOGGED_COMMANDS]).toEqual(['run', 'crawl', 'baseline', 'plan', 'review', 'analyze', 'auth from-chrome', 'auth login']);
+  });
+
+  it('writes start and end around the body and returns its code', async () => {
+    const { dir, fake, deps, time } = await setup();
+    const code = await withSession(fake.io, {}, 'review', async () => {
+      time.advance(250);
+      return 3;
+    }, deps);
+    expect(code).toBe(3);
+    const lines = events(dir, OWN_ID);
+    expect(lines.map((e) => e['event'])).toEqual(['start', 'end']);
+    expect(lines[0]).toMatchObject({ command: 'review', tool: cliVersion(), node: process.version, cwd: '/work/project' });
+    expect(lines[1]).toMatchObject({ exitCode: 3, ms: 250, passes: 0 });
+  });
+
+  it('prints what the body prints, byte for byte, and logs its warnings and errors', async () => {
+    const { dir, fake, deps } = await setup();
+    const code = await withSession(fake.io, {}, 'plan', async (s) => {
+      s.io.err('warning: skipped /x: status 404\n');
+      s.io.err('plan --pack: packed 2 routes\n');
+      s.io.err('error: no route\nwarning: two lines in one call\nnot a prefix: warning: x\n');
+      s.io.err('warning: no newline yet');
+      return 0;
+    }, deps);
+    expect(code).toBe(0);
+    expect(fake.stderr()).toBe('warning: skipped /x: status 404\nplan --pack: packed 2 routes\nerror: no route\nwarning: two lines in one call\nnot a prefix: warning: x\nwarning: no newline yet');
+    const logged = events(dir, OWN_ID).filter((e) => e['event'] === 'warning' || e['event'] === 'error');
+    expect(logged.map((e) => [e['event'], e['text']])).toEqual([
+      ['warning', 'skipped /x: status 404'],
+      ['error', 'no route'],
+      ['warning', 'two lines in one call'],
+    ]);
+  });
+
+  it('leaves the out of the caller as it is', async () => {
+    const { fake, deps } = await setup();
+    await withSession(fake.io, {}, 'review', async (s) => {
+      s.io.out('report: /x\n');
+      return 0;
+    }, deps);
+    expect(fake.stdout()).toBe('report: /x\n');
+  });
+
+  it('prints an error the body throws as guarded prints it, logs it, and exits 2', async () => {
+    const { dir, fake, deps } = await setup();
+    const code = await withSession(fake.io, {}, 'review', async () => {
+      throw new ConfigError('bad');
+    }, deps);
+    expect(code).toBe(2);
+    expect(fake.stderr()).toBe('error: bad\n');
+    const lines = events(dir, OWN_ID);
+    expect(lines.map((e) => e['event'])).toEqual(['start', 'error', 'end']);
+    expect(lines[1]).toMatchObject({ text: 'bad' });
+    expect(lines[2]).toMatchObject({ exitCode: 2 });
+  });
+
+  it('logs end with exit 2 for a failure it did not expect', async () => {
+    const { dir, fake, deps } = await setup();
+    const code = await withSession(fake.io, {}, 'analyze', async () => {
+      throw new Error('boom');
+    }, deps);
+    expect(code).toBe(2);
+    expect(fake.stderr()).toBe('error: unexpected failure: boom\n');
+    expect(events(dir, OWN_ID).map((e) => [e['event'], e['exitCode'] ?? e['text']])).toEqual([
+      ['start', undefined],
+      ['error', 'unexpected failure: boom'],
+      ['end', 2],
+    ]);
+  });
+
+  it('with no home folder and no SMOKEJUMPER_LOG_DIR it prints nothing new and writes nothing', async () => {
+    const withHome = await setup();
+    await withSession(withHome.fake.io, {}, 'review', async () => 0, withHome.deps);
+    // control: the same call with a folder wrote a file
+    expect(readdirSync(withHome.dir)).toEqual([`${OWN_ID}.jsonl`]);
+
+    const none = fakeIo('/work/project', {});
+    const code = await withSession(none.io, {}, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
+    expect(code).toBe(0);
+    expect(none.stderr()).toBe('');
+  });
+
+  it('warns once when the log folder cannot be made, and the code is the body\'s', async () => {
+    const parent = await makeTempDir('sj-session-');
+    const inTheWay = join(parent, 'a-file');
+    writeFileSync(inTheWay, 'not a folder');
+    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
+    const code = await withSession(fake.io, {}, 'review', async (s) => {
+      s.io.err('plan: done\n');
+      return 1;
+    }, { now: clock().now, newId: () => OWN_ID });
+    expect(code).toBe(1);
+    expect(fake.stderr()).toBe('plan: done\nwarning: run log is off: ENOTDIR\n');
+  });
+
+  it('prints no run-log warning with --quiet', async () => {
+    const parent = await makeTempDir('sj-session-');
+    const inTheWay = join(parent, 'a-file');
+    writeFileSync(inTheWay, 'not a folder');
+    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: join(inTheWay, 'logs') });
+    const code = await withSession(fake.io, { quiet: true }, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
+    expect(code).toBe(0);
+    expect(fake.stderr()).toBe('');
+  });
+
+  it('warns that a relative SMOKEJUMPER_LOG_DIR is refused, and runs the body', async () => {
+    const fake = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: 'relative/logs' });
+    const code = await withSession(fake.io, {}, 'review', async () => 0, { now: clock().now, newId: () => OWN_ID });
+    expect(code).toBe(0);
+    expect(fake.stderr()).toBe('warning: run log is off: SMOKEJUMPER_LOG_DIR must be an absolute path\n');
+  });
+
+  it('logs the names of the options and never a value', async () => {
+    const { dir, fake, deps } = await setup();
+    await withSession(fake.io, { baseUrl: 'http://u:pw@h', maxPages: '9', json: undefined } as never, 'crawl', async () => 0, deps);
+    const start = events(dir, OWN_ID)[0];
+    expect(start).toMatchObject({ event: 'start', flags: ['baseUrl', 'maxPages'] });
+    const text = readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8');
+    expect(text).not.toContain('pw@');
+    expect(text).not.toContain('http://u');
+  });
+
+  it('prints an error line that quotes a header value as it is and logs it without the value', async () => {
+    const { dir, fake, deps } = await setup();
+    await withSession(fake.io, {}, 'review', async (s) => {
+      s.log.addSecrets([CANARY]);
+      s.io.err(`error: upstream refused x-preview ${CANARY}\n`);
+      return 2;
+    }, deps);
+    expect(fake.stderr()).toBe(`error: upstream refused x-preview ${CANARY}\n`);
+    const text = readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8');
+    expect(text).toContain('upstream refused x-preview REDACTED');
+    expect(text).not.toContain(CANARY);
+  });
+
+  it('control: the same line without addSecrets leaves the value in the file', async () => {
+    const { dir, fake, deps } = await setup();
+    await withSession(fake.io, {}, 'review', async (s) => {
+      s.io.err(`error: upstream refused x-preview ${CANARY}\n`);
+      return 2;
+    }, deps);
+    expect(readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8')).toContain(`upstream refused x-preview ${CANARY}`);
+  });
+});
+
+describe('knownSecrets', () => {
+  const resolved = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
+
+  it.each([
+    [{ http: { headers: { 'x-preview': 'header-value-1' } } }, {}, ['header-value-1']],
+    [{ http: { credentials: { username: 'u', password: 'pass-word-2' } } }, {}, ['pass-word-2']],
+    [{}, { SMOKEJUMPER_HEADERS: 'x-a: env-value-3', SMOKEJUMPER_API_KEY: 'key-value-4' }, ['env-value-3', 'key-value-4']],
+    [{ http: { headers: { 'x-a': 'from-config-5' } } }, { SMOKEJUMPER_HEADERS: 'X-A: from-env-6' }, ['from-config-5', 'from-env-6']],
+    [{}, {}, []],
+    // a malformed variable does not throw: line 1 has no colon, line 2 has an empty name
+    [{}, { SMOKEJUMPER_HEADERS: 'no-colon-value-7\n: after-colon-8' }, ['after-colon-8', 'no-colon-value-7']],
+    [{ http: { headers: { 'x-a': 'from-config-9' } } }, { SMOKEJUMPER_HEADERS: 'broken line 10' }, ['broken line 10', 'from-config-9']],
+    [{ model: { apiKeyEnv: 'MY_KEY' } }, { MY_KEY: 'named-key-11', SMOKEJUMPER_API_KEY: 'not-this-one-12' }, ['named-key-11']],
+    [{}, { SMOKEJUMPER_HEADERS: '   ', SMOKEJUMPER_API_KEY: '' }, []],
+  ])('knownSecrets(%j, %j) is %j', (over, env, expected) => {
+    expect(knownSecrets(resolved(over), env).sort()).toEqual([...expected].sort());
+  });
+
+  it.each([['no-colon-value-7\n: after-colon-8'], ['broken line 10']])('control: applyEnvHeaders throws a ConfigError for %j', (raw) => {
+    expect(() => applyEnvHeaders(resolved({}), { SMOKEJUMPER_HEADERS: raw })).toThrow(ConfigError);
+  });
+});
