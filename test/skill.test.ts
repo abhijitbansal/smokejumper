@@ -446,12 +446,25 @@ describe('the skill reviews after every QA run (D316)', () => {
 
   // security review S1: a signed-in run of a host anyone can reach is not "public"; its pages need the yes
   describe('a run that signs in is never public (S1)', () => {
-    const SIGNED_IN = 'A run that signs in is never public for this rule: it sends any saved sign-in, header or credential. That is a spec of the run with `auth:`, `crawl --auth`, `crawl.auth` or `run.crawlAuth` in `report.json`, `http.headers` or `http.credentials` in the config, `SMOKEJUMPER_HEADERS` set, or a `run.safety` entry in `report.json`. Ask for it, also when the host is one anyone can reach.';
+    const TRIGGERS = 'That is a spec of the run with `auth:`, `crawl --auth`, `crawl.auth`, `run.crawlAuth` or `run.httpAccess` in `report.json`, `http.headers` or `http.credentials` in the config, `SMOKEJUMPER_HEADERS` set, or a `run.safety` entry in `report.json`.';
+    const SIGNED_IN = `A run that signs in is never public for this rule: it sends any saved sign-in, header or credential. ${TRIGGERS} Ask for it, also when the host is one anyone can reach.`;
     const beforeFirstRun = (): string => reviewQa.split('\n').find((l) => l.startsWith('**Before the first run**')) ?? '';
     const item = (n: number): string => step6().split('\n').find((l) => l.startsWith(`   ${n}. `)) ?? '';
 
     it('the consent paragraph defines what makes a run not public, with every sign-in trigger, and says to ask', () => {
       expect(consent()).toContain(SIGNED_IN);
+    });
+
+    // D358 (B2): `run.httpAccess` is the run's own record of a header or basic auth, which a clean shell of a later review does not hold
+    it('names every key of the run that says it signed in, in the consent paragraph and in docs/review.md', () => {
+      const schema = readFileSync(join(root, 'packages', 'core', 'src', 'report-schema.ts'), 'utf8');
+      const reviewDoc = readFileSync(join(root, 'docs', 'review.md'), 'utf8');
+      expect(schema, 'positive control: the keys are still in the report schema').toMatch(/httpAccess: z\.literal\(true\)/);
+      for (const key of ['run.httpAccess', 'run.crawlAuth', 'run.safety']) {
+        expect(consent(), key).toContain(`\`${key}\``);
+        expect(reviewDoc, `docs/review.md ${key}`).toContain(`\`${key}\``);
+      }
+      expect(reviewDoc).toContain(`- A run that signs in is never a public site for this rule: it sends any saved sign-in, header or credential. ${TRIGGERS}`);
     });
 
     // review B1: http.headers and http.credentials are saved access too (hasHttpAccess, D304), and run on every run of the origin
