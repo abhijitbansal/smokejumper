@@ -141,12 +141,39 @@ describe('the Findings tab: the findings by level', () => {
     expect(html).toMatch(/<article id="finding-p1" data-finding="p1" data-level="look" data-category="performance">/);
   });
 
-  it('an ignored finding is in the page, marked ignored, and hidden by nothing but the script', () => {
+  it('an ignored finding is in the page, marked ignored, and folded in a closed details that the script alone opens (B2)', () => {
     const html = findingsOf(report([finding({ id: 'sup', status: 'suppressed', suppression: REASON })]));
     expect(dataValues(html, 'level')).toContain('ignored');
     expect(dataValues(html, 'finding')).toEqual(['sup']);
     expect(html).not.toMatch(/<article[^>]* hidden/);
     expect(html).not.toMatch(/data-level-group="ignored"[^>]* hidden/);
+    const fold = /<details data-fold="ignored"([^>]*)>([\s\S]*?)<\/details><\/section>/.exec(html);
+    expect(fold, 'the ignored cards sit in a details of their own').not.toBeNull();
+    expect(fold![1]).not.toContain('open'); // closed: with scripts off a reader opens it, and no card shows at full length before
+    expect(fold![2]).toContain('data-finding="sup"');
+    expect(textOf(/<summary>[\s\S]*?<\/summary>/.exec(fold![2])![0])).toBe(COPY.findings.ignoredFold(1));
+  });
+
+  it('only the ignored level is folded: the cards of the other levels are in no details of their own', () => {
+    const html = findingsOf(report([finding({ id: 'm' }), advisory({ id: 'l' })]));
+    expect(html).not.toContain('data-fold');
+  });
+
+  it('a card says whether its finding is new or baseline, so two Should fix cards can be told apart (B3)', () => {
+    const fresh = itemOf(advisory({ id: 'n1', severity: 'high', status: 'new' }));
+    const old = itemOf(advisory({ id: 'b1', severity: 'high', status: 'baseline' }));
+    expect(textOf(fresh)).toContain(`${COPY.findings.status} new`);
+    expect(textOf(fresh)).not.toContain('baseline');
+    expect(textOf(old)).toContain(`${COPY.findings.status} baseline`);
+    expect(textOf(old)).not.toContain(`${COPY.findings.status} new`);
+    // the two cards differ only in the status row and the ids, which is the point
+    expect(dataValues(fresh, 'level')).toEqual(dataValues(old, 'level'));
+  });
+
+  it('a group of both new and baseline members says new, as the group is a regression while one member is', () => {
+    const a = sameDefect({ id: 'old000000001', route: '/a', status: 'baseline', gating: false });
+    const b = sameDefect({ id: 'new000000002', route: '/b', status: 'new', gating: false });
+    expect(textOf(findingItem(ctxOf(report([a, b])), groupFindings([a, b])[0]!))).toContain(`${COPY.findings.status} new`);
   });
 
   it('the ignored toggle counts the ignored findings and is offered only when there are some', () => {

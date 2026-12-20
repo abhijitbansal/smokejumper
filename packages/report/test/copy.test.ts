@@ -96,6 +96,7 @@ const STRINGS: Record<string, string> = {
   'findings.target': 'Target',
   'findings.routes': 'Routes',
   'findings.id': 'Id',
+  'findings.status': 'Status',
   'findings.widthsAll': 'at every screen size',
 
   'a11y.title': 'Accessibility',
@@ -291,6 +292,8 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['findings.intro', () => COPY.findings.intro(29), '29 findings. Each says what it is, where, why it matters and what to do.'],
   ['findings.intro', () => COPY.findings.intro(1), '1 finding. Each says what it is, where, why it matters and what to do.'],
   ['findings.ignoredToggle', () => COPY.findings.ignoredToggle(1), 'Show 1 ignored'],
+  ['findings.ignoredFold', () => COPY.findings.ignoredFold(1), '1 finding ignored by a rule of the config'],
+  ['findings.ignoredFold', () => COPY.findings.ignoredFold(3), '3 findings ignored by a rule of the config'],
   ['findings.widthsNamed', () => COPY.findings.widthsNamed(['phone', 'tablet']), 'on phone, tablet'],
   ['findings.widthsNamed', () => COPY.findings.widthsNamed(['desktop']), 'on desktop'],
   ['findings.widthsPx', () => COPY.findings.widthsPx(1440), 'at 1440 px'],

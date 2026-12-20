@@ -62,6 +62,10 @@ export const FINDINGS_PART = `  function compare(a, b) {
     Array.prototype.forEach.call(document.querySelectorAll('#findings [data-level-group], #findings [data-category-group]'), function (group) {
       group.hidden = group.querySelector('[data-finding]:not([hidden])') === null;
     });
+    // the fold of the ignored cards is open exactly while the toggle shows them
+    Array.prototype.forEach.call(document.querySelectorAll('#findings details[data-fold]'), function (fold) {
+      fold.open = state.sup === '1';
+    });
     var clean = state.route !== '' && !fRows.some(function (row) { return row.d.routes.indexOf(state.route) >= 0; });
     if (fStatus) {
       fStatus.textContent = 'Showing ' + shown + ' of ' + fRows.length + ' rows' + (clean ? '. No finding is on ' + state.route + '.' : '');

@@ -1,8 +1,9 @@
 /**
  * The Findings tab: one card per `groupKey` group (D157), under a heading for its level and a subheading for its category,
  * the filter controls above them and the data the script filters and sorts by after them. Every filter works by hiding
- * cards, so without the script every card is shown, the ignored ones included; the controls, the Copy buttons and the
- * data are inert text then (`hidden` controls and buttons, a JSON block). A finding is listed once.
+ * cards, so without the script every card is shown, except that the ignored ones sit in a closed fold a reader can open
+ * (the script opens it with the toggle); the controls, the Copy buttons and the data are inert text then (`hidden`
+ * controls and buttons, a JSON block). A finding is listed once.
  */
 import { countRun, type Finding, type PageResult, type Report, type Severity } from '@smokejumper/core';
 import { CATEGORIES, categoryOf, LEVELS, levelOf, type Category, type Level } from '../classify';
@@ -189,6 +190,7 @@ function moreFold(g: FindingGroup, urls: readonly string[]): string {
   const body = [
     row(COPY.findings.check, `<code>${e(f.source)}</code>${rule === '' ? '' : ` <code>${e(rule)}</code>`}`),
     row(COPY.findings.severity, e(g.severity)),
+    row(COPY.findings.status, e(g.status)),
     f.source === 'a11y' ? '' : row(COPY.findings.target, targetOf(f)),
     g.routes.length > 1 ? row(COPY.findings.routes, routeList(g)) : row(COPY.findings.id, `<code>${e(f.id)}</code>`),
     row(COPY.findings.urls(urls.length), `${urlList(shown)}${more}`),
@@ -248,7 +250,11 @@ function levelGroup(ctx: PageCtx, level: Level): string {
   });
   const id = `lv-${level}`;
   const heading = `<h3 id="${id}">${levelChip(level)} <span class="lv-n">${inLevel.length}</span> <span class="lv-l">${e(COPY.shell.legendLong[level])}</span></h3>`;
-  return `<section data-level-group="${level}" aria-labelledby="${id}">${heading}${categories.join('')}</section>`;
+  // the ignored cards are folded (closed): with scripts off a reader opens the fold, and the script opens it with the toggle
+  const body = level === 'ignored'
+    ? `<details data-fold="ignored"><summary>${e(COPY.findings.ignoredFold(inLevel.length))}</summary>${categories.join('')}</details>`
+    : categories.join('');
+  return `<section data-level-group="${level}" aria-labelledby="${id}">${heading}${body}</section>`;
 }
 
 export function renderFindings(ctx: PageCtx): string {

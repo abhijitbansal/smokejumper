@@ -612,11 +612,15 @@ describe('the shell of report.html in a browser', () => {
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
         expect(await status(page)).toBe('Showing 9 of 10 rows');
         expect(await page.locator('label.check').innerText()).toBe(COPY.findings.ignoredToggle(1));
+        const foldOpen = (): Promise<boolean> => page.locator('#findings details[data-fold="ignored"]').evaluate((el) => (el as HTMLDetailsElement).open);
+        expect(await foldOpen()).toBe(false); // control: the fold is closed while the toggle is off
         await page.locator('#f-sup').check();
         expect(await shownIds(page)).toHaveLength(ROWS);
+        expect(await foldOpen()).toBe(true); // the ignored card is shown because its fold is open
         expect(await status(page)).toBe('Showing 10 of 10 rows');
         expect(await paramOf(page, 'sup')).toBe('1');
         await page.locator('#f-sup').uncheck();
+        expect(await foldOpen()).toBe(false);
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
         expect(await hashOf(page)).toBe('#findings');
       } finally {
@@ -711,13 +715,16 @@ describe('the shell of report.html in a browser', () => {
     const ranks = (levels: string[]): number[] => levels.map((l) => RANK.indexOf(l));
     const ascending = (values: number[]): number[] => [...values].sort((a, b) => a - b);
 
-    it.each(['flag', 'level'])('sort=%s keeps the level order, must fix first, though the report lists the findings last', async (key) => {
+    // What these two prove is the SERVER's markup order (the cards are written in level order) and the script's reading of the address
+    // (the control says "level" for sort=flag, the 0.2 name, and for no key). A sort by level inside one category moves nothing, since
+    // every card of a category has one level, so no test here claims the script ordered the cards by level.
+    it.each(['flag', 'level'])('sort=%s shows level in the control, and the cards are in the markup\'s level order, must fix first, though the report lists the findings last', async (key) => {
       const { page, close } = await open(shuffledServer, WIDE, { hash: `#findings?sup=1&sort=${key}` });
       try {
-        // control: the data block holds the report's order, which is not level order
+        // control: the data block holds the report's order, which is not level order, so the order on the page is the markup's
         const reported = ranks((await page.evaluate(() => JSON.parse(document.getElementById('sj-findings')!.textContent!))).map((d: { level: string }) => d.level));
         expect(reported).not.toEqual(ascending(reported));
-        expect(await page.locator('#f-sort').inputValue()).toBe('level');
+        expect(await page.locator('#f-sort').inputValue()).toBe('level'); // the script: flag is read as level
         const onPage = ranks(await shownLevels(page));
         expect(onPage).toHaveLength(ROWS);
         expect(onPage).toEqual(ascending(onPage));
@@ -727,7 +734,7 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('with no sort key the cards are in level order and the sort control says so', async () => {
+    it('with no sort key the cards are in the markup\'s level order and the sort control says level', async () => {
       const { page, close } = await open(shuffledServer, WIDE, { hash: '#findings?sup=1' });
       try {
         const onPage = ranks(await shownLevels(page));
@@ -793,12 +800,22 @@ describe('the shell of report.html in a browser', () => {
       });
     });
 
-    it('with scripts off every card is shown, the ignored one too, and the controls and Copy buttons are not', async () => {
+    it('with scripts off every card is shown but the ignored one, which waits in a closed fold a reader opens; the controls and Copy buttons are not shown', async () => {
       const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false, hash: '#findings' });
       try {
         const cards = page.locator('#findings [data-finding]');
         expect(await cards.count()).toBe(ROWS);
-        for (let i = 0; i < ROWS; i++) expect(await cards.nth(i).isVisible(), `card ${i}`).toBe(true);
+        const ignored = page.locator('#findings [data-finding][data-level="ignored"]');
+        expect(await ignored.count()).toBe(1);
+        for (let i = 0; i < ROWS; i++) {
+          const isIgnored = (await cards.nth(i).getAttribute('data-level')) === 'ignored';
+          expect(await cards.nth(i).isVisible(), `card ${i}`).toBe(!isIgnored);
+        }
+        // the fold names what it holds, and opening it shows the card at full length
+        const fold = page.locator('#findings details[data-fold="ignored"] > summary');
+        expect(await fold.innerText()).toBe(COPY.findings.ignoredFold(1));
+        await fold.click();
+        expect(await ignored.isVisible()).toBe(true);
         expect(await page.locator('#f-route').isVisible()).toBe(false);
         expect(await page.locator('#f-sort').isVisible()).toBe(false);
       } finally {

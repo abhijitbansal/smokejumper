@@ -152,6 +152,10 @@ export const COPY = {
     /** The reason a config rule gave for ignoring a finding. */
     suppressed: (reason: string) => `suppressed: ${reason}`,
     ignoredToggle: (n: number) => `Show ${n} ignored`,
+    /** The summary of the closed fold that holds the ignored cards. */
+    ignoredFold: (n: number) => `${plural(n, 'finding')} ignored by a rule of the config`,
+    /** The label of the row that says whether a finding is new, in the baseline or ignored. */
+    status: 'Status',
     widthsAll,
     widthsNamed,
     widthsPx,
