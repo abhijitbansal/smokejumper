@@ -34,7 +34,7 @@ describe.each(REFERENCE_NAMES)('reference report %s', (name) => {
     expect(html).not.toMatch(PLACEHOLDER);
   });
   it('no reference report gives the page an element or link it did not write', () => {
-    expect(html).not.toMatch(/<script>alert|(href|src)="javascript:|<img[^>]*src="data:/i);
+    expect(html).not.toMatch(/<script>alert|(href|src)="(javascript|data):|<img[^>]*src="data:/i);
   });
   it('is written to SJ_RENDER_DIR when the variable is set', () => {
     const dir = process.env.SJ_RENDER_DIR;
