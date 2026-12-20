@@ -61,6 +61,8 @@ export const COPY = {
     fixTitle: 'Fix these first',
     fixTitleSuggestions: 'Suggestions',
     fixRest: (n: number) => `Show ${n} more on Findings`,
+    /** The "where" of a fix: the route, and how many URLs it stands for when that is more than one. */
+    whereUrls: (route: string, urls: number) => (urls > 1 ? `${route} (${plural(urls, 'URL')})` : route),
     kindTitle: 'Problems by kind',
     routeTitle: 'Routes with the most findings',
     speedLabel: 'Speed',
@@ -125,6 +127,11 @@ export const COPY = {
       `${checked} of ${plural(total, unit)} checked; ${total - checked} could not be`,
     clean: (n: number) => `${plural(n, 'route')} with no Must fix or Should fix items`,
     none: 'none',
+    /** The findings cell of a route row: only the levels that are not zero, or `none`. */
+    items: (must: number, should: number, look: number) =>
+      [must > 0 ? `${must} must fix` : '', should > 0 ? `${should} should fix` : '', look > 0 ? `${look} worth a look` : '']
+        .filter((part) => part !== '')
+        .join(', ') || 'none',
     loadAt: 'Page load at each size',
     lcpAt: 'Main content shown (LCP) at each size',
     journeys: 'User journeys',
@@ -188,6 +195,11 @@ export const COPY = {
     model: (model: string) => `Reviewer: ${model}`,
     coverageTitle: 'What the AI looked at',
     coverageHint: "Two different facts: what the AI was offered, and what it says it reviewed. The second is the reviewer's own word.",
+    /** `urls` is shown only when it is more than the routes; `widths` are the screen sizes the AI was offered. */
+    offered: (routes: number, urls: number, widths: readonly number[]) =>
+      `Offered: ${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}${widths.length > 0 ? ` at ${widths.join(', ')} px` : ''}`,
+    reviewedCount: (routes: number, urls: number) =>
+      `Reviewed (reported by the reviewer): ${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}`,
     notReported: (routes: readonly string[]) => `Offered but not reported as reviewed: ${listOf(routes.length, 'route', routes)}`,
     leftOut: (routes: readonly string[]) => `Left out of the pack: ${listOf(routes.length, 'route', routes)}`,
     notReviewable: (routes: readonly string[]) => `Could not be reviewed: ${listOf(routes.length, 'route', routes)}`,
