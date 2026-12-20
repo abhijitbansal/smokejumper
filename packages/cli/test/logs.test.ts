@@ -561,7 +561,7 @@ describe('smokejumper logs holds its output and its time to the size of the log,
   });
 
   describe('--route is a glob the matcher can answer in bounded time (exit 2 before any log is read)', () => {
-    const REFUSED = (glob: string): string => `error: --route allows at most 2 runs of * (** is one run) and none of ( ) { } (got "${glob}")\n`;
+    const REFUSED = (glob: string): string => `error: --route allows at most 2 runs of * (** is one run) and none of ( ) { } [ ] \\ (got "${glob}")\n`;
     // each shape was measured on a route of a hundred characters or fewer to take seconds to hours: stars that can each give back, groups, alternations
     it.each([
       ['three runs of **', '/**a**a**b'],
@@ -570,6 +570,8 @@ describe('smokejumper logs holds its output and its time to the size of the log,
       ['an extglob that repeats', '*(a*)b'],
       ['a group that repeats', '(a|aa)+b'],
       ['braces that repeat', '{a,aa}{a,aa}{a,aa}b'],
+      ['a bracket class that repeats (32 s on 4 repeats)', '[a]+[a]+[a]+[a]+b'],
+      ['a backslash, which hides a character from the check', 'a\\+b'],
     ])('refuses %s: %s', async (_name, glob) => {
       const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
       const r = await runLogs(['show', '--route', glob], dir);

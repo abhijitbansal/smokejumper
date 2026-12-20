@@ -24,14 +24,18 @@ export const MAX_ROUTE_STAR_RUNS = 2;
  * Why a `--route` glob is not accepted, or null. picomatch turns a glob into a backtracking regular expression: each run of `*` can
  * give characters back, so the cost of one match is about the length of the route to the power of the number of runs (measured:
  * `/?*?*?*c` took 56 ms on a 500-character route, where `/*a*b` took 0.4 ms), and a group, an extglob or an alternation of braces
- * can repeat, which costs time that doubles with each added character (measured: `*(a*)b` took 8.6 s on 32 characters). So the glob
- * has at most two runs of `*`, no `(`, `)`, `{` or `}`, and at most `MAX_ROUTE_GLOB` characters. The text is for a line of stderr.
+ * can repeat, which costs time that doubles with each added character (measured: `*(a*)b` took 8.6 s on 32 characters). A `+` after a
+ * bracket class is written into the expression as it is (`[a]+[a]+[a]+[a]+b` took 32 s on 499 characters, 4 repeats), and a backslash
+ * hides the character after it from any check of the text. So the glob has at most two runs of `*`, none of `(`, `)`, `{`, `}`, `[`,
+ * `]` and `\`, and at most `MAX_ROUTE_GLOB` characters. Every other character was read in `picomatch/lib/parse.js` (`+` is a
+ * literal outside a bracket, a group or a brace; `?` is one character) and 270,000 random globs of them took at most 11 ms on a
+ * 499-character route. The text is for a line of stderr.
  */
 export function routeGlobProblem(glob: string): string | null {
   if (glob.length > MAX_ROUTE_GLOB) return `--route must be at most ${MAX_ROUTE_GLOB} characters (got ${glob.length})`;
   const runs = glob.match(/\*+/g)?.length ?? 0;
-  if (runs > MAX_ROUTE_STAR_RUNS || /[(){}]/.test(glob)) {
-    return `--route allows at most ${MAX_ROUTE_STAR_RUNS} runs of * (** is one run) and none of ( ) { } (got "${glob}")`;
+  if (runs > MAX_ROUTE_STAR_RUNS || /[(){}[\]\\]/.test(glob)) {
+    return `--route allows at most ${MAX_ROUTE_STAR_RUNS} runs of * (** is one run) and none of ( ) { } [ ] \\ (got "${glob}")`;
   }
   return null;
 }
