@@ -10,7 +10,7 @@ import { parseViewports } from './crawl';
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
-import { buildReviewPack, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
+import { buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
 import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
@@ -172,7 +172,8 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
     names: refresh.refreshable.length > 0 ? [PROPOSALS_FILE] : [],
     run: async (): Promise<SpecRefreshRun> => {
       const access = runSignedIn(report);
-      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options, access });
+      const readSpecIds = [...pageSpecIds(report), ...refresh.refreshable.map((o) => o.specId)];
+      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options, access, readSpecIds });
       return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };

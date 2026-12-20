@@ -60,8 +60,9 @@ export interface ReviewPack {
   project?: { configPath: string; specsDir: string };
   /**
    * `true` when `refreshable` is offered and the pages were read signed in: the run's config sent a header or basic auth (also
-   * `SMOKEJUMPER_HEADERS` of the pack's environment) or the run records a sign-in (D356). Every update of such a pack is a
-   * proposal at the ingest. Additive in `pack.json`, absent otherwise.
+   * `SMOKEJUMPER_HEADERS` of the pack's environment), the run records a sign-in (D356, D357), or a spec with `auth` read a page
+   * of the run or is offered (D358). Every update of such a pack is a proposal at the ingest, and `pack.md` says so. Additive in
+   * `pack.json`, absent otherwise.
    */
   access?: true;
   /** absolute: where the agent writes its answer */
@@ -77,6 +78,18 @@ export interface ReviewPack {
  */
 export const runSignedIn = (report: Pick<Report, 'run'>): boolean =>
   report.run.httpAccess === true || report.run.safety !== undefined || report.run.crawlAuth !== undefined;
+
+/** The ids of the specs that read a page of the run (a spec-mode run records `specId` on its pages). */
+export const pageSpecIds = (report: Pick<Report, 'pages'>): string[] => [...new Set(report.pages.flatMap((p) => (p.specId === undefined ? [] : [p.specId])))];
+
+/**
+ * Whether one of the specs `ids` names has `auth` in `specs`: a page of the run was read with that spec's saved session, or the
+ * pack offers it, so the model that writes the updates of the other drafts holds a signed-in page (D358, B1, B3).
+ */
+export const anySpecSignsIn = (ids: Iterable<string>, specs: readonly Spec[]): boolean => {
+  const named = new Set(ids);
+  return specs.some((spec) => named.has(spec.id) && spec.frontmatter.auth !== undefined);
+};
 
 export interface PackOptions {
   maxPages: number;
@@ -237,7 +250,8 @@ function pathOf(url: string): string {
  * The specs whose own page is a page the pack shows (D357, R2). Two specs may share a `route` when their `url` differ, and
  * a spec of a route is read at its `url`, else its `route` (as the run resolved it). The pack offers one URL of a route (more
  * with `--variants`), and the model reads only that page; a spec read at another URL, maybe signed out while the offered
- * page was read signed in, is not offered, so the text of one page is never written into the spec of another.
+ * page was read signed in, is not offered. With `--variants` two pages of a route are shown together and both specs are offered;
+ * a pack with a spec that has `auth` among the pages or the offer then records the access, so every update is a proposal (D358).
  */
 function specsOfOfferedPages(specs: readonly Spec[], routes: readonly ReviewRoute[], baseURL: string): Spec[] {
   const shown = new Map(routes.map((r) => [r.route, new Set([r.url, ...(r.variants ?? []).map((v) => v.url)].map(pathOf))]));
@@ -329,6 +343,8 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   // a crawl visits URLs that stand for a route (`/p/1` for `/p/[id]`), and a judge-only pack reviews no route: neither offers a spec
   const refresh = opts.refresh !== false && !opts.judgeOnly && report.run.mode !== 'crawl' && opts.specs != null && opts.specsDir !== undefined;
   const refreshable = refresh ? offeredSpecs(specsOfOfferedPages(opts.taggedSpecs ?? opts.specs ?? [], kept, report.run.baseURL), new Set(kept.map((r) => r.route))) : [];
+  // the pages were read signed in: the config or the run says so, or a spec with `auth` read a page of the run or is offered (D358)
+  const signedIn = refresh && (opts.access === true || runSignedIn(report) || anySpecSignsIn([...pageSpecIds(report), ...refreshable.map((o) => o.specId)], opts.specs ?? []));
   return {
     schemaVersion: 1,
     runDir: absDir,
@@ -346,7 +362,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     configPath: opts.configPath ?? null,
     refreshable,
     ...(refresh ? { project: { configPath: opts.configPath ?? '', specsDir: opts.specsDir as string } } : {}),
-    ...(refresh && (opts.access === true || runSignedIn(report)) ? { access: true as const } : {}),
+    ...(signedIn ? { access: true as const } : {}),
     answerPath,
     ingestCommand: `smokejumper review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };
@@ -534,7 +550,7 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, ma
     out.push('');
   }
   for (const route of pack.routes) out.push(routeSection(pack, route), '');
-  out.push(...renderRefreshMarkdown(pack.refreshable, marks));
+  out.push(...renderRefreshMarkdown(pack.refreshable, marks, pack.access === true));
   out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote)));
   return `${out.join('\n').trimEnd()}\n`;
 }

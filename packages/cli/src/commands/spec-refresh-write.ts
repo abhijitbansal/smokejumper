@@ -39,7 +39,11 @@ import { keepsMask, type ProposeWhy, type RefreshChange, type RefreshItem, type 
  */
 
 export type WriteFailure = 'linked-file' | 'write-conflict' | 'cannot-rewrite' | 'write-failed' | 'marked-yours' | 'needs-yes';
-export type WriteResult = { specId: string; written: true } | { specId: string; written: false; reason: WriteFailure; detail: string };
+/**
+ * A refused write. `proposeWhy`: a `needs-yes` that the user's yes can answer with the same patch (`spec accept`): the spec was
+ * read signed in, or the patch keeps a mask. The caller turns such a refusal into a proposal, so there is something to accept (D358).
+ */
+export type WriteResult = { specId: string; written: true } | { specId: string; written: false; reason: WriteFailure; detail: string; proposeWhy?: ProposeWhy };
 /**
  * 'refresh': a write with no yes. In the bytes it replaces, the spec must still be a draft, the patch must not set `flows`
  * (a flow is a step a later run performs, so it always needs a yes), and no field it sets may be the user's.
@@ -126,7 +130,10 @@ function applyItem(text: string, kind: FileKind, entry: Entry, how: WriteHow): A
   const stamp = redactDeep(how.stamp);
   const fields = fieldsOf(patch);
   const marks = readMarks(text, kind, spec.id);
-  const refuse = (reason: WriteFailure, detail: string): Applied => ({ ok: false, result: failed(spec.id, reason, detail) });
+  const refuse = (reason: WriteFailure, detail: string, proposeWhy?: ProposeWhy): Applied => ({
+    ok: false,
+    result: { ...failed(spec.id, reason, detail), ...(proposeWhy === undefined ? {} : { proposeWhy }) },
+  });
   if (how.mode === 'refresh' && patch.flows !== undefined) {
     return refuse('needs-yes', 'a refresh does not write flows; a flow is a step a later run performs, so a change to it needs the yes of `spec accept`');
   }
@@ -139,11 +146,11 @@ function applyItem(text: string, kind: FileKind, entry: Entry, how: WriteHow): A
     }
     // a page read signed in may show the account's data (D355, D356): the plan proposes it, and the writer refuses it as well
     if (how.signedIn === true || now?.frontmatter.auth !== undefined) {
-      return refuse('needs-yes', `${spec.id} was read signed in (the spec has auth, or the run signed in); a refresh does not write it, so this change needs the yes of \`spec accept\``);
+      return refuse('needs-yes', `${spec.id} was read signed in (the spec has auth, or the run signed in); a refresh does not write it, so this change needs the yes of \`spec accept\``, 'auth');
     }
     // the patch is redacted above, so this is the text that would be written: a kept mask would replace the real secret (D357)
     if (now !== null && keepsMask(now.frontmatter, fields.map((field) => patch[field]))) {
-      return refuse('needs-yes', `${spec.id} keeps a masked value, and writing it replaces the real value with the mask; a refresh does not write it, so this change needs the yes of \`spec accept\``);
+      return refuse('needs-yes', `${spec.id} keeps a masked value, and writing it replaces the real value with the mask; a refresh does not write it, so this change needs the yes of \`spec accept\``, 'masked');
     }
     const yours = fields.filter((field) => ownerOf(marks[field], hasValue(now?.frontmatter ?? null, field)) === 'user');
     if (yours.length > 0) {

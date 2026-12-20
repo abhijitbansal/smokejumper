@@ -4,7 +4,7 @@ import { applyEnvHeaders, loadConfig, loadSpecs, ownerOf, type ResolvedConfig, t
 import { z } from 'zod';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
-import { shellQuote } from './review-pack';
+import { anySpecSignsIn, shellQuote } from './review-pack';
 import { readRunFile } from './run-files';
 import type { GlobalOptions } from './shared';
 import { OfferedSpecSchema, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
@@ -144,6 +144,8 @@ export interface RefreshInput {
   specs?: readonly Spec[];
   /** the caller knows the pages were read signed in: the run's `safety`, or the config of a `specs` the caller loaded sends a header or basic auth (D356) */
   access?: boolean;
+  /** the ids of the specs whose pages the model read (the run's pages, the pack's offer): the pages were read signed in when one of them has `auth` now (D358) */
+  readSpecIds?: readonly string[];
   updates: SpecUpdate[];
   reviewer: { model?: string | undefined; harness?: string | undefined };
   io: Io;
@@ -189,7 +191,8 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
 
   const specs = new Map(project.specs.map((s) => [s.id, s]));
   // the pages were read signed in when the pack says so, the caller says so, or the config sends a header or basic auth now (D356)
-  const signedIn = packed.access === true || input.access === true || project.access;
+  // or a spec with `auth` read a page the model saw: the other drafts are written by a model that holds that page (D358)
+  const signedIn = packed.access === true || input.access === true || project.access || anySpecSignsIn(input.readSpecIds ?? [], project.specs);
   const items = planRefresh(packed.refreshable, project.specs, updates, stamp, await readSpecMarks(project.specs), signedIn);
   const doWrite = items.filter((item) => item.outcome === 'refresh');
   const results = await writeSpecRefresh(
@@ -213,6 +216,11 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
     } else if (result.reason === 'marked-yours') {
       // a field became the user's between the plan and the write: not lost, it is proposed against the file as it is (this write did not touch it)
       const proposed: RefreshItem = { ...item, outcome: 'propose', why: 'yours', yours: await yoursNow(specs.get(item.specId) as Spec, item) };
+      lines.set(item, describe(proposed, ctx));
+      finals.push(proposed);
+    } else if (result.reason === 'needs-yes' && result.proposeWhy !== undefined) {
+      // the file now holds `auth` or a secret that the plan did not see: the same patch is proposed, so `spec accept` has it (D358)
+      const proposed: RefreshItem = { ...item, outcome: 'propose', why: result.proposeWhy };
       lines.set(item, describe(proposed, ctx));
       finals.push(proposed);
     } else {

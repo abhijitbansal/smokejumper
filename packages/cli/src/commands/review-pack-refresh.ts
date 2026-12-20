@@ -71,10 +71,13 @@ function specBlock(offered: OfferedSpec, marks: ReadonlyMap<string, SpecMarks>):
   ];
 }
 
-/** The lines of the section; none when the pack offers no spec. */
-export function renderRefreshMarkdown(offered: readonly OfferedSpec[], marks: ReadonlyMap<string, SpecMarks>): string[] {
+/** What the section says when the pack records the access (`pack.json` `"access": true`, D358): the pages are signed-in pages. */
+const SIGNED_IN_NOTE = 'The pages of this pack were read signed in (the run sent a header or basic auth, or signed in, or a spec of the run has `auth`): every update below is a proposal for the user, and nothing of it is written to a spec file.';
+
+/** The lines of the section; none when the pack offers no spec. `signedIn`: the pack records the access. */
+export function renderRefreshMarkdown(offered: readonly OfferedSpec[], marks: ReadonlyMap<string, SpecMarks>, signedIn = false): string[] {
   if (offered.length === 0) return [];
-  const out = ['## Specs you may refresh', '', ...RULES, ''];
+  const out = ['## Specs you may refresh', '', ...(signedIn ? [SIGNED_IN_NOTE, ''] : []), ...RULES, ''];
   for (const spec of offered) out.push(...specBlock(spec, marks), '');
   return out;
 }

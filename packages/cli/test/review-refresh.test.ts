@@ -5,6 +5,7 @@ import type { PageResult, Report } from '@smokejumper/core';
 import { legendText, loadSpecs } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { shellQuote } from '../src/commands/review-pack';
+import { readPackedRefresh, refreshSpecs } from '../src/commands/review-refresh';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 import { richReport } from './report-fixture';
@@ -1117,5 +1118,115 @@ orders-demo:
     expect(r.code).toBe(0);
     expect(await sameText([fx.yamlPath])).toEqual(before);
     expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'orders-member', status: 'draft', why: 'auth' })]);
+  });
+
+  // D358 (B1, B3): with --variants the pack shows both pages in one entry and offers both specs, and the model that read the
+  // signed-in page writes the update of the anonymous draft: the pack, and the ingest from the run's own pages, treat it as signed in
+  const ADA = 'The orders of Ada Lovelace, 12 Main Street';
+  const withSpecIds = (page: PageResult): PageResult => ({ ...page, specId: page.url.endsWith('/1') ? 'orders-member' : 'orders-demo' });
+  async function variantsFixture(yaml: string = ORDERS_YAML): Promise<Fixture> {
+    const fx = await fixture({ report: { pages: [1, 2].flatMap((n) => [375, 1440].map((w) => withSpecIds(ordersPage(n, w)))) } });
+    await writeFile(fx.yamlPath, yaml);
+    expect((await review(fx.cwd, [fx.dir, '--variants', '2'])).code).toBe(0);
+    return fx;
+  }
+
+  it('proposes the update of the anonymous draft that shares the route with an auth spec when the pack shows both pages (--variants 2)', async () => {
+    const fx = await variantsFixture();
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'orders-demo', purpose: ADA }]));
+
+    expect((await packJson(fx)).refreshable.map((s: { specId: string }) => s.specId), 'positive control: the pack offers the draft').toEqual(['orders-demo', 'orders-member']);
+    expect(r.code).toBe(0);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'orders-demo', status: 'draft', why: 'auth' })]);
+  });
+
+  it('proposes it also when pack.json lost its access key and offers the draft alone: the ingest reads the run pages that a spec with auth read', async () => {
+    const fx = await variantsFixture();
+    const { access, ...rest } = await packJson(fx);
+    const draftOnly = rest.refreshable.filter((s: { specId: string }) => s.specId === 'orders-demo');
+    await writeFile(join(fx.dir, 'review', 'pack.json'), JSON.stringify({ ...rest, refreshable: draftOnly }));
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'orders-demo', purpose: ADA }]));
+
+    expect(access, 'positive control: the pack had recorded the access').toBe(true);
+    expect(draftOnly).toHaveLength(1);
+    expect(r.code).toBe(0);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'orders-demo', why: 'auth' })]);
+  });
+
+  it('proposes it also when pack.json lost its access key and the run pages name no spec: the pack offered a spec that has auth', async () => {
+    const fx = await ordersFixture();
+    expect((await review(fx.cwd, [fx.dir, '--variants', '2'])).code).toBe(0);
+    const { access, ...rest } = await packJson(fx);
+    await writeFile(join(fx.dir, 'review', 'pack.json'), JSON.stringify(rest));
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'orders-demo', purpose: ADA }]));
+
+    expect(access, 'positive control: the pack had recorded the access').toBe(true);
+    expect(rest.refreshable.map((s: { specId: string }) => s.specId)).toEqual(['orders-demo', 'orders-member']);
+    expect(r.code).toBe(0);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'orders-demo', why: 'auth' })]);
+  });
+
+  it('writes the draft in place when the same two specs have no auth (control: the pack records no access)', async () => {
+    const fx = await variantsFixture(ORDERS_YAML.replace('  auth: user\n', ''));
+
+    const r = await ingest(fx, answerOf([{ specId: 'orders-demo', purpose: 'The orders of the demo shop, listed.' }]));
+
+    expect(await packJson(fx)).not.toHaveProperty('access');
+    expect(r.stderr).toBe(`spec orders-demo: refreshed purpose (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
+    expect(await read(fx.yamlPath)).toContain('purpose: The orders of the demo shop, listed.');
+  });
+});
+
+// D358 (B4): the writer refuses a signed-in spec or a kept mask in the bytes it replaces, so a file that changed between the
+// plan and the write (the plan used the specs as the caller loaded them) is still never written; the item is then a proposal that
+// `spec accept` can apply, as a `marked-yours` race is, and not a refusal with nothing to accept.
+describe('refreshSpecs when the spec file changed between the plan and the write (D358)', () => {
+  const AWS_KEY = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+
+  async function raced(editFile: (yaml: string) => string, update: Record<string, unknown>) {
+    const fx = await withPack();
+    const stale = (await loadSpecs(fx.specsDir, fx.cwd)).specs;
+    const packed = await readPackedRefresh(fx.dir);
+    await writeFile(fx.yamlPath, editFile(SPECS_YAML));
+    const before = await read(fx.yamlPath);
+    const f = fakeIo(fx.cwd);
+    const out = await refreshSpecs({ dir: fx.dir, evidenceAt: '2026-12-06T09:00:00.000Z', source: 'review', packed, specs: stale, updates: [update as never], reviewer: REVIEWER, io: f.io, options: {} });
+    return { fx, before, out, stderr: f.stderr() };
+  }
+
+  it('turns a refusal for a spec that gained auth into a proposal with why auth, and leaves the bytes', async () => {
+    const { fx, before, out, stderr } = await raced((y) => y.replace('  status: draft\nabout:', '  auth: user\n  status: draft\nabout:'), { specId: 'pricing', summary: 'Shows the orders of the test account.' });
+
+    expect(await read(fx.yamlPath)).toBe(before);
+    expect(out.changed).toEqual([]);
+    expect(JSON.parse(out.proposals as string).proposals).toEqual([expect.objectContaining({ specId: 'pricing', status: 'draft', why: 'auth' })]);
+    expect(stderr).toBe(`spec pricing: proposal (summary): its page was read signed in (the spec or the run signs in), so its text may quote the account, and every change needs your yes; ${showWith(fx)}\n`);
+  });
+
+  it('turns a refusal for a kept mask into a proposal with why masked, and leaves the real secret', async () => {
+    const { fx, before, out, stderr } = await raced((y) => y.replace('- Prices are in dollars', `- Never print ${AWS_KEY}`), { specId: 'pricing', invariants: ['Never print AKIA…REDACTED', 'The plan cards line up'] });
+
+    expect(before).toContain(AWS_KEY);
+    expect(await read(fx.yamlPath)).toBe(before);
+    expect(JSON.parse(out.proposals as string).proposals).toEqual([expect.objectContaining({ specId: 'pricing', why: 'masked' })]);
+    expect(stderr).toBe(`spec pricing: proposal (invariants): it keeps a masked value, and accepting it writes the mask in place of the real value; ${showWith(fx)}\n`);
+  });
+
+  it('writes the draft in place when nothing changed in the file (control)', async () => {
+    const { fx, out, stderr } = await raced((y) => y, { specId: 'pricing', summary: 'Shows the orders of the test account.' });
+
+    expect(out.changed).toEqual([YAML_REL]);
+    expect(JSON.parse(out.proposals as string).proposals).toEqual([]);
+    expect(stderr).toBe(`spec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
+    expect(await read(fx.yamlPath)).toContain('summary: Shows the orders of the test account.');
   });
 });

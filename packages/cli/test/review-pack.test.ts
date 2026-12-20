@@ -766,10 +766,69 @@ describe('buildReviewPack offers a spec only for the page it was read from', () 
     expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-demo']);
   });
 
-  it('offers both specs when the pack shows both pages (--variants 2)', () => {
+  // D358 (B1): with --variants both pages of the route are in one entry, so the anonymous draft cannot be told from the signed-in
+  // spec by the pack; the pack then records the access and every update of it is a proposal
+  it('offers both specs when the pack shows both pages (--variants 2), and records the access, because one of them has auth', () => {
     const pack = build({ variants: 2 });
 
     expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-demo', 'orders-member']);
+    expect(pack.access).toBe(true);
+  });
+
+  // D358 (B2): pack.md says it, so an agent that reads only the pack knows the pages are signed-in pages (consent, not the write)
+  it('says in pack.md that the pages were read signed in when the pack records the access, and says nothing of it otherwise', () => {
+    const SAID = 'The pages of this pack were read signed in';
+    const withAccess = renderPackMarkdown(build({ variants: 2 }));
+    const anonymous = renderPackMarkdown(build({ variants: 2, specs: [stub('orders-member', { url: '/orders/1' }), demo] }));
+
+    expect(withAccess).toContain(`${SAID} (the run sent a header or basic auth, or signed in, or a spec of the run has \`auth\`): every update below is a proposal for the user, and nothing of it is written to a spec file.`);
+    expect(anonymous).toContain('## Specs you may refresh');
+    expect(anonymous).not.toContain(SAID);
+  });
+
+  it('records no access when the pack offers specs of one route and none of them has auth (control)', () => {
+    const anonymous = stub('orders-member', { url: '/orders/1' });
+    const pack = build({ variants: 2, specs: [anonymous, demo] });
+
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-demo', 'orders-member']);
+    expect(pack).not.toHaveProperty('access');
+  });
+
+  // D358 (B3): the promise is per run: a run that read a page with a spec's auth signed in, and the model that writes the other
+  // drafts holds that page too
+  describe('a run with a page read by a spec that has auth', () => {
+    const pricing = stub('pricing', { route: '/pricing' });
+    const dashboard = stub('dashboard', { route: '/dashboard', auth: 'user' });
+    const pagesOfRun = (dashboardSpecId: string | undefined): PageResult[] => [
+      pg('/pricing', 375, { specId: 'pricing' }),
+      pg('/dashboard', 375, { ...(dashboardSpecId === undefined ? {} : { specId: dashboardSpecId }) }),
+    ];
+    const packOf = (pages: PageResult[], specs: Spec[]) => buildReviewPack(reportOf(pages), RUN_DIR, { maxPages: 1, specs, specsDir: '/p/specs', configPath: '/p/c.ts' });
+
+    it('records the access when the auth spec page is cut by --max-pages and the pack offers only the draft', () => {
+      const pages = [pg('/aaa', 375, { specId: 'aaa' }), pg('/zzz', 375, { specId: 'zzz' })];
+      const aaa = stub('aaa', { route: '/aaa' });
+      const zzz = stub('zzz', { route: '/zzz', auth: 'user' });
+      const pack = packOf(pages, [aaa, zzz]);
+
+      expect(pack.routes.map((r) => r.route)).toEqual(['/aaa']);
+      expect(pack.refreshable.map((s) => s.specId)).toEqual(['aaa']);
+      expect(pack.access).toBe(true);
+    });
+
+    it('records no access when the page of the spec with auth is not in the run (control)', () => {
+      const pack = packOf([pg('/pricing', 375, { specId: 'pricing' })], [pricing, dashboard]);
+
+      expect(pack.refreshable.map((s) => s.specId)).toEqual(['pricing']);
+      expect(pack).not.toHaveProperty('access');
+    });
+
+    it('records no access when the run has the page of a spec with no auth only (control)', () => {
+      const plainDashboard = stub('dashboard', { route: '/dashboard' });
+      const pack = packOf(pagesOfRun('dashboard'), [pricing, plainDashboard]);
+
+      expect(pack).not.toHaveProperty('access');
+    });
   });
 
   it('offers a spec with no url by its route, as the run read it', () => {
