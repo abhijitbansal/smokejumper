@@ -847,7 +847,30 @@ describe('the skill asks before the first run whether to draft specs for routes 
     expect(before).toContain('What counts as the yes, in [SKILL.md](../SKILL.md)');
     expect(before).not.toContain('What counts as the yes.');
     expect(before).toMatch(/does not ask again in the same conversation after a no/);
-    expect(before).toMatch(/lists the routes with no spec in its report/);
+    expect(before).toMatch(/lists the routes with no spec in its reply/);
+  });
+
+  // B1 of the Task 17 review: plan --pack sends the config's header or credentials (D356), so the visit may be signed in
+  it('names the sign-in in the question when plan --pack would read the pages signed in, as refresh-specs.md does', () => {
+    expect(before).toContain('`http.headers` or `http.credentials`');
+    expect(before).toContain('`SMOKEJUMPER_HEADERS`');
+    expect(before).toContain('signed in with <a header or basic auth>');
+    expect(before).toContain('They may show data of the account');
+    expect(before).toMatch(/never a value/);
+  });
+
+  // B3: the notice of a public site has no turn (D356 (3)); the drafting question is not asked alone there
+  it('does not ask the drafting question alone: a public site has no turn before the run, so it gets the list and no question', () => {
+    expect(before).not.toMatch(/or alone when no review question/);
+    expect(before).toContain('The first-spec question is asked only in the same message as the review question, so that it has a turn in which the user can answer.');
+    expect(before).toContain('A public site has no review question and no turn before the run: the skill does not ask the first-spec question there, lists the routes with no spec in its reply, as after a no, and drafts only when the user asks for it later.');
+  });
+
+  // B4: a project with no spec whose adapter lists no route, and a routes --json that exits 2
+  it('asks for a project with no spec and no listed route, and skips the question when routes exits 2', () => {
+    expect(before).toContain('`adapterCoverage` is `none`');
+    expect(before).toContain('No spec exists yet, and the CLI cannot list your routes. Draft specs for the routes I find in your router source now? It is one more browser run, and the page text and screenshots of those routes go to your coding agent\'s model. Every draft is `status: draft` until you approve it. Or I only crawl.');
+    expect(before).toMatch(/exits 2[^\n]*do not ask/);
   });
 
   it('a no or no answer runs only what has a spec, a person must answer, and a yes never changes a spec that exists', () => {

@@ -34,6 +34,15 @@ describe('skills/smokejumper/references/bootstrap-specs.md', () => {
     expect(text.indexOf('refresh-specs.md')).toBeGreaterThan(text.indexOf('6. **Hand over for review.**'));
   });
 
+  // B2 of the Task 17 review: the yes of the first-spec question covers the routes it named and no others
+  it('limits the yes of the first-spec question to the routes it named; a route added in step 2 needs its own yes (D338)', () => {
+    const opening = text.split('\n')[2] ?? '';
+    expect(opening).toContain('A yes to that question is the yes step 4 asks for, for the routes the question named and no others:');
+    expect(opening).toContain('A route you add in step 2 beyond those needs its own yes');
+    expect(opening).toContain('step 4 asks for any site that is not public');
+    expect(opening).not.toContain('What counts as the yes.');
+  });
+
   it('says a draft may carry summary, criticality and tags, each optional (D351)', () => {
     const sentence = text.split('\n').find((line) => line.includes('`summary`') && line.includes('`criticality`') && line.includes('`tags`'));
     expect(sentence).toMatch(/may (also )?carry/);
