@@ -232,8 +232,9 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
     'The run is incomplete because the budget ran out before the run completed.',
   ],
   ['overview.speedOk', () => COPY.overview.speedOk('1.9 s'), 'Nothing is slow: the slowest page loaded in 1.9 s.'],
-  ['overview.speedWarn', () => COPY.overview.speedWarn(1, '6.2 s'), 'Slow in places: 1 page or request over 5 s (worst 6.2 s). Nothing is over the fail limit.'],
-  ['overview.speedWarn', () => COPY.overview.speedWarn(4, '7.0 s'), 'Slow in places: 4 pages or requests over 5 s (worst 7.0 s). Nothing is over the fail limit.'],
+  ['overview.speedWarn', () => COPY.overview.speedWarn(1, '6.2 s', '5 s'), 'Slow in places: 1 page or request over 5 s (worst 6.2 s). This does not fail the run.'],
+  ['overview.speedWarn', () => COPY.overview.speedWarn(4, '7.0 s', '2.5 s'), 'Slow in places: 4 pages or requests over 2.5 s (worst 7.0 s). This does not fail the run.'],
+  ['overview.speedWarn', () => COPY.overview.speedWarn(1, '6.2 s', undefined), 'Slow in places: 1 page or request (worst 6.2 s). This does not fail the run.'],
   ['overview.secretTitleMany', () => COPY.overview.secretTitleMany(2), '2 secrets exposed'],
   ['overview.secretLinkMany', () => COPY.overview.secretLinkMany(12), 'See all 12 on Findings'],
   ['overview.limitTime', () => COPY.overview.limitTime(1), '1 check skipped because the time ran out.'],
@@ -245,13 +246,18 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['overview.speedRequestOnly', () => COPY.overview.speedRequestOnly('2.5 s'), 'Page load: not measured. Slowest request: 2.5 s, nothing slow.'],
   [
     'overview.speedFail',
-    () => COPY.overview.speedFail(1, '12.4 s'),
+    () => COPY.overview.speedFail(1, '12.4 s', '10 s'),
     'Slow: 1 page or request over 10 s (worst 12.4 s). This fails the run.',
   ],
   [
     'overview.speedFail',
-    () => COPY.overview.speedFail(3, '12.4 s'),
-    'Slow: 3 pages or requests over 10 s (worst 12.4 s). This fails the run.',
+    () => COPY.overview.speedFail(3, '12.4 s', '4 s'),
+    'Slow: 3 pages or requests over 4 s (worst 12.4 s). This fails the run.',
+  ],
+  [
+    'overview.speedFail',
+    () => COPY.overview.speedFail(1, '12.4 s', undefined),
+    'Slow: 1 page or request (worst 12.4 s). This fails the run.',
   ],
   [
     'overview.pageLimit',

@@ -58,21 +58,36 @@ function verdictBlock(ctx: PageCtx): string {
 }
 
 type SlowBand = 'warn' | 'fail';
+type SlowFinding = { band: SlowBand; actual: number | null; threshold: number | null };
 const SLOW_RULES: ReadonlySet<unknown> = new Set(['slow-load', 'slow-request']);
 
-/** The unsuppressed slow-load and slow-request findings, with their band and measured value. */
-function slowFindings(report: Report): Array<{ band: SlowBand; actual: number | null }> {
-  const found: Array<{ band: SlowBand; actual: number | null }> = [];
+const MS_PER_SECOND = 1000;
+const finiteNumber =(v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** The unsuppressed slow-load and slow-request findings, with their band, measured value and the limit the check judged it by. */
+function slowFindings(report: Report): SlowFinding[] {
+  const found: SlowFinding[] = [];
   for (const f of report.findings as readonly Finding[]) {
     const band = f.details?.band;
     if (f.source !== 'perf' || f.status === 'suppressed' || !SLOW_RULES.has(f.details?.ruleId) || (band !== 'warn' && band !== 'fail')) continue;
-    const actual = f.details?.actual;
-    found.push({ band, actual: typeof actual === 'number' && Number.isFinite(actual) ? actual : null });
+    found.push({ band, actual: finiteNumber(f.details?.actual), threshold: finiteNumber(f.details?.threshold) });
   }
   return found;
 }
 
 const worstOf = (values: ReadonlyArray<number | null>): number => Math.max(0, ...values.filter((v): v is number => v !== null));
+
+/**
+ * The limit the sentence names, as written in the config (`5 s`, `2.5 s`, `800 ms`), or undefined when no finding stored one. The limits
+ * are `perf.slowWarnMs` and `perf.slowFailMs`, so they are read from the findings and never fixed in the copy. Under several limits
+ * (a request still open past the fail limit carries the fail limit, the others the warn limit) the lowest is named: every finding is over it.
+ */
+function limitText(slow: readonly SlowFinding[]): string | undefined {
+  const limits = slow.map((s) => s.threshold).filter((t): t is number => t !== null && t > 0);
+  if (limits.length === 0) return undefined;
+  const ms = Math.min(...limits);
+  return ms < MS_PER_SECOND ? `${ms} ms` : `${ms / MS_PER_SECOND} s`;
+}
 
 /**
  * The slowest page load a page pass stored, or null. A page pass would keep it as `metrics.loadMs`, but no check writes that key
@@ -99,10 +114,10 @@ function speedLine(ctx: PageCtx): string {
   const warned = slow.filter((s) => s.band === 'warn');
   const label = `<b>${e(COPY.overview.speedLabel)}</b> `;
   if (failed.length > 0) {
-    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, fmtMs(worstOf(failed.map((s) => s.actual)))))}</li>`;
+    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, fmtMs(worstOf(failed.map((s) => s.actual))), limitText(failed)))}</li>`;
   }
   if (warned.length > 0) {
-    return `<li data-part="speed" data-band="warn">${label}${e(COPY.overview.speedWarn(warned.length, fmtMs(worstOf(warned.map((s) => s.actual)))))}</li>`;
+    return `<li data-part="speed" data-band="warn">${label}${e(COPY.overview.speedWarn(warned.length, fmtMs(worstOf(warned.map((s) => s.actual))), limitText(warned)))}</li>`;
   }
   const load = slowestLoad(ctx.report);
   if (load !== null) return `<li data-part="speed" data-band="ok">${label}${e(COPY.overview.speedOk(fmtMs(load)))}</li>`;

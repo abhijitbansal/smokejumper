@@ -28,17 +28,19 @@ export function secretCallout(ctx: PageCtx): string {
   return `<aside data-part="secret-callout" aria-labelledby="h-secret"><h2 id="h-secret">${e(title)}</h2><p>${e(COPY.overview.secretLead)}</p><ul>${items}</ul><p><a href="#finding-${e(first.first.id)}">${e(link)}</a></p></aside>`;
 }
 
-/** The coverage of a review as two lines: what the pack offered, and what the reviewer says it reviewed. Empty without coverage. */
-function coverageLines(report: Report): string {
+/** The coverage of a review as one line: what the pack offered, then what the reviewer says it reviewed. Empty without coverage. */
+function coverageLine(report: Report): string {
   const coverage = report.review?.coverage;
   if (coverage === undefined) return '';
   const offeredUrls = coverage.offered.reduce((n, o) => n + o.urls.length, 0);
-  const offered = `<br><span class="muted">${e(COPY.review.offered(coverage.offered.length, offeredUrls, coverage.widths))}</span>`;
+  const sentences = [COPY.review.offered(coverage.offered.length, offeredUrls, coverage.widths)];
   const reviewed = coverage.reviewed;
-  if (reviewed === undefined) return offered;
-  const routes = new Set(reviewed.map((r) => r.route)).size;
-  const urls = new Set(reviewed.map((r) => r.url ?? r.route)).size;
-  return `${offered}<br><span class="muted">${e(COPY.review.reviewedCount(routes, urls))}</span>`;
+  if (reviewed !== undefined) {
+    const routes = new Set(reviewed.map((r) => r.route)).size;
+    const urls = new Set(reviewed.map((r) => r.url ?? r.route)).size;
+    sentences.push(COPY.review.reviewedCount(routes, urls));
+  }
+  return `<br><span class="muted">${e(sentences.join('; '))}</span>`;
 }
 
 function analysisSentence(report: Report): string {
@@ -71,7 +73,7 @@ function specRefreshRow(ctx: PageCtx): string {
 /** The "Did an AI look?" block: the review, the analysis, and the spec-refresh row when specs are known. */
 export function aiStatus(ctx: PageCtx): string {
   const { report } = ctx;
-  const review = `<li data-state="${reviewState(report)}"><b>${e(COPY.overview.aiReview)}</b> ${e(reviewSentence(report))}${coverageLines(report)}</li>`;
+  const review = `<li data-state="${reviewState(report)}"><b>${e(COPY.overview.aiReview)}</b> ${e(reviewSentence(report))}${coverageLine(report)}</li>`;
   const analysis = `<li data-state="${analysisState(report)}"><b>${e(COPY.overview.aiAnalysis)}</b> ${e(analysisSentence(report))}</li>`;
   const body = `<ul class="ai-rows">${review}${analysis}${specRefreshRow(ctx)}</ul>`;
   return `<div data-part="ai-status">${panel(COPY.overview.aiTitle, body, { hint: COPY.hint.ai })}</div>`;

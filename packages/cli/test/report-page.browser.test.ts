@@ -31,18 +31,24 @@ describe('the shell of report.html in a browser', () => {
   let passServer: TestServer;
   /** The failing report with its findings in the opposite order, so report order is not level order. */
   let shuffledServer: TestServer;
+  /** The failing report with one spec that an AI refresh last changed long before the run. */
+  let staleSpecServer: TestServer;
   beforeAll(async () => {
     browser = await connectBrowser();
     failServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-fail-')) });
     const failing = sheetReport();
     shuffledServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-shuffled-'), { ...failing, findings: [...failing.findings].reverse() }) });
     passServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-pass-'), passReport()) });
+    // one spec an AI last changed in 2020, a run that started in 2026: far past the 90 days, so the spec-refresh row is stale
+    const staleExtras: ReportExtras = { ...sheetExtras(), specs: [{ route: '/shop/route-1', reviewed: { at: '2020-01-01' } }] };
+    staleSpecServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-stale-spec-'), sheetReport(), staleExtras) });
   });
   afterAll(async () => {
     await browser.close();
     await failServer?.close();
     await passServer?.close();
     await shuffledServer?.close();
+    await staleSpecServer?.close();
   });
 
   async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number; colorScheme?: 'light' | 'dark' } = {}): Promise<{ page: Page; close(): Promise<void> }> {
@@ -422,6 +428,22 @@ describe('the shell of report.html in a browser', () => {
     for (const tab of TABS) expect(await redElements(passServer, tab), `PASS fixture, ${tab}`).toEqual([]);
     // control: the failing fixture has red on its Overview, so the scan above can see it
     expect((await redElements(failServer, 'overview')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  // D336: a stale spec is advice, never a warning. The colour is read from the page, so a rule that paints it in a warning colour fails here.
+  it.each([['light', THEME.light], ['dark', THEME.dark]] as const)('the stale spec-refresh row is in the muted ink and no warning colour (%s)', async (scheme, tokens) => {
+    const { page, close } = await open(staleSpecServer, WIDE, { colorScheme: scheme });
+    try {
+      const stale = '#overview [data-part="spec-refresh"][data-reviewed="stale"]';
+      expect(await page.locator(stale).count()).toBe(1); // control: the page has the stale row this test reads
+      const colour = await colourOf(page, stale);
+      expect(colour).toBe(rgbOf(tokens.muted));
+      for (const warning of [tokens.fail, tokens.must, tokens.should]) expect(colour).not.toBe(rgbOf(warning));
+      // control: the fail verdict of the same page takes the fail colour, so the three colours above are told apart on this page
+      expect(await colourOf(page, '[data-part="verdict"][data-verdict="fail"]')).toBe(rgbOf(tokens.fail));
+    } finally {
+      await close();
+    }
   });
 
   it('at 390 the first fix is on the first screen', async () => {

@@ -73,8 +73,9 @@ export const COPY = {
     speedLabel: 'Speed',
     speedRequestOnly: (slowest: string) => `Page load: not measured. Slowest request: ${slowest}, nothing slow.`,
     speedOk: (slowest: string) => `Nothing is slow: the slowest page loaded in ${slowest}.`,
-    speedWarn: (n: number, worst: string) =>
-      `Slow in places: ${plural(n, 'page or request', 'pages or requests')} over 5 s (worst ${worst}). Nothing is over the fail limit.`,
+    /** `limit` is the limit the findings carry (the config sets it); with none stored the sentence names no limit. */
+    speedWarn: (n: number, worst: string, limit: string | undefined) =>
+      `Slow in places: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This does not fail the run.`,
     speedNone: 'Not measured: this run did not record a page load time.',
     allClear: 'Nothing to fix.',
     kindHead: 'Kind',
@@ -89,7 +90,8 @@ export const COPY = {
       'redirected-elsewhere': 'sent to another page',
     },
     kindWordUnknown: 'was not checked',
-    speedFail: (n: number, worst: string) => `Slow: ${plural(n, 'page or request', 'pages or requests')} over 10 s (worst ${worst}). This fails the run.`,
+    speedFail: (n: number, worst: string, limit: string | undefined) =>
+      `Slow: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This fails the run.`,
     secretTitle: 'A secret is exposed',
     secretLead:
       'Anyone who opens these pages can copy a secret. This does not fail the run, but treat the key as leaked: remove it from the page and replace the key.',

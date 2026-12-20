@@ -340,12 +340,62 @@ describe('the speed line', () => {
     expect(textOf(html)).toContain(COPY.overview.speedRequestOnly('2.5 s'));
   });
 
-  it('a fail says how many and how slow', () => {
-    expect(textOf(healthBlock(ctxOf(report([slow('slow-load', 'fail')]))))).toContain(COPY.overview.speedFail(1, '12.4 s'));
+  it('a fail says how many, how slow and over which limit', () => {
+    expect(textOf(healthBlock(ctxOf(report([slow('slow-load', 'fail')]))))).toContain(COPY.overview.speedFail(1, '12.4 s', '10 s'));
   });
 
-  it('a warn says how many and how slow, and that nothing fails the run', () => {
-    expect(textOf(healthBlock(ctxOf(report([slow('slow-request', 'warn'), slow('slow-request', 'warn', { id: 'w2' })]))))).toContain(COPY.overview.speedWarn(2, '6.2 s'));
+  it('a warn says how many, how slow and over which limit, and that it does not fail the run', () => {
+    const text = textOf(healthBlock(ctxOf(report([slow('slow-request', 'warn'), slow('slow-request', 'warn', { id: 'w2' })]))));
+    expect(text).toContain(COPY.overview.speedWarn(2, '6.2 s', '5 s'));
+    expect(text).toContain('over 5 s (worst 6.2 s). This does not fail the run.');
+  });
+
+  // perf.slowWarnMs and perf.slowFailMs are config: the limits in the sentence are the ones the findings carry (B1)
+  describe('with limits set in the config', () => {
+    const limited = (ruleId: 'slow-load' | 'slow-request', band: 'warn' | 'fail', actual: number, threshold: number, over: Partial<Finding> = {}): Finding =>
+      slow(ruleId, band, { details: { ruleId, band, actual, threshold, unit: 'ms' }, ...over });
+    /** The text of the speed line alone: its `<li>` ends where the AI line begins. */
+    const speedText = (findings: Finding[]): string => {
+      const html = healthBlock(ctxOf(report(findings)));
+      const start = html.indexOf('<li data-part="speed"');
+      return textOf(html.slice(start, html.indexOf('</li>', start)));
+    };
+
+    it('a warn names the warn limit of the config, not 5 s', () => {
+      const text = speedText([limited('slow-request', 'warn', 3_000, 2_000)]);
+      expect(text).toContain('over 2 s (worst 3.0 s)');
+      expect(text).not.toContain('5 s');
+    });
+
+    it('a fail names the fail limit of the config, not 10 s', () => {
+      const text = speedText([limited('slow-load', 'fail', 4_500, 4_000)]);
+      expect(text).toContain('over 4 s (worst 4.5 s). This fails the run.');
+      expect(text).not.toContain('10 s');
+    });
+
+    it('a limit that is not a whole number of seconds is said as written in the config', () => {
+      expect(speedText([limited('slow-request', 'warn', 3_000, 2_500)])).toContain('over 2.5 s (worst 3.0 s)');
+      expect(speedText([limited('slow-request', 'warn', 900, 800)])).toContain('over 800 ms (worst 900 ms)');
+    });
+
+    it('with warnings under two limits, the sentence names the lowest, which every one of them is over', () => {
+      const text = speedText([limited('slow-request', 'warn', 6_200, 5_000), limited('slow-request', 'warn', 12_000, 10_000, { id: 'pending', details: { ruleId: 'slow-request', band: 'warn', pending: true, actual: 12_000, threshold: 10_000, unit: 'ms' } })]);
+      expect(text).toContain('2 pages or requests over 5 s (worst 12.0 s)');
+    });
+
+    it('a request from another site that is over the fail limit warns, and the line does not say nothing is over it', () => {
+      // perf-audits.ts: another site past slowFailMs still only warns, with the warn limit as its threshold
+      const text = speedText([limited('slow-request', 'warn', 12_000, 5_000)]);
+      expect(text).toContain('over 5 s (worst 12.0 s)');
+      expect(text).not.toMatch(/nothing is over/i);
+      expect(text).toContain('This does not fail the run.');
+    });
+
+    it('a finding with no stored limit still reads as a sentence, with no limit in it', () => {
+      const text = speedText([slow('slow-request', 'warn', { details: { ruleId: 'slow-request', band: 'warn', actual: 6_200, unit: 'ms' } })]);
+      expect(text).toContain('1 page or request (worst 6.2 s). This does not fail the run.');
+      expect(text).not.toMatch(/\b(NaN|undefined|null)\b/);
+    });
   });
 
   it('ignores a slow finding that is suppressed', () => {
@@ -771,9 +821,20 @@ describe('the AI status', () => {
 
   it('says what was offered and what the reviewer says it reviewed, in one line, when stored', () => {
     const r = report([], { review: { reviewer: { model: 'm' }, ingestedAt: T, kind: 'pages', findings: [], coverage } });
-    const text = textOf(aiStatus(ctxOf(r)));
-    expect(text).toContain(COPY.review.offered(2, 2, [375]));
-    expect(text).toContain(COPY.review.reviewedCount(1, 1));
+    const html = aiStatus(ctxOf(r));
+    const offered = COPY.review.offered(2, 2, [375]);
+    const reviewed = COPY.review.reviewedCount(1, 1);
+    // one line: the two sentences share one muted span after one line break, and no other break or span follows the sentence
+    expect(html).toContain(`<br><span class="muted">${offered}; ${reviewed}</span>`);
+    expect(html.match(/<br>/g)).toHaveLength(1);
+  });
+
+  it('says only what was offered when the reviewer gave no list of what it reviewed (control)', () => {
+    const { reviewed: _none, ...offeredOnly } = coverage;
+    const r = report([], { review: { reviewer: { model: 'm' }, ingestedAt: T, kind: 'pages', findings: [], coverage: offeredOnly } });
+    const html = aiStatus(ctxOf(r));
+    expect(html).toContain(`<br><span class="muted">${COPY.review.offered(2, 2, [375])}</span>`);
+    expect(textOf(html)).not.toContain('Reviewed (reported');
   });
 
   it('says nothing of coverage when none is stored (control)', () => {
@@ -825,7 +886,8 @@ describe('the spec refresh row (D336)', () => {
     expect(text).toContain('last changed by an AI refresh');
   });
 
-  it('the stale mark is in the muted ink, never a warning colour (the row carries the fail colour nowhere)', () => {
+  // the colour is read from the page in report-page.browser.test.ts ("the stale spec-refresh row is in the muted ink"); this reads the words
+  it('the stale sentence names no warning', () => {
     expect(COPY.specs.refresh({ total: 1, fresh: 0, stale: 1, never: 0 })).not.toMatch(/warn|fail|must/i);
   });
 });
