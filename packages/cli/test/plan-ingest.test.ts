@@ -1,7 +1,7 @@
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadSpecs } from '@smokejumper/spec';
+import { loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
 import { runCli } from '../src/program';
@@ -395,6 +395,100 @@ describe('plan --ingest', () => {
       const code = await runCli(['plan', '--pack', '--format', 'md'], f.io);
       expect(code).toBe(2);
       expect(f.stderr()).toContain('--format cannot be combined with --pack: a pack writes no spec; pass it to plan --ingest');
+    });
+  });
+
+  describe('the summary, criticality and tags of a first draft (D351)', () => {
+    const THREE = { summary: 'Compares the plans and starts a subscription.', criticality: 'high', tags: ['billing', 'checkout'] };
+    // 23:30 at UTC-5 is 04:30 the next day at UTC: the day of the pack is its UTC day
+    const PACKED_AT = '2026-12-17T23:30:00-05:00';
+    const PACK_DAY = '2026-12-18';
+    const specsYaml = (p: Packed) => readFile(join(p.specsDir, 'specs.yaml'), 'utf8');
+
+    it('a draft with summary, criticality and tags is written with them, marked from: ai, and stamped with the day of the pack', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', THREE)]));
+
+      expect(r.code).toBe(0);
+      const loaded = await loadSpecs(p.specsDir, p.cwd);
+      expect(loaded.errors).toEqual([]);
+      expect(loaded.specs[0]?.frontmatter).toMatchObject({
+        ...THREE,
+        status: 'draft',
+        reviewed: { at: PACK_DAY, model: 'claude-haiku-5-5', harness: 'claude-code' },
+      });
+      const ai = { source: 'ai', detail: `claude-code, ${PACK_DAY}` };
+      expect(readMarks(await specsYaml(p), 'yaml', 'pricing')).toEqual({
+        route: { source: 'plan' },
+        purpose: ai,
+        summary: ai,
+        criticality: ai,
+        tags: ai,
+        status: { source: 'plan' },
+      });
+    });
+
+    it('writes the three keys into a .md draft too, with the same marks', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/contact']);
+      const r = await ingest(p, answerOf([draft('/contact', { ...THREE, flows: [FLOW] })]));
+
+      expect(r.code).toBe(0);
+      const text = await readFile(join(p.specsDir, 'contact.md'), 'utf8');
+      const ai = { source: 'ai', detail: `claude-code, ${PACK_DAY}` };
+      expect(readMarks(text, 'md')).toMatchObject({ summary: ai, criticality: ai, tags: ai, flows: ai });
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter.reviewed?.at).toBe(PACK_DAY);
+    });
+
+    it('a draft from a pack with no packedAt has the three keys and no reviewed', async () => {
+      const p = await packed({}, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', THREE)]));
+
+      expect(r.code).toBe(0);
+      const frontmatter = (await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter;
+      expect([frontmatter?.summary, frontmatter?.criticality, frontmatter?.tags, frontmatter?.reviewed]).toEqual([THREE.summary, 'high', ['billing', 'checkout'], undefined]);
+      expect(readMarks(await specsYaml(p), 'yaml', 'pricing').summary?.source).toBe('ai');
+    });
+
+    it('a draft with none of the three has no reviewed, and no mark on keys it does not have (control)', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      expect((await ingest(p, answerOf([draft('/pricing')]))).code).toBe(0);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter.reviewed).toBeUndefined();
+      expect(Object.keys(readMarks(await specsYaml(p), 'yaml', 'pricing')).sort()).toEqual(['purpose', 'route', 'status']);
+    });
+
+    it('a draft whose tags list is empty counts as having none of the three', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', { tags: [] })]));
+      expect(r.code).toBe(0);
+      const frontmatter = (await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter;
+      expect([frontmatter?.tags, frontmatter?.reviewed]).toEqual([undefined, undefined]);
+    });
+
+    it('a secret shape in a draft summary is written redacted', async () => {
+      const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', { summary: `Sign in with ${awsKey} to see plans.` })]));
+
+      expect(r.code).toBe(0);
+      const written = await specsYaml(p);
+      expect(written).not.toContain(awsKey);
+      expect((await loadSpecs(p.specsDir, p.cwd)).specs[0]?.frontmatter.summary).toBe('Sign in with AKIA…REDACTED to see plans.');
+    });
+
+    it('a summary over 1000 characters is refused with its path, and nothing is written', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', { summary: 'x'.repeat(1001) })]));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('drafts[0].summary: at most 1000 characters');
+      expect(await specFiles(p.specsDir)).toEqual([]);
+    });
+
+    it('a name of the drafter that holds a mark delimiter cannot change what the draft parses to', async () => {
+      const p = await packed({ packedAt: PACKED_AT }, ['/pricing']);
+      const r = await ingest(p, answerOf([draft('/pricing', THREE)], { harness: 'h\nstatus: approved # (x)' }));
+      expect(r.code).toBe(0);
+      const spec = (await loadSpecs(p.specsDir, p.cwd)).specs[0];
+      expect([spec?.frontmatter.status, spec?.frontmatter.reviewed?.harness]).toEqual(['draft', 'h\nstatus: approved # (x)']);
     });
   });
 });

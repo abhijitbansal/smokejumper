@@ -209,7 +209,12 @@ export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, s
  * it) covers the page as much as one with it (D230).
  */
 export function routeCovered(specs: Spec[], baseURL: string, pathname: string): boolean {
-  const covers = (path: string): boolean => specs.some((s) => s.frontmatter.route === path || routeMatches(s.frontmatter.route, path));
+  return specs.some((s) => specCovers(s, baseURL, pathname));
+}
+
+/** `routeCovered` for one spec. */
+function specCovers(spec: Spec, baseURL: string, pathname: string): boolean {
+  const covers = (path: string): boolean => spec.frontmatter.route === path || routeMatches(spec.frontmatter.route, path);
   const relative = draftSpecUrl(baseURL, pathname);
   return covers(pathname) || (relative !== undefined && covers(relative));
 }
@@ -286,6 +291,23 @@ export function requestCovered(setup: PlanSetup, request: RouteRequest): boolean
 }
 
 /**
+ * The specs that cover a request, as `plan --refresh <route>` reads it (the inverse of `requestCovered`): a spec that names the
+ * route as written (a dynamic route), or one that covers the path the target is served at. A target that cannot be read as a URL
+ * on the origin of baseURL covers nothing.
+ */
+export function specsCoveringRequest(setup: PlanSetup, request: RouteRequest): Spec[] {
+  const { specs, baseURL } = setup;
+  let pathname: string | undefined;
+  try {
+    const url = typedUrl(baseURL, request.target);
+    if (url.origin === new URL(baseURL).origin) pathname = url.pathname;
+  } catch {
+    pathname = undefined;
+  }
+  return specs.filter((s) => (request.route !== undefined && s.frontmatter.route === request.route) || (pathname !== undefined && specCovers(s, baseURL, pathname)));
+}
+
+/**
  * The URL a typed route stands for: under the path of baseURL, unless it already starts with that path (D228 (4)); a typed
  * scheme (`javascript:`, `mailto:`, `ftp://`) or `//host/x` is a URL too, never a path, so it fails an origin check. Throws for
  * text that is neither.
@@ -346,6 +368,30 @@ async function visitRequest(browser: Browser, setup: PlanSetup, typed: string, w
 }
 
 /**
+ * What one request read: the page, or `why` it was not (a status, a refusal, an exclude), redacted. Order is the order of the
+ * requests, at most `CONCURRENCY` at a time. `plan --refresh` names the reason of each spec it could not read.
+ */
+export type RequestRead = { request: RouteRequest; page: Crawled } | { request: RouteRequest; why: string };
+
+async function readRequests(browser: Browser, setup: PlanSetup, requests: readonly RouteRequest[], withScreenshot: boolean): Promise<Array<Crawled | Unreadable>> {
+  const results: Array<Crawled | Unreadable> = new Array(requests.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    for (let i = next++; i < requests.length; i = next++) results[i] = await visitRequest(browser, setup, (requests[i] as RouteRequest).target, withScreenshot);
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, requests.length) }, worker));
+  return results;
+}
+
+export async function visitEach(browser: Browser, setup: PlanSetup, requests: readonly RouteRequest[], withScreenshot: boolean): Promise<RequestRead[]> {
+  const results = await readRequests(browser, setup, requests, withScreenshot);
+  return results.map((result, i): RequestRead => {
+    const request = requests[i] as RouteRequest;
+    return 'title' in result ? { request, page: result } : { request, why: result.why };
+  });
+}
+
+/**
  * The pages of the routes `plan --pack` was given, visited at most `CONCURRENCY` at a time, in the order of the requests.
  * A route listed alone that cannot be read is `{ error }` (exit 2, as a single route always was); with several listed, each
  * one that cannot be read is a `warning: skipped` line and the rest is packed, unless none can be (D251). The caller
@@ -365,12 +411,7 @@ export async function visitRoutes(
   const max = setup.config.crawl.maxPages;
   const asked = requests.slice(0, max);
   if (requests.length > max) io.err(`warning: --pack visits the first ${max} of ${requests.length} routes (crawl.maxPages)\n`);
-  const results: Array<Crawled | Unreadable> = new Array(asked.length);
-  let next = 0;
-  const worker = async (): Promise<void> => {
-    for (let i = next++; i < asked.length; i = next++) results[i] = await visitRequest(browser, setup, (asked[i] as RouteRequest).target, withScreenshot);
-  };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, asked.length) }, worker));
+  const results = await readRequests(browser, setup, asked, withScreenshot);
 
   const planned: PlannedPage[] = [];
   for (const [i, result] of results.entries()) {

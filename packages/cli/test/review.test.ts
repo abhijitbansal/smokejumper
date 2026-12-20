@@ -1642,7 +1642,11 @@ describe('review writes its run log (D344)', () => {
     const without = await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: await ownLogDir() });
     const withBad = await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: await ownLogDir(), SMOKEJUMPER_HEADERS: 'x-preview secret-canary-11' });
     expect(without.code).toBe(0);
-    expect(withBad).toEqual(without);
+    expect(withBad.code).toBe(without.code);
     expect(withBad.stderr).not.toContain('error:');
+    expect(withBad.stderr).not.toContain('secret-canary-11');
+    // the one difference is the pack's own refresh check (D356, `configSignsIn` reads the header variable): it is a warning that
+    // names the rule and not the value, and says no spec is offered; the log adds nothing
+    expect(withBad.stderr.replace(without.stderr, '')).toMatch(/^warning: no spec offered for refresh: SMOKEJUMPER_HEADERS line 1 must be /);
   });
 });

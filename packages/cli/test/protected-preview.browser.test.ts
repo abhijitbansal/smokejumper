@@ -94,6 +94,32 @@ describe('protected previews through the CLI (D154)', () => {
     expect((await latestRun(cwd)).report.pages[0]).toMatchObject({ route: '/clean', status: 200 });
   });
 
+  // D357: the run records that it sent access, so `review` and `review --ingest` need not see the config or the variable again
+  it('report.run.httpAccess is true when the config sends a header, and absent when it sends none (positive control)', async () => {
+    const without = await project('');
+    await runCli(['run'], { cwd: without });
+    expect('httpAccess' in (await latestRun(without)).report.run).toBe(false);
+
+    const withHeaders = await project(HEADERS);
+    expect((await runCli(['run'], { cwd: withHeaders })).code).toBe(0);
+    expect((await latestRun(withHeaders)).report.run.httpAccess).toBe(true);
+  });
+
+  it('report.run.httpAccess is true when only SMOKEJUMPER_HEADERS of the run supplied the header, and the value is not in the report', async () => {
+    const cwd = await project('');
+    const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_HEADERS: `X-Bypass: ${SECRET}` } });
+    expect(r.code).toBe(0);
+    const { report } = await latestRun(cwd);
+    expect(report.run.httpAccess).toBe(true);
+    expect(JSON.stringify(report)).not.toContain(SECRET);
+  });
+
+  it('report.run.httpAccess is true when the config has basic auth credentials', async () => {
+    const cwd = await project(`{ credentials: { username: '${USER}', password: '${PASSWORD}' } }`, '/basic');
+    expect((await runCli(['run'], { cwd })).code).toBe(0);
+    expect((await latestRun(cwd)).report.run.httpAccess).toBe(true);
+  });
+
   it('headers never appear in report.json, requests/*.json, any other run file, stdout or stderr (positive control: the server saw them)', async () => {
     app.requests.length = 0;
     const cwd = await project(HEADERS);
@@ -210,6 +236,7 @@ describe('protected previews through the CLI (D154)', () => {
       expect(r.code).toBe(0);
       expect(foreign.requests.length).toBeGreaterThan(0);
       expect(foreign.requests.filter((q) => q.headers['x-bypass'] !== undefined || q.headers.authorization !== undefined)).toEqual([]);
+      expect('httpAccess' in (await latestRun(cwd)).report.run, 'an anonymous crawl sent nothing, so it records no access').toBe(false);
     });
   });
 

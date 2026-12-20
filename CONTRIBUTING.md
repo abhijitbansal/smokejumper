@@ -133,6 +133,10 @@ To measure the PLAN.md M7 target, review `eval-url.json` once and write `labels.
 
 The weekly workflow `.github/workflows/real-targets.yml` runs this command on two real sites and lists every finding with no label in its job summary; it fails only when the eval exits 2, and emits a `::warning::` and a `not measured` line in the job summary when it exits 3. The labels live in `fixtures/real-targets/<site>.labels.json` (see `fixtures/real-targets/README.md`). It needs the optional secret `FOUNDRY_REPO_TOKEN` (read access to the private `abhijitbansal/foundry` repository) for the foundry job, which skips without it. A scheduled workflow runs only from the default branch, so it does not run until the workflow file is on `main`, and GitHub disables it after 60 days without repository activity (re-enable it in the Actions tab, or start it with `workflow_dispatch`).
 
+### Reference reports and how to render them
+
+`packages/cli/test/fixtures/reference/` holds the committed reports that the report page is tested against: `buggy-shop.report.json` and `buggy-shop.extras.json` (one real run of `fixtures/buggy-shop`), `buggy-shop-pass.report.json` (the same with its gating findings removed), and `v02.report.json` (a 0.2 report); `packages/cli/test/reference-fixture.ts` also builds two catch-all reports (one pattern route, 60 URLs, hostile text in every free-text field). Run ids, git facts, app versions and home folders in the files are pinned values, never those of the computer that made them (D321). To see the pages, set `SJ_RENDER_DIR` to an absolute path and run `npx -y pnpm@12.23.0 vitest run packages/cli/test/reference-render.test.ts`: it writes `<SJ_RENDER_DIR>/<name>/report.html` for each of the five names. Copy a run folder to `<SJ_RENDER_DIR>/buggy-shop/` first if you want the page to find its screenshots; the catch-all pages have none by design.
+
 ## Commits
 
 Conventional commit messages, one logical change each, named files staged (never `git add -A`). Commit messages and pull request descriptions carry no attribution trailer: no `Generated with ...` line and no `Co-Authored-By:` line. Never push to `main`.

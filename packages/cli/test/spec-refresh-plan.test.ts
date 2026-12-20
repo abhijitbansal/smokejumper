@@ -44,10 +44,10 @@ const aiMarks: SpecMarks = { purpose: { source: 'ai' }, flows: { source: 'ai' },
 const aiMarksWithExtras: SpecMarks = { ...aiMarks, summary: { source: 'ai' }, tags: { source: 'ai' } };
 
 /** The spec as the pack saw it, the spec as it is now (default: the same), one update, and the marks of its file. */
-function plan(before: Spec, update: Omit<SpecUpdate, 'specId'>, opts: { now?: Spec | null; marks?: SpecMarks } = {}) {
+function plan(before: Spec, update: Omit<SpecUpdate, 'specId'>, opts: { now?: Spec | null; marks?: SpecMarks; signedIn?: boolean } = {}) {
   const now = opts.now === undefined ? before : opts.now;
   const marks = new Map<string, SpecMarks>(opts.marks === undefined ? [] : [[before.id, opts.marks]]);
-  const [item, ...rest] = planRefresh([offeredOf(before)], now === null ? [] : [now], [{ specId: before.id, ...update }], STAMP, marks);
+  const [item, ...rest] = planRefresh([offeredOf(before)], now === null ? [] : [now], [{ specId: before.id, ...update }], STAMP, marks, opts.signedIn);
   expect(rest).toEqual([]);
   if (item === undefined) throw new Error('no item');
   return item;
@@ -287,6 +287,145 @@ describe('planRefresh: a model that repeats what the pack showed it, with a secr
     const item = plan(leaky, { purpose: `Sign in with ${awsKey}` }, { marks: aiMarks });
 
     expect(item.outcome).toBe('unchanged');
+  });
+});
+
+// B1 (security review after Task 7A): the writer redacts every patch and the proposal file redacts every value, so a mask the
+// model kept inside a list or a sentence it also changed would be written in place of the real secret. Such an update is never
+// written in place: it is a proposal that says so (why `masked`), whatever the spec's status or owner.
+describe('planRefresh: a mask the model kept beside a change', () => {
+  const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+  const masked = 'AKIA…REDACTED';
+  const leaky = spec('home', {
+    purpose: `Sign in with ${awsKey}`,
+    flows: [{ id: 'login', steps: [`Fill the key field with ${awsKey}`] }],
+    invariants: [`Never print ${awsKey}`, 'Total equals the sum'],
+  });
+  const plainDraft = spec('home', { invariants: ['Never print the key', 'Total equals the sum'] });
+
+  it('a masked list item kept beside a new item is a proposal, why masked, and nothing is written in place', () => {
+    const item = plan(leaky, { invariants: [`Never print ${masked}`, 'Total equals the sum', 'Prices are in dollars'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked', status: 'draft' });
+    expect(item.changes.map((c) => c.field)).toEqual(['invariants']);
+  });
+
+  it('a masked sentence the model edited is a proposal, why masked', () => {
+    const item = plan(leaky, { purpose: `Sign in with ${masked} on the login page` }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked' });
+  });
+
+  it('a masked flow step kept beside a new flow is a proposal, why masked and not why flows', () => {
+    const item = plan(leaky, { flows: [{ id: 'login', steps: [`Fill the key field with ${masked}`] }, flow('buy')] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked' });
+  });
+
+  it('an approved spec with a kept mask is why masked, so the proposal says what accepting writes', () => {
+    const approved = spec('home', { status: 'approved', invariants: [`Never print ${awsKey}`] });
+    const item = plan(approved, { invariants: [`Never print ${masked}`, 'New rule'] });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked', status: 'approved' });
+  });
+
+  it('a draft of the user\'s with a kept mask is why masked too', () => {
+    const item = plan(leaky, { invariants: [`Never print ${masked}`, 'New rule'] }, { marks: {} });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked' });
+  });
+
+  it('a kept mask in a field that did not change is no reason to propose (control: the changed field has no mask)', () => {
+    const item = plan(leaky, { purpose: `Sign in with ${masked}`, summary: 'Sign-in page.' }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+  });
+
+  it('a list with the masked item dropped and no mask left is written in place (control)', () => {
+    const item = plan(leaky, { invariants: ['Total equals the sum', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+    expect(item.patch.invariants).toEqual(['Total equals the sum', 'New rule']);
+  });
+
+  it('text with the word REDACTED in a spec that holds no secret is written in place (control: nothing was masked)', () => {
+    const item = plan(plainDraft, { invariants: ['Never print the key', 'Hidden values show REDACTED'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+  });
+
+  it('a spec of the user\'s that says REDACTED by itself and keeps it is not a lost mask', () => {
+    // the secret item is dropped, so nothing is masked in its place: the word the user wrote stays and is no mask of a secret
+    const own = spec('home', { invariants: ['Hidden values show REDACTED', `Never print ${awsKey}`] });
+    const item = plan(own, { invariants: ['Hidden values show REDACTED', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+  });
+
+  // D357 (N3): a held text that is the mask is safe only while no real secret shows as that mask
+  it('a mask text the spec holds beside the real secret does not hide a lost secret: both items read the same to the model, so keeping both is a proposal', () => {
+    const both = spec('home', { invariants: [`Never print ${masked}`, `Never print ${awsKey}`, 'Total equals the sum'] });
+    const item = plan(both, { invariants: [`Never print ${masked}`, `Never print ${masked}`, 'Total equals the sum', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked' });
+  });
+
+  it('a mask text the spec holds with no secret behind it is kept in place (control: nothing real is masked)', () => {
+    const own = spec('home', { invariants: [`Never print ${masked}`, 'Total equals the sum'] });
+    const item = plan(own, { invariants: [`Never print ${masked}`, 'Total equals the sum', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+  });
+
+  // D357 (N4): the writer redacts after the plan, so the plan judges the text as it will be written
+  it('a cut mask the model wrote (the key prefix and an ellipsis) is a proposal: the writer would turn it into a mask', () => {
+    const item = plan(leaky, { invariants: ['Never print AKIA…', 'Total equals the sum', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked' });
+  });
+
+  it('the same cut prefix in a spec that holds no secret is written in place (control: no secret to lose)', () => {
+    const item = plan(plainDraft, { invariants: ['Never print AKIA…', 'Total equals the sum'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+  });
+});
+
+// B2 (security review after Task 7A): a spec with `auth` is read signed in, so its text may quote the account's personal data.
+describe('planRefresh: a spec that signs in', () => {
+  const signedIn = spec('home', { auth: 'member', summary: 'Old.' });
+
+  it('a draft update is a proposal, why auth, and nothing is written in place', () => {
+    const item = plan(signedIn, { summary: 'Shows the orders of the test account.' }, { marks: aiMarksWithExtras });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'auth', status: 'draft' });
+    expect(item.changes).toEqual([{ field: 'summary', before: 'Old.', after: 'Shows the orders of the test account.' }]);
+    expect(item.patch).toEqual({ summary: 'Shows the orders of the test account.', reviewed: REVIEWED });
+  });
+
+  it('the same draft without auth is written in place (control)', () => {
+    const item = plan(spec('home', { summary: 'Old.' }), { summary: 'Shows the orders.' }, { marks: aiMarksWithExtras });
+    expect(item.outcome).toBe('refresh');
+  });
+
+  it('an approved spec that signs in is still why approved', () => {
+    const item = plan(spec('home', { auth: 'member', status: 'approved' }), { summary: 'New.' }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'approved' });
+  });
+
+  it('an update of a signed-in spec that changes nothing is unchanged, not a proposal', () => {
+    const item = plan(signedIn, { summary: 'Old.' }, { marks: aiMarksWithExtras });
+    expect(item.outcome).toBe('unchanged');
+  });
+});
+
+// Security review after T9 (B2, D356): a run that signs in (a header, basic auth, a safety entry) read every page signed in, whatever the spec says.
+describe('planRefresh: pages read by a run that signs in', () => {
+  const draft = spec('home', { summary: 'Old.' });
+
+  it('a draft update with no auth of its own is a proposal, why auth, and nothing is written in place', () => {
+    const item = plan(draft, { summary: 'Shows the orders of the test account.' }, { marks: aiMarksWithExtras, signedIn: true });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'auth', status: 'draft' });
+    expect(item.patch).toEqual({ summary: 'Shows the orders of the test account.', reviewed: REVIEWED });
+  });
+
+  it('the same update is written in place when the run did not sign in, whether the flag is false or absent (control)', () => {
+    expect(plan(draft, { summary: 'Shows the orders.' }, { marks: aiMarksWithExtras, signedIn: false }).outcome).toBe('refresh');
+    expect(plan(draft, { summary: 'Shows the orders.' }, { marks: aiMarksWithExtras }).outcome).toBe('refresh');
+  });
+
+  it('an approved spec is still why approved', () => {
+    expect(plan(spec('home', { status: 'approved' }), { summary: 'New.' }, { marks: aiMarks, signedIn: true })).toMatchObject({ outcome: 'propose', why: 'approved' });
+  });
+
+  it('an update that changes nothing is unchanged, not a proposal', () => {
+    expect(plan(draft, { summary: 'Old.' }, { marks: aiMarksWithExtras, signedIn: true }).outcome).toBe('unchanged');
   });
 });
 

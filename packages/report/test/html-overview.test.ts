@@ -1,31 +1,19 @@
+
 import { describe, expect, it } from 'vitest';
 import type { Finding, PageResult, Report } from '@smokejumper/core';
 import { renderHtml } from '../src/index';
+import { COPY, whatToDo } from '../src/html/copy';
 import { buildCtx } from '../src/html/context';
-import type { NetworkPage, ReportExtras } from '../src/html/extras';
+import type { NetworkPage, ReportExtras, RouteSpecFacts } from '../src/html/extras';
 import { flagBox } from '../src/html/parts';
 import { bandGeometry, fmtMetric, metricCells, referenceFor, refLabel, routesOf, valueAt, valueCells, worstOf, type Reference } from '../src/html/references';
-import { finding, report, tab } from './helpers';
+import { aiStatus, fixList, healthBlock, kindTable, limitsBlock, OVERVIEW_ROUTES, runDetails, secretCallout } from '../src/html/tab-overview';
+import { THEME } from '../src/html/theme';
+import { dataValues, finding, report, tab, textOf } from './helpers';
 import { crawlExtras, crawlReport, tabKb, TAB_BUDGET_KB } from './size-fixture';
 
 const ctxOf = (r: Report, extras: ReportExtras = {}) => buildCtx(r, extras);
 const overviewOf = (r: Report, extras?: ReportExtras): string => tab(renderHtml(r, extras), 'overview');
-
-/** The body of one panel of a tab: what follows its `</h2>` up to the end of its section. */
-function panelBody(html: string, slug: string): string {
-  const start = html.indexOf(`<section aria-labelledby="h-${slug}">`);
-  if (start === -1) throw new Error(`no panel "${slug}"`);
-  const end = html.indexOf('</section>', start);
-  const section = html.slice(start, end);
-  return section.slice(section.indexOf('</h2>') + '</h2>'.length);
-}
-/** The row of the Page metrics table that starts with a route link. */
-function metricsRow(html: string, route: string): string {
-  const row = new RegExp(`<tr><th scope="row"><a href="#findings" data-route="${route.replace(/[/\\^$.*+?()[\]{}|]/g, '\\$&')}">[\\s\\S]*?</tr>`).exec(panelBody(html, 'page-metrics'));
-  if (row === null) throw new Error(`no metrics row for ${route}`);
-  return row[0];
-}
-const metricsRoutes = (html: string): string[] => [...panelBody(html, 'page-metrics').matchAll(/<tr><th scope="row"><a href="#findings" data-route="([^"]*)">/g)].map((m) => m[1] as string);
 
 function pass(route: string, viewport: number, metrics: PageResult['metrics'], over: Partial<PageResult> = {}): PageResult {
   return { route, url: `http://localhost:3100${route}`, viewport, kind: 'page', status: 200, durationMs: 100, metrics, ...over };
@@ -38,8 +26,6 @@ const networkPage = (route: string, viewport: number, over: Partial<NetworkPage>
 });
 const perfFinding = (over: Partial<Finding>): Finding => finding({ source: 'perf', gating: false, severity: 'low', ...over });
 const exitWith = (base: Report, exitCode: 0 | 1 | 2 | 3, over: Partial<Report['summary']> = {}): Report => ({ ...base, summary: { ...base.summary, exitCode, ...over } });
-
-const GATING_FLAG = '<span class="flag flag-c" title="gating"><span aria-hidden="true">C</span><span class="vh">gating</span></span>';
 
 describe('bandGeometry', () => {
   it('places the range and the value on one scale', () => {
@@ -218,374 +204,700 @@ describe('valueAt, worstOf and routesOf', () => {
   });
 });
 
-describe('the gating results panel', () => {
-  it('has one row per gating group, with its evidence, and none for a baseline finding', () => {
-    const html = overviewOf(report([finding(), finding({ id: 'base000000002', fingerprint: 'b'.repeat(64), message: 'baseline message two', gating: false, status: 'baseline' })]));
-    const body = panelBody(html, 'gating-results');
-    expect(body).toContain('<table class="g">');
-    expect(body).toContain('<th scope="col">Flag</th><th scope="col">Route / width</th><th scope="col">Check and result</th>');
-    expect(body).toContain(
-      `<tr><td>${GATING_FLAG}</td><th scope="row"><a href="#finding-abc123def456"><code>/products</code></a><small>375 px</small></th><td><span class="fig">overflow</span><small>Text is clipped horizontally</small><small><a href="screenshots/abc123def456@375.png">screenshot</a> · <a href="traces/products@375.zip">trace</a> · <a href="requests/products@375.json">requests</a> · <code>smokejumper/specs/products.md:2</code></small></td></tr>`,
-    );
-    expect(body.match(/<tr><td>/g)).toHaveLength(1);
-    expect(body).not.toContain('baseline message two');
-    expect(body).not.toContain('show-trace');
+// ---- the Overview of 0.3: one block per question, in a fixed order (Task 10) ----
+// The 0.2 panels (gating results, borderline line, legend, page metrics, run totals) and their tests are superseded by D320.
+
+const baseRun = report().run;
+const T = '2026-12-03T12:00:00.000Z';
+const summaryOf = (): Report['summary'] => report([]).summary;
+const times = <V,>(n: number, make: (i: number) => V): V[] => Array.from({ length: n }, (_, i) => make(i));
+const mustFix = (over: Partial<Finding> = {}): Finding => finding({ gating: true, ...over });
+const slow = (ruleId: 'slow-load' | 'slow-request', band: 'warn' | 'fail', over: Partial<Finding> = {}): Finding =>
+  finding({
+    id: `slow-${ruleId}-${band}`, source: 'perf', gating: band === 'fail', severity: band === 'fail' ? 'high' : 'medium', message: 'a slow thing',
+    details: { ruleId, band, actual: band === 'fail' ? 12_400 : 6_200, threshold: band === 'fail' ? 10_000 : 5_000, unit: 'ms' }, ...over,
+  });
+const secretFinding = (over: Partial<Finding> = {}): Finding =>
+  finding({ id: 'secret1', source: 'security', gating: false, severity: 'critical', route: '/security', details: { ruleId: 'secret-in-page' }, ...over });
+const pageFinding = (kind: string | undefined, over: Partial<Finding> = {}): Finding =>
+  finding({ source: 'page', gating: true, ...(kind === undefined ? {} : { details: { kind } }), ...over });
+/** One page pass per load time, each on a route of its own. */
+const loaded = (loadTimes: number[]): PageResult[] => loadTimes.map((loadMs, i) => pass(`/p${i}`, 375, { lcpMs: 100, loadMs }));
+const partsOf = (html: string): string[] => dataValues(html, 'part');
+/** What follows `data-part="<name>"` up to the next `data-part` of the same page, so one part can be read alone. */
+const partOf = (html: string, name: string): string => {
+  const start = html.indexOf(`data-part="${name}"`);
+  if (start === -1) throw new Error(`no part "${name}"`);
+  return html.slice(start);
+};
+
+describe('the order of the Overview', () => {
+  const referenceLike = (): Report =>
+    report([mustFix(), secretFinding()], {
+      run: { ...baseRun, crawl: { maxPages: 50, moreFound: 12 } },
+      review: { reviewer: { model: 'm' }, ingestedAt: T, kind: 'pages', findings: [] },
+    });
+
+  it('the parts come in the fixed order', () => {
+    const order = partsOf(overviewOf(referenceLike())).filter((p) => ['health', 'fix-list', 'by-kind', 'secret-callout', 'limits', 'ai-status', 'run-details'].includes(p));
+    expect(order).toEqual(['health', 'fix-list', 'by-kind', 'secret-callout', 'limits', 'ai-status', 'run-details']);
   });
 
-  it('names the count in the heading note, in the singular for one', () => {
-    expect(overviewOf(report())).toContain('<h2 id="h-gating-results">Gating results <span>1 critical · 1 page pass</span></h2>');
-    const four = report([finding(), finding({ id: 'b0', groupKey: 'k0', route: '/b' })], { summary: { ...report().summary, pages: 4, gating: 2 } });
-    expect(overviewOf(four)).toContain('<h2 id="h-gating-results">Gating results <span>2 critical · 4 page passes</span></h2>');
+  it('a run with nothing to report still has the health block, the all-clear and the run details, and none of the optional parts (control)', () => {
+    const present = partsOf(overviewOf(report([])));
+    expect(present).toEqual(expect.arrayContaining(['health', 'all-clear', 'ai-status', 'run-details']));
+    for (const optional of ['fix-list', 'by-kind', 'by-route', 'secret-callout', 'limits']) expect(present, optional).not.toContain(optional);
   });
+});
 
-  it('adds the rule id to the check, when the finding has a string one', () => {
-    const body = panelBody(overviewOf(report([finding({ source: 'a11y', details: { ruleId: 'image-alt' } })])), 'gating-results');
-    expect(body).toContain('<td><span class="fig">a11y image-alt</span><small>');
-    expect(panelBody(overviewOf(report([finding({ source: 'a11y', details: { ruleId: 7 } })])), 'gating-results')).toContain('<td><span class="fig">a11y</span><small>');
-  });
-
-  it('a group on three widths says so, a group on two routes says so', () => {
-    const widths = panelBody(overviewOf(report([finding({ viewports: [375, 768, 1440] })])), 'gating-results');
-    expect(widths).toContain('<small>375, 768, 1440 px</small>');
-    expect(widths).toContain('<small>Text is clipped horizontally · 3 widths, 1 fix</small>');
-    const routes = panelBody(overviewOf(report([finding({ groupKey: 'g'.repeat(64) }), finding({ id: 'x2', route: '/other', groupKey: 'g'.repeat(64) })])), 'gating-results');
-    expect(routes).toContain('<small>Text is clipped horizontally · seen on 2 routes, 1 fix</small>');
-    expect(routes.match(/<tr><td>/g)).toHaveLength(1);
-    // control: one route at one width has no such suffix
-    expect(panelBody(overviewOf(report()), 'gating-results')).toContain('<small>Text is clipped horizontally</small>');
-  });
-
+describe('the verdict', () => {
   it.each([
-    ['no finding at all', report([])],
-    ['one baseline finding', report([finding({ gating: false, status: 'baseline' })])],
-  ])('a PASS run says there are no gating results (%s)', (_label, r) => {
-    expect(panelBody(overviewOf(r), 'gating-results')).toBe('<p>No gating results.</p>');
+    [report([mustFix()]), 'fail'],
+    [report([finding({ gating: false, severity: 'low' })]), 'pass'],
+    [report([], { summary: { ...summaryOf(), exitCode: 3 } }), 'incomplete'],
+    [report([], { summary: { ...summaryOf(), exitCode: 2 } }), 'incomplete'], // a crashed run
+  ] as const)('of %# is %s', (r, verdict) => expect(dataValues(healthBlock(ctxOf(r)), 'verdict')).toEqual([verdict]));
+
+  it('says problems and unchecked routes apart when both exist', () => {
+    const r = report([...times(7, () => mustFix()), ...times(2, (i) => pageFinding('unreachable', { route: `/r${i}` }))]);
+    expect(textOf(healthBlock(ctxOf(r)))).toContain(COPY.verdict.failAndUnchecked(7, 2));
   });
 
-  it('an incomplete run names its causes', () => {
-    const base = report([]);
-    const one = exitWith(base, 3, { flows: { ...base.summary.flows, skipped: 1, needModel: 1 } });
-    expect(panelBody(overviewOf(one), 'gating-results')).toBe('<p>No gating results, but 1 flow needs a model or a cached action.</p>');
-    const three = { ...exitWith(base, 3, { budgetExhausted: true, flows: { ...base.summary.flows, needModel: 2 } }), pages: [{ ...base.pages[0]!, incomplete: ['console'] }] };
-    expect(panelBody(overviewOf(three), 'gating-results')).toBe(
-      '<p>No gating results, but the budget ran out before the run completed, 1 page pass had a check that did not complete and 2 flows need a model or a cached action.</p>',
-    );
+  it('counts a defect that stands on several routes once', () => {
+    const shared = 'k'.repeat(64);
+    const r = report([mustFix({ id: 'a', groupKey: shared, route: '/a' }), mustFix({ id: 'b', groupKey: shared, route: '/b' }), mustFix({ id: 'c', groupKey: 'c'.repeat(64) })]);
+    expect(textOf(healthBlock(ctxOf(r)))).toContain(COPY.verdict.mustFixOnly(2));
   });
 
-  it('a crashed run names the crash before any gating row, escaped', () => {
-    const base = report([finding({ message: 'gating row text' })]);
-    const crashed = { ...exitWith(base, 2), warnings: ['run stopped early: browser <b>closed</b>'] };
-    const body = panelBody(overviewOf(crashed), 'gating-results');
-    expect(body.startsWith('<p>The run stopped early after an error: browser &lt;b&gt;closed&lt;/b&gt;.</p>')).toBe(true);
-    expect(body.indexOf('The run stopped early')).toBeLessThan(body.indexOf('gating row text'));
-    expect(body).not.toContain('<b>closed');
-    // without a crash warning the page points at the warnings, and with no gating group it still says there are no results
-    expect(panelBody(overviewOf(exitWith(report([]), 2)), 'gating-results')).toBe('<p>The run stopped early after an error: see the warnings.</p><p>No gating results.</p>');
+  it('names only the unchecked routes when nothing else must be fixed', () => {
+    const r = report([pageFinding('unreachable', { route: '/r0' }), pageFinding('redirected-to-login', { route: '/r1', id: 'p1' })]);
+    expect(textOf(healthBlock(ctxOf(r)))).toContain(COPY.verdict.uncheckedOnly(2));
   });
 
-  it('escapes the route, the message and the check of a row', () => {
-    const body = panelBody(overviewOf(report([finding({ route: '/<b>bold</b>', message: '<img src=x onerror=alert(1)>', source: 'a<i>' as Finding['source'] })])), 'gating-results');
-    expect(body).not.toContain('<b>bold');
-    expect(body).not.toContain('<img');
-    expect(body).not.toContain('<i>');
-    expect(body).toContain('&lt;b&gt;bold&lt;/b&gt;');
-  });
-});
-
-describe('the borderline line', () => {
-  const advisory = (route: string, message: string, over: Partial<Finding> = {}): Finding => perfFinding({ id: `adv-${route}`, route, message, ...over });
-  const line = (html: string): string => /<p class="adv">[\s\S]*?<\/p>/.exec(html)?.[0] ?? '';
-  const BOX = flagBox('B', 'advisory');
-
-  it('counts advisory groups, names the first and links to them', () => {
-    const r = report([finding(), advisory('/a', 'Large JavaScript chunk'), advisory('/b', 'Another advice')], { summary: { ...report().summary, suppressed: 2 } });
-    expect(line(overviewOf(r))).toBe(
-      `<p class="adv">${BOX}<span><b>2 borderline</b> results are advisory and do not fail the run. 2 suppressed. Largest: <code>/a</code>: Large JavaScript chunk.</span> <a href="#findings" data-gate="advisory">Show them</a></p>`,
-    );
+  it('counts URLs when the run is one pattern route with many URLs', () => {
+    const urls = ['/p/1', '/p/2', '/p/3'].map((p) => `http://localhost:3100${p}`);
+    const pages = urls.map((url) => ({ ...pass('/[[...path]]', 375, vitals(100)), url }));
+    const r = report([mustFix({ id: 'm', route: '/[[...path]]' }), pageFinding('unreachable', { id: 'u', route: '/[[...path]]', url: urls[0], urls: [urls[0]!, urls[1]!] })], { pages });
+    expect(textOf(healthBlock(ctxOf(r)))).toContain(COPY.verdict.failAndUnchecked(1, 2, 'URL'));
   });
 
-  it('counts a group of several findings once', () => {
-    const r = report([advisory('/a', 'one', { groupKey: 'k'.repeat(64) }), advisory('/b', 'two', { groupKey: 'k'.repeat(64) })]);
-    expect(line(overviewOf(r))).toContain('<b>1 borderline</b> result is advisory and does not fail the run. Largest: <code>/a</code>: one.</span>');
+  it('a clean pass says every check passed', () => {
+    expect(textOf(healthBlock(ctxOf(report([]))))).toContain(COPY.verdict.passClean(1));
   });
 
-  it('leaves the suppressed count out at 0, and the line out without an advisory group', () => {
-    const r = report([advisory('/a', 'one')]);
-    expect(line(overviewOf(r))).not.toContain('suppressed');
-    expect(overviewOf(report())).not.toContain('class="adv"');
-    // a suppressed group is not borderline: the summary says how many, the line is not drawn for them alone
-    const onlySuppressed = report([advisory('/a', 'one', { status: 'suppressed' })], { summary: { ...report().summary, suppressed: 1 } });
-    expect(overviewOf(onlySuppressed)).not.toContain('class="adv"');
+  it('a pass with suggestions counts them and their routes', () => {
+    const r = report([finding({ id: 's1', gating: false, severity: 'high', route: '/a' }), finding({ id: 's2', gating: false, severity: 'low', route: '/b' })]);
+    expect(textOf(healthBlock(ctxOf(r)))).toContain(COPY.verdict.passWithSuggestions(2, 2));
   });
 
-  it('cuts the largest message at 140 characters', () => {
-    const exact = line(overviewOf(report([advisory('/a', 'x'.repeat(140))])));
-    expect(exact).toContain(`<code>/a</code>: ${'x'.repeat(140)}.</span>`);
-    const over = line(overviewOf(report([advisory('/a', 'x'.repeat(141))])));
-    expect(over).toContain(`<code>/a</code>: ${'x'.repeat(139)}….</span>`);
-    expect(over).not.toContain('x'.repeat(140));
+  it('an incomplete run says how many routes were checked, and why', () => {
+    const base = report([], { pages: [pass('/a', 375, vitals(100)), pass('/b', 375, vitals(null), { skipped: 'time' })] });
+    const r = { ...base, summary: { ...base.summary, exitCode: 3 as const, budgetExhausted: true } };
+    const text = textOf(healthBlock(ctxOf(r)));
+    expect(text).toContain(COPY.verdict.incomplete(1, 2));
+    expect(text).toContain(COPY.verdict.incompleteBecause('the budget ran out before the run completed'));
   });
 
-  it('names the value as the metrics table does, ahead of the message, which stays verbatim', () => {
-    const heavy = advisory('/perf/heavy-page', 'The page transfers 3774.0 KB in 41 requests (over 3072 KB)', { details: { ruleId: 'heavy-page', actual: 3_864_576, threshold: 3_145_728, unit: 'bytes' } });
-    expect(line(overviewOf(report([heavy])))).toContain('Largest: <code>/perf/heavy-page</code>: <span class="fig">3.7 MB</span> · The page transfers 3774.0 KB in 41 requests (over 3072 KB).</span>');
-    // a time reads as the table's LCP does
-    const slow = advisory('/b', 'Slow API', { details: { ruleId: 'slow-api', actual: 1400, threshold: 1000, unit: 'ms' } });
-    expect(line(overviewOf(report([slow])))).toContain('<code>/b</code>: <span class="fig">1.4 s</span> · Slow API.</span>');
+  it('a crashed run names the crash, as text', () => {
+    const r = { ...report([]), summary: { ...summaryOf(), exitCode: 2 as const }, warnings: ['run stopped early: browser <b>closed</b>'] };
+    const html = healthBlock(ctxOf(r));
+    expect(textOf(html)).toContain(COPY.verdict.crashed('browser <b>closed</b>'));
+    expect(html).not.toContain('<b>closed');
   });
 
-  it('leaves the value out when the finding has no usable actual', () => {
-    const noActual = advisory('/a', 'one', { details: { ruleId: 'large-js', unit: 'bytes' } });
-    expect(line(overviewOf(report([noActual])))).toContain('<code>/a</code>: one.</span>');
-    const notANumber = advisory('/a', 'one', { details: { ruleId: 'large-js', actual: 'big', unit: 'bytes' } });
-    expect(line(overviewOf(report([notANumber])))).toContain('<code>/a</code>: one.</span>');
-    const noUnit = advisory('/a', 'one', { details: { ruleId: 'large-js', actual: 12 } });
-    expect(line(overviewOf(report([noUnit])))).toContain('<code>/a</code>: one.</span>');
-  });
-
-  it('escapes the route and the message', () => {
-    const html = line(overviewOf(report([advisory('/<b>r</b>', '<img src=x onerror=alert(1)>')])));
-    expect(html).not.toContain('<img');
-    expect(html).not.toContain('<b>r');
+  it('has the count phrase of the run', () => {
+    expect(textOf(healthBlock(ctxOf(report([]))))).toContain('1 route at 1 screen size = 1 check');
   });
 });
 
-describe('the legend', () => {
-  // each entry is one nowrap unit, so a narrow screen never leaves a letter alone at the end of a line
-  const LEGEND =
-    '<p class="legend"><span><i class="sw"></i> reference range</span> · <span><b class="mk"></b> value</span> · <span><b>H</b> above range</span> · <span><b>C</b> gating</span> · <span><b>B</b> advisory</span></p>';
-
+describe('the speed line', () => {
   it.each([
-    ['a failing run', report()],
-    ['a green run', report([])],
-  ])('is on the page of %s, and holds no flag element', (_label, r) => {
-    const html = overviewOf(r);
-    expect(html).toContain(LEGEND);
-    expect(LEGEND).not.toContain('flag');
-  });
-});
-
-describe('the page metrics panel', () => {
-  it('flags a value above its range and leaves one inside it alone', () => {
-    const over = metricsRow(overviewOf(withPages([pass('/a', 375, vitals(2501))])), '/a');
-    expect(over).toContain('class="flag flag-h"');
-    expect(over).toContain('<b class="h"');
-    const inside = metricsRow(overviewOf(withPages([pass('/a', 375, vitals(2500))])), '/a');
-    expect(inside).not.toContain('flag-h');
-    expect(inside).not.toContain('<b class="h"');
-    expect(inside).toContain('<td class="n">2.5 s</td>');
+    [[slow('slow-load', 'fail')], 'fail'],
+    [[slow('slow-request', 'warn')], 'warn'],
+    [[slow('slow-request', 'warn'), slow('slow-load', 'fail')], 'fail'], // the worse band wins
+  ] as const)('of %# has the band %s', (findings, band) => {
+    expect(healthBlock(ctxOf(report([...findings])))).toContain(`data-part="speed" data-band="${band}"`);
   });
 
-  it('shows the worst width of a route, and flags a weight over the configured limit', () => {
-    const r = withPages([pass('/a', 375, vitals(1000)), pass('/a', 1440, vitals(1500))]);
-    const extras: ReportExtras = {
-      network: { pages: [networkPage('/a', 375, { transferBytes: 1_000_000 }), networkPage('/a', 1440, { transferBytes: 4_000_000 })], notAnalyzed: [] },
-      perf: { heavyPageKb: 3072, gateBudgets: false },
+  it('is ok, and names the slowest page load in seconds, when a page has a load time and nothing is slow', () => {
+    const html = healthBlock(ctxOf(report([], { pages: loaded([752, 1859]) })));
+    expect(html).toContain('data-part="speed" data-band="ok"');
+    expect(textOf(html)).toContain(COPY.overview.speedOk('1.9 s'));
+  });
+
+  it('has no band and says not measured when no page pass has a load time (control for the row above)', () => {
+    const html = healthBlock(ctxOf(report([])));
+    expect(html).toContain('data-part="speed">');
+    expect(html).not.toContain('data-band');
+    expect(textOf(html)).toContain(COPY.overview.speedNone);
+  });
+
+  it('names the slowest request when there is no page load time and the extras have requests', () => {
+    const slowest = { method: 'GET', path: '/api/a', ms: 2500 };
+    const extras: ReportExtras = { network: { pages: [networkPage('/products', 375, { slowest: [slowest] })], notAnalyzed: [] } };
+    const html = healthBlock(ctxOf(report([]), extras));
+    expect(html).not.toContain('data-band');
+    expect(textOf(html)).toContain(COPY.overview.speedRequestOnly('2.5 s'));
+  });
+
+  it('a fail says how many, how slow and over which limit', () => {
+    expect(textOf(healthBlock(ctxOf(report([slow('slow-load', 'fail')]))))).toContain(COPY.overview.speedFail(1, '12.4 s', '10 s'));
+  });
+
+  it('a warn says how many, how slow and over which limit, and that it does not fail the run', () => {
+    const text = textOf(healthBlock(ctxOf(report([slow('slow-request', 'warn'), slow('slow-request', 'warn', { id: 'w2' })]))));
+    expect(text).toContain(COPY.overview.speedWarn(2, '6.2 s', '5 s'));
+    expect(text).toContain('over 5 s (worst 6.2 s). This does not fail the run.');
+  });
+
+  // perf.slowWarnMs and perf.slowFailMs are config: the limits in the sentence are the ones the findings carry (B1)
+  describe('with limits set in the config', () => {
+    const limited = (ruleId: 'slow-load' | 'slow-request', band: 'warn' | 'fail', actual: number, threshold: number, over: Partial<Finding> = {}): Finding =>
+      slow(ruleId, band, { details: { ruleId, band, actual, threshold, unit: 'ms' }, ...over });
+    /** The text of the speed line alone: its `<li>` ends where the AI line begins. */
+    const speedText = (findings: Finding[]): string => {
+      const html = healthBlock(ctxOf(report(findings)));
+      const start = html.indexOf('<li data-part="speed"');
+      return textOf(html.slice(start, html.indexOf('</li>', start)));
     };
-    const row = metricsRow(overviewOf(r, extras), '/a');
-    expect(row).toContain('<td class="n">1.5 s</td>');
-    expect(row).toContain(`<td class="n">3.8 MB</td><td class="f">${flagBox('H', 'above the reference range')}</td>`);
-  });
 
-  it('a route with no network summary says its transfer was not recorded, never 0', () => {
-    const html = overviewOf(report());
-    expect(html).toContain('<td class="b"></td><td class="n muted">not recorded</td><td class="f"></td>');
-    expect(html).not.toContain('0 KB');
-    // control: the LCP of the same row is shown
-    expect(html).toContain('<td class="n">120 ms</td>');
-  });
-
-  it('a metric with no source has a value and no band', () => {
-    const extras: ReportExtras = { network: { pages: [networkPage('/products', 375, { requests: 31, transferBytes: null })], notAnalyzed: [] } };
-    const row = metricsRow(overviewOf(report(), extras), '/products');
-    expect(row).toContain('<td class="b"></td><td class="n">31</td><td class="f"></td>');
-    // a null size is not recorded either
-    expect(row).toContain('<td class="b"></td><td class="n muted">not recorded</td><td class="f"></td>');
-  });
-
-  it('a null LCP reads not measured', () => {
-    const row = metricsRow(overviewOf(withPages([pass('/a', 375, vitals(null))])), '/a');
-    expect(row).toContain('<td class="b"></td><td class="n muted">not measured</td>');
-    expect(row).not.toContain('>0 ms<');
-  });
-
-  describe('the reference in the heading', () => {
-    const two = (budget?: number): { r: Report; extras: ReportExtras } => ({
-      r: withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900))]),
-      extras: budget === undefined ? {} : { specs: [{ route: '/a', budgets: { lcpMs: budget } }] },
+    it('a warn names the warn limit of the config, not 5 s', () => {
+      const text = speedText([limited('slow-request', 'warn', 3_000, 2_000)]);
+      expect(text).toContain('over 2 s (worst 3.0 s)');
+      expect(text).not.toContain('5 s');
     });
 
-    it('carries the range that every row shares, and where it comes from', () => {
-      const { r, extras } = two();
-      const html = overviewOf(r, extras);
-      // successor of `LCP (ref 0-2.5 s)`: the source moved from the rows into the heading
-      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-2.5 s, cwv)</th>');
-      expect(panelBody(html, 'page-metrics')).not.toContain('<small>ref');
-      const both = overviewOf(r, { specs: [{ route: '/a', budgets: { lcpMs: 1000 } }, { route: '/b', budgets: { lcpMs: 1000 } }] });
-      expect(both).toContain('<th scope="col" colspan="3">LCP (ref 0-1.0 s, budget)</th>');
-      expect(panelBody(both, 'page-metrics')).not.toContain('<small>ref');
+    it('a fail names the fail limit of the config, not 10 s', () => {
+      const text = speedText([limited('slow-load', 'fail', 4_500, 4_000)]);
+      expect(text).toContain('over 4 s (worst 4.5 s). This fails the run.');
+      expect(text).not.toContain('10 s');
     });
 
-    it('puts the most common range in the heading and a note only on the rows that differ', () => {
-      const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(900))]);
-      const html = overviewOf(r, { specs: [{ route: '/b', budgets: { lcpMs: 1000 } }] });
-      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-2.5 s, cwv)</th>');
-      expect(metricsRow(html, '/b')).toContain('<td class="n">900 ms<small>ref 0-1.0 s (budget)</small></td>');
-      // control: the rows on the heading's range carry no note
-      expect(metricsRow(html, '/a')).toContain('<td class="n">900 ms</td>');
-      expect(metricsRow(html, '/c')).toContain('<td class="n">900 ms</td>');
-      expect(panelBody(html, 'page-metrics').match(/<small>ref/g)).toHaveLength(1);
+    it('a limit that is not a whole number of seconds is said as written in the config', () => {
+      expect(speedText([limited('slow-request', 'warn', 3_000, 2_500)])).toContain('over 2.5 s (worst 3.0 s)');
+      expect(speedText([limited('slow-request', 'warn', 900, 800)])).toContain('over 800 ms (worst 900 ms)');
     });
 
-    it('breaks a tie by the first row in the listed order', () => {
-      // successor of `leaves the heading plain when the rows differ`: one row cannot outvote the other, so the first one names the heading
-      const { r, extras } = two(1000);
-      const html = overviewOf(r, extras);
-      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-1.0 s, budget)</th>');
-      expect(metricsRow(html, '/a')).toContain('<td class="n">900 ms</td>');
-      expect(metricsRow(html, '/b')).toContain('<td class="n">900 ms<small>ref 0-2.5 s (cwv)</small></td>');
+    it('with warnings under two limits, the sentence names the lowest, which every one of them is over', () => {
+      const text = speedText([limited('slow-request', 'warn', 6_200, 5_000), limited('slow-request', 'warn', 12_000, 10_000, { id: 'pending', details: { ruleId: 'slow-request', band: 'warn', pending: true, actual: 12_000, threshold: 10_000, unit: 'ms' } })]);
+      expect(text).toContain('2 pages or requests over 5 s (worst 12.0 s)');
     });
 
-    it('has a plain heading for a metric no row has a source for', () => {
-      const html = overviewOf(report());
-      expect(html).toContain('<th scope="col" colspan="3">Requests</th>');
+    it('a request from another site that is over the fail limit warns, and the line does not say nothing is over it', () => {
+      // perf-audits.ts: another site past slowFailMs still only warns, with the warn limit as its threshold
+      const text = speedText([limited('slow-request', 'warn', 12_000, 5_000)]);
+      expect(text).toContain('over 5 s (worst 12.0 s)');
+      expect(text).not.toMatch(/nothing is over/i);
+      expect(text).toContain('This does not fail the run.');
     });
 
-    it('says "no range" on a row with a value and no range under a heading that has one', () => {
-      const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(900))]);
-      const html = overviewOf(r, { specs: [{ route: '/a', budgets: { requests: 40 } }, { route: '/b', budgets: { requests: 40 } }], network: { pages: [networkPage('/a', 375), networkPage('/b', 375), networkPage('/c', 375, { requests: 60 })], notAnalyzed: [] } });
-      expect(html).toContain('<th scope="col" colspan="3">Requests (ref 0-40, budget)</th>');
-      expect(metricsRow(html, '/c')).toContain('<td class="n">60<small>no range</small></td>');
-      // control: the rows on the heading's range carry no note
-      expect(metricsRow(html, '/a')).toContain('<td class="n">31</td>');
-      expect(metricsRow(html, '/b')).toContain('<td class="n">31</td>');
-      // control: a row with no value says what is missing, not "no range"
-      const missing = overviewOf(r, { specs: [{ route: '/a', budgets: { requests: 40 } }, { route: '/b', budgets: { requests: 40 } }], network: { pages: [networkPage('/a', 375), networkPage('/b', 375)], notAnalyzed: [] } });
-      expect(metricsRow(missing, '/c')).not.toContain('no range');
-    });
-
-    it('keeps a row\'s own range after "not measured" when it differs from the heading', () => {
-      const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(null))]);
-      const html = overviewOf(r, { specs: [{ route: '/c', budgets: { lcpMs: 1000 } }] });
-      expect(html).toContain('<th scope="col" colspan="3">LCP (ref 0-2.5 s, cwv)</th>');
-      expect(metricsRow(html, '/c')).toContain('<td class="n muted">not measured<small>ref 0-1.0 s (budget)</small></td>');
-    });
-
-    it('keeps a plain heading when most rows have no range, and the one row with a range names it', () => {
-      const r = withPages([pass('/a', 375, vitals(900)), pass('/b', 375, vitals(900)), pass('/c', 375, vitals(900))]);
-      const html = overviewOf(r, { specs: [{ route: '/a', budgets: { requests: 40 } }], network: { pages: ['/a', '/b', '/c'].map((route) => networkPage(route, 375)), notAnalyzed: [] } });
-      expect(html).toContain('<th scope="col" colspan="3">Requests</th>');
-      expect(metricsRow(html, '/a')).toContain('<td class="n">31<small>ref 0-40 (budget)</small></td>');
-      // control: a row with no range keeps its value and has no note
-      expect(metricsRow(html, '/b')).toContain('<td class="b"></td><td class="n">31</td><td class="f"></td>');
+    it('a finding with no stored limit still reads as a sentence, with no limit in it', () => {
+      const text = speedText([slow('slow-request', 'warn', { details: { ruleId: 'slow-request', band: 'warn', actual: 6_200, unit: 'ms' } })]);
+      expect(text).toContain('1 page or request (worst 6.2 s). This does not fail the run.');
+      expect(text).not.toMatch(/\b(NaN|undefined|null)\b/);
     });
   });
 
-  it('lists 12 routes, flagged ones first, and counts the rest', () => {
-    const pages = Array.from({ length: 15 }, (_, i) => pass(`/r${i}`, 375, vitals(i === 14 ? 3000 : 1000)));
-    const html = overviewOf(withPages(pages));
-    const listed = metricsRoutes(html);
-    expect(listed).toHaveLength(12);
-    expect(listed[0]).toBe('/r14');
-    expect(listed.slice(1)).toEqual(Array.from({ length: 11 }, (_, i) => `/r${i}`));
-    expect(panelBody(html, 'page-metrics')).toContain('<p class="muted">and 3 more routes in <a href="#routes">Routes</a>.</p>');
-    expect(html).toContain('<h2 id="h-page-metrics">Page metrics <span>15 routes, worst of 1 width</span></h2>');
-    // control: 12 routes need no such line
-    const twelve = overviewOf(withPages(pages.slice(0, 12)));
-    expect(metricsRoutes(twelve)).toHaveLength(12);
-    expect(twelve).not.toContain('more route');
-    // control: 13 routes say "1 more route"
-    expect(panelBody(overviewOf(withPages(pages.slice(0, 13))), 'page-metrics')).toContain('and 1 more route in <a href="#routes">Routes</a>.');
-  });
-
-  it('puts the route with more flags before one with fewer, then keeps report order', () => {
-    const pages = [pass('/plain', 375, vitals(100)), pass('/one', 375, vitals(3000)), pass('/two', 375, vitals(3000)), pass('/also-plain', 375, vitals(100))];
-    const extras: ReportExtras = { network: { pages: [networkPage('/two', 375, { transferBytes: 9_000_000 })], notAnalyzed: [] }, perf: { heavyPageKb: 3072, gateBudgets: false } };
-    expect(metricsRoutes(overviewOf(withPages(pages), extras))).toEqual(['/two', '/one', '/plain', '/also-plain']);
-  });
-
-  it('links a route to the findings of that route, escaped', () => {
-    const html = overviewOf(withPages([pass('/a"b<i>', 375, vitals(100))]));
-    expect(html).toContain('<th scope="row"><a href="#findings" data-route="/a&quot;b&lt;i&gt;"><code>/a&quot;b&lt;i&gt;</code></a></th>');
-    expect(html).not.toContain('<i>');
-  });
-
-  it('says so when the run has no page pass', () => {
-    const html = overviewOf(withPages([]));
-    expect(panelBody(html, 'page-metrics')).toBe('<p>No page passes in this run.</p>');
+  it('ignores a slow finding that is suppressed', () => {
+    expect(healthBlock(ctxOf(report([slow('slow-load', 'fail', { status: 'suppressed', gating: false })])))).not.toContain('data-band="fail"');
   });
 });
 
-describe('the layout and the run totals', () => {
-  it('holds the gating results and the metrics in two columns', () => {
-    const html = overviewOf(report());
-    expect(html).toContain('<div class="cols"><div><section aria-labelledby="h-gating-results">');
-    expect(html).toContain('</div><div><section aria-labelledby="h-page-metrics">');
-    expect(html.indexOf('h-gating-results')).toBeLessThan(html.indexOf('class="legend"'));
-    expect(html.indexOf('class="legend"')).toBeLessThan(html.indexOf('h-page-metrics'));
-    expect(html.indexOf('h-page-metrics')).toBeLessThan(html.indexOf('h-run-totals'));
+describe('the AI line', () => {
+  const coverage = {
+    offered: [{ route: '/a', urls: ['http://localhost:3100/a'] }, { route: '/b', urls: ['http://localhost:3100/b'] }],
+    widths: [375], runWidths: [375], notReviewable: [], leftOut: [], leftOutMore: 0,
+  };
+  const reviewed = (over: object = {}): Partial<Report> => ({ review: { reviewer: { model: 'm' }, ingestedAt: T, kind: 'pages', findings: [], ...over } });
+  const suggestion = { route: '/a', category: 'wording', severity: 'low', confidence: 'medium', title: 'Odd label', detail: 'The label reads oddly.', evidence: 'screenshot' } as const;
+  const lineOf = (r: Report): string => textOf(partOf(healthBlock(ctxOf(r)), 'ai-line'));
+
+  it.each([
+    [{}, 'not-recorded'],
+    [{ reviewStatus: { state: 'not-run', reason: 'declined', recordedAt: T } }, 'not-run'],
+    [reviewed(), 'ran-empty'],
+    [reviewed({ findings: [suggestion] }), 'ran'],
+    [reviewed({ kind: 'judge-only' }), 'judge-only'],
+  ] as const)('says the state %#: %s', (over, state) => {
+    expect(healthBlock(ctxOf(report([], over)))).toContain(`data-part="ai-line" data-state="${state}"`);
   });
 
-  it('the run totals keep the old summary texts', () => {
-    const base = report([finding()]);
-    const r = exitWith(base, 1, {
-      modelCalls: 3, costUsd: 0.1 + 0.2, flows: { passed: 1, healed: 0, failed: 2, skipped: 0 }, judgments: { pass: 0, fail: 3, unsure: 0, skipped: 0 },
-      findings: 7, gating: 5, new: 5, baseline: 1, suppressed: 1, pages: 3,
-    });
-    const body = panelBody(overviewOf(r), 'run-totals');
-    expect(body).toContain('<p class="by-check">By check: <span class="fig">overflow 1</span></p>');
-    expect(body).toContain('<dt>Mode</dt><dd>crawl</dd>');
-    expect(body).toContain('<dt>Pages</dt><dd>3</dd>');
-    expect(body).toContain('<dt>Findings</dt><dd>7 (5 gating, 5 new, 1 baseline, 1 suppressed)</dd>');
-    expect(body).toContain('<dt>Flows</dt><dd>1 passed, 0 healed, 2 failed, 0 skipped</dd>');
-    expect(body).toContain('<dt>Model</dt><dd>3 calls, $0.3000</dd>');
-    expect(body).not.toContain('0.30000000000000004');
-    expect(body).toContain('<dt>Judgments</dt><dd>0 pass, 3 fail, 0 unsure, 0 skipped (advisory)</dd>');
-    expect(body).toContain('<dl class="totals">');
-    // the header holds these, so the totals do not repeat them
-    for (const label of ['Base URL', 'Started', 'Duration', 'Exit code']) expect(body).not.toContain(`<dt>${label}</dt>`);
-  });
-
-  it('counts the findings by check, largest count first, then by name, and never a suppressed one', () => {
-    const at = (i: number, source: Finding['source'], over: Partial<Finding> = {}): Finding => finding({ id: `c${i}`, groupKey: `k${i}`, source, ...over });
-    const r = report([at(0, 'perf'), at(1, 'console'), at(2, 'console'), at(3, 'a11y'), at(4, 'overflow', { status: 'suppressed', gating: false })]);
-    expect(panelBody(overviewOf(r), 'run-totals')).toContain('<p class="by-check">By check: <span class="fig">console 2 · a11y 1 · perf 1</span></p>');
-    expect(panelBody(overviewOf(report([])), 'run-totals')).toContain('<p class="by-check">No findings.</p>');
-  });
-
-  it('keeps Warnings, New routes and Impact when the report has them, and omits them otherwise', () => {
-    const base = report([], { warnings: ['network did not go idle'], newRoutes: ['/pricing'] });
-    const html = overviewOf({ ...base, impact: { affected: ['checkout'], reason: { checkout: ['src/a.ts'] }, escalated: false, escalations: [], changedFiles: [], ignoredFiles: [], newRoutes: [], warnings: [] } });
-    expect(html).toContain('<h2 id="h-warnings">Warnings</h2><ul><li>network did not go idle</li></ul>');
-    expect(html).toContain('<h2 id="h-new-routes">New routes</h2><ul><li><code>/pricing</code></li></ul>');
-    expect(html).toContain('>Impact</h2>');
-    const none = overviewOf(report([]));
-    for (const title of ['Warnings', 'New routes', 'Impact']) expect(none).not.toContain(`>${title}</h2>`);
+  it.each([
+    [{}, COPY.ai.notRecorded],
+    [{ reviewStatus: { state: 'not-run', reason: 'unattended', recordedAt: T } }, COPY.ai.notRun('unattended')],
+    [{ reviewStatus: { state: 'not-run', reason: 'declined', recordedAt: T } }, COPY.ai.notRun('declined')],
+    [reviewed({ kind: 'judge-only' }), COPY.ai.judgeOnly],
+    [reviewed({ findings: [suggestion] }), COPY.ai.lineNoCoverage(1)],
+    [reviewed({ findings: [suggestion], coverage: { ...coverage, reviewed: [{ route: '/a' }] } }), COPY.ai.lineRan(1, 2, 1)],
+    [reviewed({ findings: [suggestion], coverage }), COPY.ai.lineRanPack(2, 1)], // the reviewer gave no list: only what the pack held is said
+    [reviewed({ coverage: { ...coverage, reviewed: [{ route: '/a' }, { route: '/b' }] } }), COPY.ai.lineRanEmpty(2, 2)],
+    [reviewed({ coverage }), COPY.ai.lineRanEmptyPack(2)],
+  ] as const)('writes the sentence of case %#', (over, sentence) => {
+    expect(lineOf(report([], over))).toContain(sentence);
   });
 });
 
-describe('a green run with advisory findings', () => {
-  it('has no gating flag and no failing verdict', () => {
-    const advisory = Array.from({ length: 3 }, (_, i) => perfFinding({ id: `a${i}`, groupKey: `k${i}`, route: `/r${i}`, details: { ruleId: 'large-js' } }));
-    const green = renderHtml(report(advisory));
-    // the stylesheet names both selectors on every page, so the oracle is the attribute
-    expect(green).not.toContain('class="flag flag-c"');
-    expect(green).not.toContain('class="verdict verdict-fail"');
-    expect(green).toContain('class="verdict verdict-pass"');
-    // control: a page that gates has both
-    const red = renderHtml(report());
-    expect(red).toContain('class="flag flag-c"');
-    expect(red).toContain('class="verdict verdict-fail"');
+describe('the dirty mark and the run details (p6)', () => {
+  const gitFacts = { commit: 'a1b2c3d4'.padEnd(40, '0'), branch: 'main', dirty: true, changedFiles: 3 };
+
+  it('a dirty run has the dirty mark in the health block and the commit, branch and dirty rows in the run details', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: gitFacts, app: { version: '1.4.2', source: 'package.json' } } }));
+    expect(partsOf(healthBlock(ctx))).toContain('dirty');
+    expect(textOf(healthBlock(ctx))).toContain(COPY.run.dirty(3));
+    const facts = dataValues(runDetails(ctx), 'fact');
+    for (const fact of ['commit', 'branch', 'dirty', 'app-version', 'tool']) expect(facts, fact).toContain(fact);
+    expect(textOf(runDetails(ctx))).toContain(COPY.run.commit('a1b2c3d', 'main'));
+  });
+
+  it('puts the provenance rows in the order of the contract, after the sign-in row', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, crawlAuth: 'user', git: gitFacts, app: { version: '1.4.2', source: 'package.json' } } }));
+    expect(dataValues(runDetails(ctx), 'fact').slice(-6)).toEqual(['crawl-auth', 'commit', 'branch', 'dirty', 'app-version', 'tool']);
+  });
+
+  it('the commit row holds the whole commit in a title', () => {
+    expect(runDetails(ctxOf(report([], { run: { ...baseRun, git: gitFacts } })))).toContain(`title="${gitFacts.commit}"`);
+  });
+
+  it('a clean run has no dirty mark and no dirty row (control)', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: false, changedFiles: 0 } } }));
+    expect(partsOf(healthBlock(ctx))).not.toContain('dirty');
+    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('dirty');
+  });
+
+  it.each(['timeout', 'error', 'index-flags', 'filters'] as const)('a run whose uncommitted changes were not read (%s) shows the commit and the branch, says so, and has no dirty mark', (reason) => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: null, changedFiles: null }, gitReason: reason } }));
+    expect(partsOf(healthBlock(ctx))).not.toContain('dirty');
+    expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['commit', 'branch', 'dirty', 'git-unknown'].includes(f))).toEqual(['commit', 'branch', 'dirty']);
+    const text = textOf(runDetails(ctx));
+    expect(text).toContain(COPY.run.commit('a1b2c3d', 'main'));
+    expect(text).toContain(COPY.run.dirtyUnknown(reason));
+    expect(text).not.toContain(COPY.run.dirty(null));
+    expect(text).not.toMatch(/\b(null|undefined)\b/);
+  });
+
+  it('a report that says dirty: null and gives no reason still has the row, with no placeholder in it', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: null, changedFiles: null } } }));
+    expect(textOf(runDetails(ctx))).toContain(COPY.run.dirtyUnknown(undefined));
+    expect(textOf(runDetails(ctx))).not.toMatch(/\b(null|undefined)\b/);
+  });
+
+  it('a detached HEAD has a commit row and no branch row', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, branch: null, dirty: false, changedFiles: 0 } } }));
+    expect(dataValues(runDetails(ctx), 'fact')).toContain('commit');
+    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('branch');
+    expect(textOf(runDetails(ctx))).toContain(COPY.run.commit('a1b2c3d', null));
+  });
+
+  it('the tool row names the version of the smokejumper that made the run', () => {
+    expect(textOf(runDetails(ctxOf(report([], { tool: { name: 'smokejumper', version: '9.8.7' } }))))).toContain(COPY.run.tool('9.8.7'));
+  });
+
+  it('a run outside a git repository says why and has no commit row or mark', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: null, gitReason: 'not-a-repo' } }));
+    expect(dataValues(runDetails(ctx), 'fact')).toContain('git-unknown');
+    expect(dataValues(runDetails(ctx), 'fact')).not.toContain('commit');
+    expect(textOf(runDetails(ctx))).toContain(COPY.run.gitUnknown('not-a-repo'));
+    expect(partsOf(healthBlock(ctx))).not.toContain('dirty');
+  });
+
+  it('a 0.2 report has none of the provenance rows and no dirty mark', () => {
+    const facts = dataValues(runDetails(ctxOf(report())), 'fact');
+    for (const fact of ['commit', 'branch', 'dirty', 'git-unknown', 'app-version']) expect(facts, fact).not.toContain(fact);
+  });
+
+  it('a version the AI review read from the page says it is not verified', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, app: { version: '2.14.0', source: 'ai' } } }));
+    expect(textOf(runDetails(ctx))).toContain(COPY.run.app('2.14.0', 'ai'));
+  });
+
+  it('a hostile branch name is text', () => {
+    const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, branch: ['<img src=x ', 'onerror=1>'].join('') } } }));
+    expect(runDetails(ctx)).not.toContain('<img');
+    expect(textOf(runDetails(ctx))).toContain('<img src=x onerror=1>');
+  });
+
+  it('names the crawl sign-in only when there was one', () => {
+    expect(textOf(runDetails(ctxOf(report([], { run: { ...baseRun, crawlAuth: 'user' } }))))).toContain(COPY.run.crawlAuth('user'));
+    expect(dataValues(runDetails(ctxOf(report())), 'fact')).not.toContain('crawl-auth');
+  });
+
+  it('has the start, the duration, the address, the mode and the screen sizes first', () => {
+    const facts = dataValues(runDetails(ctxOf(report())), 'fact');
+    expect(facts.slice(0, 5)).toEqual(['started', 'duration', 'base-url', 'mode', 'widths']);
+    expect(textOf(runDetails(ctxOf(report())))).toContain('2026-12-03 12:00 UTC');
+  });
+
+  it('a green run with a dirty tree still has no must-fix mark', () => {
+    const html = overviewOf(report([finding({ gating: false, severity: 'low' })], { run: { ...baseRun, git: gitFacts } }));
+    expect(dataValues(html, 'verdict')).toEqual(['pass']);
+    expect(dataValues(html, 'level')).not.toContain('must');
+    expect(partsOf(html)).toContain('dirty');
+  });
+});
+
+describe('the fix list', () => {
+  it('shows the pick\'s number of fixes, most severe first, and links to the rest', () => {
+    const findings = [mustFix({ id: 'a', severity: 'medium' }), ...times(6, (i) => mustFix({ id: `h${i}`, severity: 'high' })), mustFix({ id: 'c', severity: 'critical' })];
+    const html = fixList(ctxOf(report(findings)));
+    const shown = dataValues(html, 'fix');
+    expect(shown).toHaveLength(THEME.layout.fixesShown);
+    expect(shown[0]).toBe('c');
+    expect(html).toContain('href="#findings?level=must"');
+    expect(textOf(html)).toContain(COPY.overview.fixRest(8 - THEME.layout.fixesShown));
+  });
+
+  it('orders equal severity by the number of routes, then by id', () => {
+    const wide = 'w'.repeat(64);
+    const findings = [
+      mustFix({ id: 'b', severity: 'high', route: '/x' }),
+      mustFix({ id: 'a', severity: 'high', route: '/y' }),
+      mustFix({ id: 'w1', severity: 'high', route: '/p', groupKey: wide }),
+      mustFix({ id: 'w2', severity: 'high', route: '/q', groupKey: wide }),
+    ];
+    expect(dataValues(fixList(ctxOf(report(findings))), 'fix')).toEqual(['w1', 'a', 'b']);
+  });
+
+  it('a list that fits has no link to the rest (control)', () => {
+    expect(fixList(ctxOf(report([mustFix()])))).not.toContain('href="#findings?level=must"');
+  });
+
+  it('every fix says what to do, and where', () => {
+    const html = fixList(ctxOf(report([mustFix({ source: 'overflow' })])));
+    expect(textOf(html)).toContain(whatToDo('overflow'));
+    expect(textOf(html)).toContain('/products');
+  });
+
+  it('is one item per group, linked to the finding of the group\'s first member', () => {
+    const shared = 'g'.repeat(64);
+    const html = fixList(ctxOf(report([mustFix({ id: 'first', groupKey: shared, route: '/a' }), mustFix({ id: 'second', groupKey: shared, route: '/b' })])));
+    expect(dataValues(html, 'fix')).toEqual(['first']);
+    expect(html).toContain('href="#finding-first"');
+    expect(html).not.toContain('finding-second');
+  });
+
+  it('a group over several routes names the first route and the number of routes, and no URL count of its own', () => {
+    const shared = 'g'.repeat(64);
+    const members = ['/a', '/b', '/c'].map((route, i) => mustFix({ id: `m${i}`, groupKey: shared, route, url: `http://localhost:3100${route}` }));
+    const text = textOf(fixList(ctxOf(report(members))));
+    expect(text).toContain('/a seen on 3 routes');
+    expect(text).not.toMatch(/\d+ URLs?\)/);
+  });
+
+  it('says how many URLs a pattern route stands for', () => {
+    const urls = Array.from({ length: 8 }, (_, i) => `http://localhost:3100/p/${i}`);
+    const html = fixList(ctxOf(report([mustFix({ route: '/[[...path]]', url: urls[0]!, urls })])));
+    expect(textOf(html)).toContain(COPY.overview.whereUrls('/[[...path]]', 8));
+  });
+
+  it('on a pass lists the Should fix findings under the title Suggestions, and leaves out what is only worth a look', () => {
+    const html = fixList(ctxOf(report([finding({ id: 's', gating: false, severity: 'high' }), finding({ id: 'l', gating: false, severity: 'low' })])));
+    expect(html).toContain('data-list="suggestions"');
+    expect(textOf(html)).toContain(COPY.overview.fixTitleSuggestions);
+    expect(dataValues(html, 'fix')).toEqual(['s']);
+  });
+
+  it('on a fail is titled Fix these first, has no suggestions list, and leaves out the Should fix findings (control)', () => {
+    const html = fixList(ctxOf(report([mustFix({ id: 'm' }), finding({ id: 's', gating: false, severity: 'high' })])));
+    expect(html).not.toContain('data-list');
+    expect(textOf(html)).toContain(COPY.overview.fixTitle);
+    expect(dataValues(html, 'fix')).toEqual(['m']);
+  });
+
+  it.each([
+    ['no finding', report([])],
+    ['only findings worth a look', report([finding({ gating: false, severity: 'low' })])],
+  ])('with %s there is the all-clear and no list', (_label, r) => {
+    const html = fixList(ctxOf(r));
+    expect(partsOf(html)).toEqual(['all-clear']);
+    expect(textOf(html)).toContain(COPY.overview.allClear);
+  });
+
+  it('shows the route as text', () => {
+    const html = fixList(ctxOf(report([mustFix({ route: '<img src=x onerror=1>' })])));
+    expect(html).not.toContain('<img');
+    expect(textOf(html)).toContain('<img src=x onerror=1>');
+  });
+
+  it('a green run has no must-fix mark and still shows the secret callout', () => {
+    const html = overviewOf(report([secretFinding(), finding({ gating: false, severity: 'low' })]));
+    expect(dataValues(html, 'verdict')).toEqual(['pass']);
+    expect(dataValues(html, 'level')).not.toContain('must');
+    expect(partsOf(html)).toContain('secret-callout');
+  });
+});
+
+describe('criticality of a route (D336)', () => {
+  const specs: RouteSpecFacts[] = [{ route: '/checkout', criticality: 'high' }, { route: '/about', criticality: 'low' }];
+
+  it('among equally severe fixes the one on a high-criticality route comes first, and both carry their chip', () => {
+    const findings = [mustFix({ id: 'a', severity: 'high', route: '/about' }), mustFix({ id: 'b', severity: 'high', route: '/checkout' })];
+    const html = fixList(ctxOf(report(findings), { specs }));
+    expect(dataValues(html, 'fix')).toEqual(['b', 'a']);
+    expect(dataValues(html, 'criticality')).toEqual(['high', 'low']);
+    expect(textOf(html)).toContain(COPY.specs.criticality.high);
+  });
+
+  it('severity still comes before criticality', () => {
+    const findings = [mustFix({ id: 'b', severity: 'high', route: '/checkout' }), mustFix({ id: 'c', severity: 'critical', route: '/about' })];
+    expect(dataValues(fixList(ctxOf(report(findings), { specs })), 'fix')).toEqual(['c', 'b']);
+  });
+
+  it('a group takes the criticality of its most critical route', () => {
+    const shared = 'z'.repeat(64);
+    const findings = [
+      mustFix({ id: 'plain', severity: 'high', route: '/plain' }),
+      mustFix({ id: 'g1', severity: 'high', route: '/about', groupKey: shared }),
+      mustFix({ id: 'g2', severity: 'high', route: '/checkout', groupKey: shared }),
+    ];
+    const html = fixList(ctxOf(report(findings), { specs }));
+    expect(dataValues(html, 'fix')).toEqual(['g1', 'plain']); // two routes beat one; and the group's chip is the highest of its routes
+    expect(dataValues(html, 'criticality')).toEqual(['high']);
+  });
+
+  it('with no spec facts the fix list has no criticality chip (control)', () => {
+    expect(dataValues(fixList(ctxOf(report([mustFix({ route: '/checkout' })]))), 'criticality')).toEqual([]);
+  });
+
+  it('a route of normal criticality, or with no fact, has no chip', () => {
+    const facts: RouteSpecFacts[] = [{ route: '/products', criticality: 'normal' }];
+    expect(dataValues(fixList(ctxOf(report([mustFix()]), { specs: facts })), 'criticality')).toEqual([]);
+    expect(dataValues(fixList(ctxOf(report([mustFix({ route: '/unknown' })]), { specs })), 'criticality')).toEqual([]);
+  });
+});
+
+describe('the counts by kind and by route', () => {
+  const asks = (html: string, name: string): string => partOf(html, name);
+
+  it('count and never list: a row per category with a finding, a count per level, a link to the category', () => {
+    const html = kindTable(ctxOf(report([finding({ source: 'a11y', gating: true }), finding({ source: 'a11y', gating: true }), finding({ source: 'console' })])));
+    expect(dataValues(html, 'category')).toEqual(['a11y', 'errors']);
+    expect(dataValues(html, 'finding')).toEqual([]);
+    expect(html).toContain('href="#findings?cat=a11y"');
+    expect(html).toContain('href="#findings?cat=errors"');
+    expect(textOf(asks(html, 'by-kind'))).toContain('2'); // two a11y problems that must be fixed
+  });
+
+  it('only the levels that have a finding have a column, so a green run has no Must fix mark', () => {
+    const html = kindTable(ctxOf(report([secretFinding(), finding({ id: 'l', gating: false, severity: 'low' })])));
+    expect(dataValues(html, 'level').filter((l, i, all) => all.indexOf(l) === i).sort()).toEqual(['look', 'should']);
+  });
+
+  it('a suppressed finding is counted nowhere', () => {
+    expect(kindTable(ctxOf(report([finding({ status: 'suppressed', gating: false })])))).toBe('');
+  });
+
+  it('with no finding there is neither table', () => {
+    expect(kindTable(ctxOf(report([])))).toBe('');
+  });
+
+  it('by route, the route with more findings comes first, then the more critical one', () => {
+    const specs: RouteSpecFacts[] = [{ route: '/checkout', criticality: 'high' }, { route: '/about', criticality: 'low' }];
+    const findings = [
+      finding({ id: 'a1', route: '/about', groupKey: 'a1' }),
+      finding({ id: 'p1', route: '/plain', groupKey: 'p1' }),
+      finding({ id: 'c1', route: '/checkout', groupKey: 'c1' }),
+      finding({ id: 'm1', route: '/many', groupKey: 'm1' }),
+      finding({ id: 'm2', route: '/many', groupKey: 'm2' }),
+    ];
+    const html = asks(kindTable(ctxOf(report(findings), { specs })), 'by-route');
+    const text = textOf(html);
+    const order = ['/many', '/checkout', '/plain', '/about'].map((route) => text.indexOf(route));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+    expect(dataValues(html, 'criticality')).toEqual(['high', 'low']);
+  });
+
+  it('by route lists at most the routes of the Overview, and links each to its findings', () => {
+    const findings = times(OVERVIEW_ROUTES + 3, (i) => finding({ id: `r${i}`, groupKey: `r${i}`, route: `/r${i}` }));
+    const html = asks(kindTable(ctxOf(report(findings))), 'by-route');
+    expect(html.match(/href="#findings\?route=/g)).toHaveLength(OVERVIEW_ROUTES);
+    expect(html).toContain('href="#findings?route=%2Fr0"');
+  });
+
+  it('by route holds no category row of its own', () => {
+    const html = kindTable(ctxOf(report([finding({ source: 'a11y' })])));
+    expect(dataValues(html.slice(html.indexOf('data-part="by-route"')), 'category')).toEqual([]);
+  });
+});
+
+describe('the secret callout', () => {
+  it('is on a run with a leaked secret and says where', () => {
+    const html = secretCallout(ctxOf(report([secretFinding()])));
+    expect(partsOf(html)).toEqual(['secret-callout']);
+    expect(textOf(html)).toContain(COPY.overview.secretTitle);
+    expect(textOf(html)).toContain(COPY.overview.secretWhat['secret-in-page']);
+    expect(html).toContain('href="#finding-secret1"');
+    expect(textOf(html)).toContain(COPY.overview.secretLink);
+  });
+
+  it('counts the secrets in its heading and its link when there are several', () => {
+    const html = secretCallout(ctxOf(report([secretFinding(), secretFinding({ id: 'secret2', details: { ruleId: 'secret-in-url' } })])));
+    expect(textOf(html)).toContain(COPY.overview.secretTitleMany(2));
+    expect(textOf(html)).toContain(COPY.overview.secretLinkMany(2));
+    expect(textOf(html)).not.toContain(COPY.overview.secretTitle);
+  });
+
+  it.each([
+    ['no finding', report([])],
+    ['a secret that is suppressed', report([secretFinding({ status: 'suppressed' })])],
+    ['another security finding', report([secretFinding({ details: { ruleId: 'cookie-flags' } })])],
+  ])('is absent with %s', (_label, r) => expect(secretCallout(ctxOf(r))).toBe(''));
+});
+
+describe('what limited the run', () => {
+  it.each<[Partial<Report>, string]>([
+    [{ run: { ...baseRun, crawl: { maxPages: 50, moreFound: 12 } } }, 'page-limit'],
+    [{ run: { ...baseRun, safety: { skippedPaths: ['/logout'], more: 0 } } }, 'safety'],
+    [{ pages: [pass('/a', 375, vitals(1)), pass('/b', 375, vitals(null), { skipped: 'time' })] }, 'time'],
+  ])('is read from data: %#', (over, limit) => {
+    expect(dataValues(limitsBlock(ctxOf(report([], over))), 'limit')).toEqual([limit]);
+  });
+
+  it('says the page limit and what to do', () => {
+    const r = report([], { run: { ...baseRun, crawl: { maxPages: 60, moreFound: 14 } } });
+    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.pageLimit(60, 14, 1000));
+  });
+
+  it('a crawl that found nothing beyond its limit has no page-limit line (control)', () => {
+    expect(limitsBlock(ctxOf(report([], { run: { ...baseRun, crawl: { maxPages: 50, moreFound: 0 } } })))).toBe('');
+  });
+
+  it('names the skipped paths, and how many more there were', () => {
+    const r = report([], { run: { ...baseRun, safety: { skippedPaths: ['/logout', '/delete'], more: 3 } } });
+    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.safety(['/logout', '/delete', '3 more']));
+  });
+
+  it('counts the checks skipped for time', () => {
+    const r = report([], { pages: [pass('/a', 375, vitals(1)), pass('/b', 375, vitals(null), { skipped: 'time' }), pass('/c', 375, vitals(null), { skipped: 'time' })] });
+    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.limitTime(2));
+  });
+
+  it('a warning text alone limits nothing', () => {
+    expect(limitsBlock(ctxOf(report([], { warnings: ['page limit reached: checked 50 pages and found at least 12 more'] })))).toBe('');
+  });
+
+  it('counts the routes that could not be checked, by what went wrong', () => {
+    const r = report([pageFinding('redirected-to-login', { id: 'p1', route: '/a' }), pageFinding('unreachable', { id: 'p2', route: '/b' })]);
+    const html = limitsBlock(ctxOf(r));
+    expect(dataValues(html, 'limit')).toEqual(['not-checked']);
+    expect(textOf(html)).toContain(COPY.overview.notChecked(2, 'route', `1 ${COPY.overview.kindWord['redirected-to-login']}, 1 ${COPY.overview.kindWord.unreachable}`));
+  });
+
+  it('counts a route that failed at several widths once', () => {
+    const r = report([pageFinding('unreachable', { id: 'p1', route: '/a', groupKey: 'a'.repeat(64) }), pageFinding('unreachable', { id: 'p2', route: '/a', groupKey: 'a'.repeat(64), viewports: [768] })]);
+    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.notChecked(1, 'route', `1 ${COPY.overview.kindWord.unreachable}`));
+  });
+
+  it('reads the kind of a 0.2 finding from its message', () => {
+    const r = report([pageFinding(undefined, { message: 'Page did not load: page.goto: Timeout 30000ms exceeded.' })]);
+    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.kindWord.unreachable);
+  });
+
+  it('counts URLs for a pattern route', () => {
+    const urls = ['/p/1', '/p/2', '/p/3'].map((p) => `http://localhost:3100${p}`);
+    const pages = urls.map((url) => ({ ...pass('/[[...path]]', 375, vitals(100)), url }));
+    const r = report([pageFinding('unreachable', { route: '/[[...path]]', url: urls[0], urls: [urls[0]!, urls[1]!] })], { pages });
+    expect(textOf(limitsBlock(ctxOf(r)))).toContain(COPY.overview.notChecked(2, 'URL', `2 ${COPY.overview.kindWord.unreachable}`));
+  });
+
+  it('a suppressed page finding limits nothing', () => {
+    expect(limitsBlock(ctxOf(report([pageFinding('unreachable', { status: 'suppressed', gating: false })])))).toBe('');
+  });
+});
+
+describe('the AI status', () => {
+  const coverage = {
+    offered: [{ route: '/a', urls: ['http://localhost:3100/a'] }, { route: '/b', urls: ['http://localhost:3100/b'] }],
+    widths: [375], runWidths: [375], notReviewable: [], leftOut: [], leftOutMore: 0, reviewed: [{ route: '/a' }],
+  };
+
+  it('has a row for the review and one for the analysis, each with its state', () => {
+    const r = report([], { analysisStats: { computedAt: T, passes: 6, flags: 0 } });
+    const html = aiStatus(ctxOf(r));
+    expect(dataValues(html, 'state')).toEqual(['not-recorded', 'nothing-odd']);
+    expect(textOf(html)).toContain(COPY.ai.notRecorded);
+    expect(textOf(html)).toContain(COPY.analysis.nothingOdd);
+  });
+
+  it('says what was offered and what the reviewer says it reviewed, in one line, when stored', () => {
+    const r = report([], { review: { reviewer: { model: 'm' }, ingestedAt: T, kind: 'pages', findings: [], coverage } });
+    const html = aiStatus(ctxOf(r));
+    const offered = COPY.review.offered(2, 2, [375]);
+    const reviewed = COPY.review.reviewedCount(1, 1);
+    // one line: the two sentences share one muted span after one line break, and no other break or span follows the sentence
+    expect(html).toContain(`<br><span class="muted">${offered}; ${reviewed}</span>`);
+    expect(html.match(/<br>/g)).toHaveLength(1);
+  });
+
+  it('says only what was offered when the reviewer gave no list of what it reviewed (control)', () => {
+    const { reviewed: _none, ...offeredOnly } = coverage;
+    const r = report([], { review: { reviewer: { model: 'm' }, ingestedAt: T, kind: 'pages', findings: [], coverage: offeredOnly } });
+    const html = aiStatus(ctxOf(r));
+    expect(html).toContain(`<br><span class="muted">${COPY.review.offered(2, 2, [375])}</span>`);
+    expect(textOf(html)).not.toContain('Reviewed (reported');
+  });
+
+  it('says nothing of coverage when none is stored (control)', () => {
+    const text = textOf(aiStatus(ctxOf(report([], { review: { reviewer: { model: 'm' }, ingestedAt: T, kind: 'pages', findings: [] } }))));
+    expect(text).not.toContain('Offered');
+  });
+
+  it.each([
+    [{ analysisStats: { computedAt: T, passes: 6, flags: 30 } }, COPY.analysis.flagged(30)],
+    [{}, COPY.analysis.notComputed],
+  ] as const)('writes the analysis sentence of case %#', (over, sentence) => {
+    expect(textOf(aiStatus(ctxOf(report([], over))))).toContain(sentence);
+  });
+});
+
+describe('the spec refresh row (D336)', () => {
+  const started = { run: { ...baseRun, startedAt: '2026-12-19T10:00:00.000Z' } };
+  const rowOf = (specs: RouteSpecFacts[]): string => aiStatus(ctxOf(report([], started), { specs }));
+
+  it('counts fresh, stale and never-refreshed specs, and is stale when one is', () => {
+    const html = rowOf([{ route: '/a', reviewed: { at: '2026-12-01' } }, { route: '/b', reviewed: { at: '2026-06-01' } }, { route: '/c' }]);
+    expect(html).toContain('data-part="spec-refresh" data-reviewed="stale"');
+    expect(textOf(html)).toContain(COPY.specs.refresh({ total: 3, fresh: 1, stale: 1, never: 1 }));
+  });
+
+  it('is fresh when none is stale and one is fresh', () => {
+    expect(rowOf([{ route: '/a', reviewed: { at: '2026-12-01' } }, { route: '/c' }])).toContain('data-part="spec-refresh" data-reviewed="fresh"');
+  });
+
+  it('has no attribute when no spec was ever refreshed', () => {
+    const html = rowOf([{ route: '/a' }, { route: '/b' }]);
+    expect(html).toContain('data-part="spec-refresh">');
+    expect(html).not.toContain('data-reviewed');
+  });
+
+  it('measures against the start of the run, not the day the page is made', () => {
+    const early = aiStatus(ctxOf(report([], { run: { ...baseRun, startedAt: '2026-06-02T10:00:00.000Z' } }), { specs: [{ route: '/b', reviewed: { at: '2026-06-01' } }] }));
+    expect(early).toContain('data-reviewed="fresh"');
+  });
+
+  it('a run with no spec facts has no spec-refresh row (control)', () => {
+    expect(partsOf(aiStatus(ctxOf(report())))).not.toContain('spec-refresh');
+    expect(partsOf(aiStatus(ctxOf(report(), { specs: [] })))).not.toContain('spec-refresh');
+  });
+
+  it('never calls a spec reviewed, out of date or in need of a review', () => {
+    const text = textOf(rowOf([{ route: '/a', reviewed: { at: '2026-01-01' } }]));
+    expect(text).not.toMatch(/reviewed|out of date|needs a review|not reviewed/i);
+    expect(text).toContain('last changed by an AI refresh');
+  });
+
+  // the colour is read from the page in report-page.browser.test.ts ("the stale spec-refresh row is in the muted ink"); this reads the words
+  it('the stale sentence names no warning', () => {
+    expect(COPY.specs.refresh({ total: 1, fresh: 0, stale: 1, never: 0 })).not.toMatch(/warn|fail|must/i);
   });
 });
 
 describe('the Overview of a 300-route crawl', () => {
-  it('stays within its share', () => {
+  it('stays within its share and lists only what its limits allow', () => {
     const html = renderHtml(crawlReport(), crawlExtras());
     expect(tabKb(html, 'overview')).toBeLessThan(TAB_BUDGET_KB.overview);
-    // control: every gating row is there
-    expect(tab(html, 'overview').match(/class="flag flag-c"/g)).toHaveLength(100);
-    expect(metricsRoutes(tab(html, 'overview'))).toHaveLength(12);
-    expect(tab(html, 'overview')).toContain('and 288 more routes in <a href="#routes">Routes</a>.');
+    const overview = tab(html, 'overview');
+    expect(dataValues(overview, 'fix')).toHaveLength(THEME.layout.fixesShown);
+    expect(partOf(overview, 'by-route').match(/href="#findings\?route=/g)?.length ?? 0).toBeLessThanOrEqual(OVERVIEW_ROUTES);
   });
 });

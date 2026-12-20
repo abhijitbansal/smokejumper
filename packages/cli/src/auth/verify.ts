@@ -15,8 +15,12 @@ import {
 } from '@smokejumper/core';
 import { matchesPathGlobs, type HttpOptions } from '@smokejumper/spec';
 
-/** `landed` is the origin the visit ended at, for `offsite` and `moved`: never a path or a query. */
-type Refused = { kind: 'refused'; why: 'login' | 'offsite' | 'denied' | 'moved'; landed?: string };
+/**
+ * `landed` is the origin the visit ended at, for `offsite` and `moved`: never a path or a query. `via` says what saw it: the
+ * probe of the redirect chain (the identity provider was never requested) or the page load (the browser went there).
+ */
+type Refused = { kind: 'refused'; why: 'login' | 'offsite' | 'denied' | 'moved'; landed?: string; via?: Via };
+export type Via = 'probe' | 'load';
 
 export type VerifyOutcome =
   /** `state` is what the context of the check held after the visit: a site may rotate its session on a visit */
@@ -108,7 +112,7 @@ export async function verifySignIn(input: {
     const before = await probeBeforeLoad(baseURL, state, http, timeouts?.navigationMs, refuse);
     if (before === 'unsafe-redirect') return { kind: 'unconfirmed', why: 'unsafe-redirect' };
     if (before === 'unseen') return wentAway(browser, undefined) ? { kind: 'lost' } : { kind: 'unconfirmed', why: 'did-not-load' };
-    if (before !== null) return { kind: 'refused', ...offsiteRefusal(baseURL, before.landed) };
+    if (before !== null) return { kind: 'refused', ...offsiteRefusal(baseURL, before.landed), via: 'probe' };
     let status: number | undefined;
     try {
       status = (await page.goto(baseURL, { waitUntil: 'load', timeout: timeouts?.navigationMs }))?.status();
@@ -126,7 +130,7 @@ export async function verifySignIn(input: {
       landing = classify();
     }
     if (landing === 'redirected-to-login') return { kind: 'refused', why: 'login' };
-    if (landing === 'redirected-offsite') return { kind: 'refused', ...offsiteRefusal(baseURL, page.url()) };
+    if (landing === 'redirected-offsite') return { kind: 'refused', ...offsiteRefusal(baseURL, page.url()), via: 'load' };
     if (status !== undefined && DENIED.has(status)) return { kind: 'refused', why: 'denied' };
     if (status !== undefined && status >= FIRST_ERROR_STATUS) return { kind: 'unconfirmed', why: 'error-status' };
     try {
@@ -179,18 +183,19 @@ export function offsiteRefusal(baseURL: string, landedUrl: string): { why: 'offs
 }
 
 /**
- * A refusal that no sign-in cures: the copy would have to go through another origin that `--origin` already keeps. The
- * check asks baseURL by hand and never sends the sign-in through a redirect to another origin (F4, D352), so the cure is a
- * baseURL that does not redirect there, not another `--origin` (B5, D354).
+ * A landing on another origin that `--origin` already keeps: another `--origin` is no cure (B5, D354). What is: for a landing
+ * the browser went to (`load`), a login wall, so a sign-in. For the probe, which stops at the first hop that leaves the origin
+ * and never requests the provider (F4, D352), a login wall and a silent single sign-on bounce look the same: both cures are named.
  */
 const isThroughKeptOrigin = (why: Refused['why'], landed: string | undefined, kept: readonly string[]): boolean =>
   why === 'offsite' && landed !== undefined && kept.includes(landed);
 
 /** The part of a refusal after its lead-in: what the visit did, and for another host or a move, the one flag or key that cures it. */
-function afterLeadIn(why: Refused['why'], origin: string, landed: string | undefined, kept: readonly string[]): string {
+function afterLeadIn(why: Refused['why'], origin: string, landed: string | undefined, kept: readonly string[], via: Via): string {
   if (landed === undefined) return AFTER[why === 'moved' ? 'offsite' : why];
   if (isThroughKeptOrigin(why, landed, kept)) {
-    return `it goes to ${landed}, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there`;
+    const state = `it goes to ${landed}, which --origin already keeps: the session is missing or expired`;
+    return via === 'load' ? state : `${state}, or the app signs in through it by a redirect the check never follows`;
   }
   if (why === 'offsite') {
     return `it goes to ${landed}, likely a sign-in there. If the user confirms that host is part of their sign-in, add --origin ${landed}`;
@@ -203,14 +208,26 @@ function afterLeadIn(why: Refused['why'], origin: string, landed: string | undef
 }
 
 /** `kept` are the origins the sign-in keeps (`--origin` and the origin of baseURL): a landing on one of them has another cure. */
-export function refusalSentence(source: 'chrome' | 'window', why: Refused['why'], origin: string, landed?: string, kept: readonly string[] = []): string {
-  const after = afterLeadIn(why, origin, landed, kept);
-  // a move is cured in the config, and a chain through a kept origin in baseURL, not by signing in again
-  const isConfigCure = (why === 'moved' && landed !== undefined) || isThroughKeptOrigin(why, landed, kept);
-  if (source === 'chrome') {
-    return `not signed in to ${origin}: with the sign-in copied from Chrome ${after}${isConfigCure ? '' : '. Sign in to it in Chrome, then run this again'}`;
-  }
-  return `not signed in to ${origin}: after the window closed ${after}${isConfigCure ? '' : '. Sign in before you close the window, then run this again'}`;
+export function refusalSentence(
+  source: 'chrome' | 'window',
+  why: Refused['why'],
+  origin: string,
+  landed?: string,
+  kept: readonly string[] = [],
+  via: Via = 'probe',
+): string {
+  const after = afterLeadIn(why, origin, landed, kept, via);
+  const isKept = isThroughKeptOrigin(why, landed, kept);
+  // a move is cured in the config, not by signing in again
+  const isMove = why === 'moved' && landed !== undefined;
+  // a probe that saw a kept provider may have seen a silent single sign-on bounce, which a sign-in does not change
+  const baseUrlCure = isKept && via === 'probe' ? '. If that changes nothing, give --base-url a page of the app that does not redirect there' : '';
+  const signIn =
+    source === 'chrome'
+      ? `. Sign in to ${isKept ? origin : 'it'} in Chrome, then run this again`
+      : '. Sign in before you close the window, then run this again';
+  const lead = source === 'chrome' ? 'with the sign-in copied from Chrome' : 'after the window closed';
+  return `not signed in to ${origin}: ${lead} ${after}${isMove ? '' : signIn}${baseUrlCure}`;
 }
 
 export const lostSentence = (origin: string): string =>

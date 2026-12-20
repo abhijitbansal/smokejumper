@@ -2,6 +2,13 @@ export { renderJson } from './json';
 export { renderHtml } from './html';
 export type { NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras } from './html/extras';
 export { escapeHtml } from './escape';
+export {
+  CATEGORIES, LEVELS, analysisState, categoryOf, isSecretLeak, levelOf, reviewState,
+  type AnalysisState, type Category, type Level, type ReviewState,
+} from './classify';
+export { COPY, titleOf, whatToDo } from './html/copy';
+export { FAVICON_HREF, FAVICON_SVG } from './html/favicon';
+export { THEME, TOKEN_NAMES, themeCss, type Theme, type TokenName } from './html/theme';
 export { COMMENT_MARKER, GitHubError, upsertPrComment, readPullRequestContext, type UpsertPrCommentOptions } from './github';
 export { renderJunit } from './junit';
 export { renderMarkdown, renderAnomaliesMarkdown, type MarkdownOptions } from './markdown';

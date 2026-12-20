@@ -4,6 +4,7 @@
  * suppressed ones included; the controls and the data are inert text then (`hidden` controls, a JSON block).
  */
 import type { Finding, Severity } from '@smokejumper/core';
+import { categoryOf, levelOf, type Category, type Level } from '../classify';
 import { escapeHtml as e, relativeHref } from '../escape';
 import { seenOn, type FindingGroup } from '../groups';
 import type { PageCtx } from './context';
@@ -20,6 +21,10 @@ export interface FindingRow {
   /** `details.ruleId` when it is a string, else '' */
   rule: string;
   gate: 'gating' | 'advisory';
+  /** the group's level: the one function of `classify.ts`, so the filter and the Overview agree */
+  level: Level;
+  /** the group's category */
+  cat: Category;
   /** the whole group is suppressed */
   sup: boolean;
   /** lower case: every distinct route, the check, the rule, every distinct message and every distinct URL of the group (`url`, `request.url`), joined by one space; an empty part is left out */
@@ -46,6 +51,8 @@ function rowOf(g: FindingGroup): FindingRow {
     check: f.source,
     rule,
     gate: g.gating ? 'gating' : 'advisory',
+    level: levelOf(g),
+    cat: categoryOf(f),
     sup: g.status === 'suppressed',
     text: parts.join(' ').toLowerCase(),
   };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ReportSchema, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
-import { renderHtml, renderJson } from '../src/index';
+import { renderHtml, renderJson, renderMarkdown } from '../src/index';
 import { finding, pageScripts, report } from './helpers';
 
 describe('renderJson', () => {
@@ -15,6 +15,9 @@ describe('renderJson', () => {
     expect(() => renderJson(bad)).toThrow();
   });
 });
+
+/** The page's one `<link>`: its icon, whose address is a `data:` URL. */
+const ICON_LINK = /<link rel="icon" type="image\/svg\+xml" href="data:image\/svg\+xml,[^"]*">/;
 
 describe('renderHtml', () => {
   it('escapes dynamic strings in text and attributes', () => {
@@ -31,7 +34,7 @@ describe('renderHtml', () => {
     expect(pageScripts(html).rest).not.toContain('<script');
     // the page has its own preview image whose `src` is the escaped path, so only the injected element is named
     expect(html).not.toContain('<img src=x');
-    expect(html).not.toContain('<svg');
+    expect(html).not.toContain('<svg onload');
     expect(html).not.toContain('<b>bold');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).toContain('&quot;');
@@ -42,7 +45,8 @@ describe('renderHtml', () => {
     expect(html).not.toMatch(/(?:src|action|poster|srcset)\s*=\s*["']?\s*(?:https?:)?\/\//i);
     expect(html).not.toMatch(/url\(\s*["']?(?:https?:)?\/\//i);
     expect(html).not.toMatch(/@import/i);
-    expect(html).not.toMatch(/<link\b/i);
+    // the one link is the page's own icon, a data: URL (D319); it loads nothing
+    expect(html.replace(ICON_LINK, '')).not.toMatch(/<link\b/i);
     expect(html).not.toMatch(/<script\b[^>]*\bsrc\s*=/i);
   }
 
@@ -94,7 +98,7 @@ describe('renderHtml', () => {
 
   it('is a labelled, accessible document with the verdict in text', () => {
     const fail = renderHtml(report());
-    expect(fail).toContain('<html lang="en">');
+    expect(fail).toMatch(/^<html lang="en" data-theme="[a-z-]+">$/m);
     expect(fail).toContain('<main');
     expect((fail.match(/<h1\b/g) ?? []).length).toBe(1);
     expect(fail).toContain('FAIL');
@@ -120,14 +124,17 @@ describe('renderHtml', () => {
       pages: [{ ...base.pages[0]!, incomplete: ['console', 'a11y'] }],
     });
     expect(html).toContain('incomplete: console, a11y');
-    expect(renderHtml(base)).not.toContain('incomplete:');
+    // the stylesheet holds a `--sj-incomplete:` token, so the control reads the page after it
+    const clean = renderHtml(base);
+    expect(clean.slice(clean.indexOf('</style>'))).not.toContain('incomplete:');
   });
 
+  // The Overview no longer has a "Run totals" panel with the model cost (superseded by D320): the cost is in summary.md.
   it('prints the model cost with four decimals, never a raw float', () => {
     const base = report([]);
-    const html = renderHtml({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
-    expect(html).toContain('$0.3000');
-    expect(html).not.toContain('0.30000000000000004');
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
+    expect(md).toContain('0.3000 USD');
+    expect(md).not.toContain('0.30000000000000004');
   });
 
   it('lists new routes and the drafts written for them, linked relative to the run directory', () => {

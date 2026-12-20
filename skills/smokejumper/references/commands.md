@@ -48,6 +48,8 @@ Commands:
                               pack for an agent to find anomalies
   plan [options] [routes...]  draft a spec (status: draft) for each route that
                               has none; never overwrites an existing spec
+  spec                        show or accept the spec edits that a review
+                              proposed
   comment [options]           create or update the smokejumper comment on a pull
                               request from a report.json (token from
                               GITHUB_TOKEN)
@@ -187,7 +189,7 @@ Options:
 
 ## run
 
-The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec. Do not add `--json`: read `report.json` in the run directory instead.
+The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec, `--tag <tag>` for the specs with that tag. Do not add `--json`: read `report.json` in the run directory instead.
 
 ```text
 Usage: smokejumper run [options]
@@ -196,6 +198,8 @@ run code checks, flows and the advisory judge for the specs in the config
 
 Options:
   --spec <glob>     only specs whose id or file matches this glob
+  --tag <tag>       only specs that carry this tag (repeat it for more: a spec
+                    with any of them runs; with --spec, a spec must match both)
   --base-url <url>  override baseURL from the config
   --dev-server      the target is a dev server: duplicate requests do not gate,
                     the perf audits that measure the build are skipped, and the
@@ -211,8 +215,8 @@ Options:
   --base <ref>      with --changed: the git ref the change is compared with
   --head <ref>      with --changed: the git ref with the change (default: HEAD
                     plus the working tree)
-  --allow-empty     with --changed and --spec: exit 0, not 2, when --spec leaves
-                    out every affected spec
+  --allow-empty     with --changed and --spec or --tag: exit 0, not 2, when they
+                    leave out every affected spec
   --run-id <name>   file this run under <runsDir>/<name>/, a named group of runs
                     (also SMOKEJUMPER_RUN_ID)
   -h, --help        display help for command
@@ -317,7 +321,7 @@ Options:
 
 ## review
 
-No browser or model call: it writes a pack for your model. `--judge-only`: invariants only; `--ingest <file>` attaches your answer; `--variants <n>`: pattern routes; `--not-run <reason>`: why none ran; `--no-spec-refresh`: no spec edits.
+No browser or model call: it writes a pack for your model. `--judge-only`: invariants; `--ingest <file>`: answer; `--variants <n>`: pattern routes; `--tag <tag>`: tagged specs; `--not-run <reason>`: why none; `--no-spec-refresh`: no edits.
 
 ```text
 Usage: smokejumper review [options] [run]
@@ -344,6 +348,9 @@ Options:
                       the run's report, instead of writing a pack
   --no-spec-refresh   offer no spec to refresh in the pack, so an answer that
                       updates a spec is refused
+  --tag <tag>         pack only the routes and invariants of the specs that
+                      carry this tag, and offer only those specs to refresh
+                      (repeat it for more: any of them)
   -h, --help          display help for command
 ```
 
@@ -375,7 +382,7 @@ Options:
 
 ## plan
 
-Drafts specs for routes that have none. With no model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`.
+Drafts specs for routes with none. No model API key: `--pack <routes...>` or `--pack --routes-file <file>`, draft from the pack, then `--ingest <answer>`. `--refresh [routes...]` packs existing specs the same way; `--tag <tag>` picks specs.
 
 ```text
 Usage: smokejumper plan [options] [routes...]
@@ -386,7 +393,8 @@ existing spec
 Arguments:
   routes                a path such as /checkout, or a full URL on the base
                         origin; with --pack several, a dynamic one as
-                        <route>=<path>
+                        <route>=<path>; with --refresh, the routes whose specs
+                        to refresh
 
 Options:
   --all                 crawl from the base URL and draft every route without a
@@ -395,15 +403,60 @@ Options:
   --no-model            never call the model: write skeleton specs
   --pack                write the evidence for an agent's own model to draft the
                         specs from (no model call here), instead of drafting
-  --ingest <file>       validate the drafts an agent wrote for a pack and write
-                        them as status: draft specs
+  --refresh             write the pages of the specs that exist (or of the
+                        routes given) for an agent's own model to refresh them
+                        from (no model call here)
+  --ingest <file>       validate the drafts (or, for a --refresh pack, the spec
+                        updates) an agent wrote for a pack and write them
   --routes-file <file>  with --pack: a file with one route per line
-  --run-id <name>       with --pack: file the pack run under <runsDir>/<name>/
-                        (also SMOKEJUMPER_RUN_ID)
+  --tag <tag>           with --refresh: only the specs that carry this tag
+                        (repeat it for more: any of them)
+  --run-id <name>       with --pack or --refresh: file the pack run under
+                        <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)
   --format <format>     write every draft as a .md file or as an entry of
                         specs.yaml (default: specs.yaml, and .md for a draft
                         with flows) (choices: "md", "yaml")
   -h, --help            display help for command
+```
+
+## spec proposals
+
+Lists the spec edits a review proposed (an approved spec, a field the user wrote, a flow change) as now and proposed. It writes nothing. Show every one to the user.
+
+```text
+Usage: smokejumper spec proposals [options] [run]
+
+list the spec edits a review proposed, each as now and proposed, with the
+command that accepts it (never writes)
+
+Arguments:
+  run         a run directory, a run id, <name>, <name>/<id>, or "latest"
+              (default)
+
+Options:
+  --json      print the result as JSON on stdout
+  -h, --help  display help for command
+```
+
+## spec accept
+
+Applies one proposal, only after the user said yes to what `spec proposals` showed; pass the digest from its `accept:` line as `--proposal`. A spec that changed since is refused, and `status` never changes.
+
+```text
+Usage: smokejumper spec accept [options] <run> <spec-id>
+
+apply one proposed spec edit to the spec file, after the user said yes to what
+spec proposals showed
+
+Arguments:
+  run                  a run directory, a run id, <name>, <name>/<id>, or
+                       "latest"
+  spec-id              the spec whose proposal to apply
+
+Options:
+  --proposal <digest>  the digest of the proposal, as spec proposals prints it
+                       (required)
+  -h, --help           display help for command
 ```
 
 ## comment

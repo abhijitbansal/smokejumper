@@ -363,6 +363,102 @@ describe('writeSpecRefresh: what a refresh may write at all (the choke point hol
     expect(await text(p, 'about.md')).toBe(approved);
   });
 
+  // D357 (N5, N2): the plan sends a signed-in page and a kept mask to the proposals; the writer holds both rules too, as it holds flows, status and marks
+  describe('a page read signed in, and a kept mask (D357)', () => {
+    const AWS_KEY = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+    const MASKED = 'AKIA…REDACTED';
+    const WITH_AUTH = DRAFT.replace('  status: draft', '  auth: user\n  status: draft');
+    const LEAKY = `home:\n  route: /\n  purpose: Home # from: ai (claude-code, 2026-01-01)\n  invariants:\n    # from: ai (claude-code, 2026-01-01)\n    - Never print ${AWS_KEY}\n    - Total equals the sum\n  status: draft\n`;
+    const outcome = (results: Awaited<ReturnType<typeof writeSpecRefresh>>) => results.map((r) => (r.written ? 'written' : r.reason));
+
+    it('a spec with auth is refused in mode refresh and keeps its bytes, and the same patch in mode accept is written (control)', async () => {
+      const p = await project({ 'specs.yaml': WITH_AUTH });
+      const specs = await load(p);
+
+      const refused = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'The orders of Ada' }) }], withMode('refresh'));
+
+      expect(outcome(refused)).toEqual(['needs-yes']);
+      expect(refused[0]).toMatchObject({ detail: expect.stringContaining('read signed in') });
+      expect(await text(p, 'specs.yaml')).toBe(WITH_AUTH);
+
+      const accepted = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'The orders of Ada' }) }], withMode('accept'));
+
+      expect(accepted).toEqual([{ specId: 'home', written: true }]);
+      expect(pick(await load(p), 'home').frontmatter.purpose).toBe('The orders of Ada');
+    });
+
+    it('a spec that got auth between the plan and the write is refused as a spec that signs in, whatever the spec the caller holds', async () => {
+      const p = await project({ 'specs.yaml': DRAFT });
+      const specs = await load(p); // planned with no auth
+      await writeFile(join(p.specsDir, 'specs.yaml'), WITH_AUTH);
+
+      const refused = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'New' }) }], withMode('refresh'));
+
+      expect(outcome(refused)).toEqual(['needs-yes']);
+      expect(await text(p, 'specs.yaml')).toBe(WITH_AUTH);
+    });
+
+    it('a draft with no auth is refused when the caller says the page was read signed in, and written when it does not (control)', async () => {
+      const p = await project({ 'specs.yaml': DRAFT });
+      const specs = await load(p);
+      const patch = patchOfFields({ purpose: 'The orders of Ada' });
+
+      const refused = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch }], { mode: 'refresh', stamp: STAMP, signedIn: true });
+
+      expect(outcome(refused)).toEqual(['needs-yes']);
+      expect(refused[0]).toMatchObject({ detail: expect.stringContaining('signed in') });
+      expect(await text(p, 'specs.yaml')).toBe(DRAFT);
+
+      const written = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch }], { mode: 'refresh', stamp: STAMP, signedIn: false });
+
+      expect(written).toEqual([{ specId: 'home', written: true }]);
+      expect(pick(await load(p), 'home').frontmatter.purpose).toBe('The orders of Ada');
+    });
+
+    it('a signed-in page does not stop the write of a yes: mode accept writes with signedIn set', async () => {
+      const p = await project({ 'specs.yaml': DRAFT });
+      const specs = await load(p);
+
+      const accepted = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ purpose: 'The orders of Ada' }) }], { mode: 'accept', stamp: STAMP, signedIn: true });
+
+      expect(accepted).toEqual([{ specId: 'home', written: true }]);
+    });
+
+    it('a patch that keeps a mask beside a change is refused in mode refresh, and written in mode accept (control)', async () => {
+      const p = await project({ 'specs.yaml': LEAKY });
+      const specs = await load(p);
+      const patch = patchOfFields({ invariants: [`Never print ${MASKED}`, 'Total equals the sum', 'New rule'] });
+
+      const refused = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch }], withMode('refresh'));
+
+      expect(outcome(refused)).toEqual(['needs-yes']);
+      expect(refused[0]).toMatchObject({ detail: expect.stringContaining('mask') });
+      expect(await text(p, 'specs.yaml')).toBe(LEAKY);
+
+      expect(await writeSpecRefresh([{ spec: pick(specs, 'home'), patch }], withMode('accept'))).toEqual([{ specId: 'home', written: true }]);
+    });
+
+    it('the mask is judged on the redacted patch: a real key in the patch would be written as a mask, so it is refused too', async () => {
+      const p = await project({ 'specs.yaml': LEAKY });
+      const specs = await load(p);
+
+      const refused = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ invariants: [`Never print ${AWS_KEY}`, 'New rule'] }) }], withMode('refresh'));
+
+      expect(outcome(refused)).toEqual(['needs-yes']);
+      expect(await text(p, 'specs.yaml')).toBe(LEAKY);
+    });
+
+    it('a patch of a spec that holds a secret and keeps no mask is written (control)', async () => {
+      const p = await project({ 'specs.yaml': LEAKY });
+      const specs = await load(p);
+
+      const written = await writeSpecRefresh([{ spec: pick(specs, 'home'), patch: patchOfFields({ invariants: ['Total equals the sum', 'New rule'] }) }], withMode('refresh'));
+
+      expect(written).toEqual([{ specId: 'home', written: true }]);
+      expect(pick(await load(p), 'home').frontmatter.invariants).toEqual(['Total equals the sum', 'New rule']);
+    });
+  });
+
   it.each(['refresh', 'accept'] as const)('a spec whose fields changed since the plan is a write-conflict in mode %s', async (mode) => {
     const p = await project({ 'specs.yaml': DRAFT });
     const specs = await load(p);

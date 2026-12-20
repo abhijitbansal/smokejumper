@@ -1,0 +1,3117 @@
+{
+  "schemaVersion": 1,
+  "tool": {
+    "name": "smokejumper",
+    "version": "0.2.0"
+  },
+  "run": {
+    "id": "20261219-120000-reference-a1b2",
+    "runName": "reference-p4",
+    "mode": "run",
+    "command": "run",
+    "startedAt": "2026-12-20T14:22:36.749Z",
+    "durationMs": 95755,
+    "baseURL": "http://localhost:3100",
+    "devServer": false,
+    "judge": "off",
+    "git": {
+      "commit": "0123456789abcdef0123456789abcdef01234567",
+      "branch": "main",
+      "dirty": true,
+      "changedFiles": 3
+    },
+    "app": {
+      "version": "1.4.2",
+      "source": "package.json"
+    }
+  },
+  "summary": {
+    "exitCode": 0,
+    "pages": 119,
+    "findings": 23,
+    "gating": 0,
+    "new": 22,
+    "baseline": 0,
+    "suppressed": 1,
+    "flows": {
+      "passed": 2,
+      "healed": 0,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0,
+      "needModel": 0
+    },
+    "judgments": {
+      "pass": 0,
+      "fail": 0,
+      "unsure": 0,
+      "skipped": 0
+    },
+    "modelCalls": 0,
+    "costUsd": 0,
+    "budgetExhausted": false
+  },
+  "pages": [
+    {
+      "route": "/",
+      "url": "http://localhost:3100/",
+      "viewport": 375,
+      "specId": "index",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1345,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/index@375.png",
+      "screenshotFull": "screenshots/index@375-full.png",
+      "snapshot": "snapshots/index@375.yml",
+      "requestLog": "requests/index@375.json"
+    },
+    {
+      "route": "/",
+      "url": "http://localhost:3100/",
+      "viewport": 768,
+      "specId": "index",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1335,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/index@768.png",
+      "screenshotFull": "screenshots/index@768-full.png",
+      "snapshot": "snapshots/index@768.yml",
+      "requestLog": "requests/index@768.json"
+    },
+    {
+      "route": "/",
+      "url": "http://localhost:3100/",
+      "viewport": 1440,
+      "specId": "index",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1364,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 4
+      },
+      "screenshot": "screenshots/index@1440.png",
+      "screenshotFull": "screenshots/index@1440-full.png",
+      "snapshot": "snapshots/index@1440.yml",
+      "requestLog": "requests/index@1440.json"
+    },
+    {
+      "route": "/about",
+      "url": "http://localhost:3100/about",
+      "viewport": 375,
+      "specId": "about",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1892,
+      "metrics": {
+        "lcpMs": 76,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 9
+      },
+      "screenshot": "screenshots/about@375.png",
+      "screenshotFull": "screenshots/about@375-full.png",
+      "snapshot": "snapshots/about@375.yml",
+      "requestLog": "requests/about@375.json"
+    },
+    {
+      "route": "/about",
+      "url": "http://localhost:3100/about",
+      "viewport": 768,
+      "specId": "about",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1885,
+      "metrics": {
+        "lcpMs": 72,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 8
+      },
+      "screenshot": "screenshots/about@768.png",
+      "screenshotFull": "screenshots/about@768-full.png",
+      "snapshot": "snapshots/about@768.yml",
+      "requestLog": "requests/about@768.json"
+    },
+    {
+      "route": "/about",
+      "url": "http://localhost:3100/about",
+      "viewport": 1440,
+      "specId": "about",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1886,
+      "metrics": {
+        "lcpMs": 60,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 4
+      },
+      "screenshot": "screenshots/about@1440.png",
+      "screenshotFull": "screenshots/about@1440-full.png",
+      "snapshot": "snapshots/about@1440.yml",
+      "requestLog": "requests/about@1440.json"
+    },
+    {
+      "route": "/account",
+      "url": "http://localhost:3100/account",
+      "viewport": 375,
+      "specId": "account",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1917,
+      "metrics": {
+        "lcpMs": 116,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 50
+      },
+      "screenshot": "screenshots/account@375.png",
+      "screenshotFull": "screenshots/account@375-full.png",
+      "snapshot": "snapshots/account@375.yml",
+      "requestLog": "requests/account@375.json"
+    },
+    {
+      "route": "/account",
+      "url": "http://localhost:3100/account",
+      "viewport": 768,
+      "specId": "account",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1917,
+      "metrics": {
+        "lcpMs": 120,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 49
+      },
+      "screenshot": "screenshots/account@768.png",
+      "screenshotFull": "screenshots/account@768-full.png",
+      "snapshot": "snapshots/account@768.yml",
+      "requestLog": "requests/account@768.json"
+    },
+    {
+      "route": "/account",
+      "url": "http://localhost:3100/account",
+      "viewport": 1440,
+      "specId": "account",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1959,
+      "metrics": {
+        "lcpMs": 104,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 47
+      },
+      "screenshot": "screenshots/account@1440.png",
+      "screenshotFull": "screenshots/account@1440-full.png",
+      "snapshot": "snapshots/account@1440.yml",
+      "requestLog": "requests/account@1440.json"
+    },
+    {
+      "route": "/blog",
+      "url": "http://localhost:3100/blog",
+      "viewport": 375,
+      "specId": "blog",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 11205,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/blog@375.png",
+      "screenshotFull": "screenshots/blog@375-full.png",
+      "snapshot": "snapshots/blog@375.yml",
+      "trace": "traces/blog@375.zip",
+      "requestLog": "requests/blog@375.json"
+    },
+    {
+      "route": "/blog",
+      "url": "http://localhost:3100/blog",
+      "viewport": 768,
+      "specId": "blog",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 11212,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/blog@768.png",
+      "screenshotFull": "screenshots/blog@768-full.png",
+      "snapshot": "snapshots/blog@768.yml",
+      "trace": "traces/blog@768.zip",
+      "requestLog": "requests/blog@768.json"
+    },
+    {
+      "route": "/blog",
+      "url": "http://localhost:3100/blog",
+      "viewport": 1440,
+      "specId": "blog",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 11215,
+      "metrics": {
+        "lcpMs": 40,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 9
+      },
+      "screenshot": "screenshots/blog@1440.png",
+      "screenshotFull": "screenshots/blog@1440-full.png",
+      "snapshot": "snapshots/blog@1440.yml",
+      "trace": "traces/blog@1440.zip",
+      "requestLog": "requests/blog@1440.json"
+    },
+    {
+      "route": "/blog/hello",
+      "url": "http://localhost:3100/blog/hello",
+      "viewport": 375,
+      "specId": "blog-hello",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1885,
+      "metrics": {
+        "lcpMs": 64,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 9
+      },
+      "screenshot": "screenshots/blog-hello@375.png",
+      "screenshotFull": "screenshots/blog-hello@375-full.png",
+      "snapshot": "snapshots/blog-hello@375.yml",
+      "requestLog": "requests/blog-hello@375.json"
+    },
+    {
+      "route": "/blog/hello",
+      "url": "http://localhost:3100/blog/hello",
+      "viewport": 768,
+      "specId": "blog-hello",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1885,
+      "metrics": {
+        "lcpMs": 72,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 8
+      },
+      "screenshot": "screenshots/blog-hello@768.png",
+      "screenshotFull": "screenshots/blog-hello@768-full.png",
+      "snapshot": "snapshots/blog-hello@768.yml",
+      "requestLog": "requests/blog-hello@768.json"
+    },
+    {
+      "route": "/blog/hello",
+      "url": "http://localhost:3100/blog/hello",
+      "viewport": 1440,
+      "specId": "blog-hello",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1493,
+      "metrics": {
+        "lcpMs": 36,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 5
+      },
+      "screenshot": "screenshots/blog-hello@1440.png",
+      "screenshotFull": "screenshots/blog-hello@1440-full.png",
+      "snapshot": "snapshots/blog-hello@1440.yml",
+      "requestLog": "requests/blog-hello@1440.json"
+    },
+    {
+      "route": "/cart",
+      "url": "http://localhost:3100/cart",
+      "viewport": 375,
+      "specId": "cart",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1489,
+      "metrics": {
+        "lcpMs": 32,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 8
+      },
+      "screenshot": "screenshots/cart@375.png",
+      "screenshotFull": "screenshots/cart@375-full.png",
+      "snapshot": "snapshots/cart@375.yml",
+      "trace": "traces/cart@375.zip",
+      "requestLog": "requests/cart@375.json"
+    },
+    {
+      "route": "/cart",
+      "url": "http://localhost:3100/cart",
+      "viewport": 768,
+      "specId": "cart",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1592,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 5
+      },
+      "screenshot": "screenshots/cart@768.png",
+      "screenshotFull": "screenshots/cart@768-full.png",
+      "snapshot": "snapshots/cart@768.yml",
+      "trace": "traces/cart@768.zip",
+      "requestLog": "requests/cart@768.json"
+    },
+    {
+      "route": "/cart",
+      "url": "http://localhost:3100/cart",
+      "viewport": 1440,
+      "specId": "cart",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1630,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/cart@1440.png",
+      "screenshotFull": "screenshots/cart@1440-full.png",
+      "snapshot": "snapshots/cart@1440.yml",
+      "trace": "traces/cart@1440.zip",
+      "requestLog": "requests/cart@1440.json"
+    },
+    {
+      "route": "/checkout",
+      "url": "http://localhost:3100/checkout",
+      "viewport": 375,
+      "specId": "checkout",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1495,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/checkout@375.png",
+      "screenshotFull": "screenshots/checkout@375-full.png",
+      "snapshot": "snapshots/checkout@375.yml",
+      "trace": "traces/checkout@375.zip",
+      "requestLog": "requests/checkout@375.json"
+    },
+    {
+      "route": "/checkout",
+      "url": "http://localhost:3100/checkout",
+      "viewport": 768,
+      "specId": "checkout",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1445,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/checkout@768.png",
+      "screenshotFull": "screenshots/checkout@768-full.png",
+      "snapshot": "snapshots/checkout@768.yml",
+      "trace": "traces/checkout@768.zip",
+      "requestLog": "requests/checkout@768.json"
+    },
+    {
+      "route": "/checkout",
+      "url": "http://localhost:3100/checkout",
+      "viewport": 1440,
+      "specId": "checkout",
+      "kind": "flows",
+      "status": 200,
+      "durationMs": 4405,
+      "metrics": {},
+      "screenshot": "screenshots/checkout@1440-flows.png",
+      "requestLog": "requests/checkout@1440-flows.json"
+    },
+    {
+      "route": "/checkout",
+      "url": "http://localhost:3100/checkout",
+      "viewport": 1440,
+      "specId": "checkout",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1488,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/checkout@1440.png",
+      "screenshotFull": "screenshots/checkout@1440-full.png",
+      "snapshot": "snapshots/checkout@1440.yml",
+      "trace": "traces/checkout@1440.zip",
+      "requestLog": "requests/checkout@1440.json"
+    },
+    {
+      "route": "/checkout/confirmation",
+      "url": "http://localhost:3100/checkout/confirmation",
+      "viewport": 375,
+      "specId": "checkout-confirmation",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1464,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/checkout-confirmation@375.png",
+      "screenshotFull": "screenshots/checkout-confirmation@375-full.png",
+      "snapshot": "snapshots/checkout-confirmation@375.yml",
+      "requestLog": "requests/checkout-confirmation@375.json"
+    },
+    {
+      "route": "/checkout/confirmation",
+      "url": "http://localhost:3100/checkout/confirmation",
+      "viewport": 768,
+      "specId": "checkout-confirmation",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1352,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/checkout-confirmation@768.png",
+      "screenshotFull": "screenshots/checkout-confirmation@768-full.png",
+      "snapshot": "snapshots/checkout-confirmation@768.yml",
+      "requestLog": "requests/checkout-confirmation@768.json"
+    },
+    {
+      "route": "/checkout/confirmation",
+      "url": "http://localhost:3100/checkout/confirmation",
+      "viewport": 1440,
+      "specId": "checkout-confirmation",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1381,
+      "metrics": {
+        "lcpMs": 32,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 4
+      },
+      "screenshot": "screenshots/checkout-confirmation@1440.png",
+      "screenshotFull": "screenshots/checkout-confirmation@1440-full.png",
+      "snapshot": "snapshots/checkout-confirmation@1440.yml",
+      "requestLog": "requests/checkout-confirmation@1440.json"
+    },
+    {
+      "route": "/compare",
+      "url": "http://localhost:3100/compare",
+      "viewport": 375,
+      "specId": "compare",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 2440,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/compare@375.png",
+      "screenshotFull": "screenshots/compare@375-full.png",
+      "snapshot": "snapshots/compare@375.yml",
+      "trace": "traces/compare@375.zip",
+      "requestLog": "requests/compare@375.json"
+    },
+    {
+      "route": "/compare",
+      "url": "http://localhost:3100/compare",
+      "viewport": 768,
+      "specId": "compare",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 2407,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/compare@768.png",
+      "screenshotFull": "screenshots/compare@768-full.png",
+      "snapshot": "snapshots/compare@768.yml",
+      "trace": "traces/compare@768.zip",
+      "requestLog": "requests/compare@768.json"
+    },
+    {
+      "route": "/compare",
+      "url": "http://localhost:3100/compare",
+      "viewport": 1440,
+      "specId": "compare",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1361,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/compare@1440.png",
+      "screenshotFull": "screenshots/compare@1440-full.png",
+      "snapshot": "snapshots/compare@1440.yml",
+      "requestLog": "requests/compare@1440.json"
+    },
+    {
+      "route": "/deals",
+      "url": "http://localhost:3100/deals",
+      "viewport": 375,
+      "specId": "deals",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1319,
+      "metrics": {
+        "lcpMs": 16,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/deals@375.png",
+      "screenshotFull": "screenshots/deals@375-full.png",
+      "snapshot": "snapshots/deals@375.yml",
+      "requestLog": "requests/deals@375.json"
+    },
+    {
+      "route": "/deals",
+      "url": "http://localhost:3100/deals",
+      "viewport": 768,
+      "specId": "deals",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1290,
+      "metrics": {
+        "lcpMs": 16,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/deals@768.png",
+      "screenshotFull": "screenshots/deals@768-full.png",
+      "snapshot": "snapshots/deals@768.yml",
+      "requestLog": "requests/deals@768.json"
+    },
+    {
+      "route": "/deals",
+      "url": "http://localhost:3100/deals",
+      "viewport": 1440,
+      "specId": "deals",
+      "kind": "flows",
+      "status": 200,
+      "durationMs": 2012,
+      "metrics": {},
+      "screenshot": "screenshots/deals@1440-flows.png",
+      "trace": "traces/deals@1440-flows.zip",
+      "requestLog": "requests/deals@1440-flows.json"
+    },
+    {
+      "route": "/deals",
+      "url": "http://localhost:3100/deals",
+      "viewport": 1440,
+      "specId": "deals",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1369,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/deals@1440.png",
+      "screenshotFull": "screenshots/deals@1440-full.png",
+      "snapshot": "snapshots/deals@1440.yml",
+      "requestLog": "requests/deals@1440.json"
+    },
+    {
+      "route": "/login",
+      "url": "http://localhost:3100/login",
+      "viewport": 375,
+      "specId": "login",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1315,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/login@375.png",
+      "screenshotFull": "screenshots/login@375-full.png",
+      "snapshot": "snapshots/login@375.yml",
+      "requestLog": "requests/login@375.json"
+    },
+    {
+      "route": "/login",
+      "url": "http://localhost:3100/login",
+      "viewport": 768,
+      "specId": "login",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1283,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/login@768.png",
+      "screenshotFull": "screenshots/login@768-full.png",
+      "snapshot": "snapshots/login@768.yml",
+      "requestLog": "requests/login@768.json"
+    },
+    {
+      "route": "/login",
+      "url": "http://localhost:3100/login",
+      "viewport": 1440,
+      "specId": "login",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1335,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/login@1440.png",
+      "screenshotFull": "screenshots/login@1440-full.png",
+      "snapshot": "snapshots/login@1440.yml",
+      "requestLog": "requests/login@1440.json"
+    },
+    {
+      "route": "/members",
+      "url": "http://localhost:3100/members",
+      "viewport": 375,
+      "specId": "members",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 94,
+      "metrics": {},
+      "screenshot": "screenshots/members@375.png",
+      "trace": "traces/members@375.zip",
+      "requestLog": "requests/members@375.json"
+    },
+    {
+      "route": "/members",
+      "url": "http://localhost:3100/members",
+      "viewport": 768,
+      "specId": "members",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 106,
+      "metrics": {},
+      "screenshot": "screenshots/members@768.png",
+      "trace": "traces/members@768.zip",
+      "requestLog": "requests/members@768.json"
+    },
+    {
+      "route": "/members",
+      "url": "http://localhost:3100/members",
+      "viewport": 1440,
+      "specId": "members",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 180,
+      "metrics": {},
+      "screenshot": "screenshots/members@1440.png",
+      "trace": "traces/members@1440.zip",
+      "requestLog": "requests/members@1440.json"
+    },
+    {
+      "route": "/orders",
+      "url": "http://localhost:3100/orders",
+      "viewport": 375,
+      "specId": "orders",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1329,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/orders@375.png",
+      "screenshotFull": "screenshots/orders@375-full.png",
+      "snapshot": "snapshots/orders@375.yml",
+      "requestLog": "requests/orders@375.json"
+    },
+    {
+      "route": "/orders",
+      "url": "http://localhost:3100/orders",
+      "viewport": 768,
+      "specId": "orders",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1327,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/orders@768.png",
+      "screenshotFull": "screenshots/orders@768-full.png",
+      "snapshot": "snapshots/orders@768.yml",
+      "requestLog": "requests/orders@768.json"
+    },
+    {
+      "route": "/orders",
+      "url": "http://localhost:3100/orders",
+      "viewport": 1440,
+      "specId": "orders",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1371,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/orders@1440.png",
+      "screenshotFull": "screenshots/orders@1440-full.png",
+      "snapshot": "snapshots/orders@1440.yml",
+      "requestLog": "requests/orders@1440.json"
+    },
+    {
+      "route": "/perf",
+      "url": "http://localhost:3100/perf",
+      "viewport": 375,
+      "specId": "perf",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1372,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf@375.png",
+      "screenshotFull": "screenshots/perf@375-full.png",
+      "snapshot": "snapshots/perf@375.yml",
+      "requestLog": "requests/perf@375.json"
+    },
+    {
+      "route": "/perf",
+      "url": "http://localhost:3100/perf",
+      "viewport": 768,
+      "specId": "perf",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1300,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf@768.png",
+      "screenshotFull": "screenshots/perf@768-full.png",
+      "snapshot": "snapshots/perf@768.yml",
+      "requestLog": "requests/perf@768.json"
+    },
+    {
+      "route": "/perf",
+      "url": "http://localhost:3100/perf",
+      "viewport": 1440,
+      "specId": "perf",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1316,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/perf@1440.png",
+      "screenshotFull": "screenshots/perf@1440-full.png",
+      "snapshot": "snapshots/perf@1440.yml",
+      "requestLog": "requests/perf@1440.json"
+    },
+    {
+      "route": "/perf/heavy-page",
+      "url": "http://localhost:3100/perf/heavy-page",
+      "viewport": 375,
+      "specId": "perf-heavy-page",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1456,
+      "metrics": {
+        "lcpMs": 16,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-heavy-page@375.png",
+      "screenshotFull": "screenshots/perf-heavy-page@375-full.png",
+      "snapshot": "snapshots/perf-heavy-page@375.yml",
+      "trace": "traces/perf-heavy-page@375.zip",
+      "requestLog": "requests/perf-heavy-page@375.json"
+    },
+    {
+      "route": "/perf/heavy-page",
+      "url": "http://localhost:3100/perf/heavy-page",
+      "viewport": 768,
+      "specId": "perf-heavy-page",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1448,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-heavy-page@768.png",
+      "screenshotFull": "screenshots/perf-heavy-page@768-full.png",
+      "snapshot": "snapshots/perf-heavy-page@768.yml",
+      "trace": "traces/perf-heavy-page@768.zip",
+      "requestLog": "requests/perf-heavy-page@768.json"
+    },
+    {
+      "route": "/perf/heavy-page",
+      "url": "http://localhost:3100/perf/heavy-page",
+      "viewport": 1440,
+      "specId": "perf-heavy-page",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1545,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-heavy-page@1440.png",
+      "screenshotFull": "screenshots/perf-heavy-page@1440-full.png",
+      "snapshot": "snapshots/perf-heavy-page@1440.yml",
+      "trace": "traces/perf-heavy-page@1440.zip",
+      "requestLog": "requests/perf-heavy-page@1440.json"
+    },
+    {
+      "route": "/perf/large-js",
+      "url": "http://localhost:3100/perf/large-js",
+      "viewport": 375,
+      "specId": "perf-large-js",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1367,
+      "metrics": {
+        "lcpMs": 56,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 31
+      },
+      "screenshot": "screenshots/perf-large-js@375.png",
+      "screenshotFull": "screenshots/perf-large-js@375-full.png",
+      "snapshot": "snapshots/perf-large-js@375.yml",
+      "trace": "traces/perf-large-js@375.zip",
+      "requestLog": "requests/perf-large-js@375.json"
+    },
+    {
+      "route": "/perf/large-js",
+      "url": "http://localhost:3100/perf/large-js",
+      "viewport": 768,
+      "specId": "perf-large-js",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1293,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-large-js@768.png",
+      "screenshotFull": "screenshots/perf-large-js@768-full.png",
+      "snapshot": "snapshots/perf-large-js@768.yml",
+      "trace": "traces/perf-large-js@768.zip",
+      "requestLog": "requests/perf-large-js@768.json"
+    },
+    {
+      "route": "/perf/large-js",
+      "url": "http://localhost:3100/perf/large-js",
+      "viewport": 1440,
+      "specId": "perf-large-js",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1377,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-large-js@1440.png",
+      "screenshotFull": "screenshots/perf-large-js@1440-full.png",
+      "snapshot": "snapshots/perf-large-js@1440.yml",
+      "trace": "traces/perf-large-js@1440.zip",
+      "requestLog": "requests/perf-large-js@1440.json"
+    },
+    {
+      "route": "/perf/lazy-offscreen",
+      "url": "http://localhost:3100/perf/lazy-offscreen",
+      "viewport": 375,
+      "specId": "perf-lazy-offscreen",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1395,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-lazy-offscreen@375.png",
+      "screenshotFull": "screenshots/perf-lazy-offscreen@375-full.png",
+      "snapshot": "snapshots/perf-lazy-offscreen@375.yml",
+      "trace": "traces/perf-lazy-offscreen@375.zip",
+      "requestLog": "requests/perf-lazy-offscreen@375.json"
+    },
+    {
+      "route": "/perf/lazy-offscreen",
+      "url": "http://localhost:3100/perf/lazy-offscreen",
+      "viewport": 768,
+      "specId": "perf-lazy-offscreen",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1523,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-lazy-offscreen@768.png",
+      "screenshotFull": "screenshots/perf-lazy-offscreen@768-full.png",
+      "snapshot": "snapshots/perf-lazy-offscreen@768.yml",
+      "trace": "traces/perf-lazy-offscreen@768.zip",
+      "requestLog": "requests/perf-lazy-offscreen@768.json"
+    },
+    {
+      "route": "/perf/lazy-offscreen",
+      "url": "http://localhost:3100/perf/lazy-offscreen",
+      "viewport": 1440,
+      "specId": "perf-lazy-offscreen",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1779,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/perf-lazy-offscreen@1440.png",
+      "screenshotFull": "screenshots/perf-lazy-offscreen@1440-full.png",
+      "snapshot": "snapshots/perf-lazy-offscreen@1440.yml",
+      "trace": "traces/perf-lazy-offscreen@1440.zip",
+      "requestLog": "requests/perf-lazy-offscreen@1440.json"
+    },
+    {
+      "route": "/perf/no-cache-static",
+      "url": "http://localhost:3100/perf/no-cache-static",
+      "viewport": 375,
+      "specId": "perf-no-cache-static",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1398,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/perf-no-cache-static@375.png",
+      "screenshotFull": "screenshots/perf-no-cache-static@375-full.png",
+      "snapshot": "snapshots/perf-no-cache-static@375.yml",
+      "trace": "traces/perf-no-cache-static@375.zip",
+      "requestLog": "requests/perf-no-cache-static@375.json"
+    },
+    {
+      "route": "/perf/no-cache-static",
+      "url": "http://localhost:3100/perf/no-cache-static",
+      "viewport": 768,
+      "specId": "perf-no-cache-static",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1458,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-no-cache-static@768.png",
+      "screenshotFull": "screenshots/perf-no-cache-static@768-full.png",
+      "snapshot": "snapshots/perf-no-cache-static@768.yml",
+      "trace": "traces/perf-no-cache-static@768.zip",
+      "requestLog": "requests/perf-no-cache-static@768.json"
+    },
+    {
+      "route": "/perf/no-cache-static",
+      "url": "http://localhost:3100/perf/no-cache-static",
+      "viewport": 1440,
+      "specId": "perf-no-cache-static",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1530,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/perf-no-cache-static@1440.png",
+      "screenshotFull": "screenshots/perf-no-cache-static@1440-full.png",
+      "snapshot": "snapshots/perf-no-cache-static@1440.yml",
+      "trace": "traces/perf-no-cache-static@1440.zip",
+      "requestLog": "requests/perf-no-cache-static@1440.json"
+    },
+    {
+      "route": "/perf/ok",
+      "url": "http://localhost:3100/perf/ok",
+      "viewport": 375,
+      "specId": "perf-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1489,
+      "metrics": {
+        "lcpMs": 36,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-ok@375.png",
+      "screenshotFull": "screenshots/perf-ok@375-full.png",
+      "snapshot": "snapshots/perf-ok@375.yml",
+      "requestLog": "requests/perf-ok@375.json"
+    },
+    {
+      "route": "/perf/ok",
+      "url": "http://localhost:3100/perf/ok",
+      "viewport": 768,
+      "specId": "perf-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1489,
+      "metrics": {
+        "lcpMs": 32,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/perf-ok@768.png",
+      "screenshotFull": "screenshots/perf-ok@768-full.png",
+      "snapshot": "snapshots/perf-ok@768.yml",
+      "requestLog": "requests/perf-ok@768.json"
+    },
+    {
+      "route": "/perf/ok",
+      "url": "http://localhost:3100/perf/ok",
+      "viewport": 1440,
+      "specId": "perf-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1689,
+      "metrics": {
+        "lcpMs": 44,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/perf-ok@1440.png",
+      "screenshotFull": "screenshots/perf-ok@1440-full.png",
+      "snapshot": "snapshots/perf-ok@1440.yml",
+      "requestLog": "requests/perf-ok@1440.json"
+    },
+    {
+      "route": "/perf/oversized-image",
+      "url": "http://localhost:3100/perf/oversized-image",
+      "viewport": 375,
+      "specId": "perf-oversized-image",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1730,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-oversized-image@375.png",
+      "screenshotFull": "screenshots/perf-oversized-image@375-full.png",
+      "snapshot": "snapshots/perf-oversized-image@375.yml",
+      "trace": "traces/perf-oversized-image@375.zip",
+      "requestLog": "requests/perf-oversized-image@375.json"
+    },
+    {
+      "route": "/perf/oversized-image",
+      "url": "http://localhost:3100/perf/oversized-image",
+      "viewport": 768,
+      "specId": "perf-oversized-image",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1717,
+      "metrics": {
+        "lcpMs": 32,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-oversized-image@768.png",
+      "screenshotFull": "screenshots/perf-oversized-image@768-full.png",
+      "snapshot": "snapshots/perf-oversized-image@768.yml",
+      "trace": "traces/perf-oversized-image@768.zip",
+      "requestLog": "requests/perf-oversized-image@768.json"
+    },
+    {
+      "route": "/perf/oversized-image",
+      "url": "http://localhost:3100/perf/oversized-image",
+      "viewport": 1440,
+      "specId": "perf-oversized-image",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1807,
+      "metrics": {
+        "lcpMs": 44,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 15
+      },
+      "screenshot": "screenshots/perf-oversized-image@1440.png",
+      "screenshotFull": "screenshots/perf-oversized-image@1440-full.png",
+      "snapshot": "snapshots/perf-oversized-image@1440.yml",
+      "trace": "traces/perf-oversized-image@1440.zip",
+      "requestLog": "requests/perf-oversized-image@1440.json"
+    },
+    {
+      "route": "/perf/render-blocking",
+      "url": "http://localhost:3100/perf/render-blocking",
+      "viewport": 375,
+      "specId": "perf-render-blocking",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1615,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-render-blocking@375.png",
+      "screenshotFull": "screenshots/perf-render-blocking@375-full.png",
+      "snapshot": "snapshots/perf-render-blocking@375.yml",
+      "trace": "traces/perf-render-blocking@375.zip",
+      "requestLog": "requests/perf-render-blocking@375.json"
+    },
+    {
+      "route": "/perf/render-blocking",
+      "url": "http://localhost:3100/perf/render-blocking",
+      "viewport": 768,
+      "specId": "perf-render-blocking",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1476,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-render-blocking@768.png",
+      "screenshotFull": "screenshots/perf-render-blocking@768-full.png",
+      "snapshot": "snapshots/perf-render-blocking@768.yml",
+      "trace": "traces/perf-render-blocking@768.zip",
+      "requestLog": "requests/perf-render-blocking@768.json"
+    },
+    {
+      "route": "/perf/render-blocking",
+      "url": "http://localhost:3100/perf/render-blocking",
+      "viewport": 1440,
+      "specId": "perf-render-blocking",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1426,
+      "metrics": {
+        "lcpMs": 40,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 4
+      },
+      "screenshot": "screenshots/perf-render-blocking@1440.png",
+      "screenshotFull": "screenshots/perf-render-blocking@1440-full.png",
+      "snapshot": "snapshots/perf-render-blocking@1440.yml",
+      "trace": "traces/perf-render-blocking@1440.zip",
+      "requestLog": "requests/perf-render-blocking@1440.json"
+    },
+    {
+      "route": "/perf/slow-api",
+      "url": "http://localhost:3100/perf/slow-api",
+      "viewport": 375,
+      "specId": "perf-slow-api",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 3833,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/perf-slow-api@375.png",
+      "screenshotFull": "screenshots/perf-slow-api@375-full.png",
+      "snapshot": "snapshots/perf-slow-api@375.yml",
+      "trace": "traces/perf-slow-api@375.zip",
+      "requestLog": "requests/perf-slow-api@375.json"
+    },
+    {
+      "route": "/perf/slow-api",
+      "url": "http://localhost:3100/perf/slow-api",
+      "viewport": 768,
+      "specId": "perf-slow-api",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 3816,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-slow-api@768.png",
+      "screenshotFull": "screenshots/perf-slow-api@768-full.png",
+      "snapshot": "snapshots/perf-slow-api@768.yml",
+      "trace": "traces/perf-slow-api@768.zip",
+      "requestLog": "requests/perf-slow-api@768.json"
+    },
+    {
+      "route": "/perf/slow-api",
+      "url": "http://localhost:3100/perf/slow-api",
+      "viewport": 1440,
+      "specId": "perf-slow-api",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 3870,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/perf-slow-api@1440.png",
+      "screenshotFull": "screenshots/perf-slow-api@1440-full.png",
+      "snapshot": "snapshots/perf-slow-api@1440.yml",
+      "trace": "traces/perf-slow-api@1440.zip",
+      "requestLog": "requests/perf-slow-api@1440.json"
+    },
+    {
+      "route": "/perf/slow-load",
+      "url": "http://localhost:3100/perf/slow-load",
+      "viewport": 375,
+      "specId": "perf-slow-load",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 13334,
+      "metrics": {
+        "lcpMs": 16,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/perf-slow-load@375.png",
+      "screenshotFull": "screenshots/perf-slow-load@375-full.png",
+      "snapshot": "snapshots/perf-slow-load@375.yml",
+      "trace": "traces/perf-slow-load@375.zip",
+      "requestLog": "requests/perf-slow-load@375.json"
+    },
+    {
+      "route": "/perf/slow-load",
+      "url": "http://localhost:3100/perf/slow-load",
+      "viewport": 768,
+      "specId": "perf-slow-load",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 13287,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-slow-load@768.png",
+      "screenshotFull": "screenshots/perf-slow-load@768-full.png",
+      "snapshot": "snapshots/perf-slow-load@768.yml",
+      "trace": "traces/perf-slow-load@768.zip",
+      "requestLog": "requests/perf-slow-load@768.json"
+    },
+    {
+      "route": "/perf/slow-load",
+      "url": "http://localhost:3100/perf/slow-load",
+      "viewport": 1440,
+      "specId": "perf-slow-load",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 13366,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-slow-load@1440.png",
+      "screenshotFull": "screenshots/perf-slow-load@1440-full.png",
+      "snapshot": "snapshots/perf-slow-load@1440.yml",
+      "trace": "traces/perf-slow-load@1440.zip",
+      "requestLog": "requests/perf-slow-load@1440.json"
+    },
+    {
+      "route": "/perf/slow-load-warn",
+      "url": "http://localhost:3100/perf/slow-load-warn",
+      "viewport": 375,
+      "specId": "perf-slow-load-warn",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 8338,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-slow-load-warn@375.png",
+      "screenshotFull": "screenshots/perf-slow-load-warn@375-full.png",
+      "snapshot": "snapshots/perf-slow-load-warn@375.yml",
+      "trace": "traces/perf-slow-load-warn@375.zip",
+      "requestLog": "requests/perf-slow-load-warn@375.json"
+    },
+    {
+      "route": "/perf/slow-load-warn",
+      "url": "http://localhost:3100/perf/slow-load-warn",
+      "viewport": 768,
+      "specId": "perf-slow-load-warn",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 8308,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 4
+      },
+      "screenshot": "screenshots/perf-slow-load-warn@768.png",
+      "screenshotFull": "screenshots/perf-slow-load-warn@768-full.png",
+      "snapshot": "snapshots/perf-slow-load-warn@768.yml",
+      "trace": "traces/perf-slow-load-warn@768.zip",
+      "requestLog": "requests/perf-slow-load-warn@768.json"
+    },
+    {
+      "route": "/perf/slow-load-warn",
+      "url": "http://localhost:3100/perf/slow-load-warn",
+      "viewport": 1440,
+      "specId": "perf-slow-load-warn",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 8363,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/perf-slow-load-warn@1440.png",
+      "screenshotFull": "screenshots/perf-slow-load-warn@1440-full.png",
+      "snapshot": "snapshots/perf-slow-load-warn@1440.yml",
+      "trace": "traces/perf-slow-load-warn@1440.zip",
+      "requestLog": "requests/perf-slow-load-warn@1440.json"
+    },
+    {
+      "route": "/perf/slow-ok",
+      "url": "http://localhost:3100/perf/slow-ok",
+      "viewport": 375,
+      "specId": "perf-slow-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 4219,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-slow-ok@375.png",
+      "screenshotFull": "screenshots/perf-slow-ok@375-full.png",
+      "snapshot": "snapshots/perf-slow-ok@375.yml",
+      "requestLog": "requests/perf-slow-ok@375.json"
+    },
+    {
+      "route": "/perf/slow-ok",
+      "url": "http://localhost:3100/perf/slow-ok",
+      "viewport": 768,
+      "specId": "perf-slow-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 4237,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-slow-ok@768.png",
+      "screenshotFull": "screenshots/perf-slow-ok@768-full.png",
+      "snapshot": "snapshots/perf-slow-ok@768.yml",
+      "requestLog": "requests/perf-slow-ok@768.json"
+    },
+    {
+      "route": "/perf/slow-ok",
+      "url": "http://localhost:3100/perf/slow-ok",
+      "viewport": 1440,
+      "specId": "perf-slow-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 4295,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-slow-ok@1440.png",
+      "screenshotFull": "screenshots/perf-slow-ok@1440-full.png",
+      "snapshot": "snapshots/perf-slow-ok@1440.yml",
+      "requestLog": "requests/perf-slow-ok@1440.json"
+    },
+    {
+      "route": "/perf/slow-request",
+      "url": "http://localhost:3100/perf/slow-request",
+      "viewport": 375,
+      "specId": "perf-slow-request",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 8333,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/perf-slow-request@375.png",
+      "screenshotFull": "screenshots/perf-slow-request@375-full.png",
+      "snapshot": "snapshots/perf-slow-request@375.yml",
+      "trace": "traces/perf-slow-request@375.zip",
+      "requestLog": "requests/perf-slow-request@375.json"
+    },
+    {
+      "route": "/perf/slow-request",
+      "url": "http://localhost:3100/perf/slow-request",
+      "viewport": 768,
+      "specId": "perf-slow-request",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 8362,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-slow-request@768.png",
+      "screenshotFull": "screenshots/perf-slow-request@768-full.png",
+      "snapshot": "snapshots/perf-slow-request@768.yml",
+      "trace": "traces/perf-slow-request@768.zip",
+      "requestLog": "requests/perf-slow-request@768.json"
+    },
+    {
+      "route": "/perf/slow-request",
+      "url": "http://localhost:3100/perf/slow-request",
+      "viewport": 1440,
+      "specId": "perf-slow-request",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 8404,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/perf-slow-request@1440.png",
+      "screenshotFull": "screenshots/perf-slow-request@1440-full.png",
+      "snapshot": "snapshots/perf-slow-request@1440.yml",
+      "trace": "traces/perf-slow-request@1440.zip",
+      "requestLog": "requests/perf-slow-request@1440.json"
+    },
+    {
+      "route": "/perf/uncompressed-text",
+      "url": "http://localhost:3100/perf/uncompressed-text",
+      "viewport": 375,
+      "specId": "perf-uncompressed-text",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1309,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-uncompressed-text@375.png",
+      "screenshotFull": "screenshots/perf-uncompressed-text@375-full.png",
+      "snapshot": "snapshots/perf-uncompressed-text@375.yml",
+      "trace": "traces/perf-uncompressed-text@375.zip",
+      "requestLog": "requests/perf-uncompressed-text@375.json"
+    },
+    {
+      "route": "/perf/uncompressed-text",
+      "url": "http://localhost:3100/perf/uncompressed-text",
+      "viewport": 768,
+      "specId": "perf-uncompressed-text",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1329,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-uncompressed-text@768.png",
+      "screenshotFull": "screenshots/perf-uncompressed-text@768-full.png",
+      "snapshot": "snapshots/perf-uncompressed-text@768.yml",
+      "trace": "traces/perf-uncompressed-text@768.zip",
+      "requestLog": "requests/perf-uncompressed-text@768.json"
+    },
+    {
+      "route": "/perf/uncompressed-text",
+      "url": "http://localhost:3100/perf/uncompressed-text",
+      "viewport": 1440,
+      "specId": "perf-uncompressed-text",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1372,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-uncompressed-text@1440.png",
+      "screenshotFull": "screenshots/perf-uncompressed-text@1440-full.png",
+      "snapshot": "snapshots/perf-uncompressed-text@1440.yml",
+      "trace": "traces/perf-uncompressed-text@1440.zip",
+      "requestLog": "requests/perf-uncompressed-text@1440.json"
+    },
+    {
+      "route": "/perf/unused-js",
+      "url": "http://localhost:3100/perf/unused-js",
+      "viewport": 375,
+      "specId": "perf-unused-js",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1300,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-unused-js@375.png",
+      "screenshotFull": "screenshots/perf-unused-js@375-full.png",
+      "snapshot": "snapshots/perf-unused-js@375.yml",
+      "requestLog": "requests/perf-unused-js@375.json"
+    },
+    {
+      "route": "/perf/unused-js",
+      "url": "http://localhost:3100/perf/unused-js",
+      "viewport": 768,
+      "specId": "perf-unused-js",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1254,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-unused-js@768.png",
+      "screenshotFull": "screenshots/perf-unused-js@768-full.png",
+      "snapshot": "snapshots/perf-unused-js@768.yml",
+      "requestLog": "requests/perf-unused-js@768.json"
+    },
+    {
+      "route": "/perf/unused-js",
+      "url": "http://localhost:3100/perf/unused-js",
+      "viewport": 1440,
+      "specId": "perf-unused-js",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1464,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/perf-unused-js@1440.png",
+      "screenshotFull": "screenshots/perf-unused-js@1440-full.png",
+      "snapshot": "snapshots/perf-unused-js@1440.yml",
+      "trace": "traces/perf-unused-js@1440.zip",
+      "requestLog": "requests/perf-unused-js@1440.json"
+    },
+    {
+      "route": "/products",
+      "url": "http://localhost:3100/products",
+      "viewport": 375,
+      "specId": "products",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 2540,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/products@375.png",
+      "screenshotFull": "screenshots/products@375-full.png",
+      "snapshot": "snapshots/products@375.yml",
+      "trace": "traces/products@375.zip",
+      "requestLog": "requests/products@375.json"
+    },
+    {
+      "route": "/products",
+      "url": "http://localhost:3100/products",
+      "viewport": 768,
+      "specId": "products",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1347,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/products@768.png",
+      "screenshotFull": "screenshots/products@768-full.png",
+      "snapshot": "snapshots/products@768.yml",
+      "requestLog": "requests/products@768.json"
+    },
+    {
+      "route": "/products",
+      "url": "http://localhost:3100/products",
+      "viewport": 1440,
+      "specId": "products",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1414,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/products@1440.png",
+      "screenshotFull": "screenshots/products@1440-full.png",
+      "snapshot": "snapshots/products@1440.yml",
+      "requestLog": "requests/products@1440.json"
+    },
+    {
+      "route": "/products/[id]",
+      "url": "http://localhost:3100/products/1",
+      "viewport": 375,
+      "specId": "products-id",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1375,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/products-id@375.png",
+      "screenshotFull": "screenshots/products-id@375-full.png",
+      "snapshot": "snapshots/products-id@375.yml",
+      "trace": "traces/products-id@375.zip",
+      "requestLog": "requests/products-id@375.json"
+    },
+    {
+      "route": "/products/[id]",
+      "url": "http://localhost:3100/products/1",
+      "viewport": 768,
+      "specId": "products-id",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1366,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0.0786,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/products-id@768.png",
+      "screenshotFull": "screenshots/products-id@768-full.png",
+      "snapshot": "snapshots/products-id@768.yml",
+      "trace": "traces/products-id@768.zip",
+      "requestLog": "requests/products-id@768.json"
+    },
+    {
+      "route": "/products/[id]",
+      "url": "http://localhost:3100/products/1",
+      "viewport": 1440,
+      "specId": "products-id",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1461,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0.0404,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/products-id@1440.png",
+      "screenshotFull": "screenshots/products-id@1440-full.png",
+      "snapshot": "snapshots/products-id@1440.yml",
+      "trace": "traces/products-id@1440.zip",
+      "requestLog": "requests/products-id@1440.json"
+    },
+    {
+      "route": "/security",
+      "url": "http://localhost:3100/security",
+      "viewport": 375,
+      "specId": "security-index",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1343,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security@375.png",
+      "screenshotFull": "screenshots/security@375-full.png",
+      "snapshot": "snapshots/security@375.yml",
+      "requestLog": "requests/security@375.json"
+    },
+    {
+      "route": "/security",
+      "url": "http://localhost:3100/security",
+      "viewport": 768,
+      "specId": "security-index",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1352,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security@768.png",
+      "screenshotFull": "screenshots/security@768-full.png",
+      "snapshot": "snapshots/security@768.yml",
+      "requestLog": "requests/security@768.json"
+    },
+    {
+      "route": "/security",
+      "url": "http://localhost:3100/security",
+      "viewport": 1440,
+      "specId": "security-index",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1362,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security@1440.png",
+      "screenshotFull": "screenshots/security@1440-full.png",
+      "snapshot": "snapshots/security@1440.yml",
+      "requestLog": "requests/security@1440.json"
+    },
+    {
+      "route": "/security/cookie-flags",
+      "url": "http://localhost:3100/security/cookie-flags",
+      "viewport": 375,
+      "specId": "security-cookie-flags",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1373,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-cookie-flags@375.png",
+      "screenshotFull": "screenshots/security-cookie-flags@375-full.png",
+      "snapshot": "snapshots/security-cookie-flags@375.yml",
+      "requestLog": "requests/security-cookie-flags@375.json"
+    },
+    {
+      "route": "/security/cookie-flags",
+      "url": "http://localhost:3100/security/cookie-flags",
+      "viewport": 768,
+      "specId": "security-cookie-flags",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1368,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-cookie-flags@768.png",
+      "screenshotFull": "screenshots/security-cookie-flags@768-full.png",
+      "snapshot": "snapshots/security-cookie-flags@768.yml",
+      "requestLog": "requests/security-cookie-flags@768.json"
+    },
+    {
+      "route": "/security/cookie-flags",
+      "url": "http://localhost:3100/security/cookie-flags",
+      "viewport": 1440,
+      "specId": "security-cookie-flags",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1413,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-cookie-flags@1440.png",
+      "screenshotFull": "screenshots/security-cookie-flags@1440-full.png",
+      "snapshot": "snapshots/security-cookie-flags@1440.yml",
+      "requestLog": "requests/security-cookie-flags@1440.json"
+    },
+    {
+      "route": "/security/missing-headers",
+      "url": "http://localhost:3100/security/missing-headers",
+      "viewport": 375,
+      "specId": "security-missing-headers",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1286,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/security-missing-headers@375.png",
+      "screenshotFull": "screenshots/security-missing-headers@375-full.png",
+      "snapshot": "snapshots/security-missing-headers@375.yml",
+      "requestLog": "requests/security-missing-headers@375.json"
+    },
+    {
+      "route": "/security/missing-headers",
+      "url": "http://localhost:3100/security/missing-headers",
+      "viewport": 768,
+      "specId": "security-missing-headers",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1384,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-missing-headers@768.png",
+      "screenshotFull": "screenshots/security-missing-headers@768-full.png",
+      "snapshot": "snapshots/security-missing-headers@768.yml",
+      "requestLog": "requests/security-missing-headers@768.json"
+    },
+    {
+      "route": "/security/missing-headers",
+      "url": "http://localhost:3100/security/missing-headers",
+      "viewport": 1440,
+      "specId": "security-missing-headers",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1397,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 4
+      },
+      "screenshot": "screenshots/security-missing-headers@1440.png",
+      "screenshotFull": "screenshots/security-missing-headers@1440-full.png",
+      "snapshot": "snapshots/security-missing-headers@1440.yml",
+      "requestLog": "requests/security-missing-headers@1440.json"
+    },
+    {
+      "route": "/security/ok",
+      "url": "http://localhost:3100/security/ok",
+      "viewport": 375,
+      "specId": "security-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1357,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-ok@375.png",
+      "screenshotFull": "screenshots/security-ok@375-full.png",
+      "snapshot": "snapshots/security-ok@375.yml",
+      "requestLog": "requests/security-ok@375.json"
+    },
+    {
+      "route": "/security/ok",
+      "url": "http://localhost:3100/security/ok",
+      "viewport": 768,
+      "specId": "security-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1363,
+      "metrics": {
+        "lcpMs": 32,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-ok@768.png",
+      "screenshotFull": "screenshots/security-ok@768-full.png",
+      "snapshot": "snapshots/security-ok@768.yml",
+      "requestLog": "requests/security-ok@768.json"
+    },
+    {
+      "route": "/security/ok",
+      "url": "http://localhost:3100/security/ok",
+      "viewport": 1440,
+      "specId": "security-ok",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1395,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-ok@1440.png",
+      "screenshotFull": "screenshots/security-ok@1440-full.png",
+      "snapshot": "snapshots/security-ok@1440.yml",
+      "requestLog": "requests/security-ok@1440.json"
+    },
+    {
+      "route": "/security/open-cors",
+      "url": "http://localhost:3100/security/open-cors",
+      "viewport": 375,
+      "specId": "security-open-cors",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1333,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/security-open-cors@375.png",
+      "screenshotFull": "screenshots/security-open-cors@375-full.png",
+      "snapshot": "snapshots/security-open-cors@375.yml",
+      "requestLog": "requests/security-open-cors@375.json"
+    },
+    {
+      "route": "/security/open-cors",
+      "url": "http://localhost:3100/security/open-cors",
+      "viewport": 768,
+      "specId": "security-open-cors",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1313,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-open-cors@768.png",
+      "screenshotFull": "screenshots/security-open-cors@768-full.png",
+      "snapshot": "snapshots/security-open-cors@768.yml",
+      "requestLog": "requests/security-open-cors@768.json"
+    },
+    {
+      "route": "/security/open-cors",
+      "url": "http://localhost:3100/security/open-cors",
+      "viewport": 1440,
+      "specId": "security-open-cors",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1325,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-open-cors@1440.png",
+      "screenshotFull": "screenshots/security-open-cors@1440-full.png",
+      "snapshot": "snapshots/security-open-cors@1440.yml",
+      "requestLog": "requests/security-open-cors@1440.json"
+    },
+    {
+      "route": "/security/secret-in-page",
+      "url": "http://localhost:3100/security/secret-in-page",
+      "viewport": 375,
+      "specId": "security-secret-in-page",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1348,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-secret-in-page@375.png",
+      "screenshotFull": "screenshots/security-secret-in-page@375-full.png",
+      "snapshot": "snapshots/security-secret-in-page@375.yml",
+      "requestLog": "requests/security-secret-in-page@375.json"
+    },
+    {
+      "route": "/security/secret-in-page",
+      "url": "http://localhost:3100/security/secret-in-page",
+      "viewport": 768,
+      "specId": "security-secret-in-page",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1332,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 5
+      },
+      "screenshot": "screenshots/security-secret-in-page@768.png",
+      "screenshotFull": "screenshots/security-secret-in-page@768-full.png",
+      "snapshot": "snapshots/security-secret-in-page@768.yml",
+      "requestLog": "requests/security-secret-in-page@768.json"
+    },
+    {
+      "route": "/security/secret-in-page",
+      "url": "http://localhost:3100/security/secret-in-page",
+      "viewport": 1440,
+      "specId": "security-secret-in-page",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1376,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/security-secret-in-page@1440.png",
+      "screenshotFull": "screenshots/security-secret-in-page@1440-full.png",
+      "snapshot": "snapshots/security-secret-in-page@1440.yml",
+      "requestLog": "requests/security-secret-in-page@1440.json"
+    },
+    {
+      "route": "/security/secret-in-url",
+      "url": "http://localhost:3100/security/secret-in-url",
+      "viewport": 375,
+      "specId": "security-secret-in-url",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1370,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 5
+      },
+      "screenshot": "screenshots/security-secret-in-url@375.png",
+      "screenshotFull": "screenshots/security-secret-in-url@375-full.png",
+      "snapshot": "snapshots/security-secret-in-url@375.yml",
+      "requestLog": "requests/security-secret-in-url@375.json"
+    },
+    {
+      "route": "/security/secret-in-url",
+      "url": "http://localhost:3100/security/secret-in-url",
+      "viewport": 768,
+      "specId": "security-secret-in-url",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1369,
+      "metrics": {
+        "lcpMs": 28,
+        "cls": 0.0041,
+        "inpMs": null,
+        "ttfbMs": 5
+      },
+      "screenshot": "screenshots/security-secret-in-url@768.png",
+      "screenshotFull": "screenshots/security-secret-in-url@768-full.png",
+      "snapshot": "snapshots/security-secret-in-url@768.yml",
+      "requestLog": "requests/security-secret-in-url@768.json"
+    },
+    {
+      "route": "/security/secret-in-url",
+      "url": "http://localhost:3100/security/secret-in-url",
+      "viewport": 1440,
+      "specId": "security-secret-in-url",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1346,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0.0025,
+        "inpMs": null,
+        "ttfbMs": 3
+      },
+      "screenshot": "screenshots/security-secret-in-url@1440.png",
+      "screenshotFull": "screenshots/security-secret-in-url@1440-full.png",
+      "snapshot": "snapshots/security-secret-in-url@1440.yml",
+      "requestLog": "requests/security-secret-in-url@1440.json"
+    },
+    {
+      "route": "/security/server-disclosure",
+      "url": "http://localhost:3100/security/server-disclosure",
+      "viewport": 375,
+      "specId": "security-server-disclosure",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1297,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-server-disclosure@375.png",
+      "screenshotFull": "screenshots/security-server-disclosure@375-full.png",
+      "snapshot": "snapshots/security-server-disclosure@375.yml",
+      "requestLog": "requests/security-server-disclosure@375.json"
+    },
+    {
+      "route": "/security/server-disclosure",
+      "url": "http://localhost:3100/security/server-disclosure",
+      "viewport": 768,
+      "specId": "security-server-disclosure",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1271,
+      "metrics": {
+        "lcpMs": 20,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 1
+      },
+      "screenshot": "screenshots/security-server-disclosure@768.png",
+      "screenshotFull": "screenshots/security-server-disclosure@768-full.png",
+      "snapshot": "snapshots/security-server-disclosure@768.yml",
+      "requestLog": "requests/security-server-disclosure@768.json"
+    },
+    {
+      "route": "/security/server-disclosure",
+      "url": "http://localhost:3100/security/server-disclosure",
+      "viewport": 1440,
+      "specId": "security-server-disclosure",
+      "kind": "page",
+      "status": 200,
+      "durationMs": 1324,
+      "metrics": {
+        "lcpMs": 24,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": 2
+      },
+      "screenshot": "screenshots/security-server-disclosure@1440.png",
+      "screenshotFull": "screenshots/security-server-disclosure@1440-full.png",
+      "snapshot": "snapshots/security-server-disclosure@1440.yml",
+      "requestLog": "requests/security-server-disclosure@1440.json"
+    },
+    {
+      "route": "/slow",
+      "url": "http://localhost:3100/slow",
+      "viewport": 375,
+      "specId": "slow",
+      "kind": "page",
+      "status": null,
+      "durationMs": 60178,
+      "metrics": {
+        "lcpMs": null,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": null
+      },
+      "trace": "traces/slow@375.zip",
+      "requestLog": "requests/slow@375.json"
+    },
+    {
+      "route": "/slow",
+      "url": "http://localhost:3100/slow",
+      "viewport": 768,
+      "specId": "slow",
+      "kind": "page",
+      "status": null,
+      "durationMs": 60107,
+      "metrics": {
+        "lcpMs": null,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": null
+      },
+      "trace": "traces/slow@768.zip",
+      "requestLog": "requests/slow@768.json"
+    },
+    {
+      "route": "/slow",
+      "url": "http://localhost:3100/slow",
+      "viewport": 1440,
+      "specId": "slow",
+      "kind": "page",
+      "status": null,
+      "durationMs": 60095,
+      "metrics": {
+        "lcpMs": null,
+        "cls": 0,
+        "inpMs": null,
+        "ttfbMs": null
+      },
+      "trace": "traces/slow@1440.zip",
+      "requestLog": "requests/slow@1440.json"
+    }
+  ],
+  "findings": [
+    {
+      "id": "9e6ae87d1354",
+      "fingerprint": "9e6ae87d1354e5aaca76f9675cd3c96dd68c23d3356611cdb377c82a626026c3",
+      "groupKey": "b7b61d85eab89b1e019db304c5c77ea7d0e88ac2dd940518190baf37a4b1ee90",
+      "source": "failed-requests",
+      "severity": "high",
+      "status": "suppressed",
+      "gating": false,
+      "route": "/orders",
+      "url": "http://localhost:3100/orders",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "GET /api/orders returned 401 (fetch)",
+      "request": {
+        "method": "GET",
+        "url": "http://localhost:3100/api/orders",
+        "status": 401,
+        "resourceType": "fetch"
+      },
+      "evidence": {
+        "screenshot": "screenshots/orders@375.png",
+        "requestLog": "requests/orders@375.json",
+        "specFile": "smokejumper/specs/orders.md",
+        "specLine": 7
+      },
+      "suppression": {
+        "pattern": "GET /api/orders 401",
+        "reason": "Guests are not signed in, so the orders API answers 401 on purpose."
+      },
+      "details": {
+        "phase": "load"
+      }
+    },
+    {
+      "id": "4ddb0f1f066e",
+      "fingerprint": "4ddb0f1f066ec841c57949480d274bfb6531b904fdc9026344fb25a642b21914",
+      "groupKey": "e0157b4b67d3082be2e689d6c22021da3b88f1e84572a8674725095d3943d4ec",
+      "source": "security",
+      "severity": "high",
+      "status": "new",
+      "gating": false,
+      "route": "/security/secret-in-page",
+      "url": "http://localhost:3100/security/secret-in-page",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "secret-in-page: the page HTML holds an AWS access key id AKIA…REDACTED",
+      "evidence": {
+        "screenshot": "screenshots/security-secret-in-page@375.png",
+        "requestLog": "requests/security-secret-in-page@375.json",
+        "specFile": "smokejumper/specs/security-secret-in-page.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "secret-in-page",
+        "subject": "aws-access-key-id",
+        "kind": "aws-access-key-id",
+        "devServer": false
+      }
+    },
+    {
+      "id": "8e5c39adbbf4",
+      "fingerprint": "8e5c39adbbf4f7898190dde58c994ad8db12591b2193b7cda3024725ae6aa4a4",
+      "groupKey": "b33549b01e0a44c06381ad22b3f03a4b970b630b3678b9c950ac96d20e125e7a",
+      "source": "security",
+      "severity": "high",
+      "status": "new",
+      "gating": false,
+      "route": "/security/secret-in-url",
+      "url": "http://localhost:3100/security/secret-in-url",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "secret-in-url: a request to 127.0.0.1:3100 carries the credential parameter \"api_key\" (http://127.0.0.1:3100/images/lamp.svg?api_key=REDACTED)",
+      "evidence": {
+        "screenshot": "screenshots/security-secret-in-url@375.png",
+        "requestLog": "requests/security-secret-in-url@375.json",
+        "specFile": "smokejumper/specs/security-secret-in-url.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "secret-in-url",
+        "subject": "127.0.0.1:3100",
+        "devServer": false
+      }
+    },
+    {
+      "id": "ecee1988ea10",
+      "fingerprint": "ecee1988ea10cc315aa9f4898a1d478a80f59a4a391dd76eff79f3da7bef7459",
+      "groupKey": "e3cb7190e915ce720b36b7e1c58ed64b113723070f1a8bacf68ffd5f9003a137",
+      "source": "perf",
+      "severity": "medium",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/heavy-page",
+      "url": "http://localhost:3100/perf/heavy-page",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "The page transfers 3776.9 KB, over the budget of 1000 KB",
+      "evidence": {
+        "screenshot": "screenshots/perf-heavy-page@375.png",
+        "trace": "traces/perf-heavy-page@375.zip",
+        "requestLog": "requests/perf-heavy-page@375.json",
+        "specFile": "smokejumper/specs/perf-heavy-page.md",
+        "specLine": 5
+      },
+      "details": {
+        "ruleId": "budget-transfer",
+        "actual": 3867497,
+        "threshold": 1024000,
+        "unit": "bytes",
+        "devServer": false
+      }
+    },
+    {
+      "id": "497ba0222785",
+      "fingerprint": "497ba02227854e4b2873f67ba8e34ab2ff2fcaaa4c72874b148cdbe3f41ee1c5",
+      "groupKey": "1671a0446e1d9e225c802e6d8a2b2f73d06e5dfe1de47ae982d26ec550b84fd2",
+      "source": "perf",
+      "severity": "medium",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/slow-load-warn",
+      "url": "http://localhost:3100/perf/slow-load-warn",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "GET /api/perf/slow-asset took 7.0 s (over 5 s)",
+      "evidence": {
+        "screenshot": "screenshots/perf-slow-load-warn@375.png",
+        "trace": "traces/perf-slow-load-warn@375.zip",
+        "requestLog": "requests/perf-slow-load-warn@375.json",
+        "specFile": "smokejumper/specs/perf-slow-load-warn.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "slow-request",
+        "actual": 7013,
+        "threshold": 5000,
+        "unit": "ms",
+        "url": "http://localhost:3100/api/perf/slow-asset?ms=7000",
+        "band": "warn",
+        "devServer": false
+      }
+    },
+    {
+      "id": "c27960c7501a",
+      "fingerprint": "c27960c7501a3c9bd5e833ad9d01f0c187424971283c1aec12dee8580fa58f6f",
+      "groupKey": "3ca67a4bbc48acf5f39e5521829be34293e0866dbd51dddf96448b359c2248bb",
+      "source": "perf",
+      "severity": "medium",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/slow-load-warn",
+      "url": "http://localhost:3100/perf/slow-load-warn",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "Page took 7.0 s to load (over 5 s)",
+      "evidence": {
+        "screenshot": "screenshots/perf-slow-load-warn@375.png",
+        "trace": "traces/perf-slow-load-warn@375.zip",
+        "requestLog": "requests/perf-slow-load-warn@375.json",
+        "specFile": "smokejumper/specs/perf-slow-load-warn.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "slow-load",
+        "actual": 7020,
+        "threshold": 5000,
+        "unit": "ms",
+        "band": "warn",
+        "devServer": false
+      }
+    },
+    {
+      "id": "5bb0ff2e7b2f",
+      "fingerprint": "5bb0ff2e7b2f4e5ee6b0d9ddd72acebe8ba40d5fa4fab419014139c85313ff08",
+      "groupKey": "5040332b578f8d88e9f39ab53fec77c9fa3ced8059dc044f5c5a4ed8891ec82c",
+      "source": "perf",
+      "severity": "medium",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/slow-request",
+      "url": "http://localhost:3100/perf/slow-request",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "GET /api/perf/slow took 7.0 s (over 5 s)",
+      "evidence": {
+        "screenshot": "screenshots/perf-slow-request@375.png",
+        "trace": "traces/perf-slow-request@375.zip",
+        "requestLog": "requests/perf-slow-request@375.json",
+        "specFile": "smokejumper/specs/perf-slow-request.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "slow-request",
+        "actual": 7003,
+        "threshold": 5000,
+        "unit": "ms",
+        "url": "http://localhost:3100/api/perf/slow?ms=7000",
+        "band": "warn",
+        "devServer": false
+      }
+    },
+    {
+      "id": "ca5419605234",
+      "fingerprint": "ca5419605234183f47588e34df7cf9f1ce3e13c17b0219e1e830fc8d126639cd",
+      "groupKey": "3c32451b2eb5279f116616ec158f041cb4328aebae496d7f43362d11b11fd569",
+      "source": "security",
+      "severity": "medium",
+      "status": "new",
+      "gating": false,
+      "route": "/security/cookie-flags",
+      "url": "http://localhost:3100/security/cookie-flags",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "cookie-flags: the cookie \"sid\" is set without HttpOnly and SameSite",
+      "evidence": {
+        "screenshot": "screenshots/security-cookie-flags@375.png",
+        "requestLog": "requests/security-cookie-flags@375.json",
+        "specFile": "smokejumper/specs/security-cookie-flags.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "cookie-flags",
+        "subject": "sid",
+        "missing": [
+          "HttpOnly",
+          "SameSite"
+        ],
+        "devServer": false
+      }
+    },
+    {
+      "id": "34bcc1d3364a",
+      "fingerprint": "34bcc1d3364a97b88bc5a7bb36b949710a3ccb0f77d251666e3f82048c6bbfab",
+      "groupKey": "d95642d435041948f633b145898c1f222e54de73a8f1f72ceac1da72f8820c68",
+      "source": "security",
+      "severity": "medium",
+      "status": "new",
+      "gating": false,
+      "route": "/security/open-cors",
+      "url": "http://localhost:3100/security/open-cors",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "open-cors: /security/open-cors answers Access-Control-Allow-Origin: * together with Access-Control-Allow-Credentials: true",
+      "evidence": {
+        "screenshot": "screenshots/security-open-cors@375.png",
+        "requestLog": "requests/security-open-cors@375.json",
+        "specFile": "smokejumper/specs/security-open-cors.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "open-cors",
+        "subject": "same-origin",
+        "devServer": false
+      }
+    },
+    {
+      "id": "bda11e52b02a",
+      "fingerprint": "bda11e52b02a198965faa85b0621eed7c33acd25b9fbc3b2822ba14a259b1f60",
+      "groupKey": "b6756035d69ed22bff719481adf3992097845ddc925c02cafc991f54438bc6db",
+      "source": "perf",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/heavy-page",
+      "url": "http://localhost:3100/perf/heavy-page",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "The page transfers 3776.9 KB in 40 requests (over 3072 KB)",
+      "evidence": {
+        "screenshot": "screenshots/perf-heavy-page@375.png",
+        "trace": "traces/perf-heavy-page@375.zip",
+        "requestLog": "requests/perf-heavy-page@375.json",
+        "specFile": "smokejumper/specs/perf-heavy-page.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "heavy-page",
+        "actual": 3867497,
+        "threshold": 3145728,
+        "unit": "bytes",
+        "devServer": false
+      }
+    },
+    {
+      "id": "3264897b22fe",
+      "fingerprint": "3264897b22fe9029e3440979013c12ebfeaf5f1ecce10e50e29cd175721f2036",
+      "groupKey": "b5bd30618bf036c8a8697c6d37806c88fee0bb8cf345ac7a3931f1a7fac8612d",
+      "source": "perf",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/large-js",
+      "url": "http://localhost:3100/perf/large-js",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "/perf-assets/big.js transfers 455.2 KB of JavaScript (over 300 KB)",
+      "evidence": {
+        "screenshot": "screenshots/perf-large-js@375.png",
+        "trace": "traces/perf-large-js@375.zip",
+        "requestLog": "requests/perf-large-js@375.json",
+        "specFile": "smokejumper/specs/perf-large-js.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "large-js",
+        "actual": 466149,
+        "threshold": 307200,
+        "unit": "bytes",
+        "url": "http://localhost:3100/perf-assets/big.js",
+        "devServer": false
+      }
+    },
+    {
+      "id": "3f1eb70e7f1e",
+      "fingerprint": "3f1eb70e7f1e363134634c595065688ddec83c07e90a3afd792f4a7b3f5c0542",
+      "groupKey": "eac42d76dcf5f02c684d28f833b80ff2f535d4a1c5506ab9c2d014c0fd581575",
+      "source": "perf",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/oversized-image",
+      "url": "http://localhost:3100/perf/oversized-image",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "Image /perf-assets/photo.bmp is 400x300 but shown at 80x60 (25.0 times the pixels needed), 351.6 KB",
+      "selector": "img",
+      "evidence": {
+        "screenshot": "screenshots/3f1eb70e7f1e@375.png",
+        "trace": "traces/perf-oversized-image@375.zip",
+        "requestLog": "requests/perf-oversized-image@375.json",
+        "specFile": "smokejumper/specs/perf-oversized-image.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "oversized-image",
+        "actual": 25,
+        "threshold": 4,
+        "unit": "ratio",
+        "url": "http://localhost:3100/perf-assets/photo.bmp",
+        "devServer": false
+      }
+    },
+    {
+      "id": "b406fd731f63",
+      "fingerprint": "b406fd731f6353321f21c7ea67108d76f8a3f985c163fc6edc8a46b71fcde497",
+      "groupKey": "d7f7cf97a9b74598060b3680016a11d3f131f61f63e63e6675347d2a4eedba16",
+      "source": "perf",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/slow-api",
+      "url": "http://localhost:3100/perf/slow-api",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "GET /api/perf/slow?ms=2500 took 2486 ms (over 1000 ms)",
+      "evidence": {
+        "screenshot": "screenshots/perf-slow-api@375.png",
+        "trace": "traces/perf-slow-api@375.zip",
+        "requestLog": "requests/perf-slow-api@375.json",
+        "specFile": "smokejumper/specs/perf-slow-api.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "slow-api",
+        "actual": 2486,
+        "threshold": 1000,
+        "unit": "ms",
+        "url": "http://localhost:3100/api/perf/slow?ms=2500",
+        "devServer": false
+      }
+    },
+    {
+      "id": "63e0897877d4",
+      "fingerprint": "63e0897877d4697256fad88db0339c4774de802450472f3ec6ab568fcd41bc36",
+      "groupKey": "d0256062548056057168db69a90b9cda1fc503019f78b61f38b009b2ff944f49",
+      "source": "perf",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/uncompressed-text",
+      "url": "http://localhost:3100/perf/uncompressed-text",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "/api/perf/text?raw=1 (application/json, 20.0 KB) was sent without compression",
+      "evidence": {
+        "screenshot": "screenshots/perf-uncompressed-text@375.png",
+        "trace": "traces/perf-uncompressed-text@375.zip",
+        "requestLog": "requests/perf-uncompressed-text@375.json",
+        "specFile": "smokejumper/specs/perf-uncompressed-text.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "uncompressed-text",
+        "actual": 20493,
+        "threshold": 10240,
+        "unit": "bytes",
+        "url": "http://localhost:3100/api/perf/text?raw=1",
+        "devServer": false
+      }
+    },
+    {
+      "id": "c0dd12b9e4a1",
+      "fingerprint": "c0dd12b9e4a122020f8dc15411a05752db146ce1f487dbf770ebd2266ff9c038",
+      "groupKey": "82f3f0eaa9d0256a9b2d947b9db50f50e4ce1c331f9f95bd9d76c0f309b2618d",
+      "source": "perf",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/unused-js",
+      "url": "http://localhost:3100/perf/unused-js",
+      "viewports": [
+        1440
+      ],
+      "message": "/perf-assets/unused.js is 97% unused on this page (681.5 KB of 700.0 KB)",
+      "evidence": {
+        "screenshot": "screenshots/perf-unused-js@1440.png",
+        "trace": "traces/perf-unused-js@1440.zip",
+        "requestLog": "requests/perf-unused-js@1440.json",
+        "specFile": "smokejumper/specs/perf-unused-js.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "unused-js",
+        "actual": 97,
+        "threshold": 60,
+        "unit": "percent",
+        "url": "http://localhost:3100/perf-assets/unused.js",
+        "devServer": false
+      }
+    },
+    {
+      "id": "01436f471a79",
+      "fingerprint": "01436f471a7912c602570fb51535f3d500ee29ea69836eed8adf2c3e535ff594",
+      "groupKey": "4955c187996f1d9ce32b37fad535ccd1553c2483308c1ebac10e333ccd7af4a2",
+      "source": "security",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/security/missing-headers",
+      "url": "http://localhost:3100/security/missing-headers",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "missing-headers: the document response has no clickjacking protection (frame-ancestors in the Content-Security-Policy, or X-Frame-Options)",
+      "evidence": {
+        "screenshot": "screenshots/security-missing-headers@375.png",
+        "requestLog": "requests/security-missing-headers@375.json",
+        "specFile": "smokejumper/specs/security-missing-headers.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "missing-headers",
+        "subject": "frame-protection",
+        "devServer": false
+      }
+    },
+    {
+      "id": "70eea89fe84f",
+      "fingerprint": "70eea89fe84fa7c6bba43c3887a00524c2d7d9bdaa28cba9d9f8948c9c9bb7d2",
+      "groupKey": "d7311f107d6377812946a1f1034d8c4263546ae18eb8011a126cb997910cfd8b",
+      "source": "security",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/security/missing-headers",
+      "url": "http://localhost:3100/security/missing-headers",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "missing-headers: the document response has no Referrer-Policy",
+      "evidence": {
+        "screenshot": "screenshots/security-missing-headers@375.png",
+        "requestLog": "requests/security-missing-headers@375.json",
+        "specFile": "smokejumper/specs/security-missing-headers.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "missing-headers",
+        "subject": "referrer-policy",
+        "devServer": false
+      }
+    },
+    {
+      "id": "a450cdb6f58f",
+      "fingerprint": "a450cdb6f58f045a59bdc4f7c0f2a09bf4b01742d73ee202a4d8b57fdc3e72c7",
+      "groupKey": "0918348a385cc1ed3f42ef64a2bd8c376777951d7a0ed58d382b70e301167ab1",
+      "source": "security",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/security/missing-headers",
+      "url": "http://localhost:3100/security/missing-headers",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "missing-headers: the document response has no X-Content-Type-Options: nosniff",
+      "evidence": {
+        "screenshot": "screenshots/security-missing-headers@375.png",
+        "requestLog": "requests/security-missing-headers@375.json",
+        "specFile": "smokejumper/specs/security-missing-headers.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "missing-headers",
+        "subject": "x-content-type-options",
+        "devServer": false
+      }
+    },
+    {
+      "id": "c5c46d20c557",
+      "fingerprint": "c5c46d20c557039a0f8fc88af96268e5071415a60189ef36066e80dd60c1668e",
+      "groupKey": "a03dda0117ff81a8b437637be79254d5c4f8a7655fdde2bed0cadb9932e48921",
+      "source": "security",
+      "severity": "low",
+      "status": "new",
+      "gating": false,
+      "route": "/security/missing-headers",
+      "url": "http://localhost:3100/security/missing-headers",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "missing-headers: the document response has no Content-Security-Policy",
+      "evidence": {
+        "screenshot": "screenshots/security-missing-headers@375.png",
+        "requestLog": "requests/security-missing-headers@375.json",
+        "specFile": "smokejumper/specs/security-missing-headers.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "missing-headers",
+        "subject": "content-security-policy",
+        "devServer": false
+      }
+    },
+    {
+      "id": "3637aa3b2c54",
+      "fingerprint": "3637aa3b2c547ca92872435fb75b0ee84239de9e0f8f8dcb731d01348ea3750f",
+      "groupKey": "ba7681c3838e55c35141786e9baf228629fe6fe41138d14362ed46f59683bbe2",
+      "source": "perf",
+      "severity": "info",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/lazy-offscreen",
+      "url": "http://localhost:3100/perf/lazy-offscreen",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "Image /perf-assets/photo.bmp starts 4267 px down the page and has no loading=\"lazy\"",
+      "selector": "img",
+      "evidence": {
+        "screenshot": "screenshots/3637aa3b2c54@375.png",
+        "trace": "traces/perf-lazy-offscreen@375.zip",
+        "requestLog": "requests/perf-lazy-offscreen@375.json",
+        "specFile": "smokejumper/specs/perf-lazy-offscreen.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "lazy-offscreen",
+        "actual": 4267,
+        "threshold": 1624,
+        "unit": "px",
+        "url": "http://localhost:3100/perf-assets/photo.bmp",
+        "devServer": false
+      }
+    },
+    {
+      "id": "65ca1aa8b2c4",
+      "fingerprint": "65ca1aa8b2c408e29300f6a4e3af7060d5cee1edf85bef851616a4e0751f33e3",
+      "groupKey": "0b929568c477df20f18d15d46889d01c3493a096924c3689215d4f915c4e6512",
+      "source": "perf",
+      "severity": "info",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/no-cache-static",
+      "url": "http://localhost:3100/perf/no-cache-static",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "/perf-assets/badge.bmp is served with Cache-Control: no-store",
+      "evidence": {
+        "screenshot": "screenshots/perf-no-cache-static@375.png",
+        "trace": "traces/perf-no-cache-static@375.zip",
+        "requestLog": "requests/perf-no-cache-static@375.json",
+        "specFile": "smokejumper/specs/perf-no-cache-static.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "no-cache-static",
+        "actual": 4135,
+        "threshold": 0,
+        "unit": "bytes",
+        "url": "http://localhost:3100/perf-assets/badge.bmp",
+        "devServer": false
+      }
+    },
+    {
+      "id": "acb894484674",
+      "fingerprint": "acb8944846747eb8b1b2c79b633ec008c313f3f72ca1feeb66514a204bb53942",
+      "groupKey": "ef74c115b32cf552f3162c36ab168646fe35108053a47230539b516073a9fdd8",
+      "source": "perf",
+      "severity": "info",
+      "status": "new",
+      "gating": false,
+      "route": "/perf/render-blocking",
+      "url": "http://localhost:3100/perf/render-blocking",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "/perf-assets/blocking.css is a render-blocking stylesheet of 37.6 KB (over 20 KB)",
+      "evidence": {
+        "screenshot": "screenshots/perf-render-blocking@375.png",
+        "trace": "traces/perf-render-blocking@375.zip",
+        "requestLog": "requests/perf-render-blocking@375.json",
+        "specFile": "smokejumper/specs/perf-render-blocking.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "render-blocking",
+        "actual": 38481,
+        "threshold": 20480,
+        "unit": "bytes",
+        "url": "http://localhost:3100/perf-assets/blocking.css",
+        "devServer": false
+      }
+    },
+    {
+      "id": "5a905d7cc319",
+      "fingerprint": "5a905d7cc319b9bdfb03082191746b098a7120b96f91ab46d6915e693f65eafd",
+      "groupKey": "0d4c055bda8ff6bcf1ac601132a51fe7e7570d4a4d6d0b51aba9d140db9fc788",
+      "source": "security",
+      "severity": "info",
+      "status": "new",
+      "gating": false,
+      "route": "/security/server-disclosure",
+      "url": "http://localhost:3100/security/server-disclosure",
+      "viewports": [
+        375,
+        768,
+        1440
+      ],
+      "message": "server-disclosure: responses carry an X-Powered-By header",
+      "evidence": {
+        "screenshot": "screenshots/security-server-disclosure@375.png",
+        "requestLog": "requests/security-server-disclosure@375.json",
+        "specFile": "smokejumper/specs/security-server-disclosure.md",
+        "specLine": 2
+      },
+      "details": {
+        "ruleId": "server-disclosure",
+        "subject": "x-powered-by",
+        "devServer": false
+      }
+    }
+  ],
+  "flows": [
+    {
+      "specId": "checkout",
+      "route": "/checkout",
+      "flowId": "place-order",
+      "viewport": 1440,
+      "status": "passed",
+      "attempts": 1,
+      "steps": [
+        {
+          "index": 0,
+          "text": "Fill shipping address with fixture data",
+          "status": "passed",
+          "resolvedBy": "cache"
+        },
+        {
+          "index": 1,
+          "text": "Select Standard shipping",
+          "status": "passed",
+          "resolvedBy": "cache"
+        },
+        {
+          "index": 2,
+          "text": "Click Place order",
+          "status": "passed",
+          "resolvedBy": "cache"
+        }
+      ],
+      "expect": {
+        "text": "shows \"Order #\"",
+        "status": "passed"
+      },
+      "modelCalls": 0,
+      "durationMs": 2163
+    },
+    {
+      "specId": "deals",
+      "route": "/deals",
+      "flowId": "apply-coupon",
+      "viewport": 1440,
+      "status": "passed",
+      "attempts": 1,
+      "steps": [
+        {
+          "index": 0,
+          "text": "Click Apply coupon",
+          "status": "passed",
+          "resolvedBy": "cache"
+        }
+      ],
+      "modelCalls": 0,
+      "durationMs": 869
+    }
+  ],
+  "judgments": [],
+  "judgeInputs": [
+    {
+      "specId": "checkout",
+      "route": "/checkout",
+      "url": "http://localhost:3100/checkout",
+      "viewport": 1440,
+      "screenshot": "screenshots/checkout-judge.png",
+      "snapshot": "snapshots/checkout-judge.yml",
+      "reason": "no model"
+    }
+  ],
+  "newRoutes": [],
+  "warnings": [
+    "/blog@375,768,1440: http://localhost:3100/blog was still loading after 10 s; it was measured while busy",
+    "/slow@375,768,1440: navigation failed for http://localhost:3100/slow: page.goto: Timeout 30000ms exceeded.",
+    "auth state \"user\" looked expired (/members was sent to the login page); setup ran again"
+  ],
+  "analysisStats": {
+    "computedAt": "2026-12-20T14:24:21.254Z",
+    "passes": 117,
+    "flags": 20
+  }
+}

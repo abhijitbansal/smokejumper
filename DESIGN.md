@@ -1,80 +1,85 @@
 ---
 name: smokejumper report.html
-description: A lab-result sheet for a QA run. White ground, deep blue ink, pale teal reference bands, and one critical red that means a gating result.
+description: A field report on paper. Warm paper ground, near-black ink, a serif for words and a sans for figures, and four problem levels that each have a word, a shape and a colour.
 colors:
-  ground: "#ffffff"
-  ink: "#1f3350"
-  muted: "#5b6675"
-  hair: "#dfe6ec"
-  track: "#f3f5f7"
-  band: "#e3f1ee"
-  band-edge: "#8fbfb4"
-  critical: "#b3261e"
-  on-critical: "#ffffff"
-  ground-dark: "#0e1826"
-  ink-dark: "#dfe8f2"
-  muted-dark: "#a3b2c4"
-  hair-dark: "#2a3a4f"
-  track-dark: "#18263a"
-  band-dark: "#17403a"
-  band-edge-dark: "#5fa797"
-  critical-dark: "#ff9388"
-  on-critical-dark: "#0e1826"
+  ground: "#f8f3ea"
+  surface: "#efe8da"
+  ink: "#1d1914"
+  muted: "#574e42"
+  line: "#d3c8b3"
+  must: "#ad2809"
+  should: "#7a5000"
+  look: "#17566a"
+  ignored: "#625a4e"
+  pass: "#2a6a2c"
+  fail: "#a3260a"
+  incomplete: "#69488a"
+  ai: "#3a47b0"
+  focus: "#1d1914"
+  ground-dark: "#16130f"
+  surface-dark: "#221d17"
+  ink-dark: "#f0e8da"
+  muted-dark: "#b5aa98"
+  line-dark: "#3a3226"
+  must-dark: "#ff9a7a"
+  should-dark: "#e8b85c"
+  look-dark: "#7fc3d4"
+  ignored-dark: "#b0a591"
+  pass-dark: "#8bd08a"
+  fail-dark: "#ff9a7a"
+  incomplete-dark: "#c8abe6"
+  ai-dark: "#a9b4ff"
+  focus-dark: "#f0e8da"
 typography:
   body:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "15px"
+    fontFamily: "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif"
+    fontSize: "1rem"
     fontWeight: 400
-    lineHeight: 1.4
+    lineHeight: 1.45
     fontFeature: "\"tnum\""
-  display:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "44px"
-    fontWeight: 300
-    lineHeight: 1.1
-    letterSpacing: "-0.01em"
-  wordmark:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "22px"
+  brand:
+    fontFamily: "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif"
+    fontSize: "2.1rem"
     fontWeight: 700
-    letterSpacing: "0.02em"
-  tab-title:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "22px"
-    fontWeight: 300
-    lineHeight: 1.2
     letterSpacing: "-0.01em"
-  tab:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "17px"
-    fontWeight: 400
-  panel-heading:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "13px"
+  headline:
+    fontFamily: "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif"
+    fontSize: "2.35rem"
     fontWeight: 700
-    letterSpacing: "0.14em"
-  table-head:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "12px"
-    fontWeight: 600
-    letterSpacing: "0.1em"
-  cell:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "0.9rem"
-    fontWeight: 400
-  figure:
-    fontFamily: "\"Segoe UI\", \"Helvetica Neue\", Arial, sans-serif"
-    fontSize: "15px"
-    fontWeight: 600
+    lineHeight: 1.12
+    letterSpacing: "-0.015em"
   verdict-word:
-    fontFamily: "\"Gill Sans\", \"Segoe UI\", \"Helvetica Neue\", Candara, sans-serif"
-    fontSize: "46px"
+    fontFamily: "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    fontSize: "0.95rem"
     fontWeight: 700
-    lineHeight: 1
-    letterSpacing: "0.04em"
+    letterSpacing: "0.2em"
+  panel-heading:
+    fontFamily: "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif"
+    fontSize: "1.25rem"
+    fontWeight: 700
+  fix-title:
+    fontFamily: "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif"
+    fontSize: "1.25rem"
+    fontWeight: 700
+  rank:
+    fontFamily: "\"Iowan Old Style\", \"Palatino Linotype\", Palatino, \"Book Antiqua\", Georgia, serif"
+    fontSize: "2.3rem"
+    fontWeight: 400
+  tab:
+    fontFamily: "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    fontSize: "0.92rem"
+    fontWeight: 600
+  chip:
+    fontFamily: "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    fontSize: "0.84rem"
+    fontWeight: 700
+  figure:
+    fontFamily: "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    fontSize: "0.95rem"
+    fontWeight: 400
   code:
-    fontFamily: "\"SF Mono\", ui-monospace, Menlo, monospace"
-    fontSize: "0.9em"
+    fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontSize: "0.86em"
     fontWeight: 400
 rounded:
   none: "0px"
@@ -82,211 +87,185 @@ spacing:
   xs: "4px"
   sm: "8px"
   md: "16px"
-  lg: "36px"
-  xl: "48px"
-  page: "56px"
+  lg: "32px"
+  page: "40px"
+  page-phone: "16px"
 components:
-  flag-critical:
-    backgroundColor: "{colors.critical}"
-    textColor: "{colors.on-critical}"
+  level-chip:
+    textColor: "{colors.must}"
     rounded: "{rounded.none}"
-    size: "30px"
-    typography: "{typography.figure}"
-  flag-range:
-    backgroundColor: "{colors.ground}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.none}"
-    size: "30px"
-    typography: "{typography.figure}"
+    typography: "{typography.chip}"
   verdict-fail:
-    backgroundColor: "{colors.ground}"
-    textColor: "{colors.critical}"
-    rounded: "{rounded.none}"
-    padding: "10px 20px"
+    textColor: "{colors.fail}"
     typography: "{typography.verdict-word}"
   verdict-pass:
-    backgroundColor: "{colors.ground}"
+    textColor: "{colors.pass}"
+    typography: "{typography.verdict-word}"
+  verdict-incomplete:
+    textColor: "{colors.incomplete}"
+    typography: "{typography.verdict-word}"
+  card:
+    backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
     rounded: "{rounded.none}"
-    padding: "10px 20px"
-    typography: "{typography.verdict-word}"
+    padding: "16px 18px"
+  callout:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.none}"
+    padding: "18px 19px"
   tab:
-    backgroundColor: "{colors.ground}"
     textColor: "{colors.muted}"
-    padding: "12px 20px 9px"
+    padding: "10px 16px"
     typography: "{typography.tab}"
   tab-selected:
-    backgroundColor: "{colors.ground}"
     textColor: "{colors.ink}"
-    padding: "12px 20px 9px"
+    padding: "10px 16px"
     typography: "{typography.tab}"
-  band-track:
-    backgroundColor: "{colors.track}"
-    height: "12px"
-    width: "76px"
-  band-range:
-    backgroundColor: "{colors.band}"
-    height: "12px"
-  band-marker:
-    backgroundColor: "{colors.ink}"
-    height: "20px"
-    width: "4px"
-  table-head-cell:
-    textColor: "{colors.muted}"
-    padding: "8px 6px"
-    typography: "{typography.table-head}"
-  control:
-    backgroundColor: "{colors.ground}"
-    textColor: "{colors.ink}"
+  ai-badge:
+    textColor: "{colors.ai}"
     rounded: "{rounded.none}"
-    padding: "6px 8px"
+    padding: "0 6px"
 ---
 
 # Design System: smokejumper report.html
 
-Scope: this system covers one surface, the generated `report.html` (renderer in `packages/report/src/html/`). smokejumper has no other UI. Everything below is read from the shipped stylesheet (`css.ts`), the shared parts (`parts.ts`) and the seven tab modules, not from the plan.
+Scope: this system covers one surface, the generated `report.html` (renderer in `packages/report/src/html/`). smokejumper has no other UI. It records the direction picked on 2026-12-20 (D320: recorded as the owner's pick, not yet confirmed against the measured fold), which the 0.3 rebuild builds in `theme.ts`, `css.ts` and the tab modules. Where this file and an older build disagree, this file is the target.
 
 ## Overview
 
-**Creative North Star: "The Lab Result Sheet"**
+**Creative North Star: "The Field Report"**
 
-The run reads like a lab result: every value is set against its reference range and only out-of-range results are flagged. A white sheet, deep blue ink, hairline rules, a pale teal band for "in range", and one critical red that is spent only on a gating result and a failing verdict. The system refuses the category default of equal-weight number tiles and charts for their own sake; a value is a number, a band and, when it is out of range, a square flag.
+The run reads like a dispatch written by the person who went and looked: one plain sentence first, then what to fix in order, then the evidence. Paper-warm ground, near-black ink, a serif for words and a sans for figures. The headline of the Overview is a sentence ("4 problems must be fixed; 2 URLs could not be checked"), and the verdict word and its icon sit beside it as a small stamp. The system refuses the category default of equal-weight number tiles and charts for their own sake, and a mark that only a colour explains.
 
-The page is flat. It has no radius, no shadow, no gradient and no motion. Hierarchy comes from ink weight, uppercase tracked panel headings over a one-pixel ink rule, and white space. It must not feel like a SaaS dashboard, a raw test-runner dump, an alarm everywhere, or something too clever to scan.
+The page has no radius, no shadow and no motion. Hierarchy comes from type size and weight, a double rule under the masthead, a one-pixel ink rule over each panel heading, tinted surface blocks (cards and callouts) and white space. It must not feel like a SaaS dashboard, a raw test-runner dump, an alarm everywhere, or something too clever to scan.
 
-It is one offline file: inline CSS, a small inline script that runs under a hash-pinned Content Security Policy, no network, no fonts or images fetched. Without the script every section stacks and the tab bar is an index.
+It is one offline file: inline CSS, one inline script under a hash-pinned Content Security Policy, no network, no fonts or images fetched, and an icon that is a `data:` URL. Without the script every section stacks and the tab bar is an index. Light and dark are two sets of the same custom properties.
 
 **Key Characteristics:**
-- White ground (#ffffff), deep blue ink (#1f3350) for type and rules, one red.
-- Reference bands drawn only where a real limit exists; missing data is written as missing.
-- Square flag boxes, letters C, H, L, B; only C is filled.
-- Tabular figures, a humanist sans for words and a second sans for figures and check ids.
-- Light and dark by swapping custom properties on `:root`, nothing else.
+- Paper ground (`#f8f3ea`), near-black ink (`#1d1914`), a serif for words, a sans for figures, tabs, chips and tables.
+- Four problem levels, each a word, a shape and a colour together; never a colour alone.
+- Every tab starts with the legend of all four levels; every panel carries a hint.
+- Missing data is written as missing.
+- Light and dark by swapping custom properties, nothing else.
+- One source for the look: `packages/report/src/html/theme.ts`. `css.ts` writes no colour literal.
 
 ## Colors
 
-A near-monochrome ink-on-white palette with a teal reference band and a single red. The tokens are CSS custom properties on `:root`; the dark scheme (`prefers-color-scheme: dark`) replaces their values and changes no rule.
-
-### Primary
-- **Deep Ink Blue** (#1f3350, `--ink`): type, rules, table borders on panel headings, the filled marker of a value on a band, outlined flags, the selected tab and its underline, focus outlines. Dark scheme: **Pale Ink** (#dfe8f2).
-
-### Secondary
-- **Reference Teal** (#e3f1ee, `--band`) with **Band Edge** (#8fbfb4, `--band-edge`): the in-range stretch of a band. The edge is a 1px right border of the range. Dark scheme: #17403a with #5fa797.
-
-### Tertiary
-- **Critical Red** (#b3261e, `--crit`) with **On Critical** (#ffffff, `--on-crit`): a gating flag (C, filled), and the FAIL verdict (border and word). Dark scheme: **Soft Critical** (#ff9388) with #0e1826 on it.
+The tokens are CSS custom properties `--sj-<name>` on `:root`, written from `theme.ts`; the dark scheme (`prefers-color-scheme: dark`) replaces the values and changes no rule. A test fails on a colour literal outside the theme. Every text colour is at least 4.5:1 against both the ground and the surface in both schemes (lowest measured 5.39, M3 light), and the focus ring at least 3:1.
 
 ### Neutral
-- **Sheet White** (#ffffff, `--ground`): the page and every control. Dark scheme: **Night Ground** (#0e1826).
-- **Quiet Slate** (#5b6675, `--muted`): secondary text, table heads, inactive tabs, notes under a value. Dark: #a3b2c4.
-- **Hairline** (#dfe6ec, `--hair`): table row rules, the tab-strip rule, thumbnail borders. Dark: #2a3a4f.
-- **Track** (#f3f5f7, `--track`): the full-width strip behind a band, and the box a lazy thumbnail holds. Dark: #18263a.
+- **Paper** (#f8f3ea, `--sj-bg`): the page. Dark: **Lamp Black** (#16130f).
+- **Surface** (#efe8da, `--sj-surface`): cards, callouts, code blocks, a hint bubble. Dark: #221d17.
+- **Ink** (#1d1914, `--sj-ink`): type, rules, the selected tab and its underline, focus outlines. Dark: **Warm Paper** (#f0e8da).
+- **Muted** (#574e42, `--sj-muted`): secondary text, table heads, inactive tabs, notes. Dark: #b5aa98.
+- **Line** (#d3c8b3, `--sj-line`): hairlines between rows, card borders, thumbnail borders. Dark: #3a3226.
+
+### Levels (word, shape and colour, always together)
+- **Must fix** (octagon, #ad2809, dark #ff9a7a): a gating finding.
+- **Should fix** (triangle, #7a5000, dark #e8b85c): not gating; severity critical, high or medium.
+- **Worth a look** (diamond, #17566a, dark #7fc3d4): severity low or info.
+- **Ignored** (ring, #625a4e, dark #b0a591): suppressed.
+
+### Verdict and status
+- **Passed** (#2a6a2c, dark #8bd08a), **Failed** (#a3260a, dark #ff9a7a), **Incomplete** (#69488a, dark #c8abe6; a run that crashed or did not finish has not found a result, so it is not the fail colour).
+- **AI** (#3a47b0, dark #a9b4ff): the badge and the border of an AI item. AI items have their own scale and never take a level colour.
 
 ### Named Rules
-**The One Red Rule.** Red appears only on a gating result: the C flag and the FAIL verdict. An INCOMPLETE verdict (exit 2 or 3) is outlined ink, not red, because a crashed or unfinished run has not found a gating result. An H, L or B flag is never red.
+**The Word-Shape-Colour Rule.** A level is never told by colour alone: its word, its icon shape and its colour appear together, on every chip, in the legend and in the fix list. The legend lists all four levels, in ink, at the top of every tab, even when a level has no findings.
 
-**The Real Limit Rule.** A band exists only where a real source gives a limit: a spec budget, a configured threshold, or a Core Web Vitals good limit (LCP 2500 ms, CLS 0.1). A metric with no source gets no band and no flag.
+**The Real Limit Rule.** A limit is drawn only where a real source gives it: a spec budget, a configured threshold, or a Core Web Vitals limit (LCP 2500 ms, CLS 0.1, INP 200 ms, TTFB 800 ms). A metric with no source gets no limit.
 
-**The Missing Is Missing Rule.** A value that was not collected reads `not measured` or `not recorded`, never 0 and never blank.
+**The Missing Is Missing Rule.** A value that was not collected reads `not measured` or `not recorded`, never 0 and never blank. An AI review that was never recorded says so.
+
+**The Level Is Not The Verdict Rule.** The verdict (Passed, Failed, Incomplete) is the run's exit; a level belongs to one finding. A Passed run can hold Should fix items, and a secret in a page is Should fix with a callout, also on a Passed run.
 
 ## Typography
 
-**Word face:** "Gill Sans", "Segoe UI", "Helvetica Neue", Candara, sans-serif, for words, headings, labels and table heads. A humanist system stack: nothing can be fetched offline.
-**Figure face:** "Segoe UI", "Helvetica Neue", Arial, sans-serif, for figures and check ids (`.fig`, advisory values, metric numbers, specimen values, tab counts, the verdict's exit text, the Findings width cell, the Routes pass codes). Gill Sans draws a 1 like an I or an l, so anything where a digit must read as a digit uses this face.
-**Code face:** "SF Mono", ui-monospace, Menlo, monospace at 0.9em, for routes, selectors, URLs and the run reference.
+**Word face:** "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif. A system stack: nothing can be fetched offline.
+**Figure face:** ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, for figures, tabs, chips, table text, check ids and route names, so a digit always reads as a digit.
+**Code face:** ui-monospace, SFMono-Regular, Menlo, Consolas, monospace at 0.86em, for URLs, selectors and HTML.
 
-Tabular figures are on for the whole page (`font-variant-numeric: tabular-nums`). Body is 15px / 1.4.
+Tabular figures on for the whole page. Body is 1rem / 1.45.
 
 ### Hierarchy
-- **Display** (300, 44px, 1.1, -0.01em): the page title "Run result report" (28px on a phone).
-- **Wordmark** (700, 22px, 0.02em): `smokejumper`, lowercase always (18px on a phone).
-- **Verdict word** (700, 46px, 0.04em): PASS, FAIL or INCOMPLETE (28px on a phone), beside a 15px / 600 exit and gating count.
-- **Tab title** (300, 22px, 1.2): the section name; hidden on screen once the script runs, shown in print and without script.
-- **Tab** (17px, 600 when selected): the tab label, with a 14px / 600 count in the figure face.
-- **Panel heading** (700, 13px, 0.14em, uppercase): every `h2`, over a one-pixel ink rule; an optional note in 14px / 500, normal case, muted.
-- **Table head** (600, 12px, 0.1em, uppercase, muted); a row head is 15px / 600, ink, normal case.
-- **Cell** (0.9rem): table body; notes under a value are 14px muted.
-- **Specimen label** (400, 12px, 0.12em, uppercase, muted) over a 16px value.
+- **Brand** (700, 2.1rem, -0.01em, serif): `smokejumper`, centred in the masthead (1.5rem on a phone).
+- **Headline** (700, 2.35rem / 1.12, -0.015em, serif, at most 24 characters wide): the Overview sentence (1.6rem on a phone).
+- **Verdict word** (700, 0.95rem, 0.2em, uppercase, figure face): Failed, Passed or Incomplete, beside a 3.4rem icon (2.4rem on a phone).
+- **Panel heading** (700, 1.25rem, italic, serif) over a one-pixel ink rule; a hint sits at its right.
+- **Fix title** (700, 1.25rem); the rank number is 2.3rem italic, muted.
+- **Tab** (600, 0.92rem, figure face); selected is ink with a 2px ink underline.
+- **Chip** (700, 0.84rem, figure face) in its level colour, preceded by its icon.
+- **Counts line** (italic, 1.02rem, muted) under the headline.
 
 ## Layout
 
-One column of content, max width 1600px, side padding 56px (16px below 900px). The header is a flex row: identity and the four-column specimen grid (run reference, collected, base URL, duration and command) at left, the verdict box at right, a 3px ink rule beneath.
+One centred column, max width 1100px, side padding 40px (16px at 720px and below). The masthead is centred: the brand, an italic run line (hidden at 720px and below), then a 3px double ink rule. The tab strip is centred under a 1px line (it scrolls sideways on a phone). Under the tabs, the legend of the four levels, then the active section.
 
-Under the header, the tab strip (seven tabs: Overview, Findings, Routes, Performance, Network, Anomalies, Review), then the active section. From 900px the Overview is two columns, a 600px gating-results panel and a flexible page-metrics panel, with a 48px gap; the search box and width select sit at the right of the tab row. Below 900px everything is one column and the tools stack under the tab strip.
+The Overview is a `stack`: the health block (headline, counts, the speed line and the AI line), the fix list (4 shown, then "Show N more on Findings"), the issues by kind and by route side by side from 720px, the secret callout, and then limits, AI status and run details in a row of three. On a Passed run with a leaked secret the callout is lifted above the fix list. Measured on the M3 mock, that puts its bottom at 736px on 1280x800 (inside the fold) and at 915px on 390x844 (outside it, 71px over); the phone rule below is what brings it to 828px (D320 (8)). Findings are `cards`, one per finding, in a grid of 22rem-wide columns. Performance is a `table` (the vitals as bordered cells, the slow rules and the tips below). Routes: problem routes first as rows with a width mark per screen size and a 180px thumbnail, clean routes folded.
 
-Spacing observed: 4px (tab gap, text stacks), 8px (cell padding, control gaps), 16px (column and block gaps, phone page padding), 26px (above a panel heading), 36px (specimen column gap), 48px (Overview column gap), 56px (page padding).
+Tables sit in a scroll box that scrolls sideways inside itself, so the page never scrolls sideways. A long URL or selector breaks anywhere; a word in a table cell does not. The M3 mock broke this rule: its issues-by-kind table is 453px wide at 390px, in no scroll box, so the mock page scrolled sideways (measured); the rebuild must not.
 
-Tables sit in a `.scroll` box that scrolls sideways inside itself, so the page never scrolls sideways. Table minimum widths: 38rem metrics, 44rem default, 60rem Routes, 62rem Network. A word in a table cell is never split, and a route is never split except in the Overview metrics table; only the Findings message and the free-text cells (a long selector or URL) break anywhere.
+**Phone (max-width 720px):** one column; the run line is hidden; the legend is the four level chips (icon and word) in two columns with the AI item on its own row, and no line of meaning; the secret callout lists one entry, and the count is on lines it already has, at every width: the heading reads "N secrets exposed" and the link "See all N on Findings" when N is more than 1 (one entry: "A secret is exposed" and "See where"), so a phone reader is told of every leaked secret and no line is added (D320 (8)); the issues-by-kind table scrolls inside its own box; the headline and the verdict icon shrink; the Overview blocks stack. The picked mock used one level per line with a short line each; measured at 390x844 that leaves the first fix at 858px and the callout at 915px, over the 844px fold, so this rule replaces it (D320 (8)). Measured on a CSS probe of the mock (Overview tab only): first fix 819 and 818, callout 828, page width 390. The cold read was not run on the new phone legend.
 
-**Phone (max-width 899px):** tab strip scrolls sideways with a sticky `›` cue at its right edge while more tabs lie beyond (the cue is a 28 px box that takes no width in the strip and no pointer events, so a tap on the last tab reaches the tab; it is transparent when nothing lies beyond; while more lies beyond, a tap on the drawn `›` reaches the tab under it and does not scroll). The gating table's head is kept for screen readers and not drawn. In the Overview the metric bands shrink to nothing and draw nothing, columns keep their grid, and a flag-less column takes no width.
+**Print:** every tab shows, stacked with its title; hints, the glossary, the tab strip and the copy buttons are hidden. A closed `<details>` hint does not print.
 
-**Print:** all seven sections show stacked with their titles, the search and width tools are hidden, bands stay.
-
-**Dark:** `prefers-color-scheme: dark` swaps the nine custom properties on `:root`; no other rule changes.
+**Dark:** `prefers-color-scheme: dark` swaps the custom properties; no other rule changes.
 
 ## Elevation & Depth
 
-None. No `box-shadow`, no gradient, no blur, no transition or animation. Depth is rules: a 3px ink rule under the header, a 1px ink rule under each panel heading and above the advisory line, 1px hairlines between rows. `border-radius: 0` and `box-shadow: none` appear only to reset native controls. Focus is a 2px solid ink outline with a 2px offset.
+None. No `box-shadow`, no blur, no transition or animation, no decorative gradient. Depth is rules and tint: a double rule under the masthead, a one-pixel ink rule over each panel heading, one-pixel lines between rows and around cards, and the surface colour behind a card, a callout, a code block and a hint. `border-radius: 0` and `box-shadow: none` appear only to reset native controls. Focus is a 2px solid outline (`--sj-focus`) with a 2px offset.
 
-**The Flat Sheet Rule.** If a surface needs separating, add a rule or space; never a shadow, a tint card or a corner.
+**The Tint Card Rule.** If a surface needs separating, add a rule, space or the surface colour; never a shadow or a corner. A hatched fill is allowed only where it carries meaning (the poor band of a vital), so the band is read by its pattern as well as its colour.
 
 ## Shapes
 
-Square. Every box has a 0 radius: flags, verdict, controls, thumbnails, bands. Borders are the form language: 3px ink (verdict, header rule, selected tab underline), 2px (flags), 1px (controls, thumbnails, hairlines). The band marker is a 4px by 20px ink bar over a 12px strip; a marker beyond its range is 6px wide with a 2px ground-colour outline so it stays legible on the band.
+Square. Every box has a 0 radius: cards, callouts, controls, thumbnails, badges. The level icons are 16 by 16 and differ in silhouette (octagon, triangle, diamond, ring) so a level reads without colour. The verdict icons are a ring with a tick (passed), a ring with a cross (failed) and a half-filled ring (incomplete); the AI icon is a four-point spark.
 
 ## Components
 
-### Flags
-Square boxes carrying one letter, meaning read aloud by a visually hidden span (the letter is `aria-hidden`).
-- **C, critical:** filled critical red, white letter (dark: soft red, dark letter). Gating only. 30px (24px in metric tables, 22px in route pass lines, 26px beside the advisory line).
-- **H, above range:** outlined 2px ink on the ground. A value over its reference limit that does not gate.
-- **L, below range:** same outline. Defined; nothing yet has a lower limit, so nothing draws it.
-- **B, borderline:** same outline. An advisory result that does not fail the run.
-Only C is filled and only C is red.
+### Level chip and legend
+The icon, then the word, in the level colour (ink in the legend). The legend is a wrapping row on a desktop, each level with its line of meaning, and on a phone the four chips in two columns with no line of meaning (see Layout, Phone).
 
-### Verdict box
-3px ink border, 10px 20px padding, the verdict word at 46px beside a small exit and gating-count line. FAIL turns border and word critical red; PASS and INCOMPLETE stay ink.
+### Verdict
+The icon and the small uppercase word, then the headline. Failed, Passed and Incomplete take their own colour.
 
-### Tab strip
-A hairline-ruled row of links. Inactive tabs are muted 17px; the selected tab is ink, 600, with a 3px ink underline. Each carries a count in the figure face where one is meaningful (Findings counts gating groups; Routes counts distinct routes). Tabs are real `<a href="#id">` links, so the strip is an index with no script.
+### Fix list
+A numbered list: the rank, the title with a chip and a size, where it is, why it matters and what to do. Must fix first, then Should fix, ordered by severity.
 
-### Panel
-A titled section: uppercase tracked heading over a 1px ink rule, optional right-hand note, then its body. The Overview's panels are Gating results, Page metrics and Run totals; the other tabs use the same panel.
+### Callout
+A surface block with a 3px top rule and a 1px bottom rule in the Should fix colour, an icon, a heading and the rule it came from. It is the security callout when a secret leaked.
+
+### Cards
+A finding on the surface colour with a 1px line border: the chip, the title, the category and the count, then where, why and what to do, the evidence (a 180px thumbnail, a closed list of URLs with a Copy button, the code in a surface block) and the links.
+
+### Tabs and hints
+Real `<a href="#id">` links, so the strip is an index with no script. Two AI tabs carry an AI badge. Every panel holds a hint, an "i" in a closed `<details>`.
+
+### AI items
+AI badge in the AI colour, one border in the same colour, and a state sentence (ran, ran and found nothing, rules judged only, not run with the reason, or "not run (no review was recorded for this run)"). They never use a level chip.
 
 ### Tables
-Collapsed borders, hairline row rules, muted uppercase heads, vertical-align top. The gating table is wider-padded (14px rows) with a C flag column. The metrics table (`.m`) carries, per metric, a band cell, a value cell and a flag cell. Findings headers sort through a button the script adds; the sorted head shows a text arrow.
-
-### Reference band
-A 76px cell holding a 12px track, a teal range from the left edge to the limit, and an ink marker at the value. The track is `max(value, limit) * 1.2`, so a value just over the limit still has room. A cell with no range draws nothing. The legend under the gating panel names range, value, H, C and B in plain ink text, never as live flags.
-
-### Advisory line
-A single line under the gating results: B flag, the count of borderline results (advisory, they do not fail the run), the first advisory item in report order (the label says `Largest:`, and the item is the first group by severity, then route, not the largest) in code and a Show-them link into Findings.
-
-### Controls
-Search input and selects: 1px ink border, ground fill, 6px 8px padding, square, inheriting the page font. Shown by the script only; hidden without it.
-
-### Routes thumbnails and evidence
-Screenshots are 120 by 80px, cropped from the top, 1px hairline border, on a track-coloured box that holds its size before the lazy image loads. Findings hold a closed `<details>` with a 240px image. Evidence links are plain underlined ink links.
+Collapsed borders, 1px line rules, muted column heads (700, 0.8rem), figure face.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** spend critical red (#b3261e, dark #ff9388) only on the C flag and the FAIL verdict.
-- **Do** draw a band only when a spec budget, a configured threshold or a Core Web Vitals good limit supplies the range.
+- **Do** write the level as word, shape and colour together, and show the legend of all four levels on every tab.
+- **Do** take every colour from a custom property written from `theme.ts`; the dark scheme only swaps their values.
 - **Do** write missing data as `not measured` or `not recorded`.
-- **Do** set figures and check ids in the figure face (Segoe UI stack) and words in the Gill Sans stack.
-- **Do** keep flags square with the letter hidden from assistive tech and its meaning in a visually hidden span.
-- **Do** keep the page one offline file: inline CSS, one inline script allowed by its sha256 in the CSP, `img-src 'self' file:`, no network.
-- **Do** change dark mode by swapping the `:root` custom properties and nothing else.
+- **Do** set figures, tabs, chips and tables in the figure face and words in the serif.
+- **Do** keep the page one offline file: inline CSS, one inline script allowed by its sha256 in the CSP, `img-src 'self' file: data:`, no network.
 - **Do** keep every section readable with no script, and every section visible in print.
-- **Do** escape all tested-page text and link evidence only when its path stays inside the run folder.
+- **Do** escape all tested-page text, and link evidence only when `isRunPath` accepts its path.
+- **Do** put the verdict and the first fix above the fold at 1280x800 and at 390x844 (on a Passed run with a leaked secret, the verdict and the callout). Met by the M3 mock at 1280x800 (measured); at 390x844 it is met only with the phone rule of Layout (measured on a CSS probe of the mock, not on a built page; Task 15's fold test is the check).
 
 ### Don't:
-- **Don't** use radius, shadow, gradient, blur, transition or animation.
-- **Don't** colour H, L or B red, or colour an INCOMPLETE verdict red.
-- **Don't** invent a reference range, or show a band for a metric with no source.
+- **Don't** use a radius, a shadow, a blur, a transition, an animation or a decorative gradient.
+- **Don't** tell a level by colour alone, or give an AI item a level chip.
+- **Don't** invent a limit, or show a limit for a metric with no source.
 - **Don't** show a missing value as 0 or as empty.
 - **Don't** use equal-weight number tiles or decorative charts.
-- **Don't** fetch fonts, scripts or images, or add a second inline script. The one inline `style` attribute use is the band geometry (`width` and `left` in percent on a band, allowed by `style-src 'unsafe-inline'`); do not add another.
-- **Don't** split a word in a table cell; let the table scroll in its box instead.
-- **Don't** let a table or `.vh` text widen the page; the scroll box is positioned and owns its overflow.
+- **Don't** fetch fonts, scripts or images, or add a second inline script.
+- **Don't** write a colour literal, a font name or a layout number in a tab module or in `css.ts`; they come from `theme.ts`.
+- **Don't** let a table widen the page; the scroll box owns its overflow.

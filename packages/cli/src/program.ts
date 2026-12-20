@@ -14,6 +14,7 @@ import { register as registerRoutes } from './commands/routes';
 import { register as registerRun } from './commands/run';
 import { register as registerRuns } from './commands/runs';
 import { register as registerSkills } from './commands/skills';
+import { register as registerSpec } from './commands/spec';
 import type { Io } from './io';
 import { cliVersion } from './version';
 
@@ -40,6 +41,7 @@ export function buildProgram(io: Io, setCode: (code: number) => void): Command {
   registerReview(program, io, setCode);
   registerAnalyze(program, io, setCode);
   registerPlan(program, io, setCode);
+  registerSpec(program, io, setCode);
   registerComment(program, io, setCode);
   registerSkills(program, io, setCode);
   return program;

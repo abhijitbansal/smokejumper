@@ -452,7 +452,7 @@ describe('runAuthLogin with a window', () => {
   });
 
   // B5 (D354): a provider that --origin keeps is still refused, and the sentence does not ask for an --origin that is there
-  it('a baseURL that goes through a kept identity provider says so and points at --base-url', async () => {
+  it('a baseURL that goes through a kept identity provider says so and names both cures', async () => {
     const IDP = 'https://login.idp.test';
     const cwd = await project(`${ORIGIN}/app`);
     const check = countingCheck();
@@ -467,9 +467,46 @@ describe('runAuthLogin with a window', () => {
     expect(code).toBe(1);
     expect(check.loads()).toBe(0);
     expect(f.stderr()).toContain(
-      `error: not signed in to ${ORIGIN}: after the window closed it goes to ${IDP}, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there; nothing saved\n`,
+      `error: not signed in to ${ORIGIN}: after the window closed it goes to ${IDP}, which --origin already keeps: the session is missing or expired, or the app signs in through it by a redirect the check never follows. Sign in before you close the window, then run this again. If that changes nothing, give --base-url a page of the app that does not redirect there; nothing saved\n`,
     );
     expect(f.stderr()).not.toContain('add --origin');
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+  });
+
+  // the check browser itself ended on the kept provider: it did follow the redirect, so the cure is a sign-in, not --base-url
+  it('a page that the check browser sent on to a kept identity provider says the session is missing or expired', async () => {
+    const IDP = 'https://login.idp.test';
+    const cwd = await project(`${ORIGIN}/app`);
+    const launch = async () =>
+      ({
+        newContext: async () => ({
+          route: async () => {},
+          newPage: async () => ({
+            goto: async () => ({ status: () => 200 }),
+            url: () => `${IDP}/authorize?client_id=abc&state=xyz`,
+            waitForLoadState: async () => {},
+          }),
+          storageState: async () => SIGNED_IN,
+          close: async () => {},
+        }),
+        close: async () => {},
+        isConnected: () => true,
+      }) as unknown as Browser;
+    const f = onADisplay(cwd);
+
+    const code = await runAuthLogin('user', { origin: [IDP] }, f.io, {
+      launch,
+      openWindow: fakeWindow().openWindow,
+      refuseBeforeLoad: async () => undefined,
+    });
+
+    expect(code).toBe(1);
+    expect(f.stderr()).toContain(
+      `error: not signed in to ${ORIGIN}: after the window closed it goes to ${IDP}, which --origin already keeps: the session is missing or expired. Sign in before you close the window, then run this again; nothing saved\n`,
+    );
+    expect(f.stderr()).not.toContain('--base-url');
+    expect(f.stderr()).not.toContain('add --origin');
+    expect(f.stderr()).not.toMatch(/authorize|client_id|state=/);
     expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
   });
 

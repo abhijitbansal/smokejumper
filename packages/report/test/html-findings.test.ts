@@ -26,7 +26,7 @@ describe('findingRows', () => {
   it('gives the script one row per group, with a searchable text', () => {
     const f = finding({ source: 'a11y', severity: 'critical', message: 'Images must have alternative text (image-alt) at .Hero', details: { ruleId: 'image-alt' }, request: { method: 'GET', url: 'http://localhost:3100/API/x' } });
     const expected: FindingRow[] = [{
-      id: 'abc123def456', routes: ['/products'], widths: [375], sev: 'critical', check: 'a11y', rule: 'image-alt', gate: 'gating', sup: false,
+      id: 'abc123def456', routes: ['/products'], widths: [375], sev: 'critical', check: 'a11y', rule: 'image-alt', gate: 'gating', level: 'must', cat: 'a11y', sup: false,
       text: '/products a11y image-alt images must have alternative text (image-alt) at .hero http://localhost:3100/products http://localhost:3100/api/x',
     }];
     expect(findingRows(buildCtx(report([f]), {}))).toEqual(expected);
@@ -62,6 +62,23 @@ describe('findingRows', () => {
     expect(advisory.map((r) => [r.gate, r.sup])).toEqual([['advisory', false]]);
     const none = findingRows(buildCtx(report([suppressed, { ...suppressed, id: 'sup000000002', route: '/b' }]), {}));
     expect(none.map((r) => [r.gate, r.sup])).toEqual([['advisory', true]]);
+  });
+
+  it.each([
+    ['a gating finding', { gating: true }, 'must'],
+    ['a high one that does not gate', { gating: false, severity: 'high' }, 'should'],
+    ['a low one that does not gate', { gating: false, severity: 'low' }, 'look'],
+    ['a suppressed one, even when it gates', { gating: true, status: 'suppressed', suppression: REASON }, 'ignored'],
+  ] as const)('the script row of %s has the level %s', (_label, over, level) => {
+    const [row] = findingRows(buildCtx(report([finding(over)]), {}));
+    expect(row!.level).toBe(level);
+  });
+
+  it.each([
+    ['overflow', 'layout'], ['console', 'errors'], ['failed-requests', 'network'], ['a11y', 'a11y'], ['broken-links', 'links'], ['perf', 'performance'], ['security', 'security'], ['page', 'unchecked'],
+  ] as const)('the script row of a %s finding has the category %s', (source, cat) => {
+    const [row] = findingRows(buildCtx(report([finding({ source })]), {}));
+    expect(row!.cat).toBe(cat);
   });
 
   it('puts every distinct message of the group in the text once, so a search finds a member that words the defect differently', () => {

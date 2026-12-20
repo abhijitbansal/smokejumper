@@ -1,6 +1,7 @@
 import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { fingerprint, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import type { Spec } from '@smokejumper/spec';
 import { asksAppVersion, buildReviewPack, orderRoutesForReview, pickVariantUrls, renderPackMarkdown } from '../src/commands/review-pack';
 import { catchAllReport, richReport } from './report-fixture';
 
@@ -773,5 +774,116 @@ describe('renderPackMarkdown with variants', () => {
 
   it('lists the code findings of the route once, not once for each URL', () => {
     expect(md.match(/Already reported by the code checks/g)).toHaveLength(1);
+  });
+});
+
+// D357 (R2, N1): a spec is offered for refresh only when its own page (route and url) is one the pack shows, so the text of a
+// signed-in page is never offered to a spec that shares its route and was read anonymously.
+describe('buildReviewPack offers a spec only for the page it was read from', () => {
+  const stub = (id: string, over: Record<string, unknown>): Spec => ({
+    id,
+    file: `/p/specs/${id}.md`,
+    relFile: `specs/${id}.md`,
+    frontmatter: { route: '/orders/[id]', purpose: 'Orders.', sources: [], flows: [], invariants: [], checks: {}, status: 'draft', ...over } as Spec['frontmatter'],
+    body: '',
+    lines: {},
+  });
+  const member = stub('orders-member', { url: '/orders/1', auth: 'user' });
+  const demo = stub('orders-demo', { url: '/orders/2' });
+  const ordersPage = (n: number, viewport: number): PageResult => pg('/orders/[id]', viewport, { url: `http://localhost:3100/orders/${n}`, screenshot: `screenshots/orders-${n}@${viewport}.png`, snapshot: `snapshots/orders-${n}@${viewport}.yml` });
+  const pages = [1, 2].flatMap((n) => [375, 1440].map((w) => ordersPage(n, w)));
+  const build = (over: { findings?: Finding[]; variants?: number; specs?: Spec[] } = {}) =>
+    buildReviewPack(reportOf(pages, over.findings ?? []), RUN_DIR, {
+      maxPages: 25,
+      specs: over.specs ?? [member, demo],
+      specsDir: '/p/specs',
+      configPath: '/p/smokejumper.config.ts',
+      ...(over.variants === undefined ? {} : { variants: over.variants }),
+    });
+
+  it('offers the spec of the offered page and not the spec of the same route that was read at another url', () => {
+    const pack = build();
+
+    expect(pack.routes.map((r) => r.url)).toEqual(['http://localhost:3100/orders/1']);
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-member']);
+  });
+
+  it('offers the other spec when its page is the one the pack shows (positive control)', () => {
+    const pack = build({ findings: [fnd(1, '/orders/[id]', { url: 'http://localhost:3100/orders/2' })] });
+
+    expect(pack.routes.map((r) => r.url)).toEqual(['http://localhost:3100/orders/2']);
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-demo']);
+  });
+
+  // D358 (B1): with --variants both pages of the route are in one entry, so the anonymous draft cannot be told from the signed-in
+  // spec by the pack; the pack then records the access and every update of it is a proposal
+  it('offers both specs when the pack shows both pages (--variants 2), and records the access, because one of them has auth', () => {
+    const pack = build({ variants: 2 });
+
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-demo', 'orders-member']);
+    expect(pack.access).toBe(true);
+  });
+
+  // D358 (B2): pack.md says it, so an agent that reads only the pack knows the pages are signed-in pages (consent, not the write)
+  it('says in pack.md that the pages were read signed in when the pack records the access, and says nothing of it otherwise', () => {
+    const SAID = 'The pages of this pack were read signed in';
+    const withAccess = renderPackMarkdown(build({ variants: 2 }));
+    const anonymous = renderPackMarkdown(build({ variants: 2, specs: [stub('orders-member', { url: '/orders/1' }), demo] }));
+
+    expect(withAccess).toContain(`${SAID} (the run sent a header or basic auth, or signed in, or a spec of the run has \`auth\`): every update below is a proposal for the user, and nothing of it is written to a spec file.`);
+    expect(anonymous).toContain('## Specs you may refresh');
+    expect(anonymous).not.toContain(SAID);
+  });
+
+  it('records no access when the pack offers specs of one route and none of them has auth (control)', () => {
+    const anonymous = stub('orders-member', { url: '/orders/1' });
+    const pack = build({ variants: 2, specs: [anonymous, demo] });
+
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-demo', 'orders-member']);
+    expect(pack).not.toHaveProperty('access');
+  });
+
+  // D358 (B3): the promise is per run: a run that read a page with a spec's auth signed in, and the model that writes the other
+  // drafts holds that page too
+  describe('a run with a page read by a spec that has auth', () => {
+    const pricing = stub('pricing', { route: '/pricing' });
+    const dashboard = stub('dashboard', { route: '/dashboard', auth: 'user' });
+    const pagesOfRun = (dashboardSpecId: string | undefined): PageResult[] => [
+      pg('/pricing', 375, { specId: 'pricing' }),
+      pg('/dashboard', 375, { ...(dashboardSpecId === undefined ? {} : { specId: dashboardSpecId }) }),
+    ];
+    const packOf = (pages: PageResult[], specs: Spec[]) => buildReviewPack(reportOf(pages), RUN_DIR, { maxPages: 1, specs, specsDir: '/p/specs', configPath: '/p/c.ts' });
+
+    it('records the access when the auth spec page is cut by --max-pages and the pack offers only the draft', () => {
+      const pages = [pg('/aaa', 375, { specId: 'aaa' }), pg('/zzz', 375, { specId: 'zzz' })];
+      const aaa = stub('aaa', { route: '/aaa' });
+      const zzz = stub('zzz', { route: '/zzz', auth: 'user' });
+      const pack = packOf(pages, [aaa, zzz]);
+
+      expect(pack.routes.map((r) => r.route)).toEqual(['/aaa']);
+      expect(pack.refreshable.map((s) => s.specId)).toEqual(['aaa']);
+      expect(pack.access).toBe(true);
+    });
+
+    it('records no access when the page of the spec with auth is not in the run (control)', () => {
+      const pack = packOf([pg('/pricing', 375, { specId: 'pricing' })], [pricing, dashboard]);
+
+      expect(pack.refreshable.map((s) => s.specId)).toEqual(['pricing']);
+      expect(pack).not.toHaveProperty('access');
+    });
+
+    it('records no access when the run has the page of a spec with no auth only (control)', () => {
+      const plainDashboard = stub('dashboard', { route: '/dashboard' });
+      const pack = packOf(pagesOfRun('dashboard'), [pricing, plainDashboard]);
+
+      expect(pack).not.toHaveProperty('access');
+    });
+  });
+
+  it('offers a spec with no url by its route, as the run read it', () => {
+    const plain = stub('plain', { route: '/a' });
+    const pack = buildReviewPack(reportOf([pg('/a', 375)]), RUN_DIR, { maxPages: 25, specs: [plain], specsDir: '/p/specs', configPath: '/p/c.ts' });
+
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['plain']);
   });
 });

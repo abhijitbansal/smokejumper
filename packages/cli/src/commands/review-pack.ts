@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { fingerprint, type Report } from '@smokejumper/core';
-import type { Spec, SpecMarks } from '@smokejumper/spec';
+import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
 import { checkRunPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, type PathProblem } from './review-paths';
@@ -37,10 +37,12 @@ export interface ReviewPack {
   runWidths: number[];
   routes: ReviewRoute[];
   notReviewable: Array<{ route: string; reason: string }>;
-  /** every reviewable route past `maxPages`, in pack order */
+  /** every reviewable route past `maxPages`, in pack order, then (with `--tag`) every route of the run that no tagged spec has (D334) */
   leftOutRoutes: string[];
   /** `leftOutRoutes.length` */
   omittedRoutes: number;
+  /** with `--tag` (D334): the tags, and the routes of the run they left out, which are also the last entries of `leftOutRoutes`. Additive; absent without `--tag`. */
+  tagFilter?: { tags: string[]; leftOut: string[] };
   /** the specs whose invariants an agent judges (D236): frozen here, the ingest checks the answer against them, not against the spec files */
   invariants: JudgeEntry[];
   notJudgeable: NotJudgeable[];
@@ -56,10 +58,38 @@ export interface ReviewPack {
   refreshable: OfferedSpec[];
   /** the project `refreshable` was read from, as `plan --pack` records its own (`config.file ?? ''`, the resolved specs folder); set with it */
   project?: { configPath: string; specsDir: string };
+  /**
+   * `true` when `refreshable` is offered and the pages were read signed in: the run's config sent a header or basic auth (also
+   * `SMOKEJUMPER_HEADERS` of the pack's environment), the run records a sign-in (D356, D357), or a spec with `auth` read a page
+   * of the run or is offered (D358). Every update of such a pack is a proposal at the ingest, and `pack.md` says so. Additive in
+   * `pack.json`, absent otherwise.
+   */
+  access?: true;
   /** absolute: where the agent writes its answer */
   answerPath: string;
   ingestCommand: string;
 }
+
+/**
+ * Whether `report.json` records a sign-in of the run: it sent a header or basic auth (`run.httpAccess`, D357), it skipped a
+ * logout or delete path while signed in (`run.safety`), or it was a crawl with a saved sign-in (`run.crawlAuth`, D356). The
+ * run's own record, so a later command with another environment or config reads the same answer. A report from before
+ * `run.httpAccess` has no such record: its access is then known only from the config and the environment of the command.
+ */
+export const runSignedIn = (report: Pick<Report, 'run'>): boolean =>
+  report.run.httpAccess === true || report.run.safety !== undefined || report.run.crawlAuth !== undefined;
+
+/** The ids of the specs that read a page of the run (a spec-mode run records `specId` on its pages). */
+export const pageSpecIds = (report: Pick<Report, 'pages'>): string[] => [...new Set(report.pages.flatMap((p) => (p.specId === undefined ? [] : [p.specId])))];
+
+/**
+ * Whether one of the specs `ids` names has `auth` in `specs`: a page of the run was read with that spec's saved session, or the
+ * pack offers it, so the model that writes the updates of the other drafts holds a signed-in page (D358, B1, B3).
+ */
+export const anySpecSignsIn = (ids: Iterable<string>, specs: readonly Spec[]): boolean => {
+  const named = new Set(ids);
+  return specs.some((spec) => named.has(spec.id) && spec.frontmatter.auth !== undefined);
+};
 
 export interface PackOptions {
   maxPages: number;
@@ -69,11 +99,20 @@ export interface PackOptions {
   configPath?: string | null;
   /** the resolved specs folder the specs were loaded from; `refreshable` is empty without it */
   specsDir?: string;
+  /** the config sends a header or basic auth (`SMOKEJUMPER_HEADERS` included): the pack then records `access` (D356) */
+  access?: boolean;
   /** `false` (`--no-spec-refresh`): offer no spec; any other value offers the specs of the routes when the specs are known */
   refresh?: boolean;
   judgeOnly?: boolean;
   /** how many URLs of one route to offer, 1 to 5 (default 1) */
   variants?: number;
+  /**
+   * `--tag` (D334): the specs that carry a tag. The pack then offers only the routes of these specs, chosen before `maxPages` cuts
+   * the list, and only these specs for refresh. The caller scopes `report.judgeInputs` to them for the invariants.
+   */
+  taggedSpecs?: readonly Spec[];
+  /** the `--tag` values that chose `taggedSpecs`; the pack names them where it says which routes the tags left out */
+  tags?: readonly string[];
 }
 
 type Page = Report['pages'][number];
@@ -197,6 +236,36 @@ function pickSnapshot(pages: Page[], widths: number[]): string | undefined {
   return (widest.find((p) => widths.includes(p.viewport)) ?? widest[0])?.snapshot;
 }
 
+/** `/path?query` of a URL, the part a spec's target is compared by (the origin is the run's own); a text that is no URL as it is. */
+function pathOf(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The specs whose own page is a page the pack shows (D357, R2). Two specs may share a `route` when their `url` differ, and
+ * a spec of a route is read at its `url`, else its `route` (as the run resolved it). The pack offers one URL of a route (more
+ * with `--variants`), and the model reads only that page; a spec read at another URL, maybe signed out while the offered
+ * page was read signed in, is not offered. With `--variants` two pages of a route are shown together and both specs are offered;
+ * a pack with a spec that has `auth` among the pages or the offer then records the access, so every update is a proposal (D358).
+ */
+function specsOfOfferedPages(specs: readonly Spec[], routes: readonly ReviewRoute[], baseURL: string): Spec[] {
+  const shown = new Map(routes.map((r) => [r.route, new Set([r.url, ...(r.variants ?? []).map((v) => v.url)].map(pathOf))]));
+  const targetOf = (spec: Spec): string => {
+    const target = spec.frontmatter.url ?? spec.frontmatter.route;
+    try {
+      return pathOf(resolveSpecUrl(baseURL, target));
+    } catch {
+      return target;
+    }
+  };
+  return specs.filter((spec) => shown.get(spec.frontmatter.route)?.has(targetOf(spec)) === true);
+}
+
 /**
  * The evidence of a run for a reviewer, as data: one entry per route (not per width), the code findings of each
  * route so the review can skip them, and the routes that cannot be reviewed (no screenshot). It reads only the
@@ -232,8 +301,12 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const variants = opts.variants ?? 1;
   const reviewable: ReviewRoute[] = [];
   const notReviewable: ReviewPack['notReviewable'] = [];
+  const taggedRoutes = opts.taggedSpecs === undefined ? undefined : new Set(opts.taggedSpecs.map((s) => s.frontmatter.route));
   // a judge-only pack has no routes to review: only the invariants
-  for (const route of opts.judgeOnly ? [] : orderRoutesForReview(report)) {
+  const ordered = opts.judgeOnly ? [] : orderRoutesForReview(report);
+  // a route no tagged spec has is not looked at: it is left out, so the coverage never reads as a review of the whole run (D314, D334)
+  const leftOutByTag = taggedRoutes === undefined ? [] : ordered.filter((r) => !taggedRoutes.has(r));
+  for (const route of taggedRoutes === undefined ? ordered : ordered.filter((r) => taggedRoutes.has(r))) {
     const routePages = (byRoute.get(route) ?? []).sort((a, b) => a.viewport - b.viewport);
     const shots = routePages.filter((p) => widths.includes(p.viewport) && p.screenshot !== undefined && p.landed !== true);
     if (shots.length === 0) {
@@ -263,13 +336,15 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     });
   }
 
-  const leftOut = reviewable.slice(opts.maxPages).map((r) => r.route);
+  const leftOut = [...reviewable.slice(opts.maxPages).map((r) => r.route), ...leftOutByTag];
   const judge = buildJudgeSection(report, absDir, opts.specs ?? null);
   const answerPath = join(absDir, 'review', 'answer.json');
   const kept = reviewable.slice(0, opts.maxPages);
   // a crawl visits URLs that stand for a route (`/p/1` for `/p/[id]`), and a judge-only pack reviews no route: neither offers a spec
   const refresh = opts.refresh !== false && !opts.judgeOnly && report.run.mode !== 'crawl' && opts.specs != null && opts.specsDir !== undefined;
-  const refreshable = refresh ? offeredSpecs(opts.specs ?? [], new Set(kept.map((r) => r.route))) : [];
+  const refreshable = refresh ? offeredSpecs(specsOfOfferedPages(opts.taggedSpecs ?? opts.specs ?? [], kept, report.run.baseURL), new Set(kept.map((r) => r.route))) : [];
+  // the pages were read signed in: the config or the run says so, or a spec with `auth` read a page of the run or is offered (D358)
+  const signedIn = refresh && (opts.access === true || runSignedIn(report) || anySpecSignsIn([...pageSpecIds(report), ...refreshable.map((o) => o.specId)], opts.specs ?? []));
   return {
     schemaVersion: 1,
     runDir: absDir,
@@ -280,12 +355,14 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     notReviewable,
     leftOutRoutes: leftOut,
     omittedRoutes: leftOut.length,
+    ...(taggedRoutes === undefined ? {} : { tagFilter: { tags: [...(opts.tags ?? [])], leftOut: leftOutByTag } }),
     invariants: judge.invariants,
     notJudgeable: judge.notJudgeable,
     judgeOnly: opts.judgeOnly === true,
     configPath: opts.configPath ?? null,
     refreshable,
     ...(refresh ? { project: { configPath: opts.configPath ?? '', specsDir: opts.specsDir as string } } : {}),
+    ...(signedIn ? { access: true as const } : {}),
     answerPath,
     ingestCommand: `smokejumper review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };
@@ -345,12 +422,23 @@ const MAX_LEFT_OUT_NAMES = 200;
 const LARGEST_MAX_PAGES = 1000;
 
 /** The routes the pack left out, named in one code span (a route is page-controlled text), and the `--max-pages` that would hold them. */
-function leftOutParagraph(pack: ReviewPack): string {
-  const names = pack.leftOutRoutes.slice(0, MAX_LEFT_OUT_NAMES);
-  const more = pack.leftOutRoutes.length - names.length;
-  const total = pack.routes.length + pack.leftOutRoutes.length;
-  const list = siteValue(names.join(', ')) + (more > 0 ? ` and ${more} more` : '');
-  return `${pack.leftOutRoutes.length} ${plural(pack.leftOutRoutes.length, 'route was', 'routes were')} left out to keep the review small: ${list}. Ask the user before sending more routes: the yes covered only the pack limit they were asked about. Raise the number with --max-pages ${Math.min(total, LARGEST_MAX_PAGES)}.`;
+function leftOutParagraph(pack: ReviewPack): string[] {
+  const nameList = (routes: string[]): string => {
+    const names = routes.slice(0, MAX_LEFT_OUT_NAMES);
+    return siteValue(names.join(', ')) + (routes.length > names.length ? ` and ${routes.length - names.length} more` : '');
+  };
+  const byTag = pack.tagFilter?.leftOut ?? [];
+  const cut = pack.leftOutRoutes.slice(0, pack.leftOutRoutes.length - byTag.length);
+  const total = pack.routes.length + cut.length;
+  const paragraphs: string[] = [];
+  if (cut.length > 0) {
+    paragraphs.push(`${cut.length} ${plural(cut.length, 'route was', 'routes were')} left out to keep the review small: ${nameList(cut)}. Ask the user before sending more routes: the yes covered only the pack limit they were asked about. Raise the number with --max-pages ${Math.min(total, LARGEST_MAX_PAGES)}.`);
+  }
+  if (byTag.length > 0) {
+    const tags = (pack.tagFilter?.tags ?? []).map((t) => `"${t}"`).join(', ');
+    paragraphs.push(`${byTag.length} ${plural(byTag.length, 'route was', 'routes were')} left out because no spec with --tag ${tags} has ${plural(byTag.length, 'its route', 'their route')}: ${nameList(byTag)}.`);
+  }
+  return paragraphs;
 }
 
 function routeSection(pack: ReviewPack, route: ReviewRoute): string {
@@ -468,14 +556,14 @@ export function renderPackMarkdown(pack: ReviewPack, invariantsNote?: string, ma
       : 'A route that has several pages (a dynamic route such as `/products/[id]`) is shown by one of them, the URL under its heading; its other pages are not in this pack.',
     '',
   );
-  if (pack.leftOutRoutes.length > 0) out.push(leftOutParagraph(pack), '');
+  for (const paragraph of leftOutParagraph(pack)) out.push(paragraph, '');
   if (pack.notReviewable.length > 0) {
     out.push('Not reviewable:', '');
     for (const n of pack.notReviewable) out.push(`- ${siteValue(n.route)}: ${plainLine(n.reason)}`);
     out.push('');
   }
   for (const route of pack.routes) out.push(routeSection(pack, route), '');
-  out.push(...renderRefreshMarkdown(pack.refreshable, marks));
+  out.push(...renderRefreshMarkdown(pack.refreshable, marks, pack.access === true));
   out.push(...renderJudgeMarkdown(judgeSection(pack, invariantsNote)));
   return `${out.join('\n').trimEnd()}\n`;
 }

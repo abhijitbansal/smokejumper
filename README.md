@@ -1,5 +1,4 @@
 # smokejumper
-
 **The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and desktop widths.
 It fails the build on what is broken. Code decides pass or fail: no model and no API key in the verdict.
 
@@ -69,6 +68,7 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
 | `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies; `--ingest` attaches its answer to the report. |
 | `smokejumper plan` | Draft specs for routes that have none. |
+| `smokejumper spec` | Show or accept the spec edits that a review proposed. |
 | `smokejumper comment` | Post the run summary as a pull request comment. |
 | `smokejumper skills` | Install the bundled agent skill, or check the installed copies. |
 
@@ -91,7 +91,7 @@ Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evid
 
 ## With a coding agent
 
-- Ask your agent "QA my change" or "review the site like a manual tester". With no API key, its own model judges the invariants and drafts specs.
+- Ask your agent "QA my change" or "review the site like a manual tester". With no API key its model judges invariants, drafts and refreshes specs; approved specs change only on your yes.
 - `skills install` never overwrites a file you edited. This repository is also a Claude Code plugin. Skill paths, answer format, cost: [docs/review.md](docs/review.md).
 
 ## Exit codes

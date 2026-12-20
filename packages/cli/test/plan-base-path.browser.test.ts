@@ -89,8 +89,9 @@ describe('plan under a baseURL that has a path (D230)', () => {
     expect((await runCli(['plan', '--all', '--no-model'], { cwd })).code).toBe(0);
     const file = join(specsDir(cwd), 'specs.yaml');
     const drafted = await readFile(file, 'utf8');
-    expect(drafted.match(/status: draft/g)).toHaveLength(2);
-    await writeFile(file, drafted.replaceAll('status: draft', 'status: approved'));
+    // the entries' own lines: the legend at the top of the file explains `status: draft` in a comment too (D351)
+    expect(drafted.match(/^\s+status: draft/gm)).toHaveLength(2);
+    await writeFile(file, drafted.replace(/^(\s+)status: draft/gm, '$1status: approved'));
     // the target the run resolves, as run.ts does it (positive control for the request log below)
     const loaded = await loadSpecs(specsDir(cwd), cwd);
     expect(loaded.specs.map((s) => resolveSpecUrl(`${site.url}/app`, s.frontmatter.url ?? s.frontmatter.route)).sort()).toEqual([

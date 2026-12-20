@@ -49,17 +49,56 @@ describe('refusalSentence with a landing origin', () => {
     expect(refusalSentence('chrome', 'moved', 'http://app.test', 'https://app.test')).not.toMatch(/[Ss]ign in/);
   });
 
-  // B5: a baseURL that goes through an identity provider --origin already keeps is refused too (the check never sends the sign-in
-  // through another origin), and the sentence must not ask for an --origin that is there, nor for a sign-in that is not the cure
+  // B5 (D354, N1 of the second security re-review): a refusal that lands on an identity provider --origin already keeps must not
+  // ask for an --origin that is there. The probe cannot tell a silent-SSO bounce from a plain login wall, so it names both cures;
+  // a landing the browser went to (`load`) is a login wall, and its cure is to sign in.
+  const KEPT = ['https://app.test', 'https://login.idp.test'];
   it.each([
-    ['chrome', 'not signed in to https://app.test: with the sign-in copied from Chrome it goes to https://login.idp.test, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there'],
-    ['window', 'not signed in to https://app.test: after the window closed it goes to https://login.idp.test, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there'],
-  ] as const)('%s: a landing on a kept origin says so, names --base-url, and neither asks for --origin nor for a sign-in', (source, sentence) => {
-    expect(refusalSentence(source, 'offsite', 'https://app.test', 'https://login.idp.test', ['https://app.test', 'https://login.idp.test'])).toBe(sentence);
+    [
+      'chrome',
+      'probe',
+      'not signed in to https://app.test: with the sign-in copied from Chrome it goes to https://login.idp.test, which --origin already keeps: the session is missing or expired, or the app signs in through it by a redirect the check never follows. Sign in to https://app.test in Chrome, then run this again. If that changes nothing, give --base-url a page of the app that does not redirect there',
+    ],
+    [
+      'window',
+      'probe',
+      'not signed in to https://app.test: after the window closed it goes to https://login.idp.test, which --origin already keeps: the session is missing or expired, or the app signs in through it by a redirect the check never follows. Sign in before you close the window, then run this again. If that changes nothing, give --base-url a page of the app that does not redirect there',
+    ],
+    [
+      'chrome',
+      'load',
+      'not signed in to https://app.test: with the sign-in copied from Chrome it goes to https://login.idp.test, which --origin already keeps: the session is missing or expired. Sign in to https://app.test in Chrome, then run this again',
+    ],
+    [
+      'window',
+      'load',
+      'not signed in to https://app.test: after the window closed it goes to https://login.idp.test, which --origin already keeps: the session is missing or expired. Sign in before you close the window, then run this again',
+    ],
+  ] as const)('%s, landing found by the %s: a kept origin is said so, the sign-in cure stays, and no --origin is asked for', (source, via, sentence) => {
+    expect(refusalSentence(source, 'offsite', 'https://app.test', 'https://login.idp.test', KEPT, via)).toBe(sentence);
+  });
+
+  it('with no `via` the landing is read as the probe found it', () => {
+    expect(refusalSentence('chrome', 'offsite', 'https://app.test', 'https://login.idp.test', KEPT)).toContain('a redirect the check never follows');
+  });
+
+  it.each(['probe', 'load'] as const)('a landing on a kept origin found by the %s never says "add --origin"', (via) => {
+    expect(refusalSentence('chrome', 'offsite', 'https://app.test', 'https://login.idp.test', KEPT, via)).not.toContain('add --origin');
+  });
+
+  it('a load landing says nothing of --base-url (the browser went there, so the check did follow the redirect)', () => {
+    expect(refusalSentence('chrome', 'offsite', 'https://app.test', 'https://login.idp.test', KEPT, 'load')).not.toContain('--base-url');
   });
 
   it('a landing on an origin that is not kept still asks to add --origin, when another origin is kept (control)', () => {
     const sentence = refusalSentence('chrome', 'offsite', 'https://app.test', 'https://login.idp.test', ['https://app.test', 'https://other.test']);
+
+    expect(sentence).toContain('add --origin https://login.idp.test');
+    expect(sentence).toMatch(/Sign in to it in Chrome, then run this again$/);
+  });
+
+  it('a landing the browser went to, on an origin that is not kept, still asks to add --origin (control for via)', () => {
+    const sentence = refusalSentence('chrome', 'offsite', 'https://app.test', 'https://login.idp.test', ['https://app.test'], 'load');
 
     expect(sentence).toContain('add --origin https://login.idp.test');
     expect(sentence).toMatch(/Sign in to it in Chrome, then run this again$/);

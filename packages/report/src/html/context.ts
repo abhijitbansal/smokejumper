@@ -33,7 +33,7 @@ export interface Tab {
   label: string;
   /** the number in the tab; null for none */
   count: number | null;
-  /** what it counts, such as "gating" */
+  /** the phrase the tab shows for its count, number included, from `COPY.shell.tab` (such as "9 must fix"); with none, the tab shows `count` alone */
   countLabel?: string;
   body: string;
 }

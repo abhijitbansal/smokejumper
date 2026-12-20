@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, readdir, realpath, symlink, writeFile } from 'node
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseSpec, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
@@ -397,8 +398,11 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     const { report, dir: runDir } = await latestRun(dir);
     expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'skeleton' }]);
     const draft = await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8');
-    expect(draft).toContain('status: draft');
-    expect(draft).toContain('TODO');
+    const spec = parseSpec(draft, join(runDir, 'drafts', 'brand-new.md'), runDir).spec;
+    expect([spec.frontmatter.status, spec.body.includes('TODO')]).toEqual(['draft', true]);
+    // a file a user copies into the specs folder has the legend and says where its purpose came from (D351)
+    expect(draft).toContain('smokejumper legend');
+    expect(readMarks(draft, 'md').purpose).toEqual({ source: 'plan skeleton' });
     expect(await readdir(join(dir, 'smokejumper', 'specs'))).toEqual(['index.md']);
     const md = await readFile(join(runDir, 'summary.md'), 'utf8');
     expect(md).toContain('<details>');
@@ -406,7 +410,7 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(md).toContain('Adopt it: copy it into smokejumper/specs/ or run `smokejumper plan /brand-new`');
     expect(md).not.toContain('<script>');
     // inside <pre> the page-controlled text is escaped but verbatim (D164), so the URL stays copyable
-    expect(md).toContain('purpose: Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example\n');
+    expect(md).toContain('purpose: Brand new &lt;script&gt;alert(1)&lt;/script&gt; https://evil.example # from: plan skeleton\n');
     // everywhere else a URL is still defused
     expect(md.replace(/<pre>[\s\S]*?<\/pre>/, '')).not.toMatch(/https?:\/\/[^\u200B]/);
     expect(report.summary.exitCode).toBe(0);
@@ -614,7 +618,8 @@ describe('an approved draft of a basePath route runs at the URL it was drafted a
 
   /** Approve the draft (copy it into the specs folder with `status: approved`) and run it; the URLs of the pages that ran. */
   async function runApproved(dir: string, text: string): Promise<string[]> {
-    await write(dir, 'smokejumper/specs/docs-about.md', text.replace('status: draft', 'status: approved'));
+    // the line of the key: the legend at the top of the file explains `status: draft` in a comment too (D351)
+    await write(dir, 'smokejumper/specs/docs-about.md', text.replace(/^status: draft/m, 'status: approved'));
     const r = await runCli(['run', '--no-model'], { cwd: dir });
     expect(r.code).toBe(0);
     return (await latestRun(dir)).report.pages.map((p: { url: string }) => p.url);
@@ -624,8 +629,8 @@ describe('an approved draft of a basePath route runs at the URL it was drafted a
     const baseURL = `${site.url}/docs`;
     site.requests.length = 0;
     const { dir, text } = await draftIn(baseURL);
-    expect(text).toContain('route: /docs/about\n');
-    expect(text).toContain('url: /about\n');
+    const { frontmatter } = parseSpec(text, '/x/docs-about.md', '/x').spec;
+    expect([frontmatter.route, frontmatter.url]).toEqual(['/docs/about', '/about']);
     // the draft visited the page where it lives
     expect(site.requests.map((q) => q.url)).toContain('/docs/about');
     site.requests.length = 0;
@@ -636,8 +641,8 @@ describe('an approved draft of a basePath route runs at the URL it was drafted a
 
   it('with a baseURL that has no path the draft carries no url and runs at /docs/about (control)', async () => {
     const { dir, text } = await draftIn(site.url);
-    expect(text).toContain('route: /docs/about\n');
-    expect(text).not.toContain('url:');
+    const { frontmatter } = parseSpec(text, '/x/docs-about.md', '/x').spec;
+    expect([frontmatter.route, frontmatter.url]).toEqual(['/docs/about', undefined]);
     expect(await runApproved(dir, text)).toEqual([`${site.url}/docs/about`]);
   });
 });

@@ -1,5 +1,8 @@
 import type { Evidence, Report } from '@smokejumper/core';
+import type { Level } from '../classify';
 import { escapeHtml as e, relativeHref } from '../escape';
+import { COPY } from './copy';
+import { THEME } from './theme';
 
 export type FlagLetter = 'C' | 'H' | 'L' | 'B';
 
@@ -8,11 +11,31 @@ export function flagBox(letter: FlagLetter, meaning: string): string {
   return `<span class="flag flag-${letter.toLowerCase()}" title="${e(meaning)}"><span aria-hidden="true">${letter}</span><span class="vh">${e(meaning)}</span></span>`;
 }
 
-/** A titled panel; with a note the heading carries it in a `<span>`. */
-export function panel(title: string, body: string, note?: string): string {
+/**
+ * A titled panel. A plain string is a note, which the heading carries in a `<span>` (the tabs not yet rebuilt write it so);
+ * options give the panel its hint, a `<p data-part="hint">` between the heading and the body, and may add the note too.
+ */
+export function panel(title: string, body: string, opts?: string | { hint: string; note?: string }): string {
   const id = `h-${e(title.toLowerCase().replace(/\W+/g, '-'))}`;
+  const note = typeof opts === 'string' ? opts : opts?.note;
   const heading = note === undefined ? e(title) : `${e(title)} <span>${e(note)}</span>`;
-  return `<section aria-labelledby="${id}"><h2 id="${id}">${heading}</h2>${body}</section>`;
+  const hint = typeof opts === 'object' ? `<p data-part="hint">${e(opts.hint)}</p>` : '';
+  return `<section aria-labelledby="${id}"><h2 id="${id}">${heading}</h2>${hint}${body}</section>`;
+}
+
+/** The mark of a level: a shape that differs per level, so it reads without colour, and the level's word. */
+export function levelChip(level: Level): string {
+  return `<span data-level="${level}"><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(THEME.icons[level])}"/></svg>${e(COPY.level[level])}</span>`;
+}
+
+/**
+ * The mark of a route's criticality (D336): its own shape and word, never the Must fix colour. Only `high` and `low` get one;
+ * `normal`, and a route with no spec, read the same and show nothing.
+ */
+export function criticalityChip(criticality: 'high' | 'normal' | 'low'): string {
+  if (criticality === 'normal') return '';
+  const icon = criticality === 'high' ? THEME.icons.critHigh : THEME.icons.critLow;
+  return `<span data-criticality="${criticality}"><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(icon)}"/></svg>${e(COPY.specs.criticality[criticality])}</span>`;
 }
 
 /** A table that scrolls sideways inside its own box, so a phone's page never does. */

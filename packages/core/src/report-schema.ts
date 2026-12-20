@@ -177,6 +177,7 @@ export const ReportSchema = z.object({
     judge: z.enum(['off', 'advisory']),
     safety: z.object({ skippedPaths: z.array(z.string()).max(50), more: z.number().int().min(0) }).optional(),
     crawlAuth: z.string().optional(),
+    httpAccess: z.literal(true).optional(),
     crawl: z.object({ maxPages: z.number().int().min(1), moreFound: z.number().int().min(0) }).optional(),
     git: runGit.nullable().optional(),
     gitReason: z.enum(GIT_REASONS).optional(),
