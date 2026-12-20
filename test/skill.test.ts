@@ -678,6 +678,14 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
     expect(qaChange).toContain('Never edit a spec with `status: approved`, and never remove or loosen a suppression, without telling the user what you changed and why.');
   });
 
+  it('step 7 gives an approved spec with auth a way: show the edit, apply it only on the user\'s yes', () => {
+    const step7 = /^7\. .*(?:\n {2,}.*)*/m.exec(qaChange)?.[0] ?? '';
+    const intro = (step7.split('\n')[0] ?? '').split('For each route')[0] ?? '';
+    expect(intro.length, 'positive control: the intro of step 7 was found').toBeGreaterThan(0);
+    expect(intro).toContain('A spec with `auth` is not refreshed by `plan --refresh`');
+    expect(intro).toContain('show the user the edit and apply it only when the user says yes to it');
+  });
+
   it('the consent heading still stands once in all the skill files, refresh-specs.md included', () => {
     expect(everyFile(), 'positive control: the new file is among those read').toContain('references/refresh-specs.md');
     expect(all.split('What counts as the yes.').length - 1).toBe(1);
