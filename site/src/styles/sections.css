@@ -536,9 +536,73 @@ h3 {
   gap: 0.6rem;
   max-width: 44rem;
 }
-.install .label {
+.install .lede {
+  margin-top: 1.2rem;
+}
+.paths {
+  display: grid;
+  gap: 1.25rem;
   margin-top: 2.4rem;
-  margin-bottom: 0;
+}
+.path {
+  min-width: 0;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border-radius: var(--r-card);
+  border: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+.path__tag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.path__tag span {
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.path__title {
+  margin-top: 0.9rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+.path__steps {
+  list-style: none;
+  margin: 1.6rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1.6rem;
+}
+.step {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.install .step__label {
+  margin: 0;
+  color: var(--text-2);
+}
+.cmd--say .cmd__text {
+  font-family: var(--font-display);
+  font-size: 1rem;
+}
+@media (min-width: 62rem) {
+  .paths {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem;
+    align-items: start;
+  }
 }
 .foot {
   margin-top: clamp(4rem, 9vw, 8rem);

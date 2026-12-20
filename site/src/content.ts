@@ -344,14 +344,70 @@ export const next = {
 
 /* ---------------------------------------------------------------- install */
 
+/** One step of an install path: shell lines to copy, prompts to say to an agent, or a plain note. */
+export type InstallStep = {
+  label: string;
+  lines?: readonly string[];
+  prompts?: readonly string[];
+  note?: string;
+};
+
+/**
+ * Two paths, side by side. Sources (all in this repository):
+ * the skill install line: docs/quickstart.md "Start from the agent skill"; the prompts: README.md "With a
+ * coding agent" and the description in skills/smokejumper/SKILL.md; what the skill does when the CLI is
+ * missing: skills/smokejumper/SKILL.md "Check the CLI is there" and docs/quickstart.md; the CLI path:
+ * README.md "Install" and docs/quickstart.md steps 1 to 4.
+ */
 export const install = {
   id: 'install',
   kicker: 'Install',
-  title: { a: 'Three lines, then ', em: 'drop', b: ' in.' } satisfies Head,
-  lines: ['npm i -D smokejumper', 'npx playwright install chromium', 'npx smokejumper skills install'],
-  then: ['npx smokejumper init', 'npx smokejumper crawl http://localhost:3000 --dev-server'],
-  thenLabel: 'Then',
-  needs: 'Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium (the second line), and git, for impact and run --changed.',
+  title: { a: 'Two ways in, then ', em: 'drop', b: ' in.' } satisfies Head,
+  lede: 'Let your coding agent drive it, or run the CLI yourself. Both end at the same report.',
+  skill: {
+    tag: 'Path A',
+    name: 'With your coding agent',
+    title: 'Install the skill, then ask',
+    steps: [
+      {
+        label: '1. Install the skill',
+        lines: ['npx skills add abhijitbansal/smokejumper --skill smokejumper'],
+        note: 'Name the skill. Without --skill the command also installs test-quality, a skill for contributors to this repository.',
+      },
+      {
+        label: '2. Ask your agent',
+        prompts: ['QA my change', 'Review the site like a manual tester'],
+        note: 'It also runs after you edit UI files in a repo that has a smokejumper.config.ts.',
+      },
+      {
+        label: '3. It installs what it needs, after asking',
+        note: 'The skill carries no CLI and never fetches one from npm by itself. On first use it checks for the CLI. If it is missing, it asks you once, then adds smokejumper as a dev dependency and downloads Chromium, roughly 200 MB. Only in a folder with a package.json, and never without your yes.',
+      },
+    ] satisfies InstallStep[],
+  },
+  cli: {
+    tag: 'Path B',
+    name: 'The CLI directly',
+    title: 'Install, then run',
+    steps: [
+      { label: '1. Install the package', lines: ['npm i -D smokejumper'] },
+      {
+        label: '2. Download the browser',
+        lines: ['npx playwright install chromium'],
+      },
+      {
+        label: '3. First run',
+        lines: ['npx smokejumper init', 'npx smokejumper crawl http://localhost:3000 --dev-server'],
+        note: 'Start your app first. The crawl follows your links and checks every page, with no specs needed.',
+      },
+      {
+        label: 'Later: give your agent the skill',
+        lines: ['npx smokejumper skills install'],
+        note: 'Copies the skill into .claude/skills and .agents/skills. It never overwrites a file you edited.',
+      },
+    ] satisfies InstallStep[],
+  },
+  needs: 'Needs Node.js 22.18 or later (23.6 or later on the 23 line), Chromium, and git, for impact and run --changed.',
   copy: 'Copy',
   copied: 'Copied',
   repoLabel: 'smokejumper on GitHub',
@@ -447,12 +503,16 @@ export const footer = {
   line: 'smokejumper is Apache-2.0. This site loads nothing from outside its own files.',
 } as const;
 
+const installSteps: readonly InstallStep[] = [...install.skill.steps, ...install.cli.steps];
+
 /** Every command the site shows as a command. scripts/check-commands.mjs checks each against docs/cli.md. */
 export const commandLines: string[] = [
   ...gate.modes.map((m) => m.command),
   review.command,
   ...specs.refresh.commands.map((c) => c.command),
   safety.command,
-  ...install.lines,
-  ...install.then,
+  ...installSteps.flatMap((s) => s.lines ?? []),
 ];
+
+/** Every sentence the site tells a user to say to their agent. scripts/check-commands.mjs checks each against the skill. */
+export const promptLines: string[] = installSteps.flatMap((s) => s.prompts ?? []);

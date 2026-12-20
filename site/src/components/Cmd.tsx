@@ -1,8 +1,11 @@
 import { useState } from 'react';
 import { install } from '../content';
 
-/** A command line in a terminal-style chip. With copy, a button puts it on the clipboard. */
-export function Cmd({ line, copy = false }: { line: string; copy?: boolean }) {
+/**
+ * A command line in a terminal-style chip. With copy, a button puts it on the clipboard.
+ * With say, the chip holds a sentence for a coding agent (a chat prompt, not a shell command).
+ */
+export function Cmd({ line, copy = false, say = false }: { line: string; copy?: boolean; say?: boolean }) {
   const [done, setDone] = useState(false);
   const onCopy = async () => {
     try {
@@ -14,10 +17,10 @@ export function Cmd({ line, copy = false }: { line: string; copy?: boolean }) {
     }
   };
   return (
-    <div className="cmd">
+    <div className={say ? 'cmd cmd--say' : 'cmd'}>
       <code className="cmd__text">
         <span className="cmd__prompt" aria-hidden="true">
-          ${' '}
+          {say ? '> ' : '$ '}
         </span>
         {line}
       </code>
