@@ -1,13 +1,14 @@
 // What a run records of its git working tree (D346): the commit, the branch, and how many files are not committed. Real
 // git in temp folders; a repository whose config names commands must not get one of them run.
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync } from 'node:fs';
 import { chmod, mkdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { createConnection, createServer, type AddressInfo } from 'node:net';
 import { devNull } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { GIT_GUARDS, gitEnvFor } from '../src/git-env';
+import { GIT_GUARDS, GIT_PROTOCOLS, gitEnvFor } from '../src/git-env';
 import { dirtyWarning, readRunGit } from '../src/provenance/git';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
 
@@ -534,6 +535,100 @@ describe('a repository whose config names commands', () => {
 
     expect(existsSync(marker)).toBe(false);
     expect(read).toMatchObject({ git: { commit: head, dirty: null }, reason: 'error' });
+  });
+
+  /**
+   * A loopback server that records each connection and closes it at once. `connections()` waits until a connection of its
+   * own has been accepted: the kernel hands them over in order, so every connection made before this call has been seen.
+   */
+  async function listener(): Promise<{ port: number; connections: () => Promise<number>; close: () => void }> {
+    const seen: number[] = [];
+    const sentinels = new Set<number>();
+    const server = createServer((socket) => {
+      if (socket.remotePort !== undefined) seen.push(socket.remotePort);
+      socket.on('error', () => undefined);
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    const connections = async (): Promise<number> => {
+      const sentinel = createConnection({ port, host: '127.0.0.1' });
+      sentinel.on('error', () => undefined);
+      await new Promise<void>((resolve) => sentinel.once('connect', resolve));
+      const own = sentinel.localPort as number;
+      sentinels.add(own);
+      while (!seen.includes(own)) await new Promise((resolve) => setImmediate(resolve));
+      sentinel.destroy();
+      return seen.filter((remotePort) => !sentinels.has(remotePort)).length;
+    };
+    return { port, connections, close: () => server.close() };
+  }
+
+  /** Runs git (async: the listener is served by this process) and lets it fail. */
+  async function gitAsync(repo: string, args: string[], withEnv: NodeJS.ProcessEnv): Promise<void> {
+    await new Promise<void>((resolve) => {
+      execFile('git', args, { cwd: repo, env: { ...withEnv, GIT_CONFIG_GLOBAL: devNull, GIT_TERMINAL_PROMPT: '0' }, timeout: 30_000 }, () => resolve());
+    });
+  }
+
+  // `protocol.allow=never` loses to the repository's own `protocol.<name>.allow`, so every helper git ships is named; the ones
+  // with a network transport are seen here as a connection to a port the test owns (the helper `fd` takes no host)
+  it.skipIf(process.platform === 'win32').each([['ftp'], ['ftps']])(
+    'on a git that ignores GIT_NO_LAZY_FETCH, a partial clone whose config allows %s does not open a connection',
+    async (protocol) => {
+      const { head, partialClone } = await partialCloneFixture();
+      const server = await listener();
+      try {
+        const old = await binWith(`unset GIT_NO_LAZY_FETCH\nexec "${realGit()}" "$@"`);
+        const oldPath = `${old}${delimiter}${process.env.PATH}`;
+        const armed = (name: string): string => {
+          const clone = partialClone(name);
+          git(clone, 'config', 'remote.origin.url', `${protocol}://127.0.0.1:${server.port}/repo.git`);
+          git(clone, 'config', `protocol.${protocol}.allow`, 'always');
+          return clone;
+        };
+
+        // positive control: git with no guard, in the same partial clone, connects to fetch the missing tree
+        await gitAsync(armed('control'), ['status'], { ...process.env, PATH: oldPath });
+        expect(await server.connections()).toBeGreaterThan(0);
+        const before = await server.connections();
+
+        const read = await readRunGit(armed('repo'), { env: { ...env, PATH: oldPath } });
+
+        expect(await server.connections()).toBe(before);
+        expect(read).toMatchObject({ git: { commit: head, dirty: null }, reason: 'error' });
+      } finally {
+        server.close();
+      }
+    },
+  );
+
+  it('names every transport helper git ships, so each repository value of protocol.<name>.allow is overridden', () => {
+    expect(GIT_PROTOCOLS).toEqual(expect.arrayContaining(['file', 'ext', 'ssh', 'git', 'http', 'https', 'ftp', 'ftps', 'fd']));
+    for (const protocol of GIT_PROTOCOLS) expect(GIT_GUARDS).toContain(`protocol.${protocol}.allow=never`);
+  });
+});
+
+describe('a replace ref', () => {
+  /** A repository whose HEAD is `X`, with `sub/f.txt` edited and staged, and a replace ref that makes X read as the edited tree. */
+  async function replacedRepo(): Promise<{ repo: string; head: string }> {
+    const { repo, head } = await cleanRepo({ 'sub/f.txt': 'one\n' });
+    writeFiles(repo, { 'sub/f.txt': 'edited\n' });
+    git(repo, 'add', 'sub/f.txt');
+    const tree = git(repo, 'write-tree').trim();
+    const replacement = git(repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit-tree', tree, '-m', 'y').trim();
+    git(repo, 'replace', head, replacement);
+    return { repo, head };
+  }
+
+  it('does not hide an edit: the commit is the real one and the tree is dirty', async () => {
+    const { repo, head } = await replacedRepo();
+
+    // control: a plain git reads HEAD through the replace ref and calls the edited tree clean; `--no-replace-objects` does not
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+    expect(git(repo, '--no-replace-objects', 'status', '--porcelain')).toBe('M  sub/f.txt\n');
+
+    expect(await readRunGit(repo, { env })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 } });
   });
 });
 

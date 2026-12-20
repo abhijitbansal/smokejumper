@@ -52,20 +52,27 @@ export function gitEnvFor(env: Readonly<Record<string, string | undefined>>): Re
   return { ...Object.fromEntries(kept), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' };
 }
 
-/** Every transport git ships. A repository's own `protocol.<name>.allow` is more specific than `protocol.allow`, so each is named. */
-export const GIT_PROTOCOLS = ['file', 'ext', 'ssh', 'git', 'http', 'https'] as const;
+/**
+ * Every transport helper git ships (`git-remote-ext`, `-fd`, `-ftp`, `-ftps`, `-http`, `-https`, and the built-in `file`, `ssh`
+ * and `git`), as of git 2.54. A repository's own `protocol.<name>.allow` is more specific than `protocol.allow` and would win
+ * over it, so each name is given its own `never`.
+ */
+export const GIT_PROTOCOLS = ['file', 'ext', 'ssh', 'git', 'http', 'https', 'ftp', 'ftps', 'fd'] as const;
 
 /**
  * Before the git subcommand: no command from the repository's config (the file system monitor, a hook), no index write,
- * no pager, no transport. `GIT_NO_LAZY_FETCH` exists only from git 2.45.1, and an older git ignores it: in a partial clone
- * `status` could then fetch a missing object and start what the config names for the transport (`remote.<name>.uploadpack`,
- * `core.sshCommand`, the `ext::` transport, a credential helper). `protocol.allow=never` refuses every transport on any git
- * from 2.12, and a `-c` value wins over the repository's value of the same key. `GIT_ALLOW_PROTOCOL` of the caller would win
- * over both, which is why `gitEnvFor` drops it.
+ * no pager, no transport, no replace ref. `GIT_NO_LAZY_FETCH` exists only from git 2.45.1, and an older git ignores it: in a
+ * partial clone `status` could then fetch a missing object and start what the config names for the transport
+ * (`remote.<name>.uploadpack`, `core.sshCommand`, the `ext::` transport, a credential helper) or open a connection to a host
+ * the repository names. `protocol.allow=never` refuses every transport on any git from 2.12, and a `-c` value wins over the
+ * repository's value of the same key. `GIT_ALLOW_PROTOCOL` of the caller would win over both, which is why `gitEnvFor` drops
+ * it. `--no-replace-objects`: a replace ref (`refs/replace/<commit>`) of the repository makes git read another commit in the
+ * place of `HEAD`, so `status` would call a tree clean that is not the commit the report names.
  */
 export const GIT_GUARDS: readonly string[] = [
   '--no-pager',
   '--no-optional-locks',
+  '--no-replace-objects',
   '-c',
   'core.fsmonitor=false',
   '-c',
