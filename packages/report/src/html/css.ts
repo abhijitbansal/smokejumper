@@ -45,7 +45,7 @@ h1{margin:4px 0 0;font-size:44px;font-weight:300;letter-spacing:-.01em;line-heig
 .scanned-none{font-weight:400;color:var(--muted)}
 /* the run in one line of numbers; plain ink, since a level colour belongs to a finding */
 .stats{display:flex;flex-wrap:wrap;gap:2px 0;list-style:none;margin:8px 0 0;padding:0;font-size:15px}
-.stats li+li::before{content:"\\00b7" / "";margin:0 .6em;color:var(--muted)}
+.stats li:not(:last-child)::after{content:"\\00b7" / "";margin:0 .6em;color:var(--muted)}
 /* the switch, the verdict and the run's reference share a column at the right of the title; on a phone they wrap under it */
 .side{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex:none}
 .side .specimen{margin:0;justify-content:end;text-align:right}
