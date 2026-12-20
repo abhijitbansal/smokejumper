@@ -869,7 +869,7 @@ describe('the skill asks before the first run whether to draft specs for routes 
   // B4: a project with no spec whose adapter lists no route, and a routes --json that exits 2
   it('asks for a project with no spec and no listed route, and skips the question when routes exits 2', () => {
     expect(before).toContain('`adapterCoverage` is `none`');
-    expect(before).toContain('No spec exists yet, and the CLI cannot list your routes. Draft specs for the routes I find in your router source now? It is one more browser run, and the page text and screenshots of those routes go to your coding agent\'s model. Every draft is `status: draft` until you approve it. Or I only crawl.');
+    expect(before).toContain('No spec exists yet, and the CLI cannot list your routes. Read your router source and draft specs for the routes I find? I show you the list of routes first, and no page is read or sent until you say yes to that list. After that yes it is one more browser run, and the page text and screenshots of those routes go to your coding agent\'s model. Every draft is `status: draft` until you approve it. Or I only crawl.');
     expect(before).toMatch(/exits 2[^\n]*do not ask/);
   });
 
@@ -889,6 +889,30 @@ describe('the skill asks before the first run whether to draft specs for routes 
     expect(line).toContain('(references/bootstrap-specs.md)');
     expect(line).toContain('(references/qa-change.md)');
     expect(skill.trimEnd().split('\n').length).toBeLessThan(120);
+  });
+
+  // S1 of the security review after Task 17: one message holds two questions, so a bare yes must not count as a yes to both
+  it('reads a reply that does not name both questions as a yes to the review only, and asks for drafting once more', () => {
+    const rule = 'A reply that does not name both questions, such as "yes", "ok" or "go ahead", is a yes to the review only: drafting stays off until the user names it, and you ask the drafting question once more, alone, in your next message.';
+    expect(before.length, 'positive control: the paragraph was found').toBeGreaterThan(0);
+    expect(before, 'positive control: the two-answers sentence stands').toContain('A yes to the review is not a yes to drafting');
+    expect(before).toContain(rule);
+    // the rule sits right after the two-answers sentence and before the pointer to the rules for a yes
+    expect(before.indexOf(rule)).toBeGreaterThan(before.indexOf('A yes to the review is not a yes to drafting'));
+    expect(before.indexOf(rule)).toBeLessThan(before.indexOf('The rules for a yes apply to both'));
+    // a bare yes is not a no, so the drafting question is not lost to "does not ask again after a no"
+    expect(before).toMatch(/does not ask again in the same conversation after a no/);
+  });
+
+  // S2: with no spec and no listed route, the yes covers reading the router source only; the concrete list gets its own yes
+  it('in the no-spec case the yes covers reading the router source only and the list of routes gets its own yes before any page is packed', () => {
+    const noSpec = before.slice(before.indexOf('No spec exists yet'));
+    expect(noSpec.length, 'positive control: the second wording was found').toBeGreaterThan('No spec exists yet'.length);
+    expect(noSpec).toContain('Read your router source and draft specs for the routes I find? I show you the list of routes first, and no page is read or sent until you say yes to that list.');
+    expect(noSpec).not.toContain('Draft specs for the routes I find in your router source now?');
+    expect(noSpec).toMatch(/yes to that question covers reading the router source only/);
+    // the anonymous question for listed routes is unchanged
+    expect(before).toContain('N routes have no spec. Draft specs for them now?');
   });
 
   it('step 7 does not ask again about a route answered before the first run', () => {

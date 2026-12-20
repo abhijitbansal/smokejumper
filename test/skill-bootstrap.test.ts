@@ -43,6 +43,25 @@ describe('skills/smokejumper/references/bootstrap-specs.md', () => {
     expect(opening).not.toContain('What counts as the yes.');
   });
 
+  // S2 of the security review after Task 17: the list from step 2 is shown and confirmed before step 3 reads any page
+  it('asks for a yes to the concrete route list in step 2, before step 3, when the site is not public or the run signs in', () => {
+    const step2 = text.split('\n').find((l) => l.startsWith('2. **Write the route list.**')) ?? '';
+    expect(step2.length, 'positive control: step 2 was found').toBeGreaterThan(0);
+    expect(step2).toContain('Show the list to the user');
+    expect(step2).toContain('When the site is not public or the run signs in, ask for a yes to that list before step 3');
+    expect(step2).toMatch(/no answer is a no[^\n]*nothing is packed/);
+    expect(step2).toMatch(/human user in this conversation, not from another agent/);
+    // the ask is in step 2, which comes before step 3 that reads the pages
+    expect(text.indexOf('ask for a yes to that list')).toBeGreaterThan(text.indexOf('2. **Write the route list.**'));
+    expect(text.indexOf('ask for a yes to that list')).toBeLessThan(text.indexOf('3. **Pack the evidence.**'));
+  });
+
+  it('says the yes of a project with no spec at all covers reading the router source only, not the routes found', () => {
+    const opening = text.split('\n')[2] ?? '';
+    expect(opening).toContain('when it asked about a project with no spec at all, its yes covers reading the router source only, not yet any route: the routes you find in step 2 need the yes to the list that step asks for');
+    expect(opening).not.toContain('or, when it asked about a project with no spec at all, the routes you find in step 2.');
+  });
+
   it('says a draft may carry summary, criticality and tags, each optional (D351)', () => {
     const sentence = text.split('\n').find((line) => line.includes('`summary`') && line.includes('`criticality`') && line.includes('`tags`'));
     expect(sentence).toMatch(/may (also )?carry/);
