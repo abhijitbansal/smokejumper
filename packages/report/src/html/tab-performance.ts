@@ -1,19 +1,24 @@
 /**
- * The Performance tab: the audits of the perf check as advice, the budgets of the specs against their limits, the vitals of
- * every page pass and the Lighthouse runs. An audit has its own threshold as its reference range, a budget its limit, a vital
- * the range `referenceFor` finds; nothing here is red unless a budget finding gates (`C`).
+ * The Performance tab: the verdict (what went over a limit, how many tips), the slow pages and requests, how fast pages feel
+ * (the vitals against Google's limits), the audits of the perf check as advice, the budgets of the specs against their limits, the
+ * Lighthouse runs and a glossary. An audit has its own threshold as its reference range, a budget its limit. What fails the run is
+ * a page load or a request of the app's own site over the fail limit (`perf-slow.ts`) and a budget that gates (`C`); an audit never does.
  */
-import type { Finding, PageResult, Report } from '@smokejumper/core';
+import type { Finding, Report } from '@smokejumper/core';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
 import type { RouteSpecFacts } from './extras';
-import { flagBox, fmtMs, fmtUnit, isRunPath, panel, scrollTable } from './parts';
-import { bandCell, fmtMetric, metricCells, referenceFor, routesOf, valueCells, worstOf, type MetricKey, type Reference } from './references';
+import { flagBox, fmtUnit, isRunPath, panel, scrollTable } from './parts';
+import { perfVerdict, slowPanel } from './perf-slow';
+import { glossary, vitalsPanel } from './perf-vitals';
+import { bandCell, fmtMetric, metricCells, routesOf, worstOf, type MetricKey, type Reference } from './references';
 
 const BYTES_PER_KB = 1024;
 const AUDIT_NONE = '<p>No performance advice in this run.</p>';
 const NOT_MEASURED = 'not measured';
 const NOT_RECORDED = 'not recorded';
+/** The rules of the slow panel; they are findings of the perf check but not audits, and the first of them can fail the run. */
+const SLOW_RULES: ReadonlySet<string> = new Set(['slow-load', 'slow-request']);
 
 const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const detail = (f: Finding, key: string): number | null => {
@@ -54,7 +59,7 @@ function auditsPanel(ctx: PageCtx): string {
   const byRule = new Map<string, Finding[]>();
   for (const f of perfFindings(ctx.report)) {
     const rule = ruleOf(f);
-    if (rule === '' || rule.startsWith('budget-') || f.status === 'suppressed') continue;
+    if (rule === '' || rule.startsWith('budget-') || SLOW_RULES.has(rule) || f.status === 'suppressed') continue;
     byRule.set(rule, [...(byRule.get(rule) ?? []), f]);
   }
   const intro = '<p class="muted">Advice from the perf check. Advisory only; never gating.</p>';
@@ -168,41 +173,6 @@ function budgetsPanel(ctx: PageCtx): string {
   return panel('Budgets', `${lead}${scrollTable('Budgets table', table)}`);
 }
 
-/** The reference range of the two vitals that have one, for a route. */
-interface VitalRefs {
-  lcp: Reference | null;
-  cls: Reference | null;
-}
-
-const vitalValue = (p: PageResult, key: string): number | null => {
-  const value = p.metrics[key];
-  return isNumber(value) ? value : null;
-};
-
-const msCell = (value: number | null): string => (value === null ? `<td class="n muted">${NOT_MEASURED}</td>` : `<td class="n">${e(fmtMs(value))}</td>`);
-
-/** One row per page pass; a table with one row per pass shows the value and its flag, with no band (the size of the page). */
-function vitalsRow(p: PageResult, refs: VitalRefs): string {
-  return `<tr data-w="${e(p.viewport)}"><th scope="row"><code>${e(p.route)}</code></th><td>${e(p.viewport)}</td>${valueCells('lcpMs', vitalValue(p, 'lcpMs'), refs.lcp, NOT_MEASURED)}${valueCells('cls', vitalValue(p, 'cls'), refs.cls, NOT_MEASURED)}${msCell(vitalValue(p, 'inpMs'))}${msCell(vitalValue(p, 'ttfbMs'))}</tr>`;
-}
-
-function vitalsPanel(ctx: PageCtx): string {
-  const passes = ctx.report.pages.filter((p) => p.kind === 'page' && p.skipped === undefined);
-  if (passes.length === 0) return panel('Vitals', '<p>No vitals were measured in this run.</p>');
-  const refs = new Map<string, VitalRefs>();
-  const refsOf = (route: string): VitalRefs => {
-    const known = refs.get(route);
-    if (known !== undefined) return known;
-    const made = { lcp: referenceFor(ctx, route, 'lcpMs'), cls: referenceFor(ctx, route, 'cls') };
-    refs.set(route, made);
-    return made;
-  };
-  const intro = '<p class="muted">A value above its reference range has the H flag; the ranges are drawn on the Overview and Routes tabs.</p>';
-  const head = '<thead><tr><th scope="col">Route</th><th scope="col">Width</th><th scope="col" colspan="2">LCP</th><th scope="col" colspan="2">CLS</th><th scope="col" class="n">INP</th><th scope="col" class="n">TTFB</th></tr></thead>';
-  const table = `<table class="m"><caption>${e(plural(passes.length, 'page pass', 'page passes'))}</caption>${head}<tbody>${passes.map((p) => vitalsRow(p, refsOf(p.route))).join('')}</tbody></table>`;
-  return panel('Vitals', `${intro}${scrollTable('Vitals table', table)}`);
-}
-
 const scoreCell = (score: number | null): string => `<td>${score === null ? 'n/a' : e(Math.round(score * 100))}</td>`;
 
 /** One row per route that has a Lighthouse run (`--lighthouse`): the four scores as 0 to 100 and the largest savings. Empty when none has. The report is linked only from a run path. */
@@ -222,5 +192,5 @@ function lighthousePanel(pages: Report['pages']): string {
 }
 
 export function renderPerformance(ctx: PageCtx): string {
-  return [auditsPanel(ctx), budgetsPanel(ctx), vitalsPanel(ctx), lighthousePanel(ctx.report.pages)].filter((part) => part !== '').join('\n');
+  return [perfVerdict(ctx), slowPanel(ctx), vitalsPanel(ctx), auditsPanel(ctx), budgetsPanel(ctx), lighthousePanel(ctx.report.pages), glossary(ctx)].filter((part) => part !== '').join('\n');
 }

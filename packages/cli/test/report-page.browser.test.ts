@@ -341,10 +341,10 @@ describe('the shell of report.html in a browser', () => {
   });
 
   it('the width select hides the elements of other widths', async () => {
-    // the rows of the Vitals panel carry a data-w: the first elements of the page that the width select acts on
+    // the per-size lines of the measures table carry a data-w: the first elements of the Performance tab that the width select acts on
     const { page, close } = await open(failServer, WIDE, { hash: '#performance' });
     try {
-      const row = (width: string) => page.locator(`#performance tr[data-w="${width}"]`);
+      const row = (width: string) => page.locator(`#performance [data-vital="lcp"] .pw[data-w="${width}"]`);
       expect(await row('375').isVisible()).toBe(true);
       expect(await row('1440').isVisible()).toBe(true);
       await page.locator('#w').selectOption('375');
@@ -360,12 +360,12 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('the width select filters the vitals rows', async () => {
+  it('the width select filters the values of the measures', async () => {
     const { page, close } = await open(failServer, WIDE, { hash: '#performance' });
     try {
       const shownWidths = (): Promise<string[]> =>
-        page.evaluate(() => [...document.querySelectorAll('#performance tr[data-w]')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.getAttribute('data-w') ?? ''));
-      expect(await shownWidths()).toEqual(['375', '1440']); // control: a pass at each width has its row
+        page.evaluate(() => [...new Set([...document.querySelectorAll('#performance .pw[data-w]')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.getAttribute('data-w') ?? ''))]);
+      expect(await shownWidths()).toEqual(['375', '1440']); // control: a pass at each width has its value
       await page.locator('#w').selectOption('375');
       expect(await shownWidths()).toEqual(['375']);
       await page.locator('#w').selectOption('1440');
@@ -405,6 +405,18 @@ describe('the shell of report.html in a browser', () => {
       const titles = await page.evaluate(() => [...document.querySelectorAll('.tab-title')].map((t) => t.getBoundingClientRect().height));
       expect(titles).toHaveLength(7);
       for (const height of titles) expect(height).toBeGreaterThan(0);
+    } finally {
+      await close();
+    }
+  });
+
+  it('the glossary of the Performance tab is on screen and is not printed', async () => {
+    const { page, close } = await open(failServer, WIDE, { hash: '#performance' });
+    try {
+      const glossary = page.locator('#performance [data-part="glossary"]');
+      expect(await glossary.isVisible()).toBe(true); // control: on screen the fold is there
+      await page.emulateMedia({ media: 'print' });
+      expect(await glossary.isVisible()).toBe(false);
     } finally {
       await close();
     }
@@ -1546,9 +1558,9 @@ describe('the Overview of report.html after the finish review', () => {
     for (const tab of ['routes', 'performance', 'network']) {
       const { page, close } = await open(width, height, `#${tab}`);
       try {
-        // a row of the Routes tab is a card with the route as a link (D336); the clean routes are in a fold, which the check opens
+        // a row of the Routes tab is a card with the route as a link (D336); the clean routes of the Routes and Performance tabs are in a fold, which the check opens
         const rows = tab === 'routes' ? '#routes [data-route-row] a[data-route]' : `#${tab} tbody th`;
-        if (tab === 'routes') await page.evaluate(() => document.querySelectorAll('#routes details').forEach((fold) => { (fold as HTMLDetailsElement).open = true; }));
+        if (tab === 'routes' || tab === 'performance') await page.evaluate((id) => document.querySelectorAll(`#${id} details`).forEach((fold) => { (fold as HTMLDetailsElement).open = true; }), tab);
         // a positive control: the long route is in the tab's rows, so the check below has something to see
         expect(await page.locator(rows).allInnerTexts()).toContain('/perf/heavy-page');
         expect(await brokenWords(page, rows), tab).toEqual([]);

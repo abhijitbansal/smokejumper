@@ -192,6 +192,38 @@ th,.m td,.net td,#performance td:first-child,#routes td:first-child,#review td:f
 .net{min-width:62rem}
 .net td ul{margin:0;padding-left:1.3em}
 .net details summary{cursor:pointer}
+/* Performance: the verdict, the slow rows and the measures. A limit that went over is its word and its shape (a box that is filled, or has a fail flag) as well as a colour; the colours are tokens. */
+#performance [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
+#performance .intro{margin:6px 0 0;color:var(--muted)}
+#performance [data-part="perf-verdict"]{margin:20px 0 6px}
+#performance [data-part="perf-verdict"] p{margin:2px 0}
+#performance [data-part="perf-verdict"] strong{font-size:24px;line-height:1.2}
+#performance [data-part="perf-verdict"][data-state="bad"] strong{color:var(--sj-fail)}
+#performance [data-part="perf-verdict"] [data-part="hint"]{margin-top:6px}
+#performance .note{margin:10px 0 0;padding:8px 12px;border-left:3px solid var(--muted)}
+#performance .slowlist{list-style:none;margin:10px 0 0;padding:0}
+#performance .slowlist>li{margin-top:10px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
+#performance .slowlist p{margin:4px 0}
+#performance .nest{list-style:none;margin:6px 0 0;padding:0 0 0 18px;border-left:2px solid var(--hair)}
+#performance .nest li{margin:4px 0}
+#performance .sf{display:inline-block;margin-left:6px;padding:0 8px;border:1px solid var(--muted);font-size:13px;font-weight:600;white-space:nowrap}
+#performance [data-slow="load"][data-band="fail"]>p>.sf,#performance [data-slow="request"][data-band="fail"]>.sf{border-color:var(--sj-fail);color:var(--sj-fail)}
+#performance [data-slow="load"][data-band="warn"]>p>.sf,#performance [data-slow="request"][data-band="warn"]>.sf{border-color:var(--sj-should);color:var(--sj-should)}
+#performance .bw{display:inline-flex;align-items:center;gap:6px;font-weight:600;white-space:nowrap}
+#performance .bw::before{content:"\\2713" / "";font-size:12px}
+#performance [data-band-word="needs-work"]::before{content:"!" / ""}
+#performance [data-band-word="poor"]{padding:0 8px;background:var(--ink);color:var(--ground)}
+#performance [data-band-word="poor"]::before{content:"!!" / ""}
+#performance .bw-none{font-weight:400;color:var(--muted)}
+#performance .bw-none::before{content:none}
+#performance .pw{display:block;font-size:13px;font-weight:400;color:var(--muted)}
+#performance .val{margin-left:4px}
+#performance [data-part="perf-clean"]{margin-top:14px}
+#performance [data-part="perf-clean"]>summary{cursor:pointer;font-weight:600}
+#performance .glossary{margin:26px 0}
+#performance .glossary>summary{cursor:pointer;font-weight:700}
+#performance .glossary dl{display:grid;grid-template-columns:1fr;gap:10px;margin:10px 0}
+#performance .glossary div{min-width:0}
 @media (min-width:900px){
 /* the search and the width sit at the right of the tab bar, on the row of the tabs; narrow screens keep them stacked under it */
 .tabs{display:flex;flex-wrap:wrap;align-items:flex-end}
@@ -288,5 +320,6 @@ h2{margin-top:12px}
 @media print{
 .tab[hidden]{display:block!important}
 .tools{display:none}
+.no-print{display:none!important}
 }
 `;

@@ -221,8 +221,9 @@ export const COPY = {
 
   performance: {
     notMeasured: 'not measured',
-    verdict: (limits: number, warnings: number, tips: number, routes: number) =>
-      `${plural(limits, 'limit')} exceeded, ${plural(warnings, 'slow warning')}, ${plural(tips, 'tip')}, on ${plural(routes, 'route')}`,
+    /** `exceeded` and `tips` count the findings of the speed checks that are not ignored (a slow warning is a tip), so the three numbers can be checked against Findings (Fable F28). */
+    verdict: ({ exceeded, tips, routes }: { exceeded: number; tips: number; routes: number }) =>
+      `${plural(exceeded, 'limit')} exceeded, ${plural(tips, 'tip')}, on ${plural(routes, 'route')}`,
     verdictOk: 'No page or request went over the fail limit of 10 s. Tips never fail the run.',
     verdictBad: 'A page or request went over the fail limit, so the run fails.',
     vitalsTitle: 'How fast pages feel',
@@ -231,11 +232,36 @@ export const COPY = {
     inpNote:
       'INP was not measured. It needs a click or a key press on the page, and a plain page load has none. A user journey that clicks gives a value.',
     cleanFold: (n: number, unit: 'route' | 'URL' = 'route') => `${plural(n, unit)} with every measure good`,
+    measuresCaption: "The worst value of each measure over all pages and screen sizes, against Google's limits",
+    problemCaption: (n: number, unit: 'route' | 'URL' = 'route') => `${plural(n, unit)} with a measure that is not good`,
+    /** The band of a value against Google's limits, in a word (the colour is never the only sign). */
+    word: { good: 'Good', 'needs-work': 'Needs work', poor: 'Poor' },
+    cols: { measure: 'Measure', meaning: 'What it means', limits: "Google's limits", worst: 'Worst value', verdict: 'Verdict', route: 'Route', url: 'URL' },
+    /** The plain name of each vital, what it means and Google's limits (TBT: Lighthouse's own pair); `limitLine` joins `good` and `poor`. */
+    vital: {
+      lcp: { name: 'LCP: main content shown', plain: 'How long until the biggest thing on the page (a headline or a picture) is on screen.', good: '2.5 s', poor: '4 s' },
+      cls: {
+        name: 'CLS: layout jumping',
+        plain: 'How much the page moves around while it loads, like a button that slides away as you tap it. No unit.',
+        good: '0.1',
+        poor: '0.25',
+      },
+      inp: { name: 'INP: reaction to a click', plain: 'How long the page takes to respond after a tap or key press.', good: '200 ms', poor: '500 ms' },
+      ttfb: { name: 'TTFB: server reply', plain: 'How long until the server sends the first byte of the page.', good: '0.8 s', poor: '1.8 s' },
+      tbt: {
+        name: 'TBT: page too busy to react',
+        plain: 'How long the page was too busy to react to a tap or key press while it loaded.',
+        good: '200 ms',
+        poor: '600 ms',
+      },
+    },
     slowTitle: 'Slow pages and requests',
     slowIntro:
       "Over 5 s warns. Over 10 s on your own site fails the run. Another company's server only warns, and a request that never finished only warns.",
     slowNone: 'No page or request took over 5 s.',
     slowLoad: (took: string, limit: string) => `Page took ${took} to load (over ${limit})`,
+    /** `where` is what the request asked for, such as `GET /api/feed`. */
+    slowRequest: (where: string, took: string, limit: string) => `${where} took ${took} (over ${limit})`,
     slowPending: (request: string) => `${request} did not finish within 10 s`,
     slowFails: 'fails the run',
     slowWarning: 'warning',
