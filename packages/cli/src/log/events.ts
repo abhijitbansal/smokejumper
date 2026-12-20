@@ -58,7 +58,7 @@ const items = <T>(list: readonly T[]): T[] => list.slice(0, MAX_LOG_ITEMS);
  * variable, or built with a spread) still logs the named fields and nothing else. `null` for an event of a type that is not
  * listed here.
  */
-function pick(e: LogEvent): LogEvent | null {
+export function pickEvent(e: LogEvent): LogEvent | null {
   switch (e.event) {
     case 'start':
       return {
@@ -105,24 +105,22 @@ function pick(e: LogEvent): LogEvent | null {
 }
 
 /**
- * What is kept of an event that waits in memory: its named fields (see `pick`) and each string cut to MAX_HELD_TEXT, so a
- * held buffer is bounded in size and not only in count. Redaction waits for the line, because a secret may be added before then.
- * `null` for an event of a type that is not listed: it is not kept.
+ * A copy of an event with each string cut to MAX_HELD_TEXT, for an event that waits in memory: a held buffer is bounded in
+ * size and not only in count. Only a held event is cut: a line that is written at once is cut by the line cap alone, after the
+ * secrets are removed. Redaction waits for the line, because a secret may be added before then.
  */
-export function boundEvent(event: LogEvent): LogEvent | null {
-  const picked = pick(event);
-  if (picked === null) return null;
-  return mapStrings(picked, (text) => (text.length > MAX_HELD_TEXT ? text.slice(0, MAX_HELD_TEXT) : text));
+export function cutEvent(event: LogEvent): LogEvent {
+  return mapStrings(event, (text) => (text.length > MAX_HELD_TEXT ? text.slice(0, MAX_HELD_TEXT) : text));
 }
 
 /**
  * One line with its "\n": `{"log":"smokejumper","v":1,"t":"<ISO time>",...event}`. Only the fields the type names are written
- * (`pick`), so the head keys cannot be overwritten. Every string of the event first has each entry of `secrets` (those of
+ * (`pickEvent`), so the head keys cannot be overwritten. Every string of the event first has each entry of `secrets` (those of
  * MIN_SECRET_LENGTH characters or more, longest first) replaced by `REDACTED`, then goes through `redactDeep` and
  * `capDeep(…, MAX_LOG_TEXT)`. An event of a type that is not listed is a bug of the caller: it throws.
  */
 export function logLine(event: LogEvent, timeMs: number, secrets: readonly string[] = []): string {
-  const picked = pick(event);
+  const picked = pickEvent(event);
   if (picked === null) throw new TypeError('not a log event');
   const known = [...new Set(secrets)].filter((s) => s.length >= MIN_SECRET_LENGTH).sort((a, b) => b.length - a.length);
   const clean = capDeep(redactDeep(mapStrings(picked, (text) => removeSecrets(text, known))), MAX_LOG_TEXT);

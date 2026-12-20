@@ -289,12 +289,28 @@ describe('openRunLog: the file', () => {
       expect(atAdopt.warnings).toEqual(['run log is off: EIO']);
     });
 
-    it('is not a failure of the command: the error text and its path are never in the warning', async () => {
+    it('puts only the error code in the warning, never the text of the error or the path it names', async () => {
       const dir = await privateDir();
       const h = harness(dir, { write: failOn('"event":"start"') });
       h.log.event(START);
       h.log.adopt(RUN_ID);
-      expect(h.warnings.join('\n')).not.toContain('/private/path');
+      expect(h.warnings).toEqual(['run log is off: EIO']);
+    });
+
+    it('through a clock that fails inside the write is quiet at end and loud mid-run', async () => {
+      // `end` reads the clock once for `ms` (outside the write) and once more inside it: the second read is the one that fails
+      const failOnRead = async (armedReads: number, run: (h: Harness) => void): Promise<string[]> => {
+        const dir = await privateDir();
+        let reads = 0;
+        let armed = false;
+        const h = harness(dir, { now: () => { if (armed && (reads += 1) >= armedReads) throw new Error('clock'); return 1000; } });
+        h.log.adopt(RUN_ID);
+        armed = true;
+        run(h);
+        return h.warnings;
+      };
+      expect(await failOnRead(2, (h) => h.log.end(0))).toEqual([]);
+      expect(await failOnRead(1, (h) => h.log.event(warning('mid-run')))).toEqual(['run log is off: UNKNOWN']);
     });
   });
 
@@ -472,20 +488,35 @@ describe('openRunLog: bounds', () => {
     expect(marks[0]).toMatchObject({ dropped: 1 });
   });
 
-  it('cuts a held text to MAX_HELD_TEXT, so the buffer is bounded in size; a text within it is kept whole', async () => {
-    // `capText` says how many characters it left out: that number is the length of what was held, less the 500 of the line
+  it('cuts a held text to MAX_HELD_TEXT, so the buffer is bounded in size; a text within it is kept whole, and a text written at once is not cut there', async () => {
+    // `capText` says how many characters it left out: that number is the length of the text it was given, less the 500 of the line
     const leftOut = (text: unknown): number => Number(/\[\+(\d+) characters/.exec(String(text))?.[1]);
-    const heldLeftOut = async (text: string): Promise<number> => {
+    const leftOutOf = async (text: string, held: boolean): Promise<number> => {
       const dir = await privateDir();
       const h = harness(dir);
-      h.log.event(warning(text));
+      if (held) h.log.event(warning(text));
       h.log.adopt(RUN_ID);
+      if (!held) h.log.event(warning(text));
       h.log.end(0);
       return leftOut(linesOf(join(dir, `${RUN_ID}.jsonl`))[0]?.['text']);
     };
-    expect(await heldLeftOut('x'.repeat(MAX_HELD_TEXT * 3))).toBe(MAX_HELD_TEXT - MAX_LOG_TEXT);
-    expect(await heldLeftOut('x'.repeat(MAX_HELD_TEXT))).toBe(MAX_HELD_TEXT - MAX_LOG_TEXT); // control: at the bound, nothing more is cut
-    expect(await heldLeftOut('x'.repeat(MAX_HELD_TEXT - 100))).toBe(MAX_HELD_TEXT - 100 - MAX_LOG_TEXT);
+    expect(await leftOutOf('x'.repeat(MAX_HELD_TEXT * 3), true)).toBe(MAX_HELD_TEXT - MAX_LOG_TEXT);
+    expect(await leftOutOf('x'.repeat(MAX_HELD_TEXT), true)).toBe(MAX_HELD_TEXT - MAX_LOG_TEXT);
+    expect(await leftOutOf('x'.repeat(MAX_HELD_TEXT - 100), true)).toBe(MAX_HELD_TEXT - 100 - MAX_LOG_TEXT);
+    // control: the bound is for what is held; a line written at once keeps its whole text for the secrets, then the 500 cap
+    expect(await leftOutOf('x'.repeat(MAX_HELD_TEXT * 3), false)).toBe(MAX_HELD_TEXT * 3 - MAX_LOG_TEXT);
+  });
+
+  it('removes a secret that stands across MAX_HELD_TEXT whole from a line written at once, so no fragment of it is left in the 500 characters', async () => {
+    // the secret starts at 200 and ends past MAX_HELD_TEXT: a cut at MAX_HELD_TEXT would leave a part that no secret matches
+    const secret = 'k'.repeat(MAX_HELD_TEXT);
+    const dir = await privateDir();
+    const h = harness(dir);
+    h.log.addSecrets([secret]);
+    h.log.adopt(RUN_ID);
+    h.log.event(warning(`${'a'.repeat(200)}${secret}`));
+    h.log.end(0);
+    expect(linesOf(join(dir, `${RUN_ID}.jsonl`))[0]?.['text']).toBe(`${'a'.repeat(200)}REDACTED`);
   });
 
   it('still removes a secret added after the event was held, when the secret stands inside the part that is kept', async () => {
@@ -612,7 +643,7 @@ describe('logLine: what a line can hold is what the type allows, at run time too
     const wide = logLine(widen(sample, EXTRA), 1000);
     expect(wide).toBe(plain);
     expect(wide).not.toContain('CANARY');
-    expect(keysOf(plain).length).toBeGreaterThan(3); // control: the named fields are there
+    expect(JSON.parse(plain)).toMatchObject(sample); // control: every named field is there, with its value
   });
 
   it.each(SAMPLES.map((e) => [e.event, e] as const))('%s: a key named log, v or t cannot change the head of the line', (_name, sample) => {

@@ -2,7 +2,7 @@ import { closeSync, constants, openSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUN_ID_PATTERN } from '@smokejumper/core';
 import { errorCode, normaliseKeep, prepareLogDir, pruneLogs } from './dir';
-import { boundEvent, logLine, type LogEvent } from './events';
+import { cutEvent, logLine, pickEvent, type LogEvent } from './events';
 
 export interface RunLog {
   /** never throws; `end` and `truncated` are written by the log itself, so an event of those types is ignored */
@@ -169,7 +169,7 @@ export function openRunLog(input: {
     // one `result` is held past the cap: it says how the run ended
     if (e.event === 'result' && !heldResult) {
       heldResult = true;
-      held.push(e);
+      held.push(cutEvent(e));
       return;
     }
     if (heldCount >= MAX_HELD_EVENTS) {
@@ -181,7 +181,8 @@ export function openRunLog(input: {
       return;
     }
     heldCount += 1;
-    held.push(e);
+    // a held event is bounded in size, not only in count: each string is cut (the line cap comes later, after the secrets)
+    held.push(cutEvent(e));
   }
 
   /** A bug in the log is never the reason a command fails: the log goes off, quietly. */
@@ -198,13 +199,13 @@ export function openRunLog(input: {
   return {
     event(e) {
       guard(() => {
-        // only the named fields, each string cut: what is held in memory is bounded, and a wider object logs no more than its type
-        const bound = boundEvent(e);
-        if (bound === null) return;
-        if (bound.event === 'pass-end') passes += 1;
-        if (stopped() || bound.event === 'end' || bound.event === 'truncated') return;
-        if (fd !== null) writeLine(bound, false);
-        else hold(bound);
+        // only the named fields: a wider object logs no more than its type, and an event of an unknown type is ignored
+        const picked = pickEvent(e);
+        if (picked === null) return;
+        if (picked.event === 'pass-end') passes += 1;
+        if (stopped() || picked.event === 'end' || picked.event === 'truncated') return;
+        if (fd !== null) writeLine(picked, false);
+        else hold(picked);
       });
     },
     adopt(runId) {
