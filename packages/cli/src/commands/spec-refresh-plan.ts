@@ -106,17 +106,26 @@ function stringsOf(value: unknown): string[] {
 }
 
 /**
- * Whether a change would write a mask where a secret is: the spec holds a text that redaction changes, and the update has a
- * text with `REDACTED` in it that the spec does not hold. The model saw masked text (`offeredSpecs`), so a text it keeps
- * whole is the repeat that `isRepeat` reads as no change; one it keeps inside a list or a sentence it also changes cannot be
- * put back (the writer and the proposal file redact every value), so it would replace the secret with the mask. The test is
- * deliberately wide (a model that writes `REDACTED` of its own is caught too): the cost of a false alarm is a proposal.
+ * Whether values that would be written (`afters`) put a mask where a secret is. `held` is the spec as it is now. The test is on
+ * the text as the writer will write it (`redactText` of each text, which `writeSpecRefresh` applies after the plan, D357): the
+ * spec holds a text that redaction changes, and a text to be written has `REDACTED` in it and is not a text the spec already
+ * holds as it is. A held text counts as such only while redaction leaves it unchanged and no real secret of the spec shows as
+ * that same text: a spec that holds the mask text beside the real secret reads as two equal items to the model, so keeping
+ * both would write the mask over the secret. The model saw masked text (`offeredSpecs`), so a text it keeps whole is the repeat
+ * that `isRepeat` reads as no change; one it keeps inside a list or a sentence it also changes cannot be put back (the writer
+ * and the proposal file redact every value), so it would replace the secret with the mask. The test is deliberately wide (a
+ * model that writes `REDACTED` of its own is caught too): the cost of a false alarm is a proposal.
  */
-function keepsMask(spec: Spec, changes: readonly RefreshChange[]): boolean {
-  const held = stringsOf(spec.frontmatter);
-  if (!held.some((text) => redactText(text) !== text)) return false;
-  const heldSet = new Set(held);
-  return changes.some((c) => stringsOf(c.after).some((text) => text.includes(REDACTED) && !heldSet.has(text)));
+export function keepsMask(held: unknown, afters: readonly unknown[]): boolean {
+  const heldTexts = stringsOf(held);
+  const maskForms = new Set(heldTexts.filter((text) => redactText(text) !== text).map(redactText));
+  if (maskForms.size === 0) return false;
+  const heldSet = new Set(heldTexts);
+  return afters.flatMap(stringsOf).some((text) => {
+    const written = redactText(text);
+    if (!written.includes(REDACTED)) return false;
+    return !(heldSet.has(written) && redactText(written) === written && !maskForms.has(written));
+  });
 }
 
 function planOne(
@@ -153,7 +162,7 @@ function planOne(
   if (changes.length === 0) return { ...item, outcome: 'unchanged', changes, patch: {} };
   if (now !== offered.fingerprint) return { ...item, outcome: 'skipped', reason: 'changed-since-pack', changes: [], patch: {} };
   const patch: SpecRefreshPatch = { ...Object.fromEntries(changes.map((c) => [c.field, c.after])), reviewed: reviewedOf(stamp) };
-  if (keepsMask(spec, changes)) return { ...item, outcome: 'propose', why: 'masked', changes, patch };
+  if (keepsMask(spec.frontmatter, changes.map((c) => c.after))) return { ...item, outcome: 'propose', why: 'masked', changes, patch };
   if (item.status === 'approved') return { ...item, outcome: 'propose', why: 'approved', changes, patch };
   // a page read signed in (the spec has `auth`, or the run sent a header, basic auth or a sign-in of its own): its text may quote
   // the account's personal data, so a person sees it before it is committed (D355, D356)

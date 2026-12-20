@@ -347,8 +347,33 @@ describe('planRefresh: a mask the model kept beside a change', () => {
   });
 
   it('a spec of the user\'s that says REDACTED by itself and keeps it is not a lost mask', () => {
+    // the secret item is dropped, so nothing is masked in its place: the word the user wrote stays and is no mask of a secret
     const own = spec('home', { invariants: ['Hidden values show REDACTED', `Never print ${awsKey}`] });
-    const item = plan(own, { invariants: ['Hidden values show REDACTED', `Never print ${awsKey}`, 'New rule'] }, { marks: aiMarks });
+    const item = plan(own, { invariants: ['Hidden values show REDACTED', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+  });
+
+  // D357 (N3): a held text that is the mask is safe only while no real secret shows as that mask
+  it('a mask text the spec holds beside the real secret does not hide a lost secret: both items read the same to the model, so keeping both is a proposal', () => {
+    const both = spec('home', { invariants: [`Never print ${masked}`, `Never print ${awsKey}`, 'Total equals the sum'] });
+    const item = plan(both, { invariants: [`Never print ${masked}`, `Never print ${masked}`, 'Total equals the sum', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked' });
+  });
+
+  it('a mask text the spec holds with no secret behind it is kept in place (control: nothing real is masked)', () => {
+    const own = spec('home', { invariants: [`Never print ${masked}`, 'Total equals the sum'] });
+    const item = plan(own, { invariants: [`Never print ${masked}`, 'Total equals the sum', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'refresh' });
+  });
+
+  // D357 (N4): the writer redacts after the plan, so the plan judges the text as it will be written
+  it('a cut mask the model wrote (the key prefix and an ellipsis) is a proposal: the writer would turn it into a mask', () => {
+    const item = plan(leaky, { invariants: ['Never print AKIA…', 'Total equals the sum', 'New rule'] }, { marks: aiMarks });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'masked' });
+  });
+
+  it('the same cut prefix in a spec that holds no secret is written in place (control: no secret to lose)', () => {
+    const item = plan(plainDraft, { invariants: ['Never print AKIA…', 'Total equals the sum'] }, { marks: aiMarks });
     expect(item).toMatchObject({ outcome: 'refresh' });
   });
 });
