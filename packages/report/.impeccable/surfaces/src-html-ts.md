@@ -1,24 +1,24 @@
 ---
 version: 1
 slug: "src-html-ts"
-primary_target: "src/html.ts"
+primary_target: "src/html/"
 related_targets: []
 ---
 
-Scope: report.html generated per run by packages/report/src/html.ts. Mode: Operate. Audience and job: PRODUCT.md (dev triaging a red PR run and lead scanning health, equal weight). Typical run: spec run on changed routes, 1-10 gating findings across 3 widths. Must not feel like: generic SaaS dashboard, raw test-runner dump, alarm everywhere, too clever to scan.
-Constraints: one file, no network, inline CSS plus small inline vanilla JS, stacked sections without JS, all page data escaped, thumbnails lazy-loaded from the run's screenshots/ folder by relative path. Tabs: Overview, Findings, Routes, Performance, Network, Anomalies, Review. Search plus filters by route, width, severity, check. Best-effort a11y.
-Open decisions: reference ranges come only from real sources (spec budgets, perf thresholds in config, Core Web Vitals good thresholds for LCP/CLS); a metric with no source gets no band.
+Scope: report.html generated per run by packages/report/src/html/ (renderHtml). Mode: Operate. Audience and job: PRODUCT.md (dev triaging a red PR run and lead scanning health, equal weight). Typical run: spec run or crawl, 1-10 problems across 2 to 3 widths. Must not feel like: generic SaaS dashboard, raw test-runner dump, alarm everywhere, too clever to scan.
+Constraints: one file, no network, inline CSS plus one inline vanilla script under a hash-pinned CSP (`img-src 'self' file: data:`), stacked sections without JS, all page data escaped, thumbnails lazy-loaded from the run's screenshots/ folder by relative path (`isRunPath` decides which), the tab icon an inline `data:` SVG (D319). Tabs: Overview, Findings, Routes, Performance, Network, and two AI tabs. Search plus filters by route, width, level, category, check. Best-effort a11y. Every colour, font name and layout choice comes from `src/html/theme.ts`; tests assert the markup contract, not the look.
+Open decisions: limits come only from real sources (spec budgets, perf thresholds in config, Core Web Vitals good thresholds); a metric with no source gets no limit. Owner pick of 2026-12-20 (D320): the dispatch direction; the fold cells were not measured when it was picked, so the fold test of the build is the first measurement.
 
 ## Direction contract
 
-THESIS: The run reads like a lab result sheet: every value is set against its reference range and only out-of-range results are flagged. It refuses the category default of equal-weight number tiles and charts for their own sake.
+THESIS: The run reads like a field report: one plain sentence first ("4 problems must be fixed; 2 URLs could not be checked"), then what to fix in order, then the evidence. A problem is told by a word, a shape and a colour together, never by colour alone. It refuses the category default of equal-weight number tiles and charts for their own sake.
 
-OWN-WORLD: White ground, deep blue ink #1f3350 for type and rules, pale teal reference bands #e3f1ee with a #8fbfb4 edge, one critical red #b3261e used only for gating flags and a failing verdict. Square flag boxes: C filled red for gating, H and L outlined ink for out-of-range values, B outlined ink for advisory borderline. Uppercase tracked panel headings over a one-pixel ink rule, hairline table rules, humanist sans system stack, tabular figures, no radius, no shadow, no gradient.
+OWN-WORLD: Warm paper ground #f8f3ea (dark #16130f), near-black ink #1d1914, surface #efe8da for cards and callouts, line #d3c8b3. Serif words (Iowan Old Style, Palatino, Georgia), sans figures, tabs, chips and tables. Four levels: Must fix (octagon, #ad2809), Should fix (triangle, #7a5000), Worth a look (diamond, #17566a), Ignored (ring, #625a4e); verdict Passed #2a6a2c, Failed #a3260a, Incomplete #69488a; AI #3a47b0 on its own scale. No radius, no shadow, no animation, no decorative gradient. Centred masthead over a 3px double rule, panel headings in italic serif over a 1px ink rule.
 
-STORY: The reader sees the verdict box and the specimen facts, reads the gating results panel to know why the run is red, scans the page metrics bands for out-of-range routes, then opens Findings or Routes, filters by route, width or check, and reaches the screenshot or request evidence in one click.
+STORY: The reader sees the headline sentence and the verdict stamp, the speed line and the AI line, and the legend of the four levels. The fix list says what to fix first, where, why and what to do. Issues by kind and by route, the secret callout (also on a Passed run), what limited the run, the AI status and the run details follow. Findings, Routes, Performance, Network and the two AI tabs hold the evidence, reached in one click, with a hint on every panel.
 
-FIRST VIEWPORT: Header with wordmark, title "Run result report", a four-column specimen grid (run reference, collected, base URL, duration and command) and the verdict box at right (FAIL outlined red, PASS outlined ink). Standard tabs with counts, search box and width select at right. Two columns: gating results panel 600 px wide with the borderline advisory line under it, page metrics panel with reference bands beside it.
+FIRST VIEWPORT: Masthead with the wordmark and the italic run line, the tabs, the legend of all four levels, the headline sentence with the verdict icon and word, the counts line, one speed line and one AI line, then the first of 4 fixes. At 390x844 the run line is hidden and the legend is one level per line. The verdict and the first fix are above the fold at 1280x800 and at 390x844 (a test of the build; on a Passed run with a leaked secret the callout is lifted above the fix list).
 
-FORM: IMPECCABLE'S PICK card "Lab results sheet", position 1 of my grounded list; seed:9afb70975924fdd0.
+FORM: Mockup direction M3 "dispatch" (`.scratch/mocks/m3-dispatch/`), picked by the owner on 2026-12-20 over M1 baseline and M2 triage (cold read 30/30, 23/30 and 30/30; D320). Layout names: overview `stack`, findings `cards`, performance `table`, legend `all`, 4 fixes shown, thumbnails 180px. Favicon: the parachute, a white canopy on a navy plate with an in-SVG dark rule (D319).
 
 FINISH: "unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance"
