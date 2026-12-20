@@ -32,6 +32,28 @@ const LINE_PREFIXES = [
   ['error: ', 'error'],
 ] as const;
 
+/** The most distinct warning and error texts remembered to log each once; past it a text is passed on as it comes (the log has its own caps). */
+const MAX_REMEMBERED_TEXTS = 2000;
+
+/**
+ * The log, with each `warning` and `error` text let through once: a warning that was printed as a line and is also in the
+ * report's list is one entry of the log, not two. What is printed is not touched.
+ */
+function logOnce(log: RunLog): RunLog {
+  const seen = new Set<string>();
+  return {
+    ...log,
+    event(e) {
+      if ((e.event === 'warning' || e.event === 'error') && typeof e.text === 'string') {
+        const key = `${e.event}\u0000${e.text}`;
+        if (seen.has(key)) return;
+        if (seen.size < MAX_REMEMBERED_TEXTS) seen.add(key);
+      }
+      log.event(e);
+    },
+  };
+}
+
 /** Logs each complete line of `text` that starts with `warning: ` or `error: `, with the rest of the line. The log redacts it. */
 function logLines(log: RunLog, text: string): void {
   const lines = text.split('\n');
@@ -58,7 +80,7 @@ export async function withSession(
   const now = deps.now ?? Date.now;
   const startMs = now();
   const where = logDirFor(io.env, io.platform);
-  const log = openRunLog({
+  const log = logOnce(openRunLog({
     dir: where.dir,
     ...('why' in where && where.why !== undefined ? { why: where.why } : {}),
     newId: deps.newId ?? (() => newRunId(new Date(startMs))),
@@ -69,7 +91,7 @@ export async function withSession(
     },
     platform: io.platform,
     uid: io.uid,
-  });
+  }));
   const session: Session = {
     io: {
       ...io,

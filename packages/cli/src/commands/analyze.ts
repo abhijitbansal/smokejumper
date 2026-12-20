@@ -16,7 +16,7 @@ import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { runRoutes, runWidths } from './review-pack';
 import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
-import { useConfig, withSession, type Session } from '../session';
+import { withSession } from '../session';
 import type { GlobalOptions } from './shared';
 
 /** How many of the newest runs are read to find the run to compare with. */
@@ -133,12 +133,11 @@ function comparedLine(compared: Extract<Compared, { ok: true }>, stats: Analysis
 }
 
 /** The purpose of each route, from the spec files of the project; a failure is a warning and an empty map. A crawl has no config, which is no warning. */
-async function loadPurposes(io: Io, options: AnalyzeOptions, warn: (text: string) => void, session: Session): Promise<Map<string, string>> {
+async function loadPurposes(io: Io, options: AnalyzeOptions, warn: (text: string) => void): Promise<Map<string, string>> {
   const purposes = new Map<string, string>();
   try {
     const config = await loadConfig(resolve(io.cwd, options.cwd ?? '.'), options.config);
     if (config === null) return purposes;
-    useConfig(session, config, io.env);
     const loaded = await loadSpecs(resolve(config.root, config.specsDir), config.root);
     if (loaded.errors.length > 0) warn(`${loaded.errors.length} spec file(s) in ${config.specsDir} are invalid and were not read: their purposes are not in the pack`);
     for (const spec of [...loaded.specs].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) {
@@ -275,7 +274,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
       return 2;
     }
 
-    const run = await resolveRunArg(io, options, runArg, 'report.json');
+    const run = await resolveRunArg(io, options, runArg, 'report.json', session);
     if (!run.ok) return usageError(io, run.message);
     // the pack names this path in a shell block and in lines of pack.md: a newline would break them
     const dirProblem = runDirProblem(run.dir);
@@ -308,7 +307,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
       ...(compared.input === null ? { compareNote: compared.note } : {}),
     });
     const print = options.print === true;
-    const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, warn, session);
+    const purposes = print ? new Map<string, string>() : await loadPurposes(io, options, warn);
 
     const analysisDir = join(run.dir, 'analysis');
     const files: Array<readonly [string, string]> = [['stats.json', json(stats)]];

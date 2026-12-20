@@ -5,7 +5,7 @@ import { checkAppVersion, MAX_COVERAGE_LEFT_OUT, redactDeep, redactText, ReportS
 import { renderHtml, renderReviewLine, spliceReview } from '@smokejumper/report';
 import { loadConfig, loadSpecs, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
-import { useConfig, withSession, type Session } from '../session';
+import { withSession } from '../session';
 import { firstLine, plainLine } from '../text';
 import { parseViewports } from './crawl';
 import { withoutLinkedFiles } from './review-paths';
@@ -316,7 +316,7 @@ interface PackSpecs {
  * section and with no spec on offer. `judging`: the run has `judgeInputs`, so the invariants are what the specs are read for;
  * without it a folder with no config is not a problem and says nothing (the pack then offers no spec), and the warnings name the refresh.
  */
-async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean, session: Session): Promise<PackSpecs> {
+async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): Promise<PackSpecs> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   try {
     const config = await loadConfig(cwd, options.config);
@@ -324,7 +324,6 @@ async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean, s
       if (!judging) return { specs: null, configPath: null };
       throw new Error(`no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}`);
     }
-    useConfig(session, config, io.env);
     const specsDir = resolve(config.root, config.specsDir);
     const loaded = await loadSpecs(specsDir, config.root);
     const effect = judging ? 'their invariants are not judgeable' : 'they are not offered for refresh';
@@ -396,7 +395,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       return 2;
     }
 
-    const run = await resolveRunArg(io, options, runArg, 'report.json');
+    const run = await resolveRunArg(io, options, runArg, 'report.json', session);
     if (!run.ok) return usageError(io, run.message);
     const dir = run.dir;
 
@@ -424,7 +423,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     // pack and a crawl offer none, and with --no-spec-refresh a run with no judgeInputs reads no config at all
     const judging = (report.judgeInputs ?? []).length > 0;
     const refreshing = options.specRefresh !== false && !judgeOnly && report.run.mode !== 'crawl';
-    const judge: PackSpecs = judging || refreshing ? await loadPackSpecs(io, options, judging, session) : { specs: null, configPath: null };
+    const judge: PackSpecs = judging || refreshing ? await loadPackSpecs(io, options, judging) : { specs: null, configPath: null };
     const pack = buildReviewPack(linked.report, dir, {
       maxPages,
       variants,

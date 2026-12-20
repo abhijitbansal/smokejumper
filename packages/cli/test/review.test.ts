@@ -1608,6 +1608,32 @@ describe('review writes its run log (D344)', () => {
     await expect(lstat(stopped)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  // the config is read when the run is looked up, so every path of `review` and `analyze` has it, not only the ones that read the specs
+  it.each([
+    ['review --not-run declined (a path that reads no spec)', ['review', '--not-run', 'declined'], 0],
+    ['review --ingest of a file that is not there', ['review', '--ingest', 'no-such-answer.json'], 2],
+    ['analyze of a run with no request log', ['analyze'], 2],
+    ['analyze --print of a run with no request log', ['analyze', '--print'], 2],
+  ] as const)('%s: logs.keep 0 writes no log and makes no folder, the default writes one', async (_name, args, exitCode) => {
+    const run = async (config: string) => {
+      const { cwd } = await project();
+      await writeFile(join(cwd, 'smokejumper.config.mjs'), config);
+      const dir = await ownLogDir();
+      const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: dir });
+      return { code: await runCli([...args], f.io), dir };
+    };
+    const writing = await run(CONFIG);
+    expect(writing.code).toBe(exitCode);
+    const files = await logFiles(writing.dir);
+    expect(files).toHaveLength(1);
+    const last = (await readFile(join(writing.dir, files[0] as string), 'utf8')).trimEnd().split('\n').at(-1) as string;
+    expect(JSON.parse(last)).toMatchObject({ event: 'end', exitCode });
+
+    const stopped = await run(CONFIG_KEEP_0);
+    expect(stopped.code).toBe(exitCode);
+    await expect(lstat(stopped.dir)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('exits with the code it has without a malformed SMOKEJUMPER_HEADERS, and prints no error line', async () => {
     const { cwd } = await project();
     await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);

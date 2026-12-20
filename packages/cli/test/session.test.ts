@@ -68,6 +68,29 @@ describe('withSession', () => {
     ]);
   });
 
+  it('logs the same warning or error text once, whether it was printed or logged as an event, and a different text again', async () => {
+    const { dir, fake, deps } = await setup();
+    await withSession(fake.io, {}, 'run', async (s) => {
+      s.io.err('warning: page /a is slow\n');
+      s.io.err('warning: page /a is slow\n');
+      // the report's warning list reaches the log as an event: the line printed above is the same text
+      s.log.event({ event: 'warning', text: 'page /a is slow' });
+      s.log.event({ event: 'warning', text: 'page /b is slow' });
+      // the same words as an error are another event
+      s.io.err('error: page /a is slow\n');
+      s.log.event({ event: 'error', text: 'page /a is slow' });
+      return 0;
+    }, deps);
+    // what is printed is not deduped: only the log is
+    expect(fake.stderr()).toBe('warning: page /a is slow\nwarning: page /a is slow\nerror: page /a is slow\n');
+    const logged = events(dir, OWN_ID).filter((e) => e['event'] === 'warning' || e['event'] === 'error');
+    expect(logged.map((e) => [e['event'], e['text']])).toEqual([
+      ['warning', 'page /a is slow'],
+      ['warning', 'page /b is slow'],
+      ['error', 'page /a is slow'],
+    ]);
+  });
+
   it('leaves the out of the caller as it is', async () => {
     const { fake, deps } = await setup();
     await withSession(fake.io, {}, 'review', async (s) => {
