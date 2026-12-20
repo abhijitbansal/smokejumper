@@ -1085,7 +1085,9 @@ describe('review --ingest and the app version (D348)', () => {
   it('leaves summary.md as the run wrote it: the comment body keeps the version line of the run', async () => {
     const { cwd, dir } = await appProject();
     await writeFile(join(dir, 'summary.md'), '<!-- the PR comment body -->\n');
-    await ingestAnswer(cwd, dir, { appVersion: '2.14.0' });
+    const r = await ingestAnswer(cwd, dir, { appVersion: '2.14.0' });
+    expect(r).toMatchObject({ code: 0, stderr: '' });
+    expect((await stored(dir)).run.app).toEqual({ version: '2.14.0', source: 'ai' });
     const summary = await readFile(join(dir, 'summary.md'), 'utf8');
     expect(summary).not.toContain('2.14.0');
     expect(summary.startsWith('<!-- the PR comment body -->\n')).toBe(true);
@@ -1154,6 +1156,7 @@ describe('review --ingest and the app version (D348)', () => {
     const { cwd, dir, original } = await appProject();
     const r = await ingestAnswer(cwd, dir, { appVersion: '../../etc/passwd' });
     expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`\n  ${RULE_LINE}`);
     expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(original);
     // and a key that would set run.app by its own name is an unknown key
     const second = await ingestAnswer(cwd, dir, { run: { app: { version: '1', source: 'env' } } }, 'second.json');
@@ -1164,7 +1167,8 @@ describe('review --ingest and the app version (D348)', () => {
 
   it('writes the report as the strict schema reads it: the next pack builds', async () => {
     const { cwd, dir } = await appProject();
-    await ingestAnswer(cwd, dir, { appVersion: '2.14.0' });
+    expect(await ingestAnswer(cwd, dir, { appVersion: '2.14.0' })).toMatchObject({ code: 0, stderr: '' });
+    expect((await stored(dir)).run.app).toEqual({ version: '2.14.0', source: 'ai' });
     expect((await review(cwd, [dir])).code).toBe(0);
   });
 });
