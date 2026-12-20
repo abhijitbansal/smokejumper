@@ -260,10 +260,12 @@ export async function withSession(
     session.stopLive();
     // a partial last line is never lost
     stderr.flush();
+    const elapsedMs = now() - startMs;
     try {
-      if (headed && terminal !== null) terminal.emit(`${renderResultLine(code, now() - startMs, style)}\n`);
-    } finally {
+      // a log first opened here may warn: that line comes before the result line, which is the last thing printed (D349)
       log.end(code);
+    } finally {
+      if (headed && terminal !== null) terminal.emit(`${renderResultLine(code, elapsedMs, style)}\n`);
     }
   }
   return code;

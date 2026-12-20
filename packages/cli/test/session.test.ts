@@ -361,6 +361,32 @@ describe('withSession on a terminal: the header and the result line of a command
     }
   });
 
+  it('prints the result line last, after the warning of a run log that is first opened at the end', async () => {
+    const { fake, deps } = await richSetup();
+    const inTheWay = join(await makeTempDir('sj-session-'), 'a-file');
+    writeFileSync(inTheWay, 'not a folder');
+    fake.io.env['SMOKEJUMPER_LOG_DIR'] = join(inTheWay, 'logs');
+    const code = await withSession(fake.io, {}, 'review', async () => 0, deps);
+    expect(code).toBe(0);
+    expect(fake.stderr()).toBe(`▲ smokejumper ${VERSION}  review\nwarning: run log is off: ENOTDIR\n✓ done in 0.0s\n`);
+  });
+
+  it('control: the same refused folder warns once and prints no result line in the plain layout', async () => {
+    const { fake, deps } = await setup();
+    const inTheWay = join(await makeTempDir('sj-session-'), 'a-file');
+    writeFileSync(inTheWay, 'not a folder');
+    fake.io.env['SMOKEJUMPER_LOG_DIR'] = join(inTheWay, 'logs');
+    await withSession(fake.io, {}, 'review', async () => 0, deps);
+    expect(fake.stderr()).toBe('warning: run log is off: ENOTDIR\n');
+  });
+
+  it('logs end even when the result line cannot be written', async () => {
+    const { dir, fake, deps } = await richSetup();
+    const out = { write: (text: string) => { if (text.startsWith('✓')) throw new Error('closed pipe'); } };
+    await expect(withSession(fake.io, {}, 'review', async () => 0, { ...deps, out })).rejects.toThrow('closed pipe');
+    expect(events(dir, OWN_ID).map((e) => e['event'])).toEqual(['start', 'end']);
+  });
+
   it('colours the mark of the result line only when colour is on', async () => {
     const { fake, deps } = await richSetup();
     delete fake.io.env['NO_COLOR'];
