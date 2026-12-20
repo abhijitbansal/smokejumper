@@ -401,6 +401,14 @@ describe('the one skill folder', () => {
   });
 });
 
+// D340: an agent that runs a command in a pseudo-terminal gets the plain lines only when it asks for them
+describe('the plain lines in the skill references (D340)', () => {
+  it.each(['qa-change.md', 'review.md'])('references/%s tells an agent in a terminal to set SMOKEJUMPER_PLAIN=1 for every smokejumper command', (file) => {
+    const body = readFileSync(join(SKILLS_DIR, 'smokejumper', 'references', file), 'utf8');
+    expect(body).toContain('If your shell is a terminal (a PTY), set `SMOKEJUMPER_PLAIN=1` for every `smokejumper` command, so you get the plain lines and no redrawn progress.');
+  });
+});
+
 describe('the install offer of the skill (D235)', () => {
   const skills = loadSkills();
   const cli = JSON.parse(readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8')) as { version: string; dependencies: Record<string, string> };

@@ -8,6 +8,9 @@ import { logDirFor } from './log/dir';
 import { fromRunEvent } from './log/events';
 import { openRunLog, type RunLog } from './log/run-log';
 import { knownSecrets } from './log/secrets';
+import { styleLine } from './ui/lines';
+import { uiMode, type UiMode } from './ui/mode';
+import { styleFor, type Style } from './ui/style';
 import { cliVersion } from './version';
 
 /** The commands that write a run log. The others read a run, or set a project up (D344). */
@@ -17,6 +20,9 @@ export interface Session {
   /** the caller's io with `err` wrapped: what is printed is unchanged, and a `warning: ` or `error: ` line is also logged */
   io: Io;
   log: RunLog;
+  /** how this command shows itself on stderr, decided once when it starts (D340) */
+  mode: UiMode;
+  style: Style;
   /** a typed event of the run, to the log */
   onEvent(event: RunEvent): void;
 }
@@ -66,6 +72,34 @@ function logLines(log: RunLog, text: string): void {
   }
 }
 
+/** `{ columns: n }` when the terminal said a number, else nothing (an exact-optional property is left out, not undefined). */
+function optionalSize<K extends 'columns' | 'rows'>(key: K, value: number | undefined): { [P in K]?: number } {
+  return value === undefined ? {} : ({ [key]: value } as { [P in K]?: number });
+}
+
+/**
+ * The wrapped stderr of the rich layout: each complete line goes through `styleLine`. Text after the last line end of a write is
+ * held and put in front of the next write; `flush` writes what is still held as it is, with no line end added.
+ */
+function styledStderr(io: Io, style: Style): { write(text: string): void; flush(): void } {
+  let held = '';
+  return {
+    write(text) {
+      const all = held + text;
+      const end = all.lastIndexOf('\n');
+      held = all.slice(end + 1);
+      if (end < 0) return;
+      io.err(`${all.slice(0, end).split('\n').map((line) => styleLine(line, style)).join('\n')}\n`);
+    },
+    flush() {
+      if (held === '') return;
+      const rest = held;
+      held = '';
+      io.err(rest);
+    },
+  };
+}
+
 /**
  * Does what `guarded` does (the same error lines, exit 2), and around it: opens the run log (which touches nothing yet), logs
  * `start`, and in `finally` logs `end` with the exit code (D344). Only the names of the options are logged, never a value.
@@ -92,15 +126,28 @@ export async function withSession(
     platform: io.platform,
     uid: io.uid,
   }));
+  const mode = uiMode({
+    env: io.env,
+    stderrIsTTY: io.stderrIsTTY === true,
+    platform: io.platform,
+    ...(opts.json === true ? { json: true } : {}),
+    ...(opts.quiet === true ? { quiet: true } : {}),
+    ...optionalSize('columns', io.stderrColumns?.()),
+    ...optionalSize('rows', io.stderrRows?.()),
+  });
+  const style = styleFor(mode, () => io.stderrColumns?.());
+  const stderr = mode.layout === 'rich' ? styledStderr(io, style) : { write: (text: string) => io.err(text), flush: () => {} };
   const session: Session = {
     io: {
       ...io,
       err: (text) => {
-        io.err(text);
+        stderr.write(text);
         logLines(log, text);
       },
     },
     log,
+    mode,
+    style,
     onEvent: (event) => log.event(fromRunEvent(event)),
   };
   log.event({
@@ -116,6 +163,8 @@ export async function withSession(
   try {
     code = await guarded(session.io, opts, () => body(session));
   } finally {
+    // a partial last line is never lost; Task 10's live area stops before this
+    stderr.flush();
     log.end(code);
   }
   return code;
