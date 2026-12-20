@@ -257,6 +257,36 @@ describe('guide prose that states a fact about the product', () => {
     }
   });
 
+  describe('the shareable copy paragraph of docs/cli.md (security: a run folder holds session cookies in traces/)', () => {
+    const cliText = readFileSync(join(root, 'docs/cli.md'), 'utf8');
+    const paragraph = cliText.split('\n').find((line) => line.startsWith('- **The shareable copy.**')) ?? '';
+
+    it('is found, and the doc still says a run directory must not be shared (positive control)', () => {
+      expect(paragraph.length).toBeGreaterThan(0);
+      expect(cliText).toContain('do not share a run directory');
+    });
+
+    it('never tells a reader to send the whole run folder, in any user doc or skill file', () => {
+      for (const file of userDocs()) {
+        const text = readFileSync(join(root, file), 'utf8');
+        expect(text, file).not.toMatch(/send the (whole|entire|full) run (folder|directory)/i);
+      }
+    });
+
+    it('says to send the copy and `screenshots/`, and never `traces/`', () => {
+      expect(paragraph).toContain('send the copy and the `screenshots/` folder');
+      expect(paragraph).toContain('never `traces/`');
+      expect(paragraph).toContain('session cookie');
+      expect(paragraph).toContain('authorization');
+    });
+
+    it('warns that the copy of a signed-in run shows what the signed-in session saw', () => {
+      expect(paragraph).toContain('signed-in run');
+      expect(paragraph).toContain('what the signed-in session saw');
+      expect(paragraph).toContain('not made anonymous');
+    });
+  });
+
   it('report-schema.md types flaky as a boolean, like the schema', () => {
     const text = readFileSync(join(root, 'docs/report-schema.md'), 'utf8');
     expect(text).toContain('flaky?: boolean');
