@@ -1,7 +1,7 @@
 // How smokejumper starts git in a folder that may be somebody else's repository (D295 F4, D346). A repository's config
 // can name commands, and a git hook (or a parent git) sets variables that point git at another repository. It lives in
 // `spec`, the one package `cli` and `impact` both import (D14), so every git the product starts is started this way.
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { posix, win32 } from 'node:path';
 
@@ -90,12 +90,69 @@ const VARIABLES_OF_THE_CALLER = new RegExp(
 );
 
 /**
- * `env` without the variables above; with GIT_TERMINAL_PROMPT=0, GIT_OPTIONAL_LOCKS=0 and GIT_NO_LAZY_FETCH=1.
- * GIT_CEILING_DIRECTORIES is kept (it can only make git find less), and so is GIT_DISCOVERY_ACROSS_FILESYSTEM: it names where
- * the caller keeps the repository, and never changes what git says about the one it found.
+ * `path` through its links when it exists, else as written: an entry that names the folder by another name is still the folder.
+ * The file system is read only for the platform this runs on.
  */
-export function gitEnvFor(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
-  const kept = Object.entries(env).filter(([name]) => !VARIABLES_OF_THE_CALLER.test(name));
+function realOr(path: string, api: typeof posix, platform: NodeJS.Platform): string {
+  if (platform !== process.platform) return api.resolve(path);
+  try {
+    return realpathSync(path);
+  } catch {
+    return api.resolve(path);
+  }
+}
+
+/**
+ * The work tree that holds `folder`: the nearest folder at or above it that holds a `.git` (a folder, or the file of a linked work
+ * tree or a submodule), read without starting git; `folder` itself when none does. Run from a package of a monorepo, this is the
+ * root of the repository, whose `node_modules/.bin` is the project too.
+ */
+function workTreeOf(folder: string, api: typeof posix, platform: NodeJS.Platform): string {
+  const start = realOr(folder, api, platform);
+  if (platform !== process.platform) return start;
+  for (let dir = start; ; dir = api.dirname(dir)) {
+    if (existsSync(api.join(dir, '.git'))) return dir;
+    if (api.dirname(dir) === dir) return start;
+  }
+}
+
+/**
+ * The entries of `path` that are absolute and lie outside the work tree that holds `folder`, in their order and as written. An empty
+ * entry, `.` or another relative entry is the working directory of whatever looks a name up, and git, its shell and a filter all
+ * start in the project; an absolute entry in the work tree (`node_modules/.bin`, which `npx` and `pnpm exec` put in front) is the
+ * project too. Both sides are compared through their links, and on Windows in any case and with the quotes of an entry taken off.
+ */
+function pathOutside(path: string, folder: string, platform: NodeJS.Platform): string {
+  const windows = platform === 'win32';
+  const api = windows ? win32 : posix;
+  const fold = (p: string): string => (windows ? p.toLowerCase() : p);
+  const root = fold(workTreeOf(folder, api, platform));
+  const kept = path.split(windows ? ';' : ':').filter((raw) => {
+    const entry = windows ? raw.trim().replace(/^"(.*)"$/s, '$1') : raw;
+    if (entry === '' || !api.isAbsolute(entry)) return false;
+    const rel = api.relative(root, fold(realOr(entry, api, platform)));
+    return rel === '..' || rel.startsWith(`..${api.sep}`) || api.isAbsolute(rel);
+  });
+  return kept.join(windows ? ';' : ':');
+}
+
+/**
+ * `env` without the variables above; with GIT_TERMINAL_PROMPT=0, GIT_OPTIONAL_LOCKS=0 and GIT_NO_LAZY_FETCH=1; and with a PATH
+ * that holds only the absolute entries outside the work tree that holds `folder` (where git starts): a program git or its shell
+ * looks up by a bare name is never one the project holds (D346 (5a), (6)). With no entry left PATH is
+ * empty, and `findGit` then finds no git, so no git starts with it (git would read an empty PATH as its own folder and the working
+ * directory). GIT_CEILING_DIRECTORIES is kept (it can only make git find less), and so is GIT_DISCOVERY_ACROSS_FILESYSTEM: it names
+ * where the caller keeps the repository, and never changes what git says about the one it found.
+ */
+export function gitEnvFor(
+  env: Readonly<Record<string, string | undefined>>,
+  folder: string,
+  platform: NodeJS.Platform = process.platform,
+): Record<string, string | undefined> {
+  const isPath = (name: string): boolean => (platform === 'win32' ? name.toLowerCase() === 'path' : name === 'PATH');
+  const kept = Object.entries(env)
+    .filter(([name]) => !VARIABLES_OF_THE_CALLER.test(name))
+    .map(([name, value]): [string, string | undefined] => [name, isPath(name) && value !== undefined ? pathOutside(value, folder, platform) : value]);
   return { ...Object.fromEntries(kept), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' };
 }
 
@@ -107,37 +164,43 @@ export function gitEnvFor(env: Readonly<Record<string, string | undefined>>): Re
 export const GIT_PROTOCOLS = ['file', 'ext', 'ssh', 'git', 'http', 'https', 'ftp', 'ftps', 'fd'] as const;
 
 /**
- * The call that lists the repository's filters, and what to do with its answer. A filter of the repository's config
- * (`filter.<name>.clean`, `smudge`, `process`) is a command that git starts when it must hash a file whose stat changed
- * (`status`, `diff HEAD`). The names cannot be in the fixed list of `GIT_GUARDS`, so a caller reads them (`FILTER_LIST_ARGS`, exit 1
- * is "none") and puts `filterOffFlags(filterNamesOf(stdout))` in front of the subcommand. `--show-scope` makes the answer a NUL
- * separated list of `<scope>`, `<key>` pairs (git 2.26 and later; measured on 2.54.0, an include file of the repository's config is
- * `local` too), so that `filterNamesOf` can tell the user's own filters from the repository's.
+ * The call that lists every filter driver of every config git reads (system, global, the repository's, an include), and what to do
+ * with its answer. A filter (`filter.<name>.clean`, `smudge`, `process`) is a command that git starts when it must hash a file whose
+ * stat changed (`status`, `diff HEAD`), and a filter the user installed is no safer than one the repository names: its bare program
+ * name is looked up on PATH in the project, and git-lfs reads commands of its own from the repository's config (`lfs.extension.*`).
+ * So no filter of any config runs (D346 (6)). The names cannot be in the fixed list of `GIT_GUARDS`, so a caller reads them
+ * (`FILTER_LIST_ARGS`, exit 1 is "none") and puts `filterOffFlags(filterNamesOf(stdout))` in front of the subcommand.
  */
-export const FILTER_LIST_ARGS: readonly string[] = ['config', '-z', '--show-scope', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$'];
+export const FILTER_LIST_ARGS: readonly string[] = ['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$'];
 
 const FILTER_KEY = /^filter\.(.*)\.(?:clean|smudge|process|required)$/s;
 
-/** The scopes of a config that the user, not the repository, controls: a filter named there is trusted (D346 (6)), git-lfs is one. */
-const TRUSTED_SCOPES = new Set(['system', 'global']);
-
-/**
- * The names of the filters to switch off, in the answer of `FILTER_LIST_ARGS`, each once: a name that has a key in any scope but
- * `system` and `global` (`local`, `worktree`, `command`, or a scope this code does not know), because the repository's config can
- * name a command for it. A name that only the user's own config defines stays on: git-lfs is such a filter, and with it off a
- * fresh clone of an LFS repository would read as changed.
- */
+/** The filter names in the NUL separated answer of `FILTER_LIST_ARGS`, each once. */
 export function filterNamesOf(stdout: string): string[] {
-  const fields = stdout.split('\0');
-  const names = new Set<string>();
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const name = FILTER_KEY.exec(fields[i + 1] ?? '')?.[1];
-    if (name !== undefined && !TRUSTED_SCOPES.has(fields[i] ?? '')) names.add(name);
-  }
-  return [...names];
+  return [...new Set(stdout.split('\0').flatMap((key) => FILTER_KEY.exec(key)?.[1] ?? []))];
 }
 
-/** The `-c` flags that switch off every filter command of the repository, or null when a name cannot be passed with `-c`. */
+/**
+ * The call that tells which of the paths on its standard input (NUL separated, relative to the top of the work tree, where it runs)
+ * a `filter` attribute covers. It reads the attribute files and starts no command. With every filter off, a file a filter covers
+ * hashes to what git stored only by chance, so a path that reads modified in the work tree is not compared (D346 (6)).
+ */
+export const FILTER_ATTR_ARGS: readonly string[] = ['check-attr', '-z', '--stdin', 'filter'];
+
+/** The values `check-attr` gives a `filter` attribute that names no driver. */
+const NO_DRIVER = new Set(['unspecified', 'unset', 'set']);
+
+/** The paths, in the NUL separated `<path> filter <value>` answer of `FILTER_ATTR_ARGS`, whose filter attribute names a driver. */
+export function filterDriverPathsOf(stdout: string): string[] {
+  const fields = stdout.split('\0');
+  const paths: string[] = [];
+  for (let i = 0; i + 2 < fields.length; i += 3) {
+    if (!NO_DRIVER.has(fields[i + 2] ?? '')) paths.push(fields[i] ?? '');
+  }
+  return paths;
+}
+
+/** The `-c` flags that switch off the filter commands of `names`, or null when a name cannot be passed with `-c`. */
 export function filterOffFlags(names: readonly string[]): string[] | null {
   if (names.some((name) => name.includes('=') || name.includes('\n'))) return null;
   return names.flatMap((name) => [
@@ -154,7 +217,7 @@ export function filterOffFlags(names: readonly string[]): string[] | null {
 
 /**
  * Before the git subcommand: no command from the repository's config that is not named per repository (the file system monitor,
- * a hook), no index write, no pager, no transport, no replace ref. Filters are named per repository, see `filterOffFlags`.
+ * a hook), no index write, no pager, no transport, no replace ref. Filters are named per config, see `filterOffFlags`.
  * `GIT_NO_LAZY_FETCH` exists only from git 2.45.1, and an older git ignores it: in a
  * partial clone `status` could then fetch a missing object and start what the config names for the transport
  * (`remote.<name>.uploadpack`, `core.sshCommand`, the `ext::` transport, a credential helper) or open a connection to a host

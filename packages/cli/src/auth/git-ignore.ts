@@ -19,14 +19,16 @@ const NO_COMMANDS_FROM_CONFIG = ['-c', 'core.fsmonitor=false'];
 const isLeftOut = (path: string, { env, timeoutMs = GIT_TIMEOUT_MS }: GitCheck): Promise<boolean> =>
   new Promise((resolve) => {
     const cwd = dirname(path);
-    // by an absolute path, never the bare name: a program named git in the state folder (the folder of a clone) must not run (D346 (5a))
-    const git = findGit(env, cwd);
+    // by an absolute path, never the bare name: a program named git in the state folder (the folder of a clone) must not run (D346 (5a)),
+    // and with no PATH entry in that work tree
+    const gitEnv = gitEnvFor(env, cwd);
+    const git = findGit(gitEnv, cwd);
     // no git is not a finding
     if (git === null) return resolve(false);
     execFile(
       git,
       [...NO_COMMANDS_FROM_CONFIG, 'check-ignore', '--quiet', '--', path],
-      { cwd, windowsHide: true, timeout: timeoutMs, env: gitEnvFor(env) },
+      { cwd, windowsHide: true, timeout: timeoutMs, env: gitEnv },
       // no work tree or no answer in time is not a finding
       (error) => resolve(error?.code === NOT_IGNORED),
     );

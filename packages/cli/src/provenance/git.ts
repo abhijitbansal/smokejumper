@@ -1,12 +1,12 @@
 // What a run records of the git working tree it was started in (D346): the commit, the branch, and how many files are
-// not committed. The folder may be somebody else's repository, so git starts with no command from its config, no index
-// write, no pager and no transport; git is trusted, and so are the user's own global and system config.
+// not committed. The folder may be somebody else's repository, so git starts with no command named by any config (no file
+// system monitor, hook or filter), no index write, no pager, no transport, and a PATH with no entry in the project; git is trusted.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { capText, type GitReason, type RunGit } from '@smokejumper/core';
-import { FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
+import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterDriverPathsOf, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
 /** The most time a call that only reads a name or a hash is given: the run is waiting for it. */
@@ -18,7 +18,11 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const BRANCH_CHARS = 200;
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-export type GitRead = { git: RunGit; reason?: GitReason } | { git: null; reason: GitReason };
+/**
+ * `notCompared`: how many files a git filter covers that read modified in the work tree and were not counted, because with every
+ * filter off they cannot be compared (D346 (6)); absent when there are none. Only `dirty` null (reason `filters`) or true has it.
+ */
+export type GitRead = { git: RunGit; reason?: GitReason; notCompared?: number } | { git: null; reason: GitReason };
 
 export interface ReadRunGitOptions {
   env: Readonly<Record<string, string | undefined>>;
@@ -35,7 +39,7 @@ type Call = { kind: 'ok'; stdout: string } | { kind: 'timeout' } | { kind: 'no-g
  * exits but leaves a child (a file system monitor) holding the output pipe, `execFile` alone gave an empty answer that read as
  * `not-a-repo`; the timer of its own says `timeout`.
  */
-function callGit(gitPath: string, cwd: string, env: Record<string, string | undefined>, args: string[], timeoutMs: number): Promise<Call> {
+function callGit(gitPath: string, cwd: string, env: Record<string, string | undefined>, args: string[], timeoutMs: number, input?: string): Promise<Call> {
   return new Promise((done) => {
     let settled = false;
     const settle = (call: Call): void => {
@@ -61,6 +65,9 @@ function callGit(gitPath: string, cwd: string, env: Record<string, string | unde
         settle({ kind: 'failed', code });
       },
     );
+    // a git that exits before it reads its input fails in the callback above; the broken pipe is not a second failure
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(input);
   });
 }
 
@@ -98,10 +105,11 @@ function relativeInside(folder: string, path: string): string | null {
 
 /**
  * The commit, the branch and the number of uncommitted files of the work tree that holds `cwd`, in at most
- * 2 + 2 + 5 seconds. It never throws: what could not be read is a `reason`. The commit outlives a failed dirty read.
+ * 2 + 2 + 5 seconds, and 2 more when a modified file must have its filter attribute read. It never throws: what could not be read
+ * is a `reason`. The commit outlives a failed dirty read.
  */
 export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<GitRead> {
-  const env = gitEnvFor(opts.env);
+  const env = gitEnvFor(opts.env, cwd);
   const readMs = opts.timeoutMs ?? READ_TIMEOUT_MS;
   const statusMs = opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
   // git is started by an absolute path, never by the bare name: a program named git in `cwd` must not run (D346 (5a))
@@ -149,11 +157,16 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const counted = await countUncommitted(
     (args) => call(args, statusMs),
     () => scanIndexFlags(gitPath, cwd, env, top, sparse, statusMs),
+    // `status` gives paths relative to the top of the work tree, and check-attr reads them relative to where it starts
+    (paths) => callGit(gitPath, top, env, [...off, ...FILTER_ATTR_ARGS], readMs, `${paths.join('\0')}\0`),
     off,
     ignored,
   );
-  if (typeof counted !== 'number') return unknown(counted);
-  return { git: { commit, branch, dirty: counted > 0, changedFiles: counted } };
+  if (typeof counted === 'string') return unknown(counted);
+  const notCompared = counted.notCompared > 0 ? { notCompared: counted.notCompared } : {};
+  // every file that reads modified is one a filter covers: whether the tree is dirty is not known
+  if (counted.changed === 0 && counted.notCompared > 0) return { ...unknown('filters'), ...notCompared };
+  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed }, ...notCompared };
 }
 
 type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
@@ -229,14 +242,18 @@ function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string
  * replays. So one `status` counts everything outside the ignored paths, and a second, at the same time, counts the tracked
  * files inside them (`--untracked-files=no`). A third read, at the same time, looks for what the index hides from `status`
  * (`scanIndexFlags`); a file it hides makes the answer `index-flags`, whatever the count is. Submodules are read with
- * `--ignore-submodules=dirty`: the commit each one is at counts, and no git is started inside it (D346 (3b)).
+ * `--ignore-submodules=dirty`: the commit each one is at counts, and no git is started inside it (D346 (3b)). Every filter is off,
+ * so a file a filter covers that reads modified in the work tree alone (` M`) cannot be compared: one `check-attr` call (`attrs`)
+ * names those files, which are not counted but returned as `notCompared` (D346 (6)). A staged change, a deletion, a type change
+ * and an untracked file need no filter, and count.
  */
 async function countUncommitted(
   call: (args: string[]) => Promise<Call>,
   scan: () => Promise<Scan>,
+  attrs: (paths: string[]) => Promise<Call>,
   off: string[],
   ignored: string[],
-): Promise<number | GitReason> {
+): Promise<{ changed: number; notCompared: number } | GitReason> {
   const statusArgs = (untracked: 'normal' | 'no', pathspecs: string[]): string[] => [
     ...off,
     'status',
@@ -256,12 +273,28 @@ async function countUncommitted(
   if (outside.kind === 'timeout' || insideTracked.kind === 'timeout' || flags.kind === 'timeout') return 'timeout';
   if (outside.kind !== 'ok' || insideTracked.kind !== 'ok' || flags.kind !== 'ok') return 'error';
   if (flags.hidden) return 'index-flags';
-  const records = (stdout: string): number => stdout.split('\0').filter((record) => record !== '').length;
-  return records(outside.stdout) + records(insideTracked.stdout);
+  // `XY path`: X is the index against HEAD, Y the work tree against the index (`--no-renames`, so one path per record)
+  const records = [...outside.stdout.split('\0'), ...insideTracked.stdout.split('\0')].filter((record) => record !== '');
+  const workTreeOnly = records.filter((record) => record.startsWith(' M ')).map((record) => record.slice(3));
+  if (workTreeOnly.length === 0) return { changed: records.length, notCompared: 0 };
+  const attributes = await attrs(workTreeOnly);
+  if (attributes.kind !== 'ok') return reasonOfSilence(attributes, 'error') ?? 'error';
+  const filtered = new Set(filterDriverPathsOf(attributes.stdout));
+  const notCompared = workTreeOnly.filter((path) => filtered.has(path)).length;
+  return { changed: records.length - notCompared, notCompared };
 }
 
-/** '3 files are not committed; the report is marked dirty' ('1 file is not committed; ...'); null when not dirty or not known. */
-export function dirtyWarning(git: RunGit | null | undefined): string | null {
+const files = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * The line a run prints about its work tree: '3 files are not committed; the report is marked dirty' (and '; 2 files use a git filter
+ * (for example git-lfs) and were not compared' when `notCompared` files were left out of the count), or, when every modified file
+ * was such a file, '2 files use a git filter ... and were not compared; the report does not say whether the work tree is dirty'.
+ * Null when there is nothing to say.
+ */
+export function dirtyWarning(git: RunGit | null | undefined, notCompared = 0): string | null {
+  const filtered = notCompared > 0 ? `${files(notCompared, 'file uses', 'files use')} a git filter (for example git-lfs) and ${notCompared === 1 ? 'was' : 'were'} not compared` : null;
+  if (git && git.dirty === null && filtered !== null) return `${filtered}; the report does not say whether the work tree is dirty`;
   if (!git || git.dirty !== true || git.changedFiles === null) return null;
-  return `${git.changedFiles} ${git.changedFiles === 1 ? 'file is' : 'files are'} not committed; the report is marked dirty`;
+  return `${files(git.changedFiles, 'file is', 'files are')} not committed; the report is marked dirty${filtered === null ? '' : `; ${filtered}`}`;
 }

@@ -2,7 +2,7 @@
 // git on PATH, never a program named git in the project folder, and with no command from the repository's config. Real git in temp
 // repositories; POSIX only (the planted program and the monitor are shell scripts).
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, rmSync, utimesSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -166,20 +166,77 @@ describe.skipIf(!POSIX)('a command named in the config of the repository', () =>
         return result.targets.map((t) => t.spec.id);
       },
     ],
-  ])('is not run by %s when it is a filter (control: a plain `git diff HEAD` hashes the edited file through it)', async (_name, affected) => {
+  ])('is not run by %s when it is a filter (control: a plain `git diff HEAD` hashes the touched file through it)', async (_name, affected) => {
     const dir = await plantedProject();
     const side = await makeTempDir('sj-impact-git-filter-');
     const marker = join(side, 'ran');
     writeFiles(side, { 'clean.sh': `#!/bin/sh\ntouch "${marker}"\ncat\n` });
     chmodSync(join(side, 'clean.sh'), 0o755);
-    // the attribute is in .git/info, so no change of the work tree is added to the diff
-    writeFiles(dir, { '.git/info/attributes': '* filter=probe\n' });
+    // the attribute is in .git/info, so no change of the work tree is added to the diff; it covers app/page.tsx only, which gets a new
+    // time stamp, so the cart edit beside it is still compared
+    writeFiles(dir, { '.git/info/attributes': 'app/page.tsx filter=probe\n' });
     git(dir, 'config', 'filter.probe.clean', join(side, 'clean.sh'));
+    touch(join(dir, 'app/page.tsx'));
     execFileSync('git', ['diff', 'HEAD'], { cwd: dir, stdio: 'ignore' });
     expect(existsSync(marker)).toBe(true);
     rmSync(marker);
+    touch(join(dir, 'app/page.tsx'));
 
     expect(await affected(dir)).toEqual(['cart']);
     expect(existsSync(marker)).toBe(false);
+  });
+});
+
+/** A new time stamp on a file, with the content unchanged. */
+let stamp = 0;
+function touch(file: string): void {
+  stamp += 1;
+  const time = new Date(1_900_000_000_000 + stamp * 60_000);
+  utimesSync(file, time, time);
+}
+
+describe.skipIf(!POSIX)('a file that a git filter covers, in a checkout like the one `actions/checkout` with `lfs: true` makes', () => {
+  const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.lfs.${key}=`]);
+  const WARNING = 'warning: 1 file uses a git filter (for example git-lfs) and was not compared; run without --changed to cover them\n';
+
+  /** The planted project with `assets/logo.bin` committed through a filter of the repository config, then given a new time stamp. */
+  async function lfsProject(): Promise<string> {
+    const dir = await plantedProject();
+    // `git lfs install --local` writes the filter to the repository config; `tr` stands for git-lfs
+    git(dir, 'config', 'filter.lfs.clean', 'tr a-z A-Z');
+    git(dir, 'config', 'filter.lfs.smudge', 'tr A-Z a-z');
+    writeFiles(dir, { '.gitattributes': '*.bin filter=lfs\n', 'assets/logo.bin': 'logo\n' });
+    git(dir, 'add', '.gitattributes', 'assets/logo.bin');
+    git(dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'logo');
+    // controls: plain git reads the touched file as unchanged, and with the filter off as changed, which alone would escalate
+    touch(join(dir, 'assets/logo.bin'));
+    expect(execFileSync('git', ['--no-optional-locks', 'diff', '--name-only', 'HEAD', '--', 'assets'], { cwd: dir, encoding: 'utf8' })).toBe('');
+    expect(execFileSync('git', ['--no-optional-locks', ...FILTER_OFF, 'diff', '--name-only', 'HEAD', '--', 'assets'], { cwd: dir, encoding: 'utf8' })).toBe('assets/logo.bin\n');
+    touch(join(dir, 'assets/logo.bin'));
+    return dir;
+  }
+
+  it('`run --changed` leaves it out of the change set, runs what the real edit affects, and prints one warning line instead of escalating', async () => {
+    const dir = await lfsProject();
+    const f = fakeIo(dir);
+
+    const result = await prepareRun({ changed: true, base: 'main' }, f.io);
+    if (typeof result === 'number') throw new Error(`expected something to execute, got exit ${result}: ${f.stderr()}`);
+
+    expect(result.targets.map((t) => t.spec.id)).toEqual(['cart']);
+    expect(f.stderr()).not.toContain('impact: escalation');
+    expect(f.stderr().split(WARNING).length - 1).toBe(1);
+  });
+
+  it('`impact --json` leaves it out of changedFiles and lists the warning', async () => {
+    const dir = await lfsProject();
+    const f = fakeIo(dir);
+
+    expect(await runImpact({ base: 'main', json: true }, f.io)).toBe(0);
+    const result = JSON.parse(f.stdout()) as { affected: string[]; escalated: boolean; changedFiles: Array<{ path: string }>; warnings: string[] };
+    expect(result.affected).toEqual(['cart']);
+    expect(result.escalated).toBe(false);
+    expect(result.changedFiles.map((c) => c.path)).toEqual(['components/Cart.tsx']);
+    expect(result.warnings).toEqual(['1 file uses a git filter (for example git-lfs) and was not compared; run without --changed to cover them']);
   });
 });

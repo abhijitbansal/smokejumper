@@ -216,6 +216,12 @@ export async function computeImpact(opts: ComputeImpactOptions): Promise<ImpactR
       untrackedFrom: projectRoot,
       ...(opts.workingTree === undefined ? {} : { workingTree: opts.workingTree }),
     });
+    const left = changes.notCompared.length;
+    if (left > 0) {
+      warnings.push(
+        `${left} ${left === 1 ? 'file uses' : 'files use'} a git filter (for example git-lfs) and ${left === 1 ? 'was' : 'were'} not compared; run without --changed to cover them`,
+      );
+    }
     // The graph and the specs come from the checkout, so a head that is another commit diffs one tree and reads another.
     if (opts.head !== undefined && opts.head !== 'HEAD') {
       const commitOf = async (ref: string) => (await runGit(projectRoot, ['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`])).trim();

@@ -432,7 +432,7 @@ export async function buildRunReport(
     detail: bannerDetail(args),
     git: gitRead?.git ?? null,
   });
-  const dirty = dirtyWarning(gitRead?.git);
+  const dirty = dirtyWarning(gitRead?.git, gitRead !== null && gitRead.git !== null ? gitRead.notCompared : 0);
   if (dirty !== null && !cli.quiet) io.err(`warning: ${dirty}\n`);
 
   const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);

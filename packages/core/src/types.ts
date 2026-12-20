@@ -403,8 +403,10 @@ export interface RunGit {
 /**
  * Why something about the git state is not known (`ReportMeta.gitReason`). `index-flags`: an entry of the index is marked
  * assume-unchanged or skip-worktree and its file is there, so `status` cannot say whether the file was edited (D346 (3a)).
+ * `filters`: every file that reads modified in the work tree is one a git filter (git-lfs) covers, and with every filter off such a
+ * file cannot be compared with what git stored (D346 (6)).
  */
-export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error', 'index-flags'] as const;
+export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error', 'index-flags', 'filters'] as const;
 export type GitReason = (typeof GIT_REASONS)[number];
 
 export interface ReportMeta {

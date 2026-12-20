@@ -9,7 +9,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { GIT_GUARDS, GIT_PROTOCOLS, gitEnvFor } from '@smokejumper/spec';
-import { dirtyWarning, readRunGit } from '../src/provenance/git';
+import { dirtyWarning, readRunGit, type GitRead } from '../src/provenance/git';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
 
 scrubGitEnv();
@@ -397,11 +397,13 @@ describe('a repository whose config names commands', () => {
     await utimes(tracked(repo), stamp, stamp);
   }
 
+  // A filter row counts the untracked .gitattributes; tracked.txt, which `* filter=...` covers and which reads modified in the work tree,
+  // cannot be compared with every filter off and is counted as not compared (D346 (6)).
   it.each([
-    ['core.fsmonitor', 1, rearm, async (t: Trap) => void git(t.repo, 'config', 'core.fsmonitor', t.touch)],
+    ['core.fsmonitor', { changedFiles: 1 }, rearm, async (t: Trap) => void git(t.repo, 'config', 'core.fsmonitor', t.touch)],
     [
       'core.hooksPath with a post-index-change hook',
-      1,
+      { changedFiles: 1 },
       restamp,
       async (t: Trap) => {
         const hooks = await realpath(await makeTempDir('sj-prov-hooks-'));
@@ -412,7 +414,7 @@ describe('a repository whose config names commands', () => {
     ],
     [
       'filter.evil.clean, with `* filter=evil` in .gitattributes and a modified file',
-      2,
+      { changedFiles: 1, notCompared: 1 },
       rearm,
       async (t: Trap) => {
         writeFiles(t.repo, { '.gitattributes': '* filter=evil\n' });
@@ -421,7 +423,7 @@ describe('a repository whose config names commands', () => {
     ],
     [
       'filter.evil.process (a long-running filter) with the same attribute',
-      2,
+      { changedFiles: 1, notCompared: 1 },
       rearm,
       async (t: Trap) => {
         writeFiles(t.repo, { '.gitattributes': '* filter=evil\n' });
@@ -430,7 +432,7 @@ describe('a repository whose config names commands', () => {
     ],
     [
       'the clean filter with filter.evil.required = true',
-      2,
+      { changedFiles: 1, notCompared: 1 },
       rearm,
       async (t: Trap) => {
         writeFiles(t.repo, { '.gitattributes': '* filter=evil\n' });
@@ -441,14 +443,14 @@ describe('a repository whose config names commands', () => {
     ],
     [
       'a clean filter whose name holds a double quote and a backslash: [filter "a\\"b\\\\c"]',
-      2,
+      { changedFiles: 1, notCompared: 1 },
       rearm,
       async (t: Trap) => {
         writeFiles(t.repo, { '.gitattributes': '* filter=a"b\\c\n' });
         appendFileSync(join(t.repo, '.git', 'config'), `[filter "a\\"b\\\\c"]\n\tclean = ${t.filter}\n`);
       },
     ],
-  ])('%s is not run by readRunGit', async (_name, changedFiles, rearmWith, arm) => {
+  ])('%s is not run by readRunGit', async (_name, counts, rearmWith, arm) => {
     const t = await trapRepo();
     await arm(t);
     await rearmWith(t.repo);
@@ -461,7 +463,8 @@ describe('a repository whose config names commands', () => {
     const read = await readRunGit(t.repo, { env });
 
     expect(existsSync(t.marker)).toBe(false);
-    expect(read).toEqual({ git: { commit: t.head, branch: 'main', dirty: true, changedFiles } });
+    const { changedFiles, ...rest } = counts as { changedFiles: number; notCompared?: number };
+    expect(read).toEqual({ git: { commit: t.head, branch: 'main', dirty: true, changedFiles }, ...rest });
   });
 
   describe('a post-index-change hook, each guard against it on its own', () => {
@@ -483,7 +486,7 @@ describe('a repository whose config names commands', () => {
       await chmod(join(hooks, 'post-index-change'), 0o755);
       git(t.repo, 'config', 'core.hooksPath', hooks);
       await restamp(t.repo);
-      const guarded = gitEnvFor(env);
+      const guarded = gitEnvFor(env, t.repo);
       if (!keepsLockEnv) delete guarded.GIT_OPTIONAL_LOCKS;
 
       try {
@@ -671,9 +674,10 @@ describe('a replace ref', () => {
   });
 });
 
-describe('a filter that the user installed in the global config', () => {
+describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
   // `tr` stands for git-lfs: the clean filter turns the file into what the repository stores, so an unedited file whose time stamp
-  // changed hashes to the stored blob only through the filter. Switched off, git hashes the raw file and reports a change.
+  // changed hashes to the stored blob only through the filter. Every filter is switched off, so such a file cannot be compared: it is
+  // not counted, and `notCompared` says how many there are (D346 (6)). The bare name `tr` is looked up on PATH, as `git-lfs` is.
   const UPPER = '[filter "upper"]\n\tclean = tr a-z A-Z\n\tsmudge = tr A-Z a-z\n';
   const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.upper.${key}=`]);
   let stamp = 0;
@@ -685,65 +689,151 @@ describe('a filter that the user installed in the global config', () => {
     await utimes(file, time, time);
   }
 
-  /** A git that reads the global config of `home`, and nothing else the developer has. */
-  function gitIn(home: string, cwd: string, ...args: string[]): string {
-    const homeEnv: NodeJS.ProcessEnv = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_TERMINAL_PROMPT: '0' };
-    delete homeEnv.GIT_CONFIG_GLOBAL;
-    return execFileSync('git', args, { cwd, env: homeEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  /** The environment of a git that reads the global config of `home`, and nothing else the developer has. */
+  function homeEnv(home: string, path = process.env.PATH): NodeJS.ProcessEnv {
+    const withHome: NodeJS.ProcessEnv = { ...process.env, PATH: path, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_TERMINAL_PROMPT: '0' };
+    delete withHome.GIT_CONFIG_GLOBAL;
+    delete withHome.GIT_CONFIG_NOSYSTEM;
+    return withHome;
   }
 
-  /** A repository committed under that global config: `a.bin` goes through the filter. `readEnv` is what `readRunGit` is given. */
+  /** A plain git under `withEnv` (no guards); '' when it fails, whose exit code is not what a control looks at. */
+  function gitUnder(withEnv: NodeJS.ProcessEnv, cwd: string, ...args: string[]): string {
+    try {
+      return execFileSync('git', args, { cwd, env: withEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * A repository committed with the filter `upper` in the global config, or in the repository's own config when `local` is set:
+   * `a.bin` goes through the filter; `extra` is what else is committed (a planted program of a hostile clone is committed too).
+   * `readEnv` is what `readRunGit` is given.
+   */
   async function filteredRepo(
     extra: Record<string, string> = {},
-    attributes = '*.bin filter=upper\n',
+    local = false,
   ): Promise<{ home: string; repo: string; head: string; readEnv: Record<string, string | undefined> }> {
-    const home = await realpath(await makeTempDir('sj-prov-global-home-'));
-    await writeFile(join(home, '.gitconfig'), UPPER);
-    const repo = await realpath(await makeTempDir('sj-prov-global-'));
-    gitIn(home, repo, 'init', '-q', '-b', 'main');
-    writeFiles(repo, { '.gitattributes': attributes, 'a.bin': 'hello\n', ...extra });
-    gitIn(home, repo, 'add', '-A');
-    gitIn(home, repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
-    return { home, repo, head: gitIn(home, repo, 'rev-parse', 'HEAD').trim(), readEnv: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') } };
+    const home = await realpath(await makeTempDir('sj-prov-filter-home-'));
+    await writeFile(join(home, '.gitconfig'), local ? '' : UPPER);
+    const repo = await realpath(await makeTempDir('sj-prov-filter-'));
+    gitUnder(homeEnv(home), repo, 'init', '-q', '-b', 'main');
+    if (local) {
+      git(repo, 'config', 'filter.upper.clean', 'tr a-z A-Z');
+      git(repo, 'config', 'filter.upper.smudge', 'tr A-Z a-z');
+    }
+    writeFiles(repo, { '.gitattributes': '*.bin filter=upper\n', 'a.bin': 'hello\n', ...extra });
+    for (const rel of Object.keys(extra)) if (rel.endsWith('tr')) await chmod(join(repo, rel), 0o755);
+    gitUnder(homeEnv(home), repo, 'add', '-A');
+    gitUnder(homeEnv(home), repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
+    return { home, repo, head: gitUnder(homeEnv(home), repo, 'rev-parse', 'HEAD').trim(), readEnv: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') } };
   }
 
-  it('stays on: a file whose time stamp changed and whose content did not is not counted (controls: plain git agrees, and git with the filter off reports it)', async () => {
-    const { home, repo, head, readEnv } = await filteredRepo();
-    await touch(join(repo, 'a.bin'));
-    expect(gitIn(home, repo, '--no-optional-locks', 'status', '--porcelain')).toBe('');
-    expect(gitIn(home, repo, '--no-optional-locks', ...FILTER_OFF, 'status', '--porcelain')).toBe(' M a.bin\n');
+  const notCompared = (head: string, count: number): GitRead => ({ git: { commit: head, branch: 'main', dirty: null, changedFiles: null }, reason: 'filters', notCompared: count });
 
-    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: false, changedFiles: 0 } });
+  /** A program named `tr` that leaves `marker` and then runs the real one. */
+  const plantedTr = (marker: string): string => `#!/bin/sh\ntouch "${marker}"\nexec /usr/bin/tr "$@"\n`;
+
+  it.each([
+    ['`.`', 'tr', (_repo: string) => '.'],
+    ['a relative entry `bin`', 'bin/tr', (_repo: string) => 'bin'],
+    ['the absolute entry node_modules/.bin of the project (npx, pnpm exec)', 'node_modules/.bin/tr', (repo: string) => join(repo, 'node_modules', '.bin')],
+  ])(
+    'a global filter named by a bare program name never runs a program the project plants on the PATH entry %s (controls: plain git runs it; under the PATH gitEnvFor gives, plain git with the filter on does not)',
+    async (_name, plantAt, entryOf) => {
+      const marker = join(await realpath(await makeTempDir('sj-prov-planted-')), 'ran');
+      const { home, repo, head, readEnv } = await filteredRepo({ [plantAt]: plantedTr(marker) });
+      const path = `${entryOf(repo)}${delimiter}${process.env.PATH ?? ''}`;
+      await touch(join(repo, 'a.bin'));
+      gitUnder(homeEnv(home, path), repo, '--no-optional-locks', 'status', '--porcelain');
+      expect(existsSync(marker)).toBe(true);
+      await rm(marker);
+      await touch(join(repo, 'a.bin'));
+      expect(gitUnder(gitEnvFor(homeEnv(home, path), repo), repo, '--no-optional-locks', 'status', '--porcelain')).toBe('');
+      expect(existsSync(marker)).toBe(false);
+      await touch(join(repo, 'a.bin'));
+
+      expect(await readRunGit(repo, { env: { ...readEnv, PATH: path } })).toEqual(notCompared(head, 1));
+      expect(existsSync(marker)).toBe(false);
+    },
+  );
+
+  it('a global git-lfs filter is never started, so an lfs.extension command of the repository config never runs (control: plain git starts both)', async () => {
+    // a stand-in for git-lfs (the real one is not installed here): its clean runs what lfs.extension.probe.clean of the config names,
+    // as git-lfs runs its extensions, and leaves a marker of its own. It lives outside the project, as an installed git-lfs does.
+    const side = await realpath(await makeTempDir('sj-prov-lfs-'));
+    const lfsRan = join(side, 'lfs-ran');
+    const extensionRan = join(side, 'extension-ran');
+    await mkdir(join(side, 'bin'));
+    await writeFile(join(side, 'bin', 'git-lfs'), `#!/bin/sh\ntouch "${lfsRan}"\next=$(git config --get lfs.extension.probe.clean)\nif [ -n "$ext" ]; then sh -c "$ext"; fi\nexec tr a-z A-Z\n`);
+    await chmod(join(side, 'bin', 'git-lfs'), 0o755);
+    const path = `${join(side, 'bin')}${delimiter}${process.env.PATH ?? ''}`;
+    const home = await realpath(await makeTempDir('sj-prov-lfs-home-'));
+    await writeFile(join(home, '.gitconfig'), '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\trequired = true\n');
+    const repo = await realpath(await makeTempDir('sj-prov-lfs-repo-'));
+    gitUnder(homeEnv(home, path), repo, 'init', '-q', '-b', 'main');
+    writeFiles(repo, { '.gitattributes': '*.bin filter=lfs\n', 'a.bin': 'hello\n' });
+    gitUnder(homeEnv(home, path), repo, 'add', '-A');
+    gitUnder(homeEnv(home, path), repo, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
+    const head = gitUnder(homeEnv(home, path), repo, 'rev-parse', 'HEAD').trim();
+    git(repo, 'config', 'lfs.extension.probe.clean', `touch "${extensionRan}"`);
+    git(repo, 'config', 'lfs.extension.probe.priority', '0');
+    await rm(lfsRan, { force: true });
+    await touch(join(repo, 'a.bin'));
+    gitUnder(homeEnv(home, path), repo, '--no-optional-locks', 'status', '--porcelain');
+    expect([existsSync(lfsRan), existsSync(extensionRan)]).toEqual([true, true]);
+    await rm(lfsRan);
+    await rm(extensionRan);
+    await touch(join(repo, 'a.bin'));
+
+    expect(await readRunGit(repo, { env: { PATH: path, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') } })).toEqual(notCompared(head, 1));
+    expect([existsSync(lfsRan), existsSync(extensionRan)]).toEqual([false, false]);
   });
 
-  it('stays on while a filter of the repository itself is switched off: only the edit counts, and the local filter is not run (control: a plain `git status` runs it)', async () => {
-    const { home, repo, head, readEnv } = await filteredRepo({ 'b.txt': 'one\n' }, '*.bin filter=upper\n*.txt filter=evil\n');
-    const marker = join(await realpath(await makeTempDir('sj-prov-global-marker-')), 'ran');
-    gitIn(home, repo, 'config', 'filter.evil.clean', await script(`touch "${marker}"\ncat`));
+  it('a fresh checkout whose filter is in the repository config (the local scope `git lfs install --local` writes) reads dirty null with reason filters (controls: plain git reads it clean, and with the filter off changed)', async () => {
+    const { home, repo, head, readEnv } = await filteredRepo({}, true);
+    await touch(join(repo, 'a.bin'));
+    expect(gitUnder(homeEnv(home), repo, '--no-optional-locks', 'status', '--porcelain')).toBe('');
+    expect(gitUnder(homeEnv(home), repo, '--no-optional-locks', ...FILTER_OFF, 'status', '--porcelain')).toBe(' M a.bin\n');
+
+    expect(await readRunGit(repo, { env: readEnv })).toEqual(notCompared(head, 1));
+  });
+
+  it('a real edit beside two filtered files reads dirty with only the edit counted, and says two were not compared', async () => {
+    const { repo, head, readEnv } = await filteredRepo({ 'b.txt': 'one\n', 'c.bin': 'world\n' });
     // the same length and a time stamp git has not seen: `status` hashes the file only then (a file of another size is changed at sight)
     writeFiles(repo, { 'b.txt': 'two\n' });
     await touch(join(repo, 'b.txt'));
     await touch(join(repo, 'a.bin'));
-    gitIn(home, repo, '--no-optional-locks', 'status', '--porcelain');
-    expect(existsSync(marker)).toBe(true);
-    await rm(marker);
+    await touch(join(repo, 'c.bin'));
 
-    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 } });
-    expect(existsSync(marker)).toBe(false);
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 }, notCompared: 2 });
   });
 
-  it('is switched off when the repository sets another key of the same filter: its config can name a command for it', async () => {
+  it('a staged change of a filtered file and an untracked filtered file are counted: neither needs a filter to compare', async () => {
     const { home, repo, head, readEnv } = await filteredRepo();
-    const marker = join(await realpath(await makeTempDir('sj-prov-global-marker-')), 'ran');
-    gitIn(home, repo, 'config', 'filter.upper.clean', await script(`touch "${marker}"\ncat`));
-    writeFiles(repo, { 'a.bin': 'jello\n' });
+    writeFiles(repo, { 'a.bin': 'jello\n', 'new.bin': 'new\n' });
+    gitUnder(homeEnv(home), repo, 'add', 'a.bin');
     await touch(join(repo, 'a.bin'));
-    gitIn(home, repo, '--no-optional-locks', 'status', '--porcelain');
-    expect(existsSync(marker)).toBe(true);
-    await rm(marker);
 
-    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 } });
-    expect(existsSync(marker)).toBe(false);
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 2 } });
+  });
+
+  it('a filtered file in an ignored path that reads modified is not counted either: both it and the one outside are not compared', async () => {
+    const { repo, head, readEnv } = await filteredRepo({ '.smokejumper/cache/a.bin': 'cached\n' });
+    // both get a new time stamp: a file written in the second of the commit is read again by git anyway (racily clean)
+    await touch(join(repo, '.smokejumper/cache/a.bin'));
+    await touch(join(repo, 'a.bin'));
+
+    expect(await readRunGit(repo, { env: readEnv, ignore: ['.smokejumper/cache'] })).toEqual(notCompared(head, 2));
+  });
+
+  it('reads from a subfolder: the paths status gives are compared at the top of the work tree', async () => {
+    const { repo, head, readEnv } = await filteredRepo({ 'sub/keep.txt': 'k\n' });
+    await touch(join(repo, 'a.bin'));
+
+    expect(await readRunGit(join(repo, 'sub'), { env: readEnv })).toEqual(notCompared(head, 1));
   });
 });
 
@@ -757,5 +847,15 @@ describe('dirtyWarning', () => {
     [undefined, null],
   ])('dirtyWarning(%j) is %j', (state, expected) => {
     expect(dirtyWarning(state)).toBe(expected);
+  });
+
+  it.each([
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: true, changedFiles: 3 }, 2, '3 files are not committed; the report is marked dirty; 2 files use a git filter (for example git-lfs) and were not compared'],
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: true, changedFiles: 1 }, 1, '1 file is not committed; the report is marked dirty; 1 file uses a git filter (for example git-lfs) and was not compared'],
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: null, changedFiles: null }, 2, '2 files use a git filter (for example git-lfs) and were not compared; the report does not say whether the work tree is dirty'],
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: null, changedFiles: null }, 1, '1 file uses a git filter (for example git-lfs) and was not compared; the report does not say whether the work tree is dirty'],
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: null, changedFiles: null }, 0, null],
+  ])('dirtyWarning(%j, %j files not compared) is %j', (state, count, expected) => {
+    expect(dirtyWarning(state, count)).toBe(expected);
   });
 });

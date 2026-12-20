@@ -575,6 +575,12 @@ describe('the git state of the working tree a run read (D346)', () => {
     expect(StrictSchema.safeParse(report).success).toBe(true);
   });
 
+  it('writes the reason filters for a commit whose only modified files use a git filter and were not compared, and the strict schema keeps it', () => {
+    const report = build({ git: { commit: COMMIT, branch: 'main', dirty: null, changedFiles: null }, gitReason: 'filters' });
+    expect(report.run.gitReason).toBe('filters');
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
   it('writes a dirty count with no reason', () => {
     const report = build({ git: dirtyGit });
     expect(report.run.git).toEqual(dirtyGit);

@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, chmodSync, existsSync, rmSync, utimesSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getChangedFiles } from '../src/git';
+import { gitEnvFor } from '@smokejumper/spec';
+import { collectChanges, getChangedFiles } from '../src/git';
 import { listProjectFiles } from '../src/graph';
 import { commitAll, git, initRepo, makeTempDir, removeTempDirs, scrubGitEnv, writeFile } from './helpers';
 
@@ -116,7 +117,7 @@ describe.skipIf(!POSIX)('a command named in the config of the repository', () =>
     expect(existsSync(marker)).toBe(false);
   });
 
-  it('a filter of the repository is not run by the changed-file list (control: a plain `git diff HEAD` hashes the edited file through it)', async () => {
+  it('a filter of the repository is not run by the changed-file list, and the file it covers is named as not compared (control: a plain `git diff HEAD` hashes the edited file through it)', async () => {
     const dir = makeTempDir('sj-impact-filter-');
     initRepo(dir);
     writeFile(dir, '.gitattributes', '* filter=probe\n');
@@ -132,7 +133,7 @@ describe.skipIf(!POSIX)('a command named in the config of the repository', () =>
     expect(existsSync(marker)).toBe(true);
     rmSync(marker);
 
-    expect(await getChangedFiles(dir, 'HEAD')).toEqual([{ path: 'a.txt', status: 'M' }]);
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.txt'] });
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -230,9 +231,10 @@ describe.skipIf(!POSIX)('a filter named in the config of a submodule', () => {
   });
 });
 
-describe.skipIf(!POSIX)('a filter that the user installed in the global config', () => {
+describe.skipIf(!POSIX)('a filter of any config', () => {
   // `tr` stands for git-lfs: the clean filter turns the file into what the repository stores, so an unedited file whose time stamp
-  // changed hashes to the stored blob only through the filter. Switched off, git hashes the raw file and reports a change.
+  // changed hashes to the stored blob only through the filter. Every filter is switched off, so such a file cannot be compared: it is
+  // left out of the change set and named in `notCompared` (D346 (6)). The bare name `tr` is looked up on PATH, as `git-lfs` is.
   const UPPER = '[filter "upper"]\n\tclean = tr a-z A-Z\n\tsmudge = tr A-Z a-z\n';
   const FILTER_OFF = ['clean', 'smudge', 'process'].flatMap((key) => ['-c', `filter.upper.${key}=`]);
   let stamp = 0;
@@ -244,62 +246,153 @@ describe.skipIf(!POSIX)('a filter that the user installed in the global config',
     utimesSync(file, time, time);
   }
 
-  /** A git that reads the global config of `home`, and nothing else the developer has. */
-  function gitIn(home: string, cwd: string, ...args: string[]): string {
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_TERMINAL_PROMPT: '0' };
+  /** The environment of a git that reads the global config of `home`, and nothing else the developer has. */
+  function homeEnv(home: string, path = process.env.PATH): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: path, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg'), GIT_TERMINAL_PROMPT: '0' };
     delete env.GIT_CONFIG_GLOBAL;
-    return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    delete env.GIT_CONFIG_NOSYSTEM;
+    return env;
   }
 
-  /** A repository committed under that global config: `a.bin` goes through the filter; `extra` is what else is written before the commit. */
-  function filteredRepo(extra: Record<string, string> = {}, attributes = '*.bin filter=upper\n'): { home: string; dir: string } {
+  /** A plain git under `env` (no guards); its exit code is not what a control looks at. */
+  function plainGit(env: NodeJS.ProcessEnv, cwd: string, ...args: string[]): string {
+    try {
+      return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * A repository committed with the filter `upper` in the global config, or in the repository's own config when `local` is set:
+   * `a.bin` goes through the filter; `extra` is what else is committed (a planted program of a hostile clone is committed too).
+   * HOME is stubbed for the code under test.
+   */
+  function filteredRepo(extra: Record<string, string> = {}, local = false): { home: string; dir: string } {
     const home = makeTempDir('sj-impact-home-');
-    writeFile(home, '.gitconfig', UPPER);
+    writeFile(home, '.gitconfig', local ? '' : UPPER);
     vi.stubEnv('HOME', home);
     vi.stubEnv('XDG_CONFIG_HOME', join(home, 'xdg'));
-    const dir = makeTempDir('sj-impact-global-');
+    const dir = makeTempDir('sj-impact-filter-any-');
     initRepo(dir);
-    writeFile(dir, '.gitattributes', attributes);
+    if (local) {
+      git(dir, 'config', 'filter.upper.clean', 'tr a-z A-Z');
+      git(dir, 'config', 'filter.upper.smudge', 'tr A-Z a-z');
+    }
+    writeFile(dir, '.gitattributes', '*.bin filter=upper\n');
     writeFile(dir, 'a.bin', 'hello\n');
     for (const [rel, content] of Object.entries(extra)) writeFile(dir, rel, content);
-    gitIn(home, dir, 'add', '-A');
-    gitIn(home, dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
+    for (const rel of Object.keys(extra)) if (rel.endsWith('tr')) chmodSync(join(dir, rel), 0o755);
+    plainGit(homeEnv(home), dir, 'add', '-A');
+    plainGit(homeEnv(home), dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
     return { home, dir };
   }
 
-  it('stays on: a file whose time stamp changed and whose content did not is no change (controls: plain git agrees, and git with the filter off reports it)', async () => {
-    const { home, dir } = filteredRepo();
+  /** A program named `tr` that leaves `marker` and then runs the real one. */
+  const plantedTr = (marker: string): string => `#!/bin/sh\ntouch "${marker}"\nexec /usr/bin/tr "$@"\n`;
+
+  it.each([
+    ['`.`', 'tr', (_dir: string) => '.'],
+    ['a relative entry `bin`', 'bin/tr', (_dir: string) => 'bin'],
+    ['the absolute entry node_modules/.bin of the project (npx, pnpm exec)', 'node_modules/.bin/tr', (dir: string) => join(dir, 'node_modules', '.bin')],
+  ])(
+    'a global filter named by a bare program name never runs a program the project plants on the PATH entry %s (controls: plain git runs it; under the PATH gitEnvFor gives, plain git with the filter on does not)',
+    async (_name, plantAt, entryOf) => {
+      const marker = join(makeTempDir('sj-impact-planted-'), 'ran');
+      const { home, dir } = filteredRepo({ [plantAt]: plantedTr(marker) });
+      const path = `${entryOf(dir)}${delimiter}${process.env.PATH ?? ''}`;
+      touch(join(dir, 'a.bin'));
+      plainGit(homeEnv(home, path), dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD');
+      expect(existsSync(marker)).toBe(true);
+      rmSync(marker);
+      touch(join(dir, 'a.bin'));
+      expect(plainGit(gitEnvFor(homeEnv(home, path), dir), dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD')).toBe('');
+      expect(existsSync(marker)).toBe(false);
+      touch(join(dir, 'a.bin'));
+      vi.stubEnv('PATH', path);
+
+      expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.bin'] });
+      expect(existsSync(marker)).toBe(false);
+    },
+  );
+
+  it('a global git-lfs filter is never started, so an lfs.extension command of the repository config never runs (control: plain git starts both)', async () => {
+    // a stand-in for git-lfs (the real one is not installed here): its clean runs what lfs.extension.probe.clean of the config names,
+    // as git-lfs runs its extensions, and leaves a marker of its own. It lives outside the project, as an installed git-lfs does.
+    const side = makeTempDir('sj-impact-lfs-');
+    const lfsRan = join(side, 'lfs-ran');
+    const extensionRan = join(side, 'extension-ran');
+    writeFile(side, 'bin/git-lfs', `#!/bin/sh\ntouch "${lfsRan}"\next=$(git config --get lfs.extension.probe.clean)\nif [ -n "$ext" ]; then sh -c "$ext"; fi\nexec tr a-z A-Z\n`);
+    chmodSync(join(side, 'bin', 'git-lfs'), 0o755);
+    const path = `${join(side, 'bin')}${delimiter}${process.env.PATH ?? ''}`;
+    vi.stubEnv('PATH', path);
+    const lfs = '[filter "lfs"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\trequired = true\n';
+    const home = makeTempDir('sj-impact-home-');
+    writeFile(home, '.gitconfig', lfs);
+    vi.stubEnv('HOME', home);
+    vi.stubEnv('XDG_CONFIG_HOME', join(home, 'xdg'));
+    const dir = makeTempDir('sj-impact-lfs-repo-');
+    initRepo(dir);
+    writeFile(dir, '.gitattributes', '*.bin filter=lfs\n');
+    writeFile(dir, 'a.bin', 'hello\n');
+    plainGit(homeEnv(home, path), dir, 'add', '-A');
+    plainGit(homeEnv(home, path), dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'base');
+    git(dir, 'config', 'lfs.extension.probe.clean', `touch "${extensionRan}"`);
+    git(dir, 'config', 'lfs.extension.probe.priority', '0');
+    rmSync(lfsRan, { force: true });
     touch(join(dir, 'a.bin'));
-    expect(gitIn(home, dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD')).toBe('');
-    expect(gitIn(home, dir, '--no-optional-locks', ...FILTER_OFF, 'diff', '--name-status', 'HEAD')).toBe('M\ta.bin\n');
+    plainGit(homeEnv(home, path), dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD');
+    expect([existsSync(lfsRan), existsSync(extensionRan)]).toEqual([true, true]);
+    rmSync(lfsRan);
+    rmSync(extensionRan);
+    touch(join(dir, 'a.bin'));
+
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.bin'] });
+    expect([existsSync(lfsRan), existsSync(extensionRan)]).toEqual([false, false]);
+  });
+
+  it('a filter of the repository config (the local scope `git lfs install --local` writes) leaves a touched file of a fresh checkout out, not changed (controls: plain git reads it clean, and with the filter off changed)', async () => {
+    const { home, dir } = filteredRepo({}, true);
+    touch(join(dir, 'a.bin'));
+    expect(plainGit(homeEnv(home), dir, '--no-optional-locks', 'diff', '--name-status', 'HEAD')).toBe('');
+    expect(plainGit(homeEnv(home), dir, '--no-optional-locks', ...FILTER_OFF, 'diff', '--name-status', 'HEAD')).toBe('M\ta.bin\n');
 
     expect(await getChangedFiles(dir, 'HEAD')).toEqual([]);
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [], notCompared: ['a.bin'] });
   });
 
-  it('stays on while a filter of the repository itself is switched off: only the edit counts, and the local filter is not run (control: a plain `git diff HEAD` runs it)', async () => {
-    const { home, dir } = filteredRepo({ 'b.txt': 'one\n' }, '*.bin filter=upper\n*.txt filter=evil\n');
-    const { script, marker } = markerFilter();
-    gitIn(home, dir, 'config', 'filter.evil.clean', script);
+  it('a real edit beside a filtered file is the one change, and the filtered file is named as not compared', async () => {
+    const { dir } = filteredRepo({ 'b.txt': 'one\n' });
     writeFile(dir, 'b.txt', 'edited, and longer\n');
     touch(join(dir, 'a.bin'));
-    gitIn(home, dir, '--no-optional-locks', 'diff', 'HEAD');
-    expect(existsSync(marker)).toBe(true);
-    rmSync(marker);
 
-    expect(await getChangedFiles(dir, 'HEAD')).toEqual([{ path: 'b.txt', status: 'M' }]);
-    expect(existsSync(marker)).toBe(false);
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'b.txt', status: 'M' }], notCompared: ['a.bin'] });
   });
 
-  it('is switched off when the repository sets another key of the same filter: its config can name a command for it', async () => {
+  it('a staged change of a filtered file is compared, because the index and HEAD hold stored blobs', async () => {
     const { home, dir } = filteredRepo();
-    const { script, marker } = markerFilter();
-    gitIn(home, dir, 'config', 'filter.upper.clean', script);
-    writeFile(dir, 'a.bin', 'edited, and longer\n');
-    gitIn(home, dir, '--no-optional-locks', 'diff', 'HEAD');
-    expect(existsSync(marker)).toBe(true);
-    rmSync(marker);
+    writeFile(dir, 'a.bin', 'jello\n');
+    plainGit(homeEnv(home), dir, 'add', 'a.bin');
+    touch(join(dir, 'a.bin'));
 
-    expect(await getChangedFiles(dir, 'HEAD')).toEqual([{ path: 'a.bin', status: 'M' }]);
-    expect(existsSync(marker)).toBe(false);
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'a.bin', status: 'M' }], notCompared: [] });
+  });
+
+  it('a filtered file changed in the committed range stays in the change set, and is not named as not compared', async () => {
+    const { home, dir } = filteredRepo();
+    git(dir, 'branch', 'base');
+    writeFile(dir, 'a.bin', 'jello\n');
+    plainGit(homeEnv(home), dir, 'add', 'a.bin');
+    plainGit(homeEnv(home), dir, '-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'next');
+    touch(join(dir, 'a.bin'));
+
+    expect(await collectChanges(dir, 'base')).toMatchObject({ files: [{ path: 'a.bin', status: 'M' }], notCompared: [] });
+  });
+
+  it('a deleted filtered file is a change: a deletion needs no filter', async () => {
+    const { dir } = filteredRepo();
+    rmSync(join(dir, 'a.bin'));
+
+    expect(await collectChanges(dir, 'HEAD')).toMatchObject({ files: [{ path: 'a.bin', status: 'D' }], notCompared: [] });
   });
 });

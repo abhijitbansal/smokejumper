@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
-import { FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
+import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterDriverPathsOf, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
 import type { ChangedFile } from './types';
 
 // Plumbing flags left out of error messages so they read like the command a person would type.
-const OUTPUT_FLAGS = new Set(['-z', '--no-color', '--no-ext-diff', '--no-relative', '--ignore-submodules=dirty', '--end-of-options', '--']);
+const OUTPUT_FLAGS = new Set(['-z', '--no-color', '--no-ext-diff', '--no-relative', '--no-renames', '--ignore-submodules=dirty', '--end-of-options', '--']);
 
 /** A git command failed (unknown base, shallow history, not a repository, git missing). */
 export class GitError extends Error {
@@ -36,25 +36,28 @@ export interface GitStart {
 /**
  * How every git of this package is started (D346 (5a), (11)): by the absolute path of the git on PATH, never by the bare name,
  * because `cwd` is the project, which may be somebody else's clone with a program named git in it; with the guards that keep a
- * repository's config from running a command (a file system monitor, a hook; `before` carries the per-repository ones, see
- * `filterGuards`); and in an environment without the variables that point git at another repository. Null when no absolute entry of
- * PATH holds a git.
+ * repository's config from running a command (a file system monitor, a hook; `before` carries the filter switches, see
+ * `filterGuards`); and in an environment without the variables that point git at another repository, whose PATH holds no entry in
+ * `cwd`. Null when no absolute entry of PATH outside `cwd` holds a git.
  */
 export function guardedGit(cwd: string, args: readonly string[], before: readonly string[] = []): GitStart | null {
-  const env = gitEnvFor(process.env);
+  const env = gitEnvFor(process.env, cwd);
   const file = findGit(env, cwd);
   return file === null ? null : { file, args: [...GIT_GUARDS, ...before, ...args], env };
 }
 
-/** Runs git in `cwd` and resolves with stdout; rejects with GitError. Never prompts. `before` goes in front of the subcommand. */
-export function runGit(cwd: string, args: readonly string[], before: readonly string[] = []): Promise<string> {
+/**
+ * Runs git in `cwd` and resolves with stdout; rejects with GitError. Never prompts. `before` goes in front of the subcommand; `input`
+ * is written to its standard input.
+ */
+export function runGit(cwd: string, args: readonly string[], before: readonly string[] = [], input?: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const start = guardedGit(cwd, args, before);
     if (start === null) {
       reject(new GitError(args, 'no git program found in an absolute entry of PATH', null));
       return;
     }
-    execFile(
+    const child = execFile(
       start.file,
       start.args,
       {
@@ -73,13 +76,25 @@ export function runGit(cwd: string, args: readonly string[], before: readonly st
         reject(new GitError(args, stderr || error.message, exitCode));
       },
     );
+    // a git that exits before it reads its input fails in the callback above; the broken pipe is not a second failure
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(input);
   });
 }
 
 /**
- * The `-c` flags that switch off every filter command (`filter.<name>.clean`, `smudge`, `process`) of the repository's config, for the
- * calls that compare the work tree with the index: `git diff HEAD` hashes a file whose stat changed, through its clean filter, which
- * is a command (D346 (11), measured). A name that cannot be passed with `-c` is a git error.
+ * Of `paths` (repository-relative), the ones a `filter` attribute covers: one `check-attr` call, which starts no command. Empty
+ * without a call when `paths` is.
+ */
+async function filteredPaths(gitRoot: string, paths: readonly string[], off: readonly string[]): Promise<Set<string>> {
+  if (paths.length === 0) return new Set();
+  return new Set(filterDriverPathsOf(await runGit(gitRoot, FILTER_ATTR_ARGS, off, `${paths.join('\0')}\0`)));
+}
+
+/**
+ * The `-c` flags that switch off every filter command (`filter.<name>.clean`, `smudge`, `process`) of every config, for the calls
+ * that compare the work tree with the index: `git diff HEAD` hashes a file whose stat changed, through its clean filter, which is a
+ * command (D346 (6), (11), measured). A name that cannot be passed with `-c` is a git error.
  */
 async function filterGuards(gitRoot: string): Promise<string[]> {
   let listed: string;
@@ -99,13 +114,18 @@ async function filterGuards(gitRoot: string): Promise<string[]> {
 // (diff.relative, color.diff, diff.external), and --end-of-options so a ref that starts
 // with "-" is read as a revision, never as an option. --ignore-submodules=dirty: the work-tree diff would otherwise start a git
 // inside each checked-out submodule to look for edits, and that git reads the config of the submodule (`.git/modules/<name>/config`),
-// whose filters (`filterGuards` knows only the names of the repository) are commands (D346 (11)). A submodule counts by the commit it
+// whose filters (`filterGuards` knows only the names the configs of the repository define) are commands (D346 (11)). A submodule counts by the commit it
 // is at, as in the provenance read (D346 (3b)); an edit inside its own folder does not.
 const DIFF = ['diff', '--name-status', '-z', '-M', '--no-color', '--no-ext-diff', '--no-relative', '--ignore-submodules=dirty', '--end-of-options'];
+// The paths whose index entry differs from a commit: it reads no work-tree file, so no filter is in the way. No rename pairs, so both
+// sides of a staged rename are named.
+const STAGED = ['diff', '--cached', '--name-only', '-z', '--no-renames', '--no-color', '--no-ext-diff', '--no-relative', '--ignore-submodules=dirty', '--end-of-options'];
 
 interface DiffEntry {
   status: ChangedFile['status'];
   path: string;
+  /** The letter git gave: `M` alone is a modification of the content, which a filter may stand between. */
+  letter: string;
 }
 
 /** Parses `git diff --name-status -z` output. A rename is D old + A new; a copy is A new. */
@@ -122,16 +142,16 @@ function parseNameStatus(out: string, renames: Map<string, string>): DiffEntry[]
       const to = parts[i++];
       if (from === undefined || to === undefined) break;
       if (letter === 'R') {
-        entries.push({ status: 'D', path: from });
+        entries.push({ status: 'D', path: from, letter });
         renames.set(from, to);
       }
-      entries.push({ status: 'A', path: to });
+      entries.push({ status: 'A', path: to, letter });
       continue;
     }
     const path = parts[i++];
     if (path === undefined) break;
     // T (type change), U (unmerged) and anything unknown count as modified.
-    entries.push({ status: letter === 'A' ? 'A' : letter === 'D' ? 'D' : 'M', path });
+    entries.push({ status: letter === 'A' ? 'A' : letter === 'D' ? 'D' : 'M', path, letter: letter ?? '' });
   }
   return entries;
 }
@@ -140,6 +160,11 @@ export interface ChangeSet {
   files: ChangedFile[];
   /** Rename source -> rename target, as git detected them (repo-root-relative). */
   renames: Map<string, string>;
+  /**
+   * Files a git filter covers that read modified in the work tree and nowhere else, left out of `files` because with every filter
+   * off they cannot be compared (D346 (6)); repo-root-relative, sorted.
+   */
+  notCompared: string[];
 }
 
 /**
@@ -166,20 +191,34 @@ export async function collectChanges(
       cwd: opts.untrackedFrom ?? gitRoot,
       args: ['ls-files', '-z', '--others', '--exclude-standard', '--full-name', '--', opts.untrackedFrom === undefined ? ':/' : '.'],
     });
+    // the staged paths: the index and HEAD hold stored blobs, so a staged change is compared without a filter
+    commands.push({ cwd: gitRoot, args: [...STAGED, 'HEAD', '--'] });
   }
-  const [committed = '', tracked = '', untracked = ''] = await Promise.all(commands.map(({ cwd, args }) => runGit(cwd, args, off)));
+  const [committed = '', tracked = '', untracked = '', stagedOut = ''] = await Promise.all(commands.map(({ cwd, args }) => runGit(cwd, args, off)));
 
   const renames = new Map<string, string>();
-  const entries = [...parseNameStatus(committed, renames), ...parseNameStatus(tracked, renames)];
-  for (const path of untracked.split('\0')) if (path !== '') entries.push({ status: 'A', path });
+  const staged = new Set(stagedOut.split('\0').filter((path) => path !== ''));
+  const workTree = parseNameStatus(tracked, renames);
+  // A file a filter covers that reads modified only in the work tree is not compared: with the filter off, git hashed the raw file.
+  // A deletion, a type change, a staged change and an untracked file need no filter (D346 (6)).
+  const filtered = await filteredPaths(
+    gitRoot,
+    workTree.filter((entry) => entry.letter === 'M' && !staged.has(entry.path)).map((entry) => entry.path),
+    off,
+  );
+  const entries = [...parseNameStatus(committed, renames), ...workTree.filter((entry) => !filtered.has(entry.path))];
+  for (const path of untracked.split('\0')) if (path !== '') entries.push({ status: 'A', path, letter: 'A' });
 
   // Last status wins, except a delete followed by an add of the same path, which is a modification.
   const byPath = new Map<string, ChangedFile['status']>();
   for (const { status, path } of entries) {
     byPath.set(path, byPath.get(path) === 'D' && status === 'A' ? 'M' : status);
   }
-  const files = [...byPath].map(([path, status]) => ({ path, status })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { files, renames };
+  const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  const files = [...byPath].map(([path, status]) => ({ path, status })).sort((a, b) => byName(a.path, b.path));
+  // a filtered file that the committed range changed is still in the set, and so was compared
+  const notCompared = [...filtered].filter((path) => !byPath.has(path)).sort(byName);
+  return { files, renames, notCompared };
 }
 
 /**

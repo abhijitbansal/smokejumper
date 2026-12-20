@@ -73,13 +73,13 @@ describe('gitEnvFor', () => {
   it.each(DROPPED)('drops %s, in any case, and nothing else of the environment', (name) => {
     const caller = { PATH: '/usr/bin', HOME: '/home/example', [name]: 'x', [name.toLowerCase()]: 'y' };
 
-    expect(gitEnvFor(caller)).toEqual({ PATH: '/usr/bin', HOME: '/home/example', ...SET_BY_US });
+    expect(gitEnvFor(caller, '/work')).toEqual({ PATH: '/usr/bin', HOME: '/home/example', ...SET_BY_US });
   });
 
   it('keeps GIT_CEILING_DIRECTORIES and GIT_DISCOVERY_ACROSS_FILESYSTEM (the caller asks git where to look), and sets its own three', () => {
     const caller = { GIT_CEILING_DIRECTORIES: '/a', GIT_DISCOVERY_ACROSS_FILESYSTEM: '1', GIT_NO_LAZY_FETCH: '0', GIT_OPTIONAL_LOCKS: '1' };
 
-    expect(gitEnvFor(caller)).toEqual({ GIT_CEILING_DIRECTORIES: '/a', GIT_DISCOVERY_ACROSS_FILESYSTEM: '1', ...SET_BY_US });
+    expect(gitEnvFor(caller, '/work')).toEqual({ GIT_CEILING_DIRECTORIES: '/a', GIT_DISCOVERY_ACROSS_FILESYSTEM: '1', ...SET_BY_US });
   });
 });
 
