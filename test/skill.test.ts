@@ -901,16 +901,25 @@ describe('the skill asks before the first run whether to draft specs for routes 
   });
 
   // S1 of the security review after Task 17: one message holds two questions, so a bare yes must not count as a yes to both
-  it('reads a reply that does not name both questions as a yes to the review only, and asks for drafting once more', () => {
-    const rule = 'A reply that does not name both questions, such as "yes", "ok" or "go ahead", is a yes to the review only: drafting stays off until the user names it, and you ask the drafting question once more, alone, in your next message.';
+  it('never widens consent: a reply is a yes only to what it names, a bare yes is a yes to nothing and is asked about once, and a drafting-only reply is not a review yes', () => {
+    const named = 'A reply counts as a yes only to the question or questions it names.';
+    const bare = 'A bare yes with no subject ("yes", "ok", "go ahead") is a yes to nothing that sends pages to the model: ask once, alone, in your next message, which one they meant (the review, drafting, or both).';
+    const draftOnly = 'A reply such as "yes, draft the specs" is a yes to drafting only: the review stays unanswered, and no page goes to the model for it until the user says yes to it.';
+    const notNo = 'A bare yes is not a no, so "no answer is a no" does not apply to it.';
     expect(before.length, 'positive control: the paragraph was found').toBeGreaterThan(0);
-    expect(before, 'positive control: the two-answers sentence stands').toContain('A yes to the review is not a yes to drafting');
-    expect(before).toContain(rule);
-    // the rule sits right after the two-answers sentence and before the pointer to the rules for a yes
-    expect(before.indexOf(rule)).toBeGreaterThan(before.indexOf('A yes to the review is not a yes to drafting'));
-    expect(before.indexOf(rule)).toBeLessThan(before.indexOf('The rules for a yes apply to both'));
-    // a bare yes is not a no, so the drafting question is not lost to "does not ask again after a no"
-    expect(before).toMatch(/does not ask again in the same conversation after a no/);
+    expect(before, 'positive control: the two-answers sentence stands').toContain('A yes to the review is not a yes to drafting, and a yes to drafting is not a yes to the review.');
+    for (const sentence of [named, bare, draftOnly, notNo]) expect(before, sentence).toContain(sentence);
+    // the old rule, which made a reply that names one question a yes to the review, is gone
+    expect(before).not.toContain('is a yes to the review only');
+    expect(before).not.toContain('does not name both questions');
+    // the rules sit right after the two-answers sentence, in this order, before the pointer to the rules for a yes
+    const at = [named, bare, draftOnly, notNo].map((s) => before.indexOf(s));
+    expect(at[0]).toBeGreaterThan(before.indexOf('A yes to the review is not a yes to drafting'));
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(at[3]).toBeLessThan(before.indexOf('The rules for a yes apply to both'));
+    // a drafting-only reply is not a review yes, and a bare yes triggers one re-ask
+    expect(before).toMatch(/"yes, draft the specs"[^\n]*drafting only[^\n]*review stays unanswered/);
+    expect(before).toMatch(/bare yes[^\n]*yes to nothing that sends pages to the model[^\n]*ask once, alone[^\n]*which one they meant/);
   });
 
   // S2: with no spec and no listed route, the yes covers reading the router source only; the concrete list gets its own yes
@@ -920,6 +929,8 @@ describe('the skill asks before the first run whether to draft specs for routes 
     expect(noSpec).toContain('Read your router source and draft specs for the routes I find? I show you the list of routes first, and no page is read or sent until you say yes to that list.');
     expect(noSpec).not.toContain('Draft specs for the routes I find in your router source now?');
     expect(noSpec).toMatch(/yes to that question covers reading the router source only/);
+    // the instruction to the agent: no yes to the concrete list, nothing is packed
+    expect(noSpec).toMatch(/get the user's yes to that concrete list[^\n]*before you run `plan --pack`[^\n]*nothing is packed/);
     // the anonymous question for listed routes is unchanged
     expect(before).toContain('N routes have no spec. Draft specs for them now?');
   });
