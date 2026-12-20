@@ -112,12 +112,81 @@ describe('an index bit that hides an edit from status', () => {
     expect(await readRunGit(repo, { env })).toEqual(dirtyOf(head, 1));
   });
 
-  it('a file with the bit that was removed from the folder is not a hidden edit (assume-unchanged, file gone)', async () => {
-    const { repo, head } = await cleanRepo({ 'gone.txt': 'g\n' });
-    git(repo, 'update-index', '--skip-worktree', 'gone.txt');
-    await rm(join(repo, 'gone.txt'));
+  describe('a flagged entry whose file was removed (D346 (3a))', () => {
+    it('skip-worktree, in a folder that is not a sparse checkout, is a hidden deletion: unknown', async () => {
+      const { repo, head } = await cleanRepo({ 'gone.txt': 'g\n' });
+      git(repo, 'update-index', '--skip-worktree', 'gone.txt');
+      await rm(join(repo, 'gone.txt'));
 
-    expect(await readRunGit(repo, { env })).toEqual(cleanOf(head));
+      // control: nothing says this is a sparse checkout, and status does not report the deletion
+      expect(git(repo, 'config', '--bool', '--default', 'false', 'core.sparseCheckout')).toBe('false\n');
+      expect(git(repo, 'ls-files', '-v', '--', 'gone.txt')).toBe('S gone.txt\n');
+      expect(git(repo, 'status', '--porcelain')).toBe('');
+      expect(await readRunGit(repo, { env })).toEqual(unknown(head, 'index-flags'));
+    });
+
+    it('assume-unchanged is a hidden deletion: git never removes such a file, so a missing one was deleted by hand', async () => {
+      const { repo, head } = await cleanRepo({ 'gone.txt': 'g\n' });
+      await rm(join(repo, 'gone.txt'));
+      // control: without the bit the deletion is one changed file
+      expect(git(repo, 'status', '--porcelain')).toBe(' D gone.txt\n');
+      expect(await readRunGit(repo, { env })).toEqual(dirtyOf(head, 1));
+
+      git(repo, 'update-index', '--assume-unchanged', 'gone.txt');
+      expect(git(repo, 'ls-files', '-v', '--', 'gone.txt')).toBe('h gone.txt\n');
+      expect(git(repo, 'status', '--porcelain')).toBe('');
+      expect(await readRunGit(repo, { env })).toEqual(unknown(head, 'index-flags'));
+    });
+
+    it('with core.ignoreStat on, a deleted tracked file is unknown: git add marked every file assume-unchanged', async () => {
+      const repo = await realpath(await makeTempDir('sj-prov-ignorestat-'));
+      git(repo, 'init', '-q', '-b', 'main');
+      git(repo, 'config', 'core.ignoreStat', 'true');
+      writeFiles(repo, { 'tracked.txt': 'one\n' });
+      commitAll(repo, 'base');
+      const head = git(repo, 'rev-parse', 'HEAD').trim();
+      await rm(join(repo, 'tracked.txt'));
+
+      // control: git marked the file itself, and does not report the deletion
+      expect(git(repo, 'ls-files', '-v')).toBe('h tracked.txt\n');
+      expect(git(repo, 'status', '--porcelain')).toBe('');
+      expect(await readRunGit(repo, { env })).toEqual(unknown(head, 'index-flags'));
+
+      // control: the same deletion with the bit cleared is one changed file
+      git(repo, 'update-index', '--no-assume-unchanged', 'tracked.txt');
+      expect(git(repo, 'status', '--porcelain')).toBe(' D tracked.txt\n');
+      expect(await readRunGit(repo, { env })).toEqual(dirtyOf(head, 1));
+    });
+
+    it('assume-unchanged in a sparse checkout, for an entry outside the cone, is unknown too (the lower-case tag counts whether the file is there or not)', async () => {
+      const { repo, head } = await cleanRepo({ 'a/x.txt': 'x\n', 'b/y.txt': 'y\n' });
+      git(repo, 'sparse-checkout', 'set', '--cone', 'a');
+      expect(git(repo, 'config', '--bool', 'core.sparseCheckout')).toBe('true\n');
+      expect(await readRunGit(repo, { env })).toEqual(cleanOf(head));
+
+      git(repo, 'update-index', '--assume-unchanged', 'b/y.txt');
+      // both bits: the tag is the lower-case one of the skip-worktree tag
+      expect(git(repo, 'ls-files', '-v', '--', 'b/y.txt')).toBe('s b/y.txt\n');
+      expect(existsSync(join(repo, 'b', 'y.txt'))).toBe(false);
+      expect(await readRunGit(repo, { env })).toEqual(unknown(head, 'index-flags'));
+    });
+
+    // POSIX only, and not as root: a folder nobody may search
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a file that cannot be looked at (not ENOENT) is not taken for gone, also in a sparse checkout', async () => {
+      const { repo, head } = await cleanRepo({ 'a/x.txt': 'x\n', 'locked/f.txt': 'f\n' });
+      git(repo, 'sparse-checkout', 'set', '--cone', 'a');
+      expect(git(repo, 'ls-files', '-v', '--', 'locked/f.txt')).toBe('S locked/f.txt\n');
+      // control: with the folder gone, a sparse checkout is clean
+      expect(await readRunGit(repo, { env })).toEqual(cleanOf(head));
+
+      await mkdir(join(repo, 'locked'));
+      await chmod(join(repo, 'locked'), 0o000);
+      try {
+        expect(await readRunGit(repo, { env })).toEqual(unknown(head, 'index-flags'));
+      } finally {
+        await chmod(join(repo, 'locked'), 0o755);
+      }
+    });
   });
 
   it('a tree whose files carry no bit is read as before, edits counted (control for every row above)', async () => {
@@ -155,6 +224,31 @@ describe('an index bit that hides an edit from status', () => {
       const bin = await binWith(forwarding('    exec /bin/sleep 30'));
 
       expect(await readRunGit(repo, { env: { ...env, PATH: bin }, statusTimeoutMs: 200 })).toEqual(unknown(head, 'timeout'));
+    });
+
+    /** a `git` that answers the read of core.sparseCheckout with `onRead`, and forwards every other call */
+    const forwardingSparseRead = (onRead: string): string =>
+      `for a in "$@"; do\n  if [ "$a" = core.sparseCheckout ]; then\n${onRead}\n  fi\ndone\nexec "${realGit()}" "$@"`;
+
+    it.skipIf(skip)('a read of core.sparseCheckout that fails keeps the commit and gives reason error', async () => {
+      const { repo, head } = await cleanRepo();
+      const bin = await binWith(forwardingSparseRead('    exit 3'));
+
+      expect(await readRunGit(repo, { env: { ...env, PATH: bin } })).toEqual(unknown(head, 'error'));
+    });
+
+    it.skipIf(skip)('a read of core.sparseCheckout that does not answer in time keeps the commit and gives reason timeout', async () => {
+      const { repo, head } = await cleanRepo();
+      const bin = await binWith(forwardingSparseRead('    exec /bin/sleep 30'));
+
+      expect(await readRunGit(repo, { env: { ...env, PATH: bin }, timeoutMs: 1_000 })).toEqual(unknown(head, 'timeout'));
+    });
+
+    it.skipIf(skip)('a read of core.sparseCheckout that says "not set" (exit 1) is not a failure (control for the two rows above)', async () => {
+      const { repo, head } = await cleanRepo();
+      const bin = await binWith(forwardingSparseRead('    exit 1'));
+
+      expect(await readRunGit(repo, { env: { ...env, PATH: bin } })).toEqual(cleanOf(head));
     });
 
     it.skipIf(skip)('a listing that fails keeps the commit and gives reason error', async () => {

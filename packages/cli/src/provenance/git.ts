@@ -121,7 +121,7 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const env = gitEnvFor(opts.env);
   const readMs = opts.timeoutMs ?? READ_TIMEOUT_MS;
   const statusMs = opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
-  // git is started by an absolute path, never by the bare name: a program named git in `cwd` must not run (D346 (6))
+  // git is started by an absolute path, never by the bare name: a program named git in `cwd` must not run (D346 (5a))
   const gitPath = findGit(env, cwd);
   if (gitPath === null) return nothing('no-git');
   const call = (args: string[], ms = readMs): Promise<Call> => callGit(gitPath, cwd, env, args, ms);
@@ -129,11 +129,12 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const inside = await call(['rev-parse', '--is-inside-work-tree']);
   if (inside.kind !== 'ok' || inside.stdout.trim() !== 'true') return nothing(reasonOfSilence(inside, 'not-a-repo') ?? 'not-a-repo');
 
-  const [head, branchCall, filters, topCall] = await Promise.all([
+  const [head, branchCall, filters, topCall, sparseCall] = await Promise.all([
     call(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']),
     call(['symbolic-ref', '--quiet', '--short', 'HEAD']),
     call(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$']),
     call(['rev-parse', '--show-toplevel']),
+    call(['config', '--bool', 'core.sparseCheckout']),
   ]);
   const noHead = reasonOfSilence(head, 'no-commit');
   if (noHead !== null || head.kind !== 'ok') return nothing(noHead ?? 'error');
@@ -156,11 +157,15 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   if (off === null) return unknown('error');
   if (topCall.kind !== 'ok' || topCall.stdout.replace(/\n$/, '') === '') return unknown(reasonOfSilence(topCall, 'error') ?? 'error');
   const top = topCall.stdout.replace(/\n$/, '');
+  // exit 1 is "not set": not a sparse checkout
+  if (sparseCall.kind === 'timeout') return unknown('timeout');
+  if (sparseCall.kind !== 'ok' && !(sparseCall.kind === 'failed' && sparseCall.code === 1)) return unknown('error');
+  const sparse = sparseCall.kind === 'ok' && sparseCall.stdout.trim() === 'true';
 
   const ignored = (await Promise.all((opts.ignore ?? []).map((entry) => insidePath(cwd, entry)))).filter((p): p is string => p !== null);
   const counted = await countUncommitted(
     (args) => call(args, statusMs),
-    () => scanIndexFlags(gitPath, cwd, env, top, statusMs),
+    () => scanIndexFlags(gitPath, cwd, env, top, sparse, statusMs),
     off,
     ignored,
   );
@@ -171,16 +176,18 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
 type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
 
 /** The tag `ls-files -v` gives an entry that is skip-worktree (`S`), or assume-unchanged (the tag in lower case: `h`, `s`, `m`, ...). */
-const isFlaggedTag = (tag: number | undefined): boolean => tag === 0x53 || (tag !== undefined && tag >= 0x61 && tag <= 0x7a);
+const SKIP_WORKTREE_TAG = 0x53;
+const isFlaggedTag = (tag: number | undefined): boolean => tag === SKIP_WORKTREE_TAG || (tag !== undefined && tag >= 0x61 && tag <= 0x7a);
 
 /**
- * Whether the index has an entry marked assume-unchanged or skip-worktree whose file is in the work tree: `status` does not look at
- * such a file, so an edit of it reads as a clean tree (D346 (3a)). `ls-files -v -z` lists the whole index, so it is read as it comes
+ * Whether the index has an entry marked assume-unchanged or skip-worktree that hides an edit or a deletion: `status` does not look at
+ * such a file, so a change of it reads as a clean tree (D346 (3a)). `ls-files -v -z` lists the whole index, so it is read as it comes
  * and each record is looked at once, and not collected: a call may answer with 8 MiB, and an index of 200,000 files is more than that.
- * A flagged entry whose file is gone is a sparse checkout, not a hidden edit. The path is the bytes git wrote, so a name that is not
- * UTF-8 is still found. It stops at the first hidden file, and settles at its own timeout like every call.
+ * Only a skip-worktree entry whose file is gone, in a sparse checkout (`sparse`: `core.sparseCheckout`), is not a hidden change.
+ * The path is the bytes git wrote, so a name that is not UTF-8 is still found. It stops at the first hidden file, and settles at its
+ * own timeout like every call.
  */
-function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string | undefined>, top: string, timeoutMs: number): Promise<Scan> {
+function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string | undefined>, top: string, sparse: boolean, timeoutMs: number): Promise<Scan> {
   return new Promise((done) => {
     let settled = false;
     let rest: Buffer = Buffer.alloc(0);
@@ -196,14 +203,22 @@ function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string
       child.kill('SIGKILL');
       settle({ kind: 'timeout' });
     }, timeoutMs);
-    /** `<tag> <path>`: true for a flagged entry whose file is there (any kind of file: a link is a file that is there) */
+    /**
+     * `<tag> <path>`: whether the entry hides something from `status`. A lower-case tag (assume-unchanged) does, whether its file is
+     * there or not: git never removes such a file, and does not report a deletion of it. An `S` entry does when its file is there (any
+     * kind of file: a link is a file that is there), and when its file is gone unless this is a sparse checkout, where git removes the
+     * files outside the cone. Only ENOENT and ENOTDIR mean gone: a file that cannot be looked at is not taken for gone.
+     */
     const hides = (record: Buffer): boolean => {
-      if (!isFlaggedTag(record[0]) || record[1] !== 0x20) return false;
+      const tag = record[0];
+      if (!isFlaggedTag(tag) || record[1] !== 0x20) return false;
+      if (tag !== SKIP_WORKTREE_TAG) return true;
       try {
         lstatSync(Buffer.concat([prefix, record.subarray(2)]));
         return true;
-      } catch {
-        return false;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        return !(sparse && (code === 'ENOENT' || code === 'ENOTDIR'));
       }
     };
     child.stdout.on('data', (chunk: Buffer) => {
