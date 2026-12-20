@@ -197,6 +197,21 @@ describe('pruneLogs', () => {
     if (POSIX) expect(lstatSync(link).isSymbolicLink()).toBe(true);
   });
 
+  it('removes an old file that is empty or holds only the start of LOG_HEAD (a run that stopped before its first write), and no other file', async () => {
+    const dir = await makeTempDir('sj-prune-');
+    const empty = writeLog(dir, ID[0], 2 * HOUR, '');
+    const partial = writeLog(dir, ID[1], 2 * HOUR, LOG_HEAD.slice(0, 9));
+    // not a prefix of LOG_HEAD: another tool's file stays; a file that has the whole head is a log (the earlier tests remove it)
+    const foreign = writeLog(dir, ID[2], 2 * HOUR, '{"log":"another-tool"');
+    const youngEmpty = writeLog(dir, ID[3], 10 * 60 * 1000, '');
+    writeLog(dir, ID[4], 2 * HOUR);
+    expect(pruneLogs(dir, 1, NOW)).toEqual([`${ID[0]}.jsonl`, `${ID[1]}.jsonl`]);
+    expect(existsSync(empty)).toBe(false);
+    expect(existsSync(partial)).toBe(false);
+    expect(existsSync(foreign)).toBe(true);
+    expect(existsSync(youngEmpty)).toBe(true); // a file made a moment ago may be about to be written
+  });
+
   it('with keep 0 removes nothing, and a folder that is gone does not throw', async () => {
     const dir = await makeTempDir('sj-prune-');
     for (const id of ID) writeLog(dir, id, 2 * HOUR);

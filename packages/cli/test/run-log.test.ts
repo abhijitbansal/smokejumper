@@ -1,11 +1,13 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import type { Finding, RunEvent } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { DEFAULT_LOG_KEEP } from '../src/log/dir';
 import { LOG_HEAD, MAX_HELD_TEXT, MAX_LOG_ITEMS, MAX_LOG_TEXT, fromRunEvent, findingEvents, logLine, type LogEvent } from '../src/log/events';
-import { MAX_HELD_EVENTS, MAX_LOG_EVENTS, openRunLog, type RunLog } from '../src/log/run-log';
+import { MAX_HELD_CHARS, MAX_HELD_EVENTS, MAX_LOG_EVENTS, openRunLog, type RunLog } from '../src/log/run-log';
 import { richReport } from './report-fixture';
 
 const RUN_ID = '20261219-221500-abcd';
@@ -543,6 +545,64 @@ describe('openRunLog: bounds', () => {
     expect(flags[0]).toBe('--flag-0');
     expect(flags.at(-1)).toBe(`--flag-${MAX_LOG_ITEMS - 1}`);
   });
+
+  it('keeps a held text without keeping the long string it was cut from, so the memory of the held events is bounded', async () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const SIZE = 4_000_000;
+    const COUNT = 8;
+    const inUse = (): number => {
+      gc();
+      gc();
+      const usage = process.memoryUsage();
+      return usage.heapUsed + usage.external;
+    };
+    const dir = await privateDir();
+    const h = harness(dir);
+    // each long string is out of reach of the test once `feed` returns: only the log can keep it
+    const feed = (): void => {
+      for (let i = 0; i < COUNT; i += 1) h.log.event(warning(`${String.fromCharCode(97 + i).repeat(SIZE)}`));
+    };
+    const before = inUse();
+    feed();
+    const kept = inUse() - before;
+    // 8 parents of 4 MB each are 32 MB when a slice keeps its parent; the cuts are 8 x 8 KB
+    expect(kept).toBeLessThan((COUNT * SIZE) / 4);
+    // control: what is held is still the start of each text, written whole up to the line cap
+    h.log.adopt(RUN_ID);
+    h.log.end(0);
+    const texts = linesOf(join(dir, `${RUN_ID}.jsonl`)).slice(0, COUNT).map((l) => String(l['text']).slice(0, MAX_LOG_TEXT));
+    expect(texts).toEqual(Array.from({ length: COUNT }, (_, i) => String.fromCharCode(97 + i).repeat(MAX_LOG_TEXT)));
+  });
+
+  it('holds at most MAX_HELD_CHARS characters of text before adopt: later events are counted, not kept', async () => {
+    // one held warning is its text and the 7 characters of its type
+    const cost = MAX_HELD_TEXT + 'warning'.length;
+    const fit = Math.floor(MAX_HELD_CHARS / cost);
+    expect(fit).toBeLessThan(MAX_HELD_EVENTS); // the count cap is not what stops this run
+    const dir = await privateDir();
+    const h = harness(dir);
+    for (let i = 0; i < fit + 5; i += 1) h.log.event(warning(`${i}`.padEnd(MAX_HELD_TEXT, 'x')));
+    // a small event after the budget is hit is dropped too: what was kept stays a start without gaps
+    h.log.event(warning('small'));
+    h.log.adopt(RUN_ID);
+    h.log.end(0);
+    const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
+    expect(lines).toHaveLength(fit + 2);
+    expect(String(lines[fit - 1]?.['text']).startsWith(`${fit - 1}x`)).toBe(true);
+    expect(lines[fit]).toMatchObject({ event: 'truncated', dropped: 6 });
+    expect(lines[fit + 1]).toMatchObject({ event: 'end' });
+  });
+
+  it('holds a result past the character budget too, so the verdict is not lost', async () => {
+    const dir = await privateDir();
+    const h = harness(dir);
+    for (let i = 0; i < Math.floor(MAX_HELD_CHARS / MAX_HELD_TEXT) + 5; i += 1) h.log.event(warning('x'.repeat(MAX_HELD_TEXT)));
+    h.log.event({ event: 'result', verdict: 'FAIL', exitCode: 1, findings: 1, gating: 1, report: '/r/report.html' });
+    h.log.adopt(RUN_ID);
+    h.log.end(1);
+    expect(linesOf(join(dir, `${RUN_ID}.jsonl`)).map((l) => l['event']).slice(-3)).toEqual(['truncated', 'result', 'end']);
+  });
 });
 
 describe('logLine', () => {
@@ -669,6 +729,56 @@ describe('logLine: what a line can hold is what the type allows, at run time too
     expect(JSON.parse(logLine({ ...base, gitReason: 'no-git' }, 0))).toMatchObject({ git: null, gitReason: 'no-git' });
   });
 
+  describe('a value that is not of the type its field names', () => {
+    /** a stand-in for any-typed data that reached a field: an object with a header, and a key that is itself the secret */
+    const HOSTILE = { headers: { cookie: 'COOKIE-CANARY' }, 'KEY-CANARY': 'VALUE-CANARY' };
+    /** the event with every leaf (also inside `git`, `os`, `app` and each entry of an array) replaced by HOSTILE; its type stays */
+    const hostile = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(hostile);
+      if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, hostile(item)]));
+      return HOSTILE;
+    };
+    const lineOf = (sample: LogEvent): string => logLine({ ...(hostile(sample) as object), event: sample.event } as LogEvent, 1000);
+
+    it.each(SAMPLES.map((e) => [e.event, e] as const))('%s: an object where a string, number or boolean belongs puts none of its keys or values in the line', (_name, sample) => {
+      expect(JSON.stringify(hostile(sample))).toContain('CANARY'); // control: the input does hold the canaries
+      const line = lineOf(sample);
+      expect(line).not.toContain('CANARY');
+      expect(line).not.toContain('cookie');
+      expect(JSON.parse(line)).toMatchObject({ log: 'smokejumper', v: 1, event: sample.event });
+    });
+
+    it('an object under a string field is an empty string, and a number or a boolean there is its text', () => {
+      const text = (value: unknown): unknown => (JSON.parse(logLine({ event: 'warning', text: value } as LogEvent, 0)) as { text: unknown }).text;
+      expect(text({ headers: { cookie: 'x' } })).toBe('');
+      expect(text(['a'])).toBe('');
+      expect(text(null)).toBe('');
+      expect(text(undefined)).toBe('');
+      expect(text(42)).toBe('42');
+      expect(text(true)).toBe('true');
+      expect(text('kept')).toBe('kept'); // control
+    });
+
+    it('a value that is not a finite number under a number field is 0, and an array that is not an array is empty', () => {
+      const round = JSON.parse(logLine({ event: 'round', round: '7', pages: Number.NaN } as unknown as LogEvent, 0)) as { round: number; pages: number };
+      expect(round).toMatchObject({ round: 0, pages: 0 });
+      expect(JSON.parse(logLine({ event: 'round', round: 3, pages: 2 }, 0))).toMatchObject({ round: 3, pages: 2 }); // control
+      const start = JSON.parse(logLine({ ...START, flags: { 0: 'a', length: 1 } } as unknown as LogEvent, 0)) as { flags: unknown };
+      expect(start.flags).toEqual([]);
+      const finding = JSON.parse(logLine({ ...FINDING, viewports: [375, 'wide', Number.POSITIVE_INFINITY, 768] } as unknown as LogEvent, 0)) as { viewports: unknown };
+      expect(finding.viewports).toEqual([375, 0, 0, 768]);
+    });
+
+    it('a boolean field is true only for true, and an object that is missing where a nested one belongs gives empty fields', () => {
+      const finding = JSON.parse(logLine({ ...FINDING, gating: 'yes' } as unknown as LogEvent, 0)) as { gating: unknown };
+      expect(finding.gating).toBe(false);
+      const start = JSON.parse(logLine({ ...START, os: undefined } as unknown as LogEvent, 0)) as { os: unknown };
+      expect(start.os).toEqual({ platform: '', release: '', arch: '' });
+      const run = SAMPLES[1] as Extract<LogEvent, { event: 'run' }>;
+      expect((JSON.parse(logLine({ ...run, git: undefined } as unknown as LogEvent, 0)) as { git: unknown }).git).toBeNull();
+    });
+  });
+
   it('refuses an event type it does not know', () => {
     expect(() => logLine({ event: 'metrics', cpu: 1 } as unknown as LogEvent, 0)).toThrow();
   });
@@ -692,7 +802,55 @@ describe('RunLog: a wider event than its type', () => {
   });
 });
 
+describe('RunLog: an event that cannot be read', () => {
+  it('is dropped alone, held or written at once: the events after it are written and the log says nothing', async () => {
+    const dir = await privateDir();
+    const h = harness(dir);
+    h.log.event(null as unknown as LogEvent);
+    h.log.event(warning('held'));
+    h.log.event(undefined as unknown as LogEvent);
+    h.log.adopt(RUN_ID);
+    h.log.event('not an event' as unknown as LogEvent);
+    h.log.event(warning('live'));
+    h.log.end(0);
+    const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
+    expect(lines.map((l) => [l['event'], l['text']])).toEqual([['warning', 'held'], ['warning', 'live'], ['end', undefined]]);
+    expect(h.warnings).toEqual([]);
+  });
+
+  it('a start that has no os, and a run that has no git, are written with empty fields, and the events after them too', async () => {
+    const dir = await privateDir();
+    const h = harness(dir);
+    h.log.event({ ...START, os: undefined } as unknown as LogEvent);
+    h.log.event({ event: 'run', runId: RUN_ID, runRef: 'r', runDir: '/r', mode: 'run', baseURL: 'http://localhost:3100/', git: undefined } as unknown as LogEvent);
+    h.log.adopt(RUN_ID);
+    h.log.event(warning('after'));
+    h.log.end(0);
+    const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
+    expect(lines.map((l) => l['event'])).toEqual(['start', 'run', 'warning', 'end']);
+    expect(lines[0]).toMatchObject({ os: { platform: '', release: '', arch: '' } });
+    expect(lines[1]).toMatchObject({ git: null });
+    expect(h.warnings).toEqual([]);
+  });
+});
+
 describe('RunLog: keep', () => {
+  it('setKeep(0) forgets the held events and their count, so a log that is raised again holds new events and a new result', async () => {
+    const dir = await privateDir();
+    const h = harness(dir);
+    for (let i = 0; i < MAX_HELD_EVENTS + 5; i += 1) h.log.event({ event: 'round', round: i, pages: 1 });
+    h.log.event({ event: 'result', verdict: 'PASS', exitCode: 0, findings: 0, gating: 0, report: '/old/report.html' });
+    h.log.setKeep(0);
+    h.log.setKeep(200);
+    h.log.event(warning('after'));
+    h.log.event({ event: 'result', verdict: 'FAIL', exitCode: 7, findings: 1, gating: 1, report: '/new/report.html' });
+    h.log.adopt(RUN_ID);
+    h.log.end(7);
+    const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
+    expect(lines.map((l) => l['event'])).toEqual(['warning', 'result', 'end']);
+    expect(lines[1]).toMatchObject({ verdict: 'FAIL', exitCode: 7, report: '/new/report.html' });
+  });
+
   it('after adopt, setKeep(0) stops the log for good: a later setKeep does not open a second file', async () => {
     const dir = await privateDir();
     const h = harness(dir);
@@ -706,6 +864,21 @@ describe('RunLog: keep', () => {
     expect(linesOf(join(dir, `${RUN_ID}.jsonl`)).map((l) => l['event'])).toEqual(['start']);
     expect(h.ids.calls).toBe(0);
     expect(h.warnings).toEqual([]);
+  });
+
+  it('the empty file that setKeep(0) leaves after adopt is removed by the pruning of a later run, once it is old', async () => {
+    const dir = await privateDir();
+    const stopped = harness(dir);
+    stopped.log.adopt('20261219-070000-aaaa');
+    stopped.log.setKeep(0);
+    stopped.log.end(0);
+    const left = join(dir, '20261219-070000-aaaa.jsonl');
+    expect(statSync(left).size).toBe(0);
+    utimesSync(left, new Date(NOW - 2 * HOUR), new Date(NOW - 2 * HOUR));
+    const later = harness(dir, { keep: 1, now: () => NOW });
+    later.log.adopt(RUN_ID);
+    later.log.end(0);
+    expect(readdirSync(dir)).toEqual([`${RUN_ID}.jsonl`]);
   });
 
   it('a keep of 0 set before adopt can be raised again before adopt, and then the log is written', async () => {

@@ -67,7 +67,11 @@ export function isLogFileName(name: string): boolean {
   return name.endsWith(LOG_SUFFIX) && RUN_ID_PATTERN.test(name.slice(0, -LOG_SUFFIX.length));
 }
 
-/** True when `path` is a regular file (never a link) that starts with `LOG_HEAD` and was last written more than `PRUNE_MIN_AGE_MS` before `nowMs`. */
+/**
+ * True when `path` is a regular file (never a link) that starts with `LOG_HEAD`, or holds no more than the start of it (a file
+ * that was made and never fully written: an empty one, a failed first write, a run that was killed in between), and was last
+ * written more than `PRUNE_MIN_AGE_MS` before `nowMs`.
+ */
 function isOldLog(path: string, nowMs: number): boolean {
   if (!lstatSync(path).isFile()) return false;
   // O_NOFOLLOW and O_NONBLOCK: a name swapped for a link or a pipe between the lstat and the open is not followed or waited for
@@ -77,7 +81,8 @@ function isOldLog(path: string, nowMs: number): boolean {
     if (!st.isFile() || nowMs - st.mtimeMs <= PRUNE_MIN_AGE_MS) return false;
     const head = Buffer.alloc(LOG_HEAD.length);
     const got = readSync(fd, head, 0, head.length, 0);
-    return got === head.length && head.toString('latin1') === LOG_HEAD;
+    // `got` is the whole head or less; a file longer than the head is read as far as the head, so it must be the head
+    return LOG_HEAD.startsWith(head.toString('latin1', 0, got));
   } finally {
     closeSync(fd);
   }
@@ -85,8 +90,9 @@ function isOldLog(path: string, nowMs: number): boolean {
 
 /**
  * Removes the oldest log files beyond `keep` (by name, which starts with the UTC time). Only a regular file whose name passes
- * isLogFileName, whose first bytes are LOG_HEAD and which was last written more than PRUNE_MIN_AGE_MS before `nowMs` is removed:
- * a log that another command is still writing, and the log a test is about to read, are never removed.
+ * isLogFileName, whose first bytes are LOG_HEAD (or that is empty or holds only the start of it) and which was last written
+ * more than PRUNE_MIN_AGE_MS before `nowMs` is removed: a log that another command is still writing, and the log a test is
+ * about to read, are never removed.
  * Never throws; `keep` 0 removes nothing. Returns the names it removed.
  */
 export function pruneLogs(dir: string, keep: number, nowMs: number): string[] {

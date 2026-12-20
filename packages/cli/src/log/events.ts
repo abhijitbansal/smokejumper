@@ -50,67 +50,109 @@ function removeSecrets(text: string, secrets: readonly string[]): string {
   return out;
 }
 
-const items = <T>(list: readonly T[]): T[] => list.slice(0, MAX_LOG_ITEMS);
+/**
+ * A field read as the type it is declared with. The compiler checks the type; at run time the value may be anything (an
+ * any-typed `detail` put under a string field), and an object that reached the line would be walked whole: its keys are neither
+ * redacted nor cut and there is no bound on how many. So a field is a string, a finite number or a boolean, or what an empty one
+ * of that type is, and never an object.
+ */
+const str = (v: unknown): string => (typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '');
+const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const bool = (v: unknown): boolean => v === true;
+/** the entries of an array, cut to MAX_LOG_ITEMS and each read by `read`; what is not an array is an empty one */
+const list = <T>(v: unknown, read: (item: unknown) => T): T[] => (Array.isArray(v) ? v.slice(0, MAX_LOG_ITEMS).map(read) : []);
+/** an object whose fields are read by name; what is not an object has none */
+const fields = (v: unknown): Record<string, unknown> => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /**
- * The event with the fields its type names and no others, each one picked by name (also inside `git`, `app` and `os`), and the
+ * The event with the fields its type names and no others, each one picked by name (also inside `git`, `app` and `os`), each
+ * read as the type it is declared with (`str`, `num`, `bool`: an object where a string belongs is an empty string) and the
  * arrays cut to MAX_LOG_ITEMS. The type is checked by the compiler only: an object that is wider than its type (held in a
- * variable, or built with a spread) still logs the named fields and nothing else. `null` for an event of a type that is not
- * listed here.
+ * variable, or built with a spread) or a field that holds another type still logs the named fields as their own type and
+ * nothing else. A missing field is an empty one, and a value that is not an object, or has no listed type, gives `null`.
  */
 export function pickEvent(e: LogEvent): LogEvent | null {
-  switch (e.event) {
-    case 'start':
+  // each case reads the fields by name from `f`, so a field that is missing or of another type is read as its own type
+  const f = fields(e);
+  switch (f['event']) {
+    case 'start': {
+      const os = fields(f['os']);
       return {
-        event: 'start', command: e.command, flags: items(e.flags), tool: e.tool, node: e.node,
-        os: { platform: e.os.platform, release: e.os.release, arch: e.os.arch }, cwd: e.cwd,
+        event: 'start', command: str(f['command']), flags: list(f['flags'], str), tool: str(f['tool']), node: str(f['node']),
+        os: { platform: str(os['platform']), release: str(os['release']), arch: str(os['arch']) }, cwd: str(f['cwd']),
       };
-    case 'run':
+    }
+    case 'run': {
+      const git = f['git'] !== null && typeof f['git'] === 'object' ? fields(f['git']) : null;
       return {
-        event: 'run', runId: e.runId, runRef: e.runRef, runDir: e.runDir, mode: e.mode, baseURL: e.baseURL,
-        git: e.git === null ? null : { commit: e.git.commit, branch: e.git.branch, dirty: e.git.dirty, changedFiles: e.git.changedFiles },
-        ...(e.gitReason === undefined ? {} : { gitReason: e.gitReason }),
+        event: 'run', runId: str(f['runId']), runRef: str(f['runRef']), runDir: str(f['runDir']), mode: str(f['mode']) as 'crawl' | 'run',
+        baseURL: str(f['baseURL']),
+        git: git === null ? null : {
+          commit: str(git['commit']), branch: typeof git['branch'] === 'string' ? git['branch'] : null,
+          dirty: typeof git['dirty'] === 'boolean' ? git['dirty'] : null,
+          changedFiles: typeof git['changedFiles'] === 'number' && Number.isFinite(git['changedFiles']) ? git['changedFiles'] : null,
+        },
+        ...(f['gitReason'] === undefined ? {} : { gitReason: str(f['gitReason']) as GitReason }),
       };
+    }
     case 'round':
-      return { event: 'round', round: e.round, pages: e.pages };
+      return { event: 'round', round: num(f['round']), pages: num(f['pages']) };
     case 'pass-start':
-      return { event: 'pass-start', label: e.label, route: e.route, url: e.url, width: e.width, kind: e.kind };
+      return {
+        event: 'pass-start', label: str(f['label']), route: str(f['route']), url: str(f['url']), width: num(f['width']),
+        kind: str(f['kind']) as 'page' | 'flows',
+      };
     case 'pass-end':
       return {
-        event: 'pass-end', label: e.label, route: e.route, url: e.url, width: e.width, kind: e.kind,
-        outcome: e.outcome, findings: e.findings, ms: e.ms,
+        event: 'pass-end', label: str(f['label']), route: str(f['route']), url: str(f['url']), width: num(f['width']),
+        kind: str(f['kind']) as 'page' | 'flows', outcome: str(f['outcome']), findings: num(f['findings']), ms: num(f['ms']),
       };
     case 'finding':
       return {
-        event: 'finding', id: e.id, source: e.source, severity: e.severity, gating: e.gating, status: e.status,
-        route: e.route, url: e.url, viewports: items(e.viewports),
-        ...(e.ruleId === undefined ? {} : { ruleId: e.ruleId }),
+        event: 'finding', id: str(f['id']), source: str(f['source']), severity: str(f['severity']), gating: bool(f['gating']),
+        status: str(f['status']), route: str(f['route']), url: str(f['url']), viewports: list(f['viewports'], num),
+        ...(f['ruleId'] === undefined ? {} : { ruleId: str(f['ruleId']) }),
       };
     case 'warning':
-      return { event: 'warning', text: e.text };
+      return { event: 'warning', text: str(f['text']) };
     case 'error':
-      return { event: 'error', text: e.text };
-    case 'result':
+      return { event: 'error', text: str(f['text']) };
+    case 'result': {
+      const app = fields(f['app']);
       return {
-        event: 'result', verdict: e.verdict, exitCode: e.exitCode, findings: e.findings, gating: e.gating, report: e.report,
-        ...(e.app === undefined ? {} : { app: { version: e.app.version, source: e.app.source } }),
+        event: 'result', verdict: str(f['verdict']) as 'PASS' | 'FAIL' | 'INCOMPLETE', exitCode: num(f['exitCode']),
+        findings: num(f['findings']), gating: num(f['gating']), report: str(f['report']),
+        ...(f['app'] === undefined || f['app'] === null ? {} : { app: { version: str(app['version']), source: str(app['source']) as RunApp['source'] } }),
       };
+    }
     case 'truncated':
-      return { event: 'truncated', dropped: e.dropped };
+      return { event: 'truncated', dropped: num(f['dropped']) };
     case 'end':
-      return { event: 'end', exitCode: e.exitCode, ms: e.ms, passes: e.passes };
+      return { event: 'end', exitCode: num(f['exitCode']), ms: num(f['ms']), passes: num(f['passes']) };
     default:
       return null;
   }
 }
 
 /**
- * A copy of an event with each string cut to MAX_HELD_TEXT, for an event that waits in memory: a held buffer is bounded in
- * size and not only in count. Only a held event is cut: a line that is written at once is cut by the line cap alone, after the
- * secrets are removed. Redaction waits for the line, because a secret may be added before then.
+ * A copy of an event with each string cut to MAX_HELD_TEXT and copied flat, for an event that waits in memory: a held buffer is
+ * bounded in size and not only in count. A cut string (`slice`) is a view of the whole string it was cut from, which it keeps
+ * alive, so each string is copied out through a buffer: what is held is then the 8192 characters and not their parent. Only a
+ * held event is cut: a line that is written at once is cut by the line cap alone, after the secrets are removed. Redaction
+ * waits for the line, because a secret may be added before then. A lone surrogate becomes U+FFFD in the copy.
  */
 export function cutEvent(event: LogEvent): LogEvent {
-  return mapStrings(event, (text) => (text.length > MAX_HELD_TEXT ? text.slice(0, MAX_HELD_TEXT) : text));
+  return mapStrings(event, (text) => Buffer.from(text.length > MAX_HELD_TEXT ? text.slice(0, MAX_HELD_TEXT) : text, 'utf8').toString('utf8'));
+}
+
+/** The characters of every string of an event (its type name too): what it adds to the held text of the log. */
+export function textSize(event: LogEvent): number {
+  let size = 0;
+  mapStrings(event, (text) => {
+    size += text.length;
+    return text;
+  });
+  return size;
 }
 
 /**

@@ -2,7 +2,7 @@ import { closeSync, constants, openSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { RUN_ID_PATTERN } from '@smokejumper/core';
 import { errorCode, normaliseKeep, prepareLogDir, pruneLogs } from './dir';
-import { cutEvent, logLine, pickEvent, type LogEvent } from './events';
+import { cutEvent, logLine, pickEvent, textSize, type LogEvent } from './events';
 
 export interface RunLog {
   /** never throws; `end` and `truncated` are written by the log itself, so an event of those types is ignored */
@@ -24,6 +24,12 @@ export interface RunLog {
 
 /** The most events held in memory before `adopt`; more are counted and one `truncated` line says how many. */
 export const MAX_HELD_EVENTS = 2000;
+/**
+ * The most characters of text (every string of an event, counted after the cut to `MAX_HELD_TEXT`) held in memory before `adopt`.
+ * Past it an event is counted like one past `MAX_HELD_EVENTS`, so the held buffer is bounded in size by this, not by the product
+ * of the count, the entries of an array and the cut.
+ */
+export const MAX_HELD_CHARS = 2 * 1024 * 1024;
 /**
  * The most lines written to one file besides the first `result`, `truncated` and `end`; the rest are dropped and counted. One
  * `truncated` line (`dropped: 1`) is written where the first is dropped, and `end` writes the total when it is more than 1.
@@ -64,6 +70,7 @@ export function openRunLog(input: {
   /** events before the file exists, the mark of the ones that did not fit, and how many are held */
   let held: LogEvent[] = [];
   let heldCount = 0;
+  let heldChars = 0;
   let heldMark: TruncatedMark | null = null;
   let heldResult = false;
   let fd: number | null = null;
@@ -101,10 +108,19 @@ export function openRunLog(input: {
     }
   }
 
+  /** Forgets every held event and all that is counted about them: a later event is held as the first one. */
+  function forgetHeld(): void {
+    held = [];
+    heldCount = 0;
+    heldChars = 0;
+    heldMark = null;
+    heldResult = false;
+  }
+
   /** The log is off from now on. `quiet`: the command is ending and the last stderr line must stay as it is. */
   function fail(why: string, quiet: boolean): void {
     off = true;
-    held = [];
+    forgetHeld();
     closeQuietly();
     if (!quiet) warnOnce(why);
   }
@@ -137,7 +153,7 @@ export function openRunLog(input: {
   function open(getId: () => string, atEnd: boolean): boolean {
     if (input.dir === null) {
       off = true;
-      held = [];
+      forgetHeld();
       if (input.why !== undefined) warnOnce(input.why);
       return false;
     }
@@ -160,7 +176,7 @@ export function openRunLog(input: {
     }
     file = path;
     const backlog = held;
-    held = [];
+    forgetHeld();
     for (const e of backlog) writeLine(e, atEnd);
     return !off;
   }
@@ -172,17 +188,23 @@ export function openRunLog(input: {
       held.push(cutEvent(e));
       return;
     }
-    if (heldCount >= MAX_HELD_EVENTS) {
-      if (heldMark === null) {
-        heldMark = { event: 'truncated', dropped: 0 };
-        held.push(heldMark);
+    // once one event is dropped every later one is: what is kept is a start, without gaps
+    if (heldMark === null && heldCount < MAX_HELD_EVENTS) {
+      // a held event is bounded in size, not only in count: each string is cut and copied (the line cap comes later, after the secrets)
+      const cut = cutEvent(e);
+      const size = textSize(cut);
+      if (heldChars + size <= MAX_HELD_CHARS) {
+        heldCount += 1;
+        heldChars += size;
+        held.push(cut);
+        return;
       }
-      heldMark.dropped += 1;
-      return;
     }
-    heldCount += 1;
-    // a held event is bounded in size, not only in count: each string is cut (the line cap comes later, after the secrets)
-    held.push(cutEvent(e));
+    if (heldMark === null) {
+      heldMark = { event: 'truncated', dropped: 0 };
+      held.push(heldMark);
+    }
+    heldMark.dropped += 1;
   }
 
   /** A bug in the log is never the reason a command fails: the log goes off, quietly. */
@@ -191,7 +213,7 @@ export function openRunLog(input: {
       run();
     } catch {
       off = true;
-      held = [];
+      forgetHeld();
       closeQuietly();
     }
   }
@@ -200,7 +222,13 @@ export function openRunLog(input: {
     event(e) {
       guard(() => {
         // only the named fields: a wider object logs no more than its type, and an event of an unknown type is ignored
-        const picked = pickEvent(e);
+        let picked: LogEvent | null;
+        try {
+          picked = pickEvent(e);
+        } catch {
+          // an event that cannot be read is dropped alone: the log goes on with the next one
+          return;
+        }
         if (picked === null) return;
         if (picked.event === 'pass-end') passes += 1;
         if (stopped() || picked.event === 'end' || picked.event === 'truncated') return;
@@ -218,7 +246,7 @@ export function openRunLog(input: {
       guard(() => {
         keep = normaliseKeep(value);
         if (keep === 0) {
-          held = [];
+          forgetHeld();
           closeQuietly();
         }
       });
