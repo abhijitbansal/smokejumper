@@ -45,6 +45,7 @@ Commands:
                               with --print, in CI, or when stdout is not a
                               terminal)
   runs [options]              list the runs in the runs directory, newest first
+  logs                        read the run logs in your home folder
   review [options] [run]      write a review pack for a run: screenshots, page
                               text and what the code checks found, for an agent
                               to review like a manual tester
@@ -551,6 +552,77 @@ ID                    NAME   COMMAND   VERDICT  EXIT  PAGES  FINDINGS  STARTED
 - No runs is not an error: exit 0, stdout empty, and stderr says `no runs found in <runsDir>`. With `--json`, `"runs"` is `[]` and stderr holds only the warnings.
 - Exit 0 whatever it finds; 2 for a bad `--limit`, a config that cannot be loaded or an unknown flag.
 
+## logs
+
+```text
+Usage: smokejumper logs [options] [command]
+
+read the run logs in your home folder
+
+Options:
+  -h, --help            display help for command
+
+Commands:
+  list [options]        list the run logs, newest first
+  show [options] [run]  show the passes of one run log, with their times
+  help [command]        display help for command
+```
+
+```text
+Usage: smokejumper logs list [options]
+
+list the run logs, newest first
+
+Options:
+  --limit <n>  list at most this many (default 20)
+  --json       print JSON on stdout
+  -h, --help   display help for command
+```
+
+```text
+Usage: smokejumper logs show [options] [run]
+
+show the passes of one run log, with their times
+
+Arguments:
+  run             a run id, or latest (the default)
+
+Options:
+  --sort <key>    order the passes by time (default), duration or route
+  --route <glob>  only passes whose route matches this glob
+  --slowest <n>   only the n slowest passes, slowest first
+  --json          print JSON on stdout
+  -h, --help      display help for command
+```
+
+Reads the [run log](#the-run-log) that a command wrote, and writes nothing: no browser, no network, no model call, no log of its own, and it never makes the folder. `logs list` and `logs show` are subcommands, and `npx smokejumper logs` alone is `logs list`. Write a flag on the subcommand (`npx smokejumper logs list --json`, `npx smokejumper logs show --slowest 5`): the group `logs` has none of its own. The log folder is `~/.smokejumper/logs`, or `SMOKEJUMPER_LOG_DIR`; with neither a home folder nor that variable the command exits 2 with `error: no log folder: set HOME or SMOKEJUMPER_LOG_DIR`.
+
+```text
+ID                    STARTED           COMMAND  EXIT  TIME    PASSES  TARGET
+20261219-221500-a1b2  2026-12-19 22:15  run      1     1m 12s  4       http://localhost:3000
+20261218-090000-ffff  2026-12-18 09:00  review   -     -       -       -
+```
+
+- **`logs list`** prints the newest logs first (by file name, which starts with the UTC time), at most `--limit <n>` (default 20; a whole number from 1 to 1000, else exit 2 with `error: --limit must be a whole number from 1 to 1000 (got "<value>")`). `STARTED` is UTC, `TIME` reads `0.8s` or `1m 12s`, and `-` is a value the log does not hold (a command that was killed has no `end` line). It reads at most the first 16 KiB and the last 4 KiB of each file, so a log with a very long middle lists as fast as a short one.
+- **`logs list --json`** prints `{ "logDir": <path>, "logs": [...] }`. Each log is `{ id, file, startedAt, command, exitCode, durationMs, passes, baseURL, tool, commit, dirty, appVersion }`, with `null` for what the log does not hold; `appVersion` is `result.app.version`.
+- **No logs** is not an error: exit 0, stdout empty (`"logs": []` with `--json`), stderr `no logs found in <dir>`. A folder that is not there says the same and is not made.
+- **`logs show [run]`** prints the passes of one log. `[run]` is `latest` or nothing (the newest file by name), a run id such as `20261219-221500-a1b2`, or `<name>/<id>` (the id is used). Anything else, and an id with no file, exits 2: `unknown log "<arg>" in <dir>. Most recent logs: <up to 5 ids, or (none)>`. The argument is tested as a run id before any path is made from it, so `../x` never reads a file.
+- **`logs show` output**: four head lines (`log`, `tool`, `run`, `file`), a blank line, a table with one row per finished pass, a blank line and `<w> warnings, <e> errors (--json lists them)`. `TIME` is the UTC time of the line, and a pass skipped for the time budget reads `skipped` under `DURATION`. The table of `logs show`:
+
+```text
+TIME      ROUTE      WIDTH  KIND  FINDINGS  DURATION
+22:15:01  /checkout  375    page  1         1.5s
+22:15:02  /p/1       1440   page  0         2.4s
+22:15:04  /p/2       1440   page  0         skipped
+```
+
+- **`--sort <key>`**: `time` keeps the order of the file (the default), `duration` is longest first, `route` is by route, then width, then time. **`--route <glob>`** keeps the passes whose route matches the glob (`'/p/**'`). **`--slowest <n>`** (1 to 1000) is `--sort duration` cut to `n`; with `--sort time` or `--sort route` it exits 2: `--slowest orders by duration; leave --sort out`. A bad `--sort` exits 2: `--sort must be one of time, duration, route (got "<x>")`.
+- **`logs show --json`** prints `{ file, start, run, passes, findings, warnings, errors, result, end }`, the stored objects as they are (`--sort`, `--route` and `--slowest` apply to `passes`).
+- **A log is data, and is printed as plain text.** Every value in a table is one line of plain text: a newline, an escape, a C1 control and a bidi control in a route or a message cannot move the cursor, start a `::error::` line or reorder what you read. In `--json` output the DEL, C1 and bidi controls are written as `\uXXXX` escapes (JSON escapes the C0 controls itself), so the text parses to the stored value and no raw control reaches the terminal.
+- **Only a regular file is read.** A log that is a link (`log "<id>" is a link; it was not read`), a pipe, a device, a socket or a folder (`log "<id>" is not a regular file; it was not read`) is refused with exit 2 by `show`, and left out by `list`, which says `warning: 1 entry of <dir> is not a log file` (`<n> entries of <dir> are not log files`). The file is tested before it is opened, opened without following a link and without waiting for a pipe, and tested again on the open descriptor, so a pipe that takes the place of a log cannot make the command wait. A file over 16 MiB is refused (`log "<id>" is larger than 16 MiB; it was not read`). A line that is not JSON, or has no known `event`, is skipped: `warning: <n> lines of <id> could not be read`.
+- **A folder that may hold another user's files** (a link, not yours, or writable by group or others on Linux and macOS) is named once, `warning: <why>; its logs may not be yours`, and the command goes on: it only reads, and what it prints is plain text. The exit code does not change.
+- Exit 0, or 2 for a bad flag or argument, an unknown log, no log folder, a log that is refused, or an unknown flag or command.
+
 ## review
 
 ```text
@@ -850,7 +922,7 @@ Anything else (`Nope`, an empty string) is an unknown run.
 
 ## The run log
 
-Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` (also `--pack` and `--ingest`), `review`, `analyze`, `auth from-chrome` and `auth login`. The others read a run or set a project up and write none (`init`, `impact`, `routes`, `report`, `runs`, `comment`, `skills`; D344). The log is one file per command, `<run id>.jsonl`, with one JSON line per event, written as the command goes, so a command that is killed keeps the lines it had written.
+Eight commands write a log of what they did: `run`, `crawl`, `baseline`, `plan` (also `--pack` and `--ingest`), `review`, `analyze`, `auth from-chrome` and `auth login`. The others read a run or set a project up and write none (`init`, `impact`, `routes`, `report`, `runs`, `logs`, `comment`, `skills`; D344). Read them with [`logs`](#logs). The log is one file per command, `<run id>.jsonl`, with one JSON line per event, written as the command goes, so a command that is killed keeps the lines it had written.
 
 - **Where.** `~/.smokejumper/logs/<run id>.jsonl`, under the home folder read from `HOME` (`USERPROFILE` on Windows). `SMOKEJUMPER_LOG_DIR`, an absolute path, moves the folder. The folder is shared by every project of the user. A command that makes a run folder (`run`, `crawl`, `baseline`, `plan --pack`) names its log after that run's id, so the log of a run is found by the id in `latest.txt`; the other commands name theirs after the time they started. With no home folder and no `SMOKEJUMPER_LOG_DIR` there is no log and nothing is printed.
 - **What a line holds.** `start` (the command, the names of the options given and never their values, the tool, Node and OS versions, the working folder), `run` (the run id and folder, the mode, the base URL, the git commit), `round`, `pass-start` and `pass-end` (route, URL, screen size, outcome, finding count, duration), `finding` (id, source, severity, gating, status, route, URL, screen sizes), `warning` and `error` (the `warning: ` and `error: ` lines the command printed), `result` (verdict, exit code, counts, the path of the report, the app version) and `end` (exit code, duration, pass count). The time is on every line.

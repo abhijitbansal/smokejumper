@@ -1,0 +1,469 @@
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { register as registerLogs } from '../src/commands/logs';
+import { logLine, type LogEvent } from '../src/log/events';
+import { runCli } from '../src/program';
+import { fakeIo, programWith } from './fake-io';
+
+const T0 = Date.parse('2026-12-19T22:15:00.000Z');
+const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+const MARKER = 'LEAKED-MARKER-7f3a';
+
+const START: LogEvent = {
+  event: 'start', command: 'run', flags: ['changed'], tool: '0.3.0', node: 'v22.18.0',
+  os: { platform: 'linux', release: '6.1', arch: 'x64' }, cwd: '/work/app',
+};
+const RUN: LogEvent = {
+  event: 'run', runId: '20261219-221500-a1b2', runRef: '20261219-221500-a1b2', runDir: '/work/app/.smokejumper/runs/20261219-221500-a1b2',
+  mode: 'run', baseURL: 'http://localhost:3000', git: { commit: COMMIT, branch: 'main', dirty: false, changedFiles: 0 },
+};
+
+function passEnd(route: string, width: number, ms: number, over: Partial<Extract<LogEvent, { event: 'pass-end' }>> = {}): LogEvent {
+  return {
+    event: 'pass-end', label: `${route}@${width}`, route, url: `http://localhost:3000${route}`, width, kind: 'page',
+    outcome: 'ok', findings: 0, ms, ...over,
+  };
+}
+
+/** The log lines of one file; `at` is the time of each event in seconds after 22:15:00 UTC. */
+function lines(events: Array<[number, LogEvent]>): string[] {
+  return events.map(([at, event]) => logLine(event, T0 + at * 1000));
+}
+
+/** The run log of the show tests: four passes on three routes, in file order /checkout, /p/1, /p/2, /p/2. */
+const SHOW_ID = '20261219-221500-a1b2';
+const SHOW_LINES = lines([
+  [0, START],
+  [0, RUN],
+  [1, passEnd('/checkout', 375, 1500, { outcome: 'findings', findings: 1 })],
+  [2, passEnd('/p/1', 1440, 2400)],
+  [3, passEnd('/p/2', 375, 800)],
+  [4, passEnd('/p/2', 1440, 0, { outcome: 'skipped' })],
+  [5, { event: 'finding', id: 'f1', source: 'overflow', severity: 'high', gating: true, status: 'new', route: '/checkout', url: 'http://localhost:3000/checkout', viewports: [375] }],
+  [5, { event: 'warning', text: 'slow page /p/1' }],
+  [6, { event: 'result', verdict: 'FAIL', exitCode: 1, findings: 1, gating: 1, report: '/work/app/.smokejumper/runs/x/report.html', app: { version: '1.4.2', source: 'config' } }],
+  [72, { event: 'end', exitCode: 1, ms: 72000, passes: 4 }],
+]);
+
+/** A log folder that exists, is private (chmod, whatever the umask) and has the given files: name -> lines. */
+async function logFolder(files: Record<string, string[]> = {}): Promise<{ root: string; dir: string }> {
+  const root = await makeTempDir('sj-logs-');
+  const dir = join(root, 'logs');
+  mkdirSync(dir, { mode: 0o700 });
+  chmodSync(dir, 0o700);
+  for (const [id, text] of Object.entries(files)) writeFileSync(join(dir, `${id}.jsonl`), text.join(''));
+  return { root, dir };
+}
+
+async function runLogs(args: string[], dir: string | null, env: Record<string, string | undefined> = {}) {
+  const f = fakeIo(process.cwd(), dir === null ? env : { SMOKEJUMPER_LOG_DIR: dir, ...env });
+  const code = await programWith(registerLogs, f.io).run(['logs', ...args]);
+  return { code, out: f.stdout(), err: f.stderr() };
+}
+
+const LIST_FILES = (): Record<string, string[]> => ({
+  '20261219-221500-a1b2': SHOW_LINES,
+  '20261219-100000-0001': lines([
+    [0, { ...START, command: 'crawl' } as LogEvent],
+    [0, { ...RUN, baseURL: 'http://localhost:4000' }],
+    [1, { event: 'end', exitCode: 0, ms: 800, passes: 1 }],
+  ]).map((l) => l.replace('2026-12-19T22:15', '2026-12-19T10:00')),
+  // a log of a command that was killed: its start line and nothing else
+  '20261218-090000-ffff': lines([[0, { ...START, command: 'review' } as LogEvent]]).map((l) => l.replace('2026-12-19T22:15', '2026-12-18T09:00')),
+});
+
+describe('smokejumper logs list', () => {
+  it('lists the logs newest first with their command, exit code and passes', async () => {
+    const { dir } = await logFolder(LIST_FILES());
+    const r = await runLogs(['list'], dir);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe('');
+    expect(r.out.split('\n')).toEqual([
+      'ID                    STARTED           COMMAND  EXIT  TIME    PASSES  TARGET',
+      '20261219-221500-a1b2  2026-12-19 22:15  run      1     1m 12s  4       http://localhost:3000',
+      '20261219-100000-0001  2026-12-19 10:00  crawl    0     0.8s    1       http://localhost:4000',
+      '20261218-090000-ffff  2026-12-18 09:00  review   -     -       -       -',
+      '',
+    ]);
+  });
+
+  it('logs with no subcommand is logs list', async () => {
+    const { dir } = await logFolder(LIST_FILES());
+    const list = await runLogs(['list'], dir);
+    const bare = await runLogs([], dir);
+    expect(bare.code).toBe(0);
+    expect(bare.out).toBe(list.out);
+    expect(bare.out).toContain('20261219-221500-a1b2');
+  });
+
+  it('--limit lists at most that many, the newest', async () => {
+    const { dir } = await logFolder(LIST_FILES());
+    const r = await runLogs(['list', '--limit', '2'], dir);
+    expect(r.out.split('\n').map((l) => l.slice(0, 20))).toEqual(['ID                  ', '20261219-221500-a1b2', '20261219-100000-0001', '']);
+  });
+
+  it('--json lists the same logs as data', async () => {
+    const { dir } = await logFolder(LIST_FILES());
+    const r = await runLogs(['list', '--json'], dir);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out)).toEqual({
+      logDir: dir,
+      logs: [
+        {
+          id: '20261219-221500-a1b2', file: join(dir, '20261219-221500-a1b2.jsonl'), startedAt: '2026-12-19T22:15:00.000Z', command: 'run',
+          exitCode: 1, durationMs: 72000, passes: 4, baseURL: 'http://localhost:3000', tool: '0.3.0', commit: COMMIT, dirty: false, appVersion: '1.4.2',
+        },
+        {
+          id: '20261219-100000-0001', file: join(dir, '20261219-100000-0001.jsonl'), startedAt: '2026-12-19T10:00:00.000Z', command: 'crawl',
+          exitCode: 0, durationMs: 800, passes: 1, baseURL: 'http://localhost:4000', tool: '0.3.0', commit: COMMIT, dirty: false, appVersion: null,
+        },
+        {
+          id: '20261218-090000-ffff', file: join(dir, '20261218-090000-ffff.jsonl'), startedAt: '2026-12-18T09:00:00.000Z', command: 'review',
+          exitCode: null, durationMs: null, passes: null, baseURL: null, tool: '0.3.0', commit: null, dirty: null, appVersion: null,
+        },
+      ],
+    });
+  });
+
+  it('reads the end of a log longer than its head and its tail', async () => {
+    // 60 KiB of warnings sit between the start and the end: the end line is only in the last 4 KiB
+    const filler = Array.from({ length: 300 }, (_, i) => logLine({ event: 'warning', text: `filler ${i} ${'x'.repeat(190)}` }, T0));
+    const { dir } = await logFolder({ '20261219-221500-a1b2': [...lines([[0, START], [0, RUN]]), ...filler, ...lines([[72, { event: 'end', exitCode: 3, ms: 61000, passes: 9 }]])] });
+    const r = await runLogs(['list', '--json'], dir);
+    const [log] = (JSON.parse(r.out) as { logs: Array<Record<string, unknown>> }).logs;
+    expect(log).toMatchObject({ command: 'run', baseURL: 'http://localhost:3000', exitCode: 3, durationMs: 61000, passes: 9 });
+  });
+
+  it('prints a time under a minute as tenths of a second, and a longer one as minutes and seconds', async () => {
+    const times = [0, 59_940, 59_960, 60_000, 3_599_000];
+    const passes = times.map((ms, i): [number, LogEvent] => [i + 1, passEnd('/a', 375, ms)]);
+    const { dir } = await logFolder({ [SHOW_ID]: lines([[0, START], ...passes]) });
+    const r = await runLogs(['show'], dir);
+    expect(r.out.split('\n').slice(5, 11)).toEqual([
+      'TIME      ROUTE  WIDTH  KIND  FINDINGS  DURATION',
+      '22:15:01  /a     375    page  0         0.0s',
+      '22:15:02  /a     375    page  0         59.9s',
+      '22:15:03  /a     375    page  0         1m 0s',
+      '22:15:04  /a     375    page  0         1m 0s',
+      '22:15:05  /a     375    page  0         59m 59s',
+    ]);
+  });
+
+  it('no logs is exit 0 with an empty stdout and one line on stderr', async () => {
+    const { dir } = await logFolder();
+    const r = await runLogs(['list'], dir);
+    expect(r).toEqual({ code: 0, out: '', err: `no logs found in ${dir}\n` });
+    const json = await runLogs(['list', '--json'], dir);
+    expect(JSON.parse(json.out)).toEqual({ logDir: dir, logs: [] });
+    expect(json.err).toBe(`no logs found in ${dir}\n`);
+  });
+
+  it('a log folder that does not exist yet is the same: exit 0, one line, no warning, and the folder is not made', async () => {
+    const root = await makeTempDir('sj-logs-');
+    const dir = join(root, 'not-yet', 'logs');
+    const r = await runLogs(['list'], dir);
+    expect(r).toEqual({ code: 0, out: '', err: `no logs found in ${dir}\n` });
+    expect(existsSync(dir)).toBe(false);
+    expect(existsSync(join(root, 'not-yet'))).toBe(false);
+  });
+
+  it('with no home folder and no SMOKEJUMPER_LOG_DIR exits 2 and names both variables', async () => {
+    const r = await runLogs(['list'], null);
+    expect(r).toEqual({ code: 2, out: '', err: 'error: no log folder: set HOME or SMOKEJUMPER_LOG_DIR\n' });
+  });
+
+  it('skips a line that is not JSON and says how many (in show)', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: [...SHOW_LINES.slice(0, 3), 'not json\n', '42\n', '[]\n', '{"event":"nope"}\n', '\n', ...SHOW_LINES.slice(3)] });
+    const r = await runLogs(['show'], dir);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe(`warning: 4 lines of ${SHOW_ID} could not be read\n`);
+    expect(r.out).toContain('22:15:02  /p/1');
+  });
+});
+
+describe('smokejumper logs show', () => {
+  it('prints the passes in file order, and --sort duration puts the longest first', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const file = await runLogs(['show'], dir);
+    expect(file.code).toBe(0);
+    expect(file.err).toBe('');
+    expect(file.out.split('\n')).toEqual([
+      `log: ${SHOW_ID} (run, exit 1, 1m 12s)`,
+      'tool: smokejumper 0.3.0',
+      `run: ${SHOW_ID} (http://localhost:3000)`,
+      `file: ${join(dir, `${SHOW_ID}.jsonl`)}`,
+      '',
+      'TIME      ROUTE      WIDTH  KIND  FINDINGS  DURATION',
+      '22:15:01  /checkout  375    page  1         1.5s',
+      '22:15:02  /p/1       1440   page  0         2.4s',
+      '22:15:03  /p/2       375    page  0         0.8s',
+      '22:15:04  /p/2       1440   page  0         skipped',
+      '',
+      '1 warnings, 0 errors (--json lists them)',
+      '',
+    ]);
+    const byDuration = await runLogs(['show', '--sort', 'duration'], dir);
+    expect(byDuration.out.split('\n').slice(6, 10)).toEqual([
+      '22:15:02  /p/1       1440   page  0         2.4s',
+      '22:15:01  /checkout  375    page  1         1.5s',
+      '22:15:03  /p/2       375    page  0         0.8s',
+      '22:15:04  /p/2       1440   page  0         skipped',
+    ]);
+  });
+
+  it('a run id names the same log as latest and as <name>/<id>', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES, '20261218-090000-ffff': LIST_FILES()['20261218-090000-ffff'] as string[] });
+    const latest = await runLogs(['show', 'latest'], dir);
+    expect((await runLogs(['show'], dir)).out).toBe(latest.out);
+    expect((await runLogs(['show', SHOW_ID], dir)).out).toBe(latest.out);
+    expect((await runLogs(['show', `pr-42/${SHOW_ID}`], dir)).out).toBe(latest.out);
+    // control: another id is another log
+    expect((await runLogs(['show', '20261218-090000-ffff'], dir)).out).not.toBe(latest.out);
+  });
+
+  it('--sort route orders by route, then width', async () => {
+    const mixed = lines([
+      [0, START],
+      [1, passEnd('/p/2', 1440, 1000)],
+      [2, passEnd('/checkout', 1440, 2000)],
+      [3, passEnd('/p/2', 375, 3000)],
+      [4, passEnd('/checkout', 375, 4000)],
+    ]);
+    const { dir } = await logFolder({ [SHOW_ID]: mixed });
+    const r = await runLogs(['show', '--sort', 'route'], dir);
+    // the width is compared as a number: 375 comes before 1440
+    expect(r.out.split('\n').slice(6, 10)).toEqual([
+      '22:15:04  /checkout  375    page  0         4.0s',
+      '22:15:02  /checkout  1440   page  0         2.0s',
+      '22:15:03  /p/2       375    page  0         3.0s',
+      '22:15:01  /p/2       1440   page  0         1.0s',
+    ]);
+  });
+
+  it('--route keeps only matching routes', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const routesOf = (out: string): string[] => out.split('\n').slice(6).filter((l) => /^\d\d:/.test(l)).map((l) => l.slice(10).trim().split(/\s+/)[0] as string);
+    expect(routesOf((await runLogs(['show', '--route', '/p/**'], dir)).out)).toEqual(['/p/1', '/p/2', '/p/2']);
+    // control: with no flag the three routes are there
+    expect(routesOf((await runLogs(['show'], dir)).out)).toEqual(['/checkout', '/p/1', '/p/2', '/p/2']);
+  });
+
+  it('--slowest 2 prints the two longest passes', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const r = await runLogs(['show', '--slowest', '2'], dir);
+    expect(r.out.split('\n').slice(5)).toEqual([
+      'TIME      ROUTE      WIDTH  KIND  FINDINGS  DURATION',
+      '22:15:02  /p/1       1440   page  0         2.4s',
+      '22:15:01  /checkout  375    page  1         1.5s',
+      '',
+      '1 warnings, 0 errors (--json lists them)',
+      '',
+    ]);
+  });
+
+  it('--json prints the stored objects as they are', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const r = await runLogs(['show', '--json', '--slowest', '1'], dir);
+    const data = JSON.parse(r.out) as Record<string, unknown>;
+    expect(Object.keys(data)).toEqual(['file', 'start', 'run', 'passes', 'findings', 'warnings', 'errors', 'result', 'end']);
+    expect(data['file']).toBe(join(dir, `${SHOW_ID}.jsonl`));
+    expect(data['passes']).toEqual([
+      { log: 'smokejumper', v: 1, t: '2026-12-19T22:15:02.000Z', event: 'pass-end', label: '/p/1@1440', route: '/p/1', url: 'http://localhost:3000/p/1', width: 1440, kind: 'page', outcome: 'ok', findings: 0, ms: 2400 },
+    ]);
+    expect(data['warnings']).toEqual([{ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:05.000Z', event: 'warning', text: 'slow page /p/1' }]);
+    expect(data['errors']).toEqual([]);
+    expect((data['end'] as { ms: number }).ms).toBe(72000);
+  });
+
+  it.each([
+    [['show', '../../etc/passwd'], 'unknown log "../../etc/passwd"'],
+    [['show', '20261219-221500-ffff'], 'unknown log "20261219-221500-ffff"'],
+    [['show', '--sort', 'size'], '--sort must be one of time, duration, route (got "size")'],
+    [['show', '--slowest', '0'], '--slowest must be a whole number from 1 to 1000'],
+    [['show', '--slowest', '1001'], '--slowest must be a whole number from 1 to 1000'],
+    [['show', '--slowest', '3', '--sort', 'route'], '--slowest orders by duration; leave --sort out'],
+    [['show', '--slowest', '3', '--sort', 'time'], '--slowest orders by duration; leave --sort out'],
+    [['list', '--limit', 'x'], '--limit must be a whole number from 1 to 1000'],
+    [['list', '--limit', '0'], '--limit must be a whole number from 1 to 1000'],
+  ])('%j exits 2 and says %s', async (args, text) => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const r = await runLogs(args, dir);
+    expect(r.code).toBe(2);
+    expect(r.out).toBe('');
+    expect(r.err).toContain(`error: ${text}`);
+  });
+
+  it('a bad flag is reported before the folder is looked at', async () => {
+    const r = await runLogs(['show', '--slowest', '0'], null);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('--slowest must be a whole number from 1 to 1000');
+  });
+
+  it('--slowest with --sort duration is allowed', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    expect((await runLogs(['show', '--slowest', '1', '--sort', 'duration'], dir)).code).toBe(0);
+  });
+
+  it('an unknown log lists the most recent ids, newest first, at most 5, and prints the argument as plain text', async () => {
+    const ids = ['20261219-000001-0001', '20261219-000002-0002', '20261219-000003-0003', '20261219-000004-0004', '20261219-000005-0005', '20261219-000006-0006'];
+    const { dir } = await logFolder(Object.fromEntries(ids.map((id) => [id, SHOW_LINES])));
+    const r = await runLogs(['show', 'x\u001b[31m\u009b'], dir);
+    expect(r.code).toBe(2);
+    expect(r.err).toBe(`error: unknown log "x [31m " in ${dir}. Most recent logs: ${[...ids].reverse().slice(0, 5).join(', ')}\n`);
+    const none = await logFolder();
+    expect((await runLogs(['show', 'nope'], none.dir)).err).toBe(`error: unknown log "nope" in ${none.dir}. Most recent logs: (none)\n`);
+  });
+
+  it('a log folder that does not exist is an unknown log for show, and is not made', async () => {
+    const root = await makeTempDir('sj-logs-');
+    const dir = join(root, 'not-yet');
+    const r = await runLogs(['show'], dir);
+    expect(r).toEqual({ code: 2, out: '', err: `error: unknown log "latest" in ${dir}. Most recent logs: (none)\n` });
+    expect(existsSync(dir)).toBe(false);
+  });
+
+  it('refuses a log larger than 16 MiB and reads one of exactly 16 MiB as far as it goes', async () => {
+    const { dir } = await logFolder();
+    const big = join(dir, `${SHOW_ID}.jsonl`);
+    writeFileSync(big, '');
+    truncateSync(big, 16 * 1024 * 1024 + 1);
+    const refused = await runLogs(['show', SHOW_ID], dir);
+    expect(refused).toEqual({ code: 2, out: '', err: `error: log "${SHOW_ID}" is larger than 16 MiB; it was not read\n` });
+    truncateSync(big, 16 * 1024 * 1024);
+    const allowed = await runLogs(['show', SHOW_ID], dir);
+    expect(allowed.code).toBe(0);
+  });
+});
+
+describe('smokejumper logs reads only regular files, as plain text', () => {
+  const link = it.skipIf(process.platform === 'win32');
+
+  link('refuses a log that is a link and does not read its target', async () => {
+    const { root, dir } = await logFolder({ '20261219-221500-a1b2': SHOW_LINES });
+    const target = join(root, 'victim.jsonl');
+    writeFileSync(target, lines([[0, { ...START, command: MARKER, tool: MARKER }]]).join(''));
+    symlinkSync(target, join(dir, '20261219-230000-dead.jsonl'));
+    const show = await runLogs(['show', '20261219-230000-dead'], dir);
+    expect(show).toEqual({ code: 2, out: '', err: 'error: log "20261219-230000-dead" is a link; it was not read\n' });
+    // the newest log is the link, so `latest` is refused too
+    expect((await runLogs(['show'], dir)).err).toContain('is a link; it was not read');
+    const list = await runLogs(['list'], dir);
+    expect(list.out + list.err).not.toContain(MARKER);
+    expect(list.err).toBe(`warning: 1 entry of ${dir} is not a log file\n`);
+    expect(list.out).toContain('20261219-221500-a1b2');
+    // control: the same content in a regular file is read and shows the marker
+    writeFileSync(join(dir, '20261219-230001-dead.jsonl'), lines([[0, { ...START, command: MARKER, tool: MARKER }]]).join(''));
+    expect((await runLogs(['show', '20261219-230001-dead'], dir)).out).toContain(MARKER);
+  });
+
+  // the test would hang, and time out, if the FIFO were opened for a blocking read
+  link('show refuses a log that is a FIFO and returns at once', async () => {
+    const { dir } = await logFolder();
+    execFileSync('mkfifo', [join(dir, `${SHOW_ID}.jsonl`)]);
+    const r = await runLogs(['show', SHOW_ID], dir);
+    expect(r).toEqual({ code: 2, out: '', err: `error: log "${SHOW_ID}" is not a regular file; it was not read\n` });
+  });
+
+  link('list leaves a FIFO out, says so, and still lists the real log beside it', async () => {
+    const { dir } = await logFolder({ '20261219-100000-0001': SHOW_LINES });
+    execFileSync('mkfifo', [join(dir, '20261219-230000-beef.jsonl')]);
+    const r = await runLogs(['list'], dir);
+    expect(r.code).toBe(0);
+    expect(r.out.split('\n').map((l) => l.slice(0, 20))).toEqual(['ID                  ', '20261219-100000-0001', '']);
+    expect(r.err).toBe(`warning: 1 entry of ${dir} is not a log file\n`);
+    execFileSync('mkfifo', [join(dir, '20261219-230001-beef.jsonl')]);
+    expect((await runLogs(['list'], dir)).err).toBe(`warning: 2 entries of ${dir} are not log files\n`);
+  });
+
+  link('a folder in place of a log is not read either', async () => {
+    const { dir } = await logFolder();
+    mkdirSync(join(dir, `${SHOW_ID}.jsonl`));
+    expect(await runLogs(['show', SHOW_ID], dir)).toEqual({ code: 2, out: '', err: `error: log "${SHOW_ID}" is not a regular file; it was not read\n` });
+  });
+
+  link('a log folder that others can write is named once, and the logs are still listed', async () => {
+    const { dir } = await logFolder({ '20261219-221500-a1b2': SHOW_LINES });
+    chmodSync(dir, 0o777);
+    const r = await runLogs(['list'], dir);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('20261219-221500-a1b2');
+    const warnings = r.err.split('\n').filter((l) => l !== '');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatch(/^warning: .*; its logs may not be yours$/);
+    expect((await runLogs(['show'], dir)).err.split('\n').filter((l) => l !== '')).toHaveLength(1);
+    // control: a private folder has no such line
+    chmodSync(dir, 0o700);
+    expect((await runLogs(['list'], dir)).err).toBe('');
+  });
+
+  /** a log written by hand: logLine would strip the controls this test is about */
+  const HOSTILE_ROUTE = '/a\u001b[31m\u009b31m\u202e\n::error::x';
+  const hostile = (): string[] => [
+    `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:00.000Z', ...START, tool: '\u001b[2J0.3.0' })}\n`,
+    `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:01.000Z', ...passEnd(HOSTILE_ROUTE, 375, 5), kind: 'pa\u009bge' })}\n`,
+    `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:02.000Z', event: 'warning', text: 'w\u009b2J' })}\n`,
+  ];
+
+  it('a route with an escape sequence is printed as plain text', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: hostile() });
+    // control: the file holds the raw controls, so the output is clean only because of the command
+    expect(hostile().join('')).toContain('\u009b');
+    expect(hostile().join('')).toContain('\u202e');
+    const r = await runLogs(['show'], dir);
+    expect(r.code).toBe(0);
+    for (const text of [r.out, r.err]) {
+      expect(text).not.toContain('\u001b');
+      expect(text).not.toContain('\u009b');
+      expect(text).not.toContain('\u202e');
+    }
+    expect(r.out.split('\n').filter((l) => l.startsWith('::'))).toEqual([]);
+    expect(r.out.split('\n').some((l) => l.includes('::error::x'))).toBe(true);
+    const list = await runLogs(['list'], dir);
+    expect(list.out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e]/);
+  });
+
+  it('--json output holds no raw C1 or bidi control and parses to the stored value', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: hostile() });
+    const r = await runLogs(['show', '--json'], dir);
+    expect(r.out).not.toMatch(/[\u007f-\u009f]/);
+    expect(r.out).not.toMatch(/[\u202a-\u202e\u2066-\u2069]/);
+    // the escapes are written out, so a reader that decodes them gets the stored text back
+    expect(r.out).toContain('\\u009b31m');
+    expect(r.out).toContain('\\u202e');
+    expect((JSON.parse(r.out) as { passes: Array<{ route: string }> }).passes[0]?.route).toBe(HOSTILE_ROUTE);
+    const list = await runLogs(['list', '--json'], dir);
+    expect(list.out).not.toMatch(/[\u007f-\u009f\u202a-\u202e]/);
+    expect((JSON.parse(list.out) as { logs: Array<{ tool: string }> }).logs[0]?.tool).toBe('\u001b[2J0.3.0');
+  });
+});
+
+describe('smokejumper logs through the program', () => {
+  it('an unknown flag exits 2 and lists the accepted options', async () => {
+    const { dir } = await logFolder();
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    expect(await runCli(['logs', 'show', '--bogus'], f.io)).toBe(2);
+    expect(f.stderr()).toContain("error: unknown option '--bogus'\n");
+    expect(f.stderr()).toContain('accepted options for logs show: --sort <key>, --route <glob>, --slowest <n>, --json, -V, --version, --config <file>, --cwd <dir>, --quiet, --verbose\n');
+    expect(f.stdout()).toBe('');
+  });
+
+  it('a mistyped subcommand exits 2 and lists the accepted commands', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    expect(await runCli(['logs', 'shwo'], f.io)).toBe(2);
+    expect(f.stderr()).toContain('accepted commands for logs: list, show\n');
+    expect(f.stdout()).toBe('');
+  });
+
+  it('writes no log of its own', async () => {
+    const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    expect(await runCli(['logs', 'list'], f.io)).toBe(0);
+    expect(await runCli(['logs', 'show'], f.io)).toBe(0);
+    const { readdirSync } = await import('node:fs');
+    expect(readdirSync(dir)).toEqual([`${SHOW_ID}.jsonl`]);
+  });
+});

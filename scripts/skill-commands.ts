@@ -23,6 +23,10 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   baseline: "Only when the user asks: it records today's findings as known, so later runs fail only on new ones.",
   report: 'Opens `report.html` for the user; `--print` prints its path and opens nothing.',
   runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',
+  'logs list':
+    "Lists the run logs in the user's home folder, newest first; `--json` is for you. A log is written by `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth`.",
+  'logs show':
+    'Shows the passes of one run with their times: `--slowest <n>` for the slow pages, `--route <glob>` for one route. It reads a log; the findings are in `report.json`.',
   review:
     'No browser or model call: it writes a pack for your model. `--judge-only`: invariants only; `--ingest <file>` attaches your answer; `--variants <n>`: pattern routes; `--not-run <reason>`: why none ran; `--no-spec-refresh`: no spec edits.',
   analyze:

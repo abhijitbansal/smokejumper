@@ -3,9 +3,8 @@
 **The QA pass your coding agent skips.** It opens every page of your web app in a real browser at phone, tablet and desktop widths.
 It fails the build on what is broken. Code decides pass or fail: no model and no API key in the verdict.
 
-[![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper)
+[![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper) [![license](https://img.shields.io/npm/l/smokejumper)](LICENSE)
 [![ci](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml)
-[![license](https://img.shields.io/npm/l/smokejumper)](LICENSE)
 
 [![The report of a failing run: the verdict, the gating results and the page metrics][report]][tour]
 
@@ -66,6 +65,7 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | `smokejumper baseline` | Record today's findings so later runs fail only on new ones. |
 | `smokejumper report` | Open the HTML report of a run, or print its path. |
 | `smokejumper runs` | List the runs on disk, newest first (`--json` for an agent). |
+| `smokejumper logs` | List the run logs in your home folder (`logs list`), or show the passes of one with their times (`logs show`). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
 | `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies; `--ingest` attaches its answer to the report. |
 | `smokejumper plan` | Draft specs for routes that have none. |

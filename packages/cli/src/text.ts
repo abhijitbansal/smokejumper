@@ -65,6 +65,17 @@ export function plainLine(text: string): string {
 // DEL and the C1 controls: the part of CONTROLS that JSON.stringify does not escape (it escapes U+0000 to U+001F)
 const UNESCAPED_CONTROLS = /[\u007f-\u009f]+/g;
 
+// What a terminal acts on and JSON.stringify leaves raw: DEL, the C1 controls and the bidi controls
+const RAW_IN_JSON = /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * `JSON.stringify(value, null, 2)` in which every DEL, C1 and bidi control is written as its `\uXXXX` escape. JSON.stringify
+ * escapes C0 only, so a stored U+009B would reach a terminal as a CSI. The result parses to the same value.
+ */
+export function jsonText(value: unknown): string {
+  return JSON.stringify(value, null, 2).replace(RAW_IN_JSON, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
 /**
  * `text` without what a terminal acts on and JSON does not escape: each run of DEL and C1 controls (U+009B is an 8-bit CSI) becomes
  * one space and a bidi control is dropped, as `plainLine` does. A newline, a tab and the other C0 controls stay (a JSON string escapes

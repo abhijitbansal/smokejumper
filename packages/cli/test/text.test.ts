@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstLine, plainLine, redactTyped } from '../src/text';
+import { firstLine, jsonText, plainLine, redactTyped } from '../src/text';
 
 describe('redactTyped', () => {
   it.each([
@@ -80,5 +80,33 @@ describe('plainLine', () => {
     expect(plainLine('a\udc00b')).toBe('ab');
     expect(plainLine('a\u{1F600}b')).toBe('a\u{1F600}b');
     expect(plainLine('\ud800\u{1F600}\udc00')).toBe('\u{1F600}');
+  });
+});
+
+describe('jsonText', () => {
+  it('writes DEL, C1 and bidi controls as escapes, and the text parses back to the value', () => {
+    const input = { a: 'x\u009by\u007f\u202ez' };
+    const out = jsonText(input);
+    expect(out).toContain('\\u009b');
+    expect(out).toContain('\\u007f');
+    expect(out).toContain('\\u202e');
+    expect(out).not.toMatch(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    expect(JSON.parse(out)).toEqual(input);
+  });
+
+  it.each([
+    ['the first and last C1 control', { a: '\u0080\u009f' }],
+    ['every bidi embedding, override and isolate', { a: '\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069' }],
+    ['a control in a key', { 'k\u009b': 1 }],
+    ['a control in a nested array', { a: [{ b: ['\u0085'] }] }],
+  ])('escapes %s', (_label, input) => {
+    const out = jsonText(input);
+    expect(out).not.toMatch(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    expect(JSON.parse(out)).toEqual(input);
+  });
+
+  it('leaves other text as JSON.stringify writes it', () => {
+    expect(jsonText({ a: 'día 日本' })).toBe(JSON.stringify({ a: 'día 日本' }, null, 2));
+    expect(jsonText({ a: 'a\u00a0b\u2028c' })).toBe(JSON.stringify({ a: 'a\u00a0b\u2028c' }, null, 2));
   });
 });
