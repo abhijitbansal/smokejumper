@@ -216,8 +216,8 @@ describe('readRunGit', () => {
 
     it.skipIf(process.platform === 'win32')('a git that has exited, but left a child holding the output open, still gives reason timeout at the timeout', async () => {
       const { repo } = await cleanRepo();
-      // the script ends at once and its background sleep holds the pipe (the shape of a file system monitor that git started), so
-      // `execFile` alone would call back only when the sleep ends, and a kill of the exited git changes nothing
+      // the script ends at once and its background sleep holds the pipe (the shape of a file system monitor that git started): with
+      // no timer of its own, the read gave an empty answer, which read as not-a-repo (measured on Node 24.7)
       const bin = await binWith('/bin/sleep 8 &');
 
       expect(await readRunGit(repo, { env: { ...env, PATH: bin }, timeoutMs: 200 })).toEqual({ git: null, reason: 'timeout' });

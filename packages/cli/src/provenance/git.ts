@@ -32,8 +32,9 @@ export interface ReadRunGitOptions {
 type Call = { kind: 'ok'; stdout: string } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
 
 /**
- * One git call, never through a shell. It settles at its timeout even when a child of git still holds the output pipe
- * (`execFile` alone calls back only when the pipe closes), and kills what it started.
+ * One git call, never through a shell. It settles at its own timeout, and kills what it started. Measured on Node 24.7: when git
+ * exits but leaves a child (a file system monitor) holding the output pipe, `execFile` alone gave an empty answer that read as
+ * `not-a-repo`; the timer of its own says `timeout`.
  */
 function callGit(cwd: string, env: Record<string, string | undefined>, args: string[], timeoutMs: number): Promise<Call> {
   return new Promise((done) => {

@@ -149,6 +149,23 @@ describe('run --changed', () => {
       expect(report.run).not.toHaveProperty('gitReason');
     });
 
+    it('the run folder of an earlier run, which git does not ignore, is not counted as an uncommitted file (D346)', async () => {
+      dir = await make();
+      // `make()` ignores the runs folder: here nothing but the run itself says that its files are not the owner's
+      await write(dir, '.gitignore', 'node_modules/\n');
+      git(dir, 'commit', '-q', '-am', 'stop ignoring the runs folder');
+      const first = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+      expect(first.code).toBe(0);
+      // control: git itself sees the files of the first run as not committed
+      expect(git(dir, 'status', '--porcelain')).toContain('?? .smokejumper/');
+
+      const second = await runCli(['run', '--changed', '--base', 'HEAD', '--no-model'], { cwd: dir });
+
+      expect(second.code).toBe(0);
+      expect(second.stderr).not.toContain('not committed');
+      expect((await latestRun(dir)).report.run.git).toMatchObject({ dirty: false, changedFiles: 0 });
+    });
+
     it('--spec that excludes every affected spec is exit 2 and starts no browser run; --allow-empty makes it exit 0', async () => {
       dir = await make();
       await write(dir, 'site/a.html', '<h1>a changed</h1>');
