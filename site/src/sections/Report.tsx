@@ -10,6 +10,7 @@ const FOCUS = 0.6; // focus line, as a fraction of the viewport width
 
 export function Report() {
   const legend = useReveals<HTMLElement>();
+  const portEl = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLOListElement>(null);
   const cards = useRef<(HTMLLIElement | null)[]>([]);
   const bar = useRef<HTMLSpanElement>(null);
@@ -17,11 +18,13 @@ export function Report() {
 
   const stage = useScroll<HTMLElement>((p) => {
     const t = track.current;
-    if (!t) return;
+    const port = portEl.current;
+    if (!t || !port) return;
     const vw = window.innerWidth;
     const k = range(p, 0.04, 0.96);
-    // offsetLeft is the untransformed layout position, so it stays stable while the track moves.
-    const travel = Math.max(0, t.offsetLeft + t.scrollWidth - vw * 0.94);
+    // The port clips the cards at the intro's right edge, so they never slide under the caption.
+    // Travel ends with the last card's right edge 6 percent of the width short of the screen edge.
+    const travel = Math.max(0, t.scrollWidth - port.clientWidth + vw * 0.06);
     t.style.transform = `translate3d(${-k * travel}px, 0, 0)`;
     const rects = cards.current.map((c) => c?.getBoundingClientRect());
     let nearest = 0;
@@ -103,25 +106,27 @@ export function Report() {
               </span>
             </p>
           </div>
-          <ol ref={track} className="reel__track">
-            {report.cards.map((c, i) => (
-              <li
-                key={c.title}
-                className="reel__card"
-                ref={(n) => {
-                  cards.current[i] = n;
-                }}
-              >
-                <figure>
-                  <Capture id={c.capture} />
-                  <figcaption>
-                    <h3>{c.title}</h3>
-                    <p>{c.body}</p>
-                  </figcaption>
-                </figure>
-              </li>
-            ))}
-          </ol>
+          <div ref={portEl} className="reel__port">
+            <ol ref={track} className="reel__track">
+              {report.cards.map((c, i) => (
+                <li
+                  key={c.title}
+                  className="reel__card"
+                  ref={(n) => {
+                    cards.current[i] = n;
+                  }}
+                >
+                  <figure>
+                    <Capture id={c.capture} />
+                    <figcaption>
+                      <h3>{c.title}</h3>
+                      <p>{c.body}</p>
+                    </figcaption>
+                  </figure>
+                </li>
+              ))}
+            </ol>
+          </div>
         </div>
       </section>
     </>

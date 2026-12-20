@@ -556,10 +556,20 @@
   transform-origin: left;
   transform: scaleX(0);
 }
+/* the port clips the moving track at the caption's right edge; the fade hides the cut */
+.reel__port {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding-block: 1rem 2.5rem;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 2.5rem);
+  mask-image: linear-gradient(90deg, transparent, #000 2.5rem);
+}
 .reel__track {
   display: flex;
   gap: 2rem;
   will-change: transform;
+  padding-left: 2.5rem;
   padding-right: 8vw;
 }
 .reel__card {
@@ -596,8 +606,13 @@
     padding: 0 var(--gutter);
     gap: 0.6rem;
   }
+  .reel__port {
+    flex: none;
+    margin-top: 0.6rem;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
   .reel__track {
-    margin-top: 1.6rem;
     padding-left: var(--gutter);
     gap: 1.2rem;
   }
@@ -742,6 +757,26 @@
 .node--ok[data-on='1'] code {
   color: var(--text);
 }
+/* a skipped path's label is centred above or below its dot, on the side the dashed link is not */
+.node__txt {
+  position: absolute;
+  left: 0;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  gap: 0.15rem;
+  text-align: center;
+}
+.node--skip[data-side='above'] .node__txt {
+  bottom: 0.9rem;
+}
+.node--skip[data-side='below'] .node__txt {
+  top: 0.9rem;
+}
+.node__txt code,
+.node__txt small {
+  position: static;
+}
 .node--skip small {
   opacity: 0;
   color: var(--accent);
@@ -763,10 +798,11 @@
 }
 .rider {
   position: absolute;
-  left: 28%;
-  top: 5%;
+  left: 0;
+  top: 0;
   width: 0;
   height: 0;
+  will-change: transform;
 }
 .rider::before,
 .rider::after {
@@ -860,6 +896,12 @@
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+}
+/* the number holds a fixed width, so "9.9" turning into "10.0" does not move its neighbours */
+.meter__num {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: right;
 }
 .meter__clock small {
   font-size: 0.32em;

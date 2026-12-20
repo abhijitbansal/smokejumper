@@ -37,12 +37,27 @@ export function Safety() {
   const path = useRef<SVGPathElement>(null);
   const links = useRef<(SVGLineElement | null)[]>([]);
   const rider = useRef<HTMLSpanElement>(null);
+  const routeEl = useRef<HTMLDivElement>(null);
+  const box = useRef({ w: 0, h: 0 });
   const okEls = useRef<(HTMLDivElement | null)[]>([]);
   const skipEls = useRef<(HTMLDivElement | null)[]>([]);
   const counter = useRef<HTMLSpanElement>(null);
   const captions = useRef<(HTMLDivElement | null)[]>([]);
   const geometry = useRef<{ len: number; okAt: number[] } | null>(null);
   const shown = useRef({ step: -1, skipped: -1 });
+
+  // The route's pixel size, kept current so the rider can be placed with a transform.
+  useEffect(() => {
+    const el = routeEl.current;
+    if (!el) return;
+    const measure = () => {
+      box.current = { w: el.clientWidth, h: el.clientHeight };
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // Measure the route once: its length, where each node sits along it, and each link's start.
   useEffect(() => {
@@ -72,6 +87,9 @@ export function Safety() {
       link.setAttribute('y1', pt.y.toFixed(2));
       link.setAttribute('x2', String(node.x));
       link.setAttribute('y2', String(node.y * K));
+      // The label goes on the side the link does not arrive from, so the dashes never cross it.
+      const skipEl = skipEls.current[i];
+      if (skipEl) skipEl.dataset.side = pt.y > node.y * K ? 'above' : 'below';
     });
   }, []);
 
@@ -83,8 +101,9 @@ export function Safety() {
     el.style.strokeDashoffset = String(1 - u);
     const pt = el.getPointAtLength(g.len * u);
     if (rider.current) {
-      rider.current.style.left = `${pt.x}%`;
-      rider.current.style.top = `${pt.y / K}%`;
+      // transform, not left/top: moving it must not count as a layout shift
+      const { w, h } = box.current;
+      rider.current.style.transform = `translate3d(${(pt.x / 100) * w}px, ${(pt.y / (100 * K)) * h}px, 0)`;
     }
     okEls.current.forEach((n, i) => {
       if (n) n.dataset.on = u >= (g.okAt[i] ?? 0) - 0.005 ? '1' : '0';
@@ -143,7 +162,7 @@ export function Safety() {
             </div>
           </div>
 
-          <div className="route" aria-hidden="true">
+          <div ref={routeEl} className="route" aria-hidden="true">
             <svg viewBox={`0 0 100 ${100 * K}`} focusable="false">
               <path d={ROUTE} className="route__ghost" />
               {SKIP_NODES.map((_, i) => (
@@ -174,16 +193,19 @@ export function Safety() {
             {SKIP_NODES.map((n, i) => (
               <div
                 key={safety.route.skipped[i]}
-                className={`node node--skip ${n.x > 50 ? 'node--l' : ''}`}
+                className="node node--skip"
                 style={{ left: `${n.x}%`, top: `${n.y}%` }}
                 data-on="0"
+                data-side="above"
                 ref={(el) => {
                   skipEls.current[i] = el;
                 }}
               >
                 <i />
-                <code>{safety.route.skipped[i]}</code>
-                <small>{safety.route.skippedLabel}</small>
+                <span className="node__txt">
+                  <code>{safety.route.skipped[i]}</code>
+                  <small>{safety.route.skippedLabel}</small>
+                </span>
               </div>
             ))}
             <span ref={rider} className="rider" />

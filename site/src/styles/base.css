@@ -610,6 +610,24 @@ code {
 .wf__mark {
   color: var(--accent);
 }
+/* narrow phones: the spec sketch wraps instead of clipping, and its frame grows to hold the lines */
+@media (max-width: 40rem) {
+  .capture[data-capture='spec-legend'] {
+    aspect-ratio: 1 / 1 !important;
+  }
+  .wf__code {
+    gap: 0.3rem;
+    font-size: 0.58rem;
+  }
+  .wf__code p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .wf__mark {
+    display: block;
+    padding-left: 2ch;
+  }
+}
 
 .glyph {
   display: inline-block;

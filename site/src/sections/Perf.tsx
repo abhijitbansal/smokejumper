@@ -49,7 +49,9 @@ export function Perf() {
               <div className="meter__top">
                 <span className="meter__label">{perf.axisLabel}</span>
                 <span className="meter__clock">
-                  <span ref={clock}>0.0</span>
+                  <span ref={clock} className="meter__num">
+                    0.0
+                  </span>
                   <small> s</small>
                 </span>
               </div>
