@@ -605,6 +605,74 @@ describe('plan --ingest of a refresh pack', () => {
   });
 });
 
+// Security review after T9 (B1 and B2, D356): `plan --refresh` reads its pages with the config's http access, so what it reads is
+// signed-in text, and a draft is refreshed by proposal, as a draft with `auth` is.
+describe('plan --ingest of a refresh pack that was read with http access proposes, never writes in place (D356)', () => {
+  const UPDATE = answerOf([{ specId: 'pricing', summary: 'Shows the orders of the test account.' }]);
+  const SIGNED_IN_LINE = (f: Fixture): string => `spec pricing: proposal (summary): its page was read signed in (the spec or the run signs in), so its text may quote the account, and every change needs your yes; ${showWith(f)}\n`;
+  const IN_PLACE = `spec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`;
+  const withHttp = (f: Fixture, http: string): Promise<void> =>
+    writeFile(join(f.cwd, 'smokejumper.config.mjs'), `export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', http: ${http} };\n`);
+  async function ingestIn(f: Fixture, env: Record<string, string>) {
+    await writeFile(f.answerPath, JSON.stringify(UPDATE));
+    const io = fakeIo(f.cwd, env);
+    const code = await runCli(['plan', '--ingest', f.answerPath], io.io);
+    return { code, stderr: io.stderr() };
+  }
+
+  it('proposes when the pack records that its pages were read with access, though the config has none now', async () => {
+    const f = await refreshProject({ access: true });
+    const before = await sameText([f.yamlPath]);
+
+    const r = await ingestIn(f, {});
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(SIGNED_IN_LINE(f));
+    expect(await sameText([f.yamlPath])).toEqual(before);
+    expect((await proposalsOf(f)).proposals).toEqual([expect.objectContaining({ specId: 'pricing', status: 'draft', why: 'auth' })]);
+  });
+
+  it.each([
+    ['http.headers', '{ headers: { authorization: "Bearer t" } }'],
+    ['http.credentials', '{ credentials: { username: "u", password: "p" } }'],
+  ])('proposes when the pack is old (no access key) and the config has %s now', async (_name, http) => {
+    const f = await refreshProject();
+    await withHttp(f, http);
+    const before = await sameText([f.yamlPath]);
+
+    const r = await ingestIn(f, {});
+
+    expect(r.stderr).toBe(SIGNED_IN_LINE(f));
+    expect(await sameText([f.yamlPath])).toEqual(before);
+  });
+
+  it('proposes when SMOKEJUMPER_HEADERS is set at the ingest', async () => {
+    const f = await refreshProject();
+    const before = await sameText([f.yamlPath]);
+
+    const r = await ingestIn(f, { SMOKEJUMPER_HEADERS: 'x-bypass: t' });
+
+    expect(r.stderr).toBe(SIGNED_IN_LINE(f));
+    expect(await sameText([f.yamlPath])).toEqual(before);
+  });
+
+  it('control: a pack with access false and a config with no access rewrites the draft in place', async () => {
+    const f = await refreshProject({ access: false });
+
+    const r = await ingestIn(f, {});
+
+    expect(r.stderr).toBe(IN_PLACE);
+    expect(await read(f.yamlPath)).toContain('summary: Shows the orders of the test account.');
+  });
+
+  it('control: http.ignoreHTTPSErrors alone sends nothing, so the draft is rewritten in place', async () => {
+    const f = await refreshProject();
+    await withHttp(f, '{ ignoreHTTPSErrors: true }');
+
+    expect((await ingestIn(f, {})).stderr).toBe(IN_PLACE);
+  });
+});
+
 describe('parsePlanPack and the refresh pack keys', () => {
   const BASE = {
     schemaVersion: 1,
@@ -625,6 +693,13 @@ describe('parsePlanPack and the refresh pack keys', () => {
     const read = parsePlanPack({ ...BASE, kind: 'refresh', packedAt: PACKED_AT, refreshable: [] });
 
     expect(read).toEqual({ pack: { ...BASE, kind: 'refresh', packedAt: PACKED_AT, refreshable: [] } });
+  });
+
+  it('reads access of a refresh pack back, and refuses an access that is not true or false', () => {
+    const pack = { ...BASE, kind: 'refresh', packedAt: PACKED_AT, refreshable: [] };
+
+    expect(parsePlanPack({ ...pack, access: true })).toEqual({ pack: { ...pack, access: true } });
+    expect('error' in parsePlanPack({ ...pack, access: 'yes' })).toBe(true);
   });
 
   it.each([

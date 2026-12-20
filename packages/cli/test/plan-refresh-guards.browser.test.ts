@@ -48,12 +48,12 @@ describe('plan --refresh requests no page that a guard refuses', () => {
       { linkCli: true },
     );
   const hits = (pathname: string) => app.requests.filter((q) => q.url.split('?')[0] === pathname).length;
-  const offeredIds = async (cwd: string): Promise<string[]> => {
+  const packOf = async (cwd: string): Promise<{ refreshable: Array<{ specId: string }>; access?: boolean }> => {
     const runsDir = join(cwd, '.smokejumper', 'runs');
     const id = (await readdir(runsDir)).find((n) => n !== 'latest.txt') as string;
-    const pack = JSON.parse(await readFile(join(runsDir, id, 'plan', 'pack.json'), 'utf8')) as { refreshable: Array<{ specId: string }> };
-    return pack.refreshable.map((s) => s.specId);
+    return JSON.parse(await readFile(join(runsDir, id, 'plan', 'pack.json'), 'utf8'));
   };
+  const offeredIds = async (cwd: string): Promise<string[]> => (await packOf(cwd)).refreshable.map((s) => s.specId);
 
   it('with http.headers it never requests the delete path of a spec, the page of a signed-in spec or another origin, and still packs the page no guard refuses', async () => {
     const cwd = await project(BEARER);
@@ -64,6 +64,8 @@ describe('plan --refresh requests no page that a guard refuses', () => {
     // positive control: the one spec that no guard refuses was read, with the header
     expect(app.requests.find((q) => q.url === '/ok/')?.headers.authorization).toBe('Bearer t');
     expect(await offeredIds(cwd)).toEqual(['ok']);
+    // D356: the pages were read with the header, so the pack says so and its ingest proposes every update
+    expect((await packOf(cwd)).access).toBe(true);
     // the destructive path of a spec: not requested, and listed with the reason
     expect(hits('/account/delete')).toBe(0);
     expect(r.stderr).toContain(`warning: not refreshable danger: ${DESTRUCTIVE_WHY}\n`);
@@ -84,6 +86,7 @@ describe('plan --refresh requests no page that a guard refuses', () => {
     expect(r.code).toBe(0);
     expect(hits('/account/delete')).toBeGreaterThan(0);
     expect(await offeredIds(cwd)).toContain('danger');
+    expect(await packOf(cwd)).not.toHaveProperty('access');
     expect(r.stderr).not.toContain(DESTRUCTIVE_WHY);
     // a spec that signs in is left out of a refresh whatever the config says
     expect(hits('/secure')).toBe(0);

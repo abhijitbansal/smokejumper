@@ -18,8 +18,8 @@ export type SkipReason = 'changed-since-pack' | 'missing';
 /**
  * Why an update is a proposal and not a write: the spec is approved; it would change a field of the user's; it changes
  * `flows` (owner, 2026-12-19: every flow change is a proposal, even in a draft, because page text could steer the model to
- * a harmful step that a later run performs, maybe signed in); the spec signs in (`auth`: its page was read signed in and a
- * text may quote the account's personal data); the update keeps a mask beside a change, and accepting it would write the mask
+ * a harmful step that a later run performs, maybe signed in); the page was read signed in (`auth` of the spec, or the run sent
+ * a header, basic auth or a sign-in of its own, D356; a text may quote the account's personal data); the update keeps a mask beside a change, and accepting it would write the mask
  * in place of the secret (`masked`, which wins over the others).
  */
 export type ProposeWhy = 'approved' | 'yours' | 'flows' | 'auth' | 'masked';
@@ -125,6 +125,7 @@ function planOne(
   spec: Spec | undefined,
   stamp: RefreshStamp,
   marks: ReadonlyMap<string, SpecMarks>,
+  signedIn: boolean,
 ): RefreshItem {
   if (spec === undefined || offered === undefined) {
     return {
@@ -154,8 +155,9 @@ function planOne(
   const patch: SpecRefreshPatch = { ...Object.fromEntries(changes.map((c) => [c.field, c.after])), reviewed: reviewedOf(stamp) };
   if (keepsMask(spec, changes)) return { ...item, outcome: 'propose', why: 'masked', changes, patch };
   if (item.status === 'approved') return { ...item, outcome: 'propose', why: 'approved', changes, patch };
-  // a spec that signs in was read signed in: its text may quote the account's personal data, so a person sees it before it is committed
-  if (spec.frontmatter.auth !== undefined) return { ...item, outcome: 'propose', why: 'auth', changes, patch };
+  // a page read signed in (the spec has `auth`, or the run sent a header, basic auth or a sign-in of its own): its text may quote
+  // the account's personal data, so a person sees it before it is committed (D355, D356)
+  if (spec.frontmatter.auth !== undefined || signedIn) return { ...item, outcome: 'propose', why: 'auth', changes, patch };
   const specMarks = marks.get(spec.id);
   const yours = changes.map((c) => c.field).filter((field) => ownerOf(specMarks?.[field], hasValue(spec, field)) === 'user');
   if (yours.length > 0) return { ...item, outcome: 'propose', why: 'yours', yours, changes, patch };
@@ -165,7 +167,8 @@ function planOne(
 
 /**
  * Decides what each update does, in answer order. `marks`: the `# from:` marks of each spec's file by spec id, as read at
- * ingest; a spec with no entry has no marks. `status` is the spec's status now, never the pack's.
+ * ingest; a spec with no entry has no marks. `status` is the spec's status now, never the pack's. `signedIn` (D356): the run that
+ * read the pages signed in (a header, basic auth, a safety entry), so every update of a draft is a proposal as for a spec with `auth`.
  */
 export function planRefresh(
   offered: readonly OfferedSpec[],
@@ -173,8 +176,9 @@ export function planRefresh(
   updates: readonly SpecUpdate[],
   stamp: RefreshStamp,
   marks: ReadonlyMap<string, SpecMarks>,
+  signedIn = false,
 ): RefreshItem[] {
   const offeredById = new Map(offered.map((o) => [o.specId, o]));
   const currentById = new Map(current.map((s) => [s.id, s]));
-  return updates.map((update) => planOne(update, offeredById.get(update.specId), currentById.get(update.specId), stamp, marks));
+  return updates.map((update) => planOne(update, offeredById.get(update.specId), currentById.get(update.specId), stamp, marks, signedIn));
 }

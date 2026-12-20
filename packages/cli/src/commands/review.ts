@@ -10,8 +10,8 @@ import { parseViewports } from './crawl';
 import { withoutLinkedFiles } from './review-paths';
 import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
-import { buildReviewPack, renderPackMarkdown, runRoutes, runWidths } from './review-pack';
-import { readPackedRefresh, refreshSpecs } from './review-refresh';
+import { buildReviewPack, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
+import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
 import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { guarded, type GlobalOptions } from './shared';
@@ -171,7 +171,8 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
   const refreshing = {
     names: refresh.refreshable.length > 0 ? [PROPOSALS_FILE] : [],
     run: async (): Promise<SpecRefreshRun> => {
-      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options });
+      const access = runSignedIn(report);
+      const { proposals, changed } = await refreshSpecs({ dir, evidenceAt: report.run.startedAt, source: 'review', packed: refresh, updates: updates.updates, reviewer: checked.answer.reviewer, io, options, access });
       return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };
@@ -274,6 +275,8 @@ interface PackSpecs {
   configPath: string | null;
   /** the resolved specs folder; undefined when the specs were not loaded */
   specsDir?: string;
+  /** the config sends a header or basic auth, `SMOKEJUMPER_HEADERS` of the environment included (D356) */
+  access?: boolean;
 }
 
 /**
@@ -294,7 +297,7 @@ async function loadPackSpecs(io: Io, options: ReviewOptions, judging: boolean): 
     const loaded = await loadSpecs(specsDir, config.root);
     const effect = judging ? 'their invariants are not judgeable' : 'they are not offered for refresh';
     if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read: ${effect}\n`);
-    return { specs: loaded.specs, configPath: config.file, specsDir };
+    return { specs: loaded.specs, configPath: config.file, specsDir, access: configSignsIn(config, io.env) };
   } catch (e) {
     // redacted: a config error can name a URL with user info or a token (the same text of report.json goes through redactText)
     io.err(`warning: ${judging ? 'invariants not judged' : 'no spec offered for refresh'}: ${plainLine(redactText(firstLine((e as Error).message)))}\n`);
@@ -408,6 +411,7 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
       specs: judge.specs,
       configPath: judge.configPath,
       ...(judge.specsDir === undefined ? {} : { specsDir: judge.specsDir }),
+      ...(judge.access === true ? { access: true } : {}),
       refresh: refreshing,
       judgeOnly,
       ...(tagged === undefined ? {} : { taggedSpecs: tagged, tags }),

@@ -15,6 +15,8 @@ export interface PlanPack {
   packedAt?: string;
   /** a refresh pack only: the specs it offers, as the review pack offers them, each with the fingerprint it had when the pack was written */
   refreshable?: OfferedSpec[];
+  /** a refresh pack only, written when its pages were read with the config's `http.headers`, `http.credentials` or `SMOKEJUMPER_HEADERS` (D356): the ingest then makes every update a proposal */
+  access?: boolean;
   /** absolute: the run directory the pack was written to */
   runDir: string;
   /** absolute: the config the pack was built for; the ingest refuses another project's */
@@ -108,6 +110,7 @@ export function parsePlanPack(raw: unknown): { pack: PlanPack } | { error: strin
   const hasDate = typeof raw.packedAt === 'string' && reviewDay(raw.packedAt) !== null;
   if (raw.kind === 'refresh' && (!hasDate || !Array.isArray(raw.refreshable))) return { error: REFRESH_PACK_NEEDS };
   if (raw.packedAt !== undefined && !hasDate) return { error: 'has a "packedAt" that is not an ISO date-time' };
+  if (raw.access !== undefined && typeof raw.access !== 'boolean') return { error: 'has an "access" that is not true or false' };
   if (raw.refreshable !== undefined && !z.array(OfferedSpecSchema).safeParse(raw.refreshable).success) {
     return { error: 'has a "refreshable" list that is not in the shape `plan --refresh` writes' };
   }

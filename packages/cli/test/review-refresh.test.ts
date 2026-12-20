@@ -622,7 +622,7 @@ about:
     const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Shows the orders of the test account.' }]));
 
     expect(r.code).toBe(0);
-    expect(r.stderr).toBe(`spec pricing: proposal (summary): the spec signs in, so its text may quote the account, and every change needs your yes; ${showWith(fx)}\n`);
+    expect(r.stderr).toBe(`spec pricing: proposal (summary): its page was read signed in (the spec or the run signs in), so its text may quote the account, and every change needs your yes; ${showWith(fx)}\n`);
     expect(await sameText([fx.yamlPath])).toEqual(before);
     expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'pricing', status: 'draft', why: 'auth' })]);
   });
@@ -904,5 +904,122 @@ describe('review --ingest twice', () => {
     expect(second.code).toBe(0);
     expect(second.stderr).toBe(`spec pricing: already up to date\nspec contact: proposal for an approved spec (purpose); ${showWith(fx)}\n`);
     expect(await sameText([fx.yamlPath, fx.mdPath, join(fx.dir, 'spec-proposals.json')])).toEqual(afterFirst);
+  });
+});
+
+// Security review after T9 (B2, D356): a run that signs in by header, basic auth or a saved sign-in reads every page of it signed in,
+// so a draft with no `auth` of its own is refreshed by proposal, as a draft with `auth` is.
+describe('review --ingest of a run that signs in proposes, never writes in place (D356)', () => {
+  const UPDATE = [{ specId: 'pricing', summary: 'Shows the orders of the test account.' }];
+  const configWith = (http: string): string => `export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', http: ${http} };\n`;
+  const SIGNED_IN_LINE = (fx: Fixture): string => `spec pricing: proposal (summary): its page was read signed in (the spec or the run signs in), so its text may quote the account, and every change needs your yes; ${showWith(fx)}\n`;
+
+  async function inEnv(cwd: string, args: string[], env: Record<string, string>) {
+    const f = fakeIo(cwd, env);
+    const code = await runCli(['review', ...args], f.io);
+    return { code, stderr: f.stderr() };
+  }
+  async function ingestIn(fx: Fixture, env: Record<string, string>) {
+    const file = join(fx.dir, 'review', 'answer.json');
+    await mkdir(join(fx.dir, 'review'), { recursive: true });
+    await writeFile(file, JSON.stringify(answerOf(UPDATE)));
+    return inEnv(fx.cwd, [fx.dir, '--ingest', file], env);
+  }
+  /** A project whose config carries `http` (or none), with the pack built in `packEnv`. */
+  async function packed(http: string | null, packEnv: Record<string, string> = {}, opts: FixtureOptions = {}): Promise<Fixture> {
+    const fx = await fixture(opts);
+    if (http !== null) await writeFile(join(fx.cwd, 'smokejumper.config.mjs'), configWith(http));
+    expect((await inEnv(fx.cwd, [fx.dir], packEnv)).code).toBe(0);
+    return fx;
+  }
+
+  it.each([
+    ['http.headers', '{ headers: { "x-vercel-protection-bypass": "s3cr3t-token" } }'],
+    ['http.credentials', '{ credentials: { username: "u", password: "p" } }'],
+  ])('keeps the bytes of a draft with no auth and proposes the update when the config has %s', async (_name, http) => {
+    const fx = await packed(http);
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingestIn(fx, {});
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(SIGNED_IN_LINE(fx));
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'pricing', status: 'draft', why: 'auth' })]);
+  });
+
+  it('proposes when SMOKEJUMPER_HEADERS is set at the ingest, and the config has no http', async () => {
+    const fx = await packed(null);
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingestIn(fx, { SMOKEJUMPER_HEADERS: 'x-bypass: t' });
+
+    expect(r.stderr).toBe(SIGNED_IN_LINE(fx));
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('proposes when only the pack was built with the access, and the ingest runs without the variable', async () => {
+    const fx = await packed(null, { SMOKEJUMPER_HEADERS: 'x-bypass: t' });
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingestIn(fx, {});
+
+    expect((await packJson(fx)).access).toBe(true);
+    expect(r.stderr).toBe(SIGNED_IN_LINE(fx));
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('proposes when the run holds a signed-in safety entry, with no http in the config', async () => {
+    const base = richReport();
+    const fx = await packed(null, {}, { report: { run: { ...base.run, id: RUN_ID, safety: { skippedPaths: ['/logout'], more: 0 } } } });
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingestIn(fx, {});
+
+    expect((await packJson(fx)).access).toBe(true);
+    expect(r.stderr).toBe(SIGNED_IN_LINE(fx));
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('proposes when pack.json lost its access key (a hand edit, a pack of an older tool) and the config sends a header', async () => {
+    const fx = await packed('{ headers: { "x-a": "b" } }');
+    const { access, ...rest } = await packJson(fx);
+    await writeFile(join(fx.dir, 'review', 'pack.json'), JSON.stringify(rest));
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingestIn(fx, {});
+
+    expect(access, 'positive control: the pack had recorded the access').toBe(true);
+    expect((await packJson(fx)).access).toBeUndefined();
+    expect(r.stderr).toBe(SIGNED_IN_LINE(fx));
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('control: with no http at all the same update rewrites the draft in place and the pack records no access', async () => {
+    const fx = await packed(null);
+
+    const r = await ingestIn(fx, {});
+
+    expect(await packJson(fx)).not.toHaveProperty('access');
+    expect(r.stderr).toBe(`spec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
+    expect(await read(fx.yamlPath)).toContain('summary: Shows the orders of the test account.');
+  });
+
+  it('control: http.ignoreHTTPSErrors alone sends nothing, so the draft is rewritten in place', async () => {
+    const fx = await packed('{ ignoreHTTPSErrors: true }');
+
+    const r = await ingestIn(fx, {});
+
+    expect(await packJson(fx)).not.toHaveProperty('access');
+    expect(r.stderr).toBe(`spec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
+  });
+
+  it('control: an empty http.headers sends nothing, so the draft is rewritten in place', async () => {
+    const fx = await packed('{ headers: {} }');
+
+    const r = await ingestIn(fx, { SMOKEJUMPER_HEADERS: ' ' });
+
+    expect(await packJson(fx)).not.toHaveProperty('access');
+    expect(r.stderr).toBe(`spec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
   });
 });

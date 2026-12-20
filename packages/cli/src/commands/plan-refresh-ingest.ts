@@ -14,6 +14,8 @@ const MAX_ERRORS_SHOWN = 50;
 
 interface Project {
   specs: Spec[];
+  /** the config sends a header or basic auth now (`SMOKEJUMPER_HEADERS` of the ingest's environment included, D356) */
+  access: boolean;
 }
 
 export interface RefreshIngestInput {
@@ -72,8 +74,10 @@ export async function ingestRefresh(input: RefreshIngestInput): Promise<number> 
     dir: runDir,
     evidenceAt: pack.packedAt as string,
     source: 'plan',
-    packed: { refreshable: offered, project: { configPath: pack.configPath, specsDir: pack.specsDir } },
+    // the pack's `access` (the pages were read with a header or basic auth) and the config now both make every update a proposal (D356)
+    packed: { refreshable: offered, project: { configPath: pack.configPath, specsDir: pack.specsDir }, ...(pack.access === true ? { access: true as const } : {}) },
     specs: project.specs,
+    access: project.access,
     updates: updates.updates,
     reviewer: parsed.data.drafter,
     io,

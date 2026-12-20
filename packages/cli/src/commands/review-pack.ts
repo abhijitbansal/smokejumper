@@ -58,10 +58,19 @@ export interface ReviewPack {
   refreshable: OfferedSpec[];
   /** the project `refreshable` was read from, as `plan --pack` records its own (`config.file ?? ''`, the resolved specs folder); set with it */
   project?: { configPath: string; specsDir: string };
+  /**
+   * `true` when `refreshable` is offered and the pages were read signed in: the run's config sent a header or basic auth (also
+   * `SMOKEJUMPER_HEADERS` of the pack's environment) or the run records a sign-in (D356). Every update of such a pack is a
+   * proposal at the ingest. Additive in `pack.json`, absent otherwise.
+   */
+  access?: true;
   /** absolute: where the agent writes its answer */
   answerPath: string;
   ingestCommand: string;
 }
+
+/** Whether `report.json` records a sign-in of the run: a signed-in safety entry, or a crawl's `crawlAuth` (D356). */
+export const runSignedIn = (report: Pick<Report, 'run'>): boolean => report.run.safety !== undefined || report.run.crawlAuth !== undefined;
 
 export interface PackOptions {
   maxPages: number;
@@ -71,6 +80,8 @@ export interface PackOptions {
   configPath?: string | null;
   /** the resolved specs folder the specs were loaded from; `refreshable` is empty without it */
   specsDir?: string;
+  /** the config sends a header or basic auth (`SMOKEJUMPER_HEADERS` included): the pack then records `access` (D356) */
+  access?: boolean;
   /** `false` (`--no-spec-refresh`): offer no spec; any other value offers the specs of the routes when the specs are known */
   refresh?: boolean;
   judgeOnly?: boolean;
@@ -300,6 +311,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
     configPath: opts.configPath ?? null,
     refreshable,
     ...(refresh ? { project: { configPath: opts.configPath ?? '', specsDir: opts.specsDir as string } } : {}),
+    ...(refresh && (opts.access === true || runSignedIn(report)) ? { access: true as const } : {}),
     answerPath,
     ingestCommand: `smokejumper review ${shellQuote(absDir)} --ingest ${shellQuote(answerPath)}`,
   };

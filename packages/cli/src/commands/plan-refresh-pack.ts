@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createRunDir, redactText } from '@smokejumper/core';
+import { createRunDir, hasHttpAccess, redactText } from '@smokejumper/core';
 import { isDynamicRoute, type Spec, type SpecMarks } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { plainLine } from '../text';
@@ -35,8 +35,9 @@ export interface NotRefreshable {
 }
 
 /**
- * Which specs can be read before any page is visited. A spec that needs a sign-in (`auth`) is left out: `plan` visits pages
- * anonymously, so the page it read would be the login page, and the refresh would describe that. A pattern route with no `url`
+ * Which specs can be read before any page is visited. A spec that needs a sign-in (`auth`) is left out: `plan` does not use a
+ * saved sign-in (it sends only the config's `http` access, D356), so the page it read would be the login page, and the refresh
+ * would describe that. A pattern route with no `url`
  * has no page to read (the parser refuses such a spec today; the check keeps the rule if that changes). Two specs of one route
  * share one visit, and when their `url` differ the later one is left out: its page would not be the one read.
  */
@@ -202,6 +203,8 @@ export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonl
     answerPath,
     ingestCommand: `smokejumper plan --ingest ${shellQuote(answerPath)}`,
     refreshable: offeredSpecs(specs, new Set(specs.map((s) => s.frontmatter.route))),
+    // the pages were read with the config's header or basic auth (`setup.config` has `SMOKEJUMPER_HEADERS` applied): what they show is signed-in text (D356)
+    ...(hasHttpAccess(config.http) ? { access: true } : {}),
   };
   const marks = await readSpecMarks(specs);
   await writeFile(join(planDir, 'pack.md'), renderRefreshPackMarkdown(pack, notRefreshable, marks));

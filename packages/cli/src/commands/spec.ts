@@ -54,7 +54,7 @@ const naturalList = (items: readonly string[]): string => (items.length < 2 ? it
 function whyText(proposal: SpecProposal): string {
   if (proposal.why === 'approved') return 'approved spec';
   if (proposal.why === 'flows') return 'draft, a flow changes; every flow change needs your yes';
-  if (proposal.why === 'auth') return 'draft that signs in; its text may quote the account, so every change needs your yes';
+  if (proposal.why === 'auth') return 'draft read signed in (the spec or the run signs in); its text may quote the account, so every change needs your yes';
   if (proposal.why === 'masked') return `${proposal.status} spec; a change keeps a masked value, and accepting it writes the mask (REDACTED) in place of the real value`;
   return `draft, ${proposal.yours === undefined ? 'fields' : naturalList(proposal.yours)} marked as yours`;
 }

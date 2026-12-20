@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
-import { redactText } from '@smokejumper/core';
-import { loadConfig, loadSpecs, ownerOf, type Spec } from '@smokejumper/spec';
+import { hasHttpAccess, redactText } from '@smokejumper/core';
+import { applyEnvHeaders, loadConfig, loadSpecs, ownerOf, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { z } from 'zod';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
@@ -23,6 +23,13 @@ import { proposalsFileOf, proposalsText, readSpecMarks, writeSpecRefresh, type W
 export interface PackedRefresh {
   refreshable: OfferedSpec[];
   project?: { configPath: string; specsDir: string };
+  /** the pack was built for pages read with a header, basic auth or a sign-in of the run (D356): every update is a proposal */
+  access?: true;
+}
+
+/** Whether a config sends a header or basic auth to the site: the config's `http`, with `SMOKEJUMPER_HEADERS` of `env` (D154, D356). */
+export function configSignsIn(config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): boolean {
+  return hasHttpAccess(applyEnvHeaders(config, env).http);
 }
 
 const PackedProjectSchema = z.strictObject({ configPath: z.string(), specsDir: z.string() });
@@ -46,7 +53,7 @@ export async function readPackedRefresh(runDir: string): Promise<PackedRefresh> 
   const list = z.array(OfferedSpecSchema).safeParse(pack.refreshable);
   if (!list.success || list.data.length === 0) return none;
   const project = PackedProjectSchema.safeParse(pack.project);
-  return { refreshable: list.data, ...(project.success ? { project: project.data } : {}) };
+  return { refreshable: list.data, ...(project.success ? { project: project.data } : {}), ...(pack.access === true ? { access: true as const } : {}) };
 }
 
 const OTHER_PROJECT = (where: string): string => `this pack was built for another project (${where})`;
@@ -55,7 +62,7 @@ const MISSING = 'the pack offered this spec and the project has no spec with tha
 const NOT_DATE_WARNING = "warning: the run's start time is not a date; reviewed.at is today's date\n";
 
 /** The specs of the project the command runs in, when it is the project the pack was built for; else why not (one line, no secret). */
-async function currentProject(packed: PackedRefresh, io: Io, options: GlobalOptions): Promise<{ specs: Spec[] } | { problem: string }> {
+async function currentProject(packed: PackedRefresh, io: Io, options: GlobalOptions): Promise<{ specs: Spec[]; access: boolean } | { problem: string }> {
   const { project } = packed;
   const where = plainLine(project?.configPath ?? 'none recorded');
   if (project === undefined) return { problem: OTHER_PROJECT(where) };
@@ -67,7 +74,7 @@ async function currentProject(packed: PackedRefresh, io: Io, options: GlobalOpti
     if (specsDir !== project.specsDir) return { problem: OTHER_PROJECT(where) };
     const loaded = await loadSpecs(specsDir, config.root);
     if (loaded.errors.length > 0) io.err(`warning: ${loaded.errors.length} spec file(s) in ${plainLine(config.specsDir)} are invalid and were not read: they are not refreshed\n`);
-    return { specs: loaded.specs };
+    return { specs: loaded.specs, access: configSignsIn(config, io.env) };
   } catch (e) {
     io.err(`warning: spec refresh skipped: ${plainLine(redactText(firstLine((e as Error).message)))}\n`);
     return { problem: UNLOADABLE };
@@ -119,7 +126,7 @@ function describe(item: RefreshItem, ctx: Context): string {
   const fields = fieldList(item);
   if (item.why === 'approved') return `proposal for an approved spec (${fields}); ${ctx.show}`;
   if (item.why === 'masked') return `proposal (${fields}): it keeps a masked value, and accepting it writes the mask in place of the real value; ${ctx.show}`;
-  if (item.why === 'auth') return `proposal (${fields}): the spec signs in, so its text may quote the account, and every change needs your yes; ${ctx.show}`;
+  if (item.why === 'auth') return `proposal (${fields}): its page was read signed in (the spec or the run signs in), so its text may quote the account, and every change needs your yes; ${ctx.show}`;
   if (item.why === 'flows') return `proposal (${fields}): it changes the flows, and a flow change always needs your yes; ${ctx.show}`;
   const yours = (item.yours ?? []).join(' and ');
   return `proposal (${fields}): ${yours} ${(item.yours ?? []).length > 1 ? 'are' : 'is'} marked as yours (# from: you, or no mark); ${ctx.show}`;
@@ -135,6 +142,8 @@ export interface RefreshInput {
   packed: PackedRefresh;
   /** the specs of the project, when the caller has already checked that the pack is of it (`plan --ingest` does, and exits 2 otherwise) */
   specs?: readonly Spec[];
+  /** the caller knows the pages were read signed in: the run's `safety`, or the config of a `specs` the caller loaded sends a header or basic auth (D356) */
+  access?: boolean;
   updates: SpecUpdate[];
   reviewer: { model?: string | undefined; harness?: string | undefined };
   io: Io;
@@ -172,14 +181,16 @@ export async function refreshSpecs(input: RefreshInput): Promise<RefreshOutcome>
 
   const ctx: Context = { rerun: rerunOf(source, dir), show: `show it with: smokejumper spec proposals ${shellQuote(dir)}` };
   const say = (id: string, text: string): void => void io.err(`spec ${plainLine(id)}: ${text}\n`);
-  const project = input.specs === undefined ? await currentProject(packed, io, options) : { specs: [...input.specs] };
+  const project = input.specs === undefined ? await currentProject(packed, io, options) : { specs: [...input.specs], access: false };
   if ('problem' in project) {
     for (const update of updates) say(update.specId, `not refreshed: ${project.problem}`);
     return { proposals: proposalsOnly(stamp, []), changed: [] };
   }
 
   const specs = new Map(project.specs.map((s) => [s.id, s]));
-  const items = planRefresh(packed.refreshable, project.specs, updates, stamp, await readSpecMarks(project.specs));
+  // the pages were read signed in when the pack says so, the caller says so, or the config sends a header or basic auth now (D356)
+  const signedIn = packed.access === true || input.access === true || project.access;
+  const items = planRefresh(packed.refreshable, project.specs, updates, stamp, await readSpecMarks(project.specs), signedIn);
   const doWrite = items.filter((item) => item.outcome === 'refresh');
   const results = await writeSpecRefresh(
     doWrite.map((item) => ({ spec: specs.get(item.specId) as Spec, patch: item.patch, base: item.base })),

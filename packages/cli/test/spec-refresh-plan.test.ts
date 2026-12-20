@@ -44,10 +44,10 @@ const aiMarks: SpecMarks = { purpose: { source: 'ai' }, flows: { source: 'ai' },
 const aiMarksWithExtras: SpecMarks = { ...aiMarks, summary: { source: 'ai' }, tags: { source: 'ai' } };
 
 /** The spec as the pack saw it, the spec as it is now (default: the same), one update, and the marks of its file. */
-function plan(before: Spec, update: Omit<SpecUpdate, 'specId'>, opts: { now?: Spec | null; marks?: SpecMarks } = {}) {
+function plan(before: Spec, update: Omit<SpecUpdate, 'specId'>, opts: { now?: Spec | null; marks?: SpecMarks; signedIn?: boolean } = {}) {
   const now = opts.now === undefined ? before : opts.now;
   const marks = new Map<string, SpecMarks>(opts.marks === undefined ? [] : [[before.id, opts.marks]]);
-  const [item, ...rest] = planRefresh([offeredOf(before)], now === null ? [] : [now], [{ specId: before.id, ...update }], STAMP, marks);
+  const [item, ...rest] = planRefresh([offeredOf(before)], now === null ? [] : [now], [{ specId: before.id, ...update }], STAMP, marks, opts.signedIn);
   expect(rest).toEqual([]);
   if (item === undefined) throw new Error('no item');
   return item;
@@ -377,6 +377,30 @@ describe('planRefresh: a spec that signs in', () => {
   it('an update of a signed-in spec that changes nothing is unchanged, not a proposal', () => {
     const item = plan(signedIn, { summary: 'Old.' }, { marks: aiMarksWithExtras });
     expect(item.outcome).toBe('unchanged');
+  });
+});
+
+// Security review after T9 (B2, D356): a run that signs in (a header, basic auth, a safety entry) read every page signed in, whatever the spec says.
+describe('planRefresh: pages read by a run that signs in', () => {
+  const draft = spec('home', { summary: 'Old.' });
+
+  it('a draft update with no auth of its own is a proposal, why auth, and nothing is written in place', () => {
+    const item = plan(draft, { summary: 'Shows the orders of the test account.' }, { marks: aiMarksWithExtras, signedIn: true });
+    expect(item).toMatchObject({ outcome: 'propose', why: 'auth', status: 'draft' });
+    expect(item.patch).toEqual({ summary: 'Shows the orders of the test account.', reviewed: REVIEWED });
+  });
+
+  it('the same update is written in place when the run did not sign in, whether the flag is false or absent (control)', () => {
+    expect(plan(draft, { summary: 'Shows the orders.' }, { marks: aiMarksWithExtras, signedIn: false }).outcome).toBe('refresh');
+    expect(plan(draft, { summary: 'Shows the orders.' }, { marks: aiMarksWithExtras }).outcome).toBe('refresh');
+  });
+
+  it('an approved spec is still why approved', () => {
+    expect(plan(spec('home', { status: 'approved' }), { summary: 'New.' }, { marks: aiMarks, signedIn: true })).toMatchObject({ outcome: 'propose', why: 'approved' });
+  });
+
+  it('an update that changes nothing is unchanged, not a proposal', () => {
+    expect(plan(draft, { summary: 'Old.' }, { marks: aiMarksWithExtras, signedIn: true }).outcome).toBe('unchanged');
   });
 });
 

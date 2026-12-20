@@ -10,6 +10,7 @@ import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
 import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, todayUtc, writeDrafts, type DraftFormat, type DraftWho } from './plan-write';
 import { ingestRefresh } from './plan-refresh-ingest';
+import { configSignsIn } from './review-refresh';
 import { notJson, readRunFile } from './run-files';
 import { reviewDay } from './spec-refresh-plan';
 
@@ -77,7 +78,7 @@ const noteFor = (drafter: { model?: string | undefined; harness?: string | undef
 };
 
 /** The project the ingest runs in, or why the pack is not of it (the config, then the specs folder). */
-async function projectOf(pack: PlanPack, io: Io, options: PlanOptions): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string } | string> {
+async function projectOf(pack: PlanPack, io: Io, options: PlanOptions): Promise<{ specsDir: string; root: string; specs: Spec[]; baseURL: string; access: boolean } | string> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const config = await loadConfig(cwd, options.config);
   if (config === null) return `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init`;
@@ -87,7 +88,7 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions): Promise<
   if (pack.specsDir !== specsDir) return `this pack was built for the specs folder ${plainLine(pack.specsDir)}; the current project writes to ${plainLine(specsDir)}`;
   const loaded = await loadSpecs(specsDir, config.root);
   for (const err of loaded.errors) io.err(`warning: this spec is invalid and still occupies its file name: ${err.message}\n`);
-  return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL };
+  return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL, access: configSignsIn(config, io.env) };
 }
 
 /**
@@ -182,7 +183,7 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
   if (pack.kind === 'refresh') {
     const here = async () => {
       const found = await projectOf(pack, io, options);
-      return typeof found === 'string' ? found : { specs: found.specs };
+      return typeof found === 'string' ? found : { specs: found.specs, access: found.access };
     };
     return ingestRefresh({ pack, answer, answerFile, options, io, project: here });
   }

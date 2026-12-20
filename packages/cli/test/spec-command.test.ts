@@ -233,7 +233,7 @@ describe('spec proposals', () => {
     expect(r.code).toBe(0);
     expect(r.stdout.split('\n').filter((line) => line.startsWith('spec '))).toEqual([
       `spec about (${YAML_REL}): pending (draft spec; a change keeps a masked value, and accepting it writes the mask (REDACTED) in place of the real value)`,
-      `spec pricing (${YAML_REL}): pending (draft that signs in; its text may quote the account, so every change needs your yes)`,
+      `spec pricing (${YAML_REL}): pending (draft read signed in (the spec or the run signs in); its text may quote the account, so every change needs your yes)`,
     ]);
     expect((await listJson(fx)).proposals.map((p) => [p.specId, p.why])).toEqual([['about', 'masked'], ['pricing', 'auth']]);
 
