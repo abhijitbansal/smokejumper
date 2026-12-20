@@ -289,6 +289,45 @@ describe('readRunGit', () => {
     });
   });
 
+  // POSIX only: a shell script named `git`. On Windows the same hole is a git.exe in the folder (D346 (6)); findGit's rows stand for it.
+  describe.skipIf(process.platform === 'win32')('a program named git in the folder that is read', () => {
+    /** A committed repository whose root holds an executable `git` that leaves a file named `ran`; it is committed, so the tree is clean. */
+    async function repoWithPlantedGit(): Promise<{ repo: string; head: string }> {
+      const repo = await realpath(await makeTempDir('sj-prov-planted-'));
+      git(repo, 'init', '-q', '-b', 'main');
+      writeFiles(repo, { 'tracked.txt': 'one\n', git: '#!/bin/sh\ntouch "$(dirname "$0")/ran"\n' });
+      await chmod(join(repo, 'git'), 0o755);
+      commitAll(repo, 'base');
+      return { repo, head: git(repo, 'rev-parse', 'HEAD').trim() };
+    }
+
+    // a PATH entry of `.` or an empty one means the working directory, which is the folder that is read
+    it.each([
+      ['a PATH entry `.`', '.'],
+      ['an empty PATH entry', ''],
+    ])('is not run for %s: the real git is found by its absolute path and reads the commit', async (_name, entry) => {
+      const { repo, head } = await repoWithPlantedGit();
+      const withEntry = { ...env, PATH: `${entry}${delimiter}${dirname(realGit())}` };
+      // control: a bare `git` started in the folder with this PATH is the planted one
+      execFileSync('git', [], { cwd: repo, env: withEntry });
+      expect(existsSync(join(repo, 'ran'))).toBe(true);
+      await rm(join(repo, 'ran'));
+      // `ran` is untracked now only if it exists: the folder is clean again
+
+      const read = await readRunGit(repo, { env: withEntry });
+
+      expect(existsSync(join(repo, 'ran'))).toBe(false);
+      expect(read).toEqual({ git: { commit: head, branch: 'main', dirty: false, changedFiles: 0 } });
+    });
+
+    it('is not run when the PATH names only the folder: git is not found, reason no-git', async () => {
+      const { repo } = await repoWithPlantedGit();
+
+      expect(await readRunGit(repo, { env: { ...env, PATH: '.' } })).toEqual({ git: null, reason: 'no-git' });
+      expect(existsSync(join(repo, 'ran'))).toBe(false);
+    });
+  });
+
   it('ignores GIT_DIR and the GIT_CONFIG variables of the caller', async () => {
     const { repo, head } = await cleanRepo();
     const other = await cleanRepo({ 'other.txt': 'o\n' });

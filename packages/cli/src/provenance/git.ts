@@ -5,7 +5,7 @@ import { execFile, type ChildProcess } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { capText, type GitReason, type RunGit } from '@smokejumper/core';
-import { GIT_GUARDS, gitEnvFor } from '../git-env';
+import { findGit, GIT_GUARDS, gitEnvFor } from '../git-env';
 import { plainLine } from '../text';
 
 /** The most time a call that only reads a name or a hash is given: the run is waiting for it. */
@@ -36,7 +36,7 @@ type Call = { kind: 'ok'; stdout: string } | { kind: 'timeout' } | { kind: 'no-g
  * exits but leaves a child (a file system monitor) holding the output pipe, `execFile` alone gave an empty answer that read as
  * `not-a-repo`; the timer of its own says `timeout`.
  */
-function callGit(cwd: string, env: Record<string, string | undefined>, args: string[], timeoutMs: number): Promise<Call> {
+function callGit(gitPath: string, cwd: string, env: Record<string, string | undefined>, args: string[], timeoutMs: number): Promise<Call> {
   return new Promise((done) => {
     let settled = false;
     const settle = (call: Call): void => {
@@ -50,7 +50,7 @@ function callGit(cwd: string, env: Record<string, string | undefined>, args: str
       settle({ kind: 'timeout' });
     }, timeoutMs);
     const child: ChildProcess = execFile(
-      'git',
+      gitPath,
       [...GIT_GUARDS, ...args],
       { cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' },
       (error, stdout) => {
@@ -120,7 +120,10 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const env = gitEnvFor(opts.env);
   const readMs = opts.timeoutMs ?? READ_TIMEOUT_MS;
   const statusMs = opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
-  const call = (args: string[], ms = readMs): Promise<Call> => callGit(cwd, env, args, ms);
+  // git is started by an absolute path, never by the bare name: a program named git in `cwd` must not run (D346 (6))
+  const gitPath = findGit(env, cwd);
+  if (gitPath === null) return nothing('no-git');
+  const call = (args: string[], ms = readMs): Promise<Call> => callGit(gitPath, cwd, env, args, ms);
 
   const inside = await call(['rev-parse', '--is-inside-work-tree']);
   if (inside.kind !== 'ok' || inside.stdout.trim() !== 'true') return nothing(reasonOfSilence(inside, 'not-a-repo') ?? 'not-a-repo');

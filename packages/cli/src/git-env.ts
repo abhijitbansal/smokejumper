@@ -1,6 +1,52 @@
 // How smokejumper starts git in a folder that may be somebody else's repository (D295 F4, D346). A repository's config
 // can name commands, and a git hook (or a parent git) sets variables that point git at another repository.
+import { accessSync, constants, statSync } from 'node:fs';
 import { devNull } from 'node:os';
+import { posix, win32 } from 'node:path';
+
+/** Where a process started with no `PATH` looks (`_PATH_DEFPATH` of the C library, which libuv uses when the environment names none). */
+const DEFAULT_POSIX_PATH = '/usr/bin:/bin';
+
+/** A regular file that can be started: executable on POSIX, any file on Windows (the name carries the type). */
+function isProgram(path: string, platform: NodeJS.Platform): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    if (platform !== 'win32') accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The absolute path of the git that `env`'s PATH names, or null. Git is started by this path and never by the bare name, because a
+ * bare name is looked up in the working directory of the child too, and that is the folder under test, which may be somebody else's
+ * repository: libuv's Windows lookup searches the working directory before PATH (read in libuv, not run: D346 (6)), and on POSIX a
+ * PATH entry that is empty or relative (`.`, `bin`) means the working directory. So only an absolute entry is searched, and an entry
+ * that names `cwd` itself is skipped. On Windows only `git.exe` and then `git.com` are tried, which is all libuv starts. With no PATH
+ * at all a POSIX process searches `/usr/bin` and `/bin`. `isStartable` is a seam for a test that describes the file system.
+ */
+export function findGit(
+  env: Readonly<Record<string, string | undefined>>,
+  cwd: string,
+  platform: NodeJS.Platform = process.platform,
+  isStartable: (path: string) => boolean = (path) => isProgram(path, platform),
+): string | null {
+  const windows = platform === 'win32';
+  const api = windows ? win32 : posix;
+  const pathKey = windows ? Object.keys(env).find((key) => key.toLowerCase() === 'path') : 'PATH';
+  const path = (pathKey === undefined ? undefined : env[pathKey]) ?? (windows ? '' : DEFAULT_POSIX_PATH);
+  const sameFolder = (a: string, b: string): boolean => (windows ? api.resolve(a).toLowerCase() === api.resolve(b).toLowerCase() : api.resolve(a) === api.resolve(b));
+  for (const raw of path.split(windows ? ';' : ':')) {
+    const entry = windows ? raw.trim().replace(/^"(.*)"$/s, '$1') : raw;
+    if (entry === '' || !api.isAbsolute(entry) || sameFolder(entry, cwd)) continue;
+    for (const name of windows ? ['git.exe', 'git.com'] : ['git']) {
+      const candidate = api.join(entry, name);
+      if (isStartable(candidate)) return candidate;
+    }
+  }
+  return null;
+}
 
 /**
  * The variables of the caller that change which repository git reads, what it finds in it, or how it reads a path. They are

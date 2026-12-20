@@ -2,7 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { chmod, mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import type { Browser } from 'playwright';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -102,6 +102,29 @@ describe('isExposedToGit', () => {
     expect(await isExposedToGit(join(root, '.auth', 'user.json'), { env: { PATH: process.env.PATH } })).toBe(true);
 
     expect(existsSync(marker)).toBe(false);
+  });
+
+  // the folder of the state file is where git is started: a program named git in it, and a PATH entry `.`, must not make it the git that runs
+  it.skipIf(process.platform === 'win32')('starts the git of PATH by its absolute path, not a program named git in the state folder', async () => {
+    const root = await workTree();
+    const folder = join(root, '.auth');
+    const planted = join(folder, 'git');
+    await writeFile(planted, '#!/bin/sh\ntouch "$(dirname "$0")/ran"\nexit 1\n');
+    await chmod(planted, 0o755);
+    const realDir = (process.env.PATH ?? '').split(delimiter).filter((d) => d !== '' && d !== '.').find((d) => existsSync(join(d, 'git')));
+    const env = { PATH: `.${delimiter}${realDir}` };
+    // control: a bare git started in the folder with this PATH is the planted one
+    try {
+      execFileSync('git', ['--version'], { cwd: folder, env, stdio: 'ignore' });
+    } catch {
+      // the planted program exits 1: what the control looks at is the file it leaves
+    }
+    expect(existsSync(join(folder, 'ran'))).toBe(true);
+    await rm(join(folder, 'ran'));
+
+    // the repository ignores nothing, so the real git says "not ignored" (true); the planted one would say 1 as well, and leave `ran`
+    expect(await isExposedToGit(join(folder, 'user.json'), { env })).toBe(true);
+    expect(existsSync(join(folder, 'ran'))).toBe(false);
   });
 
   // a git hook sets these for its own run; they can name an ignore file of their own and so change the answer
