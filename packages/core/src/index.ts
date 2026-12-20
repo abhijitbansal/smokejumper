@@ -67,7 +67,7 @@ export type { LighthouseSummary, PerfContext, PerfFindingDetails } from './perf'
 export type { SecurityContext, SecurityFindingDetails } from './security';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
-export { createRunDir, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
+export { createRunDir, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
 export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';
@@ -79,7 +79,7 @@ export { classifyLanding, isSameSiteMove, type LandingProblem, type PageFindingK
 export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
 export { APP_VERSION_SOURCES, appSourceLabel, checkAppVersion, cleanAppVersion, type AppVersionProblem, type AppVersionSource, type RunApp } from './app-version';
-export { redactText, redactDeep, redactAndCut, capText } from './redact';
+export { redactText, redactDeep, redactAndCut, capText, capDeep, REDACTED } from './redact';
 export { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
 export {
   createSkippedPaths,

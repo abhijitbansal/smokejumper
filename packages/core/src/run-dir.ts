@@ -16,6 +16,13 @@ export function runNameProblem(name: string): string | null {
   return null;
 }
 
+/** A run id: the UTC time of `now` as `YYYYMMDD-HHMMSS`, then 4 random hex characters. The one place an id is made (D342). */
+export function newRunId(now: Date = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
+  return `${stamp}-${randomBytes(2).toString('hex')}`;
+}
+
 export interface CreatedRun {
   runId: string;
   runName: string | null;
@@ -34,10 +41,7 @@ export async function createRunDir(runsDir: string, name?: string): Promise<Crea
     const problem = runNameProblem(name);
     if (problem) throw new InfraError(problem);
   }
-  const now = new Date();
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
-  const runId = `${stamp}-${randomBytes(2).toString('hex')}`;
+  const runId = newRunId();
   const runName = name ?? null;
   const runRef = runName === null ? runId : `${runName}/${runId}`;
   const groupDir = runName === null ? runsDir : join(runsDir, runName);
