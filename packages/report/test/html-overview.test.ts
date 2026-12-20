@@ -478,6 +478,23 @@ describe('the AI line', () => {
   ] as const)('writes the sentence of case %#', (over, sentence) => {
     expect(lineOf(report([], over))).toContain(sentence);
   });
+
+  // the reviewer's own list can name a route the pack did not hold: it is not one of the offered routes, so it never counts, and "N of M" never has N above M
+  const two = { ...suggestion, route: '/b', title: 'Odd heading' };
+  it.each([
+    ['one reviewed route that was offered and one that was not', [{ route: '/a' }, { route: '/x' }], '1 of 2 routes reviewed, 2 suggestions'],
+    ['a route twice (two URLs of it) beside a foreign route', [{ route: '/a', url: 'http://localhost:3100/a?p=1' }, { route: '/a', url: 'http://localhost:3100/a?p=2' }, { route: '/x' }], '1 of 2 routes reviewed, 2 suggestions'],
+    ['only routes that were not offered', [{ route: '/x' }, { route: '/y' }], '0 of 2 routes reviewed, 2 suggestions'],
+    ['every offered route (control)', [{ route: '/a' }, { route: '/b' }], '2 of 2 routes reviewed, 2 suggestions'],
+  ] as const)('counts the routes the pack held that the reviewer reports: %s', (_name, list, sentence) => {
+    const line = lineOf(report([], reviewed({ findings: [suggestion, two], coverage: { ...coverage, reviewed: list } })));
+    expect(line).toContain(sentence);
+  });
+
+  it('a reviewed list that names a route the pack did not hold, with nothing to suggest, still says N of M with N at most M', () => {
+    const line = lineOf(report([], reviewed({ coverage: { ...coverage, reviewed: [{ route: '/a' }, { route: '/b' }, { route: '/x' }] } })));
+    expect(line).toContain('2 of 2 routes reviewed, nothing to suggest');
+  });
 });
 
 describe('the dirty mark and the run details (p6)', () => {

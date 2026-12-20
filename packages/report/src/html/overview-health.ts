@@ -126,10 +126,15 @@ function speedLine(ctx: PageCtx): string {
   return `<li data-part="speed">${label}${e(text)}</li>`;
 }
 
-/** The distinct routes a review says it looked at, or null when the reviewer gave no list. */
+/**
+ * The distinct offered routes a review says it looked at, or null when the reviewer gave no list. The list is the reviewer's
+ * own words: a route the pack did not hold is not one of the offered routes, so it is not counted ("N of M" never has N above M).
+ */
 function reviewedRoutes(report: Report): number | null {
-  const reviewed = report.review?.coverage?.reviewed;
-  return reviewed === undefined ? null : new Set(reviewed.map((r) => r.route)).size;
+  const coverage = report.review?.coverage;
+  if (coverage?.reviewed === undefined) return null;
+  const offered = new Set(coverage.offered.map((o) => o.route));
+  return new Set(coverage.reviewed.map((r) => r.route).filter((route) => offered.has(route))).size;
 }
 
 /** The one sentence of the review's state, with the coverage it can name. */
