@@ -35,6 +35,6 @@
 | [launch/smokejumper-explainer.html](launch/smokejumper-explainer.html) | Explainer page: how it works, a sample report, setup. Open it from disk. |
 | [launch/promo/smokejumper.explainer.json](launch/promo/smokejumper.explainer.json) | The source of the explainer page. |
 | [launch/promo/film.json](launch/promo/film.json) | The source of the film. |
-| [launch/promo/sample-report/report.html](launch/promo/sample-report/report.html) | A sample `report.html`. |
+| [launch/promo/sample-report/report.html](launch/promo/sample-report/report.html) | A sample `report.html` of the 0.3 page: the reference run of `fixtures/buggy-shop`, rendered from `packages/cli/test/fixtures/reference/`. It has no screenshots, so thumbnails are empty. |
 
 Outside `docs/`: [../README.md](../README.md) (overview), [../CONTRIBUTING.md](../CONTRIBUTING.md), [../AGENTS.md](../AGENTS.md) (rules for agent sessions), [../action/README.md](../action/README.md) and [../skills/smokejumper/SKILL.md](../skills/smokejumper/SKILL.md).

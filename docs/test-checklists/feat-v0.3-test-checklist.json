@@ -1,0 +1,416 @@
+{
+  "title": "feat/v0.3: manual test checklist",
+  "subtitle": "What automated tests and the headless browser could not cover",
+  "preset": "checklist",
+  "meta": {
+    "date": "2026-12-20",
+    "branch": "feat/v0.3",
+    "repo": "smokejumper"
+  },
+  "generatedBy": {
+    "agent": "Claude Code"
+  },
+  "sections": [
+    {
+      "type": "checklist",
+      "title": "Confirm smokejumper 0.3 end to end",
+      "label": "Manual checks",
+      "key": "smokejumper-feat-v0-3",
+      "intro": "This branch builds smokejumper 0.3: run safety and a signed-in crawl, the slow rule, the page-limit report, the AI review changes and the skill's consent question, the spec fields with refresh and proposals, the `--tag` filter, the redesigned `report.html`, the change since the previous run, the terminal look and the run log, the commit, dirty state and app version of a run, and run ids that name the computer.\n\nAlready verified by automation: typecheck, the unit and browser test projects (the first-screen fold tests of the redesign at 1280 x 800 and 390 x 844, in a wide fallback face too), the fixture eval, and the docs and skill guardrail tests. A headless browser cannot show a tab icon, drive a real signed-in Chrome, draw a terminal, or answer a question for you, so those are listed here.\n\nNot verified, and listed below: the tab icon in Chrome and in Safari, print, dark mode on your screen, a real signed-in crawl, `auth from-chrome` with and without a port file, a page over 10 s, the skill's questions in a live session, the live terminal, and the owner's pick of the report direction when D320 is still provisional.",
+      "groups": [
+        {
+          "title": "Start here",
+          "items": [
+            {
+              "text": "Install, build and open the fixture",
+              "steps": [
+                "cd ~/projects/smokejumper, then npx -y pnpm@12.23.0 install --frozen-lockfile",
+                "npx -y pnpm@12.23.0 build",
+                "npx -y pnpm@12.23.0 fixture:build && npx -y pnpm@12.23.0 fixture:start",
+                "Open http://localhost:3100 in a browser"
+              ],
+              "expect": "The build finishes, packages/cli/dist/cli.js exists and Buggy Shop loads. Keep the server running for the groups below."
+            },
+            {
+              "text": "Make one failing run and open its report",
+              "steps": [
+                "cd fixtures/buggy-shop && node ../../packages/cli/dist/cli.js run",
+                "node ../../packages/cli/dist/cli.js report latest"
+              ],
+              "expect": "The run exits 1. report.html opens and its first screen shows FAIL, the verdict sentence, the speed line, the AI line and the first fix without scrolling."
+            }
+          ]
+        },
+        {
+          "title": "The report page",
+          "items": [
+            {
+              "text": "The tab icon shows in Chrome and in Safari (the D319 two-browser check)",
+              "steps": [
+                "Open the report from disk (file://) in Chrome and look at the tab",
+                "Open the same file in Safari and look at the tab"
+              ],
+              "expect": "A white parachute on a navy square in each. If Safari shows its default icon, write 'not shown' on the item; the fallback is SVG only, no PNG.",
+              "tags": ["device"]
+            },
+            {
+              "text": "Dark mode",
+              "steps": [
+                "Switch the computer to dark appearance and reload the report",
+                "Look at the Overview, Findings and Performance tabs"
+              ],
+              "expect": "Every text is readable, the level marks keep their shapes, and the tab icon swaps to its light plate."
+            },
+            {
+              "text": "Print shows every section",
+              "steps": [
+                "Print the report to PDF (the print preview is enough)"
+              ],
+              "expect": "Every tab's content is on the pages, the search box and the tab strip are not printed, and the Performance glossary is not printed."
+            },
+            {
+              "text": "A phone-size window",
+              "steps": [
+                "Narrow the browser to about 390 px wide, or use the device toolbar",
+                "Open each of the seven tabs"
+              ],
+              "expect": "No tab scrolls sideways, the verdict and the first fix are on the first screen, and the tab strip scrolls with an arrow at its end."
+            },
+            {
+              "text": "The dirty mark and the run details",
+              "steps": [
+                "Edit one file in fixtures/buggy-shop without committing it and run again",
+                "Open the Overview and read the line under the verdict, then the Run details block"
+              ],
+              "expect": "The line says 'dirty: 1 file was not committed when this run was made' in the ordinary ink, not red. Run details list the commit, the branch, the uncommitted-changes row and the version of smokejumper."
+            },
+            {
+              "text": "A green run has nothing red",
+              "steps": [
+                "Run with a spec set that passes (for example the pass fixture: crawl a page with no gating finding)",
+                "Open the Overview"
+              ],
+              "expect": "PASS, and nothing in the red-brown of Must fix or FAIL. A leaked secret, if there is one, shows its callout right under the verdict."
+            }
+          ]
+        },
+        {
+          "title": "Spec fields and the report",
+          "items": [
+            {
+              "text": "A high-criticality route comes first",
+              "steps": [
+                "Give a spec with a finding criticality: high, and others none",
+                "Run and open the Overview and the Routes tab"
+              ],
+              "expect": "That route's fix is first among fixes of the same severity, with the 'High criticality' chip. Routes lists it first inside its state."
+            },
+            {
+              "text": "Tags filter the Routes rows",
+              "steps": [
+                "Add tags: [checkout] to two specs, run, open Routes",
+                "Click the tag, then click it again; copy the address and open it in a new tab"
+              ],
+              "expect": "Only routes with the tag show; the address keeps the filter (#routes?tag=checkout); a second click clears it."
+            },
+            {
+              "text": "A stale AI refresh date is muted advice",
+              "steps": [
+                "Set reviewed: { at: 2020-01-01 } on a spec and run",
+                "Read the Overview's AI block and the route's Details"
+              ],
+              "expect": "It says an AI refresh last changed the spec on that date, in muted text; it never says 'not reviewed' or 'out of date', and nothing is red or amber."
+            },
+            {
+              "text": "--tag selects specs",
+              "steps": [
+                "node ../../packages/cli/dist/cli.js run --tag <a tag in use>",
+                "node ../../packages/cli/dist/cli.js run --tag no-such-tag",
+                "node ../../packages/cli/dist/cli.js review latest --tag <a tag in use>"
+              ],
+              "expect": "The first runs only those specs; the second exits 2 and lists the tags in use; the third packs only their routes."
+            }
+          ]
+        },
+        {
+          "title": "Spec refresh and proposals",
+          "items": [
+            {
+              "text": "Review with a draft spec and an approved spec",
+              "steps": [
+                "In a project that has one draft and one approved spec, ask the skill to QA the change and say yes to the review",
+                "Read what the skill said before the run and after the review"
+              ],
+              "expect": "Before the run the skill said the review may refresh draft specs (also on a public site, where it asks nothing). Afterwards it named the files that changed."
+            },
+            {
+              "text": "The draft changed in place and kept its meaning",
+              "steps": [
+                "git diff the draft spec file"
+              ],
+              "expect": "It still says status: draft, has a reviewed date, its legend and a '# from: ai' comment on each changed field; a comment you wrote is still there."
+            },
+            {
+              "text": "Fields that are yours, and flows, got proposals",
+              "steps": [
+                "Mark one draft field '# from: you', and use a draft from 0.2 whose fields have no mark",
+                "Run the review again and read the proposals"
+              ],
+              "expect": "Those fields did not change and got a proposal; a change the AI wanted to make to a draft's flows was not written either and got a proposal that says flows are always proposed."
+            },
+            {
+              "text": "Accept and reject a proposal",
+              "steps": [
+                "Let the skill show a proposal for the approved spec and say yes",
+                "Run a second review, show a proposal, and say no"
+              ],
+              "expect": "After the yes, smokejumper spec accept changed exactly what was shown and the spec still says status: approved. After the no, nothing changed."
+            },
+            {
+              "text": "Say 'no spec changes'",
+              "steps": [
+                "Start a review and say 'no spec changes'"
+              ],
+              "expect": "No spec file changes; the pack was built with --no-spec-refresh."
+            },
+            {
+              "text": "A hand edit between proposal and accept is refused",
+              "steps": [
+                "Make a proposal for the approved spec, edit that spec by hand, then run smokejumper spec accept"
+              ],
+              "expect": "The accept refuses and changes nothing."
+            },
+            {
+              "text": "plan --refresh asks its own question",
+              "steps": [
+                "Ask the skill to refresh specs with plan --refresh"
+              ],
+              "expect": "It asks a separate question first, naming the one browser run and what goes to the model."
+            }
+          ]
+        },
+        {
+          "title": "The first-spec question",
+          "items": [
+            {
+              "text": "The two questions are asked apart",
+              "steps": [
+                "In a project with a config and no spec, start the skill"
+              ],
+              "expect": "It asks the review question and the drafting question apart, in one message."
+            },
+            {
+              "text": "A no to drafting, and a yes",
+              "steps": [
+                "Answer no to drafting: it crawls and lists the routes with no spec, and does not ask again",
+                "Start over, answer yes: it drafts specs"
+              ],
+              "expect": "After the no, nothing was drafted. After the yes, every new spec says status: draft."
+            }
+          ]
+        },
+        {
+          "title": "Change since the previous run",
+          "items": [
+            {
+              "text": "A page got slower between two runs",
+              "steps": [
+                "Run twice against the fixture, throttling one page (the fixture's slow route) for the second run",
+                "Open the second report's Performance tab"
+              ],
+              "expect": "'Since the previous run' names the first run and that page as slower."
+            },
+            {
+              "text": "The earlier run is gone",
+              "steps": [
+                "Delete the first run's folder, then attach a review to the second run (review --ingest)"
+              ],
+              "expect": "The page says no earlier run was found, and nothing fails."
+            }
+          ]
+        },
+        {
+          "title": "Signed-in runs",
+          "items": [
+            {
+              "text": "A real signed-in crawl with --auth",
+              "steps": [
+                "node ../../packages/cli/dist/cli.js crawl <your app's URL> --auth <name> (a sign-in saved earlier)",
+                "Open the report's Run details and look for a logout path in the pages it visited"
+              ],
+              "expect": "The details say the crawl was signed in as that name; no logout or delete path was requested; the safety warning lists what was skipped.",
+              "tags": ["device"]
+            },
+            {
+              "text": "auth from-chrome with no port file",
+              "steps": [
+                "Quit Chrome's remote debugging if it is on, then run auth from-chrome <name>"
+              ],
+              "expect": "It says what really happens and does not print that Chrome will ask; it does not connect to a port without your yes.",
+              "tags": ["device"]
+            },
+            {
+              "text": "auth from-chrome with --default-port",
+              "steps": [
+                "Start Chrome with remote debugging on port 9222",
+                "Run auth from-chrome <name> --default-port"
+              ],
+              "expect": "It connects to 9222 only because you named the flag, and saves the sign-in; the skill asked for your yes before using it.",
+              "tags": ["device"]
+            },
+            {
+              "text": "A page over 10 s",
+              "steps": [
+                "Run against the fixture's /perf/slow-load page (an image that answers after 12 s)"
+              ],
+              "expect": "Slow-load and slow-request findings in the Must fix list say the run fails; the same with --dev-server only warns."
+            }
+          ]
+        },
+        {
+          "title": "The skill in a live session",
+          "items": [
+            {
+              "text": "The consent question and the status line",
+              "steps": [
+                "In Claude Code, ask 'QA my change' in a project with the skill installed",
+                "Read the question before the first run, answer yes, and read the status line at the end"
+              ],
+              "expect": "One question that names the pages, the sign-in if any, and the limit; at the end a status line counting routes and suggestions."
+            },
+            {
+              "text": "The skill uses the report's words",
+              "steps": [
+                "Ask the skill what to fix first"
+              ],
+              "expect": "It says Must fix, Should fix, Worth a look and Ignored, and names the route and the screen size."
+            }
+          ]
+        },
+        {
+          "title": "The terminal and the run log",
+          "intro": "From the six checks of p6 (its section 'Additions to p4'), plus the two additions of the computer name.",
+          "items": [
+            {
+              "text": "Live look in a real terminal",
+              "steps": [
+                "node ../../packages/cli/dist/cli.js crawl http://localhost:3100"
+              ],
+              "expect": "A banner (tool version, URL, commit, app version), a spinner and a bar that move, finished passes above with check, warning or cross, and a closing box. The 'open' line opens the report on a click in iTerm2; the last line is 'report: <path>', with 'shareable copy: <path>' once before it.",
+              "tags": ["device"]
+            },
+            {
+              "text": "Resize and Ctrl-C mid-run",
+              "steps": [
+                "Run the crawl again and make the window narrower mid-run",
+                "Run it once more and press Ctrl-C mid-run"
+              ],
+              "expect": "After the resize the next frames fit the width (one stale frame is a known limit) and the closing box is clean. Ctrl-C returns the prompt with a visible cursor.",
+              "tags": ["device"]
+            },
+            {
+              "text": "NO_COLOR",
+              "steps": [
+                "NO_COLOR=1 node ../../packages/cli/dist/cli.js crawl http://localhost:3100"
+              ],
+              "expect": "The same layout with no colour; the check, warning and cross still tell the outcomes apart."
+            },
+            {
+              "text": "CI and pipes give the plain lines",
+              "steps": [
+                "CI=true node ../../packages/cli/dist/cli.js crawl http://localhost:3100",
+                "SMOKEJUMPER_PLAIN=1 node ../../packages/cli/dist/cli.js crawl http://localhost:3100",
+                "node ../../packages/cli/dist/cli.js crawl http://localhost:3100 2>&1 | cat -v",
+                "The same with --quiet, with --json, with FORCE_COLOR=1, and in a window 30 columns wide"
+              ],
+              "expect": "The plain lines of 0.2 ([n/m] ..., the verdict line, report: <path> last) and no escape sequence (cat -v shows no ^[)."
+            },
+            {
+              "text": "Dirty tree",
+              "steps": [
+                "Leave one uncommitted file and run"
+              ],
+              "expect": "A warning before the run, 'dirty' in the banner, the box, summary.md, the report's health block and run details; the exit code is the same as on a clean tree."
+            },
+            {
+              "text": "App version",
+              "steps": [
+                "Set app.version in the config and run",
+                "Remove it and run against localhost (the package.json version)",
+                "Run against a page with <meta name=\"version\">"
+              ],
+              "expect": "The report's run details name the version and where it came from (config, package.json, meta)."
+            },
+            {
+              "text": "Logs",
+              "steps": [
+                "After two runs: node ../../packages/cli/dist/cli.js logs",
+                "logs show --slowest 5, then --route '/p/**', then --sort route",
+                "ls -l ~/.smokejumper/logs",
+                "Search a log for the session cookie's value and for a value of http.headers",
+                "Set logs: { keep: 0 } and run; set SMOKEJUMPER_LOG_DIR to a folder that is a link and run"
+              ],
+              "expect": "Both runs listed, newest first; the shows give the passes they promise; files are -rw------- in a drwx------ folder; no cookie, header value or token in a log; with keep 0 no log is written; with the link the run warns once and finishes."
+            }
+          ]
+        },
+        {
+          "title": "Run id and the shareable copy",
+          "items": [
+            {
+              "text": "The computer's short name is in the id and the copy",
+              "steps": [
+                "Make a run and read its folder name, the report page, summary.md and the terminal",
+                "ls the run folder"
+              ],
+              "expect": "Each shows an id with this computer's short name; the folder holds report.html and one smokejumper-<computer>-<run id>.html with the same content."
+            },
+            {
+              "text": "The copy opened alone shows text and no screenshots",
+              "steps": [
+                "Copy the smokejumper-<computer>-<run id>.html to another folder and open it"
+              ],
+              "expect": "Every word and number shows; no screenshot loads."
+            },
+            {
+              "text": "runIdHost: false",
+              "steps": [
+                "Set runIdHost: false and run; also make a review and look at the log file name"
+              ],
+              "expect": "Neither the id, the file name nor the log file name holds the computer's name."
+            },
+            {
+              "text": "A 0.2 run folder still opens",
+              "steps": [
+                "node ../../packages/cli/dist/cli.js report <a run folder made by 0.2>"
+              ],
+              "expect": "It opens in the new page, with what 0.2 did not record shown as not recorded."
+            },
+            {
+              "text": "The pull request comment names the runner",
+              "steps": [
+                "On a real pull request, post the comment with smokejumper comment"
+              ],
+              "expect": "The comment's findings table has a Level column (Must fix, Should fix, Worth a look) and its run id shows the runner's name.",
+              "tags": ["device"]
+            }
+          ]
+        },
+        {
+          "title": "The report direction",
+          "items": [
+            {
+              "text": "Confirm or switch the pick (only while D320 is provisional)",
+              "steps": [
+                "Look at the three mockups in .scratch/mocks/index.html",
+                "Compare with the built report's first screen at 1280 and at 390"
+              ],
+              "expect": "You confirm the dispatch direction, or say which mockup to switch to; a switch is the steps of D320 (6)."
+            }
+          ]
+        }
+      ],
+      "onFail": "Send back the item's text, what happened, and a screenshot or log path (the run folder, or the log in ~/.smokejumper/logs)."
+    }
+  ]
+}

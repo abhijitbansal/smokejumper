@@ -67,7 +67,7 @@ The full walkthrough, with every caveat: [docs/quickstart.md](docs/quickstart.md
 | `smokejumper logs` | List the run logs in your home folder (`logs list`), or show the passes of one with their times (`logs show`). |
 | `smokejumper review` | Write a review pack for a coding agent to review the pages like a manual tester. |
 | `smokejumper analyze` | Statistics for a run, a comparison with the previous run, and a pack for your agent to find anomalies; `--ingest` attaches its answer to the report. |
-| `smokejumper plan` | Draft specs for routes that have none. |
+| `smokejumper plan` | Draft specs for routes that have none; `--refresh` updates the specs you have. |
 | `smokejumper spec` | Show or accept the spec edits that a review proposed. |
 | `smokejumper comment` | Post the run summary as a pull request comment. |
 | `smokejumper skills` | Install the bundled agent skill, or check the installed copies. |
@@ -92,8 +92,8 @@ A run id and the shareable copy `smokejumper-<computer>-<run id>.html` hold your
 
 ## With a coding agent
 
-- Ask your agent "QA my change" or "review the site like a manual tester". With no API key its model judges invariants, drafts and refreshes specs; approved specs change only on your yes.
-- `skills install` never overwrites a file you edited. This repository is also a Claude Code plugin. Skill paths, answer format, cost: [docs/review.md](docs/review.md).
+- Ask your agent "QA my change" or "review the site like a manual tester". Before the first run it asks if it may draft specs for routes with none; approved specs change only on your yes.
+- `skills install` never overwrites a file you edited. This repository is also a Claude Code plugin. Skill paths, answer format, cost, judging with no API key: [docs/review.md](docs/review.md).
 
 ## Exit codes
 
