@@ -1,8 +1,10 @@
 /**
  * The Network tab: the problems only, one row each (`data-net-row`): a page pass with a failed call, a call the perf check judged
  * slow, a slow request, a page that is heavy. Everything that went well is in the totals line. The request-log summary is computed
- * by the CLI when the page is written (`extras.network`); the three perf rules are findings of the report, and the limits a row
- * names are the run's own (`extras.perf`, Fable F42), the finding's own when the extras hold none.
+ * by the CLI when the page is written (`extras.network`); the three perf rules are findings of the report, and the limit a row
+ * names is the one the finding was judged by (`details.threshold`), `extras.perf` only when the finding holds none. The page is
+ * rendered again by `review --ingest` and `analyze --ingest` with the config of that moment, so the config's limits are shown
+ * only in the "Limits used" line (Fable F42).
  */
 import type { Finding } from '@smokejumper/core';
 import { escapeHtml as e, relativeHref } from '../escape';
@@ -86,10 +88,10 @@ function findingText(ctx: PageCtx, kind: Exclude<NetRowKind, 'failed'>, f: Findi
   const perf = ctx.extras.perf;
   if (kind === 'slow-request') return e(slowRequestText(f));
   if (kind === 'slow-api') {
-    const limit = perf?.slowApiMs ?? threshold;
+    const limit = threshold ?? perf?.slowApiMs ?? null;
     return actual === null || limit === null ? e(f.message) : `<code>${e(whatWasAsked(f))}</code> ${e(COPY.network.slowApi(secs(actual), secs(limit)))}`;
   }
-  const limit = perf !== undefined ? perf.heavyPageKb * BYTES_PER_KB : threshold;
+  const limit = threshold ?? (perf !== undefined ? perf.heavyPageKb * BYTES_PER_KB : null);
   return actual === null || limit === null ? e(f.message) : e(COPY.network.heavy(fmtBytes(actual), fmtBytes(limit)));
 }
 

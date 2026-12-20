@@ -75,13 +75,16 @@ describe('the Network tab', () => {
     expect(textOf(html)).toContain(COPY.network.totals(1, '40', '1.1 MB'));
   });
 
-  it('the slow-call limit comes from the run, not from a constant', () => {
-    const run = networkWith({ slowApi: 1 }, { ...PERF, slowApiMs: 1234 }); // the finding itself holds 1000, so only the run's setting says 1.2 s
+  it('the slow-call row names the limit the run judged by, and the limits line the config now in force', () => {
+    // the run judged at 1000 ms (the finding's own threshold), then the config was raised to 1500 before the page was rendered again
+    const run = networkWith({ slowApi: 1 }, { ...PERF, slowApiMs: 1500 });
     const text = textOf(networkTab(run));
-    expect(text).toContain('took 2.3 s (the limit for a call is 1.2 s)');
-    expect(text).toContain(COPY.network.limits('1.2 s', '5 s', '10 s'));
-    // control: the same run with the config's default says 1 s
-    expect(textOf(networkTab(networkWith({ slowApi: 1 })))).toContain('the limit for a call is 1 s)');
+    expect(text).toContain('took 2.3 s (the limit for a call is 1 s)');
+    expect(text).not.toContain('the limit for a call is 1.5 s');
+    expect(text).toContain(COPY.network.limits('1.5 s', '5 s', '10 s'));
+    // control: a finding judged at 1234 ms says 1.2 s whatever the config holds
+    const other = networkWith({}, PERF, [perfFinding(0, 'slow-api', {}, { threshold: 1234 })]);
+    expect(textOf(networkTab(other))).toContain('took 2.3 s (the limit for a call is 1.2 s)');
   });
 
   it('the other two limits come from the run too', () => {
@@ -107,8 +110,15 @@ describe('the Network tab', () => {
     expect(textOf(rows[1] as string)).toContain(COPY.network.heavy('3.7 MB', '3.0 MB'));
   });
 
-  it('the page weight limit comes from the run', () => {
-    const heavy = perfFinding(8, 'heavy-page', {}, { actual: 1_200_000, threshold: 3_145_728, unit: 'bytes' });
+  it('the page weight limit is the one the finding was judged by, not the config now in force', () => {
+    const heavy = perfFinding(8, 'heavy-page', {}, { actual: 3_900_000, threshold: 3_145_728, unit: 'bytes' });
+    const html = networkTab(networkWith({}, { ...PERF, heavyPageKb: 5000 }, [heavy]));
+    expect(textOf(html)).toContain(COPY.network.heavy('3.7 MB', '3.0 MB'));
+    expect(textOf(html)).not.toContain('4.9 MB');
+  });
+
+  it('a finding with no threshold falls back to the limit the run recorded', () => {
+    const heavy = perfFinding(8, 'heavy-page', {}, { actual: 1_200_000, threshold: undefined, unit: 'bytes' });
     const html = networkTab(networkWith({}, { ...PERF, heavyPageKb: 1000 }, [heavy]));
     expect(textOf(html)).toContain(COPY.network.heavy('1.1 MB', '1000 KB'));
   });
