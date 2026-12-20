@@ -300,5 +300,5 @@ export function useConfig(session: Session | undefined, config: ResolvedConfig, 
   if (session === undefined) return;
   addConfigSecrets(session, config, env);
   session.log.setKeep(config.logs.keep);
-  session.setRunHost(runHost(config));
+  session.setRunHost(runHost(config, env));
 }

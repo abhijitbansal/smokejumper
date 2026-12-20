@@ -19,7 +19,7 @@ export const SKILL_COMMAND_GUIDANCE: Readonly<Record<string, string>> = {
   impact: 'Run it first on a change: no browser, and with `--json` it prints the affected spec ids and the routes that have no spec.',
   routes:
     'Lists every route the CLI can find and the spec that covers each; no browser unless `--crawl`. When `adapterCoverage` is `none`, read the router source and pass the routes to `plan --pack --routes-file`.',
-  run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec, `--tag <tag>` for the specs with that tag. Do not add `--json`: read `report.json` in the run directory instead.',
+  run: 'The main check. `--changed --base <ref>` for a change, `--spec <id>` to re-check one spec, `--tag <tag>` for the specs with that tag. Do not add `--json`: read `report.json` in the run directory instead. `SMOKEJUMPER_RUN_ID_HOST=0` leaves the name of this computer out of the run id and the shareable file name (any other value exits 2).',
   baseline: "Only when the user asks: it records today's findings as known, so later runs fail only on new ones.",
   report: 'Opens `report.html` for the user; `--print` prints its path and opens nothing.',
   runs: 'Lists the runs on disk, newest first; `--json` is for you. A run filed under a run name is `<name>` (its latest) or `<name>/<run id>` to `report` and `review`.',

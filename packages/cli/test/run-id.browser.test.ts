@@ -1,7 +1,8 @@
 import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { RUN_ID_PATTERN } from '@smokejumper/core';
+import { hostSlug, RUN_ID_PATTERN } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { CLEAN_PAGE, runCli, tempProject } from './helpers';
 
@@ -143,6 +144,59 @@ describe('--run-id on the commands that make a run', () => {
     const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
     expect(r.code).toBe(0);
     expect(await top(cwd)).toMatch(new RegExp(`^${ID}\n$`));
+  });
+
+  // owner ruling of 2026-12-20 (L4, D374): SMOKEJUMPER_RUN_ID_HOST=0 leaves the computer's name out of the run id and of the shareable file name, for any run,
+  // config or not, and beats `runIdHost: true`; any other value is an error that lists the accepted ones
+  describe('SMOKEJUMPER_RUN_ID_HOST', () => {
+    const slug = hostSlug(os.hostname(), 20);
+    const crawlArgs = (): string[] => ['crawl', `${server.url}/clean`, '--viewports', '1440'];
+    const shareFiles = async (cwd: string, id: string) => (await readdir(join(runsOf(cwd), id))).filter((n) => n.startsWith('smokejumper-') && n.endsWith('.html'));
+
+    // the computer of the test has a name with a letter or digit in it; with none, the id has no host in any case and the control proves nothing
+    it.skipIf(slug === null)('unset: the run id and the shareable file carry the name of this computer (control)', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(crawlArgs(), { cwd });
+      expect(r.code).toBe(0);
+      const id = (await top(cwd)).trim();
+      expect(id).toMatch(new RegExp(`^\\d{8}-\\d{6}-${slug}-[0-9a-f]{4}$`));
+      expect((await shareFiles(cwd, id)).length).toBe(1);
+      expect((await shareFiles(cwd, id))[0]).not.toBe(`smokejumper-${id}.html`);
+      expect((await readRun(cwd, id)).run.id).toBe(id);
+    });
+
+    it('0: a crawl with no config has no host in the run id, run.id or the shareable file name', async () => {
+      const cwd = await tempProject();
+      const r = await runCli(crawlArgs(), { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '0' } });
+      expect(r.code).toBe(0);
+      const id = (await top(cwd)).trim();
+      expect(id).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}$/);
+      expect(await shareFiles(cwd, id)).toEqual([`smokejumper-${id}.html`]);
+      expect((await readRun(cwd, id)).run.id).toBe(id);
+    });
+
+    it('0 beats runIdHost: true in the config of a project', async () => {
+      const cwd = await tempProject({ 'smokejumper.config.ts': configTs().replace('viewports: [1440]', 'viewports: [1440], runIdHost: true'), 'smokejumper/specs/clean.md': SPEC }, { linkCli: true });
+      const r = await runCli(['run'], { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '0' } });
+      expect(r.code).toBe(0);
+      const id = (await top(cwd)).trim();
+      expect(id).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}$/);
+      expect(await shareFiles(cwd, id)).toEqual([`smokejumper-${id}.html`]);
+    });
+
+    it.each([
+      ['a crawl with no config', async () => ({ cwd: await tempProject(), args: crawlArgs() })],
+      ['run in a project', async () => ({ cwd: await project(), args: ['run'] })],
+      ['plan --pack in a project', async () => ({ cwd: await project(), args: ['plan', '/about', '--pack'] })],
+    ])('1 is an error that lists the accepted values, exit 2, and makes no run folder: %s', async (_name, make) => {
+      const { cwd, args } = await make();
+      const r = await runCli(args, { cwd, env: { SMOKEJUMPER_RUN_ID_HOST: '1' } });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(
+        'error: SMOKEJUMPER_RUN_ID_HOST "1": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config\'s runIdHost decides, default on)\n',
+      );
+      expect(await readdir(runsOf(cwd)).catch(() => [])).toEqual([]);
+    });
   });
 
   it('run reads SMOKEJUMPER_RUN_ID, and --run-id wins over it', async () => {

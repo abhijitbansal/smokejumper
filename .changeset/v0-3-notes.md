@@ -16,5 +16,5 @@
 - The terminal shows a banner, a live bar and a closing box on a terminal, with `NO_COLOR`, `FORCE_COLOR` and `SMOKEJUMPER_PLAIN`; pipes and CI get the plain lines of 0.2 unchanged.
 - Every command that makes or reads a run writes a private run log in `~/.smokejumper/logs` (`logs.keep`, `SMOKEJUMPER_LOG_DIR`), and `smokejumper logs` lists the logs and shows the slowest passes.
 - A run records the commit, the branch and whether the working tree had uncommitted changes (`run.git`, `run.gitReason`), and the version of the app under test (`run.app`, `app.version`, `SMOKEJUMPER_APP_VERSION`). The report marks a dirty tree and names both in its run details.
-- A run id carries the short name of the computer, and the report is also written as `smokejumper-<computer>-<run id>.html` for sharing. `runIdHost: false` leaves the name out.
+- A run id carries the short name of the computer, and the report is also written as `smokejumper-<computer>-<run id>.html` for sharing. `runIdHost: false` leaves the name out, and so does the environment variable `SMOKEJUMPER_RUN_ID_HOST=0`, for any run, with a config or without one (any other value exits 2).
 - The next release (0.4) is for performance history and trends: keeping the performance of past runs and comparing across many of them.

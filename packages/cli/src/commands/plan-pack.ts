@@ -229,7 +229,7 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
     return 0;
   }
 
-  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName, { host: runHost(config), root: config.root });
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName, { host: runHost(config, io.env), root: config.root });
   // the log of a pack is named by the run folder it makes (D344)
   session?.log.adopt(runId);
   // the pack names this path in lines of pack.md and in a shell block: a newline would break them

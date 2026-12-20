@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_NAME_RULE } from '@smokejumper/core';
+import { ConfigError } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { runBaseline } from '../src/commands/baseline';
 import { prepareCrawl } from '../src/commands/crawl';
@@ -15,8 +16,40 @@ describe('runHost', () => {
   // the computer gets a made-up name: this holds on every computer and never reads the real one
   it('gives the computer name when runIdHost is on and null when it is off', () => {
     vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
-    expect(runHost({ runIdHost: true })).toBe('Build-Box-7.example.test');
-    expect(runHost({ runIdHost: false })).toBeNull();
+    expect(runHost({ runIdHost: true }, {})).toBe('Build-Box-7.example.test');
+    expect(runHost({ runIdHost: false }, {})).toBeNull();
+  });
+
+  // owner ruling of 2026-12-20 (L4): SMOKEJUMPER_RUN_ID_HOST=0 leaves the name out for any run, config or not, and beats the config (D374)
+  describe('SMOKEJUMPER_RUN_ID_HOST', () => {
+    const named = () => vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+
+    it('0 leaves the name out although the config has runIdHost on', () => {
+      named();
+      expect(runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: '0' })).toBeNull();
+    });
+
+    it('0 with runIdHost off is also null (the two agree)', () => {
+      named();
+      expect(runHost({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: '0' })).toBeNull();
+    });
+
+    it('unset changes nothing: the config decides, default on (control)', () => {
+      named();
+      expect(runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: undefined })).toBe('Build-Box-7.example.test');
+      expect(runHost({ runIdHost: false }, {})).toBeNull();
+    });
+
+    it.each(['1', 'false', 'true', ' 0', '00', ''])('%j is an error that lists the accepted values', (value) => {
+      named();
+      expect(() => runHost({ runIdHost: true }, { SMOKEJUMPER_RUN_ID_HOST: value })).toThrow(
+        `SMOKEJUMPER_RUN_ID_HOST "${value}": the accepted values are 0 (leave the name of this computer out of the run id) or unset (the config's runIdHost decides, default on)`,
+      );
+    });
+
+    it('an invalid value is an error whatever the config says', () => {
+      expect(() => runHost({ runIdHost: false }, { SMOKEJUMPER_RUN_ID_HOST: 'yes' })).toThrow(ConfigError);
+    });
   });
 });
 

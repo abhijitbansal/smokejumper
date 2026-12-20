@@ -89,7 +89,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   // `logs.keep` is the project's own: a crawl of another site and a crawl with no config use the default (once, so 0 never drops a start that 200 would keep)
   session?.log.setKeep(found !== null && !foreign ? found.logs.keep : DEFAULT_LOG_KEEP);
   // the computer's name in the log's own file name, unless the project's `runIdHost` is off (it applies to a crawl of another site too: it is about this computer)
-  session?.setRunHost(runHost(found ?? { runIdHost: true }));
+  session?.setRunHost(runHost(found ?? { runIdHost: true }, io.env));
   if (options.auth !== undefined && !Object.hasOwn(found?.auth ?? {}, options.auth)) {
     const names = Object.keys(found?.auth ?? {});
     return usageError(io, `--auth "${redactTyped(options.auth)}": unknown auth; ${names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured'}`);

@@ -413,7 +413,7 @@ export async function buildRunReport(
   // a crawl of another site is not of this project: it keeps the default, whatever the project's config says
   session?.log.setKeep(args.anonymous === true ? DEFAULT_LOG_KEEP : config.logs.keep);
   // the one reading of the computer's name for this run: the run folder's id, the shareable copy's name and, for a run that ends before the folder, the log's name (D339)
-  const host = runHost(config);
+  const host = runHost(config, io.env);
   session?.setRunHost(host);
   const log = runLogger(io, cli, session);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
