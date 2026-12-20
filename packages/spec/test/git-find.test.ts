@@ -1,4 +1,4 @@
-// Which git a run starts (D346 (6)): found by an absolute lookup of PATH, never by the bare name with the project folder as the
+// Which git a run starts (D346 (5a)): found by an absolute lookup of PATH, never by the bare name with the project folder as the
 // working directory, because a program named `git` in that folder would be run in the place of git (a Windows lookup searches the
 // working directory first, and a PATH entry `.` or an empty one does the same on POSIX).
 import { execFileSync } from 'node:child_process';

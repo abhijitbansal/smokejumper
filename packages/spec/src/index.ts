@@ -49,4 +49,5 @@ export * from './perf';
 export * from './security';
 export * from './config';
 export * from './app-version';
+export * from './git-env';
 export { resolveSpecUrl } from './url';

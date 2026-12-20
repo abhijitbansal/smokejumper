@@ -1,5 +1,6 @@
 // How smokejumper starts git in a folder that may be somebody else's repository (D295 F4, D346). A repository's config
-// can name commands, and a git hook (or a parent git) sets variables that point git at another repository.
+// can name commands, and a git hook (or a parent git) sets variables that point git at another repository. It lives in
+// `spec`, the one package `cli` and `impact` both import (D14), so every git the product starts is started this way.
 import { accessSync, constants, statSync } from 'node:fs';
 import { devNull } from 'node:os';
 import { posix, win32 } from 'node:path';
@@ -21,7 +22,7 @@ function isProgram(path: string, platform: NodeJS.Platform): boolean {
 /**
  * The absolute path of the git that `env`'s PATH names, or null. Git is started by this path and never by the bare name, because a
  * bare name is looked up in the working directory of the child too, and that is the folder under test, which may be somebody else's
- * repository: libuv's Windows lookup searches the working directory before PATH (read in libuv, not run: D346 (6)), and on POSIX a
+ * repository: libuv's Windows lookup searches the working directory before PATH (read in libuv, not run: D346 (5a)), and on POSIX a
  * PATH entry that is empty or relative (`.`, `bin`) means the working directory. So only an absolute entry is searched, and an entry
  * that names `cwd` itself is skipped. On Windows only `git.exe` and then `git.com` are tried, which is all libuv starts. With no PATH
  * at all a POSIX process searches `/usr/bin` and `/bin`. `isStartable` is a seam for a test that describes the file system.

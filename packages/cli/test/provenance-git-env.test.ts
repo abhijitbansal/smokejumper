@@ -5,7 +5,7 @@ import { mkdir, realpath, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { gitEnvFor } from '../src/git-env';
+import { gitEnvFor } from '@smokejumper/spec';
 import { readRunGit, type GitRead } from '../src/provenance/git';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
 

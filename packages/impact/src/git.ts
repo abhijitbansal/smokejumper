@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
 import type { ChangedFile } from './types';
 
 // Plumbing flags left out of error messages so they read like the command a person would type.
@@ -25,18 +26,42 @@ export class GitError extends Error {
 
 const MAX_BUFFER = 512 * 1024 * 1024;
 
+/** One git call as it is started: the program, the arguments with the guards in front, and the environment. */
+export interface GitStart {
+  file: string;
+  args: string[];
+  env: Record<string, string | undefined>;
+}
+
+/**
+ * How every git of this package is started (D346 (5a), (11)): by the absolute path of the git on PATH, never by the bare name,
+ * because `cwd` is the project, which may be somebody else's clone with a program named git in it; with the guards that keep a
+ * repository's config from running a command (a file system monitor, a hook, a filter); and in an environment without the variables
+ * that point git at another repository. Null when no absolute entry of PATH holds a git.
+ */
+export function guardedGit(cwd: string, args: readonly string[]): GitStart | null {
+  const env = gitEnvFor(process.env);
+  const file = findGit(env, cwd);
+  return file === null ? null : { file, args: [...GIT_GUARDS, ...args], env };
+}
+
 /** Runs git in `cwd` and resolves with stdout; rejects with GitError. Never prompts. */
 export function runGit(cwd: string, args: readonly string[]): Promise<string> {
   return new Promise((resolve, reject) => {
+    const start = guardedGit(cwd, args);
+    if (start === null) {
+      reject(new GitError(args, 'no git program found in an absolute entry of PATH', null));
+      return;
+    }
     execFile(
-      'git',
-      args,
+      start.file,
+      start.args,
       {
         cwd,
         encoding: 'utf8',
         maxBuffer: MAX_BUFFER,
         windowsHide: true,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+        env: start.env,
       },
       (error, stdout, stderr) => {
         if (!error) {

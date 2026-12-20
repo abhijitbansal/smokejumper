@@ -6,7 +6,7 @@ import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { capText, type GitReason, type RunGit } from '@smokejumper/core';
-import { findGit, GIT_GUARDS, gitEnvFor } from '../git-env';
+import { findGit, GIT_GUARDS, gitEnvFor } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
 /** The most time a call that only reads a name or a hash is given: the run is waiting for it. */

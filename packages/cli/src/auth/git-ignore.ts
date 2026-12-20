@@ -1,7 +1,7 @@
 // Whether git would pick up a saved sign-in. A state file is a credential, and so is the temp file a killed run leaves.
 import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
-import { findGit, gitEnvFor } from '../git-env';
+import { findGit, gitEnvFor } from '@smokejumper/spec';
 
 /** `git check-ignore` exits 0 for an ignored path, 1 for one that is not, and 128 outside a work tree. */
 const NOT_IGNORED = 1;
@@ -19,7 +19,7 @@ const NO_COMMANDS_FROM_CONFIG = ['-c', 'core.fsmonitor=false'];
 const isLeftOut = (path: string, { env, timeoutMs = GIT_TIMEOUT_MS }: GitCheck): Promise<boolean> =>
   new Promise((resolve) => {
     const cwd = dirname(path);
-    // by an absolute path, never the bare name: a program named git in the state folder (the folder of a clone) must not run (D346 (6))
+    // by an absolute path, never the bare name: a program named git in the state folder (the folder of a clone) must not run (D346 (5a))
     const git = findGit(env, cwd);
     // no git is not a finding
     if (git === null) return resolve(false);

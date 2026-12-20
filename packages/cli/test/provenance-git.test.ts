@@ -8,7 +8,7 @@ import { devNull } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { GIT_GUARDS, GIT_PROTOCOLS, gitEnvFor } from '../src/git-env';
+import { GIT_GUARDS, GIT_PROTOCOLS, gitEnvFor } from '@smokejumper/spec';
 import { dirtyWarning, readRunGit } from '../src/provenance/git';
 import { commitAll, git, scrubGitEnv, writeFiles } from './git-repo';
 
@@ -289,7 +289,7 @@ describe('readRunGit', () => {
     });
   });
 
-  // POSIX only: a shell script named `git`. On Windows the same hole is a git.exe in the folder (D346 (6)); findGit's rows stand for it.
+  // POSIX only: a shell script named `git`. On Windows the same hole is a git.exe in the folder (D346 (5a)); findGit's rows stand for it.
   describe.skipIf(process.platform === 'win32')('a program named git in the folder that is read', () => {
     /** A committed repository whose root holds an executable `git` that leaves a file named `ran`; it is committed, so the tree is clean. */
     async function repoWithPlantedGit(): Promise<{ repo: string; head: string }> {

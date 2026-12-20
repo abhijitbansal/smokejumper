@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { type Dirent, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
+import { guardedGit } from './git';
 import type { ImportGraph } from './types';
 
 const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts', '.cts']);
@@ -26,14 +27,17 @@ function inNodeModules(path: string): boolean {
 }
 
 function gitListFiles(root: string): string[] | null {
+  // no git program in an absolute PATH entry: the folder walk answers, as for a folder that is no repository
+  const start = guardedGit(root, ['ls-files', '-z', '-co', '--exclude-standard']);
+  if (start === null) return null;
   try {
-    const out = execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], {
+    const out = execFileSync(start.file, start.args, {
       cwd: root,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       maxBuffer: 512 * 1024 * 1024,
       windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      env: start.env,
     });
     return out.split('\0').filter((p) => p !== '');
   } catch {
