@@ -161,11 +161,13 @@ export async function launchBrowser(io: Io): Promise<Browser> {
 /**
  * Every line goes through `redactText`: a pass warning or a progress line streams out while the run works, before
  * `buildReport` redacts the report, and it may quote a page URL with a token or user info (D178).
+ * With `rich` (the terminal layout) `info` prints nothing: each of its texts has a `RunEvent` the session draws, or, for
+ * Lighthouse, a line `addLighthouse` prints itself. `warn`, `debug` and `error` are the same.
  */
-export function logger(io: Io, opts: GlobalOptions): Logger {
+export function logger(io: Io, opts: GlobalOptions, rich = false): Logger {
   return {
     debug: (m) => opts.verbose && io.err(`debug: ${redactText(m)}\n`),
-    info: (m) => !opts.quiet && io.err(`${redactText(m)}\n`),
+    info: (m) => !opts.quiet && !rich && io.err(`${redactText(m)}\n`),
     warn: (m) => io.err(`warning: ${redactText(m)}\n`),
     error: (m) => io.err(`error: ${redactText(m)}\n`),
   };
@@ -339,7 +341,15 @@ async function addLighthouse(input: {
       // a crawl signed in with `--auth` or `crawl.auth` visits every page signed in, whatever its spec says (D322)
       isSignedIn: (specId) =>
         args.crawl?.auth !== undefined || (specId !== undefined && args.specs.find((s) => s.id === specId)?.frontmatter.auth !== undefined),
-      progress: (route) => input.log.info(`lighthouse: ${route}`),
+      progress: (route) => {
+        const session = args.session;
+        // the terminal layout has no `info` line: this one goes through the session's stream, dim like the area's running lines
+        if (session !== undefined && session.mode.layout === 'rich') {
+          session.io.err(`${session.style.tone('dim', `lighthouse: ${redactText(route)}`)}\n`);
+          return;
+        }
+        input.log.info(`lighthouse: ${route}`);
+      },
     });
     const pages = outcome.pages.map((p) => {
       const summary = p.kind === 'page' ? byKey.get(requestKey(p.requestLog) ?? '') : undefined;
@@ -376,6 +386,15 @@ export function logResult(session: Session, report: Report, runDir: string): voi
   });
 }
 
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/** What the banner says of the run's size: the specs of a `run`, the page limit and screen sizes of a `crawl`. */
+function bannerDetail(args: ExecuteArgs): string {
+  if (args.mode === 'run') return plural(args.targets.length, 'spec', 'specs');
+  const { maxPages = 0, viewports = [] } = args.crawl ?? {};
+  return `up to ${plural(maxPages, 'page', 'pages')} at ${plural(viewports.length, 'screen size', 'screen sizes')}`;
+}
+
 export async function buildRunReport(
   args: ExecuteArgs,
   opts: { useBaseline: boolean },
@@ -383,7 +402,7 @@ export async function buildRunReport(
   const { io, opts: cli, config, session } = args;
   // a crawl of another site is not of this project: it keeps the default, whatever the project's config says
   session?.log.setKeep(args.anonymous === true ? DEFAULT_LOG_KEEP : config.logs.keep);
-  const log = cli.quiet ? silentLogger : logger(io, cli);
+  const log = cli.quiet ? silentLogger : logger(io, cli, session?.mode.layout === 'rich');
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
   // a version the owner gave that cannot be stored is an exit 2 before any browser starts (D347)
@@ -400,6 +419,13 @@ export async function buildRunReport(
 
   // after the checks that can stop the command and before anything is written: the run's own files are left out of the count
   const gitRead = await readRunGit(config.root, { env: io.env, ignore: [config.runsDir, config.cache.dir] });
+  session?.banner({
+    version: cliVersion(),
+    command: args.command ?? args.mode,
+    target: redactText(args.baseURL),
+    detail: bannerDetail(args),
+    git: gitRead.git,
+  });
   const dirty = dirtyWarning(gitRead.git);
   if (dirty !== null && !cli.quiet) io.err(`warning: ${dirty}\n`);
 
@@ -462,6 +488,8 @@ export async function buildRunReport(
     outcome = e.partial;
     crash = { reason: e.reason, message: firstLine(e.message) };
   } finally {
+    // the area is gone before the lines that follow the run (the summary, a partial report path)
+    session?.stopLive();
     await browser?.close().catch(() => undefined); // a browser that already disconnected cannot close again
   }
 

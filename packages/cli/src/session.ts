@@ -8,7 +8,10 @@ import { logDirFor } from './log/dir';
 import { fromRunEvent } from './log/events';
 import { openRunLog, type RunLog } from './log/run-log';
 import { knownSecrets } from './log/secrets';
-import { styleLine } from './ui/lines';
+import { renderBanner, type BannerInput } from './ui/banner';
+import { renderPassLine } from './ui/live';
+import { createLiveArea, intervalTicker, type LiveArea, type Ticker, type TtyOut } from './ui/live-area';
+import { fitLine, styleLine } from './ui/lines';
 import { uiMode, type UiMode } from './ui/mode';
 import { styleFor, type Style } from './ui/style';
 import { cliVersion } from './version';
@@ -23,14 +26,22 @@ export interface Session {
   /** how this command shows itself on stderr, decided once when it starts (D340) */
   mode: UiMode;
   style: Style;
-  /** a typed event of the run, to the log */
+  /** a typed event of the run, to the log; in the rich layout also to the live area, and a finished pass or a round prints its line */
   onEvent(event: RunEvent): void;
+  /** the lines that open a run, in the rich layout; nothing in the plain one */
+  banner(input: BannerInput): void;
+  /** erases the live area and stops its ticker; what is printed after it is plain lines. Safe to call again. */
+  stopLive(): void;
 }
 
 export interface SessionDeps {
   now?: () => number;
   /** the id of a log with no run folder: by default `newRunId` with the time the command started. The log calls it only at `end`. */
   newId?: () => string;
+  /** what redraws the live area: by default a timer that does not keep the process alive. A test passes one it fires by hand. */
+  ticker?: Ticker;
+  /** where the rich layout writes (it is the terminal): by default the caller's `io.err` */
+  out?: TtyOut;
 }
 
 const LINE_PREFIXES = [
@@ -78,10 +89,11 @@ function optionalSize<K extends 'columns' | 'rows'>(key: K, value: number | unde
 }
 
 /**
- * The wrapped stderr of the rich layout: each complete line goes through `styleLine`. Text after the last line end of a write is
- * held and put in front of the next write; `flush` writes what is still held as it is, with no line end added.
+ * The wrapped stderr of the rich layout: each complete line goes through `styleLine` and then `emit` (with its line end). Text
+ * after the last line end of a write is held and put in front of the next write; `flush` writes what is still held to `raw` as
+ * it is, with no line end added.
  */
-function styledStderr(io: Io, style: Style): { write(text: string): void; flush(): void } {
+function styledStderr(style: Style, emit: (text: string) => void, raw: (text: string) => void): { write(text: string): void; flush(): void } {
   let held = '';
   return {
     write(text) {
@@ -89,13 +101,64 @@ function styledStderr(io: Io, style: Style): { write(text: string): void; flush(
       const end = all.lastIndexOf('\n');
       held = all.slice(end + 1);
       if (end < 0) return;
-      io.err(`${all.slice(0, end).split('\n').map((line) => styleLine(line, style)).join('\n')}\n`);
+      emit(`${all.slice(0, end).split('\n').map((line) => styleLine(line, style)).join('\n')}\n`);
     },
     flush() {
       if (held === '') return;
       const rest = held;
       held = '';
-      io.err(rest);
+      raw(rest);
+    },
+  };
+}
+
+/** The text of a `round` event, as the plain layout's progress line says it. */
+function roundLine(event: Extract<RunEvent, { type: 'round' }>): string {
+  return `round ${event.round}: ${event.pages} new ${event.pages === 1 ? 'page' : 'pages'}`;
+}
+
+interface Terminal {
+  /** `text` (whole lines, each with its line end) above the live area when it is up, else straight to the terminal */
+  emit(text: string): void;
+  /** `text` as it is, no line end added: what a partial last line leaves */
+  raw(text: string): void;
+  event(event: RunEvent): void;
+  banner(input: BannerInput): void;
+  stop(): void;
+}
+
+/**
+ * The rich layout's one stream to the terminal. Every byte goes through `out`; while the live area is up a line goes through
+ * its `print`, so the erase counts only the frame, and after `stop` a line is written as it is (the area then ignores calls).
+ * The area is made at the first pass, so a command that runs no pass never has a timer.
+ */
+function richTerminal(args: { out: TtyOut; ticker: Ticker; now: () => number; style: Style; size: () => { columns?: number; rows?: number } }): Terminal {
+  const { out, style } = args;
+  let live: LiveArea | null = null;
+  let stopped = false;
+  // a crawl says so with a `round` event before its first pass
+  let crawl = false;
+  const emit = (text: string): void => {
+    if (live !== null && !stopped) live.print(text.endsWith('\n') ? text.slice(0, -1) : text);
+    else out.write(text);
+  };
+  const area = (): LiveArea => (live ??= createLiveArea({ out, ticker: args.ticker, now: args.now, style, crawl, size: args.size }));
+  return {
+    emit,
+    raw: (text) => out.write(text),
+    event(event) {
+      if (event.type === 'round') {
+        crawl = true;
+        emit(`${style.tone('dim', fitLine(roundLine(event), style))}\n`);
+        return;
+      }
+      if (!stopped) area().onEvent(event);
+      if (event.type === 'pass-end') emit(`${renderPassLine(event, style)}\n`);
+    },
+    banner: (input) => emit(`${renderBanner(input, style).join('\n')}\n`),
+    stop() {
+      stopped = true;
+      live?.stop();
     },
   };
 }
@@ -114,6 +177,8 @@ export async function withSession(
   const now = deps.now ?? Date.now;
   const startMs = now();
   const where = logDirFor(io.env, io.platform);
+  // where a line of the session itself goes: the terminal's one stream once the rich layout has it
+  let write = (text: string): void => io.err(text);
   const log = logOnce(openRunLog({
     dir: where.dir,
     ...('why' in where && where.why !== undefined ? { why: where.why } : {}),
@@ -121,7 +186,7 @@ export async function withSession(
     now,
     // not printed with --quiet, and not logged: the log is what is off
     warn: (line) => {
-      if (opts.quiet !== true) io.err(`warning: ${line}\n`);
+      if (opts.quiet !== true) write(`warning: ${line}\n`);
     },
     platform: io.platform,
     uid: io.uid,
@@ -136,7 +201,18 @@ export async function withSession(
     ...optionalSize('rows', io.stderrRows?.()),
   });
   const style = styleFor(mode, () => io.stderrColumns?.());
-  const stderr = mode.layout === 'rich' ? styledStderr(io, style) : { write: (text: string) => io.err(text), flush: () => {} };
+  const terminal =
+    mode.layout === 'rich'
+      ? richTerminal({
+          out: deps.out ?? { write: (text) => io.err(text) },
+          ticker: deps.ticker ?? intervalTicker,
+          now,
+          style,
+          size: () => ({ ...optionalSize('columns', io.stderrColumns?.()), ...optionalSize('rows', io.stderrRows?.()) }),
+        })
+      : null;
+  if (terminal !== null) write = terminal.emit;
+  const stderr = terminal !== null ? styledStderr(style, terminal.emit, terminal.raw) : { write: (text: string) => io.err(text), flush: () => {} };
   const session: Session = {
     io: {
       ...io,
@@ -148,7 +224,13 @@ export async function withSession(
     log,
     mode,
     style,
-    onEvent: (event) => log.event(fromRunEvent(event)),
+    onEvent: (event) => {
+      // the log first: a listener of the terminal that throws must not cost the log an event
+      log.event(fromRunEvent(event));
+      terminal?.event(event);
+    },
+    banner: (input) => terminal?.banner(input),
+    stopLive: () => terminal?.stop(),
   };
   log.event({
     event: 'start',
@@ -161,9 +243,17 @@ export async function withSession(
   });
   let code = 2;
   try {
-    code = await guarded(session.io, opts, () => body(session));
+    // the area is erased before `guarded` prints an error line, so that line stays under no frame
+    code = await guarded(session.io, opts, async () => {
+      try {
+        return await body(session);
+      } finally {
+        session.stopLive();
+      }
+    });
   } finally {
-    // a partial last line is never lost; Task 10's live area stops before this
+    session.stopLive();
+    // a partial last line is never lost
     stderr.flush();
     log.end(code);
   }

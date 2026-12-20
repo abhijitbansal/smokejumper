@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import type { RunEvent } from '@smokejumper/core';
 import { applyEnvHeaders, ConfigError, resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { logger } from '../src/commands/shared';
 import { knownSecrets } from '../src/log/secrets';
 import { LOGGED_COMMANDS, withSession, type SessionDeps } from '../src/session';
 import { cliVersion } from '../src/version';
@@ -213,6 +215,129 @@ describe('withSession', () => {
       return 2;
     }, deps);
     expect(readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8')).toContain(`upstream refused x-preview ${CANARY}`);
+  });
+});
+
+const ERASE_2 = '\u001b[2A\r\u001b[0J';
+
+/** a terminal on stderr, colour off, and a ticker the test counts instead of a timer */
+async function richSetup() {
+  const base = await setup({ NO_COLOR: '1' });
+  base.fake.io.stderrIsTTY = true;
+  base.fake.io.stderrColumns = () => 100;
+  base.fake.io.stderrRows = () => 30;
+  const ticker = { started: 0, stopped: 0 };
+  const deps: SessionDeps = {
+    ...base.deps,
+    ticker: {
+      start: () => {
+        ticker.started++;
+        return () => void ticker.stopped++;
+      },
+    },
+  };
+  return { ...base, deps, ticker };
+}
+
+const passStart = (label: string): RunEvent => ({ type: 'pass-start', label, route: '/a', url: 'http://localhost/a', width: 375, kind: 'page', scheduled: 2 });
+const passEnd = (label: string, over: Partial<Extract<RunEvent, { type: 'pass-end' }>> = {}): RunEvent => ({
+  type: 'pass-end', label, route: '/a', url: 'http://localhost/a', width: 375, kind: 'page', outcome: 'ok', findings: 0, durationMs: 1800, finished: 1, scheduled: 2, ...over,
+});
+
+describe('withSession on a terminal', () => {
+  it('an error the body throws after a pass started leaves the area erased, then the error line, the ticker stopped, and exit 2', async () => {
+    const { dir, fake, deps, ticker } = await richSetup();
+    const code = await withSession(fake.io, {}, 'run', async (s) => {
+      s.onEvent(passStart('/a@375'));
+      throw new ConfigError('bad');
+    }, deps);
+    expect(code).toBe(2);
+    expect(ticker).toEqual({ started: 1, stopped: 1 });
+    expect(fake.stderr().endsWith(`${ERASE_2}error: bad\n`)).toBe(true);
+    // control: the area was drawn before it was erased
+    expect(fake.stderr().startsWith('⠋ [░░░░░░░░░░░░░░░░░░░░] 0/2  0:00 elapsed\n  ▸ /a@375  0.0s\n')).toBe(true);
+    expect(events(dir, OWN_ID).map((e) => e['event'])).toEqual(['start', 'pass-start', 'error', 'end']);
+  });
+
+  it('on a pipe the same body never makes a ticker and writes no escape', async () => {
+    const { fake, deps } = await setup();
+    let tickers = 0;
+    const code = await withSession(fake.io, {}, 'run', async (s) => {
+      s.onEvent(passStart('/a@375'));
+      s.onEvent(passEnd('/a@375'));
+      s.onEvent({ type: 'round', round: 2, pages: 3 });
+      s.banner({ version: '0.3.0', command: 'run', target: 'http://localhost:3000' });
+      s.io.err('report: /x\n');
+      throw new ConfigError('bad');
+    }, { ...deps, ticker: { start: () => { tickers++; return () => {}; } } });
+    expect(code).toBe(2);
+    expect(tickers).toBe(0);
+    expect(fake.stderr()).toBe('report: /x\nerror: bad\n');
+    expect(fake.stderr()).not.toContain('\u001b');
+  });
+
+  it.each([
+    [1, 'round 2: 1 new page\n'],
+    [14, 'round 2: 14 new pages\n'],
+  ])('a round that finds %s new pages prints its line, in the singular for one', async (pages, expected) => {
+    const { fake, deps } = await richSetup();
+    await withSession(fake.io, {}, 'crawl', async (s) => {
+      s.onEvent({ type: 'round', round: 2, pages });
+      return 0;
+    }, deps);
+    expect(fake.stderr()).toBe(expected);
+  });
+
+  it('a finished pass prints its line above the area', async () => {
+    const { fake, deps } = await richSetup();
+    await withSession(fake.io, {}, 'run', async (s) => {
+      s.onEvent(passStart('/a@375'));
+      s.onEvent(passEnd('/a@375', { outcome: 'findings', findings: 2 }));
+      return 0;
+    }, deps);
+    const frame = '⠋ [██████████░░░░░░░░░░] 1/2  0:00 elapsed\n';
+    expect(fake.stderr().endsWith(`${ERASE_2}⚠ /a@375  2 findings  1.8s\n${frame}\u001b[1A\r\u001b[0J`)).toBe(true);
+  });
+
+  it('prints the banner, and a line the body prints after stopLive, as lines', async () => {
+    const { fake, deps } = await richSetup();
+    await withSession(fake.io, {}, 'run', async (s) => {
+      s.banner({ version: '0.3.0', command: 'run', target: 'http://localhost:3000', detail: '2 specs' });
+      s.onEvent(passStart('/a@375'));
+      s.stopLive();
+      s.io.err('report: /x\n');
+      return 0;
+    }, deps);
+    expect(fake.stderr().startsWith('▲ smokejumper 0.3.0  run\n  http://localhost:3000  2 specs\n')).toBe(true);
+    expect(fake.stderr().endsWith(`${ERASE_2}report: /x\n`)).toBe(true);
+  });
+
+  it('a line the body prints while the area is up goes above it, and the log still has it', async () => {
+    const { dir, fake, deps } = await richSetup();
+    await withSession(fake.io, {}, 'run', async (s) => {
+      s.onEvent(passStart('/a@375'));
+      s.io.err('warning: slow page\n');
+      return 0;
+    }, deps);
+    expect(fake.stderr()).toContain(`${ERASE_2}warning: slow page\n⠋ [`);
+    expect(events(dir, OWN_ID).filter((e) => e['event'] === 'warning').map((e) => e['text'])).toEqual(['slow page']);
+  });
+});
+
+describe('logger on a terminal', () => {
+  it('prints no info line when rich, and the same warn, error and debug lines as before', () => {
+    const lines: string[] = [];
+    const io = fakeIo('/work/project').io;
+    const capture = { ...io, err: (t: string) => void lines.push(t) };
+    const rich = logger(capture, { verbose: true }, true);
+    rich.info('[1/3] /a@375 0 findings 1.0s');
+    rich.warn('w');
+    rich.error('e');
+    rich.debug('d');
+    expect(lines).toEqual(['warning: w\n', 'error: e\n', 'debug: d\n']);
+    // control: the two-argument form still prints it
+    logger(capture, {}).info('[1/3] /a@375 0 findings 1.0s');
+    expect(lines.at(-1)).toBe('[1/3] /a@375 0 findings 1.0s\n');
   });
 });
 

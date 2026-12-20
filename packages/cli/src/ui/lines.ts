@@ -1,4 +1,9 @@
-import type { Style } from './style';
+import { fit, type Style } from './style';
+
+/** An unstyled line cut to the terminal's width now, with `...` in place of `…` when the glyphs are ASCII. Style it after, never before. */
+export function fitLine(text: string, style: Style): string {
+  return fit(text, style.width(), style.mode.unicode ? '…' : '...');
+}
 
 const VERDICT = /^smokejumper (PASS|FAIL|INCOMPLETE)(?= |$)/;
 const VERDICT_TONE = { PASS: 'ok', FAIL: 'fail', INCOMPLETE: 'warn' } as const;
