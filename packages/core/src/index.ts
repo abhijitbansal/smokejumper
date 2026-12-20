@@ -78,7 +78,7 @@ export { STATE_FILE_MODE, writeStorageState, type StorageState } from './auth-st
 export { classifyLanding, isSameSiteMove, type LandingProblem, type PageFindingKind } from './landing';
 export { apiContextOptions, hasHttpAccess, httpContextOptions, sendAccessTo } from './http-access';
 export { buildReport, exitCodeFor } from './report-builder';
-export { redactText, redactDeep, redactAndCut, capText } from './redact';
+export { redactText, redactDeep, redactAndCut, capText, REDACTED } from './redact';
 export { findSecrets, maskCutShapes, maskSecrets, SECRET_SHAPES, SHOWN_CHARS, type SecretHit, type SecretKind, type SecretShape } from './secret-shapes';
 export {
   createSkippedPaths,

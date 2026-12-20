@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { redactDeep } from '@smokejumper/core';
+import { REDACTED, redactDeep, redactText } from '@smokejumper/core';
 import { ownerOf, specFingerprint, type Spec, type SpecMarks, type SpecRefreshPatch, type SpecReviewed } from '@smokejumper/spec';
 import { UPDATE_FIELDS, type OfferedSpec, type RefreshField, type SpecUpdate } from './spec-refresh-answer';
 
@@ -18,9 +18,11 @@ export type SkipReason = 'changed-since-pack' | 'missing';
 /**
  * Why an update is a proposal and not a write: the spec is approved; it would change a field of the user's; it changes
  * `flows` (owner, 2026-12-19: every flow change is a proposal, even in a draft, because page text could steer the model to
- * a harmful step that a later run performs, maybe signed in).
+ * a harmful step that a later run performs, maybe signed in); the spec signs in (`auth`: its page was read signed in and a
+ * text may quote the account's personal data); the update keeps a mask beside a change, and accepting it would write the mask
+ * in place of the secret (`masked`, which wins over the others).
  */
-export type ProposeWhy = 'approved' | 'yours' | 'flows';
+export type ProposeWhy = 'approved' | 'yours' | 'flows' | 'auth' | 'masked';
 export interface RefreshChange {
   field: RefreshField;
   before: unknown;
@@ -95,6 +97,28 @@ export function reviewDay(text: string): string | null {
   return Number.isNaN(instant) ? null : new Date(instant).toISOString().slice(0, 10);
 }
 
+/** Every string of a value: a text, a list item, a flow id, step or expect. */
+function stringsOf(value: unknown): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap(stringsOf);
+  if (typeof value === 'object' && value !== null) return Object.values(value).flatMap(stringsOf);
+  return [];
+}
+
+/**
+ * Whether a change would write a mask where a secret is: the spec holds a text that redaction changes, and the update has a
+ * text with `REDACTED` in it that the spec does not hold. The model saw masked text (`offeredSpecs`), so a text it keeps
+ * whole is the repeat that `isRepeat` reads as no change; one it keeps inside a list or a sentence it also changes cannot be
+ * put back (the writer and the proposal file redact every value), so it would replace the secret with the mask. The test is
+ * deliberately wide (a model that writes `REDACTED` of its own is caught too): the cost of a false alarm is a proposal.
+ */
+function keepsMask(spec: Spec, changes: readonly RefreshChange[]): boolean {
+  const held = stringsOf(spec.frontmatter);
+  if (!held.some((text) => redactText(text) !== text)) return false;
+  const heldSet = new Set(held);
+  return changes.some((c) => stringsOf(c.after).some((text) => text.includes(REDACTED) && !heldSet.has(text)));
+}
+
 function planOne(
   update: SpecUpdate,
   offered: OfferedSpec | undefined,
@@ -128,7 +152,10 @@ function planOne(
   if (changes.length === 0) return { ...item, outcome: 'unchanged', changes, patch: {} };
   if (now !== offered.fingerprint) return { ...item, outcome: 'skipped', reason: 'changed-since-pack', changes: [], patch: {} };
   const patch: SpecRefreshPatch = { ...Object.fromEntries(changes.map((c) => [c.field, c.after])), reviewed: reviewedOf(stamp) };
+  if (keepsMask(spec, changes)) return { ...item, outcome: 'propose', why: 'masked', changes, patch };
   if (item.status === 'approved') return { ...item, outcome: 'propose', why: 'approved', changes, patch };
+  // a spec that signs in was read signed in: its text may quote the account's personal data, so a person sees it before it is committed
+  if (spec.frontmatter.auth !== undefined) return { ...item, outcome: 'propose', why: 'auth', changes, patch };
   const specMarks = marks.get(spec.id);
   const yours = changes.map((c) => c.field).filter((field) => ownerOf(specMarks?.[field], hasValue(spec, field)) === 'user');
   if (yours.length > 0) return { ...item, outcome: 'propose', why: 'yours', yours, changes, patch };

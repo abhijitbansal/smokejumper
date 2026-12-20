@@ -320,7 +320,7 @@ const ProposalSchema = z.strictObject({
   specId: nameSchema,
   relFile: nameSchema,
   status: z.enum(['draft', 'approved']),
-  why: z.enum(['approved', 'yours', 'flows']),
+  why: z.enum(['approved', 'yours', 'flows', 'auth', 'masked']),
   yours: z.array(z.enum(UPDATE_FIELDS)).max(UPDATE_FIELDS.length).optional(),
   base: z.string().regex(/^[0-9a-f]{64}$/, 'a base is 64 lowercase hex characters'),
   changes: z.array(ChangeSchema).min(1).max(UPDATE_FIELDS.length),

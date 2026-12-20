@@ -118,6 +118,8 @@ function describe(item: RefreshItem, ctx: Context): string {
   if (item.outcome === 'skipped') return `not refreshed: ${item.reason === 'missing' ? MISSING : `the spec changed since the pack was built; ${ctx.rerun}`}`;
   const fields = fieldList(item);
   if (item.why === 'approved') return `proposal for an approved spec (${fields}); ${ctx.show}`;
+  if (item.why === 'masked') return `proposal (${fields}): it keeps a masked value, and accepting it writes the mask in place of the real value; ${ctx.show}`;
+  if (item.why === 'auth') return `proposal (${fields}): the spec signs in, so its text may quote the account, and every change needs your yes; ${ctx.show}`;
   if (item.why === 'flows') return `proposal (${fields}): it changes the flows, and a flow change always needs your yes; ${ctx.show}`;
   const yours = (item.yours ?? []).join(' and ');
   return `proposal (${fields}): ${yours} ${(item.yours ?? []).length > 1 ? 'are' : 'is'} marked as yours (# from: you, or no mark); ${ctx.show}`;

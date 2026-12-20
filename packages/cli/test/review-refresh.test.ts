@@ -236,6 +236,13 @@ describe('the pack offers the specs of its routes', () => {
     expect(section).toContain('- Limits: `purpose` up to 300 characters; `summary` up to 1000; `flows` at most 5, each with 1 to 12 steps of up to 300 characters and an optional `expect` of up to 300; `invariants` at most 8, each up to 300; `tags` at most 10. An update over a limit refuses the whole answer.');
   });
 
+  it('tells the model to describe the page and never the data of the account it was read with, and says an auth spec is proposed', async () => {
+    const section = (await packMd(await withPack())).split('## Specs you may refresh')[1] ?? '';
+
+    expect(section).toContain('- Describe the page, never the data of an account: no name, email, address, account or order number, amount or other personal data, even when the page shows it.');
+    expect(section).toContain('A spec that signs in (`auth`) was read signed in: every update of it becomes a proposal.');
+  });
+
   it('holds no secret of a spec\'s text in pack.json or pack.md, and a model that repeats the masked text changes nothing', async () => {
     // built from parts at run time (D283): no committed file holds a secret-shaped string
     const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
@@ -449,6 +456,52 @@ about:
     expect(r.stderr).toBe(`spec about: proposal (purpose): purpose is marked as yours (# from: you, or no mark); ${showWith(fx)}\n`);
     expect(await sameText([fx.yamlPath])).toEqual(before);
     expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'about', why: 'yours', yours: ['purpose'] })]);
+  });
+
+  it('keeps the bytes of a draft that signs in, and proposes an update that quotes the account (why auth)', async () => {
+    const fx = await fixture();
+    await writeFile(fx.yamlPath, SPECS_YAML.replace('  status: draft\nabout:', '  auth: member\n  status: draft\nabout:'));
+    expect((await review(fx.cwd, [fx.dir])).code).toBe(0);
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', summary: 'Shows the orders of the test account.' }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec pricing: proposal (summary): the spec signs in, so its text may quote the account, and every change needs your yes; ${showWith(fx)}\n`);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'pricing', status: 'draft', why: 'auth' })]);
+  });
+
+  it('keeps the real secret of a draft when the model keeps the masked item beside a new one: a proposal that says so, nothing written', async () => {
+    // built from parts at run time (D283): no committed file holds a secret-shaped string
+    const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+    const fx = await fixture();
+    await writeFile(fx.yamlPath, SPECS_YAML.replace('- Prices are in dollars', `- Never print ${awsKey}`));
+    expect((await review(fx.cwd, [fx.dir])).code).toBe(0);
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', invariants: ['Never print AKIA…REDACTED', 'The plan cards line up', 'The Pro card says "Best value"', 'Prices are in dollars'] }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec pricing: proposal (invariants): it keeps a masked value, and accepting it writes the mask in place of the real value; ${showWith(fx)}\n`);
+    const after = await read(fx.yamlPath);
+    expect(after).toContain(awsKey);
+    expect(after).not.toContain('REDACTED');
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'pricing', why: 'masked' })]);
+  });
+
+  it('writes the same draft in place when the model drops the masked item (control for the two tests above)', async () => {
+    const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+    const fx = await fixture();
+    await writeFile(fx.yamlPath, SPECS_YAML.replace('- Prices are in dollars', `- Never print ${awsKey}`));
+    expect((await review(fx.cwd, [fx.dir])).code).toBe(0);
+
+    const r = await ingest(fx, answerOf([{ specId: 'pricing', invariants: ['The plan cards line up', 'Prices are in dollars'] }]));
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toBe(`spec pricing: refreshed invariants (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
+    expect(await read(fx.yamlPath)).not.toContain(awsKey);
   });
 
   it('proposes a refreshed flow that says "Click Delete account", and the draft keeps its bytes', async () => {

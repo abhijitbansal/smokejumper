@@ -223,6 +223,26 @@ describe('spec proposals', () => {
     ]);
   });
 
+  it('says why a spec that signs in and an update that keeps a mask are proposals, and accept of the first writes it once the digest is given', async () => {
+    // built from parts at run time (D283): no committed file holds a secret-shaped string
+    const awsKey = ['AK', 'IA', 'ABCDEFGHIJKLMNOP'].join('');
+    const yaml = SPECS_YAML.replace('  status: draft\nabout:', '  auth: member\n  status: draft\nabout:').replace('Who we are # from: you', `Sign in with ${awsKey} # from: ai (claude-code, 2026-01-01)`);
+    const fx = await fixture([{ specId: 'pricing', summary: 'Shows the plans.' }, { specId: 'about', purpose: 'Sign in with AKIA…REDACTED here', summary: 'Sign-in page.' }], { yaml });
+    const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
+
+    expect(r.code).toBe(0);
+    expect(r.stdout.split('\n').filter((line) => line.startsWith('spec '))).toEqual([
+      `spec about (${YAML_REL}): pending (draft spec; a change keeps a masked value, and accepting it writes the mask (REDACTED) in place of the real value)`,
+      `spec pricing (${YAML_REL}): pending (draft that signs in; its text may quote the account, so every change needs your yes)`,
+    ]);
+    expect((await listJson(fx)).proposals.map((p) => [p.specId, p.why])).toEqual([['about', 'masked'], ['pricing', 'auth']]);
+
+    const accepted = await accept(fx, 'pricing', await digestOf(fx, 'pricing'));
+    expect(accepted.code, accepted.stderr).toBe(0);
+    expect((await loadSpecs(join(fx.cwd, SPECS_REL), fx.cwd)).specs.find((s) => s.id === 'pricing')?.frontmatter.summary).toBe('Shows the plans.');
+    expect(await read(fx.yamlPath)).toContain(awsKey); // the secret of the other spec is untouched
+  });
+
   it('says there are no proposals in a run with an empty list, exits 0, and needs no project for it', async () => {
     const fx = await fixture([], { config: false });
     const r = await run(fx.cwd, ['spec', 'proposals', fx.dir]);
