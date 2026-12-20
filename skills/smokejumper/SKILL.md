@@ -44,6 +44,8 @@ A spec with `auth: <name>` needs a saved sign-in. When a run says `Page was redi
 | Specs that are old after the app changed: refresh the drafts, show and accept proposals | [references/refresh-specs.md](references/refresh-specs.md) |
 | Any command or flag; installing or updating this skill | [references/commands.md](references/commands.md) |
 
+Before the first run, [references/qa-change.md](references/qa-change.md) asks the user once whether to draft specs for routes that have none (the first-spec question); a yes follows [references/bootstrap-specs.md](references/bootstrap-specs.md).
+
 ## Rules
 
 - Run one smokejumper run at a time: each run starts its own browser.

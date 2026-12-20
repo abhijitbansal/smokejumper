@@ -1,6 +1,6 @@
 # Bootstrap specs for every route
 
-Use this when the user wants specs for every route of the app, or for routes the CLI cannot list on its own. To test a change or one page, use [qa-change.md](qa-change.md). Every command below uses `npx --no-install smokejumper`, which never fetches from npm; first check the CLI is there, as in [SKILL.md](../SKILL.md). Run each command from the directory that holds the config.
+Use this when the user wants specs for every route of the app, or for routes the CLI cannot list on its own. It is also the path of the first-spec question of [qa-change.md](qa-change.md): a yes to that question is the yes that step 4 asks for, for the routes the question named. To test a change or one page, use [qa-change.md](qa-change.md). Every command below uses `npx --no-install smokejumper`, which never fetches from npm; first check the CLI is there, as in [SKILL.md](../SKILL.md). Run each command from the directory that holds the config.
 
 1. **List the routes**: `npx --no-install smokejumper routes --json`. Read `adapterCoverage` and `routes[]`. A route with `specId: null` needs a spec. A route with `dynamic: true` (for example `/products/[id]`) needs a concrete path before the CLI can visit it.
 2. **Write the route list.** Start `.smokejumper/routes.txt` with every route of step 1 that has `specId: null` (a dynamic one needs its path, below). When `adapterCoverage` is `none` or `partial`, or the user says routes are missing, also read the app's router source (a React Router config, vite file routes, an Express or Hono router, a `pages/` folder) and add the routes the CLI missed. One route per line, a dynamic one as `/products/[id]=/products/1` (the route, `=`, a concrete path that exists), and `#` for a comment. A route that shows `REDACTED` in a row (`/cart;jsessionid=REDACTED`) needs its real path: write it as `<route>=<path>`. Show the list to the user. Do not commit the file (nothing ignores it); the impact map ignores it, so it never makes `run --changed` select every spec.
@@ -10,3 +10,5 @@ Use this when the user wants specs for every route of the app, or for routes the
 6. **Hand over for review.** Tell the user to read the drafts and approve each one (`status: approved`) in a pull request. Never approve a draft yourself: an approved spec gates the build, and a human decides that.
 
 Use `npx --no-install smokejumper plan --all` only when the project has a model API key: it calls that model itself.
+
+To update specs that exist, see [refresh-specs.md](refresh-specs.md).

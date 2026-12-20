@@ -25,6 +25,15 @@ describe('skills/smokejumper/references/bootstrap-specs.md', () => {
     expect(text).toMatch(/[Nn]ever approve/);
   });
 
+  it('is the path of the first-spec question, keeps drafts as drafts and points to the refresh page (D338)', () => {
+    expect(text).toContain('first-spec question');
+    expect(text).toContain('Every draft is `status: draft` and nothing is overwritten.');
+    expect(text).toContain('refresh-specs.md');
+    // the opening sentence comes before step 1, the refresh pointer after step 6
+    expect(text.indexOf('first-spec question')).toBeLessThan(text.indexOf('1. **List the routes**'));
+    expect(text.indexOf('refresh-specs.md')).toBeGreaterThan(text.indexOf('6. **Hand over for review.**'));
+  });
+
   it('says a draft may carry summary, criticality and tags, each optional (D351)', () => {
     const sentence = text.split('\n').find((line) => line.includes('`summary`') && line.includes('`criticality`') && line.includes('`tags`'));
     expect(sentence).toMatch(/may (also )?carry/);

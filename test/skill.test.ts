@@ -818,6 +818,67 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
   });
 });
 
+// D338: the first-spec question, asked once before the first run, apart from the review question
+describe('the skill asks before the first run whether to draft specs for routes that have none (D338)', () => {
+  const skillDir = join(root, 'skills', 'smokejumper');
+  const read = (file: string): string => readFileSync(join(skillDir, file), 'utf8');
+  const skill = read('SKILL.md');
+  const qaChange = read('references/qa-change.md');
+  const everyFile = (): string[] => readdirSync(skillDir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.md')).sort();
+  const before = qaChange.slice(qaChange.indexOf('**Before the first run**'), qaChange.indexOf('1. **'));
+  const step7 = /^7\. .*(?:\n {2,}.*)*/m.exec(qaChange)?.[0] ?? '';
+
+  it('before the first run the skill asks whether to draft specs for routes that have none', () => {
+    expect(before.length, 'positive control: both markers were found, in this order').toBeGreaterThan(0);
+    expect(before).toContain('smokejumper routes --json');
+    expect(before).toContain('specId: null');
+    expect(before).toContain('A yes to the review is not a yes to drafting, and a yes to drafting is not a yes to the review.');
+    expect(before).toContain('status: draft');
+    expect(before).toMatch(/No answer is a no/);
+    expect(before).toContain('bootstrap-specs.md');
+  });
+
+  it('puts the question in the user\'s words, in the same message as the review question, and says what leaves the machine', () => {
+    expect(before).toContain('routes have no spec. Draft specs for them now? It is one more browser run, and the page text and screenshots of those routes go to your coding agent\'s model. Every draft is `status: draft` until you approve it. Or I only test what has a spec.');
+    expect(before).toMatch(/second question[^\n]*same message/);
+  });
+
+  it('points to the rules for a yes without repeating the heading, and does not ask again after a no', () => {
+    expect(before).toContain('What counts as the yes, in [SKILL.md](../SKILL.md)');
+    expect(before).not.toContain('What counts as the yes.');
+    expect(before).toMatch(/does not ask again in the same conversation after a no/);
+    expect(before).toMatch(/lists the routes with no spec in its report/);
+  });
+
+  it('a no or no answer runs only what has a spec, a person must answer, and a yes never changes a spec that exists', () => {
+    expect(before).toMatch(/no person to ask[^\n]*no drafting|no drafting[^\n]*no person to ask/i);
+    expect(before).toMatch(/never changes a spec that exists/);
+  });
+
+  it('the consent heading and the sentence that drafting keeps its own question are unchanged, and the heading stands once', () => {
+    expect(skill).toContain('It does not cover `auth from-chrome`, an install, `--origin` or the drafting of specs with `plan --pack`; those keep their own question.');
+    expect(everyFile().map(read).join('\n').split('What counts as the yes.').length - 1).toBe(1);
+  });
+
+  it('SKILL.md names the first-spec question, links bootstrap-specs.md for it, and stays under 120 lines', () => {
+    const line = skill.split('\n').find((l) => l.includes('first-spec question')) ?? '';
+    expect(line, 'a line names the first-spec question').not.toBe('');
+    expect(line).toContain('(references/bootstrap-specs.md)');
+    expect(line).toContain('(references/qa-change.md)');
+    expect(skill.trimEnd().split('\n').length).toBeLessThan(120);
+  });
+
+  it('step 7 does not ask again about a route answered before the first run', () => {
+    expect(step7.length, 'positive control: step 7 was found').toBeGreaterThan(0);
+    expect(step7).toContain('A route the user already answered for before the first run is not asked about again.');
+  });
+
+  it('no step is renumbered', () => {
+    const numbers = [...qaChange.slice(qaChange.indexOf('## Steps'), qaChange.indexOf('\nFor a page with no spec')).matchAll(/^(\d+)\. \*\*/gm)].map((m) => Number(m[1]));
+    expect(numbers).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+});
+
 describe('.claude-plugin/plugin.json', () => {
   it('parses, names the plugin smokejumper like its skill, and carries the release fields', () => {
     const plugin = JSON.parse(readFileSync(PLUGIN_FILE, 'utf8')) as Record<string, unknown>;
