@@ -192,6 +192,20 @@ describe('withSession', () => {
     expect(text).not.toContain(CANARY);
   });
 
+  it('prints a line with terminal controls as it is and logs it without them', async () => {
+    const { dir, fake, deps } = await setup();
+    const line = 'warning: check x failed: \u202egnp.exe \u009b2J done\n';
+    await withSession(fake.io, {}, 'run', async (s) => {
+      s.io.err(line);
+      return 0;
+    }, deps);
+    expect(fake.stderr()).toBe(line);
+    const text = readFileSync(join(dir, `${OWN_ID}.jsonl`), 'utf8');
+    expect(text).not.toMatch(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    // control: the rest of the line is in the file
+    expect(events(dir, OWN_ID).filter((e) => e['event'] === 'warning').map((e) => e['text'])).toEqual(['check x failed: gnp.exe  2J done']);
+  });
+
   it('control: the same line without addSecrets leaves the value in the file', async () => {
     const { dir, fake, deps } = await setup();
     await withSession(fake.io, {}, 'review', async (s) => {

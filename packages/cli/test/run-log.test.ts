@@ -690,6 +690,45 @@ describe('logLine', () => {
     expect(line).not.toContain('canary-value-123');
   });
 
+  // what a terminal acts on: DEL and the C1 controls (U+009B is an 8-bit CSI) and the bidi embeddings, overrides and isolates (D344)
+  it.each([
+    ['an 8-bit CSI', 'a\u009b2Jb', 'a 2Jb'],
+    ['DEL', 'a\u007fb', 'a b'],
+    ['the first C1 control, as a run', 'a\u0080\u0085\u009fb', 'a b'],
+    ['a bidi override', 'a\u202eb', 'ab'],
+    ['a bidi embedding', 'a\u202ab\u202c', 'ab'],
+    ['a bidi isolate', 'a\u2066b\u2069', 'ab'],
+  ])('writes no terminal control of a text: %s', (_name, text, expected) => {
+    const line = logLine(warning(text), 0);
+    expect(JSON.parse(line).text).toBe(expected);
+    expect(line).not.toMatch(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+  });
+
+  it.each([
+    ['U+00A0, the first character after the C1 controls', 'a\u00a0b'],
+    ['U+202F, the first character after the bidi overrides', 'a\u202fb'],
+    ['U+2065, the last character before the bidi isolates', 'a\u2065b'],
+    ['a newline, which JSON escapes', 'a\nb'],
+    ['a lone surrogate, which JSON escapes', 'a\ud800b'],
+  ])('keeps %s as it is (control for the controls stripped)', (_name, text) => {
+    expect(JSON.parse(logLine(warning(text), 0)).text).toBe(text);
+  });
+
+  it('writes no terminal control of any string of an event, nested ones too', () => {
+    const line = logLine({ ...START, flags: ['--a\u009bb'], os: { platform: 'l\u202einux', release: 'r', arch: 'x\u007f64' }, cwd: '/w\u2066' }, 0);
+    expect(line).not.toMatch(/[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    expect(JSON.parse(line)).toMatchObject({ flags: ['--a b'], os: { platform: 'linux', arch: 'x 64' }, cwd: '/w' });
+  });
+
+  it('removes a known secret that a control character split, once the control is gone', () => {
+    const SECRET = 'secret-token-1234';
+    const text = 'x secret-\u202etoken-1234 y';
+    expect(JSON.parse(logLine(warning(text), 0)).text).toBe('x secret-token-1234 y');
+    const line = logLine(warning(text), 0, [SECRET]);
+    expect(JSON.parse(line).text).toBe('x REDACTED y');
+    expect(line).not.toContain('token-1234');
+  });
+
   it('keeps at most MAX_LOG_ITEMS entries of an array', () => {
     const line = JSON.parse(logLine({ ...START, flags: Array.from({ length: MAX_LOG_ITEMS + 1 }, (_, i) => `--f${i}`) }, 0)) as { flags: string[] };
     expect(line.flags).toHaveLength(MAX_LOG_ITEMS);

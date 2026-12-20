@@ -1,5 +1,6 @@
 import { capDeep, redactDeep, REDACTED } from '@smokejumper/core';
 import type { GitReason, Report, RunApp, RunEvent, RunGit } from '@smokejumper/core';
+import { withoutTerminalControls } from '../text';
 
 /** Every log file starts with these bytes: `pruneLogs` removes only a file that does (D343). */
 export const LOG_HEAD = '{"log":"smokejumper","v":1,';
@@ -158,14 +159,17 @@ export function textSize(event: LogEvent): number {
 /**
  * One line with its "\n": `{"log":"smokejumper","v":1,"t":"<ISO time>",...event}`. Only the fields the type names are written
  * (`pickEvent`), so the head keys cannot be overwritten. Every string of the event first has each entry of `secrets` (those of
- * MIN_SECRET_LENGTH characters or more, longest first) replaced by `REDACTED`, then goes through `redactDeep` and
+ * MIN_SECRET_LENGTH characters or more, longest first) replaced by `REDACTED`, then loses the DEL, C1 and bidi controls that
+ * JSON does not escape (`withoutTerminalControls`; the secrets are removed again after it), then goes through `redactDeep` and
  * `capDeep(…, MAX_LOG_TEXT)`. An event of a type that is not listed is a bug of the caller: it throws.
  */
 export function logLine(event: LogEvent, timeMs: number, secrets: readonly string[] = []): string {
   const picked = pickEvent(event);
   if (picked === null) throw new TypeError('not a log event');
   const known = [...new Set(secrets)].filter((s) => s.length >= MIN_SECRET_LENGTH).sort((a, b) => b.length - a.length);
-  const clean = capDeep(redactDeep(mapStrings(picked, (text) => removeSecrets(text, known))), MAX_LOG_TEXT);
+  // A control that a secret holds or that splits one is gone after the strip, so the secrets are removed on both sides of it
+  const plain = (text: string): string => removeSecrets(withoutTerminalControls(removeSecrets(text, known)), known);
+  const clean = capDeep(redactDeep(mapStrings(picked, plain)), MAX_LOG_TEXT);
   return `${JSON.stringify({ log: 'smokejumper', v: 1, t: new Date(timeMs).toISOString(), ...clean })}\n`;
 }
 

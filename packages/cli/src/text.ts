@@ -61,3 +61,15 @@ export { firstLine } from './first-line';
 export function plainLine(text: string): string {
   return text.replace(LONE_SURROGATE, '').replace(BIDI_CONTROLS, '').replace(CONTROLS, ' ');
 }
+
+// DEL and the C1 controls: the part of CONTROLS that JSON.stringify does not escape (it escapes U+0000 to U+001F)
+const UNESCAPED_CONTROLS = /[\u007f-\u009f]+/g;
+
+/**
+ * `text` without what a terminal acts on and JSON does not escape: each run of DEL and C1 controls (U+009B is an 8-bit CSI) becomes
+ * one space and a bidi control is dropped, as `plainLine` does. A newline, a tab and the other C0 controls stay (a JSON string escapes
+ * them) and so does a lone surrogate (JSON escapes it too), so a text is kept as it was where it is safe to write as it is.
+ */
+export function withoutTerminalControls(text: string): string {
+  return text.replace(BIDI_CONTROLS, '').replace(UNESCAPED_CONTROLS, ' ');
+}
