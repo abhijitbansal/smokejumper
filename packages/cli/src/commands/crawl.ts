@@ -4,6 +4,7 @@ import { applyEnvHeaders, loadConfig, loadSpecs, resolveConfig, type ResolvedCon
 import type { Io } from '../io';
 import { redactTyped } from '../text';
 import { stateCoversOrigin } from './crawl-auth';
+import { DEFAULT_LOG_KEEP } from '../log/dir';
 import { addConfigSecrets, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
 import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
@@ -83,12 +84,14 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
   const found = await loadConfig(cwd, options.config);
   // a crawl with no config has only what the environment holds; the project's values stay out of the log even for another site's crawl
   addConfigSecrets(session, found ?? resolveConfig({ baseURL: start.origin }, cwd, null), io.env);
+  // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)
+  const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
+  // `logs.keep` is the project's own: a crawl of another site and a crawl with no config use the default (once, so 0 never drops a start that 200 would keep)
+  session?.log.setKeep(found !== null && !foreign ? found.logs.keep : DEFAULT_LOG_KEEP);
   if (options.auth !== undefined && !Object.hasOwn(found?.auth ?? {}, options.auth)) {
     const names = Object.keys(found?.auth ?? {});
     return usageError(io, `--auth "${redactTyped(options.auth)}": unknown auth; ${names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured'}`);
   }
-  // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)
-  const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
   if (foreign && options.auth !== undefined) {
     return usageError(
       io,

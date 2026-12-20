@@ -13,7 +13,7 @@ import {
 import type { ImpactSummary, SpecTarget } from '@smokejumper/core';
 import type { Io } from '../io';
 import { plainLine, redactTyped } from '../text';
-import { addConfigSecrets, withSession, type Session } from '../session';
+import { useConfig, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
 import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
 
@@ -72,8 +72,9 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session)
       io.err(`error: no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init\n`);
       return 2;
     }
-    // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either
-    addConfigSecrets(session, loadedConfig, io.env);
+    // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either.
+    // Also `logs.keep`: with 0 no exit from here on (a bad flag, an invalid spec) writes a log
+    useConfig(session, loadedConfig, io.env);
     const found = applyEnvHeaders(loadedConfig, io.env);
     let baseURL = found.baseURL;
     if (options.baseUrl !== undefined) {
