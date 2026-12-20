@@ -7,7 +7,8 @@ const COMPARE = ANALYZE.compare;
 /** the status classes whose count counts as a change; a count of `2xx`, `3xx` or `other` alone is not news (D269 part 4) */
 const WATCHED_STATUS = ['4xx', '5xx', 'failed'] as const;
 
-const pageId = (page: PageStats): string => `${page.route}\n${page.path}\n${page.viewport}`;
+/** The identity of a page across two runs; `passId` (stats.ts) gives the same text for a page of a report, before its log is read. */
+export const pageId = (page: PageStats): string => `${page.route}\n${page.path}\n${page.viewport}`;
 const label = (page: PageStats): string => `${page.path}@${page.viewport}`;
 /** by code unit (the default sort), so the list does not depend on the locale */
 const sorted = (values: Iterable<string>): string[] => [...values].sort();

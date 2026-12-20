@@ -65,6 +65,11 @@ export async function readReport(dir: string): Promise<{ report: Report; raw: Re
   } catch (e) {
     return { error: `${plainLine(file)} ${notJson(text, e)}` };
   }
+  return reportFromValue(raw, file);
+}
+
+/** The report of a parsed `report.json` (`file` names it in the error), or why it does not match the report schema. */
+export function reportFromValue(raw: unknown, file: string): { report: Report; raw: Record<string, unknown> } | { error: string } {
   const parsed = ReportSchema.safeParse(raw);
   if (parsed.success) return { report: parsed.data, raw: raw as Record<string, unknown> };
   const issues = parsed.error.issues.slice(0, SCHEMA_ISSUES_SHOWN).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`);

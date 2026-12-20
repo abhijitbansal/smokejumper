@@ -81,33 +81,52 @@ function entryFromPack(location: RunLocation, value: unknown): RunEntry | null {
   return { ...location, command: 'plan', verdict: null, exitCode: null, pages: value.routes.length, findings: null, startedAt: startedAtOfId(location.id), baseURL: value.baseURL };
 }
 
-type Found = { kind: 'entry'; entry: RunEntry } | { kind: 'warning'; text: string } | { kind: 'skip' };
+type Found = { kind: 'entry'; entry: RunEntry; value: unknown } | { kind: 'warning'; text: string } | { kind: 'skip' };
 
 /** One run directory: its report.json, else its plan pack, else nothing (a run in progress, or the model log of a plain `plan`). */
 async function readRun(location: RunLocation): Promise<Found> {
   const report = await readJson(location.dir, 'report.json');
   if (report.state !== 'missing') {
     const entry = report.state === 'ok' ? entryFromReport(location, report.value) : null;
-    return entry === null ? { kind: 'warning', text: `${location.ref}: report.json could not be read` } : { kind: 'entry', entry };
+    return entry === null || report.state !== 'ok'
+      ? { kind: 'warning', text: `${location.ref}: report.json could not be read` }
+      : { kind: 'entry', entry, value: report.value };
   }
   const pack = await readJson(location.dir, join('plan', 'pack.json'));
   if (pack.state === 'missing') return { kind: 'skip' };
   const entry = pack.state === 'ok' ? entryFromPack(location, pack.value) : null;
-  return entry === null ? { kind: 'warning', text: `${location.ref}: plan/pack.json could not be read` } : { kind: 'entry', entry };
+  return entry === null || pack.state !== 'ok'
+    ? { kind: 'warning', text: `${location.ref}: plan/pack.json could not be read` }
+    : { kind: 'entry', entry, value: pack.value };
+}
+
+export interface ListRunsOptions {
+  /** stop once this many entries are collected; a run that is skipped or cannot be read does not count */
+  limit?: number;
+  /** stop after this many run folders were opened, whatever they held: a folder that cannot be read counts, so the work has a bound */
+  maxFolders?: number;
+  /** called with each entry and the parsed JSON it was made from (`report.json`, or the plan pack), so a caller that needs the file does not read it again */
+  onEntry?: (entry: RunEntry, value: unknown) => void;
 }
 
 /**
  * The runs under `runsDir`, newest first. Runs are read one at a time and the read stops once `limit` entries are
- * collected, so only the newest reports are opened; a run that is skipped does not count. No limit means every run.
+ * collected or `maxFolders` folders were opened, so only the newest reports are opened; a run that is skipped does not
+ * count towards `limit`. No limit means every run.
  */
-export async function listRuns(runsDir: string, options: { limit?: number } = {}): Promise<{ runs: RunEntry[]; warnings: string[] }> {
+export async function listRuns(runsDir: string, options: ListRunsOptions = {}): Promise<{ runs: RunEntry[]; warnings: string[] }> {
   const runs: RunEntry[] = [];
   const warnings: string[] = [];
+  let opened = 0;
   for (const location of await scanRuns(runsDir)) {
     if (options.limit !== undefined && runs.length >= options.limit) break;
+    if (options.maxFolders !== undefined && opened >= options.maxFolders) break;
+    opened++;
     const found = await readRun(location);
-    if (found.kind === 'entry') runs.push(found.entry);
-    else if (found.kind === 'warning') warnings.push(found.text);
+    if (found.kind === 'entry') {
+      runs.push(found.entry);
+      options.onEntry?.(found.entry, found.value);
+    } else if (found.kind === 'warning') warnings.push(found.text);
   }
   return { runs, warnings };
 }

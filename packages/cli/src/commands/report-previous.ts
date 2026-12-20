@@ -1,17 +1,20 @@
 import { redactDeep, RUN_ID_PATTERN, type Report } from '@smokejumper/core';
 import { PREVIOUS_SCAN_LIMIT as REPORT_SCAN_LIMIT, type PreviousPage, type PreviousRun } from '@smokejumper/report';
-import { comparePages, pickCompareRun } from '../analyze/compare';
+import { join } from 'node:path';
+import { comparePages, pageId, pickCompareRun } from '../analyze/compare';
 import { readRunPages } from '../analyze/read-run';
+import { passId } from '../analyze/stats';
 import type { PageDelta, PageStats } from '../analyze/types';
 import type { RunLookup } from './run-ref';
-import { readReport } from './run-files';
-import { listRuns } from './runs';
+import { readReport, reportFromValue } from './run-files';
+import { listRuns, type RunEntry } from './runs';
 
 /** How many pages the Performance tab lists as worse than the earlier run; `worseTotal` counts the rest. */
 export const PREVIOUS_WORSE_MAX = 20;
 /**
- * How many of the newest runs are looked at for the earlier run. Every render of `run`, `review` and `analyze` pays for this
- * scan, and each entry is one `report.json` of up to 20 MB, so it is far under analyze's 200. The number is the one the
+ * How many of the newest run folders are opened for the earlier run, whether or not their report.json can be read. Every render
+ * of `run`, `review` and `analyze` pays for this scan, and each folder is one `report.json` of up to 20 MB, so it is far under
+ * analyze's 200 and a folder that cannot be read counts (D337). The number is the one the
  * sentence "No earlier run ... is among the 20 newest runs" says, so it lives in `@smokejumper/report` and is written once.
  */
 export const PREVIOUS_SCAN_LIMIT = REPORT_SCAN_LIMIT;
@@ -64,15 +67,36 @@ function skippedEarlier(warnings: readonly string[], currentId: string, currentN
   });
 }
 
-async function compareWith(place: RunPlace & { id: string }, report: Report, pages: readonly PageStats[]): Promise<PreviousRun> {
-  const scan = await listRuns(place.runsDir, { limit: PREVIOUS_SCAN_LIMIT });
-  const picked = pickCompareRun({ id: place.id, name: place.name, command: report.run.command ?? report.run.mode, baseURL: report.run.baseURL }, scan.runs);
+/**
+ * The run to compare with, and its report. The scan opens at most `PREVIOUS_SCAN_LIMIT` run folders, readable or not, and keeps
+ * the parsed report.json of the run `pickCompareRun` would pick so far (one at a time), so the picked report is read once.
+ */
+async function pickEarlier(place: RunPlace & { id: string }, report: Report): Promise<{ none: 'no-earlier-run' | 'unreadable' } | { entry: RunEntry; how: 'group' | 'command-and-base-url'; report: Report }> {
+  const current = { id: place.id, name: place.name, command: report.run.command ?? report.run.mode, baseURL: report.run.baseURL };
+  const seen: RunEntry[] = [];
+  const kept: { entry?: RunEntry; value?: unknown } = {};
+  const scan = await listRuns(place.runsDir, {
+    maxFolders: PREVIOUS_SCAN_LIMIT,
+    onEntry: (entry, value) => {
+      seen.push(entry);
+      if (pickCompareRun(current, seen)?.entry === entry) Object.assign(kept, { entry, value });
+    },
+  });
+  const picked = pickCompareRun(current, scan.runs);
   if (picked === null) return { none: skippedEarlier(scan.warnings, place.id, place.name) ? 'unreadable' : 'no-earlier-run' };
   // listRuns and readReport both refuse a link, a file that is not a regular file, one over 20 MB and one outside the run
-  const read = await readReport(picked.entry.dir);
-  if ('error' in read) return { none: 'unreadable' };
-  const earlier = redactDeep(read.report);
-  const compared = comparePages(pages, (await readRunPages(picked.entry.dir, earlier)).pages);
+  const read = kept.entry === picked.entry ? reportFromValue(kept.value, join(picked.entry.dir, 'report.json')) : await readReport(picked.entry.dir);
+  return 'error' in read ? { none: 'unreadable' } : { ...picked, report: read.report };
+}
+
+async function compareWith(place: RunPlace & { id: string }, report: Report, pages: readonly PageStats[]): Promise<PreviousRun> {
+  const picked = await pickEarlier(place, report);
+  if ('none' in picked) return picked;
+  const earlier = redactDeep(picked.report);
+  // only the earlier pages this run also has are opened, so the work is bounded by this run and not by what the earlier report lists
+  const only = new Set(pages.map(pageId));
+  const compared = comparePages(pages, (await readRunPages(picked.entry.dir, earlier, { only })).pages);
+  const gone = new Set(earlier.pages.filter((page) => page.kind === 'page' && page.skipped === undefined && page.requestLog !== undefined).map(passId).filter((id) => !only.has(id)));
   const worse = compared.pages.map(worsePage).filter((page) => page.flags.length > 0).sort(byWorst);
   return {
     ref: picked.entry.ref,
@@ -82,7 +106,7 @@ async function compareWith(place: RunPlace & { id: string }, report: Report, pag
     worseTotal: worse.length,
     worse: worse.slice(0, PREVIOUS_WORSE_MAX),
     newPages: compared.onlyInCurrent.length,
-    gonePages: compared.onlyInCompare.length,
+    gonePages: gone.size,
   };
 }
 
