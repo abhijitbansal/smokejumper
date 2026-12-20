@@ -129,6 +129,7 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, s
     specs,
     targets: [],
     ...(foreign && found ? { anonymous: true, projectOrigin: new URL(found.baseURL).origin, notices: [notice] } : {}),
+    ...(found === null ? { noConfig: true } : {}),
     crawl: {
       startURL: url,
       maxPages: maxPagesFlag ?? config.crawl.maxPages,

@@ -44,7 +44,7 @@ import {
 } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
 import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
-import { dirtyWarning, readRunGit } from '../provenance/git';
+import { dirtyWarning, readRunGit, type GitRead } from '../provenance/git';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
 import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
@@ -207,6 +207,8 @@ export interface ExecuteArgs {
   targets: SpecTarget[];
   /** a crawl of a URL that is not the project's baseURL: it reads no baseline (specs and auth are already left out) */
   anonymous?: boolean;
+  /** a crawl with no config file: `config.root` is the working directory, not a project, so its git state is not the run's (D346 (8)) */
+  noConfig?: boolean;
   /** with `anonymous`: the origin of the project's baseURL, which the crawl is not of (`baseline` names it in its refusal) */
   projectOrigin?: string;
   /** sentences that go into the report's `warnings` (the run's own, after the model's): what the run left out, so a PASS is not read as the project's */
@@ -419,23 +421,26 @@ export async function buildRunReport(
   if (!nothingToRun) await checkReachable(reachableTarget(args.reachableURL, config), config.http);
 
   // after the checks that can stop the command and before anything is written: the run's own files are left out of the count
-  const gitRead = await readRunGit(config.root, { env: io.env, ignore: [config.runsDir, config.cache.dir] });
+  // A crawl of another site, and a crawl with no config of its own, are not runs of this folder: its commit, its branch and its dirty
+  // count are not theirs, and the branch name must not travel in a report about another site (D346 (8)). Git is not read for them.
+  const gitRead: GitRead | null =
+    args.anonymous === true || args.noConfig === true ? null : await readRunGit(config.root, { env: io.env, ignore: [config.runsDir, config.cache.dir] });
   session?.banner({
     version: cliVersion(),
     command: args.command ?? args.mode,
     target: redactText(args.baseURL),
     detail: bannerDetail(args),
-    git: gitRead.git,
+    git: gitRead?.git ?? null,
   });
-  const dirty = dirtyWarning(gitRead.git);
+  const dirty = dirtyWarning(gitRead?.git);
   if (dirty !== null && !cli.quiet) io.err(`warning: ${dirty}\n`);
 
   const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
   if (session) {
     session.log.adopt(runId);
     session.log.event({
-      event: 'run', runId, runRef, runDir, mode: args.mode, baseURL: args.baseURL, git: gitRead.git,
-      ...(gitRead.reason ? { gitReason: gitRead.reason } : {}),
+      event: 'run', runId, runRef, runDir, mode: args.mode, baseURL: args.baseURL, git: gitRead?.git ?? null,
+      ...(gitRead?.reason ? { gitReason: gitRead.reason } : {}),
     });
   }
   const launched = nothingToRun ? null : await launchRunBrowser(io, lighthouse !== null && !blockedByHttp);
@@ -538,8 +543,9 @@ export async function buildRunReport(
       baseURL: args.baseURL,
       devServer: cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
-      git: gitRead.git,
-      ...(gitRead.reason ? { gitReason: gitRead.reason } : {}),
+      // absent, not null, when git was not read: null says it was read and nothing is known
+      ...(gitRead !== null ? { git: gitRead.git } : {}),
+      ...(gitRead?.reason ? { gitReason: gitRead.reason } : {}),
       ...(app !== null ? { app } : {}),
       modelCalls: (ai?.client ?? draftClient)?.calls ?? 0,
       costUsd: (ai?.client ?? draftClient)?.spentUsd ?? 0,

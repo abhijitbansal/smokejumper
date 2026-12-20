@@ -185,6 +185,33 @@ describe('crawl --auth', () => {
   });
 });
 
+// which crawls are runs of the project folder, for the git state `buildRunReport` records (D346 (8))
+describe('a crawl that is not a run of the project folder', () => {
+  it('is marked anonymous for another origin than the project baseURL, and is not marked noConfig', async () => {
+    const plan = planOf(await prepare('http://127.0.0.1:9/', {}, await projectWith()));
+    expect(plan.anonymous).toBe(true);
+    expect(plan).not.toHaveProperty('noConfig');
+  });
+
+  it('is marked noConfig when there is no config file, and is not anonymous', async () => {
+    const plan = planOf(await prepare('http://127.0.0.1:9/', {}, await tempProject()));
+    expect(plan.noConfig).toBe(true);
+    expect(plan).not.toHaveProperty('anonymous');
+  });
+
+  it('is marked neither for a crawl of the project baseURL (control: its folder is the one that is read)', async () => {
+    const plan = planOf(await prepare(`${BASE}/`, {}, await projectWith()));
+    expect(plan).not.toHaveProperty('anonymous');
+    expect(plan).not.toHaveProperty('noConfig');
+  });
+
+  it('is marked neither for another origin with --project', async () => {
+    const plan = planOf(await prepare('http://127.0.0.1:9/', { project: true }, await projectWith()));
+    expect(plan).not.toHaveProperty('anonymous');
+    expect(plan).not.toHaveProperty('noConfig');
+  });
+});
+
 describe('crawl.auth from the config', () => {
   it('applies to a crawl of the baseURL origin and is named', async () => {
     const r = await prepare(`${BASE}/`, {}, await projectWith({ auth: ['user'], crawlAuth: 'user' }));

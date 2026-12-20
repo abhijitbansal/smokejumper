@@ -2,6 +2,7 @@
 // stopped before the lines that follow, and the Lighthouse line. `session.test.ts` pins the session with a hand-made body and
 // `cli.browser.test.ts` runs on a pipe, so neither reaches this wiring. A run with nothing to test (`--changed` found no affected
 // spec) starts no browser, which keeps these unit tests.
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -64,14 +65,21 @@ async function setup(layout: 'rich' | 'plain') {
 const passStart = (label: string): RunEvent => ({ type: 'pass-start', label, route: '/a', url: 'http://localhost/a', width: 375, kind: 'page', scheduled: 2 });
 
 /** `buildRunReport` of a run with nothing to test, in a session of its own. `before` runs first, inside the session; `seen` is stderr when the report is built. */
-async function buildNothingToRun(layout: 'rich' | 'plain', over: Partial<ExecuteArgs> = {}, before: (s: Parameters<Parameters<typeof withSession>[3]>[0]) => void = () => {}) {
+async function buildNothingToRun(
+  layout: 'rich' | 'plain',
+  over: Partial<ExecuteArgs> = {},
+  before: (s: Parameters<Parameters<typeof withSession>[3]>[0]) => void = () => {},
+  prepare: (repo: string) => void = () => {},
+) {
   const { fake, deps, ticker, config, commit7 } = await setup(layout);
+  prepare(config.root);
   const impact = { ...richReport().impact!, affected: [], reason: {}, newRoutes: [] };
   let seen = '';
   let tickerAtReturn = { started: 0, stopped: 0 };
+  let built: Awaited<ReturnType<typeof buildRunReport>> | undefined;
   await withSession(fake.io, {}, 'run', async (session) => {
     before(session);
-    await buildRunReport(
+    built = await buildRunReport(
       {
         io: session.io, opts: {}, config, mode: 'run', baseURL: config.baseURL, reachableURL: config.baseURL, specs: [], targets: [],
         changed: { base: 'origin/main', impact }, session, ...over,
@@ -82,7 +90,9 @@ async function buildNothingToRun(layout: 'rich' | 'plain', over: Partial<Execute
     tickerAtReturn = { ...ticker };
     return 0;
   }, deps);
-  return { stderr: fake.stderr(), seen, tickerAtReturn, commit7 };
+  const logDir = fake.io.env['SMOKEJUMPER_LOG_DIR']!;
+  const logged = readdirSync(logDir).flatMap((name) => readFileSync(join(logDir, name), 'utf8').trimEnd().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>));
+  return { stderr: fake.stderr(), seen, tickerAtReturn, commit7, report: built!.report, logged };
 }
 
 describe('buildRunReport on a terminal', () => {
@@ -112,6 +122,40 @@ describe('buildRunReport on a terminal', () => {
     const { stderr } = await buildNothingToRun('plain');
 
     expect(stderr).toBe('');
+  });
+});
+
+// A crawl of another site, and a crawl with no config, are not runs of the project folder: the folder's commit, branch and dirty
+// count are not theirs, and the branch name must not travel in a report about another site (D346 (8), whole-plan review S-W2).
+describe('buildRunReport and the git state of the folder', () => {
+  const dirty = (repo: string): void => writeFileSync(join(repo, 'uncommitted.txt'), 'x\n');
+  const gitOfRunLine = (logged: Array<Record<string, unknown>>): unknown => logged.find((line) => line['event'] === 'run');
+
+  it('records the commit, the branch and the dirty count of the project folder for a run of the project (control)', async () => {
+    const { report, stderr, logged, commit7 } = await buildNothingToRun('plain', {}, () => {}, dirty);
+
+    expect(report.run.git).toMatchObject({ branch: 'main', dirty: true, changedFiles: 1 });
+    expect(report.run.git?.commit.startsWith(commit7)).toBe(true);
+    expect(report.run).not.toHaveProperty('gitReason');
+    expect(stderr).toBe('warning: 1 file is not committed; the report is marked dirty\n');
+    expect(gitOfRunLine(logged)).toMatchObject({ git: { branch: 'main', dirty: true } });
+  });
+
+  it.each([
+    ['a crawl of another site', { anonymous: true }],
+    ['a crawl with no config', { noConfig: true }],
+  ] satisfies Array<[string, Partial<ExecuteArgs>]>)('does not read the folder for %s: no git in the report, the log, the banner or the stderr', async (_name, over) => {
+    const { report, stderr, logged } = await buildNothingToRun('rich', over, () => {}, dirty);
+
+    expect(report.run).not.toHaveProperty('git');
+    expect(report.run).not.toHaveProperty('gitReason');
+    expect(gitOfRunLine(logged)).toMatchObject({ event: 'run', git: null });
+    expect(gitOfRunLine(logged)).not.toHaveProperty('gitReason');
+    expect(stderr).not.toContain('main');
+    expect(stderr).not.toContain('commit');
+    expect(stderr).not.toContain('not committed');
+    // the banner is still there: only the commit line is not
+    expect(stderr).toBe(`▲ smokejumper ${cliVersion()}  run\n  http://localhost:3000  0 specs\n`);
   });
 });
 
