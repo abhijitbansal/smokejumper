@@ -92,7 +92,7 @@ describe('renderMarkdown', () => {
         '',
         'Full report, screenshots and traces: [workflow run](<https://github.com/octo/shop/actions/runs/42>)',
         '',
-        '| Level | Severity | Check | Route | Viewports | Finding | Element or request |',
+        '| Level | Severity | Check | Route | Screen sizes | Finding | Element or request |',
         '| --- | --- | --- | --- | --- | --- | --- |',
         '| Must fix | high | failed-requests | /products/\\[id\\] | 375, 1440 | GET /images/missing-product.png answered 404 | GET http://​localhost:3100/images/missing-product.png 404 |',
         '| Should fix | medium | a11y | /checkout | 375 | Form elements must have labels | #email |',
@@ -240,6 +240,7 @@ describe('renderMarkdown', () => {
     expect(md).not.toContain('budget ran out');
     expect(md).toContain('### Checks that did not complete');
     expect(md).toContain('A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.');
+    expect(md).toContain('| Route | Screen size | Checks |');
     expect(md).toContain('| /cart | 375 | console, a11y |');
     expect(md).toContain('| /cart | 1440 | console |');
     expect(md).not.toContain('| /ok |');

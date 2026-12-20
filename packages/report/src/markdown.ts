@@ -363,7 +363,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
   } else {
     blocks.push(
       table(
-        ['Level', 'Severity', 'Check', 'Route', 'Viewports', 'Finding', 'Element or request'],
+        ['Level', 'Severity', 'Check', 'Route', 'Screen sizes', 'Finding', 'Element or request'],
         listed.map((g) => [COPY.level[levelOf({ gating: g.gating, severity: g.severity, status: g.status })], g.severity, g.first.source, routeCell(g, maxRows), g.viewports.join(', '), g.first.message, target(g.first)]),
         maxRows,
       ),
@@ -379,7 +379,7 @@ export function renderMarkdown(report: Report, opts: MarkdownOptions = {}): stri
 
   if (incompletePages.length > 0) {
     blocks.push(['### Checks that did not complete'], ['A check that threw, or whose page stopped answering, never counts as passed. The warnings below say why.']);
-    blocks.push(table(['Route', 'Viewport', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
+    blocks.push(table(['Route', 'Screen size', 'Checks'], incompletePages.map((p) => [p.route, p.viewport, (p.incomplete ?? []).join(', ')]), maxRows));
     more(incompletePages.length, 'more page pass', ' in the full report', 'more page passes');
   }
 

@@ -1677,13 +1677,18 @@ describe('the first screen of the reference reports', () => {
     }
   });
 
+  // every colour a rendered element under `root` paints with: text, background, the four borders, outline, and the fill and stroke of an SVG mark
+  const renderedColours = (page: Page, root: string): Promise<string[]> =>
+    page.evaluate((selector) => [...document.querySelectorAll(`${selector}, ${selector} *`)].flatMap((el) => {
+      if (el.getClientRects().length === 0) return [];
+      const s = getComputedStyle(el);
+      return [s.color, s.backgroundColor, s.borderTopColor, s.borderRightColor, s.borderBottomColor, s.borderLeftColor, s.outlineColor, s.fill, s.stroke];
+    }), root);
+
   it('a green run shows nothing in the must-fix or fail colour', async () => {
     const page = await open('buggy-shop-pass', { width: 1280, height: 800 });
     try {
-      const colours = await page.evaluate(() => [...document.querySelectorAll('body *')].flatMap((el) => {
-        const s = getComputedStyle(el);
-        return el.getClientRects().length > 0 ? [s.color, s.backgroundColor, s.borderTopColor] : [];
-      }));
+      const colours = await renderedColours(page, 'body');
       expect(colours.length).toBeGreaterThan(0); // control: the scan saw elements
       expect(colours).not.toContain(rgbOf(THEME.light.must));
       expect(colours).not.toContain(rgbOf(THEME.light.fail));
@@ -1692,9 +1697,12 @@ describe('the first screen of the reference reports', () => {
     }
   });
 
-  it('a failing run does show the fail colour (control)', async () => {
+  it('the same scan on a failing run finds the must-fix and fail colours (control)', async () => {
     const page = await open('buggy-shop', { width: 1280, height: 800 });
     try {
+      const colours = await renderedColours(page, 'body');
+      expect(colours).toContain(rgbOf(THEME.light.must));
+      expect(colours).toContain(rgbOf(THEME.light.fail));
       expect(await colourOf(page, '#overview [data-part="verdict"]')).toBe(rgbOf(THEME.light.fail));
     } finally {
       await page.context().close();
@@ -1749,7 +1757,10 @@ describe('the first screen of the reference reports', () => {
     const page = await open('buggy-shop-pass', { width: 1280, height: 800 }); // a green run of a dirty tree
     try {
       expect(await page.locator('[data-part="dirty"]').isVisible()).toBe(true); // control: the mark is on the page
-      expect([rgbOf(THEME.light.must), rgbOf(THEME.light.fail)]).not.toContain(await colourOf(page, '[data-part="dirty"]'));
+      const colours = await renderedColours(page, '[data-part="dirty"]');
+      expect(colours.length).toBeGreaterThan(0); // control: the scan saw the mark
+      expect(colours).not.toContain(rgbOf(THEME.light.must));
+      expect(colours).not.toContain(rgbOf(THEME.light.fail));
     } finally {
       await page.context().close();
     }

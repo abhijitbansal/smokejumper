@@ -420,7 +420,7 @@ describe('smokejumper comment: drafts of new routes', () => {
         '',
         '**No gating findings.** Run against http://​localhost:3100: 1 route at 1 screen size = 1 check, 1 finding (1 new, 0 baseline, 0 suppressed).',
         '',
-        '| Level | Severity | Check | Route | Viewports | Finding | Element or request |',
+        '| Level | Severity | Check | Route | Screen sizes | Finding | Element or request |',
         '| --- | --- | --- | --- | --- | --- | --- |',
         '| Should fix | medium | duplicate-requests | /cart | 375 | GET /api/cart was sent twice within 1000 ms | GET http://​localhost:3100/api/cart |',
         '',
