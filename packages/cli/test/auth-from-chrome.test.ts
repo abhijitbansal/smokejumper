@@ -609,17 +609,39 @@ describe('a baseURL that goes through an identity provider that --origin keeps',
     return { code, stderr: f.stderr(), loads: check.loads(), saved: existsSync(join(cwd, '.auth', 'user.json')) };
   };
 
-  it('says the origin is already kept, points at --base-url, asks for no --origin and prints nothing of the provider address', async () => {
+  it('says the origin is already kept, names both cures (sign in again, or a baseURL that does not redirect), asks for no --origin and prints nothing of the provider address', async () => {
     const r = await attempt(['--origin', IDP]);
 
     expect(r.code).toBe(1);
     expect(r.saved).toBe(false);
     expect(r.loads).toBe(0);
     expect(r.stderr).toContain(
-      `error: not signed in to ${ORIGIN}: with the sign-in copied from Chrome it goes to ${IDP}, which --origin already keeps, but the check never sends the sign-in through a redirect to another origin: give --base-url a page of the app that does not redirect there; nothing saved\n`,
+      `error: not signed in to ${ORIGIN}: with the sign-in copied from Chrome it goes to ${IDP}, which --origin already keeps: the session is missing or expired, or the app signs in through it by a redirect the check never follows. Sign in to ${ORIGIN} in Chrome, then run this again. If that changes nothing, give --base-url a page of the app that does not redirect there; nothing saved\n`,
     );
     expect(r.stderr).not.toContain('add --origin');
     expect(r.stderr).not.toMatch(/authorize|client_id|state=/);
+  });
+
+  // the browser itself ended on the kept provider (a client-side guard of the app): it did follow the redirect, so the app has
+  // no sign-in for this copy, and --base-url is not the cure
+  it('a page that the browser sent on to a kept provider says the session is missing or expired, and asks for no --base-url', async () => {
+    const cwd = await project(undefined, `${ORIGIN}/app`);
+    const f = fakeIo(cwd);
+
+    const code = await run(
+      ['user', '--endpoint', ENDPOINT, '--origin', IDP],
+      { connect: signedIn().connect, launch: landingAt(`${IDP}/authorize?client_id=abc&state=xyz`) },
+      f,
+    );
+
+    expect(code).toBe(1);
+    expect(f.stderr()).toContain(
+      `error: not signed in to ${ORIGIN}: with the sign-in copied from Chrome it goes to ${IDP}, which --origin already keeps: the session is missing or expired. Sign in to ${ORIGIN} in Chrome, then run this again; nothing saved\n`,
+    );
+    expect(f.stderr()).not.toContain('--base-url');
+    expect(f.stderr()).not.toContain('add --origin');
+    expect(f.stderr()).not.toMatch(/authorize|client_id|state=/);
+    expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
   });
 
   it('asks to add --origin when the provider is not kept (control)', async () => {

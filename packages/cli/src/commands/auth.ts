@@ -166,7 +166,7 @@ async function save(
   // there it would be saved as "could not confirm". No await lies between this line and the write.
   if (signal.aborted) return nothingSaved(io, INTERRUPTED);
   const origin = new URL(baseURL).origin;
-  if (outcome.kind === 'refused') return nothingSaved(io, refusalSentence(source, outcome.why, origin, outcome.landed, origins));
+  if (outcome.kind === 'refused') return nothingSaved(io, refusalSentence(source, outcome.why, origin, outcome.landed, origins, outcome.via));
   if (outcome.kind === 'unloadable') return nothingSaved(io, unloadableSentence(origin));
   if (outcome.kind === 'lost') return nothingSaved(io, lostSentence(origin));
   // only a sign-in that passed the check may replace a file that is there
