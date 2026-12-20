@@ -1066,3 +1066,56 @@ describe('review --ingest of a run that signs in proposes, never writes in place
     expect(r.stderr).toBe(`spec pricing: refreshed summary (draft, ${YAML_REL})\n1 spec file changed in your repository: ${YAML_REL}\n`);
   });
 });
+
+// D357 (R2, N1): two specs of one route that are read at different urls, one signed in. The pack shows one page of the route;
+// only the spec of that page is offered, so the text of the signed-in page never reaches the draft that was read anonymously.
+describe('review --ingest of a route whose specs are read at different urls (D357)', () => {
+  const ORDERS_YAML = `orders-member:
+  route: /orders/[id]
+  url: /orders/1
+  purpose: The orders of a member # from: ai (claude-code, 2026-01-01)
+  auth: user
+  status: draft
+orders-demo:
+  route: /orders/[id]
+  url: /orders/2
+  purpose: The orders of the demo shop # from: ai (claude-code, 2026-01-01)
+  status: draft
+`;
+  const ordersPage = (n: number, viewport: number): PageResult => ({
+    ...pg('/orders/x', viewport),
+    route: '/orders/[id]',
+    url: `http://localhost:3100/orders/${n}`,
+    screenshot: `screenshots/orders-${n}@${viewport}.png`,
+    snapshot: `snapshots/orders-${n}@${viewport}.yml`,
+  });
+  async function ordersFixture(): Promise<Fixture> {
+    const fx = await fixture({ report: { pages: [1, 2].flatMap((n) => [375, 1440].map((w) => ordersPage(n, w))) } });
+    await writeFile(fx.yamlPath, ORDERS_YAML);
+    expect((await review(fx.cwd, [fx.dir])).code).toBe(0);
+    return fx;
+  }
+
+  it('offers the spec of the page the pack shows, and an update of the other spec is refused as a spec the pack does not offer', async () => {
+    const fx = await ordersFixture();
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'orders-demo', purpose: 'The orders of Ada Lovelace, 12 Main Street' }]));
+
+    expect((await packJson(fx)).refreshable.map((s: { specId: string }) => s.specId)).toEqual(['orders-member']);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('specUpdates[0].specId: "orders-demo" is not a spec this pack offers');
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('proposes the update of the offered spec, which has auth (positive control: the pack offers it and the ingest applies the rule)', async () => {
+    const fx = await ordersFixture();
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingest(fx, answerOf([{ specId: 'orders-member', purpose: 'The orders of Ada Lovelace' }]));
+
+    expect(r.code).toBe(0);
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+    expect((await proposalsOf(fx)).proposals).toEqual([expect.objectContaining({ specId: 'orders-member', status: 'draft', why: 'auth' })]);
+  });
+});

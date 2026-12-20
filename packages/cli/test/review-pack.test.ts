@@ -1,6 +1,7 @@
 import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { fingerprint, type Finding, type PageResult, type Report } from '@smokejumper/core';
+import type { Spec } from '@smokejumper/spec';
 import { buildReviewPack, orderRoutesForReview, pickVariantUrls, renderPackMarkdown } from '../src/commands/review-pack';
 import { catchAllReport, richReport } from './report-fixture';
 
@@ -724,5 +725,57 @@ describe('renderPackMarkdown with variants', () => {
 
   it('lists the code findings of the route once, not once for each URL', () => {
     expect(md.match(/Already reported by the code checks/g)).toHaveLength(1);
+  });
+});
+
+// D357 (R2, N1): a spec is offered for refresh only when its own page (route and url) is one the pack shows, so the text of a
+// signed-in page is never offered to a spec that shares its route and was read anonymously.
+describe('buildReviewPack offers a spec only for the page it was read from', () => {
+  const stub = (id: string, over: Record<string, unknown>): Spec => ({
+    id,
+    file: `/p/specs/${id}.md`,
+    relFile: `specs/${id}.md`,
+    frontmatter: { route: '/orders/[id]', purpose: 'Orders.', sources: [], flows: [], invariants: [], checks: {}, status: 'draft', ...over } as Spec['frontmatter'],
+    body: '',
+    lines: {},
+  });
+  const member = stub('orders-member', { url: '/orders/1', auth: 'user' });
+  const demo = stub('orders-demo', { url: '/orders/2' });
+  const ordersPage = (n: number, viewport: number): PageResult => pg('/orders/[id]', viewport, { url: `http://localhost:3100/orders/${n}`, screenshot: `screenshots/orders-${n}@${viewport}.png`, snapshot: `snapshots/orders-${n}@${viewport}.yml` });
+  const pages = [1, 2].flatMap((n) => [375, 1440].map((w) => ordersPage(n, w)));
+  const build = (over: { findings?: Finding[]; variants?: number; specs?: Spec[] } = {}) =>
+    buildReviewPack(reportOf(pages, over.findings ?? []), RUN_DIR, {
+      maxPages: 25,
+      specs: over.specs ?? [member, demo],
+      specsDir: '/p/specs',
+      configPath: '/p/smokejumper.config.ts',
+      ...(over.variants === undefined ? {} : { variants: over.variants }),
+    });
+
+  it('offers the spec of the offered page and not the spec of the same route that was read at another url', () => {
+    const pack = build();
+
+    expect(pack.routes.map((r) => r.url)).toEqual(['http://localhost:3100/orders/1']);
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-member']);
+  });
+
+  it('offers the other spec when its page is the one the pack shows (positive control)', () => {
+    const pack = build({ findings: [fnd(1, '/orders/[id]', { url: 'http://localhost:3100/orders/2' })] });
+
+    expect(pack.routes.map((r) => r.url)).toEqual(['http://localhost:3100/orders/2']);
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-demo']);
+  });
+
+  it('offers both specs when the pack shows both pages (--variants 2)', () => {
+    const pack = build({ variants: 2 });
+
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['orders-demo', 'orders-member']);
+  });
+
+  it('offers a spec with no url by its route, as the run read it', () => {
+    const plain = stub('plain', { route: '/a' });
+    const pack = buildReviewPack(reportOf([pg('/a', 375)]), RUN_DIR, { maxPages: 25, specs: [plain], specsDir: '/p/specs', configPath: '/p/c.ts' });
+
+    expect(pack.refreshable.map((s) => s.specId)).toEqual(['plain']);
   });
 });

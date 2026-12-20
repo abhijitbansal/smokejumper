@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { fingerprint, type Report } from '@smokejumper/core';
-import type { Spec, SpecMarks } from '@smokejumper/spec';
+import { resolveSpecUrl, type Spec, type SpecMarks } from '@smokejumper/spec';
 import { plainLine } from '../text';
 import { buildJudgeSection, renderJudgeMarkdown, type JudgeEntry, type JudgeSection, type NotJudgeable } from './review-judge';
 import { checkRunPath, OUTSIDE_PATH, siteValue, UNSAFE_PATH, type PathProblem } from './review-paths';
@@ -223,6 +223,35 @@ function pickSnapshot(pages: Page[], widths: number[]): string | undefined {
   return (widest.find((p) => widths.includes(p.viewport)) ?? widest[0])?.snapshot;
 }
 
+/** `/path?query` of a URL, the part a spec's target is compared by (the origin is the run's own); a text that is no URL as it is. */
+function pathOf(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * The specs whose own page is a page the pack shows (D357, R2). Two specs may share a `route` when their `url` differ, and
+ * a spec of a route is read at its `url`, else its `route` (as the run resolved it). The pack offers one URL of a route (more
+ * with `--variants`), and the model reads only that page; a spec read at another URL, maybe signed out while the offered
+ * page was read signed in, is not offered, so the text of one page is never written into the spec of another.
+ */
+function specsOfOfferedPages(specs: readonly Spec[], routes: readonly ReviewRoute[], baseURL: string): Spec[] {
+  const shown = new Map(routes.map((r) => [r.route, new Set([r.url, ...(r.variants ?? []).map((v) => v.url)].map(pathOf))]));
+  const targetOf = (spec: Spec): string => {
+    const target = spec.frontmatter.url ?? spec.frontmatter.route;
+    try {
+      return pathOf(resolveSpecUrl(baseURL, target));
+    } catch {
+      return target;
+    }
+  };
+  return specs.filter((spec) => shown.get(spec.frontmatter.route)?.has(targetOf(spec)) === true);
+}
+
 /**
  * The evidence of a run for a reviewer, as data: one entry per route (not per width), the code findings of each
  * route so the review can skip them, and the routes that cannot be reviewed (no screenshot). It reads only the
@@ -299,7 +328,7 @@ export function buildReviewPack(report: Report, runDir: string, opts: PackOption
   const kept = reviewable.slice(0, opts.maxPages);
   // a crawl visits URLs that stand for a route (`/p/1` for `/p/[id]`), and a judge-only pack reviews no route: neither offers a spec
   const refresh = opts.refresh !== false && !opts.judgeOnly && report.run.mode !== 'crawl' && opts.specs != null && opts.specsDir !== undefined;
-  const refreshable = refresh ? offeredSpecs(opts.taggedSpecs ?? opts.specs ?? [], new Set(kept.map((r) => r.route))) : [];
+  const refreshable = refresh ? offeredSpecs(specsOfOfferedPages(opts.taggedSpecs ?? opts.specs ?? [], kept, report.run.baseURL), new Set(kept.map((r) => r.route))) : [];
   return {
     schemaVersion: 1,
     runDir: absDir,
