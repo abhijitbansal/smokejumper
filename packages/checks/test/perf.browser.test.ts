@@ -599,6 +599,18 @@ describe('perf check', () => {
       expect(r.page.incomplete).toBeUndefined();
     });
 
+    it('the page keeps the load time it judged as metrics.loadMs, a slow page and a fast one alike', { timeout: 60_000 }, async () => {
+      const slow = await slowRun('trigger-slow-load.html?ms=2500');
+      const judged = Number(ofRule(slow, 'slow-load')[0]?.details?.actual);
+      expect(judged).toBeGreaterThanOrEqual(2500);
+      expect(slow.page.metrics.loadMs).toBe(Math.round(judged));
+      // positive control: a fast page keeps its own, much smaller, load time and has no slow finding to read it from
+      const fast = await slowRun('clean-slow-load.html');
+      expect(slowRules(fast)).toEqual([]);
+      expect(fast.page.metrics.loadMs).toBeGreaterThan(0);
+      expect(fast.page.metrics.loadMs).toBeLessThan(slow.page.metrics.loadMs as number);
+    });
+
     it('a load time the page cannot give is a warning and no slow-load finding', { timeout: 60_000 }, async () => {
       const context = await env.browser.newContext();
       try {
@@ -618,9 +630,12 @@ describe('perf check', () => {
         // positive control: while the page is open the same load is read and judged
         expect((await readable.evaluate()).filter((f) => f.details?.ruleId === 'slow-load').map((f) => f.target)).toEqual(['slow-load warn']);
         expect(readable.warnings?.()).toEqual([]);
+        expect(readable.metrics?.().loadMs).toBeGreaterThanOrEqual(2500);
 
         await page.close();
         await unreadable.collect(page);
+        // no number, not a made-up one: the Overview reads null as "not measured"
+        expect(unreadable.metrics?.()).toEqual({ loadMs: null });
         expect((await unreadable.evaluate()).filter((f) => f.details?.ruleId === 'slow-load')).toEqual([]);
         expect((unreadable.warnings?.() ?? []).some((w) => w.startsWith('perf: the load time could not be read: '))).toBe(true);
       } finally {

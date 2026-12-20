@@ -173,6 +173,11 @@ class PerfSession implements CheckSession {
     return [...this.notes];
   }
 
+  /** The load time the slow-load audit judged, in whole milliseconds, or null when the page could not give one. */
+  metrics(): Record<string, number | null> {
+    return { loadMs: this.loadMs === null || !Number.isFinite(this.loadMs) ? null : Math.round(this.loadMs) };
+  }
+
   async evaluate(): Promise<RawFinding[]> {
     const log = this.ctx.requests?.() ?? [];
     const thresholds = this.ctx.perf?.thresholds ?? DEFAULT_PERF;
