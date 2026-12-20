@@ -13,7 +13,7 @@ import { resolveRunArg } from './run-ref';
 import { buildJudgeSection, readPackedJudge, type PackedJudge } from './review-judge';
 import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRoutes, runSignedIn, runWidths } from './review-pack';
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
-import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, withShareCopies, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
@@ -278,7 +278,8 @@ async function writeReport(
     // the one AI review line (D317); a run with no summary.md gets none, and no summary.md is created
     if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
     files.push(['report.html', html], ...added, ['report.json', `${JSON.stringify(next, null, 2)}\n`]);
-    const written = await writeRunFiles(dir, '', files);
+    // every shareable copy the folder already holds gets the new page; none is made here, and the computer's name is not read (D339)
+    const written = await writeRunFiles(dir, '', await withShareCopies(dir, parsed.run.id, files));
     if (!written.ok) {
       reportUnstored(io, changed);
       return usageError(io, written.message);

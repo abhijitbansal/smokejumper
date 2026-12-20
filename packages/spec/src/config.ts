@@ -102,6 +102,11 @@ export interface SmokejumperConfig {
    */
   logs?: { keep?: number };
   runsDir?: string;
+  /**
+   * Whether a run id and the name of the shareable copy of its report carry the short name of this computer (default `true`).
+   * `false` leaves it out, also of the name of the run log's file.
+   */
+  runIdHost?: boolean;
   concurrency?: number;
 }
 export interface ResolvedConfig {
@@ -133,6 +138,7 @@ export interface ResolvedConfig {
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
   logs: { keep: number };
   runsDir: string;
+  runIdHost: boolean;
   concurrency: number;
   root: string;
   file: string | null;
@@ -169,6 +175,7 @@ const TOP_KEYS = [
   'lighthouse',
   'logs',
   'runsDir',
+  'runIdHost',
   'concurrency',
 ] as const;
 /** The most `logs.keep` takes, and the default of `logs.keep`. */
@@ -429,6 +436,7 @@ const ConfigSchema = z.object({
     .prefault({}),
   logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),
+  runIdHost: z.boolean().default(true),
   concurrency: z.number().int().min(1).max(16).optional(),
 });
 

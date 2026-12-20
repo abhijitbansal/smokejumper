@@ -67,7 +67,7 @@ export type { LighthouseSummary, PerfContext, PerfFindingDetails } from './perf'
 export type { SecurityContext, SecurityFindingDetails } from './security';
 export { InfraError, RunInterruptedError } from './errors';
 export { pageKey, routeSlug } from './page-key';
-export { createRunDir, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
+export { createRunDir, hostSlug, newRunId, RUN_ID_PATTERN, RUN_NAME_PATTERN, RUN_NAME_RULE, runNameProblem, type CreatedRun } from './run-dir';
 export { captureAriaSnapshot } from './aria';
 export { agentJudgeReason, JUDGE_CALL_FAILED, JUDGE_NO_VERDICT } from './judge-input';
 export { guardOrigin, type OriginGuard } from './origin-guard';

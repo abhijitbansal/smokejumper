@@ -47,6 +47,8 @@ import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '..
 import { dirtyWarning, readRunGit } from '../provenance/git';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
+import { runHost } from './run-name';
+import { shareName } from './run-files';
 import { ConfigError, matchesExcludeGlobs, SpecError, type HttpOptions, type ResolvedConfig, type Spec } from '@smokejumper/spec';
 import { cliVersion } from '../version';
 import type { Io } from '../io';
@@ -281,7 +283,11 @@ function dirtyLineOf(git: Report['run']['git']): string | null {
   return `  dirty: ${files} (${where})`;
 }
 
-export function summary(report: Report, reportPath: string, opts: GlobalOptions): string {
+/**
+ * The text a run prints to stderr. With `shareablePath` (the copy of the report for sharing, D339) and no `--quiet`, a
+ * `shareable copy: <path>` line comes just before `report:`, which stays last: the skill reads it.
+ */
+export function summary(report: Report, reportPath: string, opts: GlobalOptions, shareablePath?: string): string {
   const s = report.summary;
   const verdict = s.exitCode === 0 ? 'PASS' : s.exitCode === 1 ? 'FAIL' : 'INCOMPLETE';
   const lines = [
@@ -301,6 +307,7 @@ export function summary(report: Report, reportPath: string, opts: GlobalOptions)
   }
   const dirtyLine = opts.quiet ? null : dirtyLineOf(report.run.git);
   if (dirtyLine !== null) lines.push(dirtyLine);
+  if (!opts.quiet && shareablePath !== undefined) lines.push(`shareable copy: ${plainLine(shareablePath)}`);
   lines.push(`report: ${reportPath}`);
   return lines.join('\n') + '\n';
 }
@@ -399,10 +406,13 @@ export function bannerDetail(args: { mode: 'crawl' | 'run'; targets: readonly un
 export async function buildRunReport(
   args: ExecuteArgs,
   opts: { useBaseline: boolean },
-): Promise<{ report: Report; runDir: string }> {
+): Promise<{ report: Report; runDir: string; shareablePath: string }> {
   const { io, opts: cli, config, session } = args;
   // a crawl of another site is not of this project: it keeps the default, whatever the project's config says
   session?.log.setKeep(args.anonymous === true ? DEFAULT_LOG_KEEP : config.logs.keep);
+  // the one reading of the computer's name for this run: the run folder's id, the shareable copy's name and, for a run that ends before the folder, the log's name (D339)
+  const host = runHost(config);
+  session?.setRunHost(host);
   const log = runLogger(io, cli, session);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
@@ -430,7 +440,7 @@ export async function buildRunReport(
   const dirty = dirtyWarning(gitRead.git);
   if (dirty !== null && !cli.quiet) io.err(`warning: ${dirty}\n`);
 
-  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName);
+  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName, { host });
   if (session) {
     session.log.adopt(runId);
     session.log.event({
@@ -563,15 +573,28 @@ export async function buildRunReport(
     place: { runsDir: resolve(config.root, config.runsDir), id: runId, name: args.runName ?? null },
   });
   // the caller reports the original error and exits 2
-  if (crash) return failWithPartialReport(io, runDir, report, draftTexts, config.specsDir, crash.reason, extras);
-  await writeReportFiles(runDir, report, draftTexts, config.specsDir, extras);
-  return { report, runDir };
+  if (crash) return failWithPartialReport(io, runDir, report, draftTexts, config.specsDir, crash.reason, extras, host);
+  await writeReportFiles(runDir, report, draftTexts, config.specsDir, extras, host);
+  return { report, runDir, shareablePath: join(runDir, shareName(report.run.id, host)) };
 }
 
-/** The four files of a run directory: `report.json`, `report.html` (with the request-log summary of `extras`), `junit.xml` and `summary.md`. */
-export async function writeReportFiles(runDir: string, report: Report, draftTexts: Record<string, string>, specsDir: string, extras?: ReportExtras): Promise<void> {
+/**
+ * The files of a run directory: `report.json`, `report.html` (with the request-log summary of `extras`), `junit.xml`, `summary.md`
+ * and, beside the page with the same bytes, the shareable copy `shareName(run id, host)` (D339). `host` is the raw computer name, or
+ * null for a copy with no name in it.
+ */
+export async function writeReportFiles(
+  runDir: string,
+  report: Report,
+  draftTexts: Record<string, string>,
+  specsDir: string,
+  extras?: ReportExtras,
+  host: string | null = null,
+): Promise<void> {
   await writeFile(join(runDir, 'report.json'), renderJson(report));
-  await writeFile(join(runDir, 'report.html'), renderHtml(report, extras));
+  const page = renderHtml(report, extras);
+  await writeFile(join(runDir, 'report.html'), page);
+  await writeFile(join(runDir, shareName(report.run.id, host)), page);
   await writeFile(join(runDir, 'junit.xml'), renderJunit(report));
   await writeFile(join(runDir, 'summary.md'), renderMarkdown(report, { draftTexts, specsDir }));
 }
@@ -588,9 +611,10 @@ export async function failWithPartialReport(
   specsDir: string,
   reason: unknown,
   extras?: ReportExtras,
+  host: string | null = null,
 ): Promise<never> {
   try {
-    await writeReportFiles(runDir, report, draftTexts, specsDir, extras);
+    await writeReportFiles(runDir, report, draftTexts, specsDir, extras, host);
     io.err(`partial report (${countPhrase(countRun(report))} before the run stopped): ${join(runDir, 'report.html')}\n`);
   } catch (e) {
     io.err(`warning: could not write the partial report: ${firstLine(e instanceof Error ? e.message : String(e))}\n`);
@@ -599,15 +623,19 @@ export async function failWithPartialReport(
 }
 
 export async function executeAndReport(args: ExecuteArgs): Promise<number> {
-  const { report, runDir } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
+  const { report, runDir, shareablePath } = await buildRunReport(args, { useBaseline: args.anonymous !== true });
   if (args.changed && args.targets.length === 0) {
     const head = args.changed.head ?? 'HEAD';
     args.io.err(`smokejumper PASS (exit 0): no specs affected by ${args.changed.base}...${head}${report.newRoutes.length > 0 ? `; ${report.newRoutes.length} new route(s) without a spec: ${report.newRoutes.map(plainLine).join(', ')}` : ''}\nreport: ${join(runDir, 'report.html')}\n`);
   } else if (args.session?.mode.layout === 'rich') {
-    const box = renderSummaryBox({ report, reportPath: join(runDir, 'report.html'), ...(args.opts.verbose ? { verbose: true } : {}) }, args.session.style);
+    // the box prints the plain `shareable copy:` line itself after the box (and not with --quiet, where the box does not run)
+    const box = renderSummaryBox(
+      { report, reportPath: join(runDir, 'report.html'), shareablePath, ...(args.opts.verbose ? { verbose: true } : {}) },
+      args.session.style,
+    );
     args.io.err(`${box.join('\n')}\n`);
   } else {
-    args.io.err(summary(report, join(runDir, 'report.html'), args.opts));
+    args.io.err(summary(report, join(runDir, 'report.html'), args.opts, shareablePath));
   }
   if (args.opts.json) args.io.out(renderJson(report));
   return report.summary.exitCode;

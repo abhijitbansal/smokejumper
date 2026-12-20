@@ -44,6 +44,8 @@ describe('parseRunRef', () => {
     [undefined, { kind: 'latest' }],
     ['latest', { kind: 'latest' }],
     ['20261213-101500-a1b2', { kind: 'id', id: '20261213-101500-a1b2' }],
+    ['20261219-221500-dev-mbp-a1b2', { kind: 'id', id: '20261219-221500-dev-mbp-a1b2' }],
+    ['pr-42/20261219-221500-dev-mbp-a1b2', { kind: 'group-run', name: 'pr-42', id: '20261219-221500-dev-mbp-a1b2' }],
     ['pr-42', { kind: 'group', name: 'pr-42' }],
     ['pr-42/20261213-101500-a1b2', { kind: 'group-run', name: 'pr-42', id: '20261213-101500-a1b2' }],
     ['./pr-42/20261213-101500-a1b2', { kind: 'dir', path: './pr-42/20261213-101500-a1b2' }],
@@ -102,6 +104,26 @@ describe('scanRuns', () => {
   it('gives no runs for a folder that is not there', async () => {
     const cwd = await makeTempDir('sj-runref-');
     expect(await scanRuns(join(cwd, 'missing'))).toEqual([]);
+  });
+
+  it('lists a run whose id carries a computer name, in a group and without one, ordered by time (D339)', async () => {
+    const cwd = await makeTempDir('sj-runref-');
+    const runsDir = join(cwd, 'runs');
+    for (const rel of ['20261219-221500-ffff', '20261219-221501-dev-mbp-0000', 'pr-42/20261219-221502-dev-mbp-0001']) await makeRun(runsDir, rel);
+    expect((await scanRuns(runsDir)).map((r) => r.ref)).toEqual(['pr-42/20261219-221502-dev-mbp-0001', '20261219-221501-dev-mbp-0000', '20261219-221500-ffff']);
+  });
+
+  it('a group folder of 0.2 named 20261219-221500-nightly-a1b2 reads as a run, and its runs are still read by their full path', async () => {
+    const cwd = await makeTempDir('sj-runref-');
+    const runsDir = join(cwd, 'runs');
+    const group = '20261219-221500-nightly-a1b2';
+    await makeRun(runsDir, `${group}/20261213-101500-a1b2`);
+    // listed as a run of its own (it holds no report, so it only shows when no file is asked for) and not as a group
+    expect((await scanRuns(runsDir)).map((r) => r.ref)).toEqual([group]);
+    expect((await scanRuns(runsDir, FILE)).map((r) => r.ref)).toEqual([]);
+    // the run inside it is reached by its full path
+    const byPath = await resolveRunRef({ runsDir, cwd, ref: join(runsDir, group, '20261213-101500-a1b2'), file: FILE });
+    expect(byPath).toMatchObject({ ok: true, dir: join(runsDir, group, '20261213-101500-a1b2') });
   });
 });
 

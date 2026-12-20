@@ -5,7 +5,7 @@ It fails the build on what is broken. Code decides pass or fail: no model and no
 [![npm](https://img.shields.io/npm/v/smokejumper)](https://www.npmjs.com/package/smokejumper) [![license](https://img.shields.io/npm/l/smokejumper)](LICENSE)
 [![ci](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijitbansal/smokejumper/actions/workflows/ci.yml)
 
-[![The report of a failing run: the verdict, the gating results and the page metrics][report]][tour]
+[![The report of a failing run: the verdict, the gating results and the page metrics](https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/docs/launch/promo/assets/overview.png)][tour]
 
 - **No specs to start.** `smokejumper crawl <url>` follows your links and checks every page. The [90-second tour][tour] shows a run.
 - **Tests what you changed.** `run --changed` maps a git diff to the pages it touches and runs only those ([docs/impact.md](docs/impact.md)).
@@ -88,6 +88,7 @@ products-id:
 ## Output
 
 Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evidence under `.smokejumper/runs/`; `--run-id <name>` groups runs. See [docs/cli.md](docs/cli.md#the-run-directory).
+A run id and the shareable copy `smokejumper-<computer>-<run id>.html` hold your computer's name; `runIdHost: false` leaves it out ([docs/config.md](docs/config.md#runidhost)).
 
 ## With a coding agent
 
@@ -115,5 +116,4 @@ Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evid
 
 Apache-2.0. See [LICENSE](LICENSE).
 
-[report]: https://raw.githubusercontent.com/abhijitbansal/smokejumper/main/docs/launch/promo/assets/overview.png
 [tour]: docs/launch/smokejumper-explainer.assets/the-whole-tool-in-90-seconds.mp4

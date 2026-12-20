@@ -33,7 +33,7 @@ export default defineConfig({
 Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf`, `lighthouse` and `logs`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, logs, runsDir, runIdHost, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -93,6 +93,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `lighthouse.formFactor` | `mobile` or `desktop` | `mobile` | Lighthouse: the form factor of the one run per route |
 | `logs.keep` | integer from 0 to 10000 | `200` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: how many run-log files stay in the log folder; `0` stops this command writing a log (see [`logs`](#logs)) |
 | `runsDir` | string | `'.smokejumper/runs'` | `run`, `crawl`, `baseline`, `plan` (the model log), `report`, `impact` and `run --changed` (never counted as a change) |
+| `runIdHost` | boolean | `true` | `run`, `crawl`, `baseline`, `plan`, `review`, `analyze`, `auth from-chrome`, `auth login`: whether a run id, the name of the shareable report copy and the name of a run-log file carry the short name of this computer (see [`runIdHost`](#runidhost)) |
 | `concurrency` | integer | the machine's parallelism, clamped to 2..8 | `run`, `crawl`, `baseline` |
 
 ### `baseURL`
@@ -296,6 +297,10 @@ Three defaults are floors that keep an ordinary production framework page quiet;
 
 Where runs are written: `<runsDir>/<run id>/` for each run, or `<runsDir>/<name>/<run id>/` with `--run-id <name>`, and `<runsDir>/latest.txt` for the latest run. `init` adds `**/.smokejumper/runs/` to `.gitignore`. The layout is in [cli.md](cli.md#the-run-directory). The impact map ignores every file under `runsDir`, so a custom directory that is not in `.gitignore` does not make `impact` or `run --changed` run every spec.
 
+### `runIdHost`
+
+`true` by default: a run id carries the short name of the computer that made the run, between the time and the four random characters (`20261219-221500-dev-macbook-pro-a1b2`), and the report is also written as a file for sharing, `smokejumper-<computer>-<run id>.html`, beside `report.html` (see [The run directory](cli.md#the-run-directory)). The short name is the first part of the host name (before the first `.`), lowercase, with every other character turned to `-`, cut at 20 characters in the id and at 63 in the file name. On a CI runner it is the runner's name. That name is then in `report.json`, the report page, `summary.md`, the pull request comment and, for the name of a log file, in the log folder in your home folder (see [The run log](cli.md#the-run-log)). `runIdHost: false` leaves it out of all of these: ids are `<time>-<4 hex>`, the shareable copy is `smokejumper-<run id>.html`, and a log file is named with the time and four random characters only. Only the command that makes a run puts the name into a run folder; `review` and `analyze` read it for their own log file and write it nowhere in a run folder that exists.
+
 ### `concurrency`
 
 How many page passes run at once, all in one browser: an integer from 1 to 16. The default is the machine's available parallelism, clamped to 2..8.
@@ -364,6 +369,7 @@ export default defineConfig({
   lighthouse: { enabled: false, formFactor: 'mobile' },
   logs: { keep: 200 },
   runsDir: '.smokejumper/runs',
+  runIdHost: true,
   concurrency: 4,
 });
 ```

@@ -15,7 +15,7 @@ import { resolveRunArg, type RunLookup } from './run-ref';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { placeOf, type RunPlace } from './report-previous';
 import { runRoutes, runWidths } from './review-pack';
-import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
+import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, withShareCopies, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
 import { withSession } from '../session';
 import type { GlobalOptions } from './shared';
@@ -237,7 +237,7 @@ async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw:
   }
   if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
   files.push(...(await reportFiles(dir, place, next, io, options)));
-  const written = await writeRunFiles(dir, '', files);
+  const written = await writeRunFiles(dir, '', await withShareCopies(dir, report.run.id, files));
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
   if (summary === null) io.err(`warning: no summary.md in ${plainLine(dir)}: the anomalies were added to report.json and report.html only\n`);
@@ -328,7 +328,8 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
     if (print) {
       // what the code counted, in the report (D318): after stats.json, which the numbers come from
       const analysisStats = { computedAt: new Date().toISOString(), passes: stats.pages.length, flags: stats.flags.length };
-      const stored = await writeRunFiles(run.dir, '', await reportFiles(run.dir, placeOf(run), { ...read.raw, analysisStats }, io, options));
+      const printed = await reportFiles(run.dir, placeOf(run), { ...read.raw, analysisStats }, io, options);
+      const stored = await writeRunFiles(run.dir, '', await withShareCopies(run.dir, report.run.id, printed));
       if (!stored.ok) return usageError(io, stored.message);
     }
     if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));

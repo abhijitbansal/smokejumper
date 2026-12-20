@@ -2,6 +2,7 @@ import { arch, release } from 'node:os';
 import { resolve } from 'node:path';
 import { newRunId, type RunEvent } from '@smokejumper/core';
 import type { ResolvedConfig } from '@smokejumper/spec';
+import { runHost } from './commands/run-name';
 import { guarded, type GlobalOptions } from './commands/shared';
 import type { Io } from './io';
 import { logDirFor } from './log/dir';
@@ -32,6 +33,11 @@ export interface Session {
   banner(input: BannerInput): void;
   /** erases the live area and stops its ticker; what is printed after it is plain lines. Safe to call again. */
   stopLive(): void;
+  /**
+   * The raw name of this computer, or null for none, for the name of this command's own log file when it has no run folder (D339):
+   * the default `newId` reads it at `end`. The last call wins. Writes nothing, never throws.
+   */
+  setRunHost(host: string | null): void;
 }
 
 export interface SessionDeps {
@@ -179,13 +185,15 @@ export async function withSession(
 ): Promise<number> {
   const now = deps.now ?? Date.now;
   const startMs = now();
+  // the computer's name for the log's own file name: set by the command once it has a config (`useConfig`), for none before
+  let logHost: string | null = null;
   const where = logDirFor(io.env, io.platform);
   // where a line of the session itself goes: the terminal's one stream once the rich layout has it
   let write = (text: string): void => io.err(text);
   const log = logOnce(openRunLog({
     dir: where.dir,
     ...('why' in where && where.why !== undefined ? { why: where.why } : {}),
-    newId: deps.newId ?? (() => newRunId(new Date(startMs))),
+    newId: deps.newId ?? (() => newRunId(new Date(startMs), logHost)),
     now,
     // not printed with --quiet, and not logged: the log is what is off
     warn: (line) => {
@@ -234,6 +242,9 @@ export async function withSession(
     },
     banner: (input) => terminal?.banner(input),
     stopLive: () => terminal?.stop(),
+    setRunHost: (host) => {
+      logHost = host;
+    },
   };
   log.event({
     event: 'start',
@@ -281,9 +292,13 @@ export function addConfigSecrets(session: Session | undefined, config: ResolvedC
   }
 }
 
-/** What a command with no run folder does as soon as it has a config: its secrets stay out of the log, and `logs.keep` is the limit. */
+/**
+ * What a command with no run folder does as soon as it has a config: its secrets stay out of the log, `logs.keep` is the limit,
+ * and the log's own file name carries the computer's short name unless `runIdHost` is off (D339).
+ */
 export function useConfig(session: Session | undefined, config: ResolvedConfig, env: Readonly<Record<string, string | undefined>>): void {
   if (session === undefined) return;
   addConfigSecrets(session, config, env);
   session.log.setKeep(config.logs.keep);
+  session.setRunHost(runHost(config));
 }

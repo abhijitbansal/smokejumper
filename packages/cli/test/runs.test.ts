@@ -3,6 +3,7 @@ import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
+import { resolveRunRef } from '../src/commands/run-ref';
 import { listRuns } from '../src/commands/runs';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
@@ -316,6 +317,38 @@ describe('smokejumper runs', () => {
     await writeFiles(runsDir, { '20261213-101500-a1b2/plan/pack.json': JSON.stringify({ baseURL: BASE_URL, routes: [] }) });
     const { runs } = await listRuns(runsDir);
     expect(runs).toMatchObject([{ command: 'run', verdict: 'PASS' }]);
+  });
+
+  describe('a run id that carries a computer name (D339)', () => {
+    const OLD_SHAPE = '20261219-221500-ffff';
+    const NEW_SHAPE = '20261219-221501-dev-macbook-pro-0000';
+
+    it('a run with a computer name made one second after a run of the old shape is the newest in listRuns and is what latest resolves to', async () => {
+      const cwd = await makeTempDir('sj-runs-');
+      const runsDir = join(cwd, '.smokejumper', 'runs');
+      await writeReport(runsDir, OLD_SHAPE, {});
+      await writeReport(runsDir, NEW_SHAPE, {});
+      expect((await listRuns(runsDir, { limit: 10 })).runs.map((r) => r.id)).toEqual([NEW_SHAPE, OLD_SHAPE]);
+      expect(await resolveRunRef({ runsDir, cwd: runsDir, ref: 'latest', file: 'report.json' })).toMatchObject({ ok: true, id: NEW_SHAPE });
+    });
+
+    it('two runs of the same second, one of each shape, are both listed and neither hides the other (control)', async () => {
+      const cwd = await makeTempDir('sj-runs-');
+      const runsDir = join(cwd, '.smokejumper', 'runs');
+      await writeReport(runsDir, '20261219-221500-0000', {});
+      await writeReport(runsDir, '20261219-221500-dev-macbook-pro-0000', {});
+      const ids = (await listRuns(runsDir, { limit: 10 })).runs.map((r) => r.id);
+      expect([...ids].sort()).toEqual(['20261219-221500-0000', '20261219-221500-dev-macbook-pro-0000']);
+    });
+
+    it('the table shows the whole id and reads the time from the id of either shape', async () => {
+      const cwd = await makeTempDir('sj-runs-');
+      const runsDir = join(cwd, '.smokejumper', 'runs');
+      await mkdir(join(runsDir, NEW_SHAPE, 'plan'), { recursive: true });
+      await writeFile(join(runsDir, NEW_SHAPE, 'plan', 'pack.json'), JSON.stringify({ schemaVersion: 1, baseURL: BASE_URL, routes: [{}] }));
+      const { runs } = await listRuns(runsDir);
+      expect(runs).toMatchObject([{ id: NEW_SHAPE, startedAt: '2026-12-19T22:15:01.000Z' }]);
+    });
   });
 
   it('an unknown flag exits 2 and lists the accepted ones', async () => {

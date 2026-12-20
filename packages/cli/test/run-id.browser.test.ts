@@ -1,12 +1,14 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { RUN_ID_PATTERN } from '@smokejumper/core';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { CLEAN_PAGE, runCli, tempProject } from './helpers';
 
 // `--run-id` and SMOKEJUMPER_RUN_ID (v0.2 P2): a named group of runs, `<runsDir>/<name>/<id>/`, next to the 0.1.0 layout.
 
-const ID = '\\d{8}-\\d{6}-[0-9a-f]{4}';
+// an id of either shape: the pattern of the code, without its anchors (a run carries the computer's short name by default, D339)
+const ID = RUN_ID_PATTERN.source.slice(1, -1);
 
 describe('--run-id on the commands that make a run', () => {
   let server: TestServer;

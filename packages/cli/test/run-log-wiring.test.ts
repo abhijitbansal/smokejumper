@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { Report } from '@smokejumper/core';
+import { RUN_ID_PATTERN, type Report } from '@smokejumper/core';
 import { resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { authSetup } from '../src/auth/setup';
@@ -252,7 +252,8 @@ describe('the findings, warnings and result of a built report reach the log', ()
 });
 
 describe('buildRunReport writes the log of a run (no page to visit)', () => {
-  const RUN_ID_FORMAT = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
+  // the run carries the computer's short name by default (D339), so the id is of either shape
+  const RUN_ID_FORMAT = RUN_ID_PATTERN;
 
   /** A run with nothing to test: `--changed` found no affected spec, so no browser starts. */
   async function nothingToRun(configExtra: object, over: Partial<ExecuteArgs> = {}): Promise<{ logDir: string; report: Report; runDir: string }> {

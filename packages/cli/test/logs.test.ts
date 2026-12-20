@@ -215,6 +215,18 @@ describe('smokejumper logs show', () => {
     ]);
   });
 
+  it('finds a log by an id that carries a computer name', async () => {
+    const hostId = '20261219-221500-dev-macbook-pro-a1b2';
+    const { dir } = await logFolder({ [hostId]: SHOW_LINES });
+    const shown = await runLogs(['show', hostId], dir);
+    expect(shown.code).toBe(0);
+    expect(shown.err).toBe('');
+    expect(shown.out).toContain(`log: ${hostId} (run, exit 1, 1m 12s)`);
+    expect(shown.out).toContain('22:15:01  /checkout  375    page  1         1.5s');
+    // control: the id of the short shape names no log in this folder
+    expect((await runLogs(['show', SHOW_ID], dir)).code).toBe(2);
+  });
+
   it('a run id names the same log as latest and as <name>/<id>', async () => {
     const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES, '20261218-090000-ffff': LIST_FILES()['20261218-090000-ffff'] as string[] });
     const latest = await runLogs(['show', 'latest'], dir);

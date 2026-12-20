@@ -1,4 +1,5 @@
 import { copyFile, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
@@ -1657,6 +1658,54 @@ describe('review writes its run log (D344)', () => {
     await expect(lstat(stopped.dir)).rejects.toMatchObject({ code: 'ENOENT' });
   });
 
+  describe('and the name of the computer (D339)', () => {
+    // the computer gets a made-up name: these hold on every computer and none reads the real one
+    const spyHostname = () => vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    afterEach(() => vi.restoreAllMocks());
+
+    /** every file name and file text under `dir`, as one string */
+    const everything = async (dir: string): Promise<string> => {
+      const names = (await readdir(dir, { recursive: true })).map(String);
+      const texts = await Promise.all(names.map((n) => readFile(join(dir, n), 'utf8').catch(() => '')));
+      return [...names, ...texts].join('\n');
+    };
+
+    it('review names its own log with the computer name and puts the name nowhere in the run folder', async () => {
+      spyHostname();
+      const { cwd, dir } = await project();
+      await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
+      const reportBefore = await readFile(join(dir, 'report.json'), 'utf8');
+      const logDir = await ownLogDir();
+      const r = await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: logDir });
+      expect(r.code).toBe(0);
+      const files = await logFiles(logDir);
+      expect(files).toHaveLength(1);
+      expect(files[0]).toMatch(/^\d{8}-\d{6}-build-box-7-[0-9a-f]{4}\.jsonl$/);
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(reportBefore);
+      expect(await everything(dir)).not.toContain('build-box-7');
+      // control: the log folder does hold the name, so the scan above can see it
+      expect(await everything(logDir)).toContain('build-box-7');
+    });
+
+    it('with runIdHost: false review names its log with no computer name', async () => {
+      spyHostname();
+      const { cwd } = await project();
+      await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', framework: 'generic', runIdHost: false };\n");
+      const logDir = await ownLogDir();
+      expect((await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: logDir })).code).toBe(0);
+      expect(await logFiles(logDir)).toEqual([expect.stringMatching(/^\d{8}-\d{6}-[0-9a-f]{4}\.jsonl$/)]);
+    });
+
+    it('a review that ends on a config error logs under an id with no computer name', async () => {
+      spyHostname();
+      const { cwd } = await project();
+      await writeFile(join(cwd, 'smokejumper.config.mjs'), "export default { baseURL: 'http://127.0.0.1:1', bogusKey: 1 };\n");
+      const logDir = await ownLogDir();
+      expect((await reviewWith(cwd, { SMOKEJUMPER_LOG_DIR: logDir })).code).toBe(2);
+      expect(await logFiles(logDir)).toEqual([expect.stringMatching(/^\d{8}-\d{6}-[0-9a-f]{4}\.jsonl$/)]);
+    });
+  });
+
   it('exits with the code it has without a malformed SMOKEJUMPER_HEADERS, and prints no error line', async () => {
     const { cwd } = await project();
     await writeFile(join(cwd, 'smokejumper.config.mjs'), CONFIG);
@@ -1671,5 +1720,69 @@ describe('review writes its run log (D344)', () => {
     // the one difference is the pack's own refresh check (D356, `configSignsIn` reads the header variable): it is a warning that
     // names the rule and not the value, and says no spec is offered; the log adds nothing
     expect(withBad.stderr.replace(without.stderr, '')).toMatch(/^warning: no spec offered for refresh: SMOKEJUMPER_HEADERS line 1 must be /);
+  });
+});
+
+describe('review and the shareable copy of a run (D339)', () => {
+  const answerOf = () => ({
+    reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' },
+    findings: [{ route: '/pricing', category: 'wording', severity: 'medium', confidence: 'high', title: 'Typo in the heading', detail: 'd', evidence: 'e' }],
+  });
+  const WITH_NAME = `smokejumper-dev-mbp-${RUN_ID}.html`;
+  const WITHOUT_NAME = `smokejumper-${RUN_ID}.html`;
+  const OLD_PAGE = '<html>the page as the run wrote it</html>';
+
+  async function runWithCopies(names: string[]) {
+    const p = await project();
+    await writeFile(join(p.dir, 'report.json'), `${JSON.stringify(TWO_ROUTES(), null, 2)}\n`);
+    await mkdir(join(p.dir, 'review'), { recursive: true });
+    const answer = join(p.dir, 'review', 'answer.json');
+    await writeFile(answer, JSON.stringify(answerOf()));
+    for (const name of names) await writeFile(join(p.dir, name), OLD_PAGE);
+    return { ...p, answer };
+  }
+  const copiesOf = async (dir: string) => (await readdir(dir)).filter((n) => n.startsWith('smokejumper-')).sort();
+
+  it('attaching an answer rewrites the shareable copy to the bytes of the new report.html', async () => {
+    const { cwd, dir, answer } = await runWithCopies([WITH_NAME]);
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    const page = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(page).not.toBe(OLD_PAGE);
+    expect(page).not.toBe('<html></html>');
+    expect(await readFile(join(dir, WITH_NAME), 'utf8')).toBe(page);
+    // the name the run folder holds is the name that is written, and no second copy appears
+    expect(await copiesOf(dir)).toEqual([WITH_NAME]);
+  });
+
+  it('writes every copy the folder holds, with and without a computer name, and never a copy that is not there', async () => {
+    const { cwd, dir, answer } = await runWithCopies([WITH_NAME, WITHOUT_NAME]);
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    const page = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(await readFile(join(dir, WITH_NAME), 'utf8')).toBe(page);
+    expect(await readFile(join(dir, WITHOUT_NAME), 'utf8')).toBe(page);
+    expect(await copiesOf(dir)).toEqual([WITH_NAME, WITHOUT_NAME].sort());
+  });
+
+  it('attaching an answer to a run folder with no copy makes none (control)', async () => {
+    const { cwd, dir, answer } = await runWithCopies([]);
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    expect(await copiesOf(dir)).toEqual([]);
+  });
+
+  it('--not-run rewrites the copy too', async () => {
+    const { cwd, dir } = await runWithCopies([WITHOUT_NAME]);
+    expect((await review(cwd, [dir, '--not-run', 'declined'])).code).toBe(0);
+    expect(await readFile(join(dir, WITHOUT_NAME), 'utf8')).toBe(await readFile(join(dir, 'report.html'), 'utf8'));
+    expect(await readFile(join(dir, WITHOUT_NAME), 'utf8')).not.toBe(OLD_PAGE);
+  });
+
+  it('a copy that is a link is not written through', async () => {
+    const { cwd, dir, answer } = await runWithCopies([]);
+    const target = join(cwd, 'outside.html');
+    await writeFile(target, OLD_PAGE);
+    await symlink(target, join(dir, WITH_NAME));
+    expect((await review(cwd, [dir, '--ingest', answer])).code).toBe(0);
+    expect(await readFile(target, 'utf8')).toBe(OLD_PAGE);
+    expect((await lstat(join(dir, WITH_NAME))).isSymbolicLink()).toBe(true);
   });
 });

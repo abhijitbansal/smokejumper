@@ -11,7 +11,7 @@ import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCover
 import { runPlanIngest } from './plan-ingest';
 import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
-import { runNameFrom } from './run-name';
+import { runHost, runNameFrom } from './run-name';
 import { draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
 import { selectByTags, collectTag } from './spec-tags';
 import { withSession, type Session } from '../session';
@@ -169,7 +169,7 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
 
     await checkReachable(baseURL, config.http);
     if (options.pack === true) return runPlanPack(io, setup, requests, options, runName, session);
-    const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
+    const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir), undefined, { host: runHost(config) })).runDir : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
     for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);
 

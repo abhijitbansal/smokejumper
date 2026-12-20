@@ -83,6 +83,52 @@ describe('summary: a dirty working tree (D346)', () => {
   });
 });
 
+describe('summary: the shareable copy (D339)', () => {
+  const sha = 'a'.repeat(40);
+  const dirtyReport = (): Report => {
+    const base = richReport();
+    return { ...base, run: { ...base.run, git: { commit: sha, branch: 'main', dirty: true, changedFiles: 3 } } };
+  };
+  const copy = '/r/smokejumper-20261219-221500-a1b2.html';
+
+  it('on a dirty tree the last three lines are dirty:, shareable copy: and report:, in that order', () => {
+    const out = lines(summary(dirtyReport(), '/r/report.html', {}, copy));
+    expect(out.slice(-4)).toEqual([
+      '  dirty: 3 files are not committed (commit aaaaaaa on main)',
+      `shareable copy: ${copy}`,
+      'report: /r/report.html',
+      '',
+    ]);
+  });
+
+  it('on a clean run the shareable copy line is the line before report:, and nothing else changes', () => {
+    const without = lines(summary(richReport(), '/r/report.html', {}));
+    const out = lines(summary(richReport(), '/r/report.html', {}, copy));
+    expect(out).toHaveLength(without.length + 1);
+    expect(out.slice(-3)).toEqual([`shareable copy: ${copy}`, 'report: /r/report.html', '']);
+    expect(out.filter((l) => !l.startsWith('shareable copy: '))).toEqual(without);
+  });
+
+  it('with --quiet the summary names the report and no shareable copy', () => {
+    const out = summary(richReport(), '/r/report.html', { quiet: true }, copy);
+    expect(out).not.toContain('shareable copy:');
+    expect(out.endsWith('report: /r/report.html\n')).toBe(true);
+    // control: the same call without --quiet names it
+    expect(summary(richReport(), '/r/report.html', {}, copy)).toContain(`shareable copy: ${copy}`);
+  });
+
+  it('with no fourth argument the summary is byte for byte what it was (control)', () => {
+    expect(summary(richReport(), '/r/report.html', {})).toBe(summary(richReport(), '/r/report.html', {}, undefined));
+    expect(summary(richReport(), '/r/report.html', {})).not.toContain('shareable copy:');
+  });
+
+  it('prints the path of the copy as one plain line', () => {
+    const out = summary(richReport(), '/r/report.html', {}, '/r/a\n::error::x.html');
+    for (const line of lines(out)) expect(line.startsWith('::')).toBe(false);
+    expect(out).toContain('shareable copy: /r/a ::error::x.html\n');
+  });
+});
+
 describe('summary: the first line counts the run in one phrase (D310)', () => {
   /** 35 routes at 3 widths and 2 flow passes, with 29 findings of which 9 gate. */
   function wide(): Report {

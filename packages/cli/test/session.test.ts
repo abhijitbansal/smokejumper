@@ -6,7 +6,7 @@ import { applyEnvHeaders, ConfigError, resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { logger } from '../src/commands/shared';
 import { knownSecrets } from '../src/log/secrets';
-import { LOGGED_COMMANDS, withSession, type SessionDeps } from '../src/session';
+import { LOGGED_COMMANDS, withSession, type Session, type SessionDeps } from '../src/session';
 import { cliVersion } from '../src/version';
 import { fakeIo } from './fake-io';
 
@@ -36,6 +36,46 @@ async function setup(env: Record<string, string | undefined> = {}): Promise<{ di
 describe('withSession', () => {
   it('lists the eight commands that write a log', () => {
     expect([...LOGGED_COMMANDS]).toEqual(['run', 'crawl', 'baseline', 'plan', 'review', 'analyze', 'auth from-chrome', 'auth login']);
+  });
+
+  describe('the computer name in the name of a log with no run folder (D339)', () => {
+    const START = Date.UTC(2026, 11, 19, 22, 15, 0); // 2026-12-19T22:15:00Z
+    const logNames = async (set: (s: Session) => void, deps: Partial<SessionDeps> = {}): Promise<string[]> => {
+      const dir = join(await makeTempDir('sj-session-'), 'logs');
+      const io = fakeIo('/work/project', { SMOKEJUMPER_LOG_DIR: dir }).io;
+      await withSession(io, {}, 'review', async (s) => {
+        set(s);
+        return 0;
+      }, { now: clock(START).now, ...deps });
+      return readdirSync(dir);
+    };
+
+    it('after setRunHost the log of a command with no run folder is named with the computer name', async () => {
+      const names = await logNames((s) => s.setRunHost('Dev-MacBook-Pro.local'));
+      expect(names).toHaveLength(1);
+      expect(names[0]).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}\.jsonl$/);
+    });
+
+    it('the last setRunHost wins', async () => {
+      const names = await logNames((s) => {
+        s.setRunHost('First-Box');
+        s.setRunHost('Second-Box');
+      });
+      expect(names[0]).toMatch(/^20261219-221500-second-box-[0-9a-f]{4}\.jsonl$/);
+    });
+
+    it.each([
+      ['no call', (_s: Session) => {}],
+      ['setRunHost(null), as runIdHost: false gives', (s: Session) => s.setRunHost(null)],
+      ['a name with no letter or digit', (s: Session) => s.setRunHost('---')],
+    ] as const)('with %s the log has the short name (control)', async (_name, set) => {
+      expect(await logNames(set)).toEqual([expect.stringMatching(/^20261219-221500-[0-9a-f]{4}\.jsonl$/)]);
+    });
+
+    it('a newId given to withSession is used as it is, also after setRunHost', async () => {
+      const names = await logNames((s) => s.setRunHost('Dev-MacBook-Pro.local'), { newId: () => '20261219-221500-a1b2' });
+      expect(names).toEqual(['20261219-221500-a1b2.jsonl']);
+    });
   });
 
   it('writes start and end around the body and returns its code', async () => {

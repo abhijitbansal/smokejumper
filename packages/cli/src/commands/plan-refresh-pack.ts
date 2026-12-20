@@ -11,6 +11,7 @@ import { visitEach, type PlanSetup, type RequestRead, type RouteRequest } from '
 import { shellQuote } from './review-pack';
 import { renderRefreshMarkdown } from './review-pack-refresh';
 import { siteValue } from './review-paths';
+import { runHost } from './run-name';
 import { launchBrowser } from './shared';
 import { offeredSpecs } from './spec-refresh-answer';
 import { readSpecMarks } from './spec-refresh-write';
@@ -178,7 +179,7 @@ export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonl
     return 2;
   }
 
-  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName);
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName, { host: runHost(config) });
   // the log of a pack is named by the run folder it makes (D344)
   session?.log.adopt(runId);
   // the pack names this path in lines of pack.md and in a shell block: a newline would break them

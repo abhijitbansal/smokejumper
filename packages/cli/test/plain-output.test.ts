@@ -30,6 +30,7 @@ const LINES = [
   'crawling signed in as "user"\n',
   'smokejumper FAIL (exit 1): 14 routes at 3 screen sizes = 42 checks, plus 2 user journeys; 9 findings (7 fail the run, 1 suppressed, 0 baseline)\n',
   '  [high] overflow /products@375: Text is clipped\n',
+  'shareable copy: /app/.smokejumper/runs/20261203-153012-a1b2/smokejumper-20261203-153012-a1b2.html\n',
   'report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html\n',
 ];
 
@@ -78,8 +79,9 @@ describe('the styled lines', () => {
     const out = fake.stderr();
     expect(out).toContain('\u001b[33mwarning:\u001b[39m /a@375: page stalled\n');
     expect(out).toContain('\u001b[2mround 2:\u001b[22m 14 new pages\n');
-    expect(out.endsWith(LINES.at(-1) as string)).toBe(true);
-    expect(LINES.at(-1)).not.toMatch(ESCAPE);
+    // the last two lines, the copy and the report, are the same bytes in the rich layout
+    expect(out.endsWith(LINES.slice(-2).join(''))).toBe(true);
+    expect(LINES.slice(-2).join('')).not.toMatch(ESCAPE);
     // colour only adds escape codes: the text is the plain lines
     expect(out.replace(SGR, '')).toBe(LINES.join(''));
   });

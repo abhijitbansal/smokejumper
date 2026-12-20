@@ -1,8 +1,19 @@
+import os from 'node:os';
 import { runNameProblem, RUN_NAME_RULE } from '@smokejumper/core';
+import type { ResolvedConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { plainLine } from '../text';
 
 export const RUN_ID_ENV = 'SMOKEJUMPER_RUN_ID';
+
+/**
+ * The name of this computer when `runIdHost` is on, else null (D339). The only place the name is read. A command that makes a
+ * run folder passes it to `createRunDir` and `shareName`; a logged command passes it to `Session.setRunHost` for the name of its own
+ * log file. No other use: `review` and `analyze` never put it into a run folder that exists. Called on the default import so a test can replace it.
+ */
+export function runHost(config: Pick<ResolvedConfig, 'runIdHost'>): string | null {
+  return config.runIdHost ? os.hostname() : null;
+}
 
 /**
  * The run name a command was given: `--run-id` wins; otherwise `SMOKEJUMPER_RUN_ID`, where an unset or empty value means

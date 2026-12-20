@@ -90,6 +90,37 @@ describe('analyze --ingest attaches an answer', () => {
     expect(html).toContain('One request per plan');
   });
 
+  describe('and the shareable copy of the run (D339)', () => {
+    const id = (dir: string): string => dir.split('/').at(-1) as string;
+    const copiesOf = async (dir: string) => (await readdir(dir)).filter((n) => n.startsWith('smokejumper-')).sort();
+
+    it('attaching an answer rewrites the shareable copy to the bytes of the new report.html', async () => {
+      const p = await ingestProject();
+      const copy = `smokejumper-dev-mbp-${id(p.dir)}.html`;
+      await writeFile(join(p.dir, copy), 'the page as the run wrote it');
+      expect((await ingest(p, GOOD)).code).toBe(0);
+      const page = await read(p.dir, 'report.html');
+      expect(page).toContain('One request per plan');
+      expect(await read(p.dir, copy)).toBe(page);
+      expect(await copiesOf(p.dir)).toEqual([copy]);
+    });
+
+    it('attaching an answer to a run folder with no copy makes none (control)', async () => {
+      const p = await ingestProject();
+      expect((await ingest(p, GOOD)).code).toBe(0);
+      expect(await copiesOf(p.dir)).toEqual([]);
+    });
+
+    it('analyze --print rewrites the copy too, and no other run folder gets one', async () => {
+      const p = await ingestProject();
+      const copy = `smokejumper-${id(p.dir)}.html`;
+      await writeFile(join(p.dir, copy), 'the page as the run wrote it');
+      expect((await analyze(p.cwd, [p.dir, '--print'])).code).toBe(0);
+      expect(await read(p.dir, copy)).toBe(await read(p.dir, 'report.html'));
+      expect(await copiesOf(p.dir)).toEqual([copy]);
+    });
+  });
+
   /** The Network tab of a page: from its opening tag to the next section. */
   const networkTab = (html: string): string => {
     const start = html.indexOf('<section id="network" class="tab"');

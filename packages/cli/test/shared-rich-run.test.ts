@@ -3,8 +3,9 @@
 // run is `cli.browser.test.ts`'s. The reachability check is real, against a loopback server.
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { executeRun, type RunEvent, type RunOutcome } from '@smokejumper/core';
 import { resolveConfig } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
@@ -81,7 +82,7 @@ async function build(layout: 'rich' | 'plain') {
 }
 
 /** `executeAndReport` of the run `runnerThat` sets up, in a session on a terminal or on a pipe: the exit code and everything on stderr */
-async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {}) {
+async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {}, configExtra: object = {}) {
   const project = await makeTempDir('sj-shared-rich-exec-');
   const logDir = join(await makeTempDir('sj-shared-rich-log-'), 'logs');
   const fake = fakeIo(project, { SMOKEJUMPER_LOG_DIR: logDir, NO_COLOR: '1' });
@@ -90,7 +91,7 @@ async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {
     fake.io.stderrColumns = () => 100;
     fake.io.stderrRows = () => 30;
   }
-  const config = resolveConfig({ baseURL }, project, null);
+  const config = resolveConfig({ baseURL, ...configExtra }, project, null);
   const deps = { ticker: { start: () => () => undefined } };
   const code = await withSession(fake.io, {}, 'crawl', (session) =>
     executeAndReport({
@@ -101,24 +102,43 @@ async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {
 }
 
 describe('executeAndReport: the closing lines', () => {
-  it('on a terminal prints the summary box after the area is erased, and ends with the report line', async () => {
+  // the computer gets a made-up name: the run id and the copy carry it, and no test reads the real one (D339)
+  afterEach(() => vi.restoreAllMocks());
+  const COPY_NAME = 'smokejumper-build-box-7-\\d{8}-\\d{6}-build-box-7-[0-9a-f]{4}\\.html';
+
+  it('on a terminal prints the summary box after the area is erased, and ends with the shareable copy line and the report line', async () => {
+    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
     runnerThat();
 
     const { code, stderr } = await execute('rich');
 
     expect(code).toBe(0);
-    expect(stderr).toMatch(/\u001b\[1A\r\u001b\[0J╭─+╮\n│ PASS {2}exit 0 +│\n│ 0 routes checked +│\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\n│ open [^\n]+ │\n╰─+╯\nreport: \S+report\.html\n$/);
+    expect(stderr).toMatch(new RegExp(`\\u001b\\[1A\\r\\u001b\\[0J╭─+╮\\n│ PASS {2}exit 0 +│\\n│ 0 routes checked +│\\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\\n│ open [^\\n]+ │\\n│ copy [^\\n]+ │\\n╰─+╯\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
     expect(stderr).not.toContain('smokejumper PASS');
+    // printed once: the box holds its own `copy` line, and the plain line follows the box
+    expect(stderr.match(/^shareable copy: /gm)).toHaveLength(1);
   });
 
   it('on a pipe prints the plain summary and no box', async () => {
+    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
     runnerThat();
 
     const { code, stderr } = await execute('plain');
 
     expect(code).toBe(0);
-    expect(stderr).toMatch(/smokejumper PASS \(exit 0\): 0 routes checked; 0 findings \(0 fail the run, 0 suppressed, 0 baseline\)\nreport: \S+report\.html\n$/);
+    expect(stderr).toMatch(new RegExp(`smokejumper PASS \\(exit 0\\): 0 routes checked; 0 findings \\(0 fail the run, 0 suppressed, 0 baseline\\)\\nshareable copy: \\S+${COPY_NAME}\\nreport: \\S+report\\.html\\n$`));
     expect(stderr).not.toMatch(/[╭│╰\u001b]/);
+  });
+
+  it('with runIdHost: false the run id and the copy hold no computer name (control)', async () => {
+    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    runnerThat();
+
+    const { code, stderr } = await execute('plain', {}, { runIdHost: false });
+
+    expect(code).toBe(0);
+    expect(stderr).toMatch(/\nshareable copy: \S+smokejumper-\d{8}-\d{6}-[0-9a-f]{4}\.html\nreport: \S+report\.html\n$/);
+    expect(stderr).not.toContain('build-box-7');
   });
 });
 

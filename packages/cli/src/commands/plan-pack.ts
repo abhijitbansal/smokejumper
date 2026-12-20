@@ -11,6 +11,7 @@ import { planAnswerJsonSchema, type PlanPack, type PlanPackRoute } from './plan-
 import { requestCovered, routeCovered, routeOf, visitPages, visitRoutes, type PlanFlags, type PlannedPage, type PlanSetup, type RouteRequest } from './plan-pages';
 import { shellQuote } from './review-pack';
 import { siteValue } from './review-paths';
+import { runHost } from './run-name';
 import { launchBrowser } from './shared';
 
 /** The links of a route and the length of each, as many as the planner prompt of the model path holds (`prompts/planner.ts`). */
@@ -228,7 +229,7 @@ export async function runPlanPack(io: Io, setup: PlanSetup, requests: readonly R
     return 0;
   }
 
-  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName);
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName, { host: runHost(config) });
   // the log of a pack is named by the run folder it makes (D344)
   session?.log.adopt(runId);
   // the pack names this path in lines of pack.md and in a shell block: a newline would break them

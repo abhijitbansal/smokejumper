@@ -1,12 +1,32 @@
-import { describe, expect, it } from 'vitest';
+import os from 'node:os';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RUN_NAME_RULE } from '@smokejumper/core';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { runBaseline } from '../src/commands/baseline';
 import { prepareCrawl } from '../src/commands/crawl';
 import { runPlan } from '../src/commands/plan';
 import { prepareRun } from '../src/commands/run';
-import { runNameFrom } from '../src/commands/run-name';
+import { runHost, runNameFrom } from '../src/commands/run-name';
 import { fakeIo } from './fake-io';
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('runHost', () => {
+  // the computer gets a made-up name: this holds on every computer and never reads the real one
+  it('gives the computer name when runIdHost is on and null when it is off', () => {
+    vi.spyOn(os, 'hostname').mockReturnValue('Build-Box-7.example.test');
+    expect(runHost({ runIdHost: true })).toBe('Build-Box-7.example.test');
+    expect(runHost({ runIdHost: false })).toBeNull();
+  });
+});
+
+describe('a group name that has the shape of a run id with a computer name', () => {
+  it('is refused from --run-id, with the rule that names both shapes', () => {
+    const name = '20261219-221500-dev-mbp-a1b2';
+    expect(runNameFrom({ runId: name }, {})).toEqual({ error: `--run-id "${name}": ${RUN_NAME_RULE}` });
+    expect(RUN_NAME_RULE).toContain('<computer>');
+  });
+});
 
 describe('runNameFrom', () => {
   it.each([

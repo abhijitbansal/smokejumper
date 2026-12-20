@@ -2,8 +2,43 @@ import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../src/index';
-import { carryOverEntries, createRunDir, InfraError, newRunId, pageKey, readBaseline, routeSlug, RUN_ID_PATTERN, RUN_NAME_RULE, runNameProblem, writeBaseline } from '../src/index';
+import { carryOverEntries, createRunDir, hostSlug, InfraError, newRunId, pageKey, readBaseline, routeSlug, RUN_ID_PATTERN, RUN_NAME_RULE, runNameProblem, writeBaseline } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
+
+describe('hostSlug', () => {
+  it.each([
+    ['Dev-MacBook-Pro.local', 20, 'dev-macbook-pro'],
+    ['BUILD_BOX 7.example.test', 20, 'build-box-7'],
+    ['a'.repeat(19) + '-' + 'b'.repeat(20), 20, 'a'.repeat(19)], // cut at 20 leaves a trailing "-", which is trimmed
+    ['a'.repeat(21), 20, 'a'.repeat(20)],
+    ['---', 20, null],
+    ['', 20, null],
+    ['ноутбук', 20, null], // no ASCII letter or digit is left
+    ['café-01', 20, 'caf-01'],
+  ] as const)('hostSlug(%j, %i) is %j', (name, max, want) => expect(hostSlug(name, max)).toBe(want));
+});
+
+describe('RUN_ID_PATTERN and the group-name rule', () => {
+  it.each([
+    ['20261213-101500-a1b2', true],
+    ['20261219-221500-dev-mbp-a1b2', true],
+    ['20261219-221500-a-a1b2', true],
+    ['20261219-221500-' + 'a'.repeat(20) + '-a1b2', true],
+    ['20261219-221500-' + 'a'.repeat(21) + '-a1b2', false],
+    ['20261219-221500--a1b2', false],
+    ['20261219-221500-Dev-a1b2', false],
+    ['20261219-221500-dev--a1b2', false],
+    ['20261219-221500-dev-a1b', false],
+  ] as const)('RUN_ID_PATTERN.test(%j) is %j', (id, ok) => expect(RUN_ID_PATTERN.test(id)).toBe(ok));
+
+  it('a group name shaped like either kind of run id is refused, and the rule names both shapes', () => {
+    expect(runNameProblem('20261219-221500-dev-mbp-a1b2')).toBe(RUN_NAME_RULE);
+    expect(runNameProblem('20261219-221500-a1b2')).toBe(RUN_NAME_RULE);
+    expect(runNameProblem('pr-42')).toBeNull();
+    expect(RUN_NAME_RULE).toContain('YYYYMMDD-HHMMSS-xxxx');
+    expect(RUN_NAME_RULE).toContain('YYYYMMDD-HHMMSS-<computer>-xxxx');
+  });
+});
 
 describe('runNameProblem', () => {
   it.each(['a', '0', 'pr-42', 'v1.2_rc-3', 'latest2', '2026-12-13', 'a'.repeat(64)])('accepts %j', (name) => {
@@ -24,6 +59,20 @@ describe('newRunId', () => {
 
   it('reads the time in UTC, pads every field and rolls the year over', () => {
     expect(newRunId(new Date('2027-01-02T03:04:05Z'))).toMatch(/^20270102-030405-[0-9a-f]{4}$/);
+  });
+
+  it('puts the computer name between the time and the random part, and leaves it out with no host', () => {
+    const now = new Date('2026-12-19T22:15:00Z');
+    const withHost = newRunId(now, 'Dev-MacBook-Pro.local');
+    expect(withHost).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}$/);
+    expect(RUN_ID_PATTERN.test(withHost)).toBe(true);
+    expect(newRunId(now)).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+    expect(newRunId(now, null)).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+    expect(newRunId(now, '---')).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+  });
+
+  it('cuts the computer part of the id at 20 characters', () => {
+    expect(newRunId(new Date('2026-12-19T22:15:00Z'), 'a'.repeat(30))).toMatch(/^20261219-221500-a{20}-[0-9a-f]{4}$/);
   });
 });
 
@@ -64,6 +113,20 @@ describe('createRunDir', () => {
     expect(failure).toBeInstanceOf(InfraError);
     expect((failure as Error).message).toBe(RUN_NAME_RULE);
     expect(await readdir(runsDir)).toEqual([]);
+  });
+
+  it('puts the computer name between the time and the random part', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const run = await createRunDir(runsDir, undefined, { host: 'Dev-MacBook-Pro.local', now: new Date('2026-12-19T22:15:00Z') });
+    expect(run.runId).toMatch(/^20261219-221500-dev-macbook-pro-[0-9a-f]{4}$/);
+    expect(run.runDir).toBe(join(runsDir, run.runId));
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${run.runId}\n`);
+  });
+
+  it.each([[null], [undefined], ['---']] as const)('with host %j it makes an id of the old shape (control)', async (host) => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const run = await createRunDir(runsDir, undefined, { host, now: new Date('2026-12-19T22:15:00Z') });
+    expect(run.runId).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
   });
 
   it('creates a dated directory and records it in latest.txt', async () => {

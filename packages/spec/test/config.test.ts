@@ -43,6 +43,20 @@ describe('resolveConfig', () => {
     expect(() => resolve({ logs: { dir: '/x' } })).toThrow(/unknown config key "logs\.dir"; accepted keys: keep/);
   });
 
+  it('runIdHost defaults to true and takes false', () => {
+    expect(resolve({}).runIdHost).toBe(true);
+    expect(resolve({ runIdHost: true }).runIdHost).toBe(true);
+    expect(resolve({ runIdHost: false }).runIdHost).toBe(false);
+  });
+
+  it('runIdHost: "no" is an error that names the key', () => {
+    expect(() => resolve({ runIdHost: 'no' })).toThrow(/invalid config key "runIdHost"/);
+  });
+
+  it('a misspelt runIdhost is an error that lists the accepted keys, runIdHost among them', () => {
+    expect(() => resolve({ runIdhost: false })).toThrow(/unknown config key "runIdhost"; accepted keys: .*\brunIdHost\b/);
+  });
+
   it('rejects an unknown capture key and a non-boolean value', () => {
     expect(() => resolve({ capture: { fullpage: true } })).toThrow(/unknown config key "capture\.fullpage"; accepted keys: fullPage/);
     expect(() => resolve({ capture: { fullPage: 'yes' } })).toThrow(/invalid config key "capture\.fullPage"/);

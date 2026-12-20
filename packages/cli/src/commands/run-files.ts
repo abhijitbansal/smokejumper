@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ReportSchema, type Report } from '@smokejumper/core';
+import { hostSlug, ReportSchema, type Report } from '@smokejumper/core';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { isInside } from './review-paths';
@@ -164,6 +164,60 @@ export async function writeRunFiles(
     removed.push(join(runDir, subdir, name));
   }
   return { ok: true, removed };
+}
+
+/** The longest computer part of the name of a shareable copy: the longest label a DNS host name may have. */
+const SHARE_HOST_MAX = 63;
+const SHARE_SLUG = /^[a-z0-9-]{1,63}$/;
+
+/**
+ * `smokejumper-<hostSlug(host, 63)>-<run id>.html`; `smokejumper-<run id>.html` when `host` is null or has no slug. The run id is in the
+ * name as it is (D339).
+ */
+export function shareName(runId: string, host: string | null): string {
+  const slug = host === null ? null : hostSlug(host, SHARE_HOST_MAX);
+  return `smokejumper-${slug === null ? '' : `${slug}-`}${runId}.html`;
+}
+
+/**
+ * The shareable copies a run folder holds: regular files (never a link) named `smokejumper-<run id>.html` or
+ * `smokejumper-<1 to 63 of [a-z0-9-]>-<run id>.html`, by name. What the folder holds decides, never the computer that runs the command:
+ * a review attached on another computer leaves no stale copy and no second one. A folder that is not there holds none.
+ */
+export async function shareCopies(runDir: string, runId: string): Promise<string[]> {
+  let entries;
+  try {
+    entries = await readdir(runDir, { withFileTypes: true });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e;
+  }
+  const plain = `smokejumper-${runId}.html`;
+  const tail = `-${runId}.html`;
+  return entries
+    .filter((entry) => {
+      if (!entry.isFile()) return false;
+      if (entry.name === plain) return true;
+      if (!entry.name.startsWith('smokejumper-') || !entry.name.endsWith(tail)) return false;
+      return SHARE_SLUG.test(entry.name.slice('smokejumper-'.length, entry.name.length - tail.length));
+    })
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/**
+ * `files` with every shareable copy of the run written next to `report.html`, with the same bytes (before `report.json`, which stays
+ * last). Nothing is added when `files` holds no `report.html`; a copy that is not in the folder is never made here (D339).
+ */
+export async function withShareCopies(
+  runDir: string,
+  runId: string,
+  files: ReadonlyArray<readonly [name: string, text: string]>,
+): Promise<Array<readonly [name: string, text: string]>> {
+  const page = files.find(([name]) => name === 'report.html');
+  if (page === undefined) return [...files];
+  const copies = (await shareCopies(runDir, runId)).map((name) => [name, page[1]] as const);
+  return files.flatMap((file) => (file[0] === 'report.html' ? [file, ...copies] : [file]));
 }
 
 /**

@@ -120,6 +120,8 @@ describe('prepareLogDir and checkLogDir', () => {
 describe('isLogFileName', () => {
   it.each([
     ['20261219-080000-aaaa.jsonl', true],
+    ['20261219-221500-dev-macbook-pro-a1b2.jsonl', true],
+    ['20261219-221500-Dev-a1b2.jsonl', false],
     ['20261219-080000-aaaa.jsonl.tmp', false],
     ['20261219-080000-aaaa', false],
     ['20261219-080000-AAAA.jsonl', false],
@@ -140,6 +142,16 @@ describe('pruneLogs', () => {
     expect(existsSync(join(dir, `${ID[2]}.jsonl`))).toBe(false);
     expect(existsSync(join(dir, `${ID[3]}.jsonl`))).toBe(true);
     expect(existsSync(join(dir, `${ID[4]}.jsonl`))).toBe(true);
+  });
+
+  it('orders a log named with a computer name by its time, among logs of the short shape', async () => {
+    const dir = await makeTempDir('sj-prune-');
+    // the oldest has the long shape: it goes, whatever its shape
+    const names = ['20261219-080000-dev-macbook-pro-aaaa', '20261219-081000-bbbb', '20261219-082000-dev-macbook-pro-cccc'];
+    for (const id of names) writeLog(dir, id, 2 * HOUR);
+    expect(pruneLogs(dir, 2, NOW)).toEqual([`${names[0]}.jsonl`]);
+    expect(existsSync(join(dir, `${names[1]}.jsonl`))).toBe(true);
+    expect(existsSync(join(dir, `${names[2]}.jsonl`))).toBe(true);
   });
 
   it('removes nothing when there are no more files than `keep`', async () => {
