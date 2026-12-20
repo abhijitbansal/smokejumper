@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { DEFAULT_LOG_KEEP } from '../src/log/dir';
 import { LOG_HEAD, MAX_HELD_TEXT, MAX_LOG_ITEMS, MAX_LOG_TEXT, fromRunEvent, findingEvents, logLine, type LogEvent } from '../src/log/events';
-import { MAX_HELD_CHARS, MAX_HELD_EVENTS, MAX_LOG_EVENTS, openRunLog, type RunLog } from '../src/log/run-log';
+import { MAX_LOG_BYTES, readLog } from '../src/log/read';
+import { MAX_HELD_CHARS, MAX_HELD_EVENTS, MAX_LOG_EVENTS, MAX_LOG_FILE_BYTES, openRunLog, type RunLog } from '../src/log/run-log';
 import { richReport } from './report-fixture';
 
 const RUN_ID = '20261219-221500-abcd';
@@ -264,7 +265,7 @@ describe('openRunLog: the file', () => {
       expect(linesOf(join(dir, `${RUN_ID}.jsonl`)).map((l) => l['event'])).toEqual(['start']);
     });
 
-    it('inside the final `truncated` line, written by end, is not warned about; the one written when the cap is hit is', async () => {
+    it('inside the final `truncated` line, written by end, is not warned about; the marker written when the cap is hit is', async () => {
       const run = async (marker: string): Promise<string[]> => {
         const dir = await privateDir();
         const h = harness(dir, { write: failOn(marker) });
@@ -273,8 +274,9 @@ describe('openRunLog: the file', () => {
         h.log.end(0);
         return h.warnings;
       };
+      // the total carries `dropped`; the marker is the line that ends with the event name
       expect(await run('"dropped":3}')).toEqual([]);
-      expect(await run('"dropped":1}')).toEqual(['run log is off: EIO']);
+      expect(await run('"event":"truncated"}')).toEqual(['run log is off: EIO']);
     });
 
     it('for the held lines of a log first opened at end is not warned about; the same lines written at adopt warn', async () => {
@@ -446,7 +448,11 @@ describe('openRunLog: bounds', () => {
   });
 
   // 20000 short lines, one writeSync each: about a second; the cap is the behaviour and cannot be shown with fewer
-  it('writes MAX_LOG_EVENTS lines, a truncated line where the first one is dropped, the total at the end, and still the result and the end', async () => {
+  /** What a reader that sums the `dropped` of every `truncated` line reads: the one total of the events the log did not keep. */
+  const droppedSum = (lines: Array<Record<string, unknown>>): number =>
+    lines.filter((l) => l['event'] === 'truncated').reduce((sum, l) => sum + (typeof l['dropped'] === 'number' ? l['dropped'] : 0), 0);
+
+  it('writes MAX_LOG_EVENTS lines, a marker with no count where the first one is dropped, the total before the end, and still the result and the end', async () => {
     const dir = await privateDir();
     const h = harness(dir);
     h.log.adopt(RUN_ID);
@@ -457,8 +463,10 @@ describe('openRunLog: bounds', () => {
     expect(lines).toHaveLength(MAX_LOG_EVENTS + 4);
     expect(lines[MAX_LOG_EVENTS - 1]).toMatchObject({ event: 'round', round: MAX_LOG_EVENTS - 1 });
     expect(lines.slice(MAX_LOG_EVENTS).map((l) => l['event'])).toEqual(['truncated', 'result', 'truncated', 'end']);
-    expect(lines[MAX_LOG_EVENTS]).toMatchObject({ dropped: 1 });
+    expect(lines[MAX_LOG_EVENTS]).not.toHaveProperty('dropped');
     expect(lines[MAX_LOG_EVENTS + 2]).toMatchObject({ dropped: 10 });
+    // one total: the 10 events that were dropped are counted once, not 11 times
+    expect(droppedSum(lines)).toBe(10);
   });
 
   it('marks the cut when the cap is hit, so a run that is killed before end still says its file stops short', async () => {
@@ -469,10 +477,11 @@ describe('openRunLog: bounds', () => {
     // no end: the file is read as a killed run leaves it
     const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
     expect(lines).toHaveLength(MAX_LOG_EVENTS + 1);
-    expect(lines.at(-1)).toMatchObject({ event: 'truncated', dropped: 1 });
+    expect(lines.at(-1)).toMatchObject({ event: 'truncated' });
+    expect(lines.at(-1)).not.toHaveProperty('dropped');
   });
 
-  it('writes no truncated line for a run that stops exactly at the cap, and one line for a run that passes it by one', async () => {
+  it('writes no truncated line for a run that stops exactly at the cap, and a marker and a total of 1 for a run that passes it by one', async () => {
     const exact = await privateDir();
     const a = harness(exact);
     a.log.adopt(RUN_ID);
@@ -485,9 +494,75 @@ describe('openRunLog: bounds', () => {
     b.log.adopt(RUN_ID);
     for (let i = 0; i < MAX_LOG_EVENTS + 1; i += 1) b.log.event({ event: 'round', round: i, pages: 1 });
     b.log.end(0);
-    const marks = linesOf(join(over, `${RUN_ID}.jsonl`)).filter((l) => l['event'] === 'truncated');
-    expect(marks).toHaveLength(1);
-    expect(marks[0]).toMatchObject({ dropped: 1 });
+    const lines = linesOf(join(over, `${RUN_ID}.jsonl`));
+    expect(lines.filter((l) => l['event'] === 'truncated')).toHaveLength(2);
+    expect(droppedSum(lines)).toBe(1);
+  });
+
+  it('counts the events dropped before adopt and the ones dropped at the cap once each: the sum of every `dropped` is the total', async () => {
+    const dir = await privateDir();
+    const h = harness(dir);
+    for (let i = 0; i < MAX_HELD_EVENTS + 5; i += 1) h.log.event({ event: 'round', round: i, pages: 1 });
+    h.log.adopt(RUN_ID);
+    // the held lines count as written: MAX_HELD_EVENTS of them, so this many more fit
+    for (let i = 0; i < MAX_LOG_EVENTS - MAX_HELD_EVENTS + 7; i += 1) h.log.event({ event: 'round', round: 100_000 + i, pages: 1 });
+    h.log.end(0);
+    const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
+    expect(lines.filter((l) => l['event'] === 'truncated').map((l) => l['dropped'])).toEqual([5, undefined, 7]);
+    expect(droppedSum(lines)).toBe(12);
+  });
+
+  describe('the size of the file', () => {
+    // the reader (`readLog`) refuses a file over MAX_LOG_BYTES, so the writer's own bound is below it
+    const WIDEST: Array<[string, (i: number) => LogEvent]> = [
+      [
+        'pass lines whose label, route and url are 500 characters each',
+        (i) => ({ event: 'pass-start', label: `${i}`.padEnd(900, 'a'), route: `/${i}`.padEnd(900, 'b'), url: `http://localhost:3100/${i}`.padEnd(900, 'c'), width: 375, kind: 'page' }),
+      ],
+      ['warning lines of 500 control characters, which JSON writes as six bytes each', (i) => ({ event: 'warning', text: `${i}`.padEnd(900, '\u0001') })],
+    ];
+
+    it.each(WIDEST)('keeps a log of %s under what `logs show` reads, with the cut marked and every event counted once', async (_name, make) => {
+      const dir = await privateDir();
+      const h = harness(dir);
+      h.log.adopt(RUN_ID);
+      h.log.event(START);
+      for (let i = 0; i < MAX_LOG_EVENTS; i += 1) h.log.event(make(i));
+      h.log.event({ event: 'result', verdict: 'FAIL', exitCode: 1, findings: 2, gating: 1, report: '/r/report.html' });
+      h.log.end(1);
+      const file = join(dir, `${RUN_ID}.jsonl`);
+      const lines = linesOf(file);
+
+      // the reader accepts the file, and finds the verdict and the end after the cut
+      expect(statSync(file).size).toBeLessThanOrEqual(MAX_LOG_FILE_BYTES + 64 * 1024);
+      expect(statSync(file).size).toBeLessThan(MAX_LOG_BYTES);
+      const read = readLog(file);
+      expect(read.skipped).toBe(0);
+      expect(read.result).toMatchObject({ verdict: 'FAIL' });
+      expect(read.end).toMatchObject({ exitCode: 1 });
+      // the cut: a marker with no count, then the one total; kept + dropped = what was sent (the start line is one of the kept)
+      const kept = lines.filter((l) => l['event'] === make(0).event).length;
+      expect(kept).toBeLessThan(MAX_LOG_EVENTS);
+      expect(kept + droppedSum(lines)).toBe(MAX_LOG_EVENTS);
+      expect(lines.filter((l) => l['event'] === 'truncated')).toHaveLength(2);
+      // a start, without gaps: the kept lines are the first ones sent
+      expect(lines.filter((l) => l['event'] === make(0).event).map((l) => (l['text'] ?? l['label']) as string).map((s) => Number.parseInt(s, 10))).toEqual(
+        Array.from({ length: kept }, (_, i) => i),
+      );
+      // not far under the bound: the next line of its kind would not have fitted
+      expect(statSync(file).size).toBeGreaterThan(MAX_LOG_FILE_BYTES - 4 * 1024);
+    });
+
+    it('keeps every line of a log of narrow lines, whatever their number under the line cap (control)', async () => {
+      const dir = await privateDir();
+      const h = harness(dir);
+      h.log.adopt(RUN_ID);
+      for (let i = 0; i < MAX_LOG_EVENTS; i += 1) h.log.event({ event: 'round', round: i, pages: 1 });
+      h.log.end(0);
+      const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
+      expect(lines.filter((l) => l['event'] === 'round')).toHaveLength(MAX_LOG_EVENTS);
+      expect(lines.map((l) => l['event'])).not.toContain('truncated');
+    });
   });
 
   it('cuts a held text to MAX_HELD_TEXT, so the buffer is bounded in size; a text within it is kept whole, and a text written at once is not cut there', async () => {
@@ -784,6 +859,20 @@ describe('logLine: what a line can hold is what the type allows, at run time too
     expect(withApp.app).toEqual({ version: '1.2.3', source: 'meta' });
     const withOs = JSON.parse(logLine({ ...START, os: { ...START.os, hostname: 'OS-CANARY' } as never }, 0)) as { os: object };
     expect(withOs.os).toEqual({ platform: 'linux', release: '6.1', arch: 'x64' });
+  });
+
+  it.each([
+    ['a count of 2 is kept', 2, { notCompared: 2 }],
+    ['a count of 1 is kept', 1, { notCompared: 1 }],
+    ['0 is left out (the report never holds it)', 0, {}],
+    ['a negative count is left out', -1, {}],
+    ['a fraction is left out', 1.5, {}],
+    ['a text is left out', '2', {}],
+    ['NaN is left out', Number.NaN, {}],
+  ] as const)('the run event keeps git.notCompared only as a positive whole number: %s', (_label, value, extra) => {
+    const run = SAMPLES[1] as Extract<LogEvent, { event: 'run' }>;
+    const line = JSON.parse(logLine({ ...run, git: { ...run.git!, dirty: true, changedFiles: 1, notCompared: value as number } }, 0)) as { git: object };
+    expect(line.git).toEqual({ commit: 'abc', branch: 'main', dirty: true, changedFiles: 1, ...extra });
   });
 
   it('leaves out an optional field that is not set, and keeps the one that is', () => {

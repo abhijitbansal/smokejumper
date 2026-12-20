@@ -140,11 +140,14 @@ function provenanceLine(run: Report['run']): string | null {
   if (git !== undefined && git !== null) {
     const commit = codeSpan(oneLine(String(git.commit).slice(0, SHORT_COMMIT_CHARS)));
     const place = git.branch === null ? '(detached)' : `on ${codeSpan(oneLine(git.branch))}`;
+    // git-lfs files that read modified and were left out of the count (D346 (6)): a count only, read as a positive whole number
+    const left = Number.isInteger(git.notCompared) && (git.notCompared as number) >= 1 ? (git.notCompared as number) : 0;
+    const notCompared = left === 0 ? '' : `${left} git-lfs ${left === 1 ? 'file was' : 'files were'} not compared`;
     if (git.dirty === true) {
       const count = git.changedFiles === null ? 'some files were' : `${git.changedFiles} ${git.changedFiles === 1 ? 'file was' : 'files were'}`;
-      sentences.push(`Commit ${commit} ${place}, **dirty: ${count} not committed**.`);
+      sentences.push(`Commit ${commit} ${place}, **dirty: ${count} not committed**${notCompared === '' ? '' : `, and ${notCompared}`}.`);
     } else if (git.dirty === null) {
-      sentences.push(`Commit ${commit} ${place} (uncommitted changes were not checked).`);
+      sentences.push(`Commit ${commit} ${place} (uncommitted changes were not checked${notCompared === '' ? '' : `: ${notCompared}`}).`);
     } else {
       sentences.push(`Commit ${commit} ${place}.`);
     }

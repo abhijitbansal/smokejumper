@@ -507,7 +507,7 @@ describe('the dirty mark and the run details (p6)', () => {
     expect(dataValues(runDetails(ctx), 'fact')).not.toContain('dirty');
   });
 
-  it.each(['timeout', 'error'] as const)('a run whose uncommitted changes were not read (%s) shows the commit and the branch, says so, and has no dirty mark', (reason) => {
+  it.each(['timeout', 'error', 'index-flags', 'filters'] as const)('a run whose uncommitted changes were not read (%s) shows the commit and the branch, says so, and has no dirty mark', (reason) => {
     const ctx = ctxOf(report([], { run: { ...baseRun, git: { ...gitFacts, dirty: null, changedFiles: null }, gitReason: reason } }));
     expect(partsOf(healthBlock(ctx))).not.toContain('dirty');
     expect(dataValues(runDetails(ctx), 'fact').filter((f) => ['commit', 'branch', 'dirty', 'git-unknown'].includes(f))).toEqual(['commit', 'branch', 'dirty']);

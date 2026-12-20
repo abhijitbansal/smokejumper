@@ -589,6 +589,36 @@ describe('the git state of the working tree a run read (D346)', () => {
     expect(StrictSchema.safeParse(report).success).toBe(true);
   });
 
+  it('writes the reason index-flags for a commit whose uncommitted state the index hides, and the strict schema keeps it', () => {
+    const report = build({ git: { commit: COMMIT, branch: 'main', dirty: null, changedFiles: null }, gitReason: 'index-flags' });
+    expect(report.run.gitReason).toBe('index-flags');
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('writes the reason filters for a commit whose only modified files use a git filter and were not compared, and the strict schema keeps it', () => {
+    const report = build({ git: { commit: COMMIT, branch: 'main', dirty: null, changedFiles: null }, gitReason: 'filters' });
+    expect(report.run.gitReason).toBe('filters');
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  // R4-B3: the files git-lfs covers that were not compared reach report.json, not only the terminal line (`--quiet` drops that)
+  it.each([
+    ['a dirty count', { ...dirtyGit, changedFiles: 1, notCompared: 2 }, undefined],
+    ['dirty null with the reason filters', { commit: COMMIT, branch: 'main', dirty: null, changedFiles: null, notCompared: 2 }, 'filters' as const],
+  ])('writes run.git.notCompared with %s, and the schema keeps it in what it parses', (_name, git, gitReason) => {
+    const report = build({ git, ...(gitReason ? { gitReason } : {}) });
+    expect(report.run.git).toEqual(git);
+    const parsed = StrictSchema.safeParse(JSON.parse(JSON.stringify(report)));
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.run.git).toEqual(git);
+  });
+
+  it.each([0, -1, 1.5, '2'])('refuses run.git.notCompared %j: it is a count of at least one, or absent', (notCompared) => {
+    const report = build({ git: { ...dirtyGit, notCompared: 1 } });
+    const bad = { ...report, run: { ...report.run, git: { ...dirtyGit, notCompared } } };
+    expect(ReportSchema.safeParse(bad).success).toBe(false);
+  });
+
   it('writes a dirty count with no reason', () => {
     const report = build({ git: dirtyGit });
     expect(report.run.git).toEqual(dirtyGit);

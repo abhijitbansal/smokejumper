@@ -421,9 +421,9 @@ export const COPY = {
       changedFiles === null
         ? 'dirty: files were not committed when this run was made'
         : `dirty: ${changedFiles === 1 ? '1 file was' : `${changedFiles} files were`} not committed when this run was made`,
-    /** The commit was read and the uncommitted changes were not. p6 writes only `timeout` and `error` here; any other value, or none, gives the sentence with no reason. */
+    /** The commit was read and the uncommitted changes were not. p6 writes `timeout`, `error`, `index-flags` and `filters` here; any other value, or none, gives the sentence with no reason. */
     dirtyUnknown: (reason: GitReason | undefined) => {
-      const why = reason === 'timeout' ? 'git did not answer in time' : reason === 'error' ? 'git could not be read' : undefined;
+      const why = reason === undefined ? undefined : DIRTY_UNKNOWN[reason];
       return why === undefined ? 'uncommitted changes were not checked' : `uncommitted changes were not checked: ${why}`;
     },
     /** `run.git` is null: one sentence per reason, and the `error` one when a hand-edited report gives none. */
@@ -479,6 +479,17 @@ const GIT_UNKNOWN: Record<GitReason, string> = {
   'no-commit': 'the repository has no commit yet',
   timeout: 'git did not answer in time',
   error: 'git could not be read',
+  // p6 writes these two beside `dirty: null` (the commit is known), never with `git: null`; a `Record`, so a new reason does not compile without a sentence
+  'index-flags': 'git does not report edits to some files',
+  filters: 'git-lfs files cannot be compared',
+};
+
+/** Why the uncommitted changes were not checked, for the reasons p6 writes beside `dirty: null`; the other reasons give no clause. */
+const DIRTY_UNKNOWN: Partial<Record<GitReason, string>> = {
+  timeout: 'git did not answer in time',
+  error: 'git could not be read',
+  'index-flags': 'a file is marked so that git does not report edits to it',
+  filters: 'the changed files use git-lfs, which is not compared',
 };
 
 interface RuleCopy {

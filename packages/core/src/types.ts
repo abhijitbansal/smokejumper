@@ -392,16 +392,24 @@ export interface ImpactSummary {
 
 /**
  * The git state of the working tree a run read (D346). `changedFiles` is a count, never a list of names. `dirty: null` with
- * `changedFiles: null`: the commit was read, the uncommitted changes were not (git was too slow, or failed).
+ * `changedFiles: null`: the commit was read, the uncommitted changes were not (git was too slow, or failed). `notCompared`: how many
+ * git-lfs files (`filter=lfs`) read modified in the work tree and were not compared, so are not in `changedFiles` (D346 (6));
+ * absent when there are none, and set only with `dirty` true or with `dirty` null and the reason `filters`.
  */
 export interface RunGit {
   commit: string;
   branch: string | null;
   dirty: boolean | null;
   changedFiles: number | null;
+  notCompared?: number;
 }
-/** Why something about the git state is not known (`ReportMeta.gitReason`). */
-export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error'] as const;
+/**
+ * Why something about the git state is not known (`ReportMeta.gitReason`). `index-flags`: an entry of the index is marked
+ * assume-unchanged or skip-worktree and its file is there, so `status` cannot say whether the file was edited (D346 (3a)).
+ * `filters`: every file that reads modified in the work tree is a git-lfs file (`filter=lfs`), and with every filter off such a
+ * file cannot be compared with what git stored (D346 (6)).
+ */
+export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error', 'index-flags', 'filters'] as const;
 export type GitReason = (typeof GIT_REASONS)[number];
 
 export interface ReportMeta {

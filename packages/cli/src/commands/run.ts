@@ -164,6 +164,7 @@ export async function prepareRun(options: RunOptions, io: Io, session?: Session)
         runsDir: config.runsDir,
         ignore: config.impact.ignore,
         global: config.impact.global,
+        notComparedHint: 'run without --changed to test every spec',
       });
       // No spec and no new page in the diff: the check has nothing to do, and a failing first pull request would
       // only teach the user to switch it off. A new page falls through to the drafting path (a draft is not a gate).

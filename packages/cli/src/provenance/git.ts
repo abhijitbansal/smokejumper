@@ -1,11 +1,13 @@
 // What a run records of the git working tree it was started in (D346): the commit, the branch, and how many files are
-// not committed. The folder may be somebody else's repository, so git starts with no command from its config, no index
-// write, no pager and no transport; git is trusted, and so are the user's own global and system config.
-import { execFile, type ChildProcess } from 'node:child_process';
+// not committed. The folder may be somebody else's repository, so git starts with no command named by any config (no file
+// system monitor, hook or filter), no index write, no pager and no transport. Git is resolved once to an absolute path, never from
+// the current folder or the project folder; `PATH` belongs to the caller, and the filter on it is a precaution, not a boundary (D346 (5a)).
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { capText, type GitReason, type RunGit } from '@smokejumper/core';
-import { GIT_GUARDS, gitEnvFor } from '../git-env';
+import { FILTER_ATTR_ARGS, FILTER_LIST_ARGS, filterNamesOf, filterOffFlags, findGit, GIT_GUARDS, gitEnvFor, lfsPathsOf, regularFilesIn } from '@smokejumper/spec';
 import { plainLine } from '../text';
 
 /** The most time a call that only reads a name or a hash is given: the run is waiting for it. */
@@ -16,9 +18,11 @@ const MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 /** The characters of a branch name kept in front of the note `capText` adds. */
 const BRANCH_CHARS = 200;
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-/** `filter.<name>.clean` and the three other keys that make git start a command to compare a file. */
-const FILTER_KEY = /^filter\.(.*)\.(?:clean|smudge|process|required)$/s;
 
+/**
+ * What a run read of git. `git.notCompared` is how many git-lfs files read modified in the work tree and were not counted, because
+ * with every filter off they cannot be compared (D346 (6)); it is part of `git`, so the report keeps it too.
+ */
 export type GitRead = { git: RunGit; reason?: GitReason } | { git: null; reason: GitReason };
 
 export interface ReadRunGitOptions {
@@ -36,7 +40,7 @@ type Call = { kind: 'ok'; stdout: string } | { kind: 'timeout' } | { kind: 'no-g
  * exits but leaves a child (a file system monitor) holding the output pipe, `execFile` alone gave an empty answer that read as
  * `not-a-repo`; the timer of its own says `timeout`.
  */
-function callGit(cwd: string, env: Record<string, string | undefined>, args: string[], timeoutMs: number): Promise<Call> {
+function callGit(gitPath: string, cwd: string, env: Record<string, string | undefined>, args: string[], timeoutMs: number, input?: string): Promise<Call> {
   return new Promise((done) => {
     let settled = false;
     const settle = (call: Call): void => {
@@ -50,7 +54,7 @@ function callGit(cwd: string, env: Record<string, string | undefined>, args: str
       settle({ kind: 'timeout' });
     }, timeoutMs);
     const child: ChildProcess = execFile(
-      'git',
+      gitPath,
       [...GIT_GUARDS, ...args],
       { cwd, env, timeout: timeoutMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: MAX_OUTPUT_BYTES, encoding: 'utf8' },
       (error, stdout) => {
@@ -62,6 +66,9 @@ function callGit(cwd: string, env: Record<string, string | undefined>, args: str
         settle({ kind: 'failed', code });
       },
     );
+    // a git that exits before it reads its input fails in the callback above; the broken pipe is not a second failure
+    child.stdin?.on('error', () => undefined);
+    child.stdin?.end(input);
   });
 }
 
@@ -97,38 +104,29 @@ function relativeInside(folder: string, path: string): string | null {
   return rel;
 }
 
-/** The `-c` flags that switch off every filter command of the repository, or null when a name cannot be passed with `-c`. */
-function filterOffFlags(names: readonly string[]): string[] | null {
-  if (names.some((name) => name.includes('=') || name.includes('\n'))) return null;
-  return names.flatMap((name) => [
-    '-c',
-    `filter.${name}.clean=`,
-    '-c',
-    `filter.${name}.smudge=`,
-    '-c',
-    `filter.${name}.process=`,
-    '-c',
-    `filter.${name}.required=false`,
-  ]);
-}
-
 /**
  * The commit, the branch and the number of uncommitted files of the work tree that holds `cwd`, in at most
- * 2 + 2 + 5 seconds. It never throws: what could not be read is a `reason`. The commit outlives a failed dirty read.
+ * 2 + 2 + 5 seconds, and 2 more when a modified file must have its filter attribute read. It never throws: what could not be read
+ * is a `reason`. The commit outlives a failed dirty read.
  */
 export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<GitRead> {
-  const env = gitEnvFor(opts.env);
+  const env = gitEnvFor(opts.env, cwd);
   const readMs = opts.timeoutMs ?? READ_TIMEOUT_MS;
   const statusMs = opts.statusTimeoutMs ?? STATUS_TIMEOUT_MS;
-  const call = (args: string[], ms = readMs): Promise<Call> => callGit(cwd, env, args, ms);
+  // git is started by an absolute path, never by the bare name: a program named git in `cwd` must not run (D346 (5a))
+  const gitPath = findGit(env, cwd);
+  if (gitPath === null) return nothing('no-git');
+  const call = (args: string[], ms = readMs): Promise<Call> => callGit(gitPath, cwd, env, args, ms);
 
   const inside = await call(['rev-parse', '--is-inside-work-tree']);
   if (inside.kind !== 'ok' || inside.stdout.trim() !== 'true') return nothing(reasonOfSilence(inside, 'not-a-repo') ?? 'not-a-repo');
 
-  const [head, branchCall, filters] = await Promise.all([
+  const [head, branchCall, filters, topCall, sparseCall] = await Promise.all([
     call(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']),
     call(['symbolic-ref', '--quiet', '--short', 'HEAD']),
-    call(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$']),
+    call([...FILTER_LIST_ARGS]),
+    call(['rev-parse', '--show-toplevel']),
+    call(['config', '--bool', 'core.sparseCheckout']),
   ]);
   const noHead = reasonOfSilence(head, 'no-commit');
   if (noHead !== null || head.kind !== 'ok') return nothing(noHead ?? 'error');
@@ -143,49 +141,168 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   let names: string[] = [];
   if (filters.kind === 'timeout') return unknown('timeout');
   if (filters.kind === 'ok') {
-    names = [...new Set(filters.stdout.split('\0').flatMap((key) => FILTER_KEY.exec(key)?.[1] ?? []))];
+    names = filterNamesOf(filters.stdout);
   } else if (filters.kind !== 'failed' || filters.code !== 1) {
     return unknown('error');
   }
   const off = filterOffFlags(names);
   if (off === null) return unknown('error');
+  if (topCall.kind !== 'ok' || topCall.stdout.replace(/\n$/, '') === '') return unknown(reasonOfSilence(topCall, 'error') ?? 'error');
+  const top = topCall.stdout.replace(/\n$/, '');
+  // exit 1 is "not set": not a sparse checkout
+  if (sparseCall.kind === 'timeout') return unknown('timeout');
+  if (sparseCall.kind !== 'ok' && !(sparseCall.kind === 'failed' && sparseCall.code === 1)) return unknown('error');
+  const sparse = sparseCall.kind === 'ok' && sparseCall.stdout.trim() === 'true';
 
   const ignored = (await Promise.all((opts.ignore ?? []).map((entry) => insidePath(cwd, entry)))).filter((p): p is string => p !== null);
-  const counted = await countUncommitted((args) => call(args, statusMs), off, ignored);
-  if (typeof counted !== 'number') return unknown(counted);
-  return { git: { commit, branch, dirty: counted > 0, changedFiles: counted } };
+  const counted = await countUncommitted(
+    (args) => call(args, statusMs),
+    () => scanIndexFlags(gitPath, cwd, env, top, sparse, statusMs),
+    // `status` gives paths relative to the top of the work tree, and check-attr reads them relative to where it starts; only a
+    // regular file goes through a filter, so a link or a submodule is not asked about, and counts
+    (paths) => {
+      const files = regularFilesIn(top, paths);
+      if (files.length === 0) return Promise.resolve<Call>({ kind: 'ok', stdout: '' });
+      return callGit(gitPath, top, env, [...off, ...FILTER_ATTR_ARGS], readMs, `${files.join('\0')}\0`);
+    },
+    off,
+    ignored,
+  );
+  if (typeof counted === 'string') return unknown(counted);
+  const notCompared = counted.notCompared > 0 ? { notCompared: counted.notCompared } : {};
+  // every file that reads modified is a git-lfs file: whether the tree is dirty is not known
+  if (counted.changed === 0 && counted.notCompared > 0) return { git: { commit, branch, dirty: null, changedFiles: null, ...notCompared }, reason: 'filters' };
+  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed, ...notCompared } };
+}
+
+type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
+
+/** The tag `ls-files -v` gives an entry that is skip-worktree (`S`), or assume-unchanged (the tag in lower case: `h`, `s`, `m`, ...). */
+const SKIP_WORKTREE_TAG = 0x53;
+const isFlaggedTag = (tag: number | undefined): boolean => tag === SKIP_WORKTREE_TAG || (tag !== undefined && tag >= 0x61 && tag <= 0x7a);
+
+/**
+ * Whether the index has an entry marked assume-unchanged or skip-worktree that hides an edit or a deletion: `status` does not look at
+ * such a file, so a change of it reads as a clean tree (D346 (3a)). `ls-files -v -z` lists the whole index, so it is read as it comes
+ * and each record is looked at once, and not collected: a call may answer with 8 MiB, and an index of 200,000 files is more than that.
+ * Only a skip-worktree entry whose file is gone, in a sparse checkout (`sparse`: `core.sparseCheckout`), is not a hidden change.
+ * The path is the bytes git wrote, so a name that is not UTF-8 is still found. It stops at the first hidden file, and settles at its
+ * own timeout like every call.
+ */
+function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string | undefined>, top: string, sparse: boolean, timeoutMs: number): Promise<Scan> {
+  return new Promise((done) => {
+    let settled = false;
+    let rest: Buffer = Buffer.alloc(0);
+    const prefix = Buffer.from(`${top}/`);
+    const settle = (scan: Scan): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(scan);
+    };
+    const child = spawn(gitPath, [...GIT_GUARDS, 'ls-files', '-v', '-z', '--full-name', '--', ':/'], { cwd, env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      settle({ kind: 'timeout' });
+    }, timeoutMs);
+    /**
+     * `<tag> <path>`: whether the entry hides something from `status`. A lower-case tag (assume-unchanged) does, whether its file is
+     * there or not: git never removes such a file, and does not report a deletion of it. An `S` entry does when its file is there (any
+     * kind of file: a link is a file that is there), and when its file is gone unless this is a sparse checkout, where git removes the
+     * files outside the cone. Only ENOENT and ENOTDIR mean gone: a file that cannot be looked at is not taken for gone.
+     */
+    const hides = (record: Buffer): boolean => {
+      const tag = record[0];
+      if (!isFlaggedTag(tag) || record[1] !== 0x20) return false;
+      if (tag !== SKIP_WORKTREE_TAG) return true;
+      try {
+        lstatSync(Buffer.concat([prefix, record.subarray(2)]));
+        return true;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        return !(sparse && (code === 'ENOENT' || code === 'ENOTDIR'));
+      }
+    };
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (settled) return;
+      const data = rest.length === 0 ? chunk : Buffer.concat([rest, chunk]);
+      let start = 0;
+      for (let end = data.indexOf(0, start); end !== -1; end = data.indexOf(0, start)) {
+        if (hides(data.subarray(start, end))) {
+          child.kill('SIGKILL');
+          settle({ kind: 'ok', hidden: true });
+          return;
+        }
+        start = end + 1;
+      }
+      rest = Buffer.from(data.subarray(start));
+    });
+    child.on('error', (error) => settle((error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'no-git' } : { kind: 'failed', code: (error as NodeJS.ErrnoException).code }));
+    child.on('close', (code) => settle(code === 0 ? { kind: 'ok', hidden: false } : { kind: 'failed', code }));
+  });
 }
 
 /**
  * How many files are not committed, or why that is not known. The run's own files (`ignored`: the runs folder, the cache) are
  * left out, but only their untracked files: the cache is committed by design, and an edited cache entry changes what a run
  * replays. So one `status` counts everything outside the ignored paths, and a second, at the same time, counts the tracked
- * files inside them (`--untracked-files=no`).
+ * files inside them (`--untracked-files=no`). A third read, at the same time, looks for what the index hides from `status`
+ * (`scanIndexFlags`); a file it hides makes the answer `index-flags`, whatever the count is. Submodules are read with
+ * `--ignore-submodules=dirty`: the commit each one is at counts, and no git is started inside it (D346 (3b)). Every filter is off,
+ * so a git-lfs file (`filter=lfs`) that reads modified in the work tree alone (` M`) cannot be compared: one `check-attr` call
+ * (`attrs`) names those files, which are not counted but returned as `notCompared` (D346 (6)). A file of any other filter is hashed
+ * raw and counts, so a planted filter only adds to the count. A staged change, a deletion, a type change and an untracked file need
+ * no filter, and count.
  */
-async function countUncommitted(call: (args: string[]) => Promise<Call>, off: string[], ignored: string[]): Promise<number | GitReason> {
+async function countUncommitted(
+  call: (args: string[]) => Promise<Call>,
+  scan: () => Promise<Scan>,
+  attrs: (paths: string[]) => Promise<Call>,
+  off: string[],
+  ignored: string[],
+): Promise<{ changed: number; notCompared: number } | GitReason> {
   const statusArgs = (untracked: 'normal' | 'no', pathspecs: string[]): string[] => [
     ...off,
     'status',
     '--porcelain=v1',
     '-z',
     `--untracked-files=${untracked}`,
-    '--ignore-submodules=all',
+    '--ignore-submodules=dirty',
     '--no-renames',
     '--',
     ...pathspecs,
   ];
-  const [outside, insideTracked] = await Promise.all([
+  const [outside, insideTracked, flags] = await Promise.all([
     call(statusArgs('normal', [':/', ...ignored.map((p) => `:(exclude,literal)${p}`)])),
     ignored.length === 0 ? Promise.resolve<Call>({ kind: 'ok', stdout: '' }) : call(statusArgs('no', ignored.map((p) => `:(literal)${p}`))),
+    scan(),
   ]);
-  if (outside.kind === 'timeout' || insideTracked.kind === 'timeout') return 'timeout';
-  if (outside.kind !== 'ok' || insideTracked.kind !== 'ok') return 'error';
-  const records = (stdout: string): number => stdout.split('\0').filter((record) => record !== '').length;
-  return records(outside.stdout) + records(insideTracked.stdout);
+  if (outside.kind === 'timeout' || insideTracked.kind === 'timeout' || flags.kind === 'timeout') return 'timeout';
+  if (outside.kind !== 'ok' || insideTracked.kind !== 'ok' || flags.kind !== 'ok') return 'error';
+  if (flags.hidden) return 'index-flags';
+  // `XY path`: X is the index against HEAD, Y the work tree against the index (`--no-renames`, so one path per record)
+  const records = [...outside.stdout.split('\0'), ...insideTracked.stdout.split('\0')].filter((record) => record !== '');
+  const workTreeOnly = records.filter((record) => record.startsWith(' M ')).map((record) => record.slice(3));
+  if (workTreeOnly.length === 0) return { changed: records.length, notCompared: 0 };
+  const attributes = await attrs(workTreeOnly);
+  if (attributes.kind !== 'ok') return reasonOfSilence(attributes, 'error') ?? 'error';
+  const filtered = new Set(lfsPathsOf(attributes.stdout));
+  const notCompared = workTreeOnly.filter((path) => filtered.has(path)).length;
+  return { changed: records.length - notCompared, notCompared };
 }
 
-/** '3 files are not committed; the report is marked dirty' ('1 file is not committed; ...'); null when not dirty or not known. */
+const files = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * The line a run prints about its work tree: '3 files are not committed; the report is marked dirty' (and '; 2 files use git-lfs
+ * (filter=lfs) and were not compared' when `git.notCompared` files were left out of the count), or, when every modified file was
+ * such a file, '2 files use git-lfs (filter=lfs) and were not compared; the report does not say whether the work tree is dirty'.
+ * Null when there is nothing to say.
+ */
 export function dirtyWarning(git: RunGit | null | undefined): string | null {
+  const notCompared = git?.notCompared ?? 0;
+  const filtered = notCompared > 0 ? `${files(notCompared, 'file uses', 'files use')} git-lfs (filter=lfs) and ${notCompared === 1 ? 'was' : 'were'} not compared` : null;
+  if (git && git.dirty === null && filtered !== null) return `${filtered}; the report does not say whether the work tree is dirty`;
   if (!git || git.dirty !== true || git.changedFiles === null) return null;
-  return `${git.changedFiles} ${git.changedFiles === 1 ? 'file is' : 'files are'} not committed; the report is marked dirty`;
+  return `${files(git.changedFiles, 'file is', 'files are')} not committed; the report is marked dirty${filtered === null ? '' : `; ${filtered}`}`;
 }

@@ -19,7 +19,7 @@ export type LogEvent =
   | { event: 'warning'; text: string }
   | { event: 'error'; text: string }
   | { event: 'result'; verdict: 'PASS' | 'FAIL' | 'INCOMPLETE'; exitCode: number; findings: number; gating: number; report: string; app?: RunApp }
-  | { event: 'truncated'; dropped: number }
+  | { event: 'truncated'; dropped?: number }
   | { event: 'end'; exitCode: number; ms: number; passes: number };
 
 /** The longest a string of a line is, before the cap (`capText`) cuts it and says how much it left out. */
@@ -92,6 +92,8 @@ export function pickEvent(e: LogEvent): LogEvent | null {
           commit: str(git['commit']), branch: typeof git['branch'] === 'string' ? git['branch'] : null,
           dirty: typeof git['dirty'] === 'boolean' ? git['dirty'] : null,
           changedFiles: typeof git['changedFiles'] === 'number' && Number.isFinite(git['changedFiles']) ? git['changedFiles'] : null,
+          // the count of git-lfs files left out of `changedFiles`: a positive whole number, as the report holds it, or absent
+          ...(typeof git['notCompared'] === 'number' && Number.isInteger(git['notCompared']) && git['notCompared'] >= 1 ? { notCompared: git['notCompared'] } : {}),
         },
         ...(f['gitReason'] === undefined ? {} : { gitReason: str(f['gitReason']) as GitReason }),
       };
@@ -127,7 +129,8 @@ export function pickEvent(e: LogEvent): LogEvent | null {
       };
     }
     case 'truncated':
-      return { event: 'truncated', dropped: num(f['dropped']) };
+      // `dropped` is the count of events left out; the marker of a cut that is still going on has none
+      return f['dropped'] === undefined ? { event: 'truncated' } : { event: 'truncated', dropped: num(f['dropped']) };
     case 'end':
       return { event: 'end', exitCode: num(f['exitCode']), ms: num(f['ms']), passes: num(f['passes']) };
     default:

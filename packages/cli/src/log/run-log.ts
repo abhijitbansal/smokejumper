@@ -32,9 +32,17 @@ export const MAX_HELD_EVENTS = 2000;
 export const MAX_HELD_CHARS = 2 * 1024 * 1024;
 /**
  * The most lines written to one file besides the first `result`, `truncated` and `end`; the rest are dropped and counted. One
- * `truncated` line (`dropped: 1`) is written where the first is dropped, and `end` writes the total when it is more than 1.
+ * `truncated` marker (with no `dropped`) is written where the first is dropped, and `end` writes the one total, `dropped: <n>`, before
+ * its own line. A reader that sums the `dropped` of every `truncated` line reads each dropped event once (the lines held before `adopt`
+ * have a `truncated` line of their own, with their own count).
  */
 export const MAX_LOG_EVENTS = 20000;
+/**
+ * The most bytes of the lines counted against `MAX_LOG_EVENTS` (every line but the first `result`, `truncated` and `end`). A line is
+ * up to about 3 KB (500 characters, a C0 control is six bytes in JSON), so 20,000 lines can pass the 16 MiB that `logs show` reads; the
+ * file stops 1 MiB short of that, which is room for the three lines past the budget (each under 10 KB).
+ */
+export const MAX_LOG_FILE_BYTES = 15 * 1024 * 1024;
 
 const INVALID_ID = 'the run id is not valid';
 const FILE_SUFFIX = '.jsonl';
@@ -80,7 +88,11 @@ export function openRunLog(input: {
   let ended = false;
   let warned = false;
   let written = 0;
+  /** the bytes of the lines counted in `written` */
+  let bytes = 0;
   let resultWritten = false;
+  /** the cut has begun (the line cap or the byte bound was passed): every later event is dropped and counted */
+  let capped = false;
   let droppedAfterCap = 0;
   let passes = 0;
 
@@ -130,20 +142,37 @@ export function openRunLog(input: {
     // the log's own `end` and `truncated` and the first `result` go past the cap: one line each, and they say how the run ended
     const isFirstResult = e.event === 'result' && !resultWritten;
     if (isFirstResult) resultWritten = true;
-    if (!isFirstResult && e.event !== 'end' && e.event !== 'truncated') {
-      if (written >= MAX_LOG_EVENTS) {
-        droppedAfterCap += 1;
-        // the mark stands where the cut begins: a run that is killed before `end` still says its file stops short
-        if (droppedAfterCap === 1) writeLine({ event: 'truncated', dropped: 1 }, quiet);
-        return;
-      }
-      written += 1;
+    const pastCap = isFirstResult || e.event === 'end' || e.event === 'truncated';
+    // once one event is dropped every later one is, without a line being made for it: what is kept is a start, without gaps
+    if (!pastCap && (capped || written >= MAX_LOG_EVENTS)) {
+      drop(quiet);
+      return;
     }
     try {
-      write(fd, logLine(e, input.now(), secrets));
+      const text = logLine(e, input.now(), secrets);
+      if (!pastCap) {
+        const size = Buffer.byteLength(text);
+        // the reader refuses a file over its own bound: a line that would pass the writer's bound is dropped like one past the line cap
+        if (bytes + size > MAX_LOG_FILE_BYTES) {
+          drop(quiet);
+          return;
+        }
+        written += 1;
+        bytes += size;
+      }
+      write(fd, text);
     } catch (err) {
       fail(errorCode(err), quiet);
     }
+  }
+
+  /** One event is left out. The first writes the marker, with no count: the total is not known yet, and `end` writes it once. */
+  function drop(quiet: boolean): void {
+    droppedAfterCap += 1;
+    if (capped) return;
+    capped = true;
+    // the mark stands where the cut begins: a run that is killed before `end` still says its file stops short
+    writeLine({ event: 'truncated' }, quiet);
   }
 
   /**
@@ -268,8 +297,8 @@ export function openRunLog(input: {
         }
         // a log first opened here warns when it cannot be opened; one that was already open does not say a word
         if (!wasOpen && !open(input.newId, true)) return;
-        // the mark written where the cut began says 1: this one is the total
-        if (droppedAfterCap > 1) writeLine({ event: 'truncated', dropped: droppedAfterCap }, true);
+        // the mark written where the cut began has no count: this line is the one total
+        if (droppedAfterCap > 0) writeLine({ event: 'truncated', dropped: droppedAfterCap }, true);
         writeLine({ event: 'end', exitCode, ms: Math.max(0, input.now() - startMs), passes }, true);
         closeQuietly();
         if (!off && input.dir !== null) pruneLogs(input.dir, keep, input.now());
