@@ -32,6 +32,20 @@ const projectWith = (extra: object) =>
 /** a log folder that does not exist yet: a command that writes nothing leaves it missing */
 const missingLogDir = async (): Promise<string> => join(await makeTempDir('sj-wiring-'), 'logs');
 
+/** a plan pack that names the project, so `plan --ingest` gets as far as its config; `configPath` of another project makes the ingest refuse it */
+async function packFor(cwd: string, configPath = join(cwd, 'smokejumper.config.mjs')): Promise<string> {
+  const planDir = join(cwd, '.smokejumper', 'runs', '20261211-090000-abcd', 'plan');
+  await mkdir(planDir, { recursive: true });
+  const answerPath = join(planDir, 'answer.json');
+  const pack: PlanPack = {
+    schemaVersion: 1, runDir: join(planDir, '..'), configPath, specsDir: join(cwd, 'smokejumper', 'specs'),
+    baseURL: 'http://localhost:3000', routes: [], answerPath, ingestCommand: `smokejumper plan --ingest '${answerPath}'`,
+  };
+  await writeFile(join(planDir, 'pack.json'), JSON.stringify(pack));
+  await writeFile(answerPath, JSON.stringify({ drafter: { model: 'm', harness: 'h' }, drafts: [] }));
+  return answerPath;
+}
+
 describe('logs.keep 0 on an exit before the run folder (D344)', () => {
   // each of these reads the config, then exits 2 before `buildRunReport`
   it.each([
@@ -79,25 +93,64 @@ describe('logs.keep 0 on an exit before the run folder (D344)', () => {
   });
 });
 
+// The commands below pass their session on to a function whose `session` is optional: drop it at the call and the code still builds,
+// the config reaches no log, and `logs.keep` is ignored. Each row goes through `runCli`, so the call site is what it pins.
+describe('every command that reads the config gives it its session, at the call (D344)', () => {
+  const ROWS: Array<[string, (cwd: string) => Promise<string[]>, string]> = [
+    ['plan', async () => ['plan'], 'give a route or URL to plan'],
+    ['plan --ingest', async (cwd) => ['plan', '--ingest', await packFor(cwd, join(cwd, 'elsewhere.config.mjs'))], 'this pack was built for'],
+    ['auth login', async () => ['auth', 'login', 'nope'], 'unknown auth state "nope"'],
+    ['auth from-chrome', async () => ['auth', 'from-chrome', 'nope'], 'unknown auth state "nope"'],
+    ['baseline --spec', async () => ['baseline', '--spec', 'nope'], 'matches no spec'],
+  ];
+
+  it.each(ROWS)('%s makes no log folder and no file with keep 0', async (_name, argvOf, message) => {
+    const logDir = await missingLogDir();
+    const cwd = await projectWith({ logs: { keep: 0 } });
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: logDir });
+
+    expect(await runCli(await argvOf(cwd), f.io)).toBe(2);
+
+    expect(f.stderr()).toContain(message);
+    expect(f.stderr()).not.toContain('run log is off');
+    expect(existsSync(logDir)).toBe(false);
+  });
+
+  it.each(ROWS)('control: %s writes one log with the default keep', async (_name, argvOf, message) => {
+    const logDir = await missingLogDir();
+    const cwd = await projectWith({});
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: logDir });
+
+    expect(await runCli(await argvOf(cwd), f.io)).toBe(2);
+
+    expect(f.stderr()).toContain(message);
+    expect(linesOf(logDir).lines.map((l) => l['event'])).toEqual(['start', 'error', 'end']);
+  });
+
+  // `baseline --crawl` of another site stops at `prepareCrawl`'s result with no browser; the origin of the crawl URL is in its notice and
+  // its error line, so a header value that is the host name shows whether the config reached the log. The default keep applies to it.
+  it('baseline --crawl keeps a config header value out of the log', async () => {
+    const SECRET = 'secret-host.example';
+    const logDir = await missingLogDir();
+    const f = fakeIo(await projectWith({ http: { headers: { 'x-preview': SECRET } } }), { SMOKEJUMPER_LOG_DIR: logDir });
+
+    expect(await runCli(['baseline', '--crawl', `http://${SECRET}:3001/`], f.io)).toBe(2);
+
+    // the terminal gets the value (control: the lines do quote it) and the file does not
+    expect(f.stderr()).toContain(`${SECRET}:3001 is not this project's baseURL`);
+    expect(f.stderr()).toContain("would record another site's findings");
+    const { lines } = linesOf(logDir);
+    expect(lines.map((l) => l['event'])).toEqual(['start', 'error', 'end']);
+    expect(JSON.stringify(lines)).not.toContain(SECRET);
+    expect(lines.find((l) => l['event'] === 'error')?.['text']).toContain("would record another site's findings");
+  });
+});
+
 // A command hands its config to the log, so a value of it that an error line quotes later is kept out of the file. `session.test.ts`
 // pins that the log removes what it is given; this pins that each entry point that reads a config gives it.
 describe('each command that reads the config hands its secrets to the log (D344)', () => {
   const CONFIG_SECRET = 'config-header-value-4711';
   const ENV_SECRET = 'env-header-value-0815';
-
-  /** a plan pack that names the project, so `plan --ingest` gets as far as its config */
-  async function packFor(cwd: string): Promise<string> {
-    const planDir = join(cwd, '.smokejumper', 'runs', '20261211-090000-abcd', 'plan');
-    await mkdir(planDir, { recursive: true });
-    const answerPath = join(planDir, 'answer.json');
-    const pack: PlanPack = {
-      schemaVersion: 1, runDir: join(planDir, '..'), configPath: join(cwd, 'smokejumper.config.mjs'), specsDir: join(cwd, 'smokejumper', 'specs'),
-      baseURL: 'http://localhost:3000', routes: [], answerPath, ingestCommand: `smokejumper plan --ingest '${answerPath}'`,
-    };
-    await writeFile(join(planDir, 'pack.json'), JSON.stringify(pack));
-    await writeFile(answerPath, JSON.stringify({ drafter: { model: 'm', harness: 'h' }, drafts: [] }));
-    return answerPath;
-  }
 
   /** the one log file of `enter`, which then prints an error line that quotes both values, as an upstream error that echoes a header would */
   async function logOf(enter: (session: Session, cwd: string) => Promise<unknown>): Promise<string> {
