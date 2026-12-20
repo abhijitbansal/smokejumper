@@ -23,7 +23,7 @@ import { pageKey } from './page-key';
 import { pageLimitSentence } from './page-limit';
 import { redactText } from './redact';
 import { mergePassWarnings, STALL_WARNING_PREFIX, type PassWarning } from './pass-warnings';
-import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatus, LinkStatusCache, PageResult, RunDeps, RunOutcome, RunPlan } from './types';
+import type { Evidence, FlowResult, JudgeInput, Judgment, LinkStatus, LinkStatusCache, PageResult, RunDeps, RunEvent, RunOutcome, RunPlan } from './types';
 
 /** How many times a crawl start URL may change origin (scheme or `www.`) before the crawl refuses it (D179). */
 const MAX_ORIGIN_MOVES = 3;
@@ -240,11 +240,30 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   // they happen; the warning of a stalled page goes through `deps.log.warn`.
   let scheduled = 0;
   let finished = 0;
-  const reportProgress = (label: string, outcome: { findings: number; warnings: string[]; startedAt: number } | 'skipped'): void => {
+  // Beside each line, `deps.onEvent` gets a typed event (D341). The strings stay the log's own; a listener that throws is ignored.
+  const emit = (event: RunEvent): void => {
+    try {
+      deps.onEvent?.(event);
+    } catch {
+      // a listener never stops a run
+    }
+  };
+  interface PassId {
+    label: string;
+    route: string;
+    /** Redacted. */
+    url: string;
+    width: number;
+    kind: 'page' | 'flows';
+  }
+  const startPass = (pass: PassId): void => emit({ type: 'pass-start', ...pass, scheduled });
+  const reportProgress = (pass: PassId, outcome: { findings: Array<{ checkId: string }>; warnings: string[]; startedAt: number } | 'skipped'): void => {
+    const { label } = pass;
     finished++;
     const counter = `[${finished}/${scheduled}] ${label}`;
     if (outcome === 'skipped') {
       deps.log.info(`${counter} skipped (time budget)`);
+      emit({ type: 'pass-end', ...pass, outcome: 'skipped', findings: 0, durationMs: 0, finished, scheduled });
       return;
     }
     // a page that stalled makes the run exit 3: its warning shows without `--verbose` (D291)
@@ -252,8 +271,11 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (w.startsWith(STALL_WARNING_PREFIX)) deps.log.warn(`${label}: ${w}`);
       else deps.log.debug(`${label}: ${w}`);
     }
-    const seconds = ((Date.now() - outcome.startedAt) / 1000).toFixed(1);
-    deps.log.info(`${counter} ${outcome.findings} ${outcome.findings === 1 ? 'finding' : 'findings'} ${seconds}s`);
+    const count = outcome.findings.length;
+    const elapsed = Date.now() - outcome.startedAt;
+    deps.log.info(`${counter} ${count} ${count === 1 ? 'finding' : 'findings'} ${(elapsed / 1000).toFixed(1)}s`);
+    const passOutcome = outcome.findings.some((f) => f.checkId === 'page') ? 'not-loaded' : count > 0 ? 'findings' : 'ok';
+    emit({ type: 'pass-end', ...pass, outcome: passOutcome, findings: count, durationMs: elapsed, finished, scheduled });
   };
 
   /**
@@ -268,13 +290,14 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
 
   /** `links` are the page's same-origin links when the job discovers; `guarded` is true when the pass carried credentials. */
   async function runJob(job: Job): Promise<{ links: string[]; guarded: boolean }> {
-    const label = passLabel(job);
+    const id: PassId = { label: passLabel(job), route: job.route, url: redactText(job.url), width: job.width, kind: 'page' };
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route: job.route, url: job.url, viewport: job.width, kind: 'page', status: null, durationMs: 0, metrics: {}, skipped: 'time', ...(job.spec ? { specId: job.spec.id } : {}) });
-      reportProgress(label, 'skipped');
+      reportProgress(id, 'skipped');
       return { links: [], guarded: false };
     }
+    startPass(id);
     const startedAt = Date.now();
     const authName = job.spec?.frontmatter.auth ?? plan.crawl?.auth;
     const { links } = await authFor(authName);
@@ -338,7 +361,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       }
       findings.push(out);
     }
-    reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
+    reportProgress(id, { findings: result.findings, warnings: result.warnings, startedAt });
     // a link an exclude glob dropped never reaches admission: a crawl names it here (D304)
     if (job.discover) for (const p of result.excludedPaths ?? []) excludedByAdmission.add(p);
     return { links: job.discover ? result.links : [], guarded: storageState !== undefined || sendsAccessTo(job.url) };
@@ -347,13 +370,14 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   async function runFlowJob(spec: Spec, width: number, key: string): Promise<void> {
     const route = spec.frontmatter.route;
     const url = resolveSpecUrl(plan.baseURL, spec.frontmatter.url ?? route);
-    const label = `${route}@${width}:flows`;
+    const id: PassId = { label: `${route}@${width}:flows`, route, url: redactText(url), width, kind: 'flows' };
     if (Date.now() >= plan.deadline) {
       budgetExhausted = true;
       pages.push({ route, url, viewport: width, specId: spec.id, kind: 'flows', status: null, durationMs: 0, metrics: {}, skipped: 'time' });
-      reportProgress(label, 'skipped');
+      reportProgress(id, 'skipped');
       return;
     }
+    startPass(id);
     const startedAt = Date.now();
     const authName = spec.frontmatter.auth;
     const { links } = await authFor(authName);
@@ -398,7 +422,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       if (line !== undefined) evidence.specLine = line;
       findings.push({ ...f, evidence });
     }
-    reportProgress(label, { findings: result.findings.length, warnings: result.warnings, startedAt });
+    reportProgress(id, { findings: result.findings, warnings: result.warnings, startedAt });
   }
 
   /**
@@ -718,6 +742,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
       while (frontier.length > 0) {
         round++;
         deps.log.info(`round ${round}: ${frontier.length} new ${frontier.length === 1 ? 'page' : 'pages'}`);
+        emit({ type: 'round', round, pages: frontier.length });
         // each link found this round, and whether a page that carried credentials linked to it
         const discovered = new Map<string, boolean>();
         const jobs: Job[] = frontier.flatMap((url) => {

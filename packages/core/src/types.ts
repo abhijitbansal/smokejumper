@@ -252,6 +252,28 @@ export interface RunPlan {
   /** Config `checks.security.rules`. Absent means every rule is on. */
   security?: SecurityContext;
 }
+/**
+ * What a run reports as it goes, beside the progress lines (D341). `label` is the label of the progress line; `url` is
+ * redacted like every URL in the report. An event holds labels, redacted URLs, counts and times, never the message of a finding.
+ */
+export type RunEvent =
+  | { type: 'round'; round: number; pages: number }
+  | { type: 'pass-start'; label: string; route: string; url: string; width: number; kind: 'page' | 'flows'; scheduled: number }
+  | {
+      type: 'pass-end';
+      label: string;
+      route: string;
+      url: string;
+      width: number;
+      kind: 'page' | 'flows';
+      /** `skipped`: the time budget ran out before the pass began; `not-loaded`: the pass has a finding of check `page`. */
+      outcome: 'ok' | 'findings' | 'not-loaded' | 'skipped';
+      findings: number;
+      durationMs: number;
+      finished: number;
+      scheduled: number;
+    };
+
 export interface RunDeps {
   checks: CheckPlugin[];
   browser?: Browser;
@@ -261,6 +283,8 @@ export interface RunDeps {
   /** Save the judge's input for specs with invariants when no model verdict is made (`judgeInputs`, D236); off for `--no-judge`. */
   captureJudgeInputs?: boolean;
   log: Logger;
+  /** Called with each `RunEvent`. A listener that throws is ignored: it never stops a run (D341). */
+  onEvent?: (event: RunEvent) => void;
 }
 export interface PageResult {
   route: string;
