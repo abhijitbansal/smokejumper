@@ -704,6 +704,9 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
   let stamp = 0;
 
   /** A new time stamp on a file, with the content unchanged. */
+  /** A time stamp long before any commit of these tests: a file given it differs in stat from its index entry and is never racily clean. */
+  const OLD_TIME = new Date(1_000_000_000_000);
+
   async function touch(file: string): Promise<void> {
     stamp += 1;
     const time = new Date(1_900_000_000_000 + stamp * 60_000);
@@ -909,11 +912,11 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     const head = gitUnder(homeEnv(home), repo, 'rev-parse', 'HEAD').trim();
     await rm(join(repo, 'l.bin'));
     await symlink('elsewhere.bin', join(repo, 'l.bin'));
+    // an old time stamp: a.bin never reads racily clean, git sees a new stat and hashes it raw, so it reads modified (the filter is
+    // off) and, as an lfs file, is not compared, every time; the link is the one counted change
+    await utimes(join(repo, 'a.bin'), OLD_TIME, OLD_TIME);
 
-    // a.bin, written in the second of the commit, may be read again by git (racily clean): it is not compared either way, so
-    // `notCompared` may or may not be there; the link is the one counted change
-    const read = await readRunGit(repo, { env: readEnv });
-    expect(read.git).toMatchObject({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1, notCompared: 1 } });
   });
 
   it('a submodule the filter pattern matches, checked out at another commit and not staged, is counted: git applies no filter to it', async () => {
@@ -929,10 +932,11 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     const head = gitUnder(homeEnv(home), repo, 'rev-parse', 'HEAD').trim();
     writeFiles(repo, { 'sub.bin/g.txt': 'two\n' });
     commitAll(join(repo, 'sub.bin'), 'next');
+    // as above: with `* filter=lfs` every file committed through the filter (a.bin, .gitattributes, .gitmodules) reads modified once
+    // it is given an old time stamp, and as an lfs file is not compared, every time; the submodule is the one counted change
+    for (const file of ['a.bin', '.gitattributes', '.gitmodules']) await utimes(join(repo, file), OLD_TIME, OLD_TIME);
 
-    // as above, a racily clean file is not compared either way (so `notCompared` may be there); the submodule is the one counted change
-    const read = await readRunGit(repo, { env: readEnv });
-    expect(read.git).toMatchObject({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1, notCompared: 3 } });
   });
 
   it('reads from a subfolder: the paths status gives are compared at the top of the work tree', async () => {
