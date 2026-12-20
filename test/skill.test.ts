@@ -954,7 +954,14 @@ describe('the skill defines public, asks before a signed-in crawl and limits wha
   const qaChange = read('references/qa-change.md');
   const everyFile = (): string[] => readdirSync(skillDir, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.md')).sort();
   const all = everyFile().map(read).join('\n');
-  const section = (text: string, from: string, to: string): string => text.slice(text.indexOf(from), text.indexOf(to, text.indexOf(from) + 1));
+  // a missing marker is a failure: with indexOf -1 the slice would run to the end of the file and match text of any later section
+  const section = (text: string, from: string, to: string): string => {
+    const start = text.indexOf(from);
+    expect(start, `start marker not found: ${JSON.stringify(from)}`).toBeGreaterThan(-1);
+    const end = text.indexOf(to, start + 1);
+    expect(end, `end marker not found after the start: ${JSON.stringify(to)}`).toBeGreaterThan(-1);
+    return text.slice(start, end);
+  };
 
   describe('F4: what counts as public', () => {
     const definition = (): string => section(skill, '**What counts as public.**', '**What counts as the yes.**');
