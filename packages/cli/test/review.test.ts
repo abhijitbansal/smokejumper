@@ -2,7 +2,7 @@ import { copyFile, lstat, mkdir, readdir, readFile, rm, symlink, writeFile } fro
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
-import { renderMarkdown, REVIEW_END, REVIEW_START } from '@smokejumper/report';
+import { COPY, renderMarkdown, REVIEW_END, REVIEW_START } from '@smokejumper/report';
 import { applyEnvHeaders, ConfigError, resolveConfig } from '@smokejumper/spec';
 import { tab, textOf } from '../../report/test/helpers';
 import { runCli } from '../src/program';
@@ -1250,6 +1250,20 @@ describe('review --not-run records why no AI review ran (D315)', () => {
     expect(await readdir(dir)).not.toContain('review');
     // the page was rendered again: the placeholder the fixture wrote is gone
     expect(await readFile(join(dir, 'report.html'), 'utf8')).not.toBe('<html></html>');
+  });
+
+  it('the page it renders has the Performance section for the previous run: a run inside the runs directory with no earlier one says so, one outside says that (D337)', async () => {
+    const { cwd, dir } = await notRunProject();
+    await review(cwd, [dir, '--not-run', 'declined']);
+    const inside = await readFile(join(dir, 'report.html'), 'utf8');
+    expect(inside).toContain('data-part="perf-previous-none"');
+    expect(inside).toContain(COPY.performance.previousNone['no-earlier-run']);
+    // the same run copied to a folder that is not `<runsDir>/<id>`
+    const outsideDir = join(cwd, 'elsewhere');
+    await mkdir(outsideDir);
+    await writeFile(join(outsideDir, 'report.json'), await readFile(join(dir, 'report.json'), 'utf8'));
+    await review(cwd, [outsideDir, '--not-run', 'declined']);
+    expect(await readFile(join(outsideDir, 'report.html'), 'utf8')).toContain(COPY.performance.previousNone['outside-runs-dir']);
   });
 
   it('--not-run splices its line into summary.md after the summary sentence, and a second one replaces it (D317)', async () => {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Finding, Report } from '@smokejumper/core';
-import type { ReportExtras, RouteSpecFacts } from '@smokejumper/report';
+import type { PreviousRun, ReportExtras, RouteSpecFacts } from '@smokejumper/report';
 import { catchAllReport } from './report-fixture';
 
 /** The reference reports (D321): four files copied from real runs of `fixtures/buggy-shop`, and two built in code. */
@@ -34,6 +34,38 @@ const IMG = ['<img src=x ', 'onerror=alert(1)>'].join('');
 const JS_URL = ['javascript', ':alert(1)'].join('');
 const DATA_PATH = ['data:image/svg+xml', ',<svg onload=alert(1)>'].join('');
 const HOSTILE_BRANCH = ['<img src=x ', 'onerror=1>'].join('');
+
+/** The run the reference reports were "compared with" (D337): a real-looking ref, written out so the page holds the section without a second run on disk. */
+export const REFERENCE_PREVIOUS_REF = '20261218-120000-reference-c3d4';
+const REFERENCE_PREVIOUS_STARTED = '2026-12-18T12:00:00.000Z';
+
+/** Two worse pages of the buggy-shop run, one by LCP and one by size and LCP, and a count of the rest. */
+function buggyShopPrevious(): PreviousRun {
+  return {
+    ref: REFERENCE_PREVIOUS_REF, startedAt: REFERENCE_PREVIOUS_STARTED, how: 'command-and-base-url', compared: 54, worseTotal: 2, newPages: 1, gonePages: 0,
+    worse: [
+      { route: '/checkout', path: '/checkout', viewport: 375, lcpMs: { current: 2100, previous: 1500, delta: 600 }, transferBytes: null, flags: ['regression-lcp'] },
+      {
+        route: '/cart', path: '/cart', viewport: 1440, lcpMs: { current: 3100, previous: 2000, delta: 1100 },
+        transferBytes: { current: 1_468_006, previous: 1_078_886, delta: 389_120 }, flags: ['regression-lcp', 'regression-transfer'],
+      },
+    ],
+  };
+}
+
+/** The catch-all one: its one route, with markup in the path of a page (a stored report is input). */
+function catchAllPrevious(): PreviousRun {
+  return {
+    ref: REFERENCE_PREVIOUS_REF, startedAt: REFERENCE_PREVIOUS_STARTED, how: 'group', compared: 118, worseTotal: 2, newPages: 2, gonePages: 1,
+    worse: [
+      { route: CATCH_ALL_ROUTE, path: `/p/${IMG}`, viewport: 375, lcpMs: { current: 4200, previous: 2500, delta: 1700 }, transferBytes: null, flags: ['regression-lcp'] },
+      {
+        route: CATCH_ALL_ROUTE, path: '/p/007', viewport: 1440, lcpMs: null,
+        transferBytes: { current: 3_145_728, previous: 1_048_576, delta: 2_097_152 }, flags: ['regression-transfer'],
+      },
+    ],
+  };
+}
 
 function readJson<T>(file: string): T {
   return JSON.parse(readFileSync(join(REFERENCE_DIR, file), 'utf8')) as T;
@@ -180,7 +212,7 @@ function catchAll(): { report: Report; extras: ReportExtras } {
       run: { ...base.run, git: null, gitReason: 'not-a-repo', app: { version: '2.14.0', source: 'ai' } },
       review: catchAllReview(),
     },
-    extras: catchAllExtras(),
+    extras: { ...catchAllExtras(), previous: catchAllPrevious() },
   };
 }
 
@@ -209,9 +241,10 @@ function catchAll4Widths(): { report: Report; extras: ReportExtras } {
 export function referenceReport(name: ReferenceName): { report: Report; extras: ReportExtras } {
   switch (name) {
     case 'buggy-shop':
-      return { report: readJson<Report>('buggy-shop.report.json'), extras: readJson<ReportExtras>('buggy-shop.extras.json') };
+      // the committed extras file has no `previous`: it is made from a run on disk, so the reference adds one here
+      return { report: readJson<Report>('buggy-shop.report.json'), extras: { ...readJson<ReportExtras>('buggy-shop.extras.json'), previous: buggyShopPrevious() } };
     case 'buggy-shop-pass':
-      return { report: readJson<Report>('buggy-shop-pass.report.json'), extras: readJson<ReportExtras>('buggy-shop.extras.json') };
+      return { report: readJson<Report>('buggy-shop-pass.report.json'), extras: { ...readJson<ReportExtras>('buggy-shop.extras.json'), previous: { none: 'no-earlier-run' } } };
     case 'v02':
       return { report: readJson<Report>('v02.report.json'), extras: {} };
     case 'catch-all':

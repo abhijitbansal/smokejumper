@@ -181,6 +181,25 @@ it('the committed extras hold no previous run', () => {
   expect(JSON.parse(readFileSync(join(REFERENCE_DIR, 'buggy-shop.extras.json'), 'utf8'))).not.toHaveProperty('previous');
 });
 
+// the change since the previous run (D337): the references the close-out looks at hold the section
+it.each([
+  ['buggy-shop', ['/checkout@375', '/cart@1440']],
+  ['catch-all', [`/p/${['<img src=x ', 'onerror=alert(1)>'].join('')}@375`, '/p/007@1440']],
+] as const)('the %s reference has its two worse pages on the Performance tab', (name, rows) => {
+  const { report, extras } = referenceReport(name);
+  const html = tab(renderHtml(report, extras), 'performance');
+  expect(dataValues(html, 'part')).toContain('perf-previous');
+  // each value is as the page wrote it: `&lt;` for the markup of the catch-all path
+  expect(dataValues(html, 'previous-page').map((v) => v.replace(/&lt;/g, '<').replace(/&gt;/g, '>'))).toEqual([...rows]);
+  expect(html).not.toContain('<img src=x');
+});
+it('the buggy-shop-pass reference says there is no earlier run', () => {
+  const { report, extras } = referenceReport('buggy-shop-pass');
+  const html = tab(renderHtml(report, extras), 'performance');
+  expect(dataValues(html, 'part')).toContain('perf-previous-none');
+  expect(textOf(html)).toContain(COPY.performance.previousNone['no-earlier-run']);
+});
+
 // the run's provenance (p6): pinned values, never those of the computer that made the files
 it.each(['buggy-shop.report.json', 'buggy-shop-pass.report.json'])('the committed file %s holds the pinned commit, branch and app version', (file) => {
   const run = JSON.parse(readFileSync(join(REFERENCE_DIR, file), 'utf8')).run;

@@ -5,6 +5,7 @@ import { BUDGET_KEYS, loadConfig, loadSpecs, type ResolvedConfig, type Spec } fr
 import { readRunPages } from '../analyze/read-run';
 import type { AnalysisStats, CallRef, PageStats } from '../analyze/types';
 import type { Io } from '../io';
+import { previousRunFacts, type RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 
 /** How many slow and how many failed calls a page of the Network tab lists: the tab is a summary, `analyze` has the rest. */
@@ -91,21 +92,28 @@ export function perfFacts(perf: ResolvedConfig['perf']): PerfConfigFacts {
 export interface ExtrasSources {
   specs?: readonly Spec[];
   perf?: ResolvedConfig['perf'];
+  /** where the run sits in the runs directory; with it the Performance tab says what changed since the previous run (D337) */
+  place?: RunPlace;
 }
 
 /**
  * What `renderHtml` takes beside the report: the request logs of the run folder, summarised, and the spec and perf facts
- * of `sources`. Never throws and prints nothing: a part that cannot be built is left out, and the warnings of
- * `readRunPages` are dropped (`analyze` is the command that prints them).
+ * of `sources`, and, with `sources.place`, the change since the previous run (D337) from the page stats read here. Never
+ * throws and prints nothing: a part that cannot be built is left out, and the warnings of `readRunPages` are dropped
+ * (`analyze` is the command that prints them).
  */
 export async function buildReportExtras(runDir: string, report: Report, sources: ExtrasSources = {}): Promise<ReportExtras> {
   const extras: ReportExtras = {};
+  let stats: PageStats[] | null = null;
   try {
     const { pages, notAnalyzed } = await readRunPages(runDir, report);
+    stats = pages;
     if (pages.length > 0 || notAnalyzed.length > 0) extras.network = networkSummary(pages, notAnalyzed);
   } catch {
     // the report is still written, without a Network tab
   }
+  // the stats of this run are read once, above; without them there is nothing to compare, so the part is left out
+  if (sources.place !== undefined && stats !== null) extras.previous = await previousRunFacts(sources.place, report, stats);
   try {
     if (sources.specs !== undefined) extras.specs = specFacts(sources.specs);
     if (sources.perf !== undefined) extras.perf = perfFacts(sources.perf);

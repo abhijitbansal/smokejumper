@@ -1,5 +1,5 @@
 import type { Finding, PageResult, Report } from '@smokejumper/core';
-import type { NetworkCall, NetworkPage, ReportExtras, RouteSpecFacts } from '../src/html/extras';
+import type { NetworkCall, NetworkPage, PreviousPage, PreviousRun, ReportExtras, RouteSpecFacts } from '../src/html/extras';
 import { PERF, tab } from './helpers';
 
 /** What `crawlReport()` holds: a crawl of 300 routes at three widths, the largest report the page must carry in under 10 MiB (D361). */
@@ -104,7 +104,22 @@ export function crawlExtras(): ReportExtras {
     network: { pages, notAnalyzed: [] },
     specs: Array.from({ length: CRAWL_ROUTES }, (_, i) => specFact(i)),
     perf: PERF,
+    previous: crawlPrevious(),
   };
+}
+
+/** The most the Performance tab says about the previous run: 20 worse pages (the cap), each with both changes and a 120-character path, and the counts of the rest. */
+export const PREVIOUS_ROWS = 20;
+function crawlPrevious(): PreviousRun {
+  const worse: PreviousPage[] = Array.from({ length: PREVIOUS_ROWS }, (_, i) => ({
+    route: routeOf(i),
+    path: `${routeOf(i)}?page=${i}&sort=price&filter=in-stock`.padEnd(CALL_PATH_CHARS, 'q').slice(0, CALL_PATH_CHARS),
+    viewport: CRAWL_WIDTHS[i % CRAWL_WIDTHS.length] as number,
+    lcpMs: { current: 3100 + i, previous: 1500, delta: 1600 + i },
+    transferBytes: { current: 2_500_000 + i, previous: 1_200_000, delta: 1_300_000 + i },
+    flags: ['regression-lcp', 'regression-transfer'],
+  }));
+  return { ref: 'pr-42/20261218-101500-a1b2', startedAt: '2026-12-18T10:15:00.000Z', how: 'group', compared: CRAWL_ROUTES * CRAWL_WIDTHS.length - 5, worseTotal: 25, worse, newPages: 3, gonePages: 2 };
 }
 
 /**

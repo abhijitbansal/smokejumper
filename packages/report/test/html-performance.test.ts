@@ -4,7 +4,7 @@ import { renderHtml } from '../src/index';
 import { COPY } from '../src/html/copy';
 import type { NetworkPage, ReportExtras } from '../src/html/extras';
 import { flagBox } from '../src/html/parts';
-import { dataValues, finding, PERF, report, tab, textOf } from './helpers';
+import { dataValues, finding, panelHints, PERF, report, tab, textOf } from './helpers';
 import { crawlExtras, crawlReport, tabKb, TAB_BUDGET_KB } from './size-fixture';
 
 const performanceOf = (r: Report, extras?: ReportExtras): string => tab(renderHtml(r, extras), 'performance');
@@ -779,6 +779,84 @@ describe('the Performance tab, the Lighthouse panel and the page of four panels'
     const html = performanceOf(report([], { pages: [] }));
     for (const heading of [`>${COPY.performance.slowTitle}</h2>`, `>${COPY.performance.vitalsTitle}</h2>`, '>Audits (advisory)</h2>', '>Budgets</h2>']) expect(html).toContain(heading);
     expect(html).not.toContain('Lighthouse');
+  });
+});
+
+describe('the Performance tab, the change since the previous run', () => {
+  const worse = { route: '/checkout', path: '/checkout', viewport: 375, lcpMs: { current: 2100, previous: 1500, delta: 600 }, transferBytes: null, flags: ['regression-lcp' as const] };
+  const previous = { ref: 'pr-42/20261218-101500-a1b2', startedAt: '2026-12-18T10:15:00.000Z', how: 'group' as const, compared: 3, worseTotal: 1, worse: [worse], newPages: 0, gonePages: 0 };
+  const previousOf = (previousRun: ReportExtras['previous']): string => tab(renderHtml(report(), { previous: previousRun }), 'performance');
+
+  it('a page that got slower has a row that says by how much', () => {
+    const html = previousOf(previous);
+    expect(dataValues(html, 'previous-page')).toEqual(['/checkout@375']);
+    expect(html).toContain('data-worse');
+    expect(textOf(html)).toContain('LCP 2.1 s, up 0.6 s');
+    expect(textOf(html)).toContain(COPY.performance.previousSummary({ compared: 3, worse: 1, newPages: 0, gonePages: 0 }));
+  });
+
+  it('names the run it was compared with and how it was picked', () => {
+    expect(textOf(previousOf(previous))).toContain(COPY.performance.previousRun('pr-42/20261218-101500-a1b2', 'group', 'crawl'));
+    const bySite = previousOf({ ...previous, how: 'command-and-base-url' });
+    // the report of these tests is a crawl, and the sentence names the command of the run
+    expect(textOf(bySite)).toContain(COPY.performance.previousRun('pr-42/20261218-101500-a1b2', 'command-and-base-url', 'crawl'));
+    expect(textOf(bySite)).not.toContain('the previous run of this group'); // control: the sentence follows `how`
+  });
+
+  it('a page that got heavier says the size and the growth, and both changes are said when both are flagged', () => {
+    const heavy = { ...worse, path: '/cart', lcpMs: null, transferBytes: { current: 1_468_006, previous: 1_078_886, delta: 389_120 }, flags: ['regression-transfer' as const] };
+    const both = { ...worse, path: '/both', lcpMs: worse.lcpMs, transferBytes: heavy.transferBytes, flags: ['regression-lcp' as const, 'regression-transfer' as const] };
+    const text = textOf(previousOf({ ...previous, worseTotal: 2, worse: [heavy, both] }));
+    expect(text).toContain('transfer 1.4 MB, up 380 KB');
+    expect(text).toContain('LCP 2.1 s, up 0.6 s; transfer 1.4 MB, up 380 KB');
+  });
+
+  it('a change that is not flagged is not said, whatever the numbers hold', () => {
+    const quiet = { ...worse, path: '/quiet', transferBytes: { current: 900_000, previous: 800_000, delta: 100_000 }, flags: ['regression-lcp' as const] };
+    expect(textOf(previousOf({ ...previous, worse: [quiet] }))).not.toContain('transfer');
+  });
+
+  it('with no page worse there is the summary and no row', () => {
+    const html = previousOf({ ...previous, worseTotal: 0, worse: [] });
+    expect(dataValues(html, 'part')).toContain('perf-previous');
+    expect(dataValues(html, 'previous-page')).toEqual([]);
+    expect(html).not.toContain('data-worse');
+    expect(textOf(html)).toContain(COPY.performance.previousSummary({ compared: 3, worse: 0, newPages: 0, gonePages: 0 }));
+  });
+
+  it('over 20 worse pages the tab says how many more there are', () => {
+    const rows = times(20, (i) => ({ ...worse, path: `/p${i}` }));
+    const html = previousOf({ ...previous, worseTotal: 25, worse: rows });
+    expect(dataValues(html, 'previous-page')).toHaveLength(20);
+    expect(textOf(html)).toContain(COPY.performance.previousMore(5));
+    // control: with every worse page listed there is no such line
+    expect(textOf(previousOf({ ...previous, worseTotal: 20, worse: rows }))).not.toContain(COPY.performance.previousMore(0));
+  });
+
+  it.each(['no-earlier-run', 'outside-runs-dir', 'unreadable'] as const)('{ none: %s } says why there is no comparison', (none) => {
+    const html = previousOf({ none });
+    expect(dataValues(html, 'part')).toContain('perf-previous-none');
+    expect(dataValues(html, 'part')).not.toContain('perf-previous');
+    expect(textOf(html)).toContain(COPY.performance.previousNone[none]);
+  });
+
+  it('without extras.previous the tab has neither part (control)', () => {
+    const html = tab(renderHtml(report(), {}), 'performance');
+    expect(dataValues(html, 'part')).not.toContain('perf-previous');
+    expect(dataValues(html, 'part')).not.toContain('perf-previous-none');
+    expect(dataValues(html, 'previous-page')).toEqual([]);
+  });
+
+  it('markup in the ref or the path of the earlier run is text', () => {
+    const img = ['<img src=x ', 'onerror=alert(1)>'].join('');
+    const html = previousOf({ ...previous, ref: img, worse: [{ ...worse, path: img }] });
+    expect(html).not.toContain('<img src=x');
+    expect(textOf(html)).toContain(img);
+  });
+
+  it('every panel of the section has a hint', () => {
+    const { panels, hinted } = panelHints(previousOf(previous));
+    expect(hinted).toBe(panels);
   });
 });
 

@@ -117,6 +117,24 @@ describe('buildReportExtras', () => {
     expect('perf' in none).toBe(false);
   });
 
+  it('has no previous without a place (control) and one with it', async () => {
+    const { dir, report, runs } = await twoPageRun();
+    const earlierId = '20261213-090000-a1b1';
+    const earlier = reportOf(earlierId, [pageOf('/a', 1440, { metrics: { lcpMs: 1000, cls: 0, inpMs: null, ttfbMs: 30 } }), pageOf('/b', 1440)]);
+    await writeRun(runs, earlierId, earlier, { 'requests/a@1440.json': [entry({ url: `${ORIGIN}/a`, resourceType: 'document' })], 'requests/b@1440.json': [entry({ url: `${ORIGIN}/b`, resourceType: 'document' })] });
+    // the current run is /a at 900 ms in `twoPageRun`; 1000 -> 900 is no regression, so the earlier run is found and nothing is worse
+    const given = await buildReportExtras(dir, report, { place: { runsDir: runs, id: RUN_ID, name: null } });
+    expect(given.previous).toMatchObject({ ref: earlierId, how: 'command-and-base-url', compared: 2, worseTotal: 0, worse: [] });
+    const none = await buildReportExtras(dir, report);
+    expect('previous' in none).toBe(false);
+  });
+
+  it('says why there is no comparison for a place with no earlier run, and for a run folder outside the runs directory', async () => {
+    const { dir, report, runs } = await twoPageRun();
+    expect((await buildReportExtras(dir, report, { place: { runsDir: runs, id: RUN_ID, name: null } })).previous).toEqual({ none: 'no-earlier-run' });
+    expect((await buildReportExtras(dir, report, { place: { runsDir: runs, id: null, name: null } })).previous).toEqual({ none: 'outside-runs-dir' });
+  });
+
   it('gives specs for an empty list, which is not the same as none', async () => {
     const { dir, report } = await twoPageRun();
     const extras = await buildReportExtras(dir, report, { specs: [] });

@@ -124,7 +124,7 @@ const sharesWidth = (a: readonly number[], b: readonly number[]): boolean => a.s
 const isSamePage = (load: Finding, request: Finding): boolean => load.route === request.route && load.url === request.url;
 
 /** The screen sizes of the run, for the words that say where a row was seen. */
-const runWidths = (report: Report): number[] => [...new Set(report.pages.filter((p) => p.kind === 'page').map((p) => p.viewport))];
+export const runWidths = (report: Report): number[] => [...new Set(report.pages.filter((p) => p.kind === 'page').map((p) => p.viewport))];
 
 /** The page of a row and the screen sizes it was seen at. */
 function pageLine(finding: Finding, ctx: PageCtx): string {

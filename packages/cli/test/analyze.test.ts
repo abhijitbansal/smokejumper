@@ -839,6 +839,18 @@ describe('analyze --print records what the code counted (D318)', () => {
     expect(await readFile(join(newer, 'report.html'), 'utf8')).toContain('<!doctype html>');
   });
 
+  it('the page it renders says what changed since the previous run, and the first run of a group says there is none (D337)', async () => {
+    const { cwd, newer, older } = await twoRuns();
+    await analyze(cwd, ['--print']);
+    const html = await readFile(join(newer, 'report.html'), 'utf8');
+    expect(html).toContain('data-part="perf-previous"');
+    expect(html).toContain(`Compared with run ${OLDER_REF}, the previous run of this group`);
+    await analyze(cwd, [OLDER_REF, '--print']);
+    const first = await readFile(join(older, 'report.html'), 'utf8');
+    expect(first).toContain('data-part="perf-previous-none"');
+    expect(first).not.toContain('data-part="perf-previous"');
+  });
+
   it('on a run with nothing odd records 0 flags', async () => {
     const { cwd, older } = await twoRuns();
     const r = await analyze(cwd, [OLDER_REF, '--print']);

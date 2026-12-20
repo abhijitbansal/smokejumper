@@ -15,6 +15,7 @@ import { asksAppVersion, buildReviewPack, pageSpecIds, renderPackMarkdown, runRo
 import { configSignsIn, readPackedRefresh, refreshSpecs } from './review-refresh';
 import { folderAmong, notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
+import { placeOf, type RunPlace } from './report-previous';
 import type { GlobalOptions } from './shared';
 import { collectTag, selectByTags } from './spec-tags';
 import { specUpdatesJsonSchema, validateSpecUpdates } from './spec-refresh-answer';
@@ -106,7 +107,7 @@ function storedCoverage(packed: PackedJudge, reviewed: ReviewedEntry[] | undefin
  * tool-written fields are rewritten in place, every other change is a proposal in `spec-proposals.json` (`refreshSpecs`). A spec
  * that cannot be refreshed is a line on stderr and never changes the exit code.
  */
-async function ingestAnswer(dir: string, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: ReviewOptions): Promise<number> {
+async function ingestAnswer(dir: string, place: RunPlace, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: ReviewOptions): Promise<number> {
   const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
   let text: string;
   try {
@@ -184,7 +185,7 @@ async function ingestAnswer(dir: string, report: Report, raw: Record<string, unk
       return { files: proposals === null ? [] : [[PROPOSALS_FILE, proposals]], changed };
     },
   };
-  return writeReport(dir, next, io, options, refreshing);
+  return writeReport(dir, place, next, io, options, refreshing);
 }
 
 /**
@@ -251,6 +252,7 @@ function splitSpecUpdates(answer: unknown): { rest: unknown; specUpdates: unknow
  */
 async function writeReport(
   dir: string,
+  place: RunPlace,
   next: Record<string, unknown>,
   io: Io,
   options: ReviewOptions,
@@ -271,7 +273,7 @@ async function writeReport(
   // From here the spec files may be rewritten and the review is not stored yet: a failure of the render or of the write must say so.
   // The lines of the refresh, with the list of the files that changed, were printed before this point.
   try {
-    const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
+    const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), { ...(await loadExtrasSources(io, options)), place }));
     const files: Array<readonly [string, string]> = [];
     // the one AI review line (D317); a run with no summary.md gets none, and no summary.md is created
     if (summary !== null) files.push(['summary.md', spliceReview(summary, renderReviewLine(parsed))]);
@@ -301,11 +303,11 @@ function reportUnstored(io: Io, changed: readonly string[]): void {
  * `report.html` again. It reads no pack and writes none. The skill writes it; the CLI never detects CI. A run that already has a
  * page review (`kind: pages`, or a review stored before 0.3.0 with no kind) refuses: the status would contradict it.
  */
-async function recordNotRun(dir: string, report: Report, raw: Record<string, unknown>, reason: NotRunReason, io: Io, options: ReviewOptions): Promise<number> {
+async function recordNotRun(dir: string, place: RunPlace, report: Report, raw: Record<string, unknown>, reason: NotRunReason, io: Io, options: ReviewOptions): Promise<number> {
   if (report.review !== undefined && report.review.kind !== 'judge-only') {
     return usageError(io, 'this run already has an AI page review; --not-run records nothing');
   }
-  return writeReport(dir, { ...raw, reviewStatus: { state: 'not-run', reason, recordedAt: new Date().toISOString() } }, io, options);
+  return writeReport(dir, place, { ...raw, reviewStatus: { state: 'not-run', reason, recordedAt: new Date().toISOString() } }, io, options);
 }
 
 interface PackSpecs {
@@ -414,8 +416,9 @@ export async function runReview(runArg: string | undefined, options: ReviewOptio
     const read = await readReport(dir);
     if ('error' in read) return usageError(io, read.error);
     const { report } = read;
-    if (options.notRun !== undefined) return recordNotRun(dir, report, read.raw, options.notRun as NotRunReason, io, options);
-    if (options.ingest !== undefined) return ingestAnswer(dir, report, read.raw, options.ingest, io, options);
+    const place = placeOf(run);
+    if (options.notRun !== undefined) return recordNotRun(dir, place, report, read.raw, options.notRun as NotRunReason, io, options);
+    if (options.ingest !== undefined) return ingestAnswer(dir, place, report, read.raw, options.ingest, io, options);
 
     const inRun = runWidths(report);
     const missing = (widths ?? []).filter((w) => !inRun.includes(w));

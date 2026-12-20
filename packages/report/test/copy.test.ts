@@ -143,6 +143,12 @@ const STRINGS: Record<string, string> = {
   'performance.tipsIntro': 'Advice from the speed audits. They are suggestions and do not fail the run.',
   'performance.glossaryTitle': 'Glossary',
   'performance.glossaryNoPrint': 'The glossary does not print.',
+  // the change since the previous run (D337); the number of runs looked at is PREVIOUS_SCAN_LIMIT, 20
+  'performance.previousTitle': 'Since the previous run',
+  'performance.previousNone.no-earlier-run': 'No earlier run of this group or site is among the 20 newest runs.',
+  'performance.previousNone.outside-runs-dir': 'This run folder is outside the runs directory, so no earlier run was looked for.',
+  'performance.previousNone.unreadable': 'The earlier run could not be read.',
+  'hint.previous': 'Pages that got slower or heavier than the limits since the previous run. A small change is not listed.',
   // the plain names of the vitals, what they mean and Google's limits (Fable F26); TBT is Lighthouse's own limit pair
   'performance.word.good': 'Good',
   'performance.word.needs-work': 'Needs work',
@@ -424,6 +430,35 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
     () => COPY.performance.slowPending('GET /api/feed/stream-poll'),
     'GET /api/feed/stream-poll did not finish within 10 s',
   ], // FIXED
+
+  [
+    'performance.previousRun',
+    () => COPY.performance.previousRun('pr-42/20261218-101500-a1b2', 'group', 'run'),
+    'Compared with run pr-42/20261218-101500-a1b2, the previous run of this group',
+  ],
+  [
+    'performance.previousRun',
+    () => COPY.performance.previousRun('20261218-101500-a1b2', 'command-and-base-url', 'crawl'),
+    'Compared with run 20261218-101500-a1b2, the previous crawl of this site',
+  ],
+  [
+    'performance.previousSummary',
+    () => COPY.performance.previousSummary({ compared: 42, worse: 3, newPages: 2, gonePages: 1 }),
+    'Of 42 pages in both runs, 3 got slower or heavier than the limits. 2 pages are new. 1 is gone.',
+  ],
+  [
+    'performance.previousSummary',
+    () => COPY.performance.previousSummary({ compared: 3, worse: 0, newPages: 0, gonePages: 0 }),
+    'Of 3 pages in both runs, no page got slower or heavier than the limits.',
+  ],
+  [
+    'performance.previousSummary',
+    () => COPY.performance.previousSummary({ compared: 1, worse: 1, newPages: 1, gonePages: 2 }),
+    'Of 1 page in both runs, 1 got slower or heavier than the limits. 1 page is new. 2 are gone.',
+  ],
+  ['performance.previousMore', () => COPY.performance.previousMore(5), 'and 5 more that got slower or heavier than the limits'],
+  ['performance.previousLcp', () => COPY.performance.previousLcp('2.1 s', '0.6 s'), 'LCP 2.1 s, up 0.6 s'],
+  ['performance.previousTransfer', () => COPY.performance.previousTransfer('1.4 MB', '380 KB'), 'transfer 1.4 MB, up 380 KB'],
 
   ['network.failed', () => COPY.network.failed(404), 'returned 404'],
   ['network.failed', () => COPY.network.failed(401), 'returned 401'],

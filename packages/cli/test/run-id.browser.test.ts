@@ -51,6 +51,20 @@ describe('--run-id on the commands that make a run', () => {
     expect((await readRun(cwd, first)).run.runName).toBe('pr-42');
   });
 
+  it('the report of a second run of the group says what changed since the first, and the first says there was none (D337)', async () => {
+    const cwd = await tempProject();
+    const args = ['crawl', `${server.url}/clean`, '--viewports', '1440', '--run-id', 'pr-42'];
+    expect((await runCli(args, { cwd })).code).toBe(0);
+    const first = (await top(cwd)).trim();
+    expect((await runCli(args, { cwd })).code).toBe(0);
+    const second = (await top(cwd)).trim();
+    const htmlOf = (ref: string) => readFile(join(runsOf(cwd), ref, 'report.html'), 'utf8');
+    expect(await htmlOf(first)).toContain('data-part="perf-previous-none"');
+    const later = await htmlOf(second);
+    expect(later).toContain('data-part="perf-previous"');
+    expect(later).toContain(`Compared with run ${first}, the previous run of this group`);
+  });
+
   it('an unnamed crawl keeps the 0.1.0 layout (control)', async () => {
     const cwd = await tempProject();
     const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });

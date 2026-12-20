@@ -557,7 +557,11 @@ export async function buildRunReport(
   const limit = report.run.crawl;
   if (limit && limit.moreFound > 0 && !cli.quiet) io.err(`${pageLimitSentence(limit.maxPages, limit.moreFound)}\n`);
   // the request logs are on disk by now; building the extras never throws and prints nothing, so the run's output is as it was
-  const extras = await buildReportExtras(runDir, report, { specs: args.specs, perf: config.perf });
+  const extras = await buildReportExtras(runDir, report, {
+    specs: args.specs,
+    perf: config.perf,
+    place: { runsDir: resolve(config.root, config.runsDir), id: runId, name: args.runName ?? null },
+  });
   // the caller reports the original error and exits 2
   if (crash) return failWithPartialReport(io, runDir, report, draftTexts, config.specsDir, crash.reason, extras);
   await writeReportFiles(runDir, report, draftTexts, config.specsDir, extras);

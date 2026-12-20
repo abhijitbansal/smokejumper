@@ -1,6 +1,10 @@
 export { renderJson } from './json';
 export { renderHtml } from './html';
-export type { NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras } from './html/extras';
+export type {
+  NetworkCall, NetworkPage, NetworkSummary, RouteSpecFacts, PerfConfigFacts, ReportExtras,
+  PreviousDelta, PreviousNone, PreviousPage, PreviousRun,
+} from './html/extras';
+export { PREVIOUS_SCAN_LIMIT } from './html/extras';
 export { escapeHtml } from './escape';
 export {
   CATEGORIES, LEVELS, analysisState, categoryOf, isSecretLeak, levelOf, reviewState,

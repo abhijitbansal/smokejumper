@@ -13,6 +13,7 @@ import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
 import { resolveRunArg, type RunLookup } from './run-ref';
 import { buildReportExtras, loadExtrasSources } from './report-extras';
+import { placeOf, type RunPlace } from './report-previous';
 import { runRoutes, runWidths } from './review-pack';
 import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
@@ -164,9 +165,9 @@ const bySeverity = (anomalies: readonly StoredAnomaly[]): StoredAnomaly[] => [..
  * extras are read again from the run folder and the project as they are now. report.json comes last: it is the report, and the
  * file that is replaced only after the others were.
  */
-async function reportFiles(dir: string, next: Record<string, unknown>, io: Io, options: AnalyzeOptions): Promise<Array<readonly [string, string]>> {
+async function reportFiles(dir: string, place: RunPlace, next: Record<string, unknown>, io: Io, options: AnalyzeOptions): Promise<Array<readonly [string, string]>> {
   const parsed = ReportSchema.parse(next) as Report;
-  const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), await loadExtrasSources(io, options)));
+  const html = renderHtml(parsed, await buildReportExtras(dir, redactDeep(parsed), { ...(await loadExtrasSources(io, options)), place }));
   return [
     ['report.html', html],
     ['report.json', `${JSON.stringify(next, null, 2)}\n`],
@@ -180,7 +181,7 @@ async function reportFiles(dir: string, next: Record<string, unknown>, io: Io, o
  * gets the block spliced in when the run has one, `report.html` is rendered again, and `junit.xml` and the exit code of the run
  * are never touched: the analysis never gates (D269). Nothing is written when the answer is not accepted.
  */
-async function ingestAnalysis(dir: string, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: AnalyzeOptions): Promise<number> {
+async function ingestAnalysis(dir: string, place: RunPlace, report: Report, raw: Record<string, unknown>, file: string, io: Io, options: AnalyzeOptions): Promise<number> {
   const answerFile = resolve(io.cwd, options.cwd ?? '.', file);
   let text: string;
   try {
@@ -235,7 +236,7 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') return usageError(io, `cannot read ${plainLine(join(dir, 'summary.md'))}: ${plainLine(firstLine((e as Error).message))}`);
   }
   if (summary !== null) files.push(['summary.md', spliceAnomalies(summary, renderAnomaliesMarkdown(analysis))]);
-  files.push(...(await reportFiles(dir, next, io, options)));
+  files.push(...(await reportFiles(dir, place, next, io, options)));
   const written = await writeRunFiles(dir, '', files);
   if (!written.ok) return usageError(io, written.message);
   // after the write: a failed write must not leave a claim of what was added
@@ -283,7 +284,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
     if ('error' in read) return usageError(io, read.error);
     // a report is input: what reaches the statistics and the pack is redacted again
     const report = redactDeep(read.report);
-    if (options.ingest !== undefined) return ingestAnalysis(run.dir, report, read.raw, options.ingest, io, options);
+    if (options.ingest !== undefined) return ingestAnalysis(run.dir, placeOf(run), report, read.raw, options.ingest, io, options);
 
     const warn = (text: string): void => io.err(`warning: ${plainLine(text)}\n`);
     const analyzed = await readRunPages(run.dir, report);
@@ -327,7 +328,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
     if (print) {
       // what the code counted, in the report (D318): after stats.json, which the numbers come from
       const analysisStats = { computedAt: new Date().toISOString(), passes: stats.pages.length, flags: stats.flags.length };
-      const stored = await writeRunFiles(run.dir, '', await reportFiles(run.dir, { ...read.raw, analysisStats }, io, options));
+      const stored = await writeRunFiles(run.dir, '', await reportFiles(run.dir, placeOf(run), { ...read.raw, analysisStats }, io, options));
       if (!stored.ok) return usageError(io, stored.message);
     }
     if (print) io.err(stats.flags.length === 0 ? `no flagged items in ${passes(stats.pages.length)}\n` : renderFlagTable(stats.flags));
