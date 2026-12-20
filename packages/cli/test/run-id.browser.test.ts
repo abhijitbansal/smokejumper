@@ -152,6 +152,8 @@ describe('--run-id on the commands that make a run', () => {
     const slug = hostSlug(os.hostname(), 20);
     const crawlArgs = (): string[] => ['crawl', `${server.url}/clean`, '--viewports', '1440'];
     const shareFiles = async (cwd: string, id: string) => (await readdir(join(runsOf(cwd), id))).filter((n) => n.startsWith('smokejumper-') && n.endsWith('.html'));
+    // the id in `<title>smokejumper report <id>: <verdict></title>` of report.html
+    const titleId = async (cwd: string, id: string) => /<title>smokejumper report (\S+): /.exec(await readFile(join(runsOf(cwd), id, 'report.html'), 'utf8'))?.[1];
 
     // the computer of the test has a name with a letter or digit in it; with none, the id has no host in any case and the control proves nothing
     it.skipIf(slug === null)('unset: the run id and the shareable file carry the name of this computer (control)', async () => {
@@ -163,6 +165,7 @@ describe('--run-id on the commands that make a run', () => {
       expect((await shareFiles(cwd, id)).length).toBe(1);
       expect((await shareFiles(cwd, id))[0]).not.toBe(`smokejumper-${id}.html`);
       expect((await readRun(cwd, id)).run.id).toBe(id);
+      expect(await titleId(cwd, id)).toBe(id);
     });
 
     it('0: a crawl with no config has no host in the run id, run.id or the shareable file name', async () => {
@@ -173,6 +176,7 @@ describe('--run-id on the commands that make a run', () => {
       expect(id).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}$/);
       expect(await shareFiles(cwd, id)).toEqual([`smokejumper-${id}.html`]);
       expect((await readRun(cwd, id)).run.id).toBe(id);
+      expect(await titleId(cwd, id)).toBe(id);
     });
 
     it('0 beats runIdHost: true in the config of a project', async () => {
@@ -182,6 +186,7 @@ describe('--run-id on the commands that make a run', () => {
       const id = (await top(cwd)).trim();
       expect(id).toMatch(/^\d{8}-\d{6}-[0-9a-f]{4}$/);
       expect(await shareFiles(cwd, id)).toEqual([`smokejumper-${id}.html`]);
+      expect(await titleId(cwd, id)).toBe(id);
     });
 
     it.each([
