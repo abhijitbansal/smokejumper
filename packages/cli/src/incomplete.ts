@@ -1,0 +1,44 @@
+import type { Report } from '@smokejumper/core';
+
+const passes = (n: number): string => (n === 1 ? '1 page pass' : `${n} page passes`);
+
+/**
+ * Why the pages of a run are not the whole picture, empty when they are. `summary.exitCode` cannot say: a
+ * baseline run gates on everything it finds, and exit 1 hides an exit-3 cause. A flow that needs a model is
+ * not counted: a baseline run never calls one (D160).
+ */
+export function incompleteReasons(report: Report): string[] {
+  const skipped = report.pages.filter((p) => p.skipped !== undefined).length;
+  const unfinished = report.pages.filter((p) => (p.incomplete?.length ?? 0) > 0).length;
+  const reasons: string[] = [];
+  if (skipped > 0) reasons.push(`${passes(skipped)} skipped for the time budget`);
+  if (unfinished > 0) reasons.push(`a check did not finish on ${passes(unfinished)}`);
+  // a skipped pass sets this flag too: name it only when no pass shows why
+  if (report.summary.budgetExhausted && skipped === 0) reasons.push('the budget ran out');
+  // a page that did not load or landed elsewhere was never tested: recording it would hide the page from every later run (D172)
+  const unreached = [...new Set(report.findings.filter((f) => f.source === 'page' && f.gating).map((f) => f.route))].sort();
+  if (unreached.length > 0) reasons.push(`a page did not load or was sent elsewhere: ${unreached.join(', ')}`);
+  return reasons;
+}
+
+/**
+ * The lines that say a run is incomplete or flaky, in the order the plain summary prints them: the flows that need a model, the
+ * reasons the run is incomplete, and the flows that passed only on a retry. The plain summary and the summary box both print
+ * exactly these, so the two never say it in different words. Printed with `--quiet` too: they are the verdict's cause.
+ */
+export function incompleteLines(report: Report): string[] {
+  const { exitCode, flows } = report.summary;
+  const needModel = flows.needModel ?? 0;
+  const flaky = flows.flaky ?? 0;
+  const lines: string[] = [];
+  if (exitCode === 3 && needModel > 0) {
+    lines.push(`INCOMPLETE: ${needModel} ${needModel === 1 ? 'flow needs' : 'flows need'} a model or a cached action`);
+  }
+  // exit 3 means nothing gates (exit 1 wins), so the reasons are exactly why the run is incomplete
+  if (exitCode === 3) {
+    const reasons = incompleteReasons(report);
+    if (reasons.length > 0) lines.push(`INCOMPLETE: ${reasons.join('; ')}`);
+  }
+  if (flaky > 0) lines.push(`${flaky} ${flaky === 1 ? 'flow' : 'flows'} passed only on a retry (flaky)`);
+  return lines;
+}

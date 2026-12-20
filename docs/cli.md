@@ -833,7 +833,31 @@ Puts the agent skills that ship in the package into your project, or reports whe
 
 ## Outputs
 
-`run` and `crawl` write a run directory and print a verdict line on stderr (`baseline` writes the run directory and prints its own one line):
+`run` and `crawl` write a run directory and close with a summary on stderr (`baseline` writes the run directory and prints its own one line). On a terminal (the rich layout) the summary is a box:
+
+```text
+╭────────────────────────────────────────────────────────────────────────────╮
+│ FAIL  exit 1                                                               │
+│ 14 routes at 3 screen sizes = 42 checks, plus 2 user journeys              │
+│ Must fix 7   Should fix 1   1 suppressed, 0 baseline                       │
+│ Fix first                                                                  │
+│   1. [critical] a11y /cart@375,768,1440: Images must have alternative text │
+│   2. [high] overflow /products@375: Text is clipped horizontally           │
+│   3. [high] failed-requests /pay@1440: Request failed with 500             │
+│   … and 4 more                                                             │
+│ Slowest pages                                                              │
+│   /cart@375  4.8s                                                          │
+│   /products@1440  3.1s                                                     │
+│   /pay@375  2.6s                                                           │
+│ commit a1b2c3d on main  dirty: 3 files not committed                       │
+│ app 2.4.1 (package.json)                                                   │
+│ 2 warnings (see the report, or use --verbose)                              │
+│ open /app/.smokejumper/runs/20261203-153012-a1b2/report.html               │
+╰────────────────────────────────────────────────────────────────────────────╯
+report: /app/.smokejumper/runs/20261203-153012-a1b2/report.html
+```
+
+The box is as wide as the terminal up to 100 columns, and every line is cut to it with `…`. It holds the verdict (`PASS  exit 0`, `FAIL  exit 1` or `INCOMPLETE  exit 3`, in green, red or yellow), the count phrase described below, `Must fix` (findings that fail the run; a suppressed finding is not counted) and `Should fix` (findings that do not fail the run and are critical, high or medium; a suppressed one is not counted) with the number of suppressed and baseline findings, the `INCOMPLETE:` and flaky lines described below, the first 3 findings that fail the run under `Fix first` (`… and <n> more` for the rest), the 3 page passes that took longest under `Slowest pages`, the commit (with `dirty: <n> files not committed`, or `uncommitted changes not checked` when git was too slow to say) and the app version when the report has them, and the number of warnings. With `--verbose` the warnings follow the box, one per line, and the box says `(listed below)`. The `open` line is a link that opens the report in terminals that support links (the shown path is cut to the box, the link goes to the whole path); with a shareable copy a `copy` line follows it. After the box, outside it and with no colour or escape sequence, `shareable copy: <path>` (when there is one) and always last `report: <path>`, the same line the plain layout prints. A pipe, `CI`, `SMOKEJUMPER_PLAIN=1`, `--json`, `--quiet` and a terminal under 40 columns or 8 rows get the plain block instead, which is what the rest of this section describes:
 
 ```text
 smokejumper FAIL (exit 1): 14 routes at 3 screen sizes = 42 checks, plus 2 user journeys; 9 findings (7 fail the run, 1 suppressed, 0 baseline)
