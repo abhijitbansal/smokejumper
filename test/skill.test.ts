@@ -729,6 +729,13 @@ describe('the skill refreshes specs and shows proposals (D335)', () => {
       expect(question).not.toMatch(/anonymous/i);
       expect(question).toContain('with the same access a run has');
     });
+
+    // D357 (R3): the claim names what the CLI can see, and the ingest is run with the variable the pack was built with
+    it('claims the line only where the CLI can see the access, and tells the agent to ingest with the same SMOKEJUMPER_HEADERS', () => {
+      expect(question).toContain('The CLI holds that line where it can see the access');
+      expect(question).toContain('run it with the same `SMOKEJUMPER_HEADERS` as `plan --refresh`');
+      expect(refresh).toContain("smokejumper plan --ingest '<answer>'`, with `SMOKEJUMPER_HEADERS` set as it was for step 2");
+    });
   });
 
   // security review after T9 (B3, D356): a notice on a public site has no turn in which the user can answer it
