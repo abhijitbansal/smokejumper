@@ -246,18 +246,23 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['overview.speedRequestOnly', () => COPY.overview.speedRequestOnly('2.5 s'), 'Page load: not measured. Slowest request: 2.5 s, nothing slow.'],
   [
     'overview.speedFail',
-    () => COPY.overview.speedFail(1, '12.4 s', '10 s'),
+    () => COPY.overview.speedFail(1, '12.4 s', '10 s', true),
     'Slow: 1 page or request over 10 s (worst 12.4 s). This fails the run.',
   ],
   [
     'overview.speedFail',
-    () => COPY.overview.speedFail(3, '12.4 s', '4 s'),
+    () => COPY.overview.speedFail(3, '12.4 s', '4 s', true),
     'Slow: 3 pages or requests over 4 s (worst 12.4 s). This fails the run.',
   ],
   [
     'overview.speedFail',
-    () => COPY.overview.speedFail(1, '12.4 s', undefined),
+    () => COPY.overview.speedFail(1, '12.4 s', undefined, true),
     'Slow: 1 page or request (worst 12.4 s). This fails the run.',
+  ],
+  [
+    'overview.speedFail',
+    () => COPY.overview.speedFail(2, '12.4 s', '10 s', false),
+    'Slow: 2 pages or requests over 10 s (worst 12.4 s). This does not fail the run.',
   ],
   [
     'overview.pageLimit',

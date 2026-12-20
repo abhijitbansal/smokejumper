@@ -341,7 +341,7 @@ describe('the speed line', () => {
   });
 
   it('a fail says how many, how slow and over which limit', () => {
-    expect(textOf(healthBlock(ctxOf(report([slow('slow-load', 'fail')]))))).toContain(COPY.overview.speedFail(1, '12.4 s', '10 s'));
+    expect(textOf(healthBlock(ctxOf(report([slow('slow-load', 'fail')]))))).toContain(COPY.overview.speedFail(1, '12.4 s', '10 s', true));
   });
 
   it('a warn says how many, how slow and over which limit, and that it does not fail the run', () => {
@@ -395,6 +395,40 @@ describe('the speed line', () => {
       const text = speedText([slow('slow-request', 'warn', { details: { ruleId: 'slow-request', band: 'warn', actual: 6_200, unit: 'ms' } })]);
       expect(text).toContain('1 page or request (worst 6.2 s). This does not fail the run.');
       expect(text).not.toMatch(/\b(NaN|undefined|null)\b/);
+    });
+  });
+
+  // a fail-band finding gates only off a dev server, outside the baseline and on a spec that is not a draft (perf.ts, report-builder.ts)
+  describe('a fail that does not gate', () => {
+    const speedText = (r: Report): string => {
+      const html = healthBlock(ctxOf(r));
+      const start = html.indexOf('<li data-part="speed"');
+      return textOf(html.slice(start, html.indexOf('</li>', start)));
+    };
+
+    it('a dev-server load of 12 s keeps the fail band and does not say the run fails, beside a passing verdict', () => {
+      const r = report([slow('slow-load', 'fail', { gating: false })]);
+      const html = healthBlock(ctxOf(r));
+      expect(dataValues(html, 'verdict')).toEqual(['pass']);
+      expect(html).toContain('data-part="speed" data-band="fail"');
+      expect(speedText(r)).toContain('over 10 s (worst 12.4 s). This does not fail the run.');
+      expect(speedText(r)).not.toContain('This fails the run.');
+    });
+
+    it('the same finding that gates says the run fails, beside a failing verdict (control)', () => {
+      const r = report([slow('slow-load', 'fail')]);
+      expect(dataValues(healthBlock(ctxOf(r)), 'verdict')).toEqual(['fail']);
+      expect(speedText(r)).toContain('over 10 s (worst 12.4 s). This fails the run.');
+    });
+
+    it('a baselined fail does not gate, and says so', () => {
+      const r = report([slow('slow-request', 'fail', { gating: false, status: 'baseline' })]);
+      expect(speedText(r)).toContain('This does not fail the run.');
+    });
+
+    it('says the run fails when only one of two fail-band findings gates', () => {
+      const r = report([slow('slow-request', 'fail', { id: 'quiet', gating: false }), slow('slow-load', 'fail')]);
+      expect(speedText(r)).toContain('2 pages or requests over 10 s (worst 12.4 s). This fails the run.');
     });
   });
 

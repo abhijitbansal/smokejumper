@@ -90,8 +90,9 @@ export const COPY = {
       'redirected-elsewhere': 'sent to another page',
     },
     kindWordUnknown: 'was not checked',
-    speedFail: (n: number, worst: string, limit: string | undefined) =>
-      `Slow: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This fails the run.`,
+    /** `gates` is whether some finding over the fail limit fails the run: not on a dev server, not a baselined one, not on a draft spec. */
+    speedFail: (n: number, worst: string, limit: string | undefined, gates: boolean) =>
+      `Slow: ${plural(n, 'page or request', 'pages or requests')}${limit === undefined ? '' : ` over ${limit}`} (worst ${worst}). This ${gates ? 'fails' : 'does not fail'} the run.`,
     secretTitle: 'A secret is exposed',
     secretLead:
       'Anyone who opens these pages can copy a secret. This does not fail the run, but treat the key as leaked: remove it from the page and replace the key.',

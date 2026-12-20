@@ -58,11 +58,11 @@ function verdictBlock(ctx: PageCtx): string {
 }
 
 type SlowBand = 'warn' | 'fail';
-type SlowFinding = { band: SlowBand; actual: number | null; threshold: number | null };
+type SlowFinding = { band: SlowBand; actual: number | null; threshold: number | null; gating: boolean };
 const SLOW_RULES: ReadonlySet<unknown> = new Set(['slow-load', 'slow-request']);
 
 const MS_PER_SECOND = 1000;
-const finiteNumber =(v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const finiteNumber = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
 /** The unsuppressed slow-load and slow-request findings, with their band, measured value and the limit the check judged it by. */
 function slowFindings(report: Report): SlowFinding[] {
@@ -70,7 +70,7 @@ function slowFindings(report: Report): SlowFinding[] {
   for (const f of report.findings as readonly Finding[]) {
     const band = f.details?.band;
     if (f.source !== 'perf' || f.status === 'suppressed' || !SLOW_RULES.has(f.details?.ruleId) || (band !== 'warn' && band !== 'fail')) continue;
-    found.push({ band, actual: finiteNumber(f.details?.actual), threshold: finiteNumber(f.details?.threshold) });
+    found.push({ band, actual: finiteNumber(f.details?.actual), threshold: finiteNumber(f.details?.threshold), gating: f.gating });
   }
   return found;
 }
@@ -90,9 +90,9 @@ function limitText(slow: readonly SlowFinding[]): string | undefined {
 }
 
 /**
- * The slowest page load a page pass stored, or null. A page pass would keep it as `metrics.loadMs`, but no check writes that key
- * yet (`PerfSession.loadMs` in `packages/checks/src/perf.ts` is private and only makes the slow-load finding), so on a real report the
- * line says "not measured" and the "ok" band waits for a writer. The page duration and the LCP are not a load time and are not read.
+ * The slowest page load a page pass stored, or null. The `perf` check keeps the load time it judged as `metrics.loadMs`
+ * (`PerfSession.metrics` in `packages/checks/src/perf.ts`); a run without `perf`, or a page whose load time could not be read,
+ * has none and the line says "not measured". The page duration and the LCP are not a load time and are not read.
  */
 function slowestLoad(report: Report): number | null {
   const loads = report.pages
@@ -114,7 +114,7 @@ function speedLine(ctx: PageCtx): string {
   const warned = slow.filter((s) => s.band === 'warn');
   const label = `<b>${e(COPY.overview.speedLabel)}</b> `;
   if (failed.length > 0) {
-    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, fmtMs(worstOf(failed.map((s) => s.actual))), limitText(failed)))}</li>`;
+    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, fmtMs(worstOf(failed.map((s) => s.actual))), limitText(failed), failed.some((s) => s.gating)))}</li>`;
   }
   if (warned.length > 0) {
     return `<li data-part="speed" data-band="warn">${label}${e(COPY.overview.speedWarn(warned.length, fmtMs(worstOf(warned.map((s) => s.actual))), limitText(warned)))}</li>`;
