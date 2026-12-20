@@ -361,7 +361,7 @@ export function planPerf(perf: ResolvedConfig['perf']): NonNullable<RunPlan['per
 }
 
 /** The findings, the warnings and the result of a built report, to the run log (what the log may hold is `LogEvent`: no message, no evidence). */
-function logResult(session: Session, report: Report, runDir: string): void {
+export function logResult(session: Session, report: Report, runDir: string): void {
   for (const event of findingEvents(report)) session.log.event(event);
   for (const text of report.warnings) session.log.event({ event: 'warning', text });
   const { exitCode } = report.summary;

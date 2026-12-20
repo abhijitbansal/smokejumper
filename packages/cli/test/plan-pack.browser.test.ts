@@ -1,7 +1,8 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadSpecs } from '@smokejumper/spec';
+import { makeTempDir } from '../../../test/helpers/tmp';
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { chatCompletion, startFakeOpenAI, type FakeOpenAI } from '../../ai/test/helpers/fake-openai';
 import { page, runCli, tempProject } from './helpers';
@@ -84,6 +85,20 @@ describe('plan --pack', () => {
     // the specs folder holds the two specs that were there: a pack writes no spec
     expect((await readdir(join(cwd, 'smokejumper', 'specs'))).sort()).toEqual(['about.md', 'deals.md']);
     expect(await readFile(join(cwd, 'smokejumper', 'specs', 'about.md'), 'utf8')).toBe(ABOUT);
+  });
+
+  it('names its run log by the run folder it makes, so the pack and the log can be found from each other (D344)', async () => {
+    const cwd = await project();
+    const logDir = await makeTempDir('sj-pack-logs-');
+
+    const r = await runCli(['plan', '--all', '--pack'], { cwd, env: { SMOKEJUMPER_LOG_DIR: logDir } });
+
+    expect(r.code).toBe(0);
+    const runId = basename(await runDirOf(cwd));
+    expect(await readdir(logDir)).toEqual([`${runId}.jsonl`]);
+    const events = (await readFile(join(logDir, `${runId}.jsonl`), 'utf8')).split('\n').filter(Boolean).map((line) => (JSON.parse(line) as { event: string }).event);
+    expect(events[0]).toBe('start');
+    expect(events.at(-1)).toBe('end');
   });
 
   it('redacts a credential in a link from every file of the pack', async () => {

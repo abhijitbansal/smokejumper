@@ -1,5 +1,5 @@
 // `auth from-chrome` against a fake CDP connection. The real CDP browser is in auth-from-chrome.browser.test.ts.
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CommanderError } from 'commander';
@@ -1069,6 +1069,30 @@ describe('finding and reaching Chrome', () => {
     // called once, after the lines were written
     expect(exits).toEqual([[1, lines]]);
     expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+  });
+
+  it('ends the process only after the run log holds its end line (D344)', async () => {
+    const cwd = await project();
+    const logDir = await makeTempDir('sj-auth-logs-');
+    const chrome = reached(fakeChrome({ hangAt: 'connect' }).connect);
+    // the events of the log folder at the moment the process is asked to end, read there and then (a folder that is not made yet holds none)
+    const atExit: string[][] = [];
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: logDir });
+    const eventsInLog = (): string[] =>
+      readdirSync(logDir)
+        .flatMap((name) => readFileSync(join(logDir, name), 'utf8').split('\n').filter(Boolean))
+        .map((line) => (JSON.parse(line) as { event: string }).event);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect, exit: () => void atExit.push(eventsInLog()) }, f);
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await done).toBe(1);
+
+    expect(atExit).toHaveLength(1);
+    expect(atExit[0]?.[0]).toBe('start');
+    expect(atExit[0]).toContain('error');
+    expect(atExit[0]?.at(-1)).toBe('end');
   });
 
   it('a slow read exits 1 at 30 seconds and does not end the process by hand', async () => {
