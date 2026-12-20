@@ -131,7 +131,7 @@ describe('the shell of report.html', () => {
     const owners: Array<[string, string]> = [
       ['overview', '>Fix these first</h2>'],
       ['overview', '>Impact</h2>'],
-      ['findings', '<tr id="finding-'],
+      ['findings', ' data-finding="'],
       ['routes', 'place-order'],
       ['performance', 'Lighthouse (advisory)'],
       ['anomalies', '>Anomalies (advisory)</h2>'],
@@ -245,7 +245,7 @@ describe('the theme, the icon and the policy of the shell', () => {
   });
 
   it('a run path still becomes an image (control)', () => {
-    expect(renderHtml(report([finding({ evidence: { screenshot: 'screenshots/a@375.png' } })]))).toContain('src="screenshots/a@375.png"');
+    expect(renderHtml(report([finding({ evidence: { screenshot: 'screenshots/a@375.png' } })], { pages: [] }))).toContain('src="screenshots/a@375.png"');
   });
 });
 

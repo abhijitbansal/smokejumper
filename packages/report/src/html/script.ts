@@ -23,9 +23,10 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
  * writes `#<tab>` only) and read on load and on hashchange.
  *
- * Findings: the rows of the table are hidden, never removed, by the filters; each row is paired by position with the
- * same row of the `sj-findings` data block. A link anywhere with data-route, data-gate, data-check or data-sev sets
- * exactly those filters and opens Findings. A sorted head moves the rows in the DOM and never rebuilds them.
+ * Findings: the cards ([data-finding]) are hidden, never removed, by the filters; each card is paired by its id with the
+ * row of the `sj-findings` data block that has it, and a group of cards with none left is hidden too. A link anywhere with
+ * data-route, data-gate, data-check or data-sev sets exactly those filters and opens Findings. The sort control moves the
+ * cards inside their category in the DOM and never rebuilds them. A button with data-copy copies the text of the code before it.
  *
  * It must hold no `</script` text, no `<!--` and no `<script`: the HTML parser would read them in script data.
  */
@@ -41,7 +42,7 @@ export const SCRIPT = `(function () {
     dir: ['asc', 'desc']
   };
   // the words of the two filters that have no control on the page (the status line names them), from the page's own copy
-  var WORDS = { level: ${JSON.stringify(COPY.level)}, cat: ${JSON.stringify(COPY.category)} };
+  var WORDS = { level: ${JSON.stringify(COPY.level)}, cat: ${JSON.stringify(COPY.category)}, copy: ${JSON.stringify(COPY.findings.copy)}, copied: ${JSON.stringify(COPY.findings.copied)} };
   var NO_CONTROL = ['level', 'cat'];
   var LEVELS = ${listText(LEVELS)};
   // flag is the 0.2 name of the level column
@@ -65,33 +66,66 @@ export const SCRIPT = `(function () {
   var wBox = document.getElementById('w');
   if (tools) tools.hidden = false;
 
-  // Findings: the rows of the table paired by position with the rows of its data block (report order). A page with no
-  // findings has neither, and a block that does not fit the table is ignored: the rows then all show and nothing filters.
+  // Findings: each card ([data-finding], in level order) paired by its id with the row of the data block (report order). A
+  // page with no findings has neither, and a block that does not fit the cards is ignored: the cards then all show and nothing filters.
   var SELECTS = [['route', 'f-route'], ['sev', 'f-sev'], ['check', 'f-check'], ['gate', 'f-gate']];
   var filters = document.querySelector('#findings .filters');
-  var fBody = document.querySelector('#findings tbody');
   var fBlock = document.getElementById('sj-findings');
   var fStatus = document.getElementById('f-status');
   var fSupBox = document.getElementById('f-sup');
+  var fSort = document.getElementById('f-sort');
   var fClear = document.getElementById('f-clear');
   var fControls = {};
-  var fHeads = [];
   var fRows = [];
   var fData = null;
 
   function validRow(d) {
-    return d !== null && typeof d === 'object' && typeof d.text === 'string' && typeof d.rule === 'string' && typeof d.check === 'string'
+    return d !== null && typeof d === 'object' && typeof d.id === 'string' && typeof d.text === 'string' && typeof d.rule === 'string' && typeof d.check === 'string'
       && typeof d.sev === 'string' && typeof d.gate === 'string' && typeof d.sup === 'boolean'
       && (d.level === undefined || typeof d.level === 'string') && (d.cat === undefined || typeof d.cat === 'string') && Array.isArray(d.routes) && Array.isArray(d.widths);
   }
 
-  if (fBody && fBlock) {
+  var fCards = Object.create(null);
+  var fCardCount = 0;
+  Array.prototype.forEach.call(document.querySelectorAll('#findings [data-finding]'), function (el) {
+    fCards[el.getAttribute('data-finding')] = el;
+    fCardCount++;
+  });
+  if (fBlock) {
     try { fData = JSON.parse(fBlock.textContent); } catch (err) { fData = null; }
   }
-  if (Array.isArray(fData) && fData.length > 0 && fData.length === fBody.rows.length && fData.every(validRow)) {
-    fData.forEach(function (d, i) { fRows.push({ el: fBody.rows[i], d: d, i: i }); });
+  if (Array.isArray(fData) && fData.length > 0 && fData.length === fCardCount && fData.every(validRow) && fData.every(function (d) { return fCards[d.id] !== undefined; })) {
+    fData.forEach(function (d, i) { fRows.push({ el: fCards[d.id], d: d, i: i }); });
   }
   if (filters && fRows.length > 0) filters.hidden = false;
+
+  // The Copy buttons are hidden in the markup: they do nothing without this script. Each copies the text of the code before it,
+  // which is page text and is never turned into markup. A browser with no clipboard, or one that refuses, gets the text selected instead.
+  Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (button) { button.hidden = false; });
+  function copyUrl(button) {
+    var code = button.previousElementSibling;
+    if (!code) return;
+    function select() {
+      try {
+        var range = document.createRange();
+        range.selectNodeContents(code);
+        var selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      } catch (err) {
+        // nothing can be selected: the text stays on the page for the reader to copy
+      }
+    }
+    function done() {
+      button.textContent = WORDS.copied;
+      setTimeout(function () { button.textContent = WORDS.copy; }, 2000);
+    }
+    try {
+      navigator.clipboard.writeText(code.textContent).then(done, select);
+    } catch (err) {
+      select();
+    }
+  }
 
   list.setAttribute('role', 'tablist');
   tabs.forEach(function (t) {
@@ -206,6 +240,7 @@ export const SCRIPT = `(function () {
       state[pair[0]] = el.value;
     });
     if (fSupBox) fSupBox.checked = state.sup === '1';
+    if (fSort) fSort.value = sortKey();
   }
 
   // An element with a data-w attribute is hidden exactly when a width is chosen and its data-w differs.
@@ -300,24 +335,22 @@ ${FINDINGS_PART}
     if (fClear) {
       fClear.addEventListener('click', clearAll);
     }
-    // the head cells that sort: their text moves into a button, so the column is reachable by keyboard
-    Array.prototype.forEach.call(document.querySelectorAll('#findings th[data-sort]'), function (th) {
-      var key = canonSort(th.getAttribute('data-sort'));
-      if (ENUMS.sort.indexOf(key) < 0) return;
-      var button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = th.textContent;
-      th.textContent = '';
-      th.appendChild(button);
-      fHeads.push({ key: key, th: th });
-      button.addEventListener('click', function () {
-        state.dir = sortKey() === key && state.dir !== 'desc' ? 'desc' : 'asc';
-        state.sort = key;
+    // the sort control: it orders the cards inside each category; level (the default, report order) is the empty sort
+    if (fSort) {
+      fSort.addEventListener('change', function () {
+        state.sort = fSort.value === 'level' ? '' : fSort.value;
+        state.dir = '';
         render();
         write();
       });
-    });
+    }
   }
+
+  document.addEventListener('click', function (event) {
+    var source = event.target;
+    var button = source && source.closest ? source.closest('[data-copy]') : null;
+    if (button) copyUrl(button);
+  });
 
   // A link with a data-route, data-gate, data-check or data-sev sets exactly those filters and opens Findings.
   document.addEventListener('click', function (event) {

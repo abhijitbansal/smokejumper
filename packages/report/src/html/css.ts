@@ -25,7 +25,7 @@ ${themeCss(THEME)}
 @media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
-.fig,.m .n,.specimen dd,.verdict span,.tabs a b,#findings td:nth-child(3),.r .pass b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+.fig,.m .n,.specimen dd,.verdict span,.tabs a b,.r .pass b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
 :focus-visible{outline:2px solid var(--sj-focus);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
@@ -89,9 +89,9 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .nowrap{white-space:nowrap}
 .review-text{min-width:11rem;overflow-wrap:break-word}
 /* A word in a table is never split by the page's overflow-wrap:anywhere or the break-all of code: a cell takes the width of its longest word and the table scrolls in its box.
-   Only the message cells of Findings and the other free-text cells keep breaking anywhere, for their long selectors and URLs. */
-th,.m td,.net td,#findings td:not(:nth-child(5)),#performance td:first-child,#routes td:first-child,#review td:first-child{overflow-wrap:normal}
-.m code,.net code,#findings td:not(:nth-child(5)) code,#performance td:first-child code,#routes td:first-child code,#review td:first-child code{word-break:normal;overflow-wrap:normal}
+   Only the other free-text cells keep breaking anywhere, for their long selectors and URLs. */
+th,.m td,.net td,#performance td:first-child,#routes td:first-child,#review td:first-child{overflow-wrap:normal}
+.m code,.net code,#performance td:first-child code,#routes td:first-child code,#review td:first-child code{word-break:normal;overflow-wrap:normal}
 .m{min-width:38rem}
 .m th,.m td{padding:7px 4px}
 .m tbody th{min-width:6.5rem;font-size:15px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
@@ -111,11 +111,36 @@ th,.m td,.net td,#findings td:not(:nth-child(5)),#performance td:first-child,#ro
 .filters button{padding:6px 12px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
 .filters .check{display:flex;align-items:center;gap:6px}
 #f-status{flex:1 1 12rem;margin:0;color:var(--muted)}
-#findings th button{padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;cursor:pointer}
-#findings th[aria-sort="ascending"] button::after{content:" \\2191"}
-#findings th[aria-sort="descending"] button::after{content:" \\2193"}
-#findings td:first-child{white-space:nowrap}
-#findings td small{display:block;margin-top:2px;font-size:14px;color:var(--muted)}
+/* Findings (the pick: cards): a level heading, a category line, and one card per finding on the surface colour with a 1 px line; no radius, no shadow.
+   Colour comes from the tokens alone; a level is its shape and its word as well. */
+#findings .intro{margin:6px 0 0;color:var(--muted)}
+#findings .a11y-link{margin:8px 0 0}
+#findings [data-level-group]{margin-top:26px}
+#findings h3{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:0 0 6px;font-size:15px}
+#findings h3 [data-level]{display:inline-flex;align-items:center;gap:6px;font-weight:700;white-space:nowrap}
+#findings h3 svg{flex:none;fill:currentColor}
+#findings h3 [data-level="must"]{color:var(--sj-must)}
+#findings h3 [data-level="should"]{color:var(--sj-should)}
+#findings h3 [data-level="look"]{color:var(--sj-look)}
+#findings h3 [data-level="ignored"]{color:var(--sj-ignored)}
+#findings .lv-n{font-weight:700}
+#findings .lv-l{font-weight:400;color:var(--muted)}
+#findings h4{margin:14px 0 6px;font-size:13px;font-weight:600;letter-spacing:.1em;color:var(--muted)}
+#findings .items{display:grid;gap:10px}
+#findings article{min-width:0;padding:12px 14px;background:var(--track);border:1px solid var(--hair)}
+#findings h5{margin:0 0 6px;font-size:17px;line-height:1.25}
+#findings article p{margin:3px 0}
+/* a word of a route or a selector is never split to fill a line; only one that is longer than the card breaks (the global code rule breaks anywhere) */
+#findings article code{word-break:normal;overflow-wrap:anywhere}
+#findings article p>b:first-child{display:inline-block;min-width:7.5rem;font-size:13px;font-weight:600;color:var(--muted)}
+#findings .more{margin-top:8px}
+#findings .more summary{cursor:pointer}
+#findings .more dl{margin:8px 0 0}
+#findings .more ul{margin:0;padding-left:1.3em}
+#findings [data-part="urls"]{list-style:none;padding:0}
+#findings [data-part="urls"] li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:2px 0}
+#findings [data-copy]{padding:2px 10px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
+#findings pre{margin:0}
 .shot{margin-top:6px}
 .shot summary{cursor:pointer}
 .shot img{display:block;width:240px;max-width:100%;height:auto;margin-top:6px;border:1px solid var(--hair)}

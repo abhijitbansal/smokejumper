@@ -28,7 +28,7 @@ describe('security findings in the report', () => {
   it('offers security in the check filter of the Findings tab and shows two routes as one row', () => {
     const findings = tab(renderHtml(report([sec('/a'), sec('/b')])), 'findings');
     expect(findings).toContain('<option value="security">security</option>');
-    expect(findings.split('<tr id="finding-')).toHaveLength(2);
+    expect(findings.split(' data-finding="')).toHaveLength(2);
     expect(findings.split(MESSAGE)).toHaveLength(2);
     expect(findings).toContain('seen on 2 routes');
     expect(findings).toContain('<code>security</code> <code>missing-headers</code>');

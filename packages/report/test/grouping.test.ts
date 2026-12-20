@@ -51,7 +51,7 @@ function findingRows(markdown: string): string[] {
   return rows;
 }
 
-const htmlRows = (html: string): string[] => html.match(/<tr id="finding-[^"]*">/g) ?? [];
+const htmlRows = (html: string): string[] => html.match(/<article id="finding-[^"]*"/g) ?? [];
 
 describe('one footer defect on 20 routes renders as one row', () => {
   it('in the HTML report: one row that says seen on 20 routes and lists every route and finding id', () => {
@@ -59,10 +59,10 @@ describe('one footer defect on 20 routes renders as one row', () => {
     const html = renderHtml(r);
     expect(htmlRows(html)).toHaveLength(1);
     expect(html).toContain('seen on 20 routes');
-    expect(html).toContain('<details>');
+    expect(html).toContain('<details class="more">');
     for (const route of routes) expect(html).toContain(`<code>${route}</code>`);
     for (const f of r.findings) expect(html).toContain(f.id);
-    expect(html).toContain('20 findings in 1 row');
+    expect(html).toContain('20 findings. Each says');
   });
 
   it('in the PR comment: one table row that says seen on 20 routes and lists every route', () => {

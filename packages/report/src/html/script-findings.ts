@@ -1,6 +1,6 @@
 /**
  * The sort and filter half of the page script: a part of the one IIFE of `script.ts`, concatenated into `SCRIPT` at the
- * place its functions stood, so it shares that closure (state, fRows, fBody, fStatus, fControls, KEYS, LEVELS, WORDS,
+ * place its functions stood, so it shares that closure (state, fRows, fStatus, fControls, KEYS, LEVELS, WORDS,
  * NO_CONTROL, canonSort, render and write are all defined there). Like `SCRIPT` it is a constant string with no report
  * data in it and holds no `</script`, no `<!--` and no `<script`.
  */
@@ -33,11 +33,8 @@ export const FINDINGS_PART = `  function compare(a, b) {
     var order = fRows.slice().sort(function (a, b) {
       return sign * byColumn(a, b, key) || compare(a.i, b.i);
     });
-    order.forEach(function (row) { fBody.appendChild(row.el); });
-    fHeads.forEach(function (head) {
-      if (head.key === key) head.th.setAttribute('aria-sort', sign === 1 ? 'ascending' : 'descending');
-      else head.th.removeAttribute('aria-sort');
-    });
+    // each card goes to the end of its own category's list, so the cards of one category end up in the sorted order
+    order.forEach(function (row) { row.el.parentNode.appendChild(row.el); });
   }
 
   // A row is shown exactly when it passes every filter; a filter that is empty passes everything.
@@ -60,6 +57,10 @@ export const FINDINGS_PART = `  function compare(a, b) {
         && (state.cat === '' || d.cat === state.cat);
       row.el.hidden = !on;
       if (on) shown++;
+    });
+    // a heading with no card under it is not left alone on the page
+    Array.prototype.forEach.call(document.querySelectorAll('#findings [data-level-group], #findings [data-category-group]'), function (group) {
+      group.hidden = group.querySelector('[data-finding]:not([hidden])') === null;
     });
     var clean = state.route !== '' && !fRows.some(function (row) { return row.d.routes.indexOf(state.route) >= 0; });
     if (fStatus) {

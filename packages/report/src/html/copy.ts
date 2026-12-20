@@ -13,7 +13,30 @@ const listOf = (n: number, one: string, items: readonly string[]): string => `${
 /** A crawl keeps at most this many URLs of a grouped finding (`Finding.urls`). */
 const KEPT_URLS = 20;
 
+const widthsAll = 'at every screen size';
+const widthsNamed = (names: readonly string[]): string => `on ${names.join(', ')}`;
+const widthsPx = (width: number): string => `at ${width} px`;
+
+/** The names of the three screen sizes a run has by default; no other size has a name. */
+const WIDTH_NAMES: Readonly<Record<number, string>> = { 375: 'phone', 768: 'tablet', 1440: 'desktop' };
+const DEFAULT_WIDTHS = [375, 768, 1440];
+
+/**
+ * Where a finding was seen, in words. `runWidths` are the screen sizes of the run. A finding at every size of a run that has
+ * two or more says "at every screen size"; the three default sizes, and only those, get their names; any other set is said in pixels.
+ */
+function widthsSentence(viewports: readonly number[], runWidths: readonly number[]): string {
+  const at = [...new Set(viewports)].sort((a, b) => a - b);
+  if (at.length === 0) return '';
+  if (runWidths.length > 1 && runWidths.every((w) => at.includes(w))) return widthsAll;
+  const run = [...new Set(runWidths)].sort((a, b) => a - b);
+  const isDefaultRun = run.length === DEFAULT_WIDTHS.length && run.every((w, i) => w === DEFAULT_WIDTHS[i]);
+  if (isDefaultRun && at.every((w) => WIDTH_NAMES[w] !== undefined)) return widthsNamed(at.map((w) => WIDTH_NAMES[w] as string));
+  return at.length === 1 ? widthsPx(at[0] as number) : `at ${at.join(', ')} px`;
+}
+
 export const COPY = {
+  widths: widthsSentence,
   level: { must: 'Must fix', should: 'Should fix', look: 'Worth a look', ignored: 'Ignored' } satisfies Record<Level, string>,
   category: {
     a11y: 'Accessibility', layout: 'Layout', errors: 'Errors', network: 'Network', links: 'Links',
@@ -118,11 +141,20 @@ export const COPY = {
     why: 'What was seen',
     todo: 'What to do',
     copy: 'Copy',
+    copied: 'Copied',
     jump: 'Jump to',
+    more: 'More',
+    check: 'Check',
+    severity: 'Importance',
+    target: 'Target',
+    routes: 'Routes',
+    id: 'Id',
+    /** The reason a config rule gave for ignoring a finding. */
+    suppressed: (reason: string) => `suppressed: ${reason}`,
     ignoredToggle: (n: number) => `Show ${n} ignored`,
-    widthsAll: 'at every screen size',
-    widthsNamed: (names: readonly string[]) => `on ${names.join(', ')}`,
-    widthsPx: (width: number) => `at ${width} px`,
+    widthsAll,
+    widthsNamed,
+    widthsPx,
     urls: (n: number) => plural(n, 'URL'),
     onUrls: (n: number) => `on ${plural(n, 'URL')}`,
     showUrls: (n: number) => `Show the ${plural(n, 'URL')}`,

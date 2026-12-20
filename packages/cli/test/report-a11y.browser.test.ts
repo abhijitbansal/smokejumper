@@ -37,13 +37,16 @@ describe('rendered HTML report', () => {
     }
   });
 
-  it('the wide findings table scrolls inside its own container at 375 px', async () => {
+  // The Findings tab is cards, not a table (D320): a card wraps its long selector and URL, so nothing scrolls sideways.
+  it('the findings cards fit the screen at 375 px: no card and no page scrolls sideways', async () => {
     const { page, close } = await openFixture(375, 'light', '#findings');
     try {
-      const region = page.getByRole('region', { name: 'Findings table' });
-      const sizes = await region.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-      expect(sizes.scroll).toBeGreaterThan(sizes.client);
-      expect(await region.getAttribute('tabindex')).toBe('0');
+      const cards = page.locator('#findings [data-finding]');
+      expect(await cards.count()).toBeGreaterThan(0); // control: the tab has cards to measure
+      const wide = await cards.evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.id));
+      expect(wide).toEqual([]);
+      const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+      expect(widths.scroll).toBeLessThanOrEqual(widths.client);
     } finally {
       await close();
     }

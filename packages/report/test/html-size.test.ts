@@ -8,7 +8,7 @@ describe('the size of the report of a 300-route crawl', () => {
   it('the report of a 300-route crawl stays under 2 MiB', () => {
     const html = renderHtml(crawlReport(), crawlExtras());
     expect(Buffer.byteLength(html, 'utf8')).toBeLessThan(TWO_MIB);
-    expect(html.match(/<tr id="finding-/g)).toHaveLength(200); // control: the rows are all there
+    expect(html.match(/ data-finding="/g)).toHaveLength(200); // control: the findings are all there
     expect(html.match(/class="thumb"/g)).toHaveLength(900);
   });
 

@@ -6,7 +6,7 @@ import { respond, startServer, type TestServer } from '../../../test/helpers/sta
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
 import { COPY, FAVICON_HREF, THEME, type ReportExtras } from '@smokejumper/report';
-import { passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
+import { catchAllReport, passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
 
 // The colours are the light tokens of the theme (Task 8): the page holds none of its own. The tabs still use the 0.2 names, which map to
 // tokens: ground to bg, hair to line, track to surface, band to line, band-edge to muted, crit to must (three different colours for the
@@ -25,9 +25,30 @@ const PHONE_HEIGHT = 667;
 const RIGHT_MARGIN_MAX = 60;
 const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
+/** A pattern route crawled at three URLs, with one finding at the first: its card lists that one URL, which the route does not say. */
+const catchAll = catchAllReport({ urls: 3, findingAt: 1 });
+
+/**
+ * Three Must fix overflow findings on three routes, in the order /c, /a, /b: by route that is a, b, c; by screen size (c at 375, b at
+ * 768, a at 1440) it is c, b, a. They share a level and a category, so they sit in one list and the sort moves them inside it.
+ */
+function sortReport(): Report {
+  const base = sheetReport();
+  const overflow = (id: string, route: string, viewports: number[]): Finding => ({
+    id, fingerprint: id.padEnd(64, 'a'), groupKey: id.padEnd(64, 'b'), source: 'overflow', severity: 'high', status: 'new', gating: true,
+    route, url: `http://localhost:3100${route}`, viewports, message: `Text is clipped on ${route}`, selector: '.card', evidence: { screenshot: `screenshots/${id}.png` },
+  });
+  const findings = [overflow('sortc0000001', '/c', [375]), overflow('sorta0000002', '/a', [1440]), overflow('sortb0000003', '/b', [768])];
+  return { ...base, findings, summary: { ...base.summary, findings: 3, gating: 3, new: 3, baseline: 0, suppressed: 0 } };
+}
+
 describe('the shell of report.html in a browser', () => {
   let browser: Browser;
   let failServer: TestServer;
+  /** The sort report: three findings of one list. */
+  let sortServer: TestServer;
+  /** The pattern-route report whose one finding has a URL to copy. */
+  let urlServer: TestServer;
   let passServer: TestServer;
   /** The failing report with its findings in the opposite order, so report order is not level order. */
   let shuffledServer: TestServer;
@@ -38,6 +59,8 @@ describe('the shell of report.html in a browser', () => {
     failServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-fail-')) });
     const failing = sheetReport();
     shuffledServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-shuffled-'), { ...failing, findings: [...failing.findings].reverse() }) });
+    sortServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-sort-'), sortReport()) });
+    urlServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-url-'), catchAll) });
     passServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-pass-'), passReport()) });
     // one spec an AI last changed in 2020, a run that started in 2026: far past the 90 days, so the spec-refresh row is stale
     const staleExtras: ReportExtras = { ...sheetExtras(), specs: [{ route: '/shop/route-1', reviewed: { at: '2020-01-01' } }] };
@@ -46,12 +69,14 @@ describe('the shell of report.html in a browser', () => {
   afterAll(async () => {
     await browser.close();
     await failServer?.close();
+    await sortServer?.close();
+    await urlServer?.close();
     await passServer?.close();
     await shuffledServer?.close();
     await staleSpecServer?.close();
   });
 
-  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number; colorScheme?: 'light' | 'dark' } = {}): Promise<{ page: Page; close(): Promise<void> }> {
+  async function open(server: TestServer, width: number, options: { javaScriptEnabled?: boolean; bypassCSP?: boolean; hash?: string; height?: number; colorScheme?: 'light' | 'dark'; permissions?: string[] } = {}): Promise<{ page: Page; close(): Promise<void> }> {
     const { hash = '', height = 900, ...contextOptions } = options;
     const context = await browser.newContext({ viewport: { width, height }, colorScheme: 'light', ...contextOptions });
     await blockNonLoopback(context);
@@ -239,7 +264,7 @@ describe('the shell of report.html in a browser', () => {
   it('a hash that names an element opens the tab that holds it and scrolls to it', async () => {
     const { page, close } = await open(failServer, WIDE);
     try {
-      const target = await page.evaluate(() => document.querySelector('#findings tr[id]')?.id ?? '');
+      const target = await page.evaluate(() => document.querySelector('#findings [data-finding]')?.id ?? '');
       expect(target).not.toBe('');
       await page.evaluate((id) => { location.hash = id; }, target);
       await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
@@ -558,21 +583,35 @@ describe('the shell of report.html in a browser', () => {
 
   describe('the Findings tab', () => {
     const ROWS = 10; // the failing fixture: 5 gating, 1 baseline, 1 suppressed (each at 375, 768 and 1440) and 3 advisory perf findings (at 1440 only)
-    /** The ids of the rows the page shows, in the order it shows them. */
-    const shownIds = (page: Page): Promise<string[]> =>
-      page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.id));
-    /** The route of each shown row: the text of its second cell. */
-    const shownRoutes = (page: Page): Promise<string[]> =>
-      page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.children[1]?.textContent ?? ''));
+    /**
+     * What the markup says of each card the page shows, in the order it shows them (a card hidden by its own `hidden` or by a hidden
+     * group is not shown): its id, its level, its category, or the route of its Where line. The level and the category are what
+     * the server wrote, so they are an oracle apart from the script's data.
+     */
+    const shown = (page: Page, what: 'id' | 'level' | 'category' | 'route'): Promise<string[]> =>
+      page.evaluate((kind) => {
+        const read = (card: Element): string => {
+          if (kind === 'id') return card.getAttribute('data-finding') ?? '';
+          if (kind === 'level') return card.getAttribute('data-level') ?? '';
+          if (kind === 'category') return card.getAttribute('data-category') ?? '';
+          return card.querySelector('[data-field="where"] code')?.textContent ?? '';
+        };
+        return [...document.querySelectorAll('#findings [data-finding]')].filter((card) => card.checkVisibility()).map(read);
+      }, what);
+    const shownIds = (page: Page): Promise<string[]> => shown(page, 'id');
+    const shownRoutes = (page: Page): Promise<string[]> => shown(page, 'route');
+    const shownLevels = (page: Page): Promise<string[]> => shown(page, 'level');
+    const shownCategories = (page: Page): Promise<string[]> => shown(page, 'category');
     const status = (page: Page): Promise<string> => page.locator('#f-status').innerText();
     const hashOf = (page: Page): Promise<string> => page.evaluate(() => location.hash);
     const paramOf = async (page: Page, key: string): Promise<string | null> => new URLSearchParams((await hashOf(page)).split('?')[1] ?? '').get(key);
 
-    it('suppressed rows are hidden until the toggle', async () => {
+    it('ignored cards are hidden until the toggle, which counts them', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
         expect(await status(page)).toBe('Showing 9 of 10 rows');
+        expect(await page.locator('label.check').innerText()).toBe(COPY.findings.ignoredToggle(1));
         await page.locator('#f-sup').check();
         expect(await shownIds(page)).toHaveLength(ROWS);
         expect(await status(page)).toBe('Showing 10 of 10 rows');
@@ -585,13 +624,20 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    /** What the page's own data block says of each row: the oracle of the filters, read apart from the script. */
-    const dataOf = (page: Page): Promise<Array<{ id: string; level: string; cat: string }>> =>
-      page.evaluate(() => JSON.parse(document.getElementById('sj-findings')!.textContent!));
-    const shownLevels = async (page: Page): Promise<string[]> => {
-      const data = await dataOf(page);
-      return (await shownIds(page)).map((id) => data.find((d) => `finding-${d.id}` === id)!.level);
-    };
+    it('a heading with no card left under it is hidden, and shown again when its cards are', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        const headings = (): Promise<string[]> =>
+          page.evaluate(() => [...document.querySelectorAll('#findings [data-level-group]')].filter((g) => g.checkVisibility()).map((g) => g.getAttribute('data-level-group') ?? ''));
+        expect(await headings()).toEqual(['must', 'should', 'look']); // control: three levels hold cards, the ignored one is hidden with its only card
+        await page.goto(`${failServer.url}/report.html#findings?level=must`);
+        expect(await headings()).toEqual(['must']);
+        await page.locator('#f-clear').click();
+        expect(await headings()).toEqual(['must', 'should', 'look']);
+      } finally {
+        await close();
+      }
+    });
 
     it('an old link with gate=gating shows only the must-fix findings', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings?gate=gating' });
@@ -603,7 +649,7 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('an old link with gate=advisory shows the rows that are not must fix, the ignored one hidden', async () => {
+    it('an old link with gate=advisory shows the cards that are not must fix, the ignored one hidden', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings?gate=advisory' });
       try {
         const levels = await shownLevels(page);
@@ -615,7 +661,7 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('level= narrows the rows, and the status line names it with a Clear link that restores them', async () => {
+    it('level= narrows the cards, and the status line names it with a Clear link that restores them', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings?level=should' });
       try {
         const levels = await shownLevels(page);
@@ -631,13 +677,10 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('cat= narrows the rows and is named in the status line; a category the page does not know is ignored', async () => {
+    it('cat= narrows the cards and is named in the status line; a category the page does not know is ignored', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings?cat=performance' });
       try {
-        const data = await dataOf(page);
-        // the same rows as the data block names, whatever order the sort puts them in
-        expect([...(await shownIds(page))].sort()).toEqual(data.filter((d) => d.cat === 'performance').map((d) => `finding-${d.id}`).sort());
-        expect((await shownIds(page)).length).toBe(3);
+        expect(await shownCategories(page)).toEqual(['performance', 'performance', 'performance']);
         expect(await status(page)).toBe('Showing 3 of 10 rows. Filtered by category Performance. Clear');
         await page.goto(`${failServer.url}/report.html#findings?cat=bogus&level=bogus`);
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
@@ -647,62 +690,122 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    // On the shuffled report the rows come in the opposite of level order, so a level sort moves them and report order does not look like one.
+    it('the accessibility view is the cards of that category, opened from the link at the top of the tab', async () => {
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
+      try {
+        await page.locator('#findings .a11y-link a').click();
+        // the script reads the address on hashchange, after the click returns
+        await page.waitForFunction(() => document.getElementById('f-status')?.textContent?.includes('Filtered by category') === true);
+        expect(await hashOf(page)).toBe('#findings?cat=a11y');
+        const categories = await shownCategories(page);
+        expect(categories.length).toBeGreaterThan(0);
+        expect(new Set(categories)).toEqual(new Set(['a11y']));
+        expect(categories.length).toBeLessThan(ROWS - 1); // control: the filter took cards out
+      } finally {
+        await close();
+      }
+    });
+
+    // On the shuffled report the cards come in the opposite of level order in the data, so the order on screen is the markup's and not the report's.
     const RANK = ['must', 'should', 'look', 'ignored'];
     const ranks = (levels: string[]): number[] => levels.map((l) => RANK.indexOf(l));
     const ascending = (values: number[]): number[] => [...values].sort((a, b) => a - b);
-    const reportedRanks = async (page: Page): Promise<number[]> => ranks((await dataOf(page)).map((d) => d.level));
 
-    it.each(['flag', 'level'])('sort=%s sorts the level column, must fix first, though the report lists them last', async (key) => {
+    it.each(['flag', 'level'])('sort=%s keeps the level order, must fix first, though the report lists the findings last', async (key) => {
       const { page, close } = await open(shuffledServer, WIDE, { hash: `#findings?sup=1&sort=${key}` });
       try {
-        // control: the report is not in level order, so the order below was made by the sort
-        const reported = await reportedRanks(page);
+        // control: the data block holds the report's order, which is not level order
+        const reported = ranks((await page.evaluate(() => JSON.parse(document.getElementById('sj-findings')!.textContent!))).map((d: { level: string }) => d.level));
         expect(reported).not.toEqual(ascending(reported));
-        expect(await page.locator('#findings th[data-sort="flag"]').getAttribute('aria-sort')).toBe('ascending');
-        const shown = ranks(await shownLevels(page));
-        expect(shown).toHaveLength(ROWS);
-        expect(shown).toEqual(ascending(shown));
-        expect(shown[0]).toBe(0);
+        expect(await page.locator('#f-sort').inputValue()).toBe('level');
+        const onPage = ranks(await shownLevels(page));
+        expect(onPage).toHaveLength(ROWS);
+        expect(onPage).toEqual(ascending(onPage));
+        expect(onPage[0]).toBe(0);
       } finally {
         await close();
       }
     });
 
-    it('with no sort key the rows are in level order and the Flag head says so; a click reverses them', async () => {
+    it('with no sort key the cards are in level order and the sort control says so', async () => {
       const { page, close } = await open(shuffledServer, WIDE, { hash: '#findings?sup=1' });
       try {
-        const reported = await reportedRanks(page);
-        expect(reported).not.toEqual(ascending(reported)); // control, as above
-        const head = page.locator('#findings th[data-sort="flag"]');
-        const shown = ranks(await shownLevels(page));
-        expect(shown).toEqual(ascending(shown));
-        expect(await head.getAttribute('aria-sort')).toBe('ascending');
-        // the first click is on the sort in force: it reverses it, and the address then names it
-        await head.getByRole('button').click();
-        const reversed = ranks(await shownLevels(page));
-        expect(reversed).toEqual(ascending(reversed).reverse());
-        expect(await head.getAttribute('aria-sort')).toBe('descending');
-        expect(await paramOf(page, 'sort')).toBe('level');
-        expect(await paramOf(page, 'dir')).toBe('desc');
+        const onPage = ranks(await shownLevels(page));
+        expect(onPage).toEqual(ascending(onPage));
+        expect(await page.locator('#f-sort').inputValue()).toBe('level');
       } finally {
         await close();
       }
     });
 
-    it('with scripts off every row is shown, the suppressed one too, and the controls are not', async () => {
+    describe('the sort control', () => {
+      it('orders the cards of a category by route or by screen size, and back to the report order', async () => {
+        const { page, close } = await open(sortServer, WIDE, { hash: '#findings' });
+        try {
+          // control: the report lists /c, /a, /b, which is neither order below
+          expect(await shownRoutes(page)).toEqual(['/c', '/a', '/b']);
+          await page.locator('#f-sort').selectOption('route');
+          expect(await shownRoutes(page)).toEqual(['/a', '/b', '/c']);
+          expect(await hashOf(page)).toBe('#findings?sort=route');
+          await page.locator('#f-sort').selectOption('width');
+          expect(await shownRoutes(page)).toEqual(['/c', '/b', '/a']); // /c is at 375, /b at 768, /a at 1440
+          expect(await hashOf(page)).toBe('#findings?sort=width');
+          await page.locator('#f-sort').selectOption('level');
+          expect(await shownRoutes(page)).toEqual(['/c', '/a', '/b']);
+          expect(await hashOf(page)).toBe('#findings');
+        } finally {
+          await close();
+        }
+      });
+
+      it('a hash restores the sort and its direction, and the control shows it', async () => {
+        const { page, close } = await open(sortServer, WIDE, { hash: '#findings?sort=route&dir=desc' });
+        try {
+          expect(await shownRoutes(page)).toEqual(['/c', '/b', '/a']);
+          expect(await page.locator('#f-sort').inputValue()).toBe('route');
+          // choosing another sort starts again from the first direction
+          await page.locator('#f-sort').selectOption('route');
+          await page.locator('#f-sort').selectOption('width');
+          expect(await shownRoutes(page)).toEqual(['/c', '/b', '/a']);
+          expect(await paramOf(page, 'dir')).toBeNull();
+        } finally {
+          await close();
+        }
+      });
+
+      it('keeps every card under its own level and category', async () => {
+        const { page, close } = await open(failServer, WIDE, { hash: '#findings?sort=route' });
+        try {
+          const places = await page.evaluate(() =>
+            [...document.querySelectorAll('#findings [data-finding]')].map((card) => ({
+              level: card.getAttribute('data-level'),
+              category: card.getAttribute('data-category'),
+              inLevel: card.closest('[data-level-group]')?.getAttribute('data-level-group'),
+              inCategory: card.closest('[data-category-group]')?.getAttribute('data-category-group'),
+            })),
+          );
+          expect(places).toHaveLength(ROWS);
+          for (const place of places) expect(place).toEqual({ level: place.inLevel, category: place.inCategory, inLevel: place.level, inCategory: place.category });
+        } finally {
+          await close();
+        }
+      });
+    });
+
+    it('with scripts off every card is shown, the ignored one too, and the controls and Copy buttons are not', async () => {
       const { page, close } = await open(failServer, WIDE, { javaScriptEnabled: false, hash: '#findings' });
       try {
-        const rows = page.locator('#findings tbody tr');
-        expect(await rows.count()).toBe(ROWS);
-        for (let i = 0; i < ROWS; i++) expect(await rows.nth(i).isVisible(), `row ${i}`).toBe(true);
+        const cards = page.locator('#findings [data-finding]');
+        expect(await cards.count()).toBe(ROWS);
+        for (let i = 0; i < ROWS; i++) expect(await cards.nth(i).isVisible(), `card ${i}`).toBe(true);
         expect(await page.locator('#f-route').isVisible()).toBe(false);
+        expect(await page.locator('#f-sort').isVisible()).toBe(false);
       } finally {
         await close();
       }
     });
 
-    it('the search narrows the rows and the count', async () => {
+    it('the search narrows the cards and the count', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         await page.locator('#q').fill('image-alt');
@@ -726,12 +829,12 @@ describe('the shell of report.html in a browser', () => {
       ['#f-check', 'console', 'check', 1],
       ['#f-gate', 'advisory', 'gate', 4],
       ['#w', '768', 'w', 6],
-    ] as const)('the select %s set to %s narrows the rows', async (selector, value, key, rows) => {
+    ] as const)('the select %s set to %s narrows the cards', async (selector, value, key, cards) => {
       const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
       try {
         await page.locator(selector).selectOption(value);
-        expect(await shownIds(page)).toHaveLength(rows);
-        expect(await status(page)).toBe(`Showing ${rows} of 10 rows`);
+        expect(await shownIds(page)).toHaveLength(cards);
+        expect(await status(page)).toBe(`Showing ${cards} of 10 rows`);
         expect(await paramOf(page, key)).toBe(value);
       } finally {
         await close();
@@ -744,7 +847,7 @@ describe('the shell of report.html in a browser', () => {
         await page.locator('#f-sev').selectOption('high');
         expect(await shownIds(page)).toHaveLength(2); // control: severity alone
         await page.locator('#f-gate').selectOption('gating');
-        expect(await shownRoutes(page)).toEqual(['/shop/route-1', '/shop/route-3']);
+        expect([...(await shownRoutes(page))].sort()).toEqual(['/shop/route-1', '/shop/route-3']);
         await page.locator('#f-clear').click();
         expect(await shownIds(page)).toHaveLength(ROWS - 1);
         expect(await hashOf(page)).toBe('#findings');
@@ -754,34 +857,12 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('a click on the Route head sorts by route, a second click reverses', async () => {
-      const { page, close } = await open(failServer, WIDE, { hash: '#findings' });
-      try {
-        const head = page.locator('#findings th[data-sort="route"]');
-        // route-1 has its gating finding and the three advisory perf findings
-        const ascending = ['/shop/route-1', '/shop/route-1', '/shop/route-1', '/shop/route-1', '/shop/route-2', '/shop/route-3', '/shop/route-4', '/shop/route-5', '/shop/route-6'];
-        // control: the report order is not route order, so the sort below moved the rows
-        expect(await shownRoutes(page)).not.toEqual(ascending);
-        await head.getByRole('button', { name: 'Route' }).click();
-        expect(await shownRoutes(page)).toEqual(ascending);
-        expect(await head.getAttribute('aria-sort')).toBe('ascending');
-        await head.getByRole('button', { name: 'Route' }).click();
-        expect(await shownRoutes(page)).toEqual([...ascending].reverse());
-        expect(await head.getAttribute('aria-sort')).toBe('descending');
-        expect(await hashOf(page)).toBe('#findings?sort=route&dir=desc');
-        // the other heads carry no aria-sort
-        expect(await page.locator('#findings th[aria-sort]').count()).toBe(1);
-      } finally {
-        await close();
-      }
-    });
-
     it('a hash restores the filters and the controls', async () => {
-      const { page, close } = await open(failServer, WIDE, { hash: '#findings?sev=medium&sort=route&dir=desc' });
+      const { page, close } = await open(failServer, WIDE, { hash: '#findings?sev=medium&sort=route' });
       try {
-        expect(await shownRoutes(page)).toEqual(['/shop/route-5', '/shop/route-4', '/shop/route-1']);
+        expect([...(await shownRoutes(page))].sort()).toEqual(['/shop/route-1', '/shop/route-4', '/shop/route-5']);
         expect(await page.locator('#f-sev').inputValue()).toBe('medium');
-        expect(await page.locator('#findings th[data-sort="route"]').getAttribute('aria-sort')).toBe('descending');
+        expect(await page.locator('#f-sort').inputValue()).toBe('route');
       } finally {
         await close();
       }
@@ -818,7 +899,7 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('a kind row on the Overview opens the rows of that kind only', async () => {
+    it('a kind row on the Overview opens the cards of that kind only', async () => {
       const all = await open(failServer, WIDE, { hash: '#findings' });
       const unfiltered = (await shownIds(all.page)).length;
       await all.close();
@@ -828,15 +909,16 @@ describe('the shell of report.html in a browser', () => {
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await visibleTabs(page)).toEqual(['findings']);
         expect(await paramOf(page, 'cat')).toBe('a11y');
-        const shown = (await shownIds(page)).length;
-        expect(shown).toBeGreaterThan(0);
-        expect(shown).toBeLessThan(unfiltered); // control: the filter took rows out
+        const categories = await shownCategories(page);
+        expect(categories.length).toBeGreaterThan(0);
+        expect(new Set(categories)).toEqual(new Set(['a11y']));
+        expect(categories.length).toBeLessThan(unfiltered); // control: the filter took cards out
       } finally {
         await close();
       }
     });
 
-    it('a route on the Overview opens the rows of that route only, and clears the other filters', async () => {
+    it('a route on the Overview opens the cards of that route only, and clears the other filters', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#overview?sev=high' });
       try {
         await page.locator('#overview [data-part="by-route"] a[href="#findings?route=%2Fshop%2Froute-1"]').click();
@@ -870,7 +952,7 @@ describe('the shell of report.html in a browser', () => {
       const selectedRoute = (page: Page): Promise<string> =>
         page.locator('#f-route').evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.value ?? 'none');
 
-      it('a click on it in the Routes tab shows no row, with the route chosen and a sentence that says why', async () => {
+      it('a click on it in the Routes tab shows no card, with the route chosen and a sentence that says why', async () => {
         const { page, close } = await open(cleanServer, WIDE, { hash: '#routes' });
         try {
           await page.locator(`#routes a[data-route="${CLEAN}"]`).click();
@@ -879,7 +961,7 @@ describe('the shell of report.html in a browser', () => {
           expect(await selectedRoute(page)).toBe(CLEAN);
           expect(await status(page)).toBe(`Showing 0 of 10 rows. No finding is on ${CLEAN}.`);
           expect(await hashOf(page)).toBe('#findings?route=%2Fshop%2Fclean');
-          // control: a route that has findings still shows its rows from the same page
+          // control: a route that has findings still shows its cards from the same page
           await page.locator('#f-route').selectOption('/shop/route-1');
           expect((await shownIds(page)).length).toBeGreaterThan(0);
           expect(await status(page)).not.toContain('No finding is on');
@@ -888,7 +970,7 @@ describe('the shell of report.html in a browser', () => {
         }
       });
 
-      it('the address keeps the view: the same hash opens the same empty table, and Clear filters brings the rows back', async () => {
+      it('the address keeps the view: the same hash opens the same empty list, and Clear filters brings the cards back', async () => {
         const { page, close } = await open(cleanServer, WIDE, { hash: '#findings?route=%2Fshop%2Fclean' });
         try {
           expect(await shownIds(page)).toEqual([]);
@@ -910,12 +992,12 @@ describe('the shell of report.html in a browser', () => {
         await page.locator('#q').focus();
         const reached: string[] = [];
         const outlines: string[] = [];
-        for (let i = 0; i < 7; i++) {
+        for (let i = 0; i < 9; i++) {
           await page.keyboard.press('Tab');
           reached.push(await activeTabId(page));
           outlines.push(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle));
         }
-        expect(reached).toEqual(['w', 'f-route', 'f-sev', 'f-check', 'f-gate', 'f-sup', 'f-clear']);
+        expect(reached).toEqual(['w', 'f-a11y', 'f-route', 'f-sev', 'f-check', 'f-gate', 'f-sort', 'f-sup', 'f-clear']);
         for (const [i, style] of outlines.entries()) expect(style, reached[i]).not.toBe('none');
       } finally {
         await close();
@@ -935,6 +1017,54 @@ describe('the shell of report.html in a browser', () => {
       } finally {
         await close();
       }
+    });
+
+    describe('the Copy control of a URL', () => {
+      const URL_ONE = `${catchAll.run.baseURL}/p/001`;
+      const copyButton = '#findings [data-part="urls"] [data-copy]';
+
+      it('puts the URL on the clipboard and says so', async () => {
+        const { page, close } = await open(urlServer, WIDE, { hash: '#findings', permissions: ['clipboard-read', 'clipboard-write'] });
+        try {
+          await page.locator('#findings details.more summary').first().click();
+          expect(await page.locator('#findings [data-url]').allInnerTexts()).toEqual([URL_ONE]); // control: this is the URL the page lists
+          expect(await page.locator(copyButton).innerText()).toBe(COPY.findings.copy);
+          await page.locator(copyButton).click();
+          await page.waitForFunction((word) => document.querySelector('#findings [data-copy]')?.textContent === word, COPY.findings.copied);
+          expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(URL_ONE);
+        } finally {
+          await close();
+        }
+      });
+
+      it('selects the URL instead, and raises no error, when the clipboard refuses', async () => {
+        const { page, close } = await open(urlServer, WIDE, { hash: '#findings' });
+        const errors: string[] = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        try {
+          await page.evaluate(() => {
+            Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('refused')) } });
+          });
+          await page.locator('#findings details.more summary').first().click();
+          await page.locator(copyButton).click();
+          await page.waitForFunction(() => window.getSelection()?.toString() !== '');
+          expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(URL_ONE);
+          expect(errors).toEqual([]);
+        } finally {
+          await close();
+        }
+      });
+
+      it('is not there with scripts off, where the URL is still text', async () => {
+        const { page, close } = await open(urlServer, WIDE, { javaScriptEnabled: false, hash: '#findings' });
+        try {
+          await page.locator('#findings details.more summary').first().click();
+          expect(await page.locator('#findings [data-url]').allInnerTexts()).toEqual([URL_ONE]); // control: the URL is on the page
+          expect(await page.locator(copyButton).isVisible()).toBe(false);
+        } finally {
+          await close();
+        }
+      });
     });
   });
 
@@ -994,11 +1124,11 @@ describe('the shell of report.html in a browser', () => {
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await visibleTabs(page)).toEqual(['findings']);
         expect(await page.locator('#f-route').inputValue()).toBe('/shop/route-1');
-        const shown = await page.evaluate(() => [...document.querySelectorAll('#findings tbody tr')].filter((r) => !(r as HTMLElement).hidden).map((r) => r.children[1]?.textContent ?? ''));
+        const shown = await page.evaluate(() => [...document.querySelectorAll('#findings [data-finding]')].filter((card) => card.checkVisibility()).map((card) => card.querySelector('[data-field="where"] code')?.textContent ?? ''));
         expect(shown.length).toBeGreaterThan(0);
-        for (const route of shown) expect(route).toContain('/shop/route-1');
-        // control: the report has rows of other routes, so the filter left them out
-        expect(await page.locator('#findings tbody tr').count()).toBeGreaterThan(shown.length);
+        for (const route of shown) expect(route).toBe('/shop/route-1');
+        // control: the report has cards of other routes, so the filter left them out
+        expect(await page.locator('#findings [data-finding]').count()).toBeGreaterThan(shown.length);
         expect(await page.evaluate(() => location.hash)).toBe('#findings?route=%2Fshop%2Froute-1');
       } finally {
         await close();
@@ -1273,21 +1403,15 @@ describe('the Overview of report.html after the finish review', () => {
   it.each([
     ['1440', WIDE, HEIGHT],
     ['390', PHONE, 844],
-  ])('at %s the Findings table breaks no word in its route, width, check and evidence cells or its headings', async (_label, width, height) => {
+  ])('at %s the Findings cards break no word in their title, route or screen sizes, and no card is wider than the screen', async (_label, width, height) => {
     const { page, close } = await open(width, height, '#findings');
     try {
-      const cells = '#findings tbody td:nth-child(2), #findings tbody td:nth-child(3), #findings tbody td:nth-child(4), #findings tbody td:nth-child(6), #findings thead th';
-      // a positive control: the table has the long route of the fixture, and the check ids that split in the capture
-      const text = await page.locator('#findings tbody').innerText();
-      for (const word of ['/perf/heavy-page', 'duplicate-requests']) expect(text).toContain(word);
-      expect(await brokenWords(page, cells)).toEqual([]);
-      if (width === PHONE) {
-        // the table scrolls inside its box instead of crushing its columns
-        const box = await page.locator('#findings .scroll').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-        expect(box.scroll).toBeGreaterThan(box.client);
-        const route = await page.locator('#findings tbody tr', { hasText: '/perf/heavy-page' }).first().locator('td:nth-child(2)').evaluate((td) => ({ cell: td.getBoundingClientRect().width, text: td.querySelector('code')!.getBoundingClientRect().width }));
-        expect(route.cell).toBeGreaterThanOrEqual(route.text);
-      }
+      const lines = '#findings [data-field="title"], #findings [data-field="where"]';
+      // a positive control: a card has the long route of the fixture, so the check below has something to see
+      expect(await page.locator('#findings [data-field="where"] code').allInnerTexts()).toContain('/perf/heavy-page');
+      expect(await brokenWords(page, lines)).toEqual([]);
+      const wide = await page.locator('#findings [data-finding]').evaluateAll((cards) => cards.filter((card) => card.scrollWidth > card.clientWidth).map((card) => card.id));
+      expect(wide).toEqual([]);
     } finally {
       await close();
     }

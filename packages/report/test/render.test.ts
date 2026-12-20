@@ -59,8 +59,8 @@ describe('renderHtml', () => {
   // invariant above is about resources the page loads.
   it('still loads no remote resource when an a11y finding brings an https rule-help link', () => {
     const url = 'https://dequeuniversity.com/rules/axe/4.10/image-alt';
-    const html = renderHtml(report([finding({ source: 'a11y', details: { helpUrl: url } })]));
-    expect(html).toContain(`<a href="${url}" rel="noopener noreferrer">rule help</a>`);
+    const html = renderHtml(report([finding({ source: 'a11y', details: { ruleId: 'image-alt', helpUrl: url } })]));
+    expect(html).toContain(`<a href="${url}" rel="noopener noreferrer">Read the axe guide for image-alt</a>`);
     expectNoRemoteResource(html);
   });
 
@@ -89,7 +89,7 @@ describe('renderHtml', () => {
   });
 
   it('links evidence relatively', () => {
-    const html = renderHtml(report([finding({ evidence: { screenshot: 'screenshots/a b@375.png', trace: 'traces/t.zip', requestLog: 'requests/r.json' } })]));
+    const html = renderHtml(report([finding({ evidence: { screenshot: 'screenshots/a b@375.png', trace: 'traces/t.zip', requestLog: 'requests/r.json' } })], { pages: [] }));
     expect(html).toContain('href="screenshots/a%20b@375.png"');
     expect(html).toContain('href="traces/t.zip"');
     expect(html).toContain('href="requests/r.json"');
@@ -302,7 +302,7 @@ describe('renderHtml', () => {
       expect(body).not.toContain('class="nowrap"');
       expect(body).not.toContain('class="review-text"');
       expect(body).toContain('>Judgments</h2>'); // positive control: the judgments table is rendered
-      expect(body).toContain('<table><caption>1 findings in 1 row');
+      expect(body).toContain('data-finding="abc123def456"'); // positive control: the finding is rendered
     });
 
     it('says so when the review has no findings', () => {
