@@ -123,8 +123,8 @@ function workTreeOf(folder: string, api: typeof posix, platform: NodeJS.Platform
  * start in the project; an absolute entry in the work tree (`node_modules/.bin`, which `npx` and `pnpm exec` put in front) is
  * dropped too. Both sides are compared through their links, and on Windows in any case and with the quotes of an entry taken off.
  * This is a precaution, not a boundary: `PATH` and `GIT_EXEC_PATH` belong to the caller, who is trusted like the caller of any
- * program, and an entry that leads into the project by another layout (a case-folded path, a link made later) is not covered
- * (D346 (5a), round 5).
+ * program, and a layout this filter does not catch (an ancestor's `node_modules/.bin`, a case variant of a path on a case-insensitive
+ * volume, `GIT_EXEC_PATH`) is not covered (D346 (5a), round 5).
  */
 function pathOutside(path: string, folder: string, platform: NodeJS.Platform): string {
   const windows = platform === 'win32';
