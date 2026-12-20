@@ -4,7 +4,8 @@ import type { PageCtx, Tab, TabId } from './context';
 import { COPY } from './copy';
 import { CSS } from './css';
 import { FAVICON_HREF } from './favicon';
-import { fmtCollected, fmtDuration, levelChip, runRef, verdictOf } from './parts';
+import { header } from './header';
+import { levelChip, verdictOf } from './parts';
 import { csp, SCRIPT } from './script';
 import { networkRowCount } from './tab-network';
 import { THEME } from './theme';
@@ -62,16 +63,6 @@ export function legend(ctx: PageCtx): string {
   return `<div data-part="legend" role="group" aria-label="${e(COPY.shell.legendTitle)}"><ul>${items.join('')}${ai}</ul></div>`;
 }
 
-function header(ctx: PageCtx): string {
-  const { report, groups } = ctx;
-  const v = verdictOf(report);
-  const gating = groups.filter((g) => g.gating).length;
-  const command = report.run.command ?? report.run.mode;
-  return `<header class="top"><div class="ident"><p class="mark">smokejumper</p><h1>Run result report</h1>
-<dl class="specimen"><div><dt>Run reference</dt><dd><code>${e(runRef(report))}</code></dd></div><div><dt>Collected</dt><dd>${e(fmtCollected(report.run.startedAt))}</dd></div><div><dt>Base URL</dt><dd><code>${e(report.run.baseURL)}</code></dd></div><div><dt>Duration</dt><dd>${e(fmtDuration(report.run.durationMs))} · command ${e(command)}</dd></div></dl></div>
-<p class="verdict verdict-${v.cls}" data-part="verdict" data-verdict="${v.cls}"><strong>${v.label}</strong> <span>exit ${e(report.summary.exitCode)} · ${e(gating)} gating</span></p></header>`;
-}
-
 /** The widths the page shows: the distinct `viewport` of the page passes and of the findings' `viewports`, ascending. */
 function widthsOf(ctx: PageCtx): number[] {
   const widths = new Set<number>(ctx.report.pages.map((p) => p.viewport));
@@ -104,13 +95,14 @@ export function renderShell(ctx: PageCtx, tabs: readonly Tab[]): string {
   const { report } = ctx;
   const v = verdictOf(report);
   return `<!doctype html>
-<html lang="en" data-theme="${e(THEME.name)}">
+<html lang="en" data-theme="${e(THEME.name)}" data-mode="day">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${e(csp())}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>smokejumper report ${e(report.run.id)}: ${v.label}</title><link rel="icon" type="image/svg+xml" href="${e(FAVICON_HREF)}">
 <style>${CSS}</style>
+<script>${SCRIPT}</script>
 </head>
 <body>
 ${header(ctx)}
@@ -120,7 +112,6 @@ ${legend(ctx)}
 ${tabs.map(tabSection).join('\n')}
 </main>
 <footer><p class="muted">smokejumper ${e(report.tool.version)}, report schema ${e(report.schemaVersion)}.</p></footer>
-<script>${SCRIPT}</script>
 </body>
 </html>
 `;

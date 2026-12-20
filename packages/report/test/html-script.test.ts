@@ -55,10 +55,11 @@ describe('the content security policy and the inline script', () => {
     for (const tag of tags) expect(tag).not.toMatch(/\bsrc\s*=/i);
   });
 
-  it('the script is the last element of the body, and the page carries its text unchanged', () => {
+  // the stored Day or Night is applied before the first paint, so the one script runs in the head (html-mode.test.ts); the rest of it waits for the body
+  it('the script is in the head, after the style, and the page carries its text unchanged', () => {
     const html = renderHtml(report());
-    expect(html).toContain(`<script>${SCRIPT}</script>\n</body>`);
-    expect(html.lastIndexOf('<script>')).toBeGreaterThan(html.indexOf('</footer>'));
+    expect(html).toContain(`</style>\n<script>${SCRIPT}</script>\n</head>`);
+    expect(html.indexOf('<script>')).toBeLessThan(html.indexOf('<body>'));
   });
 
   it('the script is the same text for any report', () => {
