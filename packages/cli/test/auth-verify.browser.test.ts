@@ -101,6 +101,7 @@ describe('verifySignIn', () => {
       kind: 'refused',
       why: 'offsite',
       landed: `http://localhost:${server.port}`,
+      via: 'probe', // the probe of the chain saw it: the browser never went there
     });
   });
 
@@ -117,7 +118,7 @@ describe('verifySignIn', () => {
     // the chain is asked by hand and stops at the first hop that leaves the origin (F4): the idp is never requested
     expect(app.requests.map((r) => [r.method, r.url])).toEqual([['HEAD', '/app']]); // control: the app was asked
     expect(idp.requests).toEqual([]);
-    expect(outcome).toEqual({ kind: 'refused', why: 'offsite', landed: idp.url });
+    expect(outcome).toEqual({ kind: 'refused', why: 'offsite', landed: idp.url, via: 'probe' });
   });
 
   // F4 (D352): the check asks baseURL by hand first, hop by hop, with the person's session; the browser would not hand a redirect
@@ -151,7 +152,7 @@ describe('verifySignIn', () => {
 
       const outcome = await verify(app, '/sso', STATE_OK);
 
-      expect(outcome).toEqual({ kind: 'refused', why: 'offsite', landed: idp.url });
+      expect(outcome).toEqual({ kind: 'refused', why: 'offsite', landed: idp.url, via: 'probe' });
       expect(app.requests.find((r) => r.url === '/sso')?.headers.cookie).toBe('sid=ok'); // control: the app was asked, with the session
       expect(idp.requests).toEqual([]);
       expect(paths(app)).not.toContain('/logout');
