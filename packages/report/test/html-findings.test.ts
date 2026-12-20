@@ -141,7 +141,7 @@ describe('the Findings tab: the findings by level', () => {
     expect(html).toMatch(/<article id="finding-p1" data-finding="p1" data-level="look" data-category="performance">/);
   });
 
-  it('an ignored finding is in the page, marked ignored, and folded in a closed details that the script alone opens (B2)', () => {
+  it('an ignored finding is in the page, marked ignored, and folded in a closed details, so with scripts off a reader opens it', () => {
     const html = findingsOf(report([finding({ id: 'sup', status: 'suppressed', suppression: REASON })]));
     expect(dataValues(html, 'level')).toContain('ignored');
     expect(dataValues(html, 'finding')).toEqual(['sup']);
@@ -159,7 +159,7 @@ describe('the Findings tab: the findings by level', () => {
     expect(html).not.toContain('data-fold');
   });
 
-  it('a card says whether its finding is new or baseline, so two Should fix cards can be told apart (B3)', () => {
+  it('a card says whether its finding is new or baseline, so two Should fix cards can be told apart', () => {
     const fresh = itemOf(advisory({ id: 'n1', severity: 'high', status: 'new' }));
     const old = itemOf(advisory({ id: 'b1', severity: 'high', status: 'baseline' }));
     expect(textOf(fresh)).toContain(`${COPY.findings.status} new`);
