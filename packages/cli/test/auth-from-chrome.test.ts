@@ -1,5 +1,5 @@
 // `auth from-chrome` against a fake CDP connection. The real CDP browser is in auth-from-chrome.browser.test.ts.
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, readlink, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CommanderError } from 'commander';
@@ -1020,7 +1020,7 @@ describe('finding and reaching Chrome', () => {
     const chrome = signedIn();
     const endpoints: string[] = [];
     const read: string[] = [];
-    const f = fakeIo(cwd, { HOME: '/h' });
+    const f = fakeIo(cwd, { HOME: '/h', SMOKEJUMPER_LOG_DIR: await makeTempDir('sj-auth-logs-') });
     f.io.platform = 'darwin';
 
     const code = await run(
@@ -1047,7 +1047,7 @@ describe('finding and reaching Chrome', () => {
     ['ENOENT', `DevToolsActivePort was not found. ${HINT_9222} ${CHROME_NOT_OPEN}`],
     ['EACCES', `DevToolsActivePort could not be read. ${HINT_9222} Reason: ${UNREADABLE_REASON}`],
   ])('a port file that fails with %s exits 1 with its text and names --default-port', async (errno, sentence) => {
-    const f = fakeIo(await project(), { HOME: '/h' });
+    const f = fakeIo(await project(), { HOME: '/h', SMOKEJUMPER_LOG_DIR: await makeTempDir('sj-auth-logs-') });
     const readFile = (): string => {
       throw Object.assign(new Error('x'), { code: errno });
     };
@@ -1091,6 +1091,30 @@ describe('finding and reaching Chrome', () => {
     // called once, after the lines were written
     expect(exits).toEqual([[1, lines]]);
     expect(existsSync(join(cwd, '.auth', 'user.json'))).toBe(false);
+  });
+
+  it('ends the process only after the run log holds its end line (D344)', async () => {
+    const cwd = await project();
+    const logDir = await makeTempDir('sj-auth-logs-');
+    const chrome = reached(fakeChrome({ hangAt: 'connect' }).connect);
+    // the events of the log folder at the moment the process is asked to end, read there and then (a folder that is not made yet holds none)
+    const atExit: string[][] = [];
+    const f = fakeIo(cwd, { SMOKEJUMPER_LOG_DIR: logDir });
+    const eventsInLog = (): string[] =>
+      readdirSync(logDir)
+        .flatMap((name) => readFileSync(join(logDir, name), 'utf8').split('\n').filter(Boolean))
+        .map((line) => (JSON.parse(line) as { event: string }).event);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const done = run(['user', '--endpoint', ENDPOINT], { connect: chrome.connect, exit: () => void atExit.push(eventsInLog()) }, f);
+
+    await chrome.called;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await done).toBe(1);
+
+    expect(atExit).toHaveLength(1);
+    expect(atExit[0]?.[0]).toBe('start');
+    expect(atExit[0]).toContain('error');
+    expect(atExit[0]?.at(-1)).toBe('end');
   });
 
   it('a slow read exits 1 at 30 seconds and does not end the process by hand', async () => {
@@ -1371,7 +1395,7 @@ describe('--default-port', () => {
     connect?: CdpConnect;
   }) {
     const { addressAt = fakeAddressAt({ [FAKE]: PRODUCT }), connect = fakeChromeOn(FAKE) } = input;
-    const f = fakeIo(await project(), { HOME: '/h' });
+    const f = fakeIo(await project(), { HOME: '/h', SMOKEJUMPER_LOG_DIR: await makeTempDir('sj-auth-logs-') });
     f.io.platform = 'darwin';
     const asked: string[] = [];
     const addressesAsked: string[] = [];
@@ -1502,7 +1526,7 @@ describe('--default-port', () => {
     const exits: number[] = [];
     // the port of the file never answers; any other port is a Chrome that would allow
     const silentOn51111 = reached((address) => (portOf(address) === 51111 ? new Promise<never>(() => {}) : fakeChromeOn(FAKE)(address)));
-    const f = fakeIo(await project(), { HOME: '/h' });
+    const f = fakeIo(await project(), { HOME: '/h', SMOKEJUMPER_LOG_DIR: await makeTempDir('sj-auth-logs-') });
     f.io.platform = 'darwin';
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let settled = false;

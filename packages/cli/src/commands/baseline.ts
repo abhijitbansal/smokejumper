@@ -3,7 +3,8 @@ import { redactText } from '@smokejumper/core';
 import type { Io } from '../io';
 import { prepareCrawl } from './crawl';
 import { prepareRun } from './run';
-import { guarded, recordBaseline, type GlobalOptions } from './shared';
+import { withSession } from '../session';
+import { recordBaseline, type GlobalOptions } from './shared';
 
 export interface BaselineOptions extends GlobalOptions {
   spec?: string;
@@ -33,20 +34,20 @@ function flagConflict(options: BaselineOptions): string | null {
 }
 
 export async function runBaseline(options: BaselineOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
+  return withSession(io, options, 'baseline', async (session) => {
     const conflict = flagConflict(options);
     if (conflict !== null) {
-      io.err(`error: ${conflict}\n`);
+      session.io.err(`error: ${conflict}\n`);
       return 2;
     }
     const prepared = options.crawl !== undefined
-      ? await prepareCrawl(options.crawl, options, io)
-      : await prepareRun(options, io);
+      ? await prepareCrawl(options.crawl, options, session.io, session)
+      : await prepareRun(options, session.io, session);
     if (typeof prepared === 'number') return prepared;
     // an anonymous crawl is of another site, sees none of the specs' suppressions or sign-in state, and fingerprints do
     // not name the origin: recording it would hide this project's own findings later (D213)
     if (prepared.anonymous === true) {
-      io.err(
+      session.io.err(
         `error: baseline --crawl ${redactText(prepared.baseURL)} would record another site's findings in ${prepared.config.baseline.file}: the config's baseURL is ${redactText(prepared.projectOrigin ?? '')}. Pass --project to record them anyway\n`,
       );
       return 2;

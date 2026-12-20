@@ -40,6 +40,7 @@ export {
   matchesRequestPattern,
   matchesTextPattern,
   matchesPathGlobs,
+  pathGlobMatcher,
   matchesExcludeGlobs,
   BLANKET_REASON,
   type ParsedRequestPattern,
@@ -47,4 +48,5 @@ export {
 export * from './perf';
 export * from './security';
 export * from './config';
+export * from './app-version';
 export { resolveSpecUrl } from './url';

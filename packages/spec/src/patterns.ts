@@ -145,6 +145,20 @@ export function matchesExcludeGlobs(globs: readonly string[], pathname: string):
   return matchesPathGlobs(globs, pathname, nocase) || (trimmed !== pathname && matchesPathGlobs(globs, trimmed, nocase));
 }
 
+/**
+ * `matchesPathGlobs` for many paths: each glob is compiled once, and the returned function answers for one pathname (with or without
+ * its leading slashes) as `matchesPathGlobs` does. A caller that matches a long list takes this, since `picomatch.isMatch` compiles
+ * its glob on every call. `matchesPathGlobs` itself is unchanged.
+ */
+export function pathGlobMatcher(globs: readonly string[], options: { nocase?: boolean } = {}): (pathname: string) => boolean {
+  const pick = { dot: true, nocase: options.nocase === true };
+  const compiled = globs.map((g) => picomatch(g, pick));
+  return (pathname) => {
+    const bare = pathname.replace(/^\/+/, '');
+    return compiled.some((match) => match(pathname) || match(bare));
+  };
+}
+
 export function matchesPathGlobs(globs: readonly string[], pathname: string, options: { nocase?: boolean } = {}): boolean {
   const bare = pathname.replace(/^\/+/, '');
   const pick = { dot: true, nocase: options.nocase === true };

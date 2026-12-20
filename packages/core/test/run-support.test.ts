@@ -2,7 +2,7 @@ import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../src/index';
-import { carryOverEntries, createRunDir, InfraError, pageKey, readBaseline, routeSlug, RUN_NAME_RULE, runNameProblem, writeBaseline } from '../src/index';
+import { carryOverEntries, createRunDir, InfraError, newRunId, pageKey, readBaseline, routeSlug, RUN_ID_PATTERN, RUN_NAME_RULE, runNameProblem, writeBaseline } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 describe('runNameProblem', () => {
@@ -13,6 +13,18 @@ describe('runNameProblem', () => {
     'refuses %j with the rule', (name) => {
       expect(runNameProblem(name)).toBe(RUN_NAME_RULE);
     });
+});
+
+describe('newRunId', () => {
+  it('is the UTC time as YYYYMMDD-HHMMSS and 4 random hex characters', () => {
+    const id = newRunId(new Date('2026-12-19T22:15:00Z'));
+    expect(id).toMatch(/^20261219-221500-[0-9a-f]{4}$/);
+    expect(RUN_ID_PATTERN.test(id)).toBe(true);
+  });
+
+  it('reads the time in UTC, pads every field and rolls the year over', () => {
+    expect(newRunId(new Date('2027-01-02T03:04:05Z'))).toMatch(/^20270102-030405-[0-9a-f]{4}$/);
+  });
 });
 
 describe('createRunDir', () => {

@@ -14,7 +14,8 @@ import { runPlanRefresh } from './plan-refresh-pack';
 import { runNameFrom } from './run-name';
 import { draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
 import { selectByTags, collectTag } from './spec-tags';
-import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
+import { withSession, type Session } from '../session';
+import { checkReachable, clientFromConfig, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
 
 export interface PlanOptions extends PlanFlags {
   /** false with --no-model */
@@ -77,7 +78,7 @@ async function routeRequests(routes: readonly string[], options: PlanOptions, io
  * `plan --refresh [route...]` (D333): the specs that cover the routes (every spec without a route), packed with the page of each.
  * A route that no spec covers is exit 2 with nothing visited; the browser is started by `runPlanRefresh`, after the site answers.
  */
-async function runRefresh(routes: readonly string[], options: PlanOptions, io: Io, fail: (message: string) => number): Promise<number> {
+async function runRefresh(routes: readonly string[], options: PlanOptions, io: Io, fail: (message: string) => number, session: Session): Promise<number> {
   const named = runNameFrom(options, io.env);
   if ('error' in named) return fail(named.error);
   const requests: RouteRequest[] = [];
@@ -89,7 +90,7 @@ async function runRefresh(routes: readonly string[], options: PlanOptions, io: I
     if ('error' in read) errors.push(plainLine(redactTyped(read.error)));
     else requests.push(read);
   }
-  const setup = await planSetup(io, options, true);
+  const setup = await planSetup(io, options, true, session);
   if ('error' in setup) return fail(setup.error);
   const selected = new Map<string, Spec>();
   for (const request of distinctRequests(requests)) {
@@ -115,11 +116,13 @@ async function runRefresh(routes: readonly string[], options: PlanOptions, io: I
     return 0;
   }
   await checkReachable(setup.baseURL, setup.config.http);
-  return runPlanRefresh(io, setup, specs, named.name);
+  return runPlanRefresh(io, setup, specs, named.name, session);
 }
 
-export async function runPlan(routes: string[], options: PlanOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
+export async function runPlan(routes: string[], options: PlanOptions, callerIo: Io): Promise<number> {
+  return withSession(callerIo, options, 'plan', async (session) => {
+    // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
+    const { io } = session;
     const fail = (message: string): number => {
       io.err(`error: ${message}\n`);
       return 2;
@@ -130,7 +133,7 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
       if (options.all) return fail('--refresh cannot be combined with --all: it refreshes the specs that exist; name routes to narrow it');
       if (options.format !== undefined) return fail('--format cannot be combined with --refresh: a refresh pack writes no spec');
       if (options.routesFile !== undefined) return fail('--routes-file only applies together with --pack: --refresh takes its routes as arguments');
-      return runRefresh(routes, options, io, fail);
+      return runRefresh(routes, options, io, fail, session);
     }
     if (options.tag !== undefined) return fail('--tag only applies together with --refresh');
     if (options.pack === true && options.ingest !== undefined) return fail('--pack and --ingest cannot be combined: --pack writes the evidence for an agent, --ingest reads the answer it wrote');
@@ -143,7 +146,7 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
         ...(options.routesFile !== undefined ? ['--routes-file'] : []),
       ];
       if (given.length > 0) return fail(`--ingest cannot be combined with ${given.join(' or ')}: it writes the drafts of a pack, and the pack holds the routes and the base URL`);
-      return runPlanIngest(options.ingest, options, io);
+      return runPlanIngest(options.ingest, options, io, session);
     }
     // only a pack is a run: SMOKEJUMPER_RUN_ID, exported for a whole job, is not read without --pack
     if (options.runId !== undefined && options.pack !== true) return fail('--run-id only applies together with --pack: plan writes specs, and only a pack is a run');
@@ -160,12 +163,12 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
       return 2;
     }
 
-    const setup = await planSetup(io, options, requests.length > 0);
+    const setup = await planSetup(io, options, requests.length > 0, session);
     if ('error' in setup) return fail(setup.error);
     const { config, baseURL, specsDir, specs } = setup;
 
     await checkReachable(baseURL, config.http);
-    if (options.pack === true) return runPlanPack(io, setup, requests, options, runName);
+    if (options.pack === true) return runPlanPack(io, setup, requests, options, runName, session);
     const llmLogDir = modelAvailable(io, config, options) ? (await createRunDir(resolve(config.root, config.runsDir))).runDir : '';
     const { client, warnings } = clientFromConfig(io, config, options, () => join(llmLogDir, 'llm.jsonl'));
     for (const w of warnings) io.err(`warning: ${w.replace(NO_MODEL_RUN_CONSEQUENCE, 'specs are drafted as skeletons')}\n`);

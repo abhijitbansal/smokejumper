@@ -1,5 +1,6 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
+import type { RunApp } from './app-version';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
@@ -251,6 +252,28 @@ export interface RunPlan {
   /** Config `checks.security.rules`. Absent means every rule is on. */
   security?: SecurityContext;
 }
+/**
+ * What a run reports as it goes, beside the progress lines (D341). `label` is the label of the progress line; `url` is
+ * redacted like every URL in the report. An event holds labels, redacted URLs, counts and times, never the message of a finding.
+ */
+export type RunEvent =
+  | { type: 'round'; round: number; pages: number }
+  | { type: 'pass-start'; label: string; route: string; url: string; width: number; kind: 'page' | 'flows'; scheduled: number }
+  | {
+      type: 'pass-end';
+      label: string;
+      route: string;
+      url: string;
+      width: number;
+      kind: 'page' | 'flows';
+      /** `skipped`: the time budget ran out before the pass began; `not-loaded`: the pass has a finding of check `page`. */
+      outcome: 'ok' | 'findings' | 'not-loaded' | 'skipped';
+      findings: number;
+      durationMs: number;
+      finished: number;
+      scheduled: number;
+    };
+
 export interface RunDeps {
   checks: CheckPlugin[];
   browser?: Browser;
@@ -260,6 +283,8 @@ export interface RunDeps {
   /** Save the judge's input for specs with invariants when no model verdict is made (`judgeInputs`, D236); off for `--no-judge`. */
   captureJudgeInputs?: boolean;
   log: Logger;
+  /** Called with each `RunEvent`. A listener that throws is ignored: it never stops a run (D341). */
+  onEvent?: (event: RunEvent) => void;
 }
 export interface PageResult {
   route: string;
@@ -329,6 +354,11 @@ export interface RunOutcome {
    * crawl ended on its own (D309).
    */
   crawl?: { maxPages: number; moreFound: number };
+  /**
+   * The version the page pass that was asked to read it found (`readAppVersion`: the first page job), already cleaned by
+   * `cleanAppVersion` (D347). Absent when none was asked or none was found.
+   */
+  appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
   startedAt: string;
   durationMs: number;
   budgetExhausted: boolean;
@@ -360,6 +390,20 @@ export interface ImpactSummary {
   warnings: string[];
 }
 
+/**
+ * The git state of the working tree a run read (D346). `changedFiles` is a count, never a list of names. `dirty: null` with
+ * `changedFiles: null`: the commit was read, the uncommitted changes were not (git was too slow, or failed).
+ */
+export interface RunGit {
+  commit: string;
+  branch: string | null;
+  dirty: boolean | null;
+  changedFiles: number | null;
+}
+/** Why something about the git state is not known (`ReportMeta.gitReason`). */
+export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error'] as const;
+export type GitReason = (typeof GIT_REASONS)[number];
+
 export interface ReportMeta {
   toolVersion: string;
   runId: string;
@@ -374,6 +418,12 @@ export interface ReportMeta {
   /** the run sent a header or basic auth to the site (`hasHttpAccess` of the run's `http`); `buildReport` writes it as `run.httpAccess` (D357) */
   httpAccess?: true;
   changed?: { base: string };
+  /** Absent: git was not read. `null`: it was read and is not known (`gitReason` says why). */
+  git?: RunGit | null;
+  /** Set when `git` is null or `git.dirty` is null, and never otherwise. */
+  gitReason?: GitReason;
+  /** The version of the app under test and where it came from; absent when nothing gave one (D347). */
+  app?: RunApp;
   impact?: ImpactSummary;
   newRoutes?: string[];
   drafts?: ReportDraft[];
@@ -407,6 +457,12 @@ export interface Report {
     httpAccess?: true;
     /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
     crawl?: { maxPages: number; moreFound: number };
+    /** The commit, branch and dirty state of the working tree the run read (D346). Absent in a report written before 0.3.0; `null`: read and not known. */
+    git?: RunGit | null;
+    /** Why `git` is null or `git.dirty` is null. Absent otherwise. */
+    gitReason?: GitReason;
+    /** The version of the app under test and where it came from (D347). Absent when nothing gave one, and in a report written before 0.3.0. */
+    app?: RunApp;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;

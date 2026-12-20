@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { applyEnvHeaders, loadConfig, type ResolvedConfig } from '@smokejumper/spec';
 import type { AuthOptions } from '../commands/auth';
 import type { Io } from '../io';
+import { useConfig, type Session } from '../session';
 import { plainLine, redactTyped } from '../text';
 import { keptOrigins } from './state';
 
@@ -27,10 +28,12 @@ function baseUrlFrom(typed: string): string | null {
 }
 
 /** Reads the config, checks the name, applies --base-url and --origin. Every problem is one line for `error:` and exit 2. */
-export async function authSetup(name: string, options: AuthOptions, io: Io): Promise<AuthTarget | { error: string }> {
+export async function authSetup(name: string, options: AuthOptions, io: Io, session?: Session): Promise<AuthTarget | { error: string }> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const loaded = await loadConfig(cwd, options.config);
   if (!loaded) return { error: `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init` };
+  // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either
+  useConfig(session, loaded, io.env);
   const config = applyEnvHeaders(loaded, io.env);
   const entry = Object.hasOwn(config.auth, name) ? config.auth[name] : undefined;
   if (!entry) {

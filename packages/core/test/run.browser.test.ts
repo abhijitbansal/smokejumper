@@ -23,6 +23,7 @@ import {
   type PerfContext,
   type RawFinding,
   type ReportMeta,
+  type RunEvent,
   type RunOutcome,
   type RunPlan,
 } from '../src/index';
@@ -289,6 +290,145 @@ describe('executeRun', () => {
     expect(outcome.pages.map((p) => p.skipped)).toEqual(['time', 'time']);
     expect(outcome.budgetExhausted).toBe(true);
     expect(server.requests).toEqual([]);
+  });
+
+  // D341: a typed event per pass beside the progress lines; the lines themselves do not change
+  describe('run events', () => {
+    type PassEnd = Extract<RunEvent, { type: 'pass-end' }>;
+    type PassStart = Extract<RunEvent, { type: 'pass-start' }>;
+    const starts = (events: RunEvent[]): PassStart[] => events.filter((e): e is PassStart => e.type === 'pass-start');
+    const ends = (events: RunEvent[]): PassEnd[] => events.filter((e): e is PassEnd => e.type === 'pass-end');
+    const twoPages = (): RunPlan => {
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const b = mkSpec('b', 'route: /b\npurpose: p\nstatus: approved');
+      return basePlan({
+        concurrency: 1,
+        targets: [
+          { spec: a, url: '/a', viewports: [375], flowViewport: null },
+          { spec: b, url: '/b', viewports: [375], flowViewport: null },
+        ],
+      });
+    };
+    const logInto = (lines: string[]): Logger => ({ ...silentLogger, info: (m) => void lines.push(m) });
+
+    it('emits a start and an end for every pass, and the progress lines are unchanged', async () => {
+      await fresh();
+      const plan = twoPages();
+      const checks = [findingCheck({ forPath: '/b' })];
+      const plainLines: string[] = [];
+      await executeRun(plan, { checks, log: logInto(plainLines), browser });
+      const events: RunEvent[] = [];
+      const lines: string[] = [];
+      await executeRun(plan, { checks, log: logInto(lines), browser, onEvent: (e) => events.push(e) });
+      expect(starts(events).map((e) => e.label).sort()).toEqual(['/a@375', '/b@375']);
+      expect(ends(events).map((e) => [e.label, e.outcome, e.findings, e.scheduled]).sort()).toEqual([
+        ['/a@375', 'ok', 0, 2],
+        ['/b@375', 'findings', 1, 2],
+      ]);
+      expect(ends(events).map((e) => e.finished).sort()).toEqual([1, 2]);
+      for (const e of ends(events)) {
+        expect(e).toMatchObject({ kind: 'page', width: 375, route: e.label.split('@')[0], url: `${server.url}${e.route}` });
+        expect(e.durationMs).toBeGreaterThanOrEqual(0);
+      }
+      expect(lines.filter((l) => l.startsWith('['))).toHaveLength(2);
+      // the same lines, in the same order, as the run without a listener (timings differ)
+      const untimed = (all: string[]): string[] => all.map((l) => l.replace(/ [\d.]+s$/, ''));
+      expect(untimed(lines)).toEqual(untimed(plainLines));
+      for (const end of ends(events)) {
+        expect(events.indexOf(end)).toBeGreaterThan(events.findIndex((s) => s.type === 'pass-start' && s.label === end.label));
+      }
+    });
+
+    it('a start carries the passes scheduled so far, and a crawl round is an event of its own', async () => {
+      await fresh();
+      const events: RunEvent[] = [];
+      await executeRun(
+        basePlan({ mode: 'crawl', crawl: { startURL: `${server.url}/dyn`, maxPages: 5, excludes: [], viewports: [375] } }),
+        { checks: [], log: silentLogger, browser, onEvent: (e) => events.push(e) },
+      );
+      const rounds = events.filter((e) => e.type === 'round');
+      expect(rounds[0]).toEqual({ type: 'round', round: 1, pages: 1 });
+      expect(rounds[1]).toEqual({ type: 'round', round: 2, pages: 2 });
+      expect(starts(events).map((e) => e.scheduled)).toEqual([1, 3, 3]);
+      expect(ends(events).map((e) => e.scheduled)).toEqual([1, 3, 3]);
+    });
+
+    it('a listener that throws does not stop the run', async () => {
+      await fresh();
+      const plan = twoPages();
+      const checks = [findingCheck({ forPath: '/b' })];
+      const baseline = await executeRun(plan, { checks, log: silentLogger, browser });
+      let calls = 0;
+      const outcome = await executeRun(plan, {
+        checks,
+        log: silentLogger,
+        browser,
+        onEvent: () => {
+          calls++;
+          throw new Error('listener broke');
+        },
+      });
+      expect(calls).toBe(4);
+      const shape = (o: RunOutcome) => ({ pages: o.pages.map((p) => [p.route, p.status]), findings: o.findings.map((f) => [f.route, f.checkId]) });
+      expect(shape(outcome)).toEqual(shape(baseline));
+      expect(outcome.findings).toHaveLength(1);
+    });
+
+    it('a pass skipped for the time budget ends as skipped with no start, flows passes included', async () => {
+      await fresh();
+      const s = mkSpec('checkout', 'route: /checkout\npurpose: p\nflows:\n  - id: buy\n    steps: [Click buy]\nstatus: approved');
+      const flows: FlowExecutor = { run: async () => Promise.reject(new Error('no flow runs past the deadline')) };
+      server.requests.length = 0;
+      const events: RunEvent[] = [];
+      await executeRun(
+        basePlan({ concurrency: 1, deadline: Date.now() - 1, targets: [{ spec: s, url: '/checkout', viewports: [1440], flowViewport: 1440 }] }),
+        { checks: [], log: silentLogger, browser, flows, onEvent: (e) => events.push(e) },
+      );
+      expect(starts(events)).toEqual([]);
+      expect(ends(events).map((e) => [e.label, e.kind, e.outcome, e.findings, e.durationMs, e.finished, e.scheduled])).toEqual([
+        ['/checkout@1440', 'page', 'skipped', 0, 0, 1, 2],
+        ['/checkout@1440:flows', 'flows', 'skipped', 0, 0, 2, 2],
+      ]);
+      expect(server.requests).toEqual([]);
+    });
+
+    it('a page that does not load ends as not-loaded, beside one that loads', async () => {
+      await fresh();
+      const gone = await startServer({ routes: { '/x': page('Gone') } });
+      const deadURL = `${gone.url}/x`;
+      await gone.close();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      const x = mkSpec('x', 'route: /x\npurpose: p\nstatus: approved');
+      const events: RunEvent[] = [];
+      await executeRun(
+        basePlan({
+          concurrency: 1,
+          targets: [
+            { spec: a, url: '/a', viewports: [375], flowViewport: null },
+            { spec: x, url: deadURL, viewports: [375], flowViewport: null },
+          ],
+        }),
+        { checks: [], log: silentLogger, browser, onEvent: (e) => events.push(e) },
+      );
+      expect(ends(events).map((e) => [e.label, e.outcome]).sort()).toEqual([
+        ['/a@375', 'ok'],
+        ['/x@375', 'not-loaded'],
+      ]);
+    });
+
+    it('an event URL with a token is redacted, while the page was requested with the token', async () => {
+      await fresh();
+      const a = mkSpec('a', 'route: /a\npurpose: p\nstatus: approved');
+      server.requests.length = 0;
+      const events: RunEvent[] = [];
+      await executeRun(
+        basePlan({ targets: [{ spec: a, url: '/a?token=abc123456', viewports: [375], flowViewport: null }] }),
+        { checks: [], log: silentLogger, browser, onEvent: (e) => events.push(e) },
+      );
+      expect(server.requests.some((r) => r.url === '/a?token=abc123456')).toBe(true);
+      expect([...starts(events), ...ends(events)].map((e) => e.url)).toEqual([`${server.url}/a?token=REDACTED`, `${server.url}/a?token=REDACTED`]);
+      expect(JSON.stringify(events)).not.toContain('abc123456');
+    });
   });
 
   // D163: one progress line per finished pass; `debug` carries a pass's warnings before that pass's line
@@ -1185,6 +1325,67 @@ describe('executeRun', () => {
     expect(outcome.pages.filter((p) => p.url === `${server.url}/a`).map((p) => p.viewport).sort((x, y) => x - y)).toEqual([375, 1440]);
     expect(outcome.pages.find((p) => p.url === `${server.url}/a`)).toMatchObject({ route: '/a', specId: 'a' });
     expect(outcome.findings[0]).toMatchObject({ specId: 'a', evidence: { specFile: 'specs/a.md' } });
+  });
+
+  describe('the app version of the first page (D347)', () => {
+    const versioned = (title: string, version: string | null, body = '') =>
+      respond.html(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>${version === null ? '' : `<meta name="app-version" content="${version}">`}</head>` +
+          `<body><main><h1>${title}</h1>${body}</main></body></html>`,
+      );
+    const crawlFrom = (site: TestServer, viewports: number[]) =>
+      executeRun(basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 5, excludes: [], viewports } }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+      });
+
+    it('a crawl takes the version of its start URL, at the first viewport', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': versioned('Home', '1.0.0', '<a href="/a">a</a>'), '/a': versioned('A', '2.0.0') } });
+      try {
+        expect((await crawlFrom(site, [375, 1440])).appVersion).toEqual({ version: '1.0.0', source: 'meta' });
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a crawl does not read a page after the first: a start URL with no version gives none, though a linked page has one', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': versioned('Home', null, '<a href="/a">a</a>'), '/a': versioned('A', '2.0.0') } });
+      try {
+        const outcome = await crawlFrom(site, [1440]);
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${site.url}/`, `${site.url}/a`]); // control: the second page was visited
+        expect('appVersion' in outcome).toBe(false);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a run reads the first target only, and gives its version', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/one': versioned('One', '1.1.0'), '/two': versioned('Two', '2.2.2') } });
+      try {
+        const targets = ['one', 'two'].map((name) => ({ spec: mkSpec(name, `route: /${name}\npurpose: p\nstatus: approved`), url: `/${name}`, viewports: [1440], flowViewport: null }));
+        const outcome = await executeRun(basePlan({ baseURL: site.url, targets }), { checks: [], log: silentLogger, browser });
+        expect(outcome.appVersion).toEqual({ version: '1.1.0', source: 'meta' });
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a run whose first target has no version gives none, though the second has one', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/one': versioned('One', null), '/two': versioned('Two', '2.2.2') } });
+      try {
+        const targets = ['one', 'two'].map((name) => ({ spec: mkSpec(name, `route: /${name}\npurpose: p\nstatus: approved`), url: `/${name}`, viewports: [1440], flowViewport: null }));
+        const outcome = await executeRun(basePlan({ baseURL: site.url, targets }), { checks: [], log: silentLogger, browser });
+        expect(outcome.pages).toHaveLength(2);
+        expect('appVersion' in outcome).toBe(false);
+      } finally {
+        await site.close();
+      }
+    });
   });
 
   describe('what the page pass hands the perf check', () => {

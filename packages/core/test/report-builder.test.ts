@@ -575,6 +575,140 @@ describe('the http access a run sent (D357)', () => {
   });
 });
 
+describe('the git state of the working tree a run read (D346)', () => {
+  const COMMIT = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+  const build = (over: Partial<ReportMeta>) => buildReport(outcome([], {}), { ...meta, ...over }, { baseline: null, specs: [spec('a', 'approved')] });
+  // a reader that refuses a key this version does not know: a key the schema silently strips would pass the default schema
+  const StrictSchema = ReportSchema.extend({ run: ReportSchema.shape.run.strict() });
+  const dirtyGit = { commit: COMMIT, branch: 'main', dirty: true, changedFiles: 3 };
+
+  it('writes run.git and run.gitReason from the meta, and the strict schema keeps both', () => {
+    const report = build({ git: { commit: COMMIT, branch: 'main', dirty: null, changedFiles: null }, gitReason: 'timeout' });
+    expect(report.run.git).toEqual({ commit: COMMIT, branch: 'main', dirty: null, changedFiles: null });
+    expect(report.run.gitReason).toBe('timeout');
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('writes a dirty count with no reason', () => {
+    const report = build({ git: dirtyGit });
+    expect(report.run.git).toEqual(dirtyGit);
+    expect('gitReason' in report.run).toBe(false);
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('writes git: null with its reason, and the strict schema keeps it', () => {
+    const report = build({ git: null, gitReason: 'not-a-repo' });
+    expect(report.run.git).toBeNull();
+    expect(report.run.gitReason).toBe('not-a-repo');
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('writes neither key when the meta has none, as a report of 0.2 has none', () => {
+    const report = build({});
+    expect('git' in report.run).toBe(false);
+    expect('gitReason' in report.run).toBe(false);
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('keeps a commit as it is through the redaction of the whole report', () => {
+    expect(build({ git: dirtyGit }).run.git?.commit).toBe(COMMIT);
+  });
+
+  it.each([
+    ['a 64-character commit (SHA-256 object format)', 'f'.repeat(64)],
+    ['a 40-character commit', '0'.repeat(40)],
+  ])('the schema accepts %s', (_name, commit) => {
+    expect(StrictSchema.safeParse(build({ git: { ...dirtyGit, commit } })).success).toBe(true);
+  });
+
+  describe('a report on disk that holds a value the schema must refuse', () => {
+    const good = (): Record<string, any> => JSON.parse(JSON.stringify(build({ git: dirtyGit })));
+    it('parses the unchanged copy (control)', () => {
+      expect(ReportSchema.safeParse(good()).success).toBe(true);
+    });
+    it.each([
+      ['a gitReason outside the list', (r: Record<string, any>) => (r.run.gitReason = 'because')],
+      ['a commit that is not a string', (r: Record<string, any>) => (r.run.git.commit = 42)],
+      ['a commit of 39 hex characters', (r: Record<string, any>) => (r.run.git.commit = COMMIT.slice(1))],
+      ['a commit of 41 hex characters', (r: Record<string, any>) => (r.run.git.commit = `${COMMIT}0`)],
+      ['a commit in capital letters', (r: Record<string, any>) => (r.run.git.commit = COMMIT.toUpperCase())],
+      ['a commit of 40 characters with a backtick in it', (r: Record<string, any>) => (r.run.git.commit = `${COMMIT.slice(1)}\``)],
+      ['a commit with a newline after 40 hex characters', (r: Record<string, any>) => (r.run.git.commit = `${COMMIT}\n`)],
+      ['a negative count of changed files', (r: Record<string, any>) => (r.run.git.changedFiles = -1)],
+      ['a fractional count of changed files', (r: Record<string, any>) => (r.run.git.changedFiles = 1.5)],
+      ['a dirty flag that is not a boolean', (r: Record<string, any>) => (r.run.git.dirty = 'yes')],
+    ])('does not parse %s', (_name, damage) => {
+      const report = good();
+      damage(report);
+      expect(ReportSchema.safeParse(report).success).toBe(false);
+    });
+  });
+
+  it('stores a branch of 500 characters cut, with the note capText adds, and the stored report parses', () => {
+    const report = build({ git: { ...dirtyGit, branch: `feature/${'b'.repeat(492)}` } });
+    const stored = report.run.git?.branch ?? '';
+    expect(stored.startsWith(`feature/${'b'.repeat(292)}…[+200 characters #`)).toBe(true);
+    expect(stored).toMatch(/…\[\+200 characters #[0-9a-f]{8}\]$/);
+    expect(ReportSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('leaves a branch that readRunGit already cut as it is, with one note only', () => {
+    const cut = `${'b'.repeat(200)}…[+30 characters #0123abcd]`;
+    expect(build({ git: { ...dirtyGit, branch: cut } }).run.git?.branch).toBe(cut);
+  });
+
+  it('masks a secret in a branch name, as it does in every string of the report', () => {
+    expect(build({ git: { ...dirtyGit, branch: 'feature?token=abc123456' } }).run.git?.branch).toBe('feature?token=REDACTED');
+  });
+});
+
+describe('the version of the app under test (D347)', () => {
+  const build = (over: Partial<ReportMeta>) => buildReport(outcome([], {}), { ...meta, ...over }, { baseline: null, specs: [spec('a', 'approved')] });
+  // a reader that refuses a key this version does not know: a key the schema silently strips would pass the default schema
+  const StrictSchema = ReportSchema.extend({ run: ReportSchema.shape.run.strict() });
+  const app = { version: '1.4.2', source: 'config' } as const;
+
+  it('writes run.app from the meta, and the strict schema keeps it', () => {
+    const report = build({ app });
+    expect(report.run.app).toEqual({ version: '1.4.2', source: 'config' });
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('writes no run.app when the meta has none', () => {
+    const report = build({});
+    expect('app' in report.run).toBe(false);
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it.each(['env', 'config', 'package.json', 'meta', 'next-data', 'header', 'ai'] as const)('the schema accepts the source %s', (source) => {
+    expect(StrictSchema.safeParse(build({ app: { version: '1.4.2', source } })).success).toBe(true);
+  });
+
+  describe('a report on disk that holds an app the schema must refuse', () => {
+    const good = (): Record<string, any> => JSON.parse(JSON.stringify(build({ app })));
+    it('parses the unchanged copy (control)', () => {
+      expect(ReportSchema.safeParse(good()).success).toBe(true);
+    });
+    it.each([
+      ['markdown, a link and a mention in the version', (r: Record<string, any>) => (r.run.app.version = 'x` [l](http://evil) @team')],
+      ['a version of 65 characters', (r: Record<string, any>) => (r.run.app.version = 'x'.repeat(65))],
+      ['a version with a newline after a valid start', (r: Record<string, any>) => (r.run.app.version = '1.0\n::error::x')],
+      ['an empty version', (r: Record<string, any>) => (r.run.app.version = '')],
+      ['a version that is not a string', (r: Record<string, any>) => (r.run.app.version = 1)],
+      ['a source that is not one of the seven', (r: Record<string, any>) => (r.run.app.source = 'page')],
+      ['no source', (r: Record<string, any>) => delete r.run.app.source],
+    ])('does not parse %s', (_name, damage) => {
+      const report = good();
+      damage(report);
+      expect(ReportSchema.safeParse(report).success).toBe(false);
+    });
+  });
+
+  it('keeps a version through the redaction of the whole report', () => {
+    expect(build({ app: { version: 'a1b2c3d', source: 'meta' } }).run.app).toEqual({ version: 'a1b2c3d', source: 'meta' });
+  });
+});
+
 describe('the page limit a crawl met (D309)', () => {
   const build = (over: Partial<RunOutcome>) => buildReport(outcome([], over), meta, { baseline: null, specs: [spec('a', 'approved')] });
 

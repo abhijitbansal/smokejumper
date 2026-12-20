@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Finding, PageResult, Report } from '../src/index';
-import { countPhrase, countRun, type RunCounts } from '../src/index';
+import { countPhrase, countRun, fixCounts, type RunCounts } from '../src/index';
 
 function page(route: string, url: string, viewport: number, over: Partial<PageResult> = {}): PageResult {
   return { route, url, viewport, kind: 'page', status: 200, durationMs: 10, metrics: {}, ...over };
@@ -75,5 +75,32 @@ describe('countRun', () => {
 
   it('is all zeros for a run with no pages', () => {
     expect(countRun(reportWith({ pages: [], findings: [] }))).toEqual({ routes: 0, urls: 0, widths: [], pageChecks: 0, flowPasses: 0, notChecked: 0 });
+  });
+});
+
+describe('fixCounts', () => {
+  it.each<[string, Partial<Finding>[], { mustFix: number; shouldFix: number }]>([
+    ['a gating finding is must fix', [{ gating: true, severity: 'high', status: 'new' }], { mustFix: 1, shouldFix: 0 }],
+    ['a non-gating medium finding is should fix, a baseline one too', [{ gating: false, severity: 'medium', status: 'baseline' }], { mustFix: 0, shouldFix: 1 }],
+    ['a non-gating low finding is neither', [{ gating: false, severity: 'low', status: 'new' }], { mustFix: 0, shouldFix: 0 }],
+    ['a non-gating info finding is neither', [{ gating: false, severity: 'info', status: 'new' }], { mustFix: 0, shouldFix: 0 }],
+    ['a non-gating critical finding is should fix', [{ gating: false, severity: 'critical', status: 'new' }], { mustFix: 0, shouldFix: 1 }],
+    ['a non-gating high finding is should fix', [{ gating: false, severity: 'high', status: 'new' }], { mustFix: 0, shouldFix: 1 }],
+    ['a suppressed finding counts in neither, whatever its severity', [{ gating: false, severity: 'critical', status: 'suppressed' }], { mustFix: 0, shouldFix: 0 }],
+    ['a suppressed finding is tested before gating, as levelOf does', [{ gating: true, severity: 'high', status: 'suppressed' }], { mustFix: 0, shouldFix: 0 }],
+    ['no finding is none of both', [], { mustFix: 0, shouldFix: 0 }],
+    [
+      'a mix is summed one by one',
+      [
+        { gating: true, severity: 'critical' },
+        { gating: true, severity: 'low' },
+        { gating: false, severity: 'medium' },
+        { gating: false, severity: 'low' },
+        { gating: true, status: 'suppressed' },
+      ],
+      { mustFix: 2, shouldFix: 1 },
+    ],
+  ])('%s', (_name, findings, expected) => {
+    expect(fixCounts({ findings: findings.map((over) => finding(over)) })).toEqual(expected);
   });
 });

@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { createRunDir, hasHttpAccess, redactText } from '@smokejumper/core';
 import { isDynamicRoute, type Spec, type SpecMarks } from '@smokejumper/spec';
 import type { Io } from '../io';
+import type { Session } from '../session';
 import { plainLine } from '../text';
 import { planRefreshJsonSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
 import { CONTROL_CHARACTER, plural, routeSection, writePackRoute } from './plan-pack';
@@ -146,7 +147,7 @@ const keyOf = (request: RouteRequest): string => `${request.route ?? ''}\0${requ
  * `updates.schema.json` and the screenshot and page text of each page. Prints the path of `pack.md`. A spec whose page cannot
  * be read is `warning: not refreshable ...` and is listed in `pack.md`; with none readable the command exits 2 and writes no pack.
  */
-export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonly Spec[], runName?: string): Promise<number> {
+export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonly Spec[], runName?: string, session?: Session): Promise<number> {
   const { config, baseURL, specsDir } = setup;
   const { targets, notRefreshable } = refreshTargets(selected);
   const distinct = new Map<string, RouteRequest>();
@@ -177,7 +178,9 @@ export async function runPlanRefresh(io: Io, setup: PlanSetup, selected: readonl
     return 2;
   }
 
-  const { runDir } = await createRunDir(resolve(config.root, config.runsDir), runName);
+  const { runId, runDir } = await createRunDir(resolve(config.root, config.runsDir), runName);
+  // the log of a pack is named by the run folder it makes (D344)
+  session?.log.adopt(runId);
   // the pack names this path in lines of pack.md and in a shell block: a newline would break them
   if (CONTROL_CHARACTER.test(runDir)) {
     io.err(`error: the run directory ${plainLine(runDir)} holds a control character (a newline, a tab or similar); change runsDir or --cwd to a path that has none\n`);

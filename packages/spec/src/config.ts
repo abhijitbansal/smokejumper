@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { ConfigError } from './errors';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
@@ -63,6 +64,8 @@ export interface SmokejumperConfig {
   http?: HttpOptions;
   /** Origins of an API on another host: a fetch or XHR to one that fails is a finding, as on the page's own origin. */
   apiOrigins?: string[];
+  /** The version of the app under test, as the owner names it; `SMOKEJUMPER_APP_VERSION` wins over it (D347). Matches `APP_VERSION_PATTERN`. */
+  app?: { version?: string };
   model?: {
     baseURL?: string;
     name?: string;
@@ -93,6 +96,11 @@ export interface SmokejumperConfig {
    * package, uses one form factor (default `mobile`) and never gates.
    */
   lighthouse?: { enabled?: boolean; formFactor?: 'mobile' | 'desktop' };
+  /**
+   * The run log (`~/.smokejumper/logs`, shared by every project of the user): `keep` is how many of its files stay after a
+   * command ends, a whole number from 0 to 10000 (default 200). `0` stops this command writing a log and removes none.
+   */
+  logs?: { keep?: number };
   runsDir?: string;
   concurrency?: number;
 }
@@ -105,6 +113,7 @@ export interface ResolvedConfig {
   loginPaths: string[];
   http: HttpOptions;
   apiOrigins: string[];
+  app: { version?: string };
   model: {
     baseURL: string;
     name: string;
@@ -122,6 +131,7 @@ export interface ResolvedConfig {
   checks: { security: { enabled: boolean; rules: SecurityRuleSwitches } };
   perf: PerfThresholds & { gateBudgets: boolean; longRequests: string[] };
   lighthouse: { enabled: boolean; formFactor: 'mobile' | 'desktop' };
+  logs: { keep: number };
   runsDir: string;
   concurrency: number;
   root: string;
@@ -146,6 +156,7 @@ const TOP_KEYS = [
   'loginPaths',
   'http',
   'apiOrigins',
+  'app',
   'model',
   'cache',
   'budget',
@@ -156,13 +167,18 @@ const TOP_KEYS = [
   'checks',
   'perf',
   'lighthouse',
+  'logs',
   'runsDir',
   'concurrency',
 ] as const;
+/** The most `logs.keep` takes, and the default of `logs.keep`. */
+const MAX_LOG_KEEP = 10_000;
+const DEFAULT_LOG_KEEP = 200;
 /** The most entries `perf.longRequests` takes. */
 const MAX_LONG_REQUESTS = 50;
 const NESTED_KEYS: Record<string, readonly string[]> = {
   http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
+  app: ['version'],
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
   cache: ['dir'],
   budget: ['maxUsdPerRun', 'maxMinutes'],
@@ -173,6 +189,7 @@ const NESTED_KEYS: Record<string, readonly string[]> = {
   checks: ['security'],
   perf: [...PERF_THRESHOLD_KEYS, 'gateBudgets', 'longRequests'],
   lighthouse: ['enabled', 'formFactor'],
+  logs: ['keep'],
 };
 
 /** The keys under `checks.security`: `NESTED_KEYS` validates one level only, this is the second and the third. */
@@ -351,6 +368,7 @@ const ConfigSchema = z.object({
         .transform((v) => new URL(v).origin),
     )
     .default([]),
+  app: z.object({ version: z.string().regex(APP_VERSION_PATTERN, `must be ${APP_VERSION_RULE}`).optional() }).prefault({}),
   model: z
     .object({
       baseURL: z
@@ -409,6 +427,7 @@ const ConfigSchema = z.object({
       formFactor: z.enum(['mobile', 'desktop'], { error: 'must be one of mobile, desktop' }).default('mobile'),
     })
     .prefault({}),
+  logs: z.object({ keep: z.number().int().min(0).max(MAX_LOG_KEEP).default(DEFAULT_LOG_KEEP) }).prefault({}),
   runsDir: z.string().min(1).default('.smokejumper/runs'),
   concurrency: z.number().int().min(1).max(16).optional(),
 });

@@ -165,6 +165,24 @@ describe('smokejumper comment', () => {
     expect(gh2.comments[0]?.body ?? '').not.toContain('AI review');
   });
 
+  it('names the app version in the comment, and refuses a report whose version holds a backtick before any request (D347)', async () => {
+    const withVersion = (version: string): string => JSON.stringify({ ...sampleReport(), run: { ...sampleReport().run, app: { version, source: 'package.json' } } });
+    // control: a version that matches its pattern is in the body, in a code span
+    const good = await workspace({ report: withVersion('1.4.2') });
+    const ghGood = fakeGitHub();
+    expect(await comment(good.dir, { report: 'report.json', fetch: ghGood.fetch }, good.env)).toEqual({ code: 0, stdout: 'created comment 500\n', stderr: '' });
+    expect(ghGood.comments[0]?.body).toContain('\nApp version `1.4.2` (from package.json).\n');
+    // the same file with a backtick and a link in the version is refused as an invalid report is: exit 2, no request, no body
+    const bad = await workspace({ report: withVersion('1.4` [l](http://evil) @team') });
+    const ghBad = fakeGitHub();
+    const r = await comment(bad.dir, { report: 'report.json', fetch: ghBad.fetch }, bad.env);
+    expect(r.code).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr.startsWith(`error: ${join(bad.dir, 'report.json')} is not a smokejumper report (schemaVersion 1): run.app.version: `)).toBe(true);
+    expect(ghBad.calls).toEqual([]);
+    expect(ghBad.comments).toEqual([]);
+  });
+
   it('lets --repo and --pr win over the environment', async () => {
     const { dir, env } = await workspace();
     const gh = fakeGitHub();

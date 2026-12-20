@@ -21,13 +21,14 @@ const valid = { reviewer: { model: 'claude-haiku-5-5', harness: 'claude-code' },
  * A validator for the few JSON Schema keywords the answer schema uses, written here so that the check does not
  * depend on how the schema was produced. A new keyword in the schema must fail loudly, not pass silently.
  */
-const HANDLED = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties', 'enum', 'minLength', 'maxLength', 'maxItems', 'items', 'minimum', 'maximum']);
+const HANDLED = new Set(['$schema', 'type', 'properties', 'required', 'additionalProperties', 'enum', 'minLength', 'maxLength', 'pattern', 'maxItems', 'items', 'minimum', 'maximum']);
 function jsonSchemaAccepts(schema: any, value: unknown): boolean {
   for (const key of Object.keys(schema)) if (!HANDLED.has(key)) throw new Error(`the test validator does not know the keyword "${key}"`);
   if (schema.enum !== undefined && !schema.enum.includes(value)) return false;
   switch (schema.type) {
     case 'string':
       if (typeof value !== 'string') return false;
+      if (schema.pattern !== undefined && !new RegExp(schema.pattern).test(value)) return false;
       return value.length >= (schema.minLength ?? 0) && value.length <= (schema.maxLength ?? Infinity);
     case 'integer':
       return typeof value === 'number' && Number.isInteger(value) && value >= (schema.minimum ?? -Infinity) && value <= (schema.maximum ?? Infinity);
@@ -320,6 +321,42 @@ describe('validateReviewAnswer', () => {
 
   it('names the JSON path of an unknown top-level key', () => {
     expect(validateReviewAnswer({ ...valid, verdict: 'ok' }, ctx)).toEqual({ ok: false, errors: ['verdict: unknown key'] });
+  });
+
+  // D348: the version a page shows, under the same allowlist as every other source of `run.app`
+  describe('appVersion', () => {
+    const rule = 'appVersion: must be 1 to 64 characters from letters, digits, ".", "_", "+" and "-", starting with a letter or a digit';
+    const errors = (raw: unknown): string[] => {
+      const r = validateReviewAnswer(raw, ctx);
+      return r.ok ? [] : r.errors;
+    };
+
+    it('accepts appVersion beside findings and reviewed, and returns it unchanged', () => {
+      const answer = { reviewer: {}, findings: [], reviewed: [{ route: '/pricing' }], appVersion: '2.14.0' };
+      expect(validateReviewAnswer(answer, { ...ctx, pack: { routes: [{ route: '/pricing', urls: [] }], widths: [375] } })).toEqual({ ok: true, answer });
+    });
+
+    it.each([['2.14 beta'], [''], ['x'.repeat(65)], [214], ['<b>1</b>'], ['.1'], ['1.0\u001b[31m'], [null]])('refuses appVersion %j with the one rule line', (value) => {
+      expect(errors({ reviewer: {}, findings: [], appVersion: value })).toEqual([rule]);
+    });
+
+    it('accepts the longest version (64 characters) and refuses one more (boundary)', () => {
+      expect(validateReviewAnswer({ reviewer: {}, findings: [], appVersion: 'a'.repeat(64) }, ctx).ok).toBe(true);
+      expect(errors({ reviewer: {}, findings: [], appVersion: 'a'.repeat(65) })).toEqual([rule]);
+    });
+
+    it('sorts the appVersion line with the top-level problems, before the problems of a finding', () => {
+      const bad = { ...minimalFinding, category: 'typo' };
+      expect(errors({ reviewer: {}, findings: [bad], appVersion: 'a b' })).toEqual([rule, expect.stringMatching(/^findings\[0\]\.category: /)]);
+    });
+
+    it('shows appVersion in the JSON Schema, optional, with the same verdicts as the zod schema', () => {
+      const schema = reviewAnswerJsonSchema() as { properties: Record<string, unknown>; required: string[] };
+      expect(Object.keys(schema.properties)).toContain('appVersion');
+      expect(schema.required).not.toContain('appVersion');
+      expect(jsonSchemaAccepts(schema, { reviewer: {}, findings: [], appVersion: '2.14.0' })).toBe(true);
+      expect(jsonSchemaAccepts(schema, { reviewer: {}, findings: [], appVersion: '2.14 beta' })).toBe(false);
+    });
   });
 
   it('names the JSON path of a bad category and lists the accepted ones', () => {

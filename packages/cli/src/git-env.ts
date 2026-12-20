@@ -1,0 +1,83 @@
+// How smokejumper starts git in a folder that may be somebody else's repository (D295 F4, D346). A repository's config
+// can name commands, and a git hook (or a parent git) sets variables that point git at another repository.
+import { devNull } from 'node:os';
+
+/**
+ * The variables of the caller that change which repository git reads, what it finds in it, or how it reads a path. They are
+ * the list of `git rev-parse --local-env-vars` (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, the object store, GIT_COMMON_DIR,
+ * GIT_NAMESPACE, GIT_PREFIX, the replace, graft and shallow files, every `GIT_CONFIG*`), the four `GIT_*_PATHSPECS` switches
+ * (`GIT_LITERAL_PATHSPECS` turns the `:/` of the status into a file name that matches nothing, so a dirty tree reads clean),
+ * `GIT_ALLOW_PROTOCOL` and `GIT_PROTOCOL_FROM_USER` (the first overrides every `-c protocol.*.allow=never` guard), and
+ * `GIT_ATTR_SOURCE` and `GIT_QUARANTINE_PATH`. `GIT_CONFIG*` includes `GIT_CONFIG_COUNT` with its keys and values,
+ * `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_NOSYSTEM`: each can set `core.fsmonitor` or `core.excludesFile`
+ * for this run. Case is ignored, as a Windows environment does. A person whose only ignore rule is in a global config named by
+ * `GIT_CONFIG_GLOBAL` is warned about a file that is in fact ignored: a warning, never a refusal (F4, third security review
+ * of auth).
+ */
+const VARIABLES_OF_THE_CALLER = new RegExp(
+  `^(?:${[
+    'GIT_DIR',
+    'GIT_WORK_TREE',
+    'GIT_IMPLICIT_WORK_TREE',
+    'GIT_INDEX_FILE',
+    'GIT_OBJECT_DIRECTORY',
+    'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+    'GIT_QUARANTINE_PATH',
+    'GIT_COMMON_DIR',
+    'GIT_NAMESPACE',
+    'GIT_PREFIX',
+    'GIT_GRAFT_FILE',
+    'GIT_NO_REPLACE_OBJECTS',
+    'GIT_REPLACE_REF_BASE',
+    'GIT_SHALLOW_FILE',
+    'GIT_ATTR_SOURCE',
+    'GIT_LITERAL_PATHSPECS',
+    'GIT_GLOB_PATHSPECS',
+    'GIT_NOGLOB_PATHSPECS',
+    'GIT_ICASE_PATHSPECS',
+    'GIT_ALLOW_PROTOCOL',
+    'GIT_PROTOCOL_FROM_USER',
+    'GIT_CONFIG.*',
+  ].join('|')})$`,
+  'i',
+);
+
+/**
+ * `env` without the variables above; with GIT_TERMINAL_PROMPT=0, GIT_OPTIONAL_LOCKS=0 and GIT_NO_LAZY_FETCH=1.
+ * GIT_CEILING_DIRECTORIES is kept (it can only make git find less), and so is GIT_DISCOVERY_ACROSS_FILESYSTEM: it names where
+ * the caller keeps the repository, and never changes what git says about the one it found.
+ */
+export function gitEnvFor(env: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
+  const kept = Object.entries(env).filter(([name]) => !VARIABLES_OF_THE_CALLER.test(name));
+  return { ...Object.fromEntries(kept), GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1' };
+}
+
+/**
+ * Every transport helper git ships (`git-remote-ext`, `-fd`, `-ftp`, `-ftps`, `-http`, `-https`, and the built-in `file`, `ssh`
+ * and `git`), as of git 2.54. A repository's own `protocol.<name>.allow` is more specific than `protocol.allow` and would win
+ * over it, so each name is given its own `never`.
+ */
+export const GIT_PROTOCOLS = ['file', 'ext', 'ssh', 'git', 'http', 'https', 'ftp', 'ftps', 'fd'] as const;
+
+/**
+ * Before the git subcommand: no command from the repository's config (the file system monitor, a hook), no index write,
+ * no pager, no transport, no replace ref. `GIT_NO_LAZY_FETCH` exists only from git 2.45.1, and an older git ignores it: in a
+ * partial clone `status` could then fetch a missing object and start what the config names for the transport
+ * (`remote.<name>.uploadpack`, `core.sshCommand`, the `ext::` transport, a credential helper) or open a connection to a host
+ * the repository names. `protocol.allow=never` refuses every transport on any git from 2.12, and a `-c` value wins over the
+ * repository's value of the same key. `GIT_ALLOW_PROTOCOL` of the caller would win over both, which is why `gitEnvFor` drops
+ * it. `--no-replace-objects`: a replace ref (`refs/replace/<commit>`) of the repository makes git read another commit in the
+ * place of `HEAD`, so `status` would call a tree clean that is not the commit the report names.
+ */
+export const GIT_GUARDS: readonly string[] = [
+  '--no-pager',
+  '--no-optional-locks',
+  '--no-replace-objects',
+  '-c',
+  'core.fsmonitor=false',
+  '-c',
+  `core.hooksPath=${devNull}`,
+  '-c',
+  'protocol.allow=never',
+  ...GIT_PROTOCOLS.flatMap((protocol) => ['-c', `protocol.${protocol}.allow=never`]),
+];

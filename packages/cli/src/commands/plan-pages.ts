@@ -12,6 +12,7 @@ import {
 } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
 import type { Io } from '../io';
+import { useConfig, type Session } from '../session';
 import { plainLine, redactTyped } from '../text';
 import { draftSpecUrl, draftUrl } from './drafts';
 import { DESTRUCTIVE_WITH_ACCESS, OFF_ORIGIN_ERROR, redirectsIntoExcluded, visit, type Crawled } from './page-data';
@@ -177,9 +178,11 @@ export interface PlanFlags extends GlobalOptions {
  * The config (with the headers of the environment), the route check, the base URL (`--base-url` over the config's), the config's
  * warnings and the specs, in that order. `{ error }` is a message for exit 2.
  */
-export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean): Promise<PlanSetup | { error: string }> {
+export async function planSetup(io: Io, options: PlanFlags, hasRoute: boolean, session?: Session): Promise<PlanSetup | { error: string }> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const found = await loadConfig(cwd, options.config);
+  // before `applyEnvHeaders`, which throws on a malformed SMOKEJUMPER_HEADERS: that error line must not hold a secret either
+  if (found !== null) useConfig(session, found, io.env);
   const config = found === null ? null : applyEnvHeaders(found, io.env);
   if (!config) return { error: `no smokejumper.config.{ts,mts,mjs,js} found in ${cwd}. Create one with: smokejumper init` };
   if (!hasRoute && !options.all) return { error: 'give a route or URL to plan (for example /checkout), or use --all to crawl for routes without a spec' };

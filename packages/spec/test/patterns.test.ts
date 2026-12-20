@@ -7,6 +7,7 @@ import {
   matchesTextPattern,
   parsePerfPattern,
   parseRequestPattern,
+  pathGlobMatcher,
   perfPatternProblem,
 } from '../src/index';
 
@@ -58,6 +59,30 @@ describe('matchesPathGlobs', () => {
     expect(matchesPathGlobs(globs, '/sign-out')).toBe(true);
     expect(matchesPathGlobs(globs, '/products')).toBe(false);
     expect(matchesPathGlobs([], '/x')).toBe(false);
+  });
+});
+
+describe('pathGlobMatcher (a glob compiled once, matching as matchesPathGlobs does)', () => {
+  it.each([
+    [['**/logout*', '**/sign-out*'], '/account/logout', {}],
+    [['**/logout*', '**/sign-out*'], '/products', {}],
+    [['/p/**'], '/p/1', {}],
+    [['/p/**'], '/checkout', {}],
+    [['/p/*'], '/p/1/2', {}],
+    [['/Admin/**'], '/admin/users', { nocase: true }],
+    [['/Admin/**'], '/admin/users', {}],
+    [['/.hidden/*'], '/.hidden/x', {}],
+    [[], '/x', {}],
+  ] as const)('%j against %s %j gives what matchesPathGlobs gives', (globs, pathname, options) => {
+    expect(pathGlobMatcher(globs, options)(pathname)).toBe(matchesPathGlobs(globs, pathname, options));
+  });
+
+  it('is true for a path a glob names and false for one it does not (the two functions are not both wrong)', () => {
+    const match = pathGlobMatcher(['/p/**']);
+    expect(match('/p/1')).toBe(true);
+    expect(match('/checkout')).toBe(false);
+    // the same matcher answers any number of paths
+    expect(match('/p/2')).toBe(true);
   });
 });
 

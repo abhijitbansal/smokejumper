@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { availableParallelism } from 'node:os';
-import { applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, DEV_SERVER_SKIPPED, loadConfig, parseHeaderLines, perfPatternProblem, resolveConfig } from '../src/index';
+import { APP_VERSION_RULE, applyEnvHeaders, ConfigError, defaultConcurrency, defineConfig, DEV_SERVER_SKIPPED, loadConfig, parseHeaderLines, perfPatternProblem, resolveConfig } from '../src/index';
 import { makeTempDir } from '../../../test/helpers/tmp';
 
 const resolve = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
@@ -25,6 +25,22 @@ describe('resolveConfig', () => {
       /invalid config key "lighthouse\.formFactor": must be one of mobile, desktop \(got "tablet"\)/,
     );
     expect(() => resolve({ lighthouse: { enabled: 'yes' } })).toThrow(/invalid config key "lighthouse\.enabled"/);
+  });
+
+  it('logs.keep defaults to 200 and takes a whole number from 0 to 10000', () => {
+    expect(resolve({}).logs).toEqual({ keep: 200 });
+    expect(resolve({ logs: {} }).logs).toEqual({ keep: 200 });
+    expect(resolve({ logs: { keep: 0 } }).logs).toEqual({ keep: 0 });
+    expect(resolve({ logs: { keep: 50 } }).logs).toEqual({ keep: 50 });
+    expect(resolve({ logs: { keep: 10000 } }).logs).toEqual({ keep: 10000 });
+  });
+
+  it.each([[-1], [1.5], ['x'], [10001], [Number.NaN]])('rejects logs.keep %j', (keep) => {
+    expect(() => resolve({ logs: { keep } })).toThrow(/invalid config key "logs\.keep"/);
+  });
+
+  it('rejects an unknown logs key and says what is accepted', () => {
+    expect(() => resolve({ logs: { dir: '/x' } })).toThrow(/unknown config key "logs\.dir"; accepted keys: keep/);
   });
 
   it('rejects an unknown capture key and a non-boolean value', () => {
@@ -253,6 +269,46 @@ describe('crawl.auth (one saved sign-in for every crawled page)', () => {
 
   it('resolveConfig lists crawl.auth among the accepted crawl keys', () => {
     expect(() => resolveWith({ crawl: { auht: 'user' } })).toThrow('accepted keys: maxPages, sameOrigin, exclude, auth');
+  });
+});
+
+describe('app.version (the owner names the version of the app under test, D347)', () => {
+  const resolveWith = (over: object) => resolveConfig({ baseURL: 'http://x', ...over }, '/r', null);
+
+  it('resolves app.version when it is a version', () => {
+    expect(resolveWith({ app: { version: '1.4.2' } }).app).toEqual({ version: '1.4.2' });
+  });
+
+  it('resolves to an empty app when the config has none', () => {
+    expect(resolveWith({}).app).toEqual({});
+  });
+
+  it.each([
+    ['a space', '1 2'],
+    ['a markup character', '<b>1</b>'],
+    ['an empty string', ''],
+    ['65 characters', 'x'.repeat(65)],
+    ['a leading dot', '.1'],
+  ])('refuses app.version with %s and names the rule and the value', (_name, version) => {
+    expect(() => resolveWith({ app: { version } })).toThrow(
+      `invalid config key "app.version": must be ${APP_VERSION_RULE} (got "${version}")`,
+    );
+  });
+
+  it('accepts 64 characters, the longest version', () => {
+    expect(resolveWith({ app: { version: 'x'.repeat(64) } }).app.version).toBe('x'.repeat(64));
+  });
+
+  it('refuses an unknown key under app and lists the accepted one', () => {
+    expect(() => resolveWith({ app: { build: 'x' } })).toThrow('unknown config key "app.build"; accepted keys: version');
+  });
+
+  it('refuses app that is not an object', () => {
+    expect(() => resolveWith({ app: 'x' })).toThrow(/invalid config key "app": .*\(got "x"\)/);
+  });
+
+  it('lists app among the accepted top-level keys', () => {
+    expect(() => resolveWith({ apps: {} })).toThrow(/accepted keys: .*\bapp\b/);
   });
 });
 

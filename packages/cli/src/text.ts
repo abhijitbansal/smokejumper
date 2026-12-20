@@ -2,8 +2,10 @@ import { redactText } from '@smokejumper/core';
 
 // A lone high surrogate (no low one after it) or a lone low surrogate (no high one before it)
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
-// C0 controls (newline, tab and ESC included) and DEL
-const CONTROLS = /[\u0000-\u001f\u007f]+/g;
+// C0 controls (newline, tab and ESC included), DEL and the C1 controls (U+009B is an 8-bit CSI)
+const CONTROLS = /[\u0000-\u001f\u007f-\u009f]+/g;
+// The bidi embeddings and overrides (U+202A to U+202E) and isolates (U+2066 to U+2069): they reorder what a terminal shows
+const BIDI_CONTROLS = /[\u202a-\u202e\u2066-\u2069]/g;
 
 // `user:password@` with no `scheme://` before it, up to the last `@` of the word (a password may hold `@`):
 // - at the start of a word, a URL typed without its scheme (`new URL` reads `ci:` as the scheme). The password may hold a
@@ -53,9 +55,32 @@ export { firstLine } from './first-line';
 /**
  * One line of text that a terminal or a CI log reads as plain text. A value from a report or a diff may hold a
  * newline followed by `::error::...` (a GitHub Actions workflow command) or an ANSI escape (a spoofed line), so each
- * run of control characters becomes one space and a lone surrogate is dropped. Use it on every untrusted value that
+ * run of control characters (C0, DEL and C1) becomes one space, a lone surrogate and a bidi control are dropped. Use it on every untrusted value that
  * is written to stderr.
  */
 export function plainLine(text: string): string {
-  return text.replace(LONE_SURROGATE, '').replace(CONTROLS, ' ');
+  return text.replace(LONE_SURROGATE, '').replace(BIDI_CONTROLS, '').replace(CONTROLS, ' ');
+}
+
+// DEL and the C1 controls: the part of CONTROLS that JSON.stringify does not escape (it escapes U+0000 to U+001F)
+const UNESCAPED_CONTROLS = /[\u007f-\u009f]+/g;
+
+// What a terminal acts on and JSON.stringify leaves raw: DEL, the C1 controls and the bidi controls
+const RAW_IN_JSON = /[\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * `JSON.stringify(value, null, 2)` in which every DEL, C1 and bidi control is written as its `\uXXXX` escape. JSON.stringify
+ * escapes C0 only, so a stored U+009B would reach a terminal as a CSI. The result parses to the same value.
+ */
+export function jsonText(value: unknown): string {
+  return JSON.stringify(value, null, 2).replace(RAW_IN_JSON, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
+/**
+ * `text` without what a terminal acts on and JSON does not escape: each run of DEL and C1 controls (U+009B is an 8-bit CSI) becomes
+ * one space and a bidi control is dropped, as `plainLine` does. A newline, a tab and the other C0 controls stay (a JSON string escapes
+ * them) and so does a lone surrogate (JSON escapes it too), so a text is kept as it was where it is safe to write as it is.
+ */
+export function withoutTerminalControls(text: string): string {
+  return text.replace(BIDI_CONTROLS, '').replace(UNESCAPED_CONTROLS, ' ');
 }

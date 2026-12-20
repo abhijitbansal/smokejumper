@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A page whose version read never returns</title>
+    <meta name="app-version" content="3.1.0" />
+  </head>
+  <body>
+    <main>
+      <h1>The read of the version hangs</h1>
+      <a href="/app-version/none.html">none</a>
+    </main>
+    <script>
+      // After the load event, so that navigation succeeds. Only a look for a meta tag loops: the reads of the links, the
+      // screenshot and the other checks of the pass still answer, so only the read of the version is stuck.
+      window.addEventListener('load', () => {
+        setTimeout(() => {
+          if (location.search === '?plain') return; // control: without the trap the same page gives its version
+          const original = document.querySelector.bind(document);
+          document.querySelector = function (selector) {
+            if (String(selector).startsWith('meta[name=')) for (;;) {}
+            return original(selector);
+          };
+        }, 0);
+      });
+    </script>
+  </body>
+</html>

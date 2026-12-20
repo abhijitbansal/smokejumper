@@ -7,6 +7,8 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 
 export const cliDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const cliBin = join(cliDir, 'dist', 'cli.js');
+/** The folder of this repository: the child's git finds no repository above it, so a folder below it reads as no repository (D346). A call that wants none passes `GIT_CEILING_DIRECTORIES: ''` in `opts.env`. */
+const repositoryRoot = join(cliDir, '..', '..');
 
 export interface CliResult {
   code: number | null;
@@ -19,7 +21,7 @@ export function runCli(args: string[], opts: { cwd: string; env?: Record<string,
     const child = spawn(process.execPath, [cliBin, ...args], {
       cwd: opts.cwd,
       // the `unit` project has no global setup, so it provides neither; a test overrides the port with '' or a bad value in `opts.env`
-      env: { ...process.env, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint'), ...(inject('cdpPort') ? { SMOKEJUMPER_BROWSER_CDP_PORT: String(inject('cdpPort')) } : {}), ...opts.env },
+      env: { ...process.env, GIT_CEILING_DIRECTORIES: repositoryRoot, SMOKEJUMPER_BROWSER_WS: inject('wsEndpoint'), ...(inject('cdpPort') ? { SMOKEJUMPER_BROWSER_CDP_PORT: String(inject('cdpPort')) } : {}), ...opts.env },
     });
     let stdout = '';
     let stderr = '';

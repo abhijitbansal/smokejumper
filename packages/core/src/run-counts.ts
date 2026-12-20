@@ -42,6 +42,25 @@ export function countRun(report: Pick<Report, 'pages' | 'findings'>): RunCounts 
   return { routes: routes.size, urls: urls.size, widths: [...widths].sort((a, b) => a - b), pageChecks, flowPasses, notChecked: notChecked.size };
 }
 
+/** The severities that make a finding worth fixing soon even when it does not fail the run. */
+const SHOULD_FIX_SEVERITIES: ReadonlySet<string> = new Set(['critical', 'high', 'medium']);
+
+/**
+ * The "Must fix" and "Should fix" of the summary (v0.3 design 8.8). A suppressed finding counts in neither, whether it gates or
+ * not: it is tested first, then `gating`, then the severity, in the order of the report's `levelOf`. A finding that gates is
+ * Must fix; one that does not and is critical, high or medium is Should fix.
+ */
+export function fixCounts(report: Pick<Report, 'findings'>): { mustFix: number; shouldFix: number } {
+  let mustFix = 0;
+  let shouldFix = 0;
+  for (const f of report.findings) {
+    if (f.status === 'suppressed') continue;
+    if (f.gating) mustFix++;
+    else if (SHOULD_FIX_SEVERITIES.has(f.severity)) shouldFix++;
+  }
+  return { mustFix, shouldFix };
+}
+
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 /**

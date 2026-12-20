@@ -16,7 +16,8 @@ import { buildReportExtras, loadExtrasSources } from './report-extras';
 import { runRoutes, runWidths } from './review-pack';
 import { notJson, readReport, readRunFile, removedAnswerWarning, runDirProblem, usageError, writeRunFiles } from './run-files';
 import { listRuns } from './runs';
-import { guarded, type GlobalOptions } from './shared';
+import { withSession } from '../session';
+import type { GlobalOptions } from './shared';
 
 /** How many of the newest runs are read to find the run to compare with. */
 export const COMPARE_SCAN_LIMIT = 200;
@@ -251,8 +252,10 @@ async function ingestAnalysis(dir: string, report: Report, raw: Record<string, u
  * With `--ingest <file>` it attaches an answer to the report instead (`ingestAnalysis`).
  * Exit 0, or 2 for a bad flag, a run that cannot be read, one with no page to analyze or an answer that is not accepted.
  */
-export async function runAnalyze(runArg: string | undefined, options: AnalyzeOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
+export async function runAnalyze(runArg: string | undefined, options: AnalyzeOptions, callerIo: Io): Promise<number> {
+  return withSession(callerIo, options, 'analyze', async (session) => {
+    // the session's io: what the body prints is also logged (a `warning: ` or `error: ` line)
+    const { io } = session;
     // every flag problem is named in one run, so an agent that passed two wrong flags fixes both at once
     const flagProblems: string[] = [];
     if (options.compareConflict === true) flagProblems.push('--compare cannot be combined with --no-compare');
@@ -271,7 +274,7 @@ export async function runAnalyze(runArg: string | undefined, options: AnalyzeOpt
       return 2;
     }
 
-    const run = await resolveRunArg(io, options, runArg, 'report.json');
+    const run = await resolveRunArg(io, options, runArg, 'report.json', session);
     if (!run.ok) return usageError(io, run.message);
     // the pack names this path in a shell block and in lines of pack.md: a newline would break them
     const dirProblem = runDirProblem(run.dir);

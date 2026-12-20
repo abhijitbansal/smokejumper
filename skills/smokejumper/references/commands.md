@@ -39,6 +39,7 @@ Commands:
                               with --print, in CI, or when stdout is not a
                               terminal)
   runs [options]              list the runs in the runs directory, newest first
+  logs                        read the run logs in your home folder
   review [options] [run]      write a review pack for a run: screenshots, page
                               text and what the code checks found, for an agent
                               to review like a manual tester
@@ -281,6 +282,41 @@ Options:
   --json       print the list as JSON on stdout
   --limit <n>  list at most this many runs (default 20)
   -h, --help   display help for command
+```
+
+## logs list
+
+Lists the run logs in the user's home folder, newest first; `--json` is for you. A log is written by `run`, `crawl`, `baseline`, `plan`, `review`, `analyze` and `auth`.
+
+```text
+Usage: smokejumper logs list [options]
+
+list the run logs, newest first
+
+Options:
+  --limit <n>  list at most this many (default 20)
+  --json       print JSON on stdout
+  -h, --help   display help for command
+```
+
+## logs show
+
+Shows the passes of one run with their times: `--slowest <n>` for the slow pages, `--route <glob>` for one route. It reads a log; the findings are in `report.json`.
+
+```text
+Usage: smokejumper logs show [options] [run]
+
+show the passes of one run log, with their times
+
+Arguments:
+  run             a run id, or latest (the default)
+
+Options:
+  --sort <key>    order the passes by time (default), duration or route
+  --route <glob>  only passes whose route matches this glob
+  --slowest <n>   only the n slowest passes, slowest first
+  --json          print JSON on stdout
+  -h, --help      display help for command
 ```
 
 ## review

@@ -3,6 +3,7 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { RUN_ID_PATTERN, runNameProblem } from '@smokejumper/core';
 import { loadConfig } from '@smokejumper/spec';
 import type { Io } from '../io';
+import { useConfig, type Session } from '../session';
 import { plainLine } from '../text';
 import type { GlobalOptions } from './shared';
 
@@ -247,10 +248,15 @@ export async function resolveRunRef(input: { runsDir: string; cwd: string; ref: 
   }
 }
 
-/** The config's runsDir, or `.smokejumper/runs` under the working directory when there is no config. */
-export async function runsDirOf(io: Io, options: GlobalOptions): Promise<string> {
+/**
+ * The config's runsDir, or `.smokejumper/runs` under the working directory when there is no config. With a `session` (the run
+ * log of the command) the config's secrets and `logs.keep` are given to it here: this is the first place `review` and `analyze`
+ * read the config, on every path of them.
+ */
+export async function runsDirOf(io: Io, options: GlobalOptions, session?: Session): Promise<string> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const config = await loadConfig(cwd, options.config);
+  if (config) useConfig(session, config, io.env);
   return config ? resolve(config.root, config.runsDir) : resolve(cwd, '.smokejumper/runs');
 }
 
@@ -259,11 +265,11 @@ export async function runsDirOf(io: Io, options: GlobalOptions): Promise<string>
  * directory is read where it is, so a config that cannot be loaded does not stop it (0.1.0 `review <dir>` never read the
  * config); the runs directory then only tells whether the directory lies in the runs layout, and falls back to the default.
  */
-export async function resolveRunArg(io: Io, options: GlobalOptions, ref: string | undefined, file: string): Promise<RunLookup> {
+export async function resolveRunArg(io: Io, options: GlobalOptions, ref: string | undefined, file: string, session?: Session): Promise<RunLookup> {
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   let runsDir: string;
   try {
-    runsDir = await runsDirOf(io, options);
+    runsDir = await runsDirOf(io, options, session);
   } catch (e) {
     if (parseRunRef(ref).kind !== 'dir') throw e;
     runsDir = resolve(cwd, '.smokejumper/runs');

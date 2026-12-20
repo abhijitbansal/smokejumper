@@ -4,8 +4,10 @@ import { applyEnvHeaders, loadConfig, loadSpecs, resolveConfig, type ResolvedCon
 import type { Io } from '../io';
 import { redactTyped } from '../text';
 import { stateCoversOrigin } from './crawl-auth';
+import { DEFAULT_LOG_KEEP } from '../log/dir';
+import { addConfigSecrets, withSession, type Session } from '../session';
 import { runNameFrom } from './run-name';
-import { executeAndReport, guarded, type ExecuteArgs, type GlobalOptions } from './shared';
+import { executeAndReport, type ExecuteArgs, type GlobalOptions } from './shared';
 
 export interface CrawlOptions extends GlobalOptions {
   maxPages?: string;
@@ -50,8 +52,11 @@ async function signInFor(name: string | undefined, found: ResolvedConfig | null,
   return name;
 }
 
-/** Validates the flags, reads the config and specs, and returns what to execute, or an exit code. */
-export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): Promise<ExecuteArgs | number> {
+/**
+ * Validates the flags, reads the config and specs, and returns what to execute, or an exit code. With a `session` (the command's run
+ * log, whose `io` the caller passes as `io`) the secrets of the config are kept out of the log as soon as the config is read.
+ */
+export async function prepareCrawl(url: string, options: CrawlOptions, io: Io, session?: Session): Promise<ExecuteArgs | number> {
   const named = runNameFrom(options, io.env);
   if ('error' in named) return usageError(io, named.error);
   let start: URL;
@@ -77,12 +82,16 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
 
   const cwd = resolve(io.cwd, options.cwd ?? '.');
   const found = await loadConfig(cwd, options.config);
+  // a crawl with no config has only what the environment holds; the project's values stay out of the log even for another site's crawl
+  addConfigSecrets(session, found ?? resolveConfig({ baseURL: start.origin }, cwd, null), io.env);
+  // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)
+  const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
+  // `logs.keep` is the project's own: a crawl of another site and a crawl with no config use the default (once, so 0 never drops a start that 200 would keep)
+  session?.log.setKeep(found !== null && !foreign ? found.logs.keep : DEFAULT_LOG_KEEP);
   if (options.auth !== undefined && !Object.hasOwn(found?.auth ?? {}, options.auth)) {
     const names = Object.keys(found?.auth ?? {});
     return usageError(io, `--auth "${redactTyped(options.auth)}": unknown auth; ${names.length > 0 ? `accepted: ${names.join(', ')}` : 'no auth is configured'}`);
   }
-  // a crawl of a site that is not the project's own must never sign in with, or be judged by, the project's state (D152)
-  const foreign = found !== null && new URL(found.baseURL).origin !== start.origin && options.project !== true;
   if (foreign && options.auth !== undefined) {
     return usageError(
       io,
@@ -93,11 +102,11 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
   const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously${unusedCrawlAuth}`;
   if (foreign) io.err(`${notice}\n`);
   const crawlAuth = foreign ? undefined : await signInFor(options.auth ?? found?.crawl.auth, found, start, io);
-  // The project's http options (D154) are for its own origin: an anonymous crawl takes none of them. Headers given
+  // The project's http options (D154) and app version (D347) are for its own origin: an anonymous crawl takes none of them. Headers given
   // for this run in SMOKEJUMPER_HEADERS are the owner's word for the URL being crawled and always apply.
   const config: ResolvedConfig = applyEnvHeaders(
     found
-      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [] } : {}) }
+      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [], app: {} } : {}) }
       : resolveConfig({ baseURL: start.origin }, cwd, null),
     io.env,
   );
@@ -127,12 +136,13 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
       viewports: viewportsFlag ?? config.viewports,
       ...(crawlAuth !== undefined ? { auth: crawlAuth } : {}),
     },
+    ...(session ? { session } : {}),
   };
 }
 
 export async function runCrawl(url: string, options: CrawlOptions, io: Io): Promise<number> {
-  return guarded(io, options, async () => {
-    const prepared = await prepareCrawl(url, options, io);
+  return withSession(io, options, 'crawl', async (session) => {
+    const prepared = await prepareCrawl(url, options, session.io, session);
     return typeof prepared === 'number' ? prepared : executeAndReport(prepared);
   });
 }

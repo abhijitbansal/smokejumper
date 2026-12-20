@@ -528,6 +528,38 @@ describe('review with invariants to judge (D236)', () => {
       expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
     });
 
+    // D348: a judge-only pack looked at no page, so it has no version to report and never touches run.app
+    it('refuses an answer that names appVersion, exits 2 and leaves report.json byte for byte', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      const before = await readFile(join(dir, 'report.json'), 'utf8');
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerWith(verdicts(2)), appVersion: '2.14.0' })]);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack');
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    it('does not print a secret-shaped appVersion that it refuses, and writes nothing', async () => {
+      const { cwd, dir } = await judgeProject();
+      await review(cwd, [dir, '--judge-only']);
+      const before = await readFile(join(dir, 'report.json'), 'utf8');
+      const secret = 'AKIA' + 'IOSFODNN7EXAMPLE'; // built from parts (D283)
+      const r = await review(cwd, [dir, '--ingest', await writeAnswer(dir, { ...answerWith(verdicts(2)), appVersion: secret })]);
+      // positive control: it is refused for the key, by the same line as any other version
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('\n  appVersion: not accepted with a judge-only pack');
+      expect(`${r.stdout}${r.stderr}`).not.toContain(secret);
+      expect(await readFile(join(dir, 'report.json'), 'utf8')).toBe(before);
+    });
+
+    it('keeps an ai run.app as it was when the answer has none', async () => {
+      const base = { ...TWO_ROUTES(), judgeInputs: [judgeInput()] };
+      const { cwd, dir } = await judgeProject({ ...base, run: { ...base.run, app: { version: '2.14.0', source: 'ai' } } } as Report);
+      await review(cwd, [dir, '--judge-only']);
+      expect((await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerWith(verdicts(2)))])).code).toBe(0);
+      expect((await readJson(join(dir, 'report.json'))).run.app).toEqual({ version: '2.14.0', source: 'ai' });
+    });
+
     it('a full-pack ingest after a judge-only one replaces the whole review', async () => {
       const { cwd, dir } = await judgeProject();
       await review(cwd, [dir, '--judge-only']);

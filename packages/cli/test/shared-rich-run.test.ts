@@ -1,0 +1,166 @@
+// `buildRunReport` of a run that has pages, on a terminal (D340): what it hands the runner (a logger without `info` lines, the
+// session's event listener) and when the live area goes. The runner and the browser are doubles: this is the wiring, and a real
+// run is `cli.browser.test.ts`'s. The reachability check is real, against a loopback server.
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { executeRun, type RunEvent, type RunOutcome } from '@smokejumper/core';
+import { resolveConfig } from '@smokejumper/spec';
+import { makeTempDir } from '../../../test/helpers/tmp';
+import { buildRunReport, executeAndReport } from '../src/commands/shared';
+import { withSession } from '../src/session';
+import { fakeIo } from './fake-io';
+
+vi.mock('playwright', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('playwright')>();
+  return { ...actual, chromium: { ...actual.chromium, launch: async () => ({ close: async () => undefined }) } };
+});
+
+vi.mock('@smokejumper/core', async (importOriginal) => ({ ...(await importOriginal<typeof import('@smokejumper/core')>()), executeRun: vi.fn() }));
+
+/** the erase of the one-line frame that is left when the only pass has ended */
+const ERASE = '\u001b[1A\r\u001b[0J';
+const PROGRESS_LINE = '[1/2] /a@375 0 findings 1.0s';
+
+let server: Server;
+let baseURL: string;
+beforeAll(async () => {
+  server = createServer((_req, res) => res.end('ok'));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+const passStart: RunEvent = { type: 'pass-start', label: '/a@375', route: '/a', url: 'http://localhost/a', width: 375, kind: 'page', scheduled: 2 };
+const passEnd: RunEvent = { type: 'pass-end', label: '/a@375', route: '/a', url: 'http://localhost/a', width: 375, kind: 'page', outcome: 'ok', findings: 0, durationMs: 1800, finished: 1, scheduled: 2 };
+const outcome: RunOutcome = { pages: [], findings: [], flows: [], judgments: [], judgeInputs: [], warnings: [], startedAt: '2026-12-19T10:15:00.000Z', durationMs: 1, budgetExhausted: false };
+
+/** a run of one crawl that emits a progress line and one pass, then returns `outcome` or throws `failure` */
+function runnerThat(failure?: Error): void {
+  vi.mocked(executeRun).mockImplementation(async (_plan, deps) => {
+    deps.log.info(PROGRESS_LINE);
+    deps.onEvent?.(passStart);
+    deps.onEvent?.(passEnd);
+    if (failure) throw failure;
+    return outcome;
+  });
+}
+
+async function build(layout: 'rich' | 'plain') {
+  const project = await makeTempDir('sj-shared-rich-run-');
+  const logDir = join(await makeTempDir('sj-shared-rich-log-'), 'logs');
+  const fake = fakeIo(project, { SMOKEJUMPER_LOG_DIR: logDir, SMOKEJUMPER_APP_VERSION: '2.4.1', NO_COLOR: '1' });
+  if (layout === 'rich') {
+    fake.io.stderrIsTTY = true;
+    fake.io.stderrColumns = () => 100;
+    fake.io.stderrRows = () => 30;
+  }
+  const config = resolveConfig({ baseURL }, project, null);
+  const ticker = { started: 0, stopped: 0 };
+  const deps = { ticker: { start: () => { ticker.started++; return () => void ticker.stopped++; } } };
+  let atReturn = '';
+  let atThrow = '';
+  const code = await withSession(fake.io, {}, 'crawl', async (session) => {
+    try {
+      await buildRunReport(
+        {
+          io: session.io, opts: {}, config, mode: 'crawl', baseURL, reachableURL: baseURL, specs: [], targets: [],
+          crawl: { startURL: baseURL, maxPages: 5, excludes: [], viewports: [375] }, session,
+        },
+        { useBaseline: false },
+      );
+      atReturn = fake.stderr();
+    } catch (e) {
+      atThrow = fake.stderr();
+      throw e;
+    }
+    return 0;
+  }, deps);
+  return { code, stderr: fake.stderr(), atReturn, atThrow, ticker };
+}
+
+/** `executeAndReport` of the run `runnerThat` sets up, in a session on a terminal or on a pipe: the exit code and everything on stderr */
+async function execute(layout: 'rich' | 'plain', opts: { verbose?: boolean } = {}) {
+  const project = await makeTempDir('sj-shared-rich-exec-');
+  const logDir = join(await makeTempDir('sj-shared-rich-log-'), 'logs');
+  const fake = fakeIo(project, { SMOKEJUMPER_LOG_DIR: logDir, NO_COLOR: '1' });
+  if (layout === 'rich') {
+    fake.io.stderrIsTTY = true;
+    fake.io.stderrColumns = () => 100;
+    fake.io.stderrRows = () => 30;
+  }
+  const config = resolveConfig({ baseURL }, project, null);
+  const deps = { ticker: { start: () => () => undefined } };
+  const code = await withSession(fake.io, {}, 'crawl', (session) =>
+    executeAndReport({
+      io: session.io, opts, config, mode: 'crawl', baseURL, reachableURL: baseURL, specs: [], targets: [],
+      crawl: { startURL: baseURL, maxPages: 5, excludes: [], viewports: [375] }, session,
+    }), deps);
+  return { code, stderr: fake.stderr() };
+}
+
+describe('executeAndReport: the closing lines', () => {
+  it('on a terminal prints the summary box after the area is erased, and ends with the report line', async () => {
+    runnerThat();
+
+    const { code, stderr } = await execute('rich');
+
+    expect(code).toBe(0);
+    expect(stderr).toMatch(/\u001b\[1A\r\u001b\[0J╭─+╮\n│ PASS {2}exit 0 +│\n│ 0 routes checked +│\n│ Must fix 0 {3}Should fix 0 {3}0 suppressed, 0 baseline +│\n│ open [^\n]+ │\n╰─+╯\nreport: \S+report\.html\n$/);
+    expect(stderr).not.toContain('smokejumper PASS');
+  });
+
+  it('on a pipe prints the plain summary and no box', async () => {
+    runnerThat();
+
+    const { code, stderr } = await execute('plain');
+
+    expect(code).toBe(0);
+    expect(stderr).toMatch(/smokejumper PASS \(exit 0\): 0 routes checked; 0 findings \(0 fail the run, 0 suppressed, 0 baseline\)\nreport: \S+report\.html\n$/);
+    expect(stderr).not.toMatch(/[╭│╰\u001b]/);
+  });
+});
+
+describe('buildRunReport with pages, on a terminal', () => {
+  it('hands the runner a logger without info lines and the session\'s listener: the pass prints as one line', async () => {
+    runnerThat();
+
+    const { stderr, atReturn } = await build('rich');
+
+    expect(stderr).not.toContain(PROGRESS_LINE);
+    expect(atReturn).toContain('✓ /a@375  0 findings  1.8s\n');
+    // the banner has the crawl's size
+    expect(atReturn).toContain('  up to 5 pages at 1 screen size\n');
+  });
+
+  it('erases the area before it returns, once the run is over', async () => {
+    runnerThat();
+
+    const { atReturn, ticker } = await build('rich');
+
+    expect(atReturn.endsWith(ERASE)).toBe(true);
+    expect(ticker).toEqual({ started: 1, stopped: 1 });
+    // control: the area was drawn after the pass ended
+    expect(atReturn).toContain('⠋ [██████████░░░░░░░░░░] 1/2');
+  });
+
+  it('erases the area before a run that throws passes the error on, and the error line is printed under no frame', async () => {
+    runnerThat(new Error('boom'));
+
+    const { code, stderr, atThrow, ticker } = await build('rich');
+
+    expect(code).toBe(2);
+    expect(atThrow.endsWith(ERASE)).toBe(true);
+    expect(ticker).toEqual({ started: 1, stopped: 1 });
+    expect(stderr.endsWith(`${ERASE}error: unexpected failure: boom\n`)).toBe(true);
+  });
+
+  it('on a pipe the same run prints the progress line, no pass line, no frame and no escape', async () => {
+    runnerThat();
+
+    const { atReturn } = await build('plain');
+
+    expect(atReturn).toBe(`${PROGRESS_LINE}\n`);
+  });
+});

@@ -71,6 +71,8 @@ describe('SKILL_COMMAND_GUIDANCE', () => {
       'baseline',
       'report',
       'runs',
+      'logs list',
+      'logs show',
       'review',
       'analyze',
       'plan',
