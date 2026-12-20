@@ -1,3 +1,4 @@
+import { fc, it as prop } from '@fast-check/vitest';
 import { describe, expect, it } from 'vitest';
 import { styleLine } from '../src/ui/lines';
 import type { UiMode } from '../src/ui/mode';
@@ -23,11 +24,6 @@ describe('Style', () => {
     ['accent', '\u001b[36mx\u001b[39m'],
   ] as const)('tone %s', (tone, expected) => {
     expect(styleFor(RICH).tone(tone, 'x')).toBe(expected);
-  });
-
-  it('tone writes its escape codes whatever stream the process has (the mode decides, not styleText)', () => {
-    // vitest's stderr is a pipe: styleText would drop the codes if it validated the stream
-    expect(styleFor(RICH).tone('ok', 'y')).toContain('\u001b[');
   });
 
   it('link wraps the path in an OSC 8 file URL and shows the path itself', () => {
@@ -115,13 +111,27 @@ describe('visibleWidth', () => {
 });
 
 describe('fit', () => {
-  it('cuts by columns, counts a wide character as two and never returns more than the width', () => {
+  it('cuts by columns and counts a wide character as two', () => {
     expect(fit('日本語', 5)).toBe('日本…');
     expect(fit('abcdef', 4)).toBe('abc…');
+  });
+
+  it('leaves text that fits whole, at the exact width', () => {
     expect(fit('abcd', 4)).toBe('abcd');
     expect(fit('日本', 4)).toBe('日本');
-    const samples = ['abcdefghij', '日本語のテキスト', 'a日b本c語', '╭──────╮', '', 'x'];
-    for (const s of samples) for (let n = 1; n <= 12; n += 1) expect(visibleWidth(fit(s, n)), `${JSON.stringify(s)} at ${n}`).toBeLessThanOrEqual(n);
+  });
+
+  // text made of the glyphs the CLI draws, ASCII, and Wide and Fullwidth characters (an emoji too)
+  const TEXT = fc.array(fc.constantFrom('a', 'b', ' ', '日', '한', 'ｆ', '─', '✓', '█', '…', '😀')).map((chars) => chars.join(''));
+
+  prop.prop([TEXT, fc.integer({ min: 1, max: 200 })])('fit never returns more columns than it was given', (text, columns) => {
+    expect(visibleWidth(fit(text, columns))).toBeLessThanOrEqual(columns);
+  });
+
+  prop.prop([TEXT, fc.integer({ min: 1, max: 200 })])('fit changes text only when it is wider than the columns, and then ends in the ellipsis', (text, columns) => {
+    const cut = fit(text, columns);
+    if (visibleWidth(text) <= columns) expect(cut).toBe(text);
+    else expect(cut.endsWith('…')).toBe(true);
   });
 
   it('fit leaves a 60-column box line of this plan whole', () => {

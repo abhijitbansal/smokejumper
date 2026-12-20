@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_COLUMNS, lineWidth, MAX_COLUMNS, MIN_COLUMNS, MIN_ROWS, PLAIN_ENV, uiMode, type UiMode } from '../src/ui/mode';
+import { lineWidth, uiMode, type UiMode } from '../src/ui/mode';
 import { styleFor } from '../src/ui/style';
 
 type Env = Record<string, string | undefined>;
@@ -61,9 +61,6 @@ describe('uiMode: one row per rule', () => {
     expect(uiMode({ env, stderrIsTTY: true, platform }).unicode).toBe(unicode);
   });
 
-  it('names its switch and limits', () => {
-    expect([PLAIN_ENV, DEFAULT_COLUMNS, MIN_COLUMNS, MIN_ROWS, MAX_COLUMNS]).toEqual(['SMOKEJUMPER_PLAIN', 80, 40, 8, 120]);
-  });
 });
 
 describe('lineWidth', () => {

@@ -65,7 +65,7 @@ describe('the plain lines', () => {
       s.io.err(LINES[0] as string);
       return 0;
     });
-    expect(fake.stderr()).toMatch(ESCAPE);
+    expect(fake.stderr()).toBe('\u001b[33mwarning:\u001b[39m /a@375: page stalled\n');
   });
 });
 
@@ -101,7 +101,9 @@ describe('the styled lines', () => {
       return 0;
     });
     expect(fake.stderr()).toBe('\u001b[33mwarning:\u001b[39m a\nhalf a line');
-    // the held text is not styled: a prefix alone is no line
+  });
+
+  it('in rich layout a held last line that starts like a warning is written as it is, not styled', async () => {
     await withSession(ttyIo({}, {}), {}, 'run', async (s) => {
       s.io.err('warning: not finished');
       return 0;
@@ -123,6 +125,6 @@ describe('the styled lines', () => {
       throw new Error('boom');
     });
     expect(code).toBe(2);
-    expect(fake.stderr()).toContain('\u001b[31merror:\u001b[39m');
+    expect(fake.stderr()).toBe('\u001b[31merror:\u001b[39m unexpected failure: boom\n');
   });
 });
