@@ -35,6 +35,13 @@ function widthsSentence(viewports: readonly number[], runWidths: readonly number
   return at.length === 1 ? widthsPx(at[0] as number) : `at ${at.join(', ')} px`;
 }
 
+const checkedAll = (n: number, unit: 'route' | 'URL' = 'route'): string => `${plural(n, unit)} checked`;
+const checkedNot = (checked: number, total: number, unit: 'route' | 'URL' = 'route'): string =>
+  `${checked} of ${plural(total, unit)} checked; ${total - checked} could not be`;
+
+/** The state of a route at one screen size, in words (a mark is a number in a box). */
+const MARK_WORDS = { ok: 'no problem', problem: 'a problem to fix', unchecked: 'could not be checked', skipped: 'skipped, the time ran out' } as const;
+
 export const COPY = {
   widths: widthsSentence,
   level: { must: 'Must fix', should: 'Should fix', look: 'Worth a look', ignored: 'Ignored' } satisfies Record<Level, string>,
@@ -183,9 +190,8 @@ export const COPY = {
     title: 'Routes',
     howTo:
       'Each row is a route: an address pattern such as /products/[id]. Boxes show the screen sizes; open a row for the load times. Routes with a problem come first; the rest are folded.',
-    checkedAll: (n: number, unit: 'route' | 'URL' = 'route') => `${plural(n, unit)} checked`,
-    checkedNot: (checked: number, total: number, unit: 'route' | 'URL' = 'route') =>
-      `${checked} of ${plural(total, unit)} checked; ${total - checked} could not be`,
+    checkedAll,
+    checkedNot,
     clean: (n: number) => `${plural(n, 'route')} with no Must fix or Should fix items`,
     none: 'none',
     /** The findings cell of a route row: only the levels that are not zero, or `none`. */
@@ -196,6 +202,21 @@ export const COPY = {
     loadAt: 'Page load at each size',
     lcpAt: 'Main content shown (LCP) at each size',
     journeys: 'User journeys',
+    /** The strip above the rows: every route, or how many could not be checked (`notChecked` is the number `countRun` gives). */
+    checked: ({ routes, notChecked }: { routes: number; notChecked: number }) =>
+      notChecked <= 0 ? checkedAll(routes) : checkedNot(Math.max(0, routes - notChecked), routes),
+    more: 'Details',
+    /** The checks of a route that did not complete (D140), by id. */
+    incomplete: (ids: readonly string[]) => `incomplete: ${ids.join(', ')}`,
+    tags: 'Tags',
+    tagFilter: 'Show only routes with a tag',
+    /** The number after a tag in the filter: the routes of the run that hold it. */
+    tagCount: (n: number) => plural(n, 'route'),
+    /** The page lists the first URLs of a route with many, as text. */
+    urlsShown: (shown: number, total: number) => `Showing the first ${shown} of ${plural(total, 'URL')}.`,
+    /** What a mark of a screen size says, in words: the mark itself is a number in a box. */
+    mark: MARK_WORDS,
+    widthMark: (width: number, mark: keyof typeof MARK_WORDS) => `${width} px: ${MARK_WORDS[mark]}`,
   },
 
   performance: {
@@ -313,6 +334,10 @@ export const COPY = {
     refresh: ({ total, fresh, stale, never }: { total: number; fresh: number; stale: number; never: number }) =>
       `${plural(total, 'spec')}: ${fresh} last changed by an AI refresh in the ${REVIEWED_STALE_DAYS} days before this run, ${stale} longer ago, ${never} never.`,
     criticality: { high: 'High criticality', low: 'Low criticality' },
+    summaryCut: 'The summary is cut here; the spec file holds all of it.',
+    /** `who` is the harness of the refresh, else its model, else nothing; the date is the day an AI refresh last wrote the spec. */
+    reviewedOn: (at: string, who: string | undefined) => `last changed by an AI refresh on ${at}${who === undefined ? '' : ` (${who})`}`,
+    reviewedLongAgo: (at: string, days: number) => `last changed by an AI refresh on ${at}, ${plural(days, 'day')} before this run`,
   },
 
   /** How the run was made: the crawl's sign-in, the commit, the app version, the tool. */

@@ -25,7 +25,7 @@ ${themeCss(THEME)}
 @media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
-.fig,.m .n,.specimen dd,.verdict span,.tabs a b,.r .pass b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+.fig,.m .n,.specimen dd,.verdict span,.tabs a b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
 :focus-visible{outline:2px solid var(--sj-focus);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
@@ -144,14 +144,50 @@ th,.m td,.net td,#performance td:first-child,#routes td:first-child,#review td:f
 .shot{margin-top:6px}
 .shot summary{cursor:pointer}
 .shot img{display:block;width:240px;max-width:100%;height:auto;margin-top:6px;border:1px solid var(--hair)}
-/* Routes: a line per page pass, and thumbnails that hold their box (120 by 80) before the lazy image loads, so the row keeps its height */
-.r{min-width:60rem}
-.r tbody th small{display:block;margin-top:2px;font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
-.r .pass{display:block;margin-bottom:6px;font-size:14px;white-space:nowrap}
-.r .pass b{display:inline-block;min-width:3.2ch;font-weight:700}
-.r .pass .flag{width:22px;height:22px;line-height:18px;font-size:13px;vertical-align:middle}
-.thumb{display:inline-block;margin:0 6px 4px 0;line-height:0;vertical-align:top}
-.thumb img{display:block;width:120px;height:80px;object-fit:cover;object-position:top;border:1px solid var(--hair);background:var(--track)}
+/* Routes: one row per route on the surface colour, a box for each screen size of the run and thumbnails that hold their box (the theme's width, 3 to 2) before the lazy image loads, so the row keeps its height.
+   A mark is its number in a box; its state is the border and a glyph (a tick, !, ? or a dash), so it reads without colour, and the Must fix colour is never used here. */
+#routes [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
+#routes [data-part="checked"]{margin:6px 0 10px;font-weight:600}
+#routes [data-part="tag-filter"]{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+#routes [data-part="tag-filter"] button{padding:4px 10px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
+#routes [data-part="tag-filter"] button[aria-pressed="true"]{background:var(--ink);color:var(--ground)}
+#routes [data-part="tag-filter"] button span{color:var(--muted)}
+#routes [data-part="tag-filter"] button[aria-pressed="true"] span{color:var(--ground)}
+#routes article{min-width:0;margin-top:10px;padding:12px 14px;background:var(--track);border:1px solid var(--hair)}
+#routes [data-part="clean-routes"]{margin-top:14px}
+#routes [data-part="clean-routes"]>summary{cursor:pointer;font-weight:600}
+#routes .head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}
+#routes .head a{font-size:17px;font-weight:600}
+#routes .head code{word-break:normal;overflow-wrap:anywhere}
+#routes [data-criticality]{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}
+#routes [data-criticality] svg{flex:none;fill:currentColor}
+#routes [data-criticality="high"]{color:var(--sj-critHigh)}
+#routes [data-criticality="low"]{color:var(--sj-critLow)}
+#routes [data-ai-mark]{font-size:13px;color:var(--muted)}
+#routes [data-ai-mark] b{color:var(--sj-ai)}
+#routes article>small{display:block;margin-top:2px;color:var(--muted)}
+#routes .status{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:8px}
+#routes .marks{display:inline-flex;flex-wrap:wrap;gap:6px}
+#routes [data-width-mark]{position:relative;display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border:1px solid var(--muted);font:600 13px/1.4 "Segoe UI","Helvetica Neue",Arial,sans-serif;color:var(--ink);background:var(--ground)}
+#routes [data-width-mark]::before{content:"\\2713" / "";font-size:12px}
+#routes [data-mark="problem"]{border-width:2px;border-color:var(--ink);background:var(--ink);color:var(--ground)}
+#routes [data-mark="problem"]::before{content:"!" / ""}
+#routes [data-mark="unchecked"]{border-style:dashed;border-width:2px}
+#routes [data-mark="unchecked"]::before{content:"?" / ""}
+#routes [data-mark="skipped"]{border-style:dotted;border-width:2px;color:var(--muted)}
+#routes [data-mark="skipped"]::before{content:"\\2013" / ""}
+#routes .items{color:var(--muted)}
+#routes .thumbs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#routes .more{margin-top:8px}
+#routes .more summary{cursor:pointer}
+#routes .more p{margin:4px 0}
+#routes [data-spec-fact="reviewed"]{color:var(--muted)}
+#routes [data-field="urls"] [data-part="urls"]{list-style:none;margin:4px 0;padding:0}
+#routes [data-field="urls"] li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;margin:2px 0}
+#routes [data-copy]{padding:2px 10px;border:1px solid var(--ink);background:var(--ground);cursor:pointer}
+#routes [data-part="journeys"] h2{margin-top:30px}
+.thumb{display:inline-block;line-height:0;vertical-align:top}
+.thumb img{display:block;width:${THEME.layout.thumbWidth}px;height:${Math.round((THEME.layout.thumbWidth * 2) / 3)}px;max-width:100%;object-fit:cover;object-position:top;border:1px solid var(--hair);background:var(--track)}
 /* Network: a line per page pass; the lists of calls sit tight in their cells */
 .net{min-width:62rem}
 .net td ul{margin:0;padding-left:1.3em}

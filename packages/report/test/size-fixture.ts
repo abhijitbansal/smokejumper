@@ -1,8 +1,8 @@
 import type { Finding, PageResult, Report } from '@smokejumper/core';
-import type { NetworkCall, NetworkPage, ReportExtras } from '../src/html/extras';
+import type { NetworkCall, NetworkPage, ReportExtras, RouteSpecFacts } from '../src/html/extras';
 import { tab } from './helpers';
 
-/** What `crawlReport()` holds: a crawl of 300 routes at three widths, the largest report the page must carry in under 2 MiB. */
+/** What `crawlReport()` holds: a crawl of 300 routes at three widths, the largest report the page must carry in under 10 MiB (D361). */
 export const CRAWL_ROUTES = 300;
 export const CRAWL_WIDTHS = [375, 768, 1440] as const;
 const GATING_GROUPS = 100;
@@ -102,8 +102,26 @@ export function crawlExtras(): ReportExtras {
   });
   return {
     network: { pages, notAnalyzed: [] },
-    specs: Array.from({ length: CRAWL_ROUTES }, (_, i) => ({ route: routeOf(i), purpose: `Show catalogue item ${i} with its photos, its price and the button that adds it to the cart.`.padEnd(100, '.').slice(0, 100) })),
+    specs: Array.from({ length: CRAWL_ROUTES }, (_, i) => specFact(i)),
     perf: { heavyPageKb: 3072, gateBudgets: false },
+  };
+}
+
+/**
+ * The tags of the specs: ten of 32 characters, the same ten on every route. A report with a different set of ten on each of the
+ * 300 routes would have 3000 filter controls; a vocabulary of tags is shared, so the worst case of a row is its own ten.
+ */
+const SPEC_TAGS = Array.from({ length: 10 }, (_, n) => `tag-${n}-`.padEnd(32, 'x'));
+
+/** The spec fact of a route at the limits of the spec fields (p5): a 1000-character summary, ten tags of 32 characters, `high`, and a `reviewed` of a 100-character harness and a 200-character model, fresh against the run (the row prints the harness). */
+function specFact(i: number): RouteSpecFacts {
+  return {
+    route: routeOf(i),
+    purpose: `Show catalogue item ${i} with its photos, its price and the button that adds it to the cart.`.padEnd(100, '.').slice(0, 100),
+    summary: `A catalogue page that shows item ${i}. `.repeat(40).slice(0, 1000),
+    criticality: 'high',
+    tags: SPEC_TAGS,
+    reviewed: { at: '2026-12-10', harness: 'h'.repeat(100), model: 'm'.repeat(200) },
   };
 }
 
@@ -112,5 +130,12 @@ export function tabKb(html: string, id: string): number {
   return Buffer.byteLength(tab(html, id), 'utf8') / 1024;
 }
 
-/** The share of each tab of the 300-route crawl; a tab over its share is fixed by slimmer markup, never by changing this. */
-export const TAB_BUDGET_KB = { overview: 90, findings: 410, performance: 220, routes: 630, network: 570 } as const;
+/** The limit of the whole report of the 300-route crawl: 10 MiB (owner ruling, D361). */
+export const REPORT_LIMIT_BYTES = 10 * 1024 * 1024;
+
+/**
+ * The share of each tab of the 300-route crawl, in KiB. D361 dropped the per-tab shares: each tab may be as large as the
+ * whole report, so only `REPORT_LIMIT_BYTES` binds. The tab tests stay as regression guards at that limit.
+ */
+const TAB_LIMIT_KB = REPORT_LIMIT_BYTES / 1024;
+export const TAB_BUDGET_KB = { overview: TAB_LIMIT_KB, findings: TAB_LIMIT_KB, performance: TAB_LIMIT_KB, routes: TAB_LIMIT_KB, network: TAB_LIMIT_KB } as const;

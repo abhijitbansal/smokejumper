@@ -91,6 +91,13 @@ function dayNumber(text: string): number | null {
   return back.getUTCFullYear() === year && back.getUTCMonth() === month - 1 && back.getUTCDate() === day ? ms / MS_PER_DAY : null;
 }
 
+/** The calendar days (UTC) from `at` to the day the run started: negative for a date after the run; null when either text is not a day. The number `reviewedState` compares with `REVIEWED_STALE_DAYS`. */
+export function daysBeforeRun(at: string | undefined, runStartedAt: string): number | null {
+  const reviewed = at === undefined ? null : dayNumber(at);
+  const started = dayNumber(runStartedAt);
+  return reviewed === null || started === null ? null : started - reviewed;
+}
+
 export type ReviewedState = 'fresh' | 'stale' | 'never';
 
 /**

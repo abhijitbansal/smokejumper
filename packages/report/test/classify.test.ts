@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import {
-  analysisState, CATEGORIES, categoryOf, criticalityOf, isSecretLeak, LEVELS, levelOf, pageKindOf, REVIEWED_STALE_DAYS, reviewedState, reviewState,
+  analysisState, CATEGORIES, categoryOf, criticalityOf, daysBeforeRun, isSecretLeak, LEVELS, levelOf, pageKindOf, REVIEWED_STALE_DAYS, reviewedState, reviewState,
 } from '../src/classify';
 import { finding, report } from './helpers';
 
@@ -87,6 +87,20 @@ describe('reviewedState', () => {
   });
 
   it('says 90 days', () => expect(REVIEWED_STALE_DAYS).toBe(90));
+});
+
+// the number the Routes row says after "changed by an AI refresh": the same two days `reviewedState` compares
+describe('daysBeforeRun', () => {
+  it.each([
+    ['2026-06-01', '2026-12-19T10:00:00.000Z', 201],
+    ['2026-12-18', '2026-12-19T00:00:00.000Z', 1],
+    ['2026-12-19', '2026-12-19T23:59:00.000Z', 0],
+    ['2027-01-05', '2026-12-19T10:00:00.000Z', -17], // a date after the run is a negative number of days
+    ['2026-06-01T09:30:00Z', '2026-12-19T10:00:00.000Z', 201], // a time after the day is ignored, as `reviewedState` ignores it
+  ] as const)('the days from %s to a run started at %s is %i', (at, started, days) => expect(daysBeforeRun(at, started)).toBe(days));
+
+  it.each([[undefined], ['not a date'], ['2026-13-45']] as const)('%s is not a day, so there is no count', (at) => expect(daysBeforeRun(at, '2026-12-19T10:00:00.000Z')).toBeNull());
+  it('a run start that is no date gives no count', () => expect(daysBeforeRun('2026-06-01', 'yesterday')).toBeNull());
 });
 
 describe('criticalityOf', () => {

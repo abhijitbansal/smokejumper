@@ -2,7 +2,8 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { countRun, findSecrets, fixCounts, ReportSchema, type Report } from '@smokejumper/core';
-import { COPY, levelOf, renderHtml, type Level } from '@smokejumper/report';
+import { COPY, levelOf, renderHtml, TAG_CONTROL_PATTERN, type Level } from '@smokejumper/report';
+import { TAG_PATTERN } from '@smokejumper/spec';
 import { dataValues, tab, textOf } from '../../report/test/helpers';
 import {
   REFERENCE_APP,
@@ -122,6 +123,38 @@ it('the catch-all extras hold spec fields at their limits, with markup in the fr
   const hostile = ['<script>', 'alert(1)', '</script>'].join('');
   expect(fact.reviewed!.model).toContain(hostile);
   expect(fact.reviewed!.harness).toContain(hostile);
+});
+
+// the Routes tab (Task 12)
+it('the report\'s copy of the tag pattern is the tag pattern of the spec package', () => {
+  expect(TAG_CONTROL_PATTERN.source).toBe(TAG_PATTERN.source); // `report` cannot import `spec` (D14), so it holds a copy; this is the one place both are imported
+  expect(TAG_CONTROL_PATTERN.flags).toBe(TAG_PATTERN.flags);
+});
+it.each([['catch-all', [375, 1440]], ['catch-all-4-widths', [320, 375, 768, 1440]]] as const)(
+  'a route row has one width mark per width of the run (%s)', (name, widths) => {
+    const { report, extras } = referenceReport(name);
+    const routes = tab(renderHtml(report, extras), 'routes');
+    expect(dataValues(routes, 'width-mark')).toEqual(widths.map(String));
+    expect(textOf(routes)).not.toMatch(/phone|tablet|desktop/i);
+    expect(textOf(routes)).toContain('60 URLs');
+  },
+);
+it('the Routes tab of catch-all shows the summary of its spec as text, cut, and the tags that match as filter controls', () => {
+  const { report, extras } = referenceReport('catch-all');
+  const routes = tab(renderHtml(report, extras), 'routes');
+  expect(routes).not.toContain('<img src=x'); // the summary starts with this markup (Task 7)
+  expect(textOf(routes)).toContain('<img src=x onerror=alert(1)>'); // control: it is on the page, as text
+  expect(dataValues(routes, 'tag')).toHaveLength(10);
+  expect(dataValues(routes, 'criticality')).toEqual(['high']);
+});
+it('the Routes tab of buggy-shop orders the high-criticality route first among its state and carries its tags', () => {
+  const { report, extras } = referenceReport('buggy-shop');
+  const routes = tab(renderHtml(report, extras), 'routes');
+  const high = (extras.specs ?? []).find((f) => f.criticality === 'high')!;
+  const rows = dataValues(routes, 'route-row');
+  const states = dataValues(routes, 'route-state');
+  expect(rows[states.indexOf('problem')]).toBe(high.route); // it has a Must fix finding (the first screen shows its chip)
+  expect(dataValues(routes, 'tag')).toEqual(expect.arrayContaining(['checkout', 'payments']));
 });
 
 // no computer name in a committed file

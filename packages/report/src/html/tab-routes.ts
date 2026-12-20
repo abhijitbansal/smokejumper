@@ -1,115 +1,160 @@
 /**
- * The Routes tab: one row per route with a line per page pass (its width, the flag of its findings, its status, its time and
- * its evidence), the finding counts, the worst LCP and transfer against their ranges, and a lazy thumbnail of each page
- * pass. Then the flows. A thumbnail is the pass's own screenshot scaled by the stylesheet, so there is no second image file
- * and, with `loading="lazy"`, no script is needed to load it.
+ * The Routes tab: a strip that says how many routes were checked, then one row per route (problems first, then the routes that
+ * could not be checked, then the clean ones in a fold). A row has the route, a mark for every screen size of the run, what the
+ * AI saw of it, a thumbnail of each size and a fold with the load times and what the spec says. Then the user
+ * journeys in a panel of their own. A thumbnail is the pass's own screenshot scaled by the stylesheet, so there is no second
+ * image file and, with `loading="lazy"`, no script is needed to load it.
+ *
+ * Every filter works by hiding rows, so without the script every row is shown; the tag filter and the Copy buttons are inert
+ * (`hidden`) and the tags read as text in the fold of their rows.
  */
 import type { PageResult } from '@smokejumper/core';
+import { daysBeforeRun, reviewedState } from '../classify';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
-import { evidenceLinks, flagBox, fmtMs, isRunPath, panel, scrollTable } from './parts';
-import { metricCells, referenceFor, routesOf, worstOf } from './references';
+import { COPY } from './copy';
+import { criticalityChip, fmtMs, isRunPath, panel, scrollTable } from './parts';
+import { routeFacts, type Mark, type RouteFacts, type SpecView } from './routes-facts';
+import { urlList } from './tab-findings';
 
-const HTTP_ERROR_FROM = 400;
+/** A summary is shown up to this many characters, then cut (a spec's summary may be 1,000). */
+const SUMMARY_SHOWN = 280;
+/** The URLs of a route that the fold lists. */
+const LISTED_URLS = 20;
+
+/**
+ * The pattern of a tag that is a filter control. It is a copy of `TAG_PATTERN` of `packages/spec/src/schema.ts`: `report` cannot
+ * import `spec` (D14), so one test of `packages/cli/test/reference-render.test.ts` (which may import both) fails when the two differ.
+ */
+export const TAG_CONTROL_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
+const isControlTag = (tag: string): boolean => TAG_CONTROL_PATTERN.test(tag);
+
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
-type Flag = 'C' | 'B';
-
-/** The strongest flag of each route and width: C for an unsuppressed gating finding, else B for any other unsuppressed one. */
-function flagIndex(ctx: PageCtx): Map<string, Flag> {
-  const flags = new Map<string, Flag>();
-  for (const f of ctx.report.findings) {
-    if (f.status === 'suppressed') continue;
-    for (const width of f.viewports) {
-      const key = `${f.route}\n${width}`;
-      if (f.gating) flags.set(key, 'C');
-      else if (!flags.has(key)) flags.set(key, 'B');
-    }
-  }
-  return flags;
-}
-
-const flagCache = new WeakMap<PageCtx, Map<string, Flag>>();
-function flagsOf(ctx: PageCtx): Map<string, Flag> {
-  const known = flagCache.get(ctx);
-  if (known !== undefined) return known;
-  const made = flagIndex(ctx);
-  flagCache.set(ctx, made);
-  return made;
-}
-
-/** The flag and the text of one page pass: C when a gating, unsuppressed finding of the route holds this width; else B when a non-gating, unsuppressed one does; else null. */
-export function passStatus(ctx: PageCtx, page: PageResult): { flag: Flag | null; text: string } {
-  const flag = flagsOf(ctx).get(`${page.route}\n${page.viewport}`) ?? null;
-  const base = page.skipped !== undefined ? `skipped (${page.skipped})` : page.status === null ? 'no response' : page.status >= HTTP_ERROR_FROM ? `HTTP ${page.status}` : 'ok';
-  const incomplete = page.incomplete !== undefined && page.incomplete.length > 0 ? `, incomplete: ${page.incomplete.join(', ')}` : '';
-  return { flag, text: `${base}${incomplete}` };
-}
-
-const FLAG_MEANING: Record<Flag, string> = { C: 'gating findings at this width', B: 'advisory findings at this width' };
-
-function passLine(ctx: PageCtx, p: PageResult): string {
-  const { flag, text } = passStatus(ctx, p);
-  const flows = p.kind === 'flows' ? ' (flows)' : '';
-  const box = flag === null ? '' : `${flagBox(flag, FLAG_MEANING[flag])} `;
-  const links = evidenceLinks({ trace: p.trace, requestLog: p.requestLog }, false, p.screenshotFull);
-  return `<span class="pass" data-w="${e(p.viewport)}"><b>${e(p.viewport)}</b>${flows} ${box}${e(text)} · ${e(fmtMs(p.durationMs))} · ${links}</span>`;
+/** The number in a box, drawn by the stylesheet in the shape of its state; a screen reader reads the width and the state in words (`COPY.routes.widthMark`). */
+function widthMark(width: number, mark: Mark): string {
+  return `<span data-width-mark="${e(width)}" data-mark="${mark}" data-w="${e(width)}">${e(width)}<span class="vh"> px: ${e(COPY.routes.mark[mark])}</span></span>`;
 }
 
 function thumbnail(p: PageResult): string {
-  if (p.kind !== 'page' || !isRunPath(p.screenshot)) return '';
-  const href = relativeHref(p.screenshot);
+  const href = relativeHref(p.screenshot as string);
   return `<a class="thumb" data-w="${e(p.viewport)}" href="${href}"><img loading="lazy" alt="${e(p.route)} at ${e(p.viewport)} px" src="${href}"></a>`;
 }
 
-/** The purpose of each route that a spec states one for; the first spec of a route wins. */
-function purposes(ctx: PageCtx): Map<string, string> {
-  const found = new Map<string, string>();
-  for (const spec of ctx.extras.specs ?? []) {
-    if (typeof spec.purpose === 'string' && spec.purpose !== '' && !found.has(spec.route)) found.set(spec.route, spec.purpose);
-  }
-  return found;
+/** The thumbnails of a route: for each screen size, the first page pass that has a screenshot of the run. */
+function thumbnails(f: RouteFacts, widths: readonly number[]): string {
+  const shots = widths.flatMap((w) => f.passes.find((p) => p.viewport === w && isRunPath(p.screenshot)) ?? []);
+  return shots.length === 0 ? '' : `<div class="thumbs">${shots.map(thumbnail).join('')}</div>`;
 }
 
-/** The unsuppressed findings of each route, split into gating and advisory. */
-function findingCounts(ctx: PageCtx): Map<string, { gating: number; advisory: number }> {
-  const counts = new Map<string, { gating: number; advisory: number }>();
-  for (const f of ctx.report.findings) {
-    if (f.status === 'suppressed') continue;
-    const count = counts.get(f.route) ?? { gating: 0, advisory: 0 };
-    if (f.gating) count.gating += 1;
-    else count.advisory += 1;
-    counts.set(f.route, count);
-  }
-  return counts;
+interface AiCoverage {
+  offered: ReadonlySet<string>;
+  reviewed: ReadonlySet<string>;
 }
 
-/** The passes of one route by width, then kind. */
-const byWidth = (a: PageResult, b: PageResult): number => a.viewport - b.viewport || (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0);
+/** What the AI review says of the routes: the routes of its pack, and the routes it says it reviewed. Two facts, so two marks. */
+function aiCoverage(ctx: PageCtx): AiCoverage | undefined {
+  const coverage = ctx.report.review?.coverage;
+  if (coverage === undefined) return undefined;
+  return { offered: new Set(coverage.offered.map((o) => o.route)), reviewed: new Set((coverage.reviewed ?? []).map((r) => r.route)) };
+}
+
+function aiMarks(route: string, ai: AiCoverage | undefined): string {
+  if (ai === undefined) return '';
+  const mark = (kind: 'in-pack' | 'reviewed', words: string): string => `<span data-ai-mark="${kind}"><b>${e(COPY.ai.badge)}</b> ${e(words)}</span>`;
+  return (ai.offered.has(route) ? mark('in-pack', COPY.ai.inPack) : '') + (ai.reviewed.has(route) ? mark('reviewed', COPY.ai.reviewed) : '');
+}
+
+/** The largest finite value of a metric over the page passes at one width (the passes of several URLs), or null. */
+function worstAt(passes: readonly PageResult[], width: number, metric: 'loadMs' | 'lcpMs'): number | null {
+  const values = passes.filter((p) => p.viewport === width).map((p) => p.metrics[metric]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  return values.length === 0 ? null : Math.max(...values);
+}
+
+/** One line of values, one per screen size of the run: the label, then `375 px: 1.5 s` for each. */
+function valueLine(label: string, f: RouteFacts, widths: readonly number[], metric: 'loadMs' | 'lcpMs'): string {
+  const values = widths.map((w) => {
+    const value = worstAt(f.passes, w, metric);
+    return `${w} px: ${value === null ? COPY.performance.notMeasured : fmtMs(value)}`;
+  });
+  return `<p><b>${e(label)}</b> ${e(values.join(' · '))}</p>`;
+}
+
+/** The sentence about the last AI refresh of the spec: its date and who wrote it, or how long before the run when it is stale. A spec with no date has none. */
+function reviewedFact(spec: SpecView, runStartedAt: string): string {
+  const reviewed = spec.reviewed;
+  if (reviewed === undefined) return '';
+  const state = reviewedState(reviewed.at, runStartedAt);
+  if (state === 'never') return '';
+  const days = daysBeforeRun(reviewed.at, runStartedAt);
+  const who = [reviewed.harness, reviewed.model].find((name) => typeof name === 'string' && name !== '');
+  const sentence = state === 'stale' && days !== null ? COPY.specs.reviewedLongAgo(reviewed.at, days) : COPY.specs.reviewedOn(reviewed.at, who);
+  return `<p data-spec-fact="reviewed" data-reviewed="${state}">${e(sentence)}</p>`;
+}
+
+/** What the spec says of the route: its summary (cut), its tags as text and the last AI refresh. */
+function specFacts(spec: SpecView, runStartedAt: string): string {
+  const chars = spec.summary === undefined ? [] : [...spec.summary];
+  const cut = chars.length > SUMMARY_SHOWN;
+  const summary = spec.summary === undefined ? '' : `<p data-spec-fact="summary">${e(cut ? chars.slice(0, SUMMARY_SHOWN).join('') : spec.summary)}${cut ? ` <span class="muted">${e(COPY.specs.summaryCut)}</span>` : ''}</p>`;
+  const tags = spec.tags.length === 0 ? '' : `<p data-spec-fact="tags"><b>${e(COPY.routes.tags)}</b> ${e(spec.tags.join(' '))}</p>`;
+  return summary + tags + reviewedFact(spec, runStartedAt);
+}
+
+/** The first URLs of a route that has several, as text with a Copy button each. */
+function urlsFold(urls: readonly string[]): string {
+  if (urls.length <= 1) return '';
+  const more = urls.length > LISTED_URLS ? `<p class="muted">${e(COPY.routes.urlsShown(LISTED_URLS, urls.length))}</p>` : '';
+  return `<div data-field="urls">${urlList(urls.slice(0, LISTED_URLS))}${more}</div>`;
+}
+
+function rowFold(ctx: PageCtx, f: RouteFacts, widths: readonly number[]): string {
+  const body = [
+    widths.length === 0 ? '' : valueLine(COPY.routes.loadAt, f, widths, 'loadMs') + valueLine(COPY.routes.lcpAt, f, widths, 'lcpMs'),
+    specFacts(f.spec, ctx.report.run.startedAt),
+    urlsFold(f.urls),
+  ].join('');
+  return body === '' ? '' : `<details class="more"><summary>${e(COPY.routes.more)}</summary>${body}</details>`;
+}
+
+function routeRow(ctx: PageCtx, f: RouteFacts, widths: readonly number[], ai: AiCoverage | undefined): string {
+  const tags = f.spec.tags.filter(isControlTag);
+  const attrs = `data-route-row="${e(f.route)}" data-route-state="${f.state}"${tags.length === 0 ? '' : ` data-tags="${e(tags.join(' '))}"`}`;
+  const urls = f.urls.length > 1 ? ` <span class="muted">${e(COPY.findings.urls(f.urls.length))}</span>` : '';
+  const head = `<div class="head"><a href="#findings" data-route="${e(f.route)}"><code>${e(f.route)}</code></a>${criticalityChip(f.criticality)}${urls}${aiMarks(f.route, ai)}</div>`;
+  const purpose = f.spec.purpose === undefined ? '' : `<small>${e(f.spec.purpose)}</small>`;
+  const items = f.state === 'unchecked' ? COPY.category.unchecked : COPY.routes.items(f.items.must, f.items.should, f.items.look);
+  // D140: the checks that did not complete are on the row, and only when there are some
+  const incompleteIds = [...new Set(f.passes.flatMap((p) => p.incomplete ?? []))];
+  const incomplete = incompleteIds.length === 0 ? '' : `<span class="items">${e(COPY.routes.incomplete(incompleteIds))}</span>`;
+  const status = `<div class="status"><span class="marks">${f.marks.map((m, i) => widthMark(widths[i] as number, m)).join('')}</span><span class="items">${e(items)}</span>${incomplete}</div>`;
+  return `<article ${attrs}>${head}${purpose}${status}${thumbnails(f, widths)}${rowFold(ctx, f, widths)}</article>`;
+}
+
+/** One control per tag in use (a tag of a route in the run that matches the pattern), by name, with the number of its routes. Hidden: only the script shows it. */
+function tagFilter(rows: readonly RouteFacts[]): string {
+  const counts = new Map<string, number>();
+  for (const row of rows) for (const tag of new Set(row.spec.tags.filter(isControlTag))) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  if (counts.size === 0) return '';
+  const controls = [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([tag, n]) => `<button type="button" data-tag="${e(tag)}" aria-pressed="false">${e(tag)} <span>${e(COPY.routes.tagCount(n))}</span></button>`);
+  return `<div data-part="tag-filter" role="group" aria-label="${e(COPY.routes.tagFilter)}" hidden>${controls.join('')}</div>`;
+}
 
 function routesPanel(ctx: PageCtx): string {
-  const routes = routesOf(ctx);
-  if (routes.length === 0) return panel('Routes', '<p>No page passes in this run.</p>', '0 routes · 0 page passes');
-  const passes = ctx.report.pages;
-  const why = purposes(ctx);
-  const counts = findingCounts(ctx);
-  const rows = routes
-    .map((route) => {
-      const own = passes.filter((p) => p.route === route).sort(byWidth);
-      const purpose = why.get(route);
-      const count = counts.get(route) ?? { gating: 0, advisory: 0 };
-      const lcp = metricCells('lcpMs', worstOf(ctx, route, 'lcpMs'), referenceFor(ctx, route, 'lcpMs'), 'not measured');
-      const transfer = metricCells('transferBytes', worstOf(ctx, route, 'transferBytes'), referenceFor(ctx, route, 'transferBytes'), 'not recorded');
-      return `<tr><th scope="row"><a href="#findings" data-route="${e(route)}"><code>${e(route)}</code></a>${purpose === undefined ? '' : `<small>${e(purpose)}</small>`}</th><td>${own.map((p) => passLine(ctx, p)).join('')}</td><td>${count.gating} gating · ${count.advisory} advisory</td>${lcp}${transfer}<td>${own.map(thumbnail).join('')}</td></tr>`;
-    })
-    .join('');
-  const head = '<thead><tr><th scope="col">Route</th><th scope="col">Page passes</th><th scope="col">Findings</th><th scope="col" colspan="3">LCP</th><th scope="col" colspan="3">Transfer</th><th scope="col">Screens</th></tr></thead>';
-  const table = `<table class="m r"><caption>${e(plural(routes.length, 'route', 'routes'))}, the worst of each metric over its page passes</caption>${head}<tbody>${rows}</tbody></table>`;
-  return panel('Routes', scrollTable('Routes table', table), `${plural(routes.length, 'route', 'routes')} · ${plural(passes.length, 'page pass', 'page passes')}`);
+  const { counts, widths, rows } = routeFacts(ctx);
+  if (rows.length === 0) return panel(COPY.routes.title, '<p>No page passes in this run.</p>', '0 routes · 0 page passes');
+  const ai = aiCoverage(ctx);
+  const html = (list: readonly RouteFacts[]): string => list.map((f) => routeRow(ctx, f, widths, ai)).join('');
+  const clean = rows.filter((f) => f.state === 'clean');
+  const fold = clean.length === 0 ? '' : `<details data-part="clean-routes"><summary>${e(COPY.routes.clean(clean.length))}</summary>${html(clean)}</details>`;
+  const strip = `<p data-part="checked">${e(COPY.routes.checked({ routes: counts.routes, notChecked: counts.notChecked }))}</p>`;
+  const body = strip + tagFilter(rows) + html(rows.filter((f) => f.state !== 'clean')) + fold;
+  const note = `${plural(rows.length, 'route', 'routes')} · ${plural(ctx.report.pages.length, 'page pass', 'page passes')}`;
+  return panel(COPY.routes.title, body, { hint: COPY.routes.howTo, note });
 }
 
-/** The flow results, one row per flow. */
-function flowsPanel(ctx: PageCtx): string {
+/** The user journey results, one row per journey, in a panel of their own. */
+function journeysPanel(ctx: PageCtx): string {
   const { flows } = ctx.report;
   if (flows.length === 0) return '';
   const rows = flows
@@ -120,12 +165,10 @@ function flowsPanel(ctx: PageCtx): string {
       return `<tr><td><code>${e(f.route)}</code></td><td>${e(f.flowId)}</td><td>${e(f.viewport)}</td><td>${e(f.status)}${f.flaky === true ? ' <span class="muted">(flaky: passed on a retry)</span>' : ''}</td><td><ol>${f.steps.map((st) => `<li>${e(st.text)}: ${e(st.status)}${st.resolvedBy ? ` (${e(st.resolvedBy)})` : ''}${st.error ? ` ${e(st.error)}` : ''}</li>`).join('')}</ol>${expectation}${f.error ? `<p>${e(f.error)}</p>` : ''}</td></tr>`;
     })
     .join('');
-  return panel(
-    'Flows',
-    scrollTable('Flows table', `<table><caption>Flow results</caption><thead><tr><th scope="col">Route</th><th scope="col">Flow</th><th scope="col">Viewport</th><th scope="col">Status</th><th scope="col">Steps</th></tr></thead><tbody>${rows}</tbody></table>`),
-  );
+  const table = `<table><caption>Flow results</caption><thead><tr><th scope="col">Route</th><th scope="col">Flow</th><th scope="col">Viewport</th><th scope="col">Status</th><th scope="col">Steps</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `<div data-part="journeys">${panel(COPY.routes.journeys, scrollTable('User journeys table', table), { hint: COPY.hint.journeys })}</div>`;
 }
 
 export function renderRoutes(ctx: PageCtx): string {
-  return [routesPanel(ctx), flowsPanel(ctx)].filter((part) => part !== '').join('\n');
+  return [routesPanel(ctx), journeysPanel(ctx)].filter((part) => part !== '').join('\n');
 }

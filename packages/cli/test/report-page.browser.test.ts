@@ -7,6 +7,7 @@ import { makeTempDir } from '../../../test/helpers/tmp';
 import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
 import { COPY, FAVICON_HREF, THEME, type ReportExtras } from '@smokejumper/report';
 import { catchAllReport, passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
+import { referenceReport } from './reference-fixture';
 
 // The colours are the light tokens of the theme (Task 8): the page holds none of its own. The tabs still use the 0.2 names, which map to
 // tokens: ground to bg, hair to line, track to surface, band to line, band-edge to muted, crit to must (three different colours for the
@@ -973,6 +974,8 @@ describe('the shell of report.html in a browser', () => {
       it('a click on it in the Routes tab shows no card, with the route chosen and a sentence that says why', async () => {
         const { page, close } = await open(cleanServer, WIDE, { hash: '#routes' });
         try {
+          // the clean routes are in a fold of their own (D336): open it, then the route
+          await page.locator('#routes [data-part="clean-routes"] > summary').click();
           await page.locator(`#routes a[data-route="${CLEAN}"]`).click();
           await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
           expect(await shownIds(page)).toEqual([]);
@@ -1118,7 +1121,7 @@ describe('the shell of report.html in a browser', () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
       try {
         const box = await page.locator('#routes a.thumb img').first().boundingBox();
-        expect(box === null ? null : { width: box.width, height: box.height }).toEqual({ width: 120, height: 80 });
+        expect(box === null ? null : { width: box.width, height: box.height }).toEqual({ width: THEME.layout.thumbWidth, height: Math.round((THEME.layout.thumbWidth * 2) / 3) });
       } finally {
         await close();
       }
@@ -1153,7 +1156,7 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('the width select hides the passes and thumbnails of other widths', async () => {
+    it('the width select hides the marks and thumbnails of other widths', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#routes' });
       try {
         expect(await drawnAt(page, '1440')).toBeGreaterThan(0); // control: with All widths a 1440 element is drawn
@@ -1161,16 +1164,118 @@ describe('the shell of report.html in a browser', () => {
         await page.locator('#w').selectOption('375');
         expect(await drawnAt(page, '1440')).toBe(0);
         expect(await drawnAt(page, '375')).toBeGreaterThan(0);
-        // the pass lines and the thumbnails are both among the hidden (a locator that matches nothing is also "not visible", so count first)
-        for (const selector of ['#routes span.pass[data-w="1440"]', '#routes a.thumb[data-w="1440"]']) {
+        // the marks and the thumbnails are both among the hidden (a locator that matches nothing is also "not visible", so count first)
+        for (const selector of ['#routes [data-width-mark][data-w="1440"]', '#routes a.thumb[data-w="1440"]']) {
           expect(await page.locator(selector).count(), selector).toBeGreaterThan(0);
           expect(await page.locator(selector).first().isVisible(), selector).toBe(false);
         }
         // control: the width that was chosen still shows both
-        for (const selector of ['#routes span.pass[data-w="375"]', '#routes a.thumb[data-w="375"]']) expect(await page.locator(selector).first().isVisible(), selector).toBe(true);
+        for (const selector of ['#routes [data-width-mark][data-w="375"]', '#routes a.thumb[data-w="375"]']) expect(await page.locator(selector).first().isVisible(), selector).toBe(true);
       } finally {
         await close();
       }
+    });
+
+    describe('the tag filter', () => {
+      let tagServer: TestServer;
+      beforeAll(async () => {
+        const { report, extras } = referenceReport('buggy-shop');
+        tagServer = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-page-tags-'), report, extras) });
+      });
+      afterAll(async () => {
+        await tagServer?.close();
+      });
+
+      /** The routes of the rows the filter shows (not `hidden`), and every row's route with its tags: the tags are the page's own `data-tags`, so the oracle is not the script's. */
+      const rowsOf = (page: Page): Promise<Array<{ route: string; tags: string[]; hidden: boolean }>> =>
+        page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('#routes [data-route-row]')].map((row) => ({
+            route: row.getAttribute('data-route-row') ?? '',
+            tags: (row.getAttribute('data-tags') ?? '').split(' ').filter((tag) => tag !== ''),
+            hidden: row.hasAttribute('hidden'),
+          })),
+        );
+      const hashOf = (page: Page): Promise<string> => page.evaluate(() => location.hash);
+      const elementCount = (page: Page): Promise<number> => page.evaluate(() => document.querySelectorAll('*').length);
+
+      it('a click on a tag shows only the routes that hold it, and the address keeps the tag', async () => {
+        const { page, close } = await open(tagServer, WIDE, { hash: '#routes' });
+        try {
+          const before = await rowsOf(page);
+          expect(before.every((row) => !row.hidden)).toBe(true);
+          expect(before.some((row) => !row.tags.includes('checkout'))).toBe(true); // control: the filter has rows to leave out
+          await page.locator('#routes [data-tag="checkout"]').click();
+          const after = await rowsOf(page);
+          const expected = before.filter((row) => row.tags.includes('checkout')).map((row) => row.route);
+          expect(expected.length).toBeGreaterThan(0);
+          expect(after.filter((row) => !row.hidden).map((row) => row.route)).toEqual(expected);
+          // the rows that match have a box: a match in the fold of the clean routes opens it
+          expect(await page.locator('#routes [data-route-row]:not([hidden])').evaluateAll((rows) => rows.every((row) => row.checkVisibility()))).toBe(true);
+          expect(await page.locator('#routes [data-tag="checkout"]').getAttribute('aria-pressed')).toBe('true');
+          expect(await hashOf(page)).toBe('#routes?tag=checkout');
+          // a second click clears it
+          await page.locator('#routes [data-tag="checkout"]').click();
+          expect((await rowsOf(page)).every((row) => !row.hidden)).toBe(true);
+          expect(await hashOf(page)).toBe('#routes');
+        } finally {
+          await close();
+        }
+      });
+
+      it('the address opens the same filtered list', async () => {
+        const { page, close } = await open(tagServer, WIDE, { hash: '#routes?tag=checkout' });
+        try {
+          const rows = await rowsOf(page);
+          expect(rows.filter((row) => !row.hidden).map((row) => row.route)).toEqual(rows.filter((row) => row.tags.includes('checkout')).map((row) => row.route));
+          expect(rows.some((row) => row.hidden)).toBe(true); // control: the filter is on
+          expect(await page.locator('#routes [data-tag="checkout"]').getAttribute('aria-pressed')).toBe('true');
+        } finally {
+          await close();
+        }
+      });
+
+      for (const [name, hash] of [
+        ['a tag no route holds', '#routes?tag=nope'],
+        ['markup in the tag', '#routes?tag=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E'],
+        ['an empty tag', '#routes?tag='],
+      ] as const) {
+        it(`${name} in the address is no filter: every row shows, nothing is added and the console is quiet`, async () => {
+          const context = await browser.newContext({ viewport: { width: WIDE, height: 900 }, colorScheme: 'light' });
+          await blockNonLoopback(context);
+          const problems: string[] = [];
+          try {
+            const baseline = await context.newPage();
+            await baseline.goto(`${tagServer.url}/report.html#routes`);
+            const baselineCount = await elementCount(baseline);
+            const page = await context.newPage();
+            page.on('console', (m) => { if (m.type() === 'error') problems.push(`console: ${m.text()}`); });
+            page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
+            await page.goto(`${tagServer.url}/report.html${hash}`);
+            const rows = await rowsOf(page);
+            expect(rows.length).toBeGreaterThan(0);
+            expect(rows.every((row) => !row.hidden)).toBe(true);
+            expect(await elementCount(page)).toBe(baselineCount); // control: the same page without the tag has the same elements
+            expect(await page.locator('#routes [data-tag][aria-pressed="true"]').count()).toBe(0);
+            expect(problems).toEqual([]);
+          } finally {
+            await context.close();
+          }
+        });
+      }
+
+      it('with scripts off every row is there, the filter is not shown and the tags read as text', async () => {
+        const { page, close } = await open(tagServer, WIDE, { javaScriptEnabled: false, hash: '#routes' });
+        try {
+          const rows = await rowsOf(page);
+          expect(rows.length).toBeGreaterThan(0);
+          expect(rows.every((row) => !row.hidden)).toBe(true);
+          expect(await page.locator('#routes [data-part="tag-filter"]').isVisible()).toBe(false);
+          const text = await page.locator('#routes [data-spec-fact="tags"]').allTextContents();
+          expect(text.some((line) => line.includes('checkout'))).toBe(true); // control: the tag is on the page as text
+        } finally {
+          await close();
+        }
+      });
     });
 
     it('with scripts off the thumbnails are still images of the run', async () => {
@@ -1208,7 +1313,6 @@ describe('the shell of report.html in a browser', () => {
 /** The finish review of the Overview (2026-12-14): the shape of the bands, the quiet rows, the phone layout and the faces. */
 describe('the Overview of report.html after the finish review', () => {
   const PHONE = 390;
-  const PASS_LINE_MAX = 32;
   let browser: Browser;
   let server: TestServer;
   beforeAll(async () => {
@@ -1442,9 +1546,12 @@ describe('the Overview of report.html after the finish review', () => {
     for (const tab of ['routes', 'performance', 'network']) {
       const { page, close } = await open(width, height, `#${tab}`);
       try {
+        // a row of the Routes tab is a card with the route as a link (D336); the clean routes are in a fold, which the check opens
+        const rows = tab === 'routes' ? '#routes [data-route-row] a[data-route]' : `#${tab} tbody th`;
+        if (tab === 'routes') await page.evaluate(() => document.querySelectorAll('#routes details').forEach((fold) => { (fold as HTMLDetailsElement).open = true; }));
         // a positive control: the long route is in the tab's rows, so the check below has something to see
-        expect(await page.locator(`#${tab} tbody th`).allInnerTexts()).toContain('/perf/heavy-page');
-        expect(await brokenWords(page, `#${tab} tbody th`), tab).toEqual([]);
+        expect(await page.locator(rows).allInnerTexts()).toContain('/perf/heavy-page');
+        expect(await brokenWords(page, rows), tab).toEqual([]);
       } finally {
         await close();
       }
@@ -1455,7 +1562,7 @@ describe('the Overview of report.html after the finish review', () => {
     ['1440', WIDE, HEIGHT],
     ['390', PHONE, 844],
   ])('at %s the route cell of the Lighthouse, Flows and Judgments tables is not broken inside a word (D271 part 17)', async (_label, width, height) => {
-    for (const [tab, table] of [['performance', 'Lighthouse table'], ['routes', 'Flows table'], ['review', 'Judgments table']] as const) {
+    for (const [tab, table] of [['performance', 'Lighthouse table'], ['routes', 'User journeys table'], ['review', 'Judgments table']] as const) {
       const { page, close } = await open(width, height, `#${tab}`);
       try {
         const cell = `#${tab} [aria-label="${table}"] tbody td:first-child code`;
@@ -1468,13 +1575,18 @@ describe('the Overview of report.html after the finish review', () => {
     }
   });
 
-  it('at 1440 a page pass of the Routes tab is on one line', async () => {
-    const { page, close } = await open(WIDE, HEIGHT, '#routes');
+  // superseded by D320 and D336: a page pass was a line of the old Routes table; a route is now a card whose marks and thumbnails wrap, so what is held is that no card is wider than its box
+  it.each([
+    ['1440', WIDE, HEIGHT],
+    ['390', PHONE, 844],
+  ])('at %s no row of the Routes tab is wider than its box, with every fold open', async (_label, width, height) => {
+    const { page, close } = await open(width, height, '#routes');
     try {
-      const passes = await page.locator('#routes .pass').evaluateAll((els) => els.map((el) => ({ text: el.textContent, height: el.getBoundingClientRect().height })));
-      expect(passes.length).toBeGreaterThanOrEqual(3);
-      // a line is 14 px of text at 1.4 and a 22 px flag; a wrapped pass is twice that
-      for (const p of passes) expect(p.height, p.text ?? '').toBeLessThan(PASS_LINE_MAX);
+      await page.evaluate(() => document.querySelectorAll('#routes details').forEach((fold) => { (fold as HTMLDetailsElement).open = true; }));
+      const rows = await page.locator('#routes [data-route-row]').evaluateAll((els) => els.map((el) => ({ route: el.getAttribute('data-route-row') ?? '', over: el.scrollWidth - el.clientWidth })));
+      expect(rows.length).toBeGreaterThanOrEqual(3); // control: the tab has rows to measure
+      expect(rows.filter((row) => row.over > 0)).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     } finally {
       await close();
     }

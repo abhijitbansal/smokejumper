@@ -98,6 +98,12 @@ describe('the hash grammar of the script', () => {
     for (const key of ['level', 'cat', 'gate', 'sev', 'check', 'q', 'w', 'route', 'sup', 'sort', 'dir']) expect(SCRIPT).toContain(`'${key}'`);
   });
 
+  it('knows the tag key of the Routes tab, and compares it with the tags of the controls instead of building a selector from it', () => {
+    expect(/var KEYS = \[[^\]]*'tag'/.test(SCRIPT)).toBe(true);
+    expect(SCRIPT).toContain("getAttribute('data-tag')");
+    expect(SCRIPT).not.toMatch(/querySelector(All)?\([^)]*state\.tag/); // the address is input: it is compared with known values and never made into a selector
+  });
+
   it('accepts exactly the levels and categories of the classifier, in its order', () => {
     const listOf = (key: string): unknown => JSON.parse(new RegExp(`${key}: (\\[[^\\]]*\\])`).exec(SCRIPT)?.[1]?.replace(/'/g, '"') ?? 'null');
     expect(listOf('level')).toEqual([...LEVELS]);

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { CATEGORIES, LEVELS } from '../classify';
 import { COPY } from './copy';
 import { FINDINGS_PART } from './script-findings';
+import { ROUTES_PART } from './script-routes';
 
 /** A constant list as the text of a JS array of strings: the script holds the classifier's own lists and never a copy typed twice. */
 const listText = (items: readonly string[]): string => `[${items.map((item) => `'${item}'`).join(', ')}]`;
@@ -15,10 +16,11 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  *
  * The hash grammar (the one contract of every tab):
  *   #<tab>                an empty or unknown hash means the first tab, overview
- *   #<tab>?<params>       URLSearchParams text; keys q, w, route, sev, check, gate, level, cat, sup, sort, dir
+ *   #<tab>?<params>       URLSearchParams text; keys q, w, route, sev, check, gate, level, cat, sup, sort, dir, tag
  *                         level and cat are the classifier's own lists. gate=gating is the Must fix rows, gate=advisory the others;
  *                         sort=flag is the old name of sort=level, and level (must fix first) is the sort when none is named.
- *                         A level or cat filter has no control: the status line names it.
+ *                         A level or cat filter has no control: the status line names it. tag is the tag filter of the Routes tab:
+ *                         it is compared with the tags of the page's controls, and a tag the page does not have is no filter.
  *   #<element id>         the tab that holds the element is selected, then the element is scrolled into view
  * A key or value the page does not know is ignored. The state is written with history.replaceState (a default state
  * writes `#<tab>` only) and read on load and on hashchange.
@@ -32,7 +34,7 @@ const listText = (items: readonly string[]): string => `[${items.map((item) => `
  */
 export const SCRIPT = `(function () {
   'use strict';
-  var KEYS = ['q', 'w', 'route', 'sev', 'check', 'gate', 'level', 'cat', 'sup', 'sort', 'dir'];
+  var KEYS = ['q', 'w', 'route', 'sev', 'check', 'gate', 'level', 'cat', 'sup', 'sort', 'dir', 'tag'];
   var ENUMS = {
     gate: ['gating', 'advisory'],
     level: ${listText(LEVELS)},
@@ -254,11 +256,14 @@ export const SCRIPT = `(function () {
 
 ${FINDINGS_PART}
 
+${ROUTES_PART}
+
   function render() {
     applyTabs();
     applyControls();
     applyWidth();
     applyFindings();
+    applyRoutes();
     strip();
   }
 

@@ -57,6 +57,7 @@ const STRINGS: Record<string, string> = {
   'overview.kindWordUnknown': 'was not checked',
   'specs.criticality.high': 'High criticality',
   'specs.criticality.low': 'Low criticality',
+  'specs.summaryCut': 'The summary is cut here; the spec file holds all of it.',
   'run.label.started': 'Run started',
   'run.label.duration': 'Took',
   'run.label.baseUrl': 'Address',
@@ -115,6 +116,13 @@ const STRINGS: Record<string, string> = {
   'routes.loadAt': 'Page load at each size',
   'routes.lcpAt': 'Main content shown (LCP) at each size',
   'routes.journeys': 'User journeys',
+  'routes.more': 'Details',
+  'routes.tags': 'Tags',
+  'routes.tagFilter': 'Show only routes with a tag',
+  'routes.mark.ok': 'no problem',
+  'routes.mark.problem': 'a problem to fix',
+  'routes.mark.unchecked': 'could not be checked',
+  'routes.mark.skipped': 'skipped, the time ran out',
 
   'performance.notMeasured': 'not measured',
   'performance.verdictOk': 'No page or request went over the fail limit of 10 s. Tips never fail the run.',
@@ -334,6 +342,19 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['routes.items', () => COPY.routes.items(0, 0, 4), '4 worth a look'],
   ['routes.items', () => COPY.routes.items(2, 3, 4), '2 must fix, 3 should fix, 4 worth a look'],
   ['routes.items', () => COPY.routes.items(0, 0, 0), 'none'],
+  // the strip of the Routes tab: all checked, or how many could not be (Fable F8)
+  ['routes.checked', () => COPY.routes.checked({ routes: 35, notChecked: 2 }), '33 of 35 routes checked; 2 could not be'],
+  ['routes.checked', () => COPY.routes.checked({ routes: 35, notChecked: 0 }), '35 routes checked'],
+  ['routes.checked', () => COPY.routes.checked({ routes: 1, notChecked: 0 }), '1 route checked'],
+  ['routes.checked', () => COPY.routes.checked({ routes: 2, notChecked: 5 }), '0 of 2 routes checked; 2 could not be'], // a count that does not fit the routes never goes below 0 checked
+  ['routes.incomplete', () => COPY.routes.incomplete(['console', 'a11y']), 'incomplete: console, a11y'],
+  ['routes.tagCount', () => COPY.routes.tagCount(1), '1 route'],
+  ['routes.tagCount', () => COPY.routes.tagCount(12), '12 routes'],
+  ['routes.urlsShown', () => COPY.routes.urlsShown(20, 212), 'Showing the first 20 of 212 URLs.'],
+  ['routes.widthMark', () => COPY.routes.widthMark(375, 'ok'), '375 px: no problem'],
+  ['routes.widthMark', () => COPY.routes.widthMark(1440, 'problem'), '1440 px: a problem to fix'],
+  ['routes.widthMark', () => COPY.routes.widthMark(320, 'unchecked'), '320 px: could not be checked'],
+  ['routes.widthMark', () => COPY.routes.widthMark(768, 'skipped'), '768 px: skipped, the time ran out'],
 
   [
     'performance.verdict',
@@ -425,6 +446,10 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
     () => COPY.specs.refresh({ total: 1, fresh: 0, stale: 0, never: 1 }),
     '1 spec: 0 last changed by an AI refresh in the 90 days before this run, 0 longer ago, 1 never.',
   ],
+  ['specs.reviewedOn', () => COPY.specs.reviewedOn('2026-12-01', 'claude-code'), 'last changed by an AI refresh on 2026-12-01 (claude-code)'],
+  ['specs.reviewedOn', () => COPY.specs.reviewedOn('2026-12-01', undefined), 'last changed by an AI refresh on 2026-12-01'],
+  ['specs.reviewedLongAgo', () => COPY.specs.reviewedLongAgo('2026-06-01', 201), 'last changed by an AI refresh on 2026-06-01, 201 days before this run'],
+  ['specs.reviewedLongAgo', () => COPY.specs.reviewedLongAgo('2026-09-18', 1), 'last changed by an AI refresh on 2026-09-18, 1 day before this run'],
 
   // the run's provenance (p6); the sentences are p6's, word for word
   ['run.crawlAuth', () => COPY.run.crawlAuth('user'), 'crawled signed in as "user"'], // FIXED
