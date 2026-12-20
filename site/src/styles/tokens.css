@@ -1,0 +1,32 @@
+/*
+ * Ground, ink and one accent. The ground is the night of an infrared map, tinted cool, never #000.
+ * #17102a, #ff7f61 and #f7ebe0 come from the smokejumper explainer (docs/launch). The heat ramp
+ * (indigo, magenta, coral, amber, white-hot) lives in the 3D scene and its still; the page itself
+ * spends one accent, coral, on small working parts.
+ */
+:root {
+  --ground: #0b0715;
+  --surface: #17102a;
+  --surface-2: #1e1535;
+  --line: #3a2d52;
+  --line-soft: rgb(247 235 224 / 0.12);
+  --text: #f7ebe0;
+  --text-2: #d6cadd;
+  --muted: #a99fbd;
+  --accent: #ff7f61;
+  --accent-soft: rgb(255 127 97 / 0.16);
+  --warn: #ffc857;
+  --cool: #8f86d4;
+
+  --font-display: 'Archivo', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
+  --font-serif: 'Instrument Serif', 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --gutter: clamp(1.25rem, 5vw, 4.5rem);
+  --r-card: 28px;
+  --r-tag: 4px;
+}
