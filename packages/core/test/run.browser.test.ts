@@ -1187,6 +1187,67 @@ describe('executeRun', () => {
     expect(outcome.findings[0]).toMatchObject({ specId: 'a', evidence: { specFile: 'specs/a.md' } });
   });
 
+  describe('the app version of the first page (D347)', () => {
+    const versioned = (title: string, version: string | null, body = '') =>
+      respond.html(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${title}</title>${version === null ? '' : `<meta name="app-version" content="${version}">`}</head>` +
+          `<body><main><h1>${title}</h1>${body}</main></body></html>`,
+      );
+    const crawlFrom = (site: TestServer, viewports: number[]) =>
+      executeRun(basePlan({ mode: 'crawl', baseURL: site.url, crawl: { startURL: `${site.url}/`, maxPages: 5, excludes: [], viewports } }), {
+        checks: [],
+        log: silentLogger,
+        browser,
+      });
+
+    it('a crawl takes the version of its start URL, at the first viewport', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': versioned('Home', '1.0.0', '<a href="/a">a</a>'), '/a': versioned('A', '2.0.0') } });
+      try {
+        expect((await crawlFrom(site, [375, 1440])).appVersion).toEqual({ version: '1.0.0', source: 'meta' });
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a crawl does not read a page after the first: a start URL with no version gives none, though a linked page has one', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/': versioned('Home', null, '<a href="/a">a</a>'), '/a': versioned('A', '2.0.0') } });
+      try {
+        const outcome = await crawlFrom(site, [1440]);
+        expect(outcome.pages.map((p) => p.url).sort()).toEqual([`${site.url}/`, `${site.url}/a`]); // control: the second page was visited
+        expect('appVersion' in outcome).toBe(false);
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a run reads the first target only, and gives its version', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/one': versioned('One', '1.1.0'), '/two': versioned('Two', '2.2.2') } });
+      try {
+        const targets = ['one', 'two'].map((name) => ({ spec: mkSpec(name, `route: /${name}\npurpose: p\nstatus: approved`), url: `/${name}`, viewports: [1440], flowViewport: null }));
+        const outcome = await executeRun(basePlan({ baseURL: site.url, targets }), { checks: [], log: silentLogger, browser });
+        expect(outcome.appVersion).toEqual({ version: '1.1.0', source: 'meta' });
+      } finally {
+        await site.close();
+      }
+    });
+
+    it('a run whose first target has no version gives none, though the second has one', async () => {
+      await fresh();
+      const site = await startServer({ routes: { '/one': versioned('One', null), '/two': versioned('Two', '2.2.2') } });
+      try {
+        const targets = ['one', 'two'].map((name) => ({ spec: mkSpec(name, `route: /${name}\npurpose: p\nstatus: approved`), url: `/${name}`, viewports: [1440], flowViewport: null }));
+        const outcome = await executeRun(basePlan({ baseURL: site.url, targets }), { checks: [], log: silentLogger, browser });
+        expect(outcome.pages).toHaveLength(2);
+        expect('appVersion' in outcome).toBe(false);
+      } finally {
+        await site.close();
+      }
+    });
+  });
+
   describe('what the page pass hands the perf check', () => {
     /** A `perf` check that only records the context it is given at collect time. */
     const perfSpy = () => {

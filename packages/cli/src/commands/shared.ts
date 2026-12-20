@@ -43,6 +43,7 @@ import {
   type SpecTarget,
 } from '@smokejumper/core';
 import { renderHtml, renderJson, renderJunit, renderMarkdown, type ReportExtras } from '@smokejumper/report';
+import { appVersionFromEnv, assertConfigAppVersion, resolveAppVersion } from '../provenance/app-version';
 import { dirtyWarning, readRunGit } from '../provenance/git';
 import { draftNewRoutes } from './drafts';
 import { buildReportExtras } from './report-extras';
@@ -362,6 +363,9 @@ export async function buildRunReport(
   const log = cli.quiet ? silentLogger : logger(io, cli);
   if (!cli.quiet) for (const w of config.warnings) io.err(`warning: ${w}\n`);
   const nothingToRun = args.changed !== undefined && args.targets.length === 0;
+  // a version the owner gave that cannot be stored is an exit 2 before any browser starts (D347)
+  appVersionFromEnv(io.env);
+  assertConfigAppVersion(config);
   // Lighthouse is imported before the reachability check and before any browser starts: a missing package is an exit 2 up front.
   // `baseline` records findings, which Lighthouse never makes, so it never runs it.
   const lighthouseOn = args.command !== 'baseline' && (cli.lighthouse === true || config.lighthouse.enabled);
@@ -455,6 +459,13 @@ export async function buildRunReport(
   outcome.warnings.push(...(args.notices ?? []));
   if (ai?.client?.budget.exhausted) outcome.budgetExhausted = true;
 
+  const app = await resolveAppVersion({
+    env: io.env,
+    config,
+    baseURL: args.baseURL,
+    ...(outcome.appVersion ? { page: outcome.appVersion } : {}),
+    ...(args.anonymous === true ? { anonymous: true } : {}),
+  });
   const baseline = opts.useBaseline ? await readBaseline(resolve(config.root, config.baseline.file)) : null;
   const report = buildReport(
     outcome,
@@ -469,6 +480,7 @@ export async function buildRunReport(
       judge: ai?.judge ? 'advisory' : 'off',
       git: gitRead.git,
       ...(gitRead.reason ? { gitReason: gitRead.reason } : {}),
+      ...(app !== null ? { app } : {}),
       modelCalls: (ai?.client ?? draftClient)?.calls ?? 0,
       costUsd: (ai?.client ?? draftClient)?.spentUsd ?? 0,
       ...(drafts.length > 0 ? { drafts } : {}),

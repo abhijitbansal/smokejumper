@@ -1,5 +1,6 @@
 import type { APIRequestContext, Browser, Page } from 'playwright';
 import type { Flow, HttpOptions, PerfThresholds, Spec, Suppression } from '@smokejumper/spec';
+import type { RunApp } from './app-version';
 import type { LighthouseSummary, PerfContext } from './perf';
 import type { RequestLogEntry } from './request-log';
 import type { SecurityContext } from './security';
@@ -329,6 +330,11 @@ export interface RunOutcome {
    * crawl ended on its own (D309).
    */
   crawl?: { maxPages: number; moreFound: number };
+  /**
+   * The version the page pass that was asked to read it found (`readAppVersion`: the first page job), already cleaned by
+   * `cleanAppVersion` (D347). Absent when none was asked or none was found.
+   */
+  appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
   startedAt: string;
   durationMs: number;
   budgetExhausted: boolean;
@@ -390,6 +396,8 @@ export interface ReportMeta {
   git?: RunGit | null;
   /** Set when `git` is null or `git.dirty` is null, and never otherwise. */
   gitReason?: GitReason;
+  /** The version of the app under test and where it came from; absent when nothing gave one (D347). */
+  app?: RunApp;
   impact?: ImpactSummary;
   newRoutes?: string[];
   drafts?: ReportDraft[];
@@ -425,6 +433,8 @@ export interface Report {
     git?: RunGit | null;
     /** Why `git` is null or `git.dirty` is null. Absent otherwise. */
     gitReason?: GitReason;
+    /** The version of the app under test and where it came from (D347). Absent when nothing gave one, and in a report written before 0.3.0. */
+    app?: RunApp;
   };
   summary: {
     exitCode: 0 | 1 | 2 | 3;

@@ -93,11 +93,11 @@ export async function prepareCrawl(url: string, options: CrawlOptions, io: Io): 
   const notice = `crawl: ${start.origin} is not this project's baseURL; running anonymously${unusedCrawlAuth}`;
   if (foreign) io.err(`${notice}\n`);
   const crawlAuth = foreign ? undefined : await signInFor(options.auth ?? found?.crawl.auth, found, start, io);
-  // The project's http options (D154) are for its own origin: an anonymous crawl takes none of them. Headers given
+  // The project's http options (D154) and app version (D347) are for its own origin: an anonymous crawl takes none of them. Headers given
   // for this run in SMOKEJUMPER_HEADERS are the owner's word for the URL being crawled and always apply.
   const config: ResolvedConfig = applyEnvHeaders(
     found
-      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [] } : {}) }
+      ? { ...found, baseURL: start.origin, ...(foreign ? { auth: {}, http: {}, apiOrigins: [], app: {} } : {}) }
       : resolveConfig({ baseURL: start.origin }, cwd, null),
     io.env,
   );

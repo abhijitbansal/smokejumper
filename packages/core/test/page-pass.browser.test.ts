@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser';
-import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
+import { respond, startServer, type RouteHandler, type TestServer } from '../../../test/helpers/static-server';
 import {
   captureAriaSnapshot,
   DEFAULT_EXCLUDES,
@@ -646,6 +646,104 @@ describe('runPagePass', () => {
       const r = await runPagePass(await input({ checks: [throwing('overflow', 'never'), stubCheck({ id: 'console' })] }));
       expect(r.page.incomplete).toBeUndefined();
       expect(r.warnings).toEqual([]);
+    });
+  });
+
+  describe('the app version a page gives (D347)', () => {
+    const noneHtml = readFileSync(join(pagesDir, 'app-version', 'none.html'));
+    const withHeader = (value: string): RouteHandler => (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-app-version': value });
+      res.end(noneHtml);
+    };
+    let other: TestServer;
+    let versioned: TestServer;
+    beforeAll(async () => {
+      other = await startServer({ dir: pagesDir });
+      versioned = await startServer({
+        dir: pagesDir,
+        routes: {
+          '/header-ok.html': withHeader('9.9.9'),
+          '/header-long.html': withHeader('9'.repeat(300)),
+          '/header-bad.html': withHeader('9.9 beta'),
+          // the header is read only from the page asked for, and only on its own origin
+          '/go-other.html': (req, res) => respond.redirect(`${other.url}/app-version/meta.html`)(req, res),
+        },
+      });
+    });
+    afterAll(async () => {
+      await other.close();
+      await versioned.close();
+    });
+
+    const read = async (path: string, over: Partial<PagePassInput> = {}) =>
+      runPagePass(
+        await input({ route: path, url: `${versioned.url}${path}`, key: 'version@1440', checks: [stubCheck({})], readAppVersion: true, ...over }),
+      );
+
+    it.each([
+      ['a meta tag named app-version', '/app-version/meta.html', { version: '3.1.0', source: 'meta' }],
+      ['the buildId of the Next.js data', '/app-version/next-data.html', { version: 'b7K2x9Qa', source: 'next-data' }],
+      ['the x-app-version header', '/header-ok.html', { version: '9.9.9', source: 'header' }],
+    ])('reads the version from %s', async (_name, path, expected) => {
+      const r = await read(path);
+      expect(r.appVersion).toEqual(expected);
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('takes the first usable value and drops markup and a 10,000-character value, with no warning, finding or incomplete entry', async () => {
+      const r = await read('/app-version/hostile.html');
+      expect(r.appVersion).toEqual({ version: 'ok-7', source: 'meta' });
+      expect(r.warnings).toEqual([]);
+      expect(r.findings.filter((f) => f.checkId === 'page')).toEqual([]);
+      expect(r.page.incomplete).toBeUndefined();
+    });
+
+    it('does not trust the page to cut a value: a 100,000-character tag is dropped in Node, not cut into a version', async () => {
+      const r = await read('/app-version/no-cut.html');
+      expect(r.appVersion).toEqual({ version: 'ok-8', source: 'meta' });
+      expect(r.warnings).toEqual([]);
+    });
+
+    it('gives no version for a page that has none', async () => {
+      const r = await read('/app-version/none.html');
+      expect(r.appVersion).toBeUndefined();
+      expect(r.warnings).toEqual([]);
+    });
+
+    it.each([
+      ['a header of 300 characters', '/header-long.html'],
+      ['a header that is not a version', '/header-bad.html'],
+    ])('drops %s', async (_name, path) => {
+      expect((await read(path)).appVersion).toBeUndefined();
+    });
+
+    it('reads nothing when it is not asked to, and the same page gives a version when it is (control)', async () => {
+      const off = await read('/app-version/meta.html', { readAppVersion: false });
+      expect('appVersion' in off).toBe(false);
+      expect((await read('/app-version/meta.html')).appVersion).toEqual({ version: '3.1.0', source: 'meta' });
+    });
+
+    it('reads nothing from a page that sent the browser to another origin, and the page itself gives a version (control)', async () => {
+      const r = await read('/go-other.html');
+      expect(other.requests.some((q) => q.url === '/app-version/meta.html')).toBe(true);
+      expect(r.appVersion).toBeUndefined();
+      expect(r.findings.map((f) => f.target)).toEqual(['redirected-offsite']);
+      const direct = await runPagePass(
+        await input({ route: '/m', url: `${other.url}/app-version/meta.html`, key: 'version@1440', checks: [stubCheck({})], readAppVersion: true }),
+      );
+      expect(direct.appVersion).toEqual({ version: '3.1.0', source: 'meta' });
+    });
+
+    it('makes no request: the request log of a pass that reads has as many entries as one that does not', async () => {
+      const entries = async (over: Partial<PagePassInput>): Promise<number> => {
+        const r = await read('/app-version/next-data.html', over);
+        const log = JSON.parse(readFileSync(join(runDir, r.page.requestLog as string), 'utf8')) as unknown[];
+        return log.length;
+      };
+      const withRead = await entries({});
+      const without = await entries({ readAppVersion: false });
+      expect(withRead).toBeGreaterThan(0); // control: the log is not empty
+      expect(withRead).toBe(without);
     });
   });
 

@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { APP_VERSION_PATTERN, APP_VERSION_RULE } from './app-version';
 import { ConfigError } from './errors';
 import { DEFAULT_PERF, PERF_THRESHOLD_KEYS, type PerfThresholds } from './perf';
 import { SECURITY_RULES, type SecurityRuleId, type SecurityRuleSwitches } from './security';
@@ -63,6 +64,8 @@ export interface SmokejumperConfig {
   http?: HttpOptions;
   /** Origins of an API on another host: a fetch or XHR to one that fails is a finding, as on the page's own origin. */
   apiOrigins?: string[];
+  /** The version of the app under test, as the owner names it; `SMOKEJUMPER_APP_VERSION` wins over it (D347). Matches `APP_VERSION_PATTERN`. */
+  app?: { version?: string };
   model?: {
     baseURL?: string;
     name?: string;
@@ -105,6 +108,7 @@ export interface ResolvedConfig {
   loginPaths: string[];
   http: HttpOptions;
   apiOrigins: string[];
+  app: { version?: string };
   model: {
     baseURL: string;
     name: string;
@@ -146,6 +150,7 @@ const TOP_KEYS = [
   'loginPaths',
   'http',
   'apiOrigins',
+  'app',
   'model',
   'cache',
   'budget',
@@ -163,6 +168,7 @@ const TOP_KEYS = [
 const MAX_LONG_REQUESTS = 50;
 const NESTED_KEYS: Record<string, readonly string[]> = {
   http: ['headers', 'credentials', 'ignoreHTTPSErrors'],
+  app: ['version'],
   model: ['baseURL', 'name', 'planner', 'apiKeyEnv', 'judge', 'pricing'],
   cache: ['dir'],
   budget: ['maxUsdPerRun', 'maxMinutes'],
@@ -351,6 +357,7 @@ const ConfigSchema = z.object({
         .transform((v) => new URL(v).origin),
     )
     .default([]),
+  app: z.object({ version: z.string().regex(APP_VERSION_PATTERN, `must be ${APP_VERSION_RULE}`).optional() }).prefault({}),
   model: z
     .object({
       baseURL: z

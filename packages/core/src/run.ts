@@ -37,6 +37,8 @@ interface Job {
   /** the widest viewport of this page: only the JavaScript coverage of `unused-js` runs only there; the other audits and the budgets run at every viewport */
   widest: boolean;
   key: string;
+  /** Set on exactly one job of a run, the first one scheduled: its page pass reads the app's version (D347). */
+  readAppVersion?: boolean;
 }
 
 function normalizeUrl(raw: string, base?: string): string {
@@ -94,6 +96,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
   // A set, so a URL linked from many pages and rounds counts once (D309).
   const refusedByLimit = new Set<string>();
   let budgetExhausted = false;
+  /** What the one page pass that was asked to read the app's version found (D347). */
+  let appVersion: RunOutcome['appVersion'];
   const keyOwners = new Map<string, string>();
   // Page keys name evidence files. Several URLs can share one route (a dynamic route), so the first URL
   // keeps the plain key and every other one gets a short hash of its URL, in job-creation order.
@@ -295,6 +299,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
         // the crawl's own sign-in does not turn on "redirected elsewhere": a single-page app's client redirect is not a failure
         ...(plan.mode === 'crawl' ? { signedInBySpec: job.spec?.frontmatter.auth !== undefined } : {}),
         fullPage: plan.capture?.fullPage === true,
+        ...(job.readAppVersion === true ? { readAppVersion: true } : {}),
         perf: {
           thresholds: plan.perf?.thresholds ?? DEFAULT_PERF,
           widest: job.widest,
@@ -320,6 +325,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     }
     const page: PageResult = job.spec ? { ...result.page, specId: job.spec.id } : result.page;
     pages.push(page);
+    if (job.readAppVersion === true && result.appVersion) appVersion = result.appVersion;
     for (const message of result.warnings) passWarnings.push({ route: job.route, kind: 'page', width: job.width, message });
     for (const f of result.findings) {
       const evidence: Evidence = { ...f.evidence };
@@ -430,6 +436,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
           key: keyFor(t.spec.frontmatter.route, resolveSpecUrl(plan.baseURL, t.url), width),
         })),
       );
+      // the first page job scheduled: the first target at its first width
+      if (jobs[0]) jobs[0].readAppVersion = true;
       const flowJobs = deps.flows
         ? plan.targets
             .filter((t) => t.spec.frontmatter.flows.length > 0)
@@ -725,6 +733,8 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
             key: keyFor(spec ? spec.frontmatter.route : pathname, url, width),
           }));
         });
+        // the first page job scheduled: the start URL at its first width
+        if (round === 1 && jobs[0]) jobs[0].readAppVersion = true;
         scheduled += jobs.length;
         await pool(jobs, plan.concurrency, async (job) => {
           const found = await runJob(job);
@@ -784,6 +794,7 @@ export async function executeRun(plan: RunPlan, deps: RunDeps): Promise<RunOutco
     ...(excludedPaths.length > 0 ? { excludedPaths } : {}),
     ...(plan.mode === 'crawl' && plan.crawl?.auth !== undefined ? { crawlAuth: plan.crawl.auth } : {}),
     ...(plan.mode === 'crawl' && plan.crawl ? { crawl: { maxPages: plan.crawl.maxPages, moreFound: refusedByLimit.size } } : {}),
+    ...(appVersion ? { appVersion } : {}),
     startedAt,
     durationMs: Date.now() - started,
     budgetExhausted,

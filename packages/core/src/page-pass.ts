@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { CHECK_KEYS, DEFAULT_LOGIN_PATHS, DEFAULT_PERF, matchesExcludeGlobs,type ChecksConfig, type HttpOptions, type Suppression } from '@smokejumper/spec';
 import { captureAriaSnapshot } from './aria';
+import { cleanAppVersion } from './app-version';
 import { findingId, fingerprint } from './findings';
 import { httpContextOptions, sendAccessTo } from './http-access';
 import { createSkippedPaths, guardDestructiveRequests, isDestructivePath, maskPath, recordSkippedProbes } from './destructive-paths';
@@ -48,6 +49,33 @@ const CROP_PADDING = 16;
  * a trivial read of the page is asked for, and only the lack of an answer to that, within this time, is a stall.
  */
 export const READ_TIMEOUT_MS = 20_000;
+
+/**
+ * The most characters of a version the page pass takes from a page or a response header (D347). The page cuts what it
+ * reads to this, and Node tests the length again, because a page can replace `slice`: what is longer is not a version.
+ */
+export const MAX_PAGE_VERSION_CHARS = 256;
+/** The page's version values, in the order they are tried, with the source each one has when `cleanAppVersion` takes it. */
+const PAGE_VERSION_SOURCES = ['meta', 'meta', 'meta', 'next-data'] as const;
+
+/** What one entry of the page's answer counts as: a string of at most `MAX_PAGE_VERSION_CHARS`, else nothing. */
+function boundedText(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= MAX_PAGE_VERSION_CHARS ? value : null;
+}
+
+/** The first value `cleanAppVersion` takes, from the page's four values and then the header of the document response. */
+function firstAppVersion(fromPage: unknown, header: unknown): PagePassResult['appVersion'] {
+  const values: Array<[string | null, 'meta' | 'next-data' | 'header']> = [];
+  if (Array.isArray(fromPage) && fromPage.length === PAGE_VERSION_SOURCES.length) {
+    PAGE_VERSION_SOURCES.forEach((source, i) => values.push([boundedText(fromPage[i]), source]));
+  }
+  values.push([boundedText(header), 'header']);
+  for (const [raw, source] of values) {
+    const version = cleanAppVersion(raw);
+    if (version !== null) return { version, source };
+  }
+  return undefined;
+}
 
 class ReadTimeout extends Error {}
 /** A wait that ended without a stall: the page was closed, or a check is still running after `phaseMs` on a page that answers. */
@@ -116,6 +144,13 @@ export interface PagePassInput {
   links: LinkStatusCache;
   excludes: string[];
   /**
+   * Read the app's version off this page, after the checks (D347): the `content` of `meta[name="version"]`,
+   * `meta[name="app-version"]` and `meta[name="build"]`, the `buildId` of `script#__NEXT_DATA__`, then the `x-app-version`
+   * header of the document response. Only when the page loaded on its own origin and did not stall. The read makes no
+   * request, and any failure of it gives no result and no warning. Absent means off.
+   */
+  readAppVersion?: boolean;
+  /**
    * The pass carries credentials (a saved sign-in, or `http.headers` or `http.credentials` sent to the page's origin): it
    * requests no logout or delete path. Its link list leaves them out, its checks are told (`isSkippedPath`), and its
    * browser context ends a request to one. Absent means off, the 0.2 behaviour.
@@ -142,6 +177,8 @@ export interface PagePassResult {
    * crawl can name what it did not visit (D304). Not part of the report's page entry. Absent when none.
    */
   excludedPaths?: string[];
+  /** The version `readAppVersion` found, already cleaned by `cleanAppVersion`. Absent when it was not asked for or nothing was found. */
+  appVersion?: { version: string; source: 'meta' | 'next-data' | 'header' };
   warnings: string[];
 }
 
@@ -321,6 +358,8 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     let status: number | null = null;
     let navigated = false;
     let navigationError: string | null = null;
+    /** The `x-app-version` header of the document response, read only when the pass was asked for the app's version. */
+    let documentVersionHeader: string | null = null;
     // A pass that carries credentials asks its page by hand first, hop by hop: the browser does not hand a redirect hop to the
     // guard, so a chain into a logout path, or off the origin and back, would otherwise run with the credentials (F4, D352).
     const refused =
@@ -340,6 +379,7 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
         const response = await page.goto(input.url, { waitUntil: 'load', timeout: navigationMs });
         status = response?.status() ?? null;
         navigated = true;
+        if (input.readAppVersion === true) documentVersionHeader = response?.headers()['x-app-version'] ?? null;
         // a page that needed its retry is not clean: say so, the first error is otherwise lost (D207)
         if (navigationError !== null) {
           warnings.push(`navigation to ${input.url} failed once and succeeded on the retry: ${navigationError}`);
@@ -586,6 +626,44 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
       findings.push({ ...finding, route: input.route, url: input.url, viewport: input.width, evidence });
     }
 
+    // The app's version (D347), the last read of the page, so that a page which makes this read hang is not asked for
+    // anything else: it costs the stall guard's time once and nothing is recorded. The read is an array of four values, each
+    // cut in the page and tested again in Node (`firstAppVersion`); the header of the document response needs no page. It
+    // makes no request. A failure, a stall included, gives no result, no warning and no `incomplete` entry.
+    let appVersion: PagePassResult['appVersion'];
+    if (input.readAppVersion === true && navigated && landing === null && !stalled && new URL(page.url()).origin === origin) {
+      try {
+        const fromPage = await guarded(
+          page.evaluate((max): Array<string | null> => {
+            const found: Array<string | null> = [null, null, null, null];
+            const names = ['version', 'app-version', 'build'];
+            for (let i = 0; i < names.length; i++) {
+              try {
+                const content = document.querySelector(`meta[name="${names[i]}"]`)?.getAttribute('content');
+                if (typeof content === 'string') found[i] = content.slice(0, max);
+              } catch {
+                found[i] = null;
+              }
+            }
+            try {
+              const text = document.querySelector('script#__NEXT_DATA__')?.textContent;
+              // a build id is near the start of a real page's data; a megabyte of JSON is not parsed for it
+              if (typeof text === 'string' && text.length <= 1_000_000) {
+                const buildId: unknown = JSON.parse(text)?.buildId;
+                if (typeof buildId === 'string') found[3] = buildId.slice(0, max);
+              }
+            } catch {
+              found[3] = null;
+            }
+            return found;
+          }, MAX_PAGE_VERSION_CHARS),
+        );
+        appVersion = firstAppVersion(fromPage, documentVersionHeader);
+      } catch {
+        appVersion = undefined;
+      }
+    }
+
     await recorder.settle();
     await writeFile(join(input.runDir, requestLogRel), JSON.stringify(frozenLog ?? recorder.entries, null, 2) + '\n');
     // bounded by `traceMs`: a trace of a page that is stuck may never be written. Then no finding names it
@@ -617,7 +695,14 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     if (incomplete.size > 0) result.incomplete = [...incomplete];
     const skipped = skippedPaths.list();
     if (skipped) result.skippedPaths = skipped;
-    return { page: result, findings, links: pageLinks, ...(excludedLinks.size > 0 ? { excludedPaths: [...excludedLinks].sort() } : {}), warnings };
+    return {
+      page: result,
+      findings,
+      links: pageLinks,
+      ...(excludedLinks.size > 0 ? { excludedPaths: [...excludedLinks].sort() } : {}),
+      ...(appVersion ? { appVersion } : {}),
+      warnings,
+    };
   } finally {
     // a context of a page that is stuck may not close either: the pass ends without it rather than never
     await bounded(context.close(), readMs).catch((e: unknown) => {

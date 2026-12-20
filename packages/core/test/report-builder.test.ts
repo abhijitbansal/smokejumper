@@ -642,6 +642,53 @@ describe('the git state of the working tree a run read (D346)', () => {
   });
 });
 
+describe('the version of the app under test (D347)', () => {
+  const build = (over: Partial<ReportMeta>) => buildReport(outcome([], {}), { ...meta, ...over }, { baseline: null, specs: [spec('a', 'approved')] });
+  // a reader that refuses a key this version does not know: a key the schema silently strips would pass the default schema
+  const StrictSchema = ReportSchema.extend({ run: ReportSchema.shape.run.strict() });
+  const app = { version: '1.4.2', source: 'config' } as const;
+
+  it('writes run.app from the meta, and the strict schema keeps it', () => {
+    const report = build({ app });
+    expect(report.run.app).toEqual({ version: '1.4.2', source: 'config' });
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it('writes no run.app when the meta has none', () => {
+    const report = build({});
+    expect('app' in report.run).toBe(false);
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
+  it.each(['env', 'config', 'package.json', 'meta', 'next-data', 'header', 'ai'] as const)('the schema accepts the source %s', (source) => {
+    expect(StrictSchema.safeParse(build({ app: { version: '1.4.2', source } })).success).toBe(true);
+  });
+
+  describe('a report on disk that holds an app the schema must refuse', () => {
+    const good = (): Record<string, any> => JSON.parse(JSON.stringify(build({ app })));
+    it('parses the unchanged copy (control)', () => {
+      expect(ReportSchema.safeParse(good()).success).toBe(true);
+    });
+    it.each([
+      ['markdown, a link and a mention in the version', (r: Record<string, any>) => (r.run.app.version = 'x` [l](http://evil) @team')],
+      ['a version of 65 characters', (r: Record<string, any>) => (r.run.app.version = 'x'.repeat(65))],
+      ['a version with a newline after a valid start', (r: Record<string, any>) => (r.run.app.version = '1.0\n::error::x')],
+      ['an empty version', (r: Record<string, any>) => (r.run.app.version = '')],
+      ['a version that is not a string', (r: Record<string, any>) => (r.run.app.version = 1)],
+      ['a source that is not one of the seven', (r: Record<string, any>) => (r.run.app.source = 'page')],
+      ['no source', (r: Record<string, any>) => delete r.run.app.source],
+    ])('does not parse %s', (_name, damage) => {
+      const report = good();
+      damage(report);
+      expect(ReportSchema.safeParse(report).success).toBe(false);
+    });
+  });
+
+  it('keeps a version through the redaction of the whole report', () => {
+    expect(build({ app: { version: 'a1b2c3d', source: 'meta' } }).run.app).toEqual({ version: 'a1b2c3d', source: 'meta' });
+  });
+});
+
 describe('the page limit a crawl met (D309)', () => {
   const build = (over: Partial<RunOutcome>) => buildReport(outcome([], over), meta, { baseline: null, specs: [spec('a', 'approved')] });
 

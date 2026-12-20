@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { APP_VERSION_PATTERN } from '@smokejumper/spec';
 import { storedAnomalySchema } from './analysis-schema';
+import { APP_VERSION_SOURCES } from './app-version';
 import { REVIEW_KINDS, storedReviewCoverageSchema, storedReviewFindingSchema, storedReviewJudgmentSchema } from './review-schema';
 import { GIT_REASONS, type Report } from './types';
 
@@ -176,6 +178,7 @@ export const ReportSchema = z.object({
     crawl: z.object({ maxPages: z.number().int().min(1), moreFound: z.number().int().min(0) }).optional(),
     git: runGit.nullable().optional(),
     gitReason: z.enum(GIT_REASONS).optional(),
+    app: z.object({ version: z.string().regex(APP_VERSION_PATTERN), source: z.enum(APP_VERSION_SOURCES) }).optional(),
   }),
   summary: z.object({
     exitCode,

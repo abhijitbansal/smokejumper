@@ -30,10 +30,10 @@ export default defineConfig({
 
 ## Errors
 
-Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf` and `lighthouse`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
+Config errors exit 2 and name the file. Unknown keys, at the top level or inside `http`, `http.credentials`, `app`, `model`, `cache`, `budget`, `crawl`, `baseline`, `impact`, `capture`, `checks` (at every level), `perf` and `lighthouse`, list the accepted keys. An invalid value under `http` or `apiOrigins` names the key and says what is wrong but never prints the value (it may be a secret):
 
 ```text
-error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, runsDir, concurrency
+error: /app/smokejumper.config.ts: unknown config key "framwork"; accepted keys: baseURL, framework, specsDir, viewports, auth, loginPaths, http, apiOrigins, app, model, cache, budget, crawl, baseline, impact, capture, checks, perf, lighthouse, runsDir, concurrency
 error: /app/smokejumper.config.ts: unknown config key "budget.maxUsd"; accepted keys: maxUsdPerRun, maxMinutes
 error: /app/smokejumper.config.ts: invalid config key "framework": must be one of nextjs-app, nextjs-pages, remix, react-router, generic, astro, vite (got "vue")
 error: /app/smokejumper.config.ts: missing required config key "baseURL"
@@ -55,6 +55,7 @@ An `auth` entry with a key other than `storageState` and `setup` is an error too
 | `http.credentials` | `{ username: string; password: string }` | none | the same: HTTP basic auth, sent to the app's own origin |
 | `http.ignoreHTTPSErrors` | boolean | not set | every browser context and link probe: accept an invalid TLS certificate |
 | `apiOrigins` | string[] | `[]` | `run`, `crawl`, `baseline`: a failed fetch or XHR to one of these origins gates; its duplicate requests count; an exception thrown by its scripts gates |
+| `app.version` | string, 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-`, starting with a letter or a digit | not set | `run`, `crawl`, `baseline`: the version of the app under test, recorded as `run.app` (see [`app`](#app)); `SMOKEJUMPER_APP_VERSION` wins over it |
 | `model.baseURL` | string | `'https://api.anthropic.com/v1'` | the OpenAI-compatible endpoint; an absolute `https:` URL, or `http:` on localhost, 127.x.x.x or `[::1]`; a loopback URL needs no key |
 | `model.name` | string | `'claude-haiku-5-5'` | resolves flow steps and expectations, and judges |
 | `model.planner` | string | `'claude-sonnet-5-5'` | drafts specs (`plan`, new-route drafts) |
@@ -201,6 +202,12 @@ http: { headers: { 'x-vercel-protection-bypass': process.env.VERCEL_AUTOMATION_B
 ### `apiOrigins`
 
 Origins of an API on another host from the page, such as `https://api.example.com` for a front end on a preview URL. A fetch or XHR that returns 4xx or 5xx, or fails at the network, on a listed origin is reported by the `failed-requests` check like a same-origin one: a gating, high-severity finding whose target is `<METHOD> <host><path> <status or failure>` (the host without the scheme, so it is never the same finding as the page's own request to that path; the message and `request.url` hold the full URL). Without the key, failures on other origins are ignored (analytics and beacons), except scripts and stylesheets. Only fetch and XHR count: an image or font from the API host does not. Each entry must be an origin (http or https, a host, an optional port; no path, query or user info) and is reduced to `URL.origin`. An `allow` entry in a spec's `failed-requests` checks matches by path, so `GET /orders 500` also allows that path on an API origin. `apiOrigins` is not given the `http` headers or credentials. The same list marks origins the app owns for two more checks (D157): `duplicate-requests` also counts a repeated fetch or XHR to a listed origin, and `console` treats an uncaught exception whose top stack frame is a script on a listed origin as the app's own (high, gating) instead of a third party's (medium, non-gating). List the CDN or asset host that serves your bundle (a Next.js `assetPrefix`, CloudFront) for that last case.
+
+### `app`
+
+`app.version` names the version of the app under test, so a report says which build it tested (D347). The report records `run.app = { version, source }`, from the first of these that gives a version: `SMOKEJUMPER_APP_VERSION` (`source: env`, the owner's word for this one run: a CI step that knows the build sets it); `app.version` (`config`); the `version` of `package.json` in the config's folder, only when `baseURL` is `localhost`, `127.0.0.1` or `[::1]` (`package.json`; a deployed site is not the build of this folder, and the file is read only when it is a regular file of at most 1 MiB); then what the first page of the run says (`meta`: a `<meta name="version">`, `<meta name="app-version">` or `<meta name="build">`, in that order; `next-data`: the `buildId` of `script#__NEXT_DATA__`; `header`: the `x-app-version` header of the page's response). With none of them, `run.app` is absent.
+
+A version is 1 to 64 characters from letters, digits, `.`, `_`, `+` and `-`, and starts with a letter or a digit (`1.4.2`, `v2.0.0-rc.1+build.5`, `a1b2c3d`). A value of the config or of the variable that is anything else exits 2 (`invalid config key "app.version": must be 1 to 64 characters ...`, `SMOKEJUMPER_APP_VERSION must be 1 to 64 characters ...`); the variable's message does not print the value. A page's value that is not a version is dropped, and the next source is tried, with no warning. A value that has the shape of a secret (an access key id is letters and digits, so it matches) is refused too, because the report is redacted as a whole and a masked version would no longer be one: `must not have the shape of a secret`. A crawl of a URL that is not the config's `baseURL` ignores `app.version` (it is anonymous, D152); `SMOKEJUMPER_APP_VERSION` applies to any run.
 
 ### `model`
 

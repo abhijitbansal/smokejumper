@@ -264,6 +264,7 @@ export function buildReport(
       ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
       ...(meta.git !== undefined ? { git: meta.git === null ? null : { ...meta.git, branch: cappedBranch(meta.git.branch) } } : {}),
       ...(meta.gitReason !== undefined ? { gitReason: meta.gitReason } : {}),
+      ...(meta.app !== undefined ? { app: meta.app } : {}),
     },
     summary: {
       exitCode: 0,
