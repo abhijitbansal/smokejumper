@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ReportSchema, type ReviewFinding, type StoredReviewJudgment } from '@smokejumper/core';
-import { renderHtml, renderJson } from '../src/index';
+import { renderHtml, renderJson, renderMarkdown } from '../src/index';
 import { finding, pageScripts, report } from './helpers';
 
 describe('renderJson', () => {
@@ -129,11 +129,12 @@ describe('renderHtml', () => {
     expect(clean.slice(clean.indexOf('</style>'))).not.toContain('incomplete:');
   });
 
+  // The Overview no longer has a "Run totals" panel with the model cost (superseded by D320): the cost is in summary.md.
   it('prints the model cost with four decimals, never a raw float', () => {
     const base = report([]);
-    const html = renderHtml({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
-    expect(html).toContain('$0.3000');
-    expect(html).not.toContain('0.30000000000000004');
+    const md = renderMarkdown({ ...base, summary: { ...base.summary, modelCalls: 3, costUsd: 0.1 + 0.2 } });
+    expect(md).toContain('0.3000 USD');
+    expect(md).not.toContain('0.30000000000000004');
   });
 
   it('lists new routes and the drafts written for them, linked relative to the run directory', () => {

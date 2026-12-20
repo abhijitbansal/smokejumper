@@ -1,5 +1,5 @@
 import { appSourceLabel, type AppVersionSource, type Finding, type GitReason } from '@smokejumper/core';
-import type { Category, Level } from '../classify';
+import { REVIEWED_STALE_DAYS, type Category, type Level } from '../classify';
 
 /**
  * Every sentence the page says, in one place, from `.scratch/mocks/copy.md` (Task 5): one group per tab, then the groups the
@@ -48,7 +48,12 @@ export const COPY = {
 
   /** The one sentence of the verdict. `unit` is `URL` for a crawl of one pattern route. */
   verdict: {
-    word: { fail: 'Failed', pass: 'Passed' },
+    word: { fail: 'Failed', pass: 'Passed', incomplete: 'Incomplete' },
+    passClean: (routes: number) => `Nothing to fix: every check passed on all ${plural(routes, 'route')}.`,
+    /** An incomplete run: how much was checked. The cause follows in `crashed` or `incompleteBecause`. */
+    incomplete: (checked: number, total: number) => `The run stopped early: ${checked} of ${plural(total, 'route')} checked. Fix the cause and run again.`,
+    crashed: (message: string) => `The run stopped early after an error: ${message}.`,
+    incompleteBecause: (causes: string) => `The run is incomplete because ${causes}.`,
     failAndUnchecked: (problems: number, unchecked: number, unit: 'route' | 'URL' = 'route') =>
       `${plural(problems, 'problem')} must be fixed; ${plural(unchecked, unit)} could not be checked`,
     mustFixOnly: (problems: number) => `${plural(problems, 'problem')} must be fixed`,
@@ -67,6 +72,23 @@ export const COPY = {
     routeTitle: 'Routes with the most findings',
     speedLabel: 'Speed',
     speedRequestOnly: (slowest: string) => `Page load: not measured. Slowest request: ${slowest}, nothing slow.`,
+    speedOk: (slowest: string) => `Nothing is slow: the slowest page loaded in ${slowest}.`,
+    speedWarn: (n: number, worst: string) =>
+      `Slow in places: ${plural(n, 'page or request', 'pages or requests')} over 5 s (worst ${worst}). Nothing is over the fail limit.`,
+    speedNone: 'Not measured: this run did not record a page load time.',
+    allClear: 'Nothing to fix.',
+    kindHead: 'Kind',
+    secretTitleMany: (n: number) => `${n} secrets exposed`,
+    secretLinkMany: (n: number) => `See all ${n} on Findings`,
+    limitTime: (n: number) => `${plural(n, 'check')} skipped because the time ran out.`,
+    /** What kept a route from being checked, after a count: "2 needs a sign-in" reads "1 needs a sign-in, 1 did not load". */
+    kindWord: {
+      unreachable: 'did not load',
+      'redirected-offsite': 'sent to another site',
+      'redirected-to-login': 'needs a sign-in',
+      'redirected-elsewhere': 'sent to another page',
+    },
+    kindWordUnknown: 'was not checked',
     speedFail: (n: number, worst: string) => `Slow: ${plural(n, 'page or request', 'pages or requests')} over 10 s (worst ${worst}). This fails the run.`,
     secretTitle: 'A secret is exposed',
     secretLead:
@@ -229,6 +251,12 @@ export const COPY = {
     noCoverage: 'routes covered: not recorded',
     lineRan: (reviewed: number, offered: number, suggestions: number) =>
       `${reviewed} of ${plural(offered, 'route')} reviewed, ${plural(suggestions, 'suggestion')}`,
+    /** The reviewer gave no list of what it looked at: only what the pack held is said. */
+    lineRanPack: (offered: number, suggestions: number) => `${plural(offered, 'route')} in the pack, ${plural(suggestions, 'suggestion')}`,
+    lineRanEmpty: (reviewed: number, offered: number) => `${reviewed} of ${plural(offered, 'route')} reviewed, nothing to suggest`,
+    lineRanEmptyPack: (offered: number) => `${plural(offered, 'route')} in the pack, nothing to suggest`,
+    /** A review with no stored coverage. */
+    lineNoCoverage: (suggestions: number) => `${suggestions === 0 ? 'nothing to suggest' : plural(suggestions, 'suggestion')}; routes covered: not recorded`,
   },
 
   analysis: {
@@ -238,8 +266,22 @@ export const COPY = {
     notComputed: 'not computed for this run',
   },
 
+  /**
+   * What the spec fields of a route say (D336). "changed", never "reviewed": the date is the day an AI refresh last wrote the spec,
+   * and a spec the AI looked at and found right keeps its old date (docs/specs.md).
+   */
+  specs: {
+    refresh: ({ total, fresh, stale, never }: { total: number; fresh: number; stale: number; never: number }) =>
+      `${plural(total, 'spec')}: ${fresh} last changed by an AI refresh in the ${REVIEWED_STALE_DAYS} days before this run, ${stale} longer ago, ${never} never.`,
+    criticality: { high: 'High criticality', low: 'Low criticality' },
+  },
+
   /** How the run was made: the crawl's sign-in, the commit, the app version, the tool. */
   run: {
+    label: {
+      started: 'Run started', duration: 'Took', baseUrl: 'Address', mode: 'Mode', widths: 'Screen sizes', signIn: 'Sign-in',
+      commit: 'Commit', branch: 'Branch', dirty: 'Uncommitted changes', git: 'Git', app: 'App', tool: 'Made by',
+    },
     crawlAuth: (key: string) => `crawled signed in as "${key}"`,
     commit: (short: string, branch: string | null) => (branch === null ? `commit ${short} (detached)` : `commit ${short} on ${branch}`),
     dirty: (changedFiles: number | null) =>

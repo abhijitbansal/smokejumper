@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
-import { analysisState, CATEGORIES, categoryOf, isSecretLeak, LEVELS, levelOf, reviewState } from '../src/classify';
+import {
+  analysisState, CATEGORIES, categoryOf, criticalityOf, isSecretLeak, LEVELS, levelOf, pageKindOf, REVIEWED_STALE_DAYS, reviewedState, reviewState,
+} from '../src/classify';
 import { finding, report } from './helpers';
 
 const T = '2026-12-03T12:00:00.000Z';
@@ -64,6 +66,52 @@ describe('reviewState', () => {
     [{ review: review({ kind: 'judge-only' }), reviewStatus: { state: 'not-run', reason: 'declined', recordedAt: T } }, 'judge-only'], // a judge-only ingest keeps the status
     [{}, 'not-recorded'],
   ] as const)('reviewState(%o) is %s', (over, state) => expect(reviewState(report([], over))).toBe(state));
+});
+
+// the spec fields (D336): the run started on 2026-12-19; 90 days before is 2026-09-20
+describe('reviewedState', () => {
+  it.each([
+    ['2026-12-19', 'fresh'], // the day of the run
+    ['2026-09-20', 'fresh'], // exactly 90 days before: not more than 90
+    ['2026-09-19', 'stale'], // 91 days before
+    ['2027-01-05', 'fresh'], // a date after the run is not old
+    [undefined, 'never'],
+    ['not a date', 'never'],
+    ['2026-13-45', 'never'], // a text of the right shape that is no day
+  ] as const)('reviewedState of %s is %s', (at, state) => expect(reviewedState(at, '2026-12-19T10:00:00.000Z')).toBe(state));
+
+  it('measures against the day the run started in UTC, never a clock', () => {
+    // 23:30 UTC on the 19th is still the 19th: 2026-09-20 stays fresh (an offset or local-day reading would move the day)
+    expect(reviewedState('2026-09-20', '2026-12-19T23:30:00.000Z')).toBe('fresh');
+    expect(reviewedState('2026-09-20', '2026-12-20T00:30:00.000Z')).toBe('stale');
+  });
+
+  it('says 90 days', () => expect(REVIEWED_STALE_DAYS).toBe(90));
+});
+
+describe('criticalityOf', () => {
+  const specs = [{ route: '/checkout', criticality: 'high' as const }, { route: '/about', criticality: 'low' as const }, { route: '/x' }];
+  it.each([
+    [specs, '/checkout', 'high'],
+    [specs, '/about', 'low'],
+    [specs, '/nope', 'normal'], // no fact for the route
+    [undefined, '/checkout', 'normal'], // no spec facts at all
+    [specs, '/x', 'normal'], // a fact with no criticality
+  ] as const)('criticalityOf %#: %s is %s', (facts, route, want) => expect(criticalityOf(route, facts)).toBe(want));
+});
+
+describe('pageKindOf', () => {
+  it.each([
+    [{ details: { kind: 'unreachable' }, message: 'x' }, 'unreachable'], // a 0.3 finding says its kind
+    [{ message: 'Page did not load: page.goto: Timeout 30000ms exceeded.' }, 'unreachable'], // a 0.2 finding is read from its message
+    [{ message: 'Page was redirected to the login page (/login) and not checked there: the page needs a sign-in' }, 'redirected-to-login'],
+    [{ message: 'Page was redirected to another origin (https://idp.example) and not checked there' }, 'redirected-offsite'],
+    [{ message: 'Page was redirected to another path (/home) instead of /a and not checked there' }, 'redirected-elsewhere'],
+    [{ message: 'something else entirely' }, undefined],
+    [{ details: { kind: 'made-up' }, message: 'Page did not load: x' }, 'unreachable'], // an unknown stored kind falls back to the message
+  ] as const)('pageKindOf %#', (over, kind) => expect(pageKindOf(finding({ source: 'page', ...over }))).toBe(kind));
+
+  it('reads no kind from a finding of another check', () => expect(pageKindOf(finding({ source: 'overflow', message: 'Page did not load' }))).toBeUndefined());
 });
 
 describe('analysisState', () => {

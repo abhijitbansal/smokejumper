@@ -1,4 +1,5 @@
 import type { Finding, Report } from '@smokejumper/core';
+import type { RouteSpecFacts } from './html/extras';
 
 /** How urgent a finding is, in the order the page shows them. */
 export const LEVELS = ['must', 'should', 'look', 'ignored'] as const;
@@ -42,6 +43,66 @@ const SECRET_RULES: ReadonlySet<unknown> = new Set(['secret-in-page', 'secret-in
 /** A key or token a visitor could read: the security rules `secret-in-page` and `secret-in-url`, unless suppressed. */
 export function isSecretLeak(f: Finding): boolean {
   return f.source === 'security' && f.status !== 'suppressed' && SECRET_RULES.has(f.details?.ruleId);
+}
+
+/** The kinds of a `page` finding (D306); the page says each in its own words. */
+export const PAGE_KINDS = ['unreachable', 'redirected-offsite', 'redirected-to-login', 'redirected-elsewhere'] as const;
+export type PageKind = (typeof PAGE_KINDS)[number];
+
+/** How a 0.2 `page` finding starts, which is the only place its kind is written (`landing.ts`, `page-pass.ts`). */
+const PAGE_MESSAGE_KINDS: ReadonlyArray<readonly [prefix: string, kind: PageKind]> = [
+  ['Page did not load', 'unreachable'],
+  ['Page was redirected to another origin', 'redirected-offsite'],
+  ['Page was redirected to the login page', 'redirected-to-login'],
+  ['Page was redirected to another path', 'redirected-elsewhere'],
+];
+
+/**
+ * What kept a page from being checked: `details.kind` when it names a kind, else (a report written before 0.3 has none) the start of
+ * the message. A finding of another check, or a page message that matches no kind, has none.
+ */
+export function pageKindOf(f: Pick<Finding, 'source' | 'message' | 'details'>): PageKind | undefined {
+  if (f.source !== 'page') return undefined;
+  const stored = f.details?.kind;
+  const named = PAGE_KINDS.find((kind) => kind === stored);
+  if (named !== undefined) return named;
+  return PAGE_MESSAGE_KINDS.find(([prefix]) => f.message.startsWith(prefix))?.[1];
+}
+
+export type Criticality = 'high' | 'normal' | 'low';
+
+/** How much a break on `route` matters, from the spec facts of the run; `normal` for a route with no fact or no `criticality`. */
+export function criticalityOf(route: string, specs: readonly RouteSpecFacts[] | undefined): Criticality {
+  return specs?.find((s) => s.route === route)?.criticality ?? 'normal';
+}
+
+/** A spec the AI last changed more than this many calendar days before the run is "stale" (advisory; D336). */
+export const REVIEWED_STALE_DAYS = 90;
+const MS_PER_DAY = 86_400_000;
+const DAY_TEXT = /^(\d{4})-(\d{2})-(\d{2})/;
+
+/** The UTC day number of a `YYYY-MM-DD...` text, or null for a text that is not a day (`2026-13-45` is not). */
+function dayNumber(text: string): number | null {
+  const m = DAY_TEXT.exec(text);
+  if (m === null) return null;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const ms = Date.UTC(year, month - 1, day);
+  const back = new Date(ms);
+  return back.getUTCFullYear() === year && back.getUTCMonth() === month - 1 && back.getUTCDate() === day ? ms / MS_PER_DAY : null;
+}
+
+export type ReviewedState = 'fresh' | 'stale' | 'never';
+
+/**
+ * `at` is the day the AI last changed a spec (`reviewed.at`). `stale`: more than `REVIEWED_STALE_DAYS` calendar days (UTC) before
+ * the day the run started; `fresh`: otherwise, a later day too; `never`: no date, or a text that is not a day. It reads the run's
+ * start from the report and never a clock, so the page is the same bytes on any day. A run start that is no date proves nothing stale.
+ */
+export function reviewedState(at: string | undefined, runStartedAt: string): ReviewedState {
+  const reviewed = at === undefined ? null : dayNumber(at);
+  if (reviewed === null) return 'never';
+  const started = dayNumber(runStartedAt);
+  return started !== null && started - reviewed > REVIEWED_STALE_DAYS ? 'stale' : 'fresh';
 }
 
 export type ReviewState = 'ran' | 'ran-empty' | 'judge-only' | 'not-run' | 'not-recorded';

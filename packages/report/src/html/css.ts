@@ -25,7 +25,7 @@ ${themeCss(THEME)}
 @media screen{.js .tab-title{display:none}}
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
-.fig,.adv b,.m .n,.specimen dd,.verdict span,.tabs a b,.g th small,.totals dd,#findings td:nth-child(3),.r .pass b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
+.fig,.m .n,.specimen dd,.verdict span,.tabs a b,#findings td:nth-child(3),.r .pass b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
 :focus-visible{outline:2px solid var(--sj-focus);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
@@ -88,22 +88,10 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .flag-c{background:var(--crit);border-color:var(--crit);color:var(--on-crit)}
 .nowrap{white-space:nowrap}
 .review-text{min-width:11rem;overflow-wrap:break-word}
-/* Overview: the gating results beside the page metrics. min-width:0 lets a scroll box shrink to its column instead of widening the page */
-.cols>div{min-width:0}
-.g{min-width:0}
-.g th,.g td{padding:14px 6px}
-.g th:first-child,.g td:first-child{width:56px;white-space:nowrap}
-.g code{word-break:normal;overflow-wrap:break-word}
 /* A word in a table is never split by the page's overflow-wrap:anywhere or the break-all of code: a cell takes the width of its longest word and the table scrolls in its box.
    Only the message cells of Findings and the other free-text cells keep breaking anywhere, for their long selectors and URLs. */
 th,.m td,.net td,#findings td:not(:nth-child(5)),#performance td:first-child,#routes td:first-child,#review td:first-child{overflow-wrap:normal}
 .m code,.net code,#findings td:not(:nth-child(5)) code,#performance td:first-child code,#routes td:first-child code,#review td:first-child code{word-break:normal;overflow-wrap:normal}
-/* the Overview alone lets a long route break anywhere, to shrink to what its values leave it */
-#overview .m code{overflow-wrap:anywhere}
-.g small{display:block;margin-top:2px;font-size:14px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
-.g code{font-size:15px}
-.g small code{font-size:13px;color:var(--muted)}
-.g tbody th{min-width:9rem;font-size:15px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
 .m{min-width:38rem}
 .m th,.m td{padding:7px 4px}
 .m tbody th{min-width:6.5rem;font-size:15px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
@@ -117,14 +105,6 @@ th,.m td,.net td,#findings td:not(:nth-child(5)),#performance td:first-child,#ro
 .m .n{text-align:right;white-space:nowrap;font-weight:600}.m .n small{display:block;white-space:normal;font-size:12px;font-weight:400;color:var(--muted)}
 .m .f{width:30px;padding:7px 2px;text-align:center}
 .m .flag{width:24px;height:24px;line-height:20px;font-size:14px}
-.adv{display:flex;gap:14px;align-items:baseline;margin:26px 0 0;padding-top:10px;border-top:1px solid var(--ink)}
-.adv>a{flex:none;white-space:nowrap}
-.adv .flag{flex:none;width:26px;height:26px;line-height:22px;font-size:15px}
-.legend{margin:16px 0 0;font-size:14px;color:var(--muted)}
-.legend span{white-space:nowrap}
-.legend .sw{display:inline-block;width:30px;height:10px;background:var(--band);border-right:1px solid var(--band-edge)}
-.legend .mk{display:inline-block;width:4px;height:14px;vertical-align:middle;background:var(--ink)}
-.legend b{font-weight:700}
 /* Findings: the controls the script shows, the sortable head and the row cells */
 .filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 0}
 .filters select{min-width:0;max-width:100%;padding:6px 8px;border:1px solid var(--ink);background:var(--ground)}
@@ -151,10 +131,7 @@ th,.m td,.net td,#findings td:not(:nth-child(5)),#performance td:first-child,#ro
 .net{min-width:62rem}
 .net td ul{margin:0;padding-left:1.3em}
 .net details summary{cursor:pointer}
-.by-check{margin:8px 0}
-.totals{margin:8px 0}
 @media (min-width:900px){
-.cols{display:grid;grid-template-columns:600px 1fr;gap:48px}
 /* the search and the width sit at the right of the tab bar, on the row of the tabs; narrow screens keep them stacked under it */
 .tabs{display:flex;flex-wrap:wrap;align-items:flex-end}
 .tools{flex-wrap:nowrap;margin-left:auto;padding:6px 0}
@@ -178,11 +155,6 @@ h1{font-size:28px}
 .tabs a .tab-c{margin-left:4px;font-size:12px}
 .tab-title{margin:14px 0 0;font-size:18px}
 h2{margin-top:12px}
-/* the head of the gating table is read by a screen reader and not drawn: three narrow columns would wrap it letter by letter */
-.g thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
-.g th:first-child,.g td:first-child{width:40px;padding-right:0}
-.g th,.g td{padding:8px 6px}
-.g tbody th{min-width:7rem}
 }
 /* Phone rules of the finish review, on screen only: a printed page is as narrow, and wants its bands and no arrow. */
 @media screen and (max-width:899px){
@@ -196,18 +168,55 @@ h2{margin-top:12px}
 .tools{flex-wrap:nowrap}
 .tools input{flex:1 1 0;max-width:none}
 .tools select{flex:none}
-/* the result of a gating row is its first three lines here, so the first row and its evidence links fit the first screen in any face; the whole text is one tap away in Findings */
-.g td small:first-of-type{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
-/* the metrics keep their grid, so every heading stays over its values; the band cells shrink to nothing and draw nothing, and the table fits 358 px */
-#overview .m{min-width:0}
-#overview .m .b{width:0;min-width:0}
-#overview .m .b::before,#overview .m .b i,#overview .m .b b{display:none}
-#overview .m .n.muted{white-space:normal;font-size:12px;font-weight:400}
-/* a column with no flag in it takes no width, so the route keeps room to read */
-#overview .m .f:empty{width:0;padding:0}
-/* a word of a heading, a note or "not recorded" is never split (the page allows a break anywhere, which cut "REQUESTS" and "recorded" into pieces); only the route may break */
-#overview .m thead th,#overview .m .n{overflow-wrap:normal}
-#overview .m thead th{padding-left:2px;padding-right:2px;font-size:11px;letter-spacing:.04em}
+}
+/* Overview (D320): one block per question. Colour comes from the tokens alone; a level, a criticality and a verdict are each a shape and a word as well. */
+#overview [data-level] svg,#overview [data-criticality] svg,#overview [data-part="verdict"] svg{flex:none;fill:currentColor}
+#overview [data-level],#overview [data-criticality]{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;white-space:nowrap}
+#overview [data-level="must"]{color:var(--sj-must)}
+#overview [data-level="should"]{color:var(--sj-should)}
+#overview [data-level="look"]{color:var(--sj-look)}
+#overview [data-level="ignored"]{color:var(--sj-ignored)}
+#overview [data-criticality="high"]{color:var(--sj-critHigh)}
+#overview [data-criticality="low"]{color:var(--sj-critLow)}
+#overview [data-part="verdict"]{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"ic word" "ic sent";gap:2px 14px;margin:20px 0 6px}
+#overview [data-part="verdict"] svg{grid-area:ic;width:44px;height:44px;margin-top:2px}
+#overview [data-part="verdict"] strong{grid-area:word;font-size:13px;letter-spacing:.2em;text-transform:uppercase}
+#overview [data-part="verdict"] span{grid-area:sent;max-width:30ch;font-size:30px;font-weight:700;line-height:1.15;color:var(--ink)}
+#overview [data-verdict="fail"]{color:var(--sj-fail)}
+#overview [data-verdict="pass"]{color:var(--sj-pass)}
+#overview [data-verdict="incomplete"]{color:var(--sj-incomplete)}
+#overview .cause,#overview .covered{margin:6px 0 0;color:var(--muted)}
+#overview [data-part="dirty"]{margin-left:12px;font-weight:600;color:var(--ink)}
+#overview .signals,#overview .ai-rows,#overview .limits{list-style:none;margin:10px 0 0;padding:0}
+#overview .signals li,#overview .ai-rows li,#overview .limits li{padding:7px 0;border-bottom:1px solid var(--hair)}
+#overview [data-part="speed"][data-band="fail"] b{color:var(--sj-fail)}
+#overview [data-part="speed"][data-band="warn"] b{color:var(--sj-should)}
+#overview [data-part="speed"][data-band="ok"] b{color:var(--sj-pass)}
+#overview [data-part="ai-line"] b,#overview [data-state] b{color:var(--sj-ai)}
+#overview [data-part="spec-refresh"],#overview [data-part="spec-refresh"][data-reviewed="stale"]{color:var(--muted)}
+#overview [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
+#overview [data-part="all-clear"] p{margin:20px 0 0;font-size:20px;font-weight:700;color:var(--sj-pass)}
+#overview .fixes{list-style:none;margin:0;padding:0}
+#overview .fixes li{padding:14px 0;border-top:1px solid var(--hair)}
+#overview .fixes .chips{display:flex;flex-wrap:wrap;gap:4px 14px}
+#overview .fixes h3{margin:6px 0 2px;font-size:19px;line-height:1.25}
+#overview .fixes p{margin:2px 0}
+#overview .fixes .todo{color:var(--muted)}
+#overview .more{margin:10px 0 0}
+#overview table.kinds,#overview table.routes-count{min-width:0}
+#overview table.kinds td,#overview table.kinds th[scope="col"]:not(:first-child){text-align:center}
+#overview table.routes-count th[scope="row"]{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:15px;letter-spacing:0;text-transform:none;color:var(--ink)}
+#overview [data-part="secret-callout"]{margin:26px 0 0;padding:14px 16px;border:2px solid var(--sj-should)}
+#overview [data-part="secret-callout"] h2{display:block;margin:0 0 6px;padding:0;border:0;color:var(--sj-should);font-size:17px;letter-spacing:0;text-transform:none}
+#overview [data-part="secret-callout"] p{margin:4px 0}
+#overview [data-part="secret-callout"] ul{margin:6px 0;padding-left:20px}
+#overview .facts div{display:contents}
+#overview .facts dt{color:var(--muted)}
+@media (max-width:720px){
+/* the callout lists one entry and a link to the rest; the kinds table scrolls inside its own box, so the page never does */
+#overview [data-part="secret-callout"] li:nth-child(n+2){display:none}
+#overview table.kinds{display:block;max-width:100%;overflow-x:auto}
+#overview [data-part="verdict"] span{font-size:24px}
 }
 @media print{
 .tab[hidden]{display:block!important}

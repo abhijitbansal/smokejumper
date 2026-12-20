@@ -28,6 +28,16 @@ export function levelChip(level: Level): string {
   return `<span data-level="${level}"><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(THEME.icons[level])}"/></svg>${e(COPY.level[level])}</span>`;
 }
 
+/**
+ * The mark of a route's criticality (D336): its own shape and word, never the Must fix colour. Only `high` and `low` get one;
+ * `normal`, and a route with no spec, read the same and show nothing.
+ */
+export function criticalityChip(criticality: 'high' | 'normal' | 'low'): string {
+  if (criticality === 'normal') return '';
+  const icon = criticality === 'high' ? THEME.icons.critHigh : THEME.icons.critLow;
+  return `<span data-criticality="${criticality}"><svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(icon)}"/></svg>${e(COPY.specs.criticality[criticality])}</span>`;
+}
+
 /** A table that scrolls sideways inside its own box, so a phone's page never does. */
 export function scrollTable(label: string, table: string): string {
   return `<div class="scroll" role="region" aria-label="${e(label)}" tabindex="0">${table}</div>`;

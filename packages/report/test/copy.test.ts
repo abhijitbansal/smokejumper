@@ -40,12 +40,35 @@ const STRINGS: Record<string, string> = {
 
   'verdict.word.fail': 'Failed',
   'verdict.word.pass': 'Passed',
+  'verdict.word.incomplete': 'Incomplete',
 
   'overview.fixTitle': 'Fix these first',
   'overview.fixTitleSuggestions': 'Suggestions',
   'overview.kindTitle': 'Problems by kind',
   'overview.routeTitle': 'Routes with the most findings',
   'overview.speedLabel': 'Speed',
+  'overview.speedNone': 'Not measured: this run did not record a page load time.',
+  'overview.allClear': 'Nothing to fix.',
+  'overview.kindHead': 'Kind',
+  'overview.kindWord.unreachable': 'did not load',
+  'overview.kindWord.redirected-offsite': 'sent to another site',
+  'overview.kindWord.redirected-to-login': 'needs a sign-in',
+  'overview.kindWord.redirected-elsewhere': 'sent to another page',
+  'overview.kindWordUnknown': 'was not checked',
+  'specs.criticality.high': 'High criticality',
+  'specs.criticality.low': 'Low criticality',
+  'run.label.started': 'Run started',
+  'run.label.duration': 'Took',
+  'run.label.baseUrl': 'Address',
+  'run.label.mode': 'Mode',
+  'run.label.widths': 'Screen sizes',
+  'run.label.signIn': 'Sign-in',
+  'run.label.commit': 'Commit',
+  'run.label.branch': 'Branch',
+  'run.label.dirty': 'Uncommitted changes',
+  'run.label.git': 'Git',
+  'run.label.app': 'App',
+  'run.label.tool': 'Made by',
   'overview.secretTitle': 'A secret is exposed',
   'overview.secretLead':
     'Anyone who opens these pages can copy a secret. This does not fail the run, but treat the key as leaked: remove it from the page and replace the key.',
@@ -198,6 +221,23 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['verdict.passWithSuggestions', () => COPY.verdict.passWithSuggestions(19, 15), 'Nothing must be fixed. 19 suggestions on 15 routes.'],
   ['verdict.passWithSuggestions', () => COPY.verdict.passWithSuggestions(1, 1), 'Nothing must be fixed. 1 suggestion on 1 route.'],
 
+  ['verdict.passClean', () => COPY.verdict.passClean(35), 'Nothing to fix: every check passed on all 35 routes.'],
+  ['verdict.passClean', () => COPY.verdict.passClean(1), 'Nothing to fix: every check passed on all 1 route.'],
+  ['verdict.incomplete', () => COPY.verdict.incomplete(3, 5), 'The run stopped early: 3 of 5 routes checked. Fix the cause and run again.'],
+  ['verdict.incomplete', () => COPY.verdict.incomplete(0, 1), 'The run stopped early: 0 of 1 route checked. Fix the cause and run again.'],
+  ['verdict.crashed', () => COPY.verdict.crashed('browser closed'), 'The run stopped early after an error: browser closed.'],
+  [
+    'verdict.incompleteBecause',
+    () => COPY.verdict.incompleteBecause('the budget ran out before the run completed'),
+    'The run is incomplete because the budget ran out before the run completed.',
+  ],
+  ['overview.speedOk', () => COPY.overview.speedOk('1.9 s'), 'Nothing is slow: the slowest page loaded in 1.9 s.'],
+  ['overview.speedWarn', () => COPY.overview.speedWarn(1, '6.2 s'), 'Slow in places: 1 page or request over 5 s (worst 6.2 s). Nothing is over the fail limit.'],
+  ['overview.speedWarn', () => COPY.overview.speedWarn(4, '7.0 s'), 'Slow in places: 4 pages or requests over 5 s (worst 7.0 s). Nothing is over the fail limit.'],
+  ['overview.secretTitleMany', () => COPY.overview.secretTitleMany(2), '2 secrets exposed'],
+  ['overview.secretLinkMany', () => COPY.overview.secretLinkMany(12), 'See all 12 on Findings'],
+  ['overview.limitTime', () => COPY.overview.limitTime(1), '1 check skipped because the time ran out.'],
+  ['overview.limitTime', () => COPY.overview.limitTime(14), '14 checks skipped because the time ran out.'],
   ['overview.fixRest', () => COPY.overview.fixRest(4), 'Show 4 more on Findings'],
   ['overview.whereUrls', () => COPY.overview.whereUrls('/[[...path]]', 8), '/[[...path]] (8 URLs)'],
   ['overview.whereUrls', () => COPY.overview.whereUrls('/[[...path]]', 2), '/[[...path]] (2 URLs)'],
@@ -326,6 +366,12 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['ai.notRun', () => COPY.ai.notRun('declined'), 'not run (declined)'], // FIXED
   ['ai.lineRan', () => COPY.ai.lineRan(1, 1, 3), '1 of 1 route reviewed, 3 suggestions'],
   ['ai.lineRan', () => COPY.ai.lineRan(23, 25, 1), '23 of 25 routes reviewed, 1 suggestion'],
+  ['ai.lineRanPack', () => COPY.ai.lineRanPack(25, 3), '25 routes in the pack, 3 suggestions'],
+  ['ai.lineRanPack', () => COPY.ai.lineRanPack(1, 1), '1 route in the pack, 1 suggestion'],
+  ['ai.lineRanEmpty', () => COPY.ai.lineRanEmpty(23, 25), '23 of 25 routes reviewed, nothing to suggest'],
+  ['ai.lineRanEmptyPack', () => COPY.ai.lineRanEmptyPack(25), '25 routes in the pack, nothing to suggest'],
+  ['ai.lineNoCoverage', () => COPY.ai.lineNoCoverage(3), '3 suggestions; routes covered: not recorded'],
+  ['ai.lineNoCoverage', () => COPY.ai.lineNoCoverage(0), 'nothing to suggest; routes covered: not recorded'],
 
   ['analysis.flagged', () => COPY.analysis.flagged(30), 'code flagged 30 numbers; the AI was not asked'], // FIXED
   ['analysis.flagged', () => COPY.analysis.flagged(1), 'code flagged 1 number; the AI was not asked'],
@@ -333,6 +379,18 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['analysis.analysed', () => COPY.analysis.analysed(0), 'an AI looked at the flagged numbers and found 0 odd things'],
   ['analysis.analysed', () => COPY.analysis.analysed(2), 'an AI looked at the flagged numbers and found 2 odd things'],
   ['analysis.analysed', () => COPY.analysis.analysed(1), 'an AI looked at the flagged numbers and found 1 odd thing'],
+
+  // the spec fields (D336): "changed", never "reviewed"
+  [
+    'specs.refresh',
+    () => COPY.specs.refresh({ total: 12, fresh: 9, stale: 2, never: 1 }),
+    '12 specs: 9 last changed by an AI refresh in the 90 days before this run, 2 longer ago, 1 never.',
+  ],
+  [
+    'specs.refresh',
+    () => COPY.specs.refresh({ total: 1, fresh: 0, stale: 0, never: 1 }),
+    '1 spec: 0 last changed by an AI refresh in the 90 days before this run, 0 longer ago, 1 never.',
+  ],
 
   // the run's provenance (p6); the sentences are p6's, word for word
   ['run.crawlAuth', () => COPY.run.crawlAuth('user'), 'crawled signed in as "user"'], // FIXED

@@ -1,7 +1,7 @@
 import type { Level } from '../classify';
 
 /** The colours the page reads, by name; `css.ts` writes `var(--sj-<name>)` and holds no colour of its own. */
-export const TOKEN_NAMES = ['bg', 'surface', 'ink', 'muted', 'line', 'must', 'should', 'look', 'ignored', 'pass', 'fail', 'incomplete', 'ai', 'focus'] as const;
+export const TOKEN_NAMES = ['bg', 'surface', 'ink', 'muted', 'line', 'must', 'should', 'look', 'ignored', 'pass', 'fail', 'incomplete', 'ai', 'focus', 'critHigh', 'critLow'] as const;
 export type TokenName = (typeof TOKEN_NAMES)[number];
 
 export interface Theme {
@@ -12,7 +12,7 @@ export interface Theme {
   /** system font stacks; no web font */
   fonts: { text: string; figures: string };
   /** one SVG path each, in a 16x16 box, drawn with fill-rule evenodd */
-  icons: Record<Level | 'pass' | 'fail' | 'incomplete' | 'ai', string>;
+  icons: Record<Level | 'pass' | 'fail' | 'incomplete' | 'ai' | 'critHigh' | 'critLow', string>;
   /** the layout picked from the mockups; the builder writes the markup and the CSS of the picked value only */
   layout: {
     overview: 'stack' | 'split';
@@ -33,11 +33,14 @@ export const THEME: Theme = {
     bg: '#f8f3ea', surface: '#efe8da', ink: '#1d1914', muted: '#574e42', line: '#d3c8b3',
     must: '#ad2809', should: '#7a5000', look: '#17566a', ignored: '#625a4e',
     pass: '#2a6a2c', fail: '#a3260a', incomplete: '#69488a', ai: '#3a47b0', focus: '#1d1914',
+    // a route's criticality chip: the pick's accent and its muted ink, never the Must fix or fail colour (D336)
+    critHigh: '#3a47b0', critLow: '#574e42',
   },
   dark: {
     bg: '#16130f', surface: '#221d17', ink: '#f0e8da', muted: '#b5aa98', line: '#3a3226',
     must: '#ff9a7a', should: '#e8b85c', look: '#7fc3d4', ignored: '#b0a591',
     pass: '#8bd08a', fail: '#ff9a7a', incomplete: '#c8abe6', ai: '#a9b4ff', focus: '#f0e8da',
+    critHigh: '#a9b4ff', critLow: '#b5aa98',
   },
   fonts: {
     text: '"Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif',
@@ -53,6 +56,9 @@ export const THEME: Theme = {
     fail: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zM5.6 4.6 8 7l2.4-2.4 1 1L9 8l2.4 2.4-1 1L8 9l-2.4 2.4-1-1L7 8 4.6 5.6z',
     incomplete: 'M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1zm0 1.6v10.8a5.4 5.4 0 0 1 0-10.8z',
     ai: 'M8 1l1.7 4.3L14 7l-4.3 1.7L8 13 6.3 8.7 2 7l4.3-1.7zM13 11l.7 1.3L15 13l-1.3.7L13 15l-.7-1.3L11 13l1.3-.7z',
+    // two chevrons up and two down: a route that matters more or less, drawn unlike the four level shapes
+    critHigh: 'M8 2l6 6-1.4 1.4L8 4.8 3.4 9.4 2 8zM8 7l6 6-1.4 1.4L8 9.8l-4.6 4.6L2 13z',
+    critLow: 'M8 14 2 8l1.4-1.4L8 11.2l4.6-4.6L14 8zM8 9 2 3l1.4-1.4L8 6.2l4.6-4.6L14 3z',
   },
   layout: { overview: 'stack', findings: 'cards', performance: 'table', fixesShown: 4, thumbWidth: 180, legend: 'all' },
   favicon: {

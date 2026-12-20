@@ -2,7 +2,8 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { countRun, findSecrets, fixCounts, ReportSchema, type Report } from '@smokejumper/core';
-import { levelOf, renderHtml, type Level } from '@smokejumper/report';
+import { COPY, levelOf, renderHtml, type Level } from '@smokejumper/report';
+import { dataValues, tab, textOf } from '../../report/test/helpers';
 import {
   REFERENCE_APP,
   REFERENCE_DIR,
@@ -189,6 +190,38 @@ describe('the report whose uncommitted changes were not read', () => {
     for (const id of TAB_IDS) expect(html).toContain(`<section id="${id}" class="tab"`);
     expect(html).not.toMatch(PLACEHOLDER);
   });
+});
+
+// the run details of the Overview (Task 10): which provenance rows each reference report shows
+const PROVENANCE = ['commit', 'branch', 'dirty', 'git-unknown', 'app-version'];
+it.each([
+  ['buggy-shop', ['commit', 'branch', 'dirty', 'app-version']],
+  ['buggy-shop-pass', ['commit', 'branch', 'dirty', 'app-version']],
+  ['v02', []],
+  ['catch-all', ['git-unknown', 'app-version']],
+  ['catch-all-4-widths', ['commit', 'branch']], // a clean tree with a hostile branch name, no app version
+] as const)('the run details of the reference report %s hold exactly the provenance rows %j', (name, want) => {
+  const { report, extras } = referenceReport(name);
+  const overview = tab(renderHtml(report, extras), 'overview'); // `data-fact` stands only inside run-details, so the tab is enough
+  expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(want);
+  // the mark of a dirty tree: buggy-shop and buggy-shop-pass only
+  expect(dataValues(overview, 'part').includes('dirty')).toBe(name === 'buggy-shop' || name === 'buggy-shop-pass');
+});
+it('the reference report whose uncommitted changes were not read has the commit, branch and dirty rows, the "not checked" sentence and no mark', () => {
+  const { report: base, extras } = referenceReport('buggy-shop-pass');
+  const overview = tab(renderHtml(withUnreadDirty(base), extras), 'overview');
+  expect(dataValues(overview, 'fact').filter((f) => PROVENANCE.includes(f))).toEqual(['commit', 'branch', 'dirty', 'app-version']);
+  expect(textOf(overview)).toContain(COPY.run.dirtyUnknown('timeout'));
+  expect(dataValues(overview, 'part')).not.toContain('dirty');
+  expect(dataValues(overview, 'level')).not.toContain('must'); // still a green run: nothing reads Must fix
+  expect(dataValues(tab(renderHtml(base, extras), 'overview'), 'part')).toContain('dirty'); // control: the report it was built from is dirty and has the mark
+});
+it('the first fix of the buggy-shop report carries the high-criticality chip', () => {
+  const { report, extras } = referenceReport('buggy-shop');
+  const overview = tab(renderHtml(report, extras), 'overview');
+  const first = overview.slice(overview.indexOf('data-fix='), overview.indexOf('data-fix=', overview.indexOf('data-fix=') + 1));
+  expect(first).toContain('data-criticality="high"');
+  expect(overview.slice(overview.indexOf('data-fix=') + 1)).toContain('data-fix='); // control: the slice ends at the second fix, so it is not the whole page
 });
 
 // the terminal's box (fixCounts of core, p6 Task 11) and the page (levelOf) count alike

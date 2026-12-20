@@ -1,0 +1,157 @@
+/**
+ * The first block of the Overview: did the run pass, in one sentence; what it covered; whether anything was slow; whether an AI
+ * looked. Every fact is read from the report's data.
+ */
+import { countPhrase, countRun, type Finding, type Report } from '@smokejumper/core';
+import { levelOf, reviewState } from '../classify';
+import { crashMessage } from '../crash';
+import { escapeHtml as e } from '../escape';
+import { incompleteCauses, joinCauses } from '../incomplete';
+import type { PageCtx } from './context';
+import { COPY } from './copy';
+import { uncheckedFacts } from './overview-limits';
+import { fmtMs, verdictOf } from './parts';
+import { THEME } from './theme';
+
+const icon = (path: string): string => `<svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16" fill-rule="evenodd"><path d="${e(path)}"/></svg>`;
+
+/** The routes the run could not or did not check, as the verdict counts them: nothing below zero. */
+const checkedRoutes = (routes: number, notChecked: number): number => Math.max(0, routes - notChecked);
+
+/** The sentence of a failed run: the problems to fix and the routes that could not be checked, each only when there is one. */
+function failSentence(ctx: PageCtx): string {
+  const problems = ctx.groups.filter((g) => g.gating && g.status !== 'suppressed' && g.first.source !== 'page').length;
+  const { total, unit } = uncheckedFacts(ctx.report);
+  if (problems > 0 && total > 0) return COPY.verdict.failAndUnchecked(problems, total, unit);
+  if (total > 0) return COPY.verdict.uncheckedOnly(total, unit);
+  return COPY.verdict.mustFixOnly(problems);
+}
+
+/** The sentence of a passed run: clean, or how many suggestions on how many routes. */
+function passSentence(ctx: PageCtx, routes: number): string {
+  const suggestions = ctx.groups.filter((g) => {
+    const level = levelOf({ gating: false, severity: g.severity, status: g.status });
+    return !g.gating && (level === 'should' || level === 'look');
+  });
+  if (suggestions.length === 0) return COPY.verdict.passClean(routes);
+  return COPY.verdict.passWithSuggestions(suggestions.length, new Set(suggestions.flatMap((g) => g.routes)).size);
+}
+
+/** What an incomplete run says after its first sentence: the error that stopped it, or what ran out. */
+function incompleteCause(report: Report): string {
+  if (report.summary.exitCode === 2) return COPY.verdict.crashed(crashMessage(report) ?? 'see the warnings');
+  return COPY.verdict.incompleteBecause(joinCauses(incompleteCauses(report)));
+}
+
+function verdictBlock(ctx: PageCtx): string {
+  const { report } = ctx;
+  const v = verdictOf(report);
+  const counts = countRun(report);
+  const sentence =
+    v.cls === 'fail'
+      ? failSentence(ctx)
+      : v.cls === 'pass'
+        ? passSentence(ctx, counts.routes)
+        : COPY.verdict.incomplete(checkedRoutes(counts.routes, counts.notChecked), counts.routes);
+  const cause = v.cls === 'incomplete' ? `<p class="cause">${e(incompleteCause(report))}</p>` : '';
+  return `<div data-part="verdict" data-verdict="${v.cls}">${icon(THEME.icons[v.cls])}<strong>${e(COPY.verdict.word[v.cls])}</strong> <span>${e(sentence)}</span></div>${cause}`;
+}
+
+type SlowBand = 'warn' | 'fail';
+const SLOW_RULES: ReadonlySet<unknown> = new Set(['slow-load', 'slow-request']);
+
+/** The unsuppressed slow-load and slow-request findings, with their band and measured value. */
+function slowFindings(report: Report): Array<{ band: SlowBand; actual: number | null }> {
+  const found: Array<{ band: SlowBand; actual: number | null }> = [];
+  for (const f of report.findings as readonly Finding[]) {
+    const band = f.details?.band;
+    if (f.source !== 'perf' || f.status === 'suppressed' || !SLOW_RULES.has(f.details?.ruleId) || (band !== 'warn' && band !== 'fail')) continue;
+    const actual = f.details?.actual;
+    found.push({ band, actual: typeof actual === 'number' && Number.isFinite(actual) ? actual : null });
+  }
+  return found;
+}
+
+const worstOf = (values: ReadonlyArray<number | null>): number => Math.max(0, ...values.filter((v): v is number => v !== null));
+
+/**
+ * The slowest page load a page pass stored, or null. `metrics.loadMs` is the only place a load time is kept; nothing in
+ * 0.3 writes it yet, so on a real report the "ok" band waits for the writer (reported with Task 10).
+ */
+function slowestLoad(report: Report): number | null {
+  const loads = report.pages
+    .filter((p) => p.kind === 'page' && p.skipped === undefined)
+    .map((p) => p.metrics.loadMs)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  return loads.length === 0 ? null : Math.max(...loads);
+}
+
+/** The slowest request the network summary names, in ms, or null. */
+function slowestRequest(ctx: PageCtx): number | null {
+  const times = (ctx.extras.network?.pages ?? []).flatMap((p) => p.slowest.map((c) => c.ms)).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  return times.length === 0 ? null : Math.max(...times);
+}
+
+function speedLine(ctx: PageCtx): string {
+  const slow = slowFindings(ctx.report);
+  const failed = slow.filter((s) => s.band === 'fail');
+  const warned = slow.filter((s) => s.band === 'warn');
+  const label = `<b>${e(COPY.overview.speedLabel)}</b> `;
+  if (failed.length > 0) {
+    return `<li data-part="speed" data-band="fail">${label}${e(COPY.overview.speedFail(failed.length, fmtMs(worstOf(failed.map((s) => s.actual)))))}</li>`;
+  }
+  if (warned.length > 0) {
+    return `<li data-part="speed" data-band="warn">${label}${e(COPY.overview.speedWarn(warned.length, fmtMs(worstOf(warned.map((s) => s.actual)))))}</li>`;
+  }
+  const load = slowestLoad(ctx.report);
+  if (load !== null) return `<li data-part="speed" data-band="ok">${label}${e(COPY.overview.speedOk(fmtMs(load)))}</li>`;
+  const request = slowestRequest(ctx);
+  const text = request === null ? COPY.overview.speedNone : COPY.overview.speedRequestOnly(fmtMs(request));
+  return `<li data-part="speed">${label}${e(text)}</li>`;
+}
+
+/** The distinct routes a review says it looked at, or null when the reviewer gave no list. */
+function reviewedRoutes(report: Report): number | null {
+  const reviewed = report.review?.coverage?.reviewed;
+  return reviewed === undefined ? null : new Set(reviewed.map((r) => r.route)).size;
+}
+
+/** The one sentence of the review's state, with the coverage it can name. */
+export function reviewSentence(report: Report): string {
+  const state = reviewState(report);
+  switch (state) {
+    case 'not-recorded':
+      return COPY.ai.notRecorded;
+    case 'not-run':
+      return report.reviewStatus === undefined ? COPY.ai.notRecorded : COPY.ai.notRun(report.reviewStatus.reason);
+    case 'judge-only':
+      return COPY.ai.judgeOnly;
+    case 'ran':
+    case 'ran-empty': {
+      const suggestions = report.review?.findings.length ?? 0;
+      const coverage = report.review?.coverage;
+      if (coverage === undefined) return COPY.ai.lineNoCoverage(suggestions);
+      const offered = coverage.offered.length;
+      const reviewed = reviewedRoutes(report);
+      if (state === 'ran') return reviewed === null ? COPY.ai.lineRanPack(offered, suggestions) : COPY.ai.lineRan(reviewed, offered, suggestions);
+      return reviewed === null ? COPY.ai.lineRanEmptyPack(offered) : COPY.ai.lineRanEmpty(reviewed, offered);
+    }
+  }
+}
+
+function aiLine(report: Report): string {
+  return `<li data-part="ai-line" data-state="${reviewState(report)}"><b>${e(COPY.ai.badge)}</b> ${e(reviewSentence(report))}</li>`;
+}
+
+/** The mark of a run made on a tree with uncommitted changes; nothing when the tree was clean or its state is not known. */
+function dirtyMark(report: Report): string {
+  const git = report.run.git;
+  return git?.dirty === true ? ` <span data-part="dirty">${e(COPY.run.dirty(git.changedFiles))}</span>` : '';
+}
+
+/** The health block: the verdict sentence, what the run covered, the speed line and the AI line. */
+export function healthBlock(ctx: PageCtx): string {
+  const { report } = ctx;
+  const covered = `<p class="covered">${e(countPhrase(countRun(report)))}${dirtyMark(report)}</p>`;
+  return `<div data-part="health">${verdictBlock(ctx)}${covered}<ul class="signals">${speedLine(ctx)}${aiLine(report)}</ul></div>`;
+}

@@ -5,7 +5,7 @@ import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser'
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
-import { FAVICON_HREF, THEME, type ReportExtras } from '@smokejumper/report';
+import { COPY, FAVICON_HREF, THEME, type ReportExtras } from '@smokejumper/report';
 import { passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
 
 // The colours are the light tokens of the theme (Task 8): the page holds none of its own. The tabs still use the 0.2 names, which map to
@@ -22,7 +22,6 @@ const BAND_EDGE = rgbOf(THEME.light.muted);
 const WIDE = 1440;
 const HEIGHT = 900;
 const PHONE_HEIGHT = 667;
-const GATING_COLUMN = 600;
 const RIGHT_MARGIN_MAX = 60;
 const TABS = ['overview', 'findings', 'routes', 'performance', 'network', 'anomalies', 'review'] as const;
 
@@ -390,21 +389,14 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('the first viewport holds the gating results beside the page metrics', async () => {
+  it('the first screen answers: did it pass, what to fix first, is it slow, did an AI look', async () => {
     const { page, close } = await open(failServer, WIDE);
     try {
-      const gating = await box(page, '#overview section[aria-labelledby="h-gating-results"]');
-      const metrics = await box(page, '#overview section[aria-labelledby="h-page-metrics"]');
-      expect(Math.abs(gating.width - GATING_COLUMN)).toBeLessThanOrEqual(1);
-      expect(metrics.x).toBeGreaterThanOrEqual(gating.x + gating.width);
-      expect(metrics.y).toBeLessThanOrEqual(gating.y + 1);
-      const firstGating = await box(page, '#overview table.g tbody tr');
-      const firstMetrics = await box(page, '#overview table.m tbody tr');
-      expect(firstGating.y + firstGating.height).toBeLessThanOrEqual(HEIGHT);
-      expect(firstMetrics.y + firstMetrics.height).toBeLessThanOrEqual(HEIGHT);
-      // the metrics fit their column: the table does not scroll inside its box at the width the design is drawn for
-      const sizes = await page.getByRole('region', { name: 'Page metrics table' }).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-      expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
+      for (const selector of ['#overview [data-part="verdict"]', '#overview [data-fix]', '#overview [data-part="speed"]', '#overview [data-part="ai-line"]']) {
+        const found = await box(page, selector);
+        expect(found.y, selector).toBeGreaterThanOrEqual(0);
+        expect(found.y + found.height, selector).toBeLessThanOrEqual(HEIGHT);
+      }
     } finally {
       await close();
     }
@@ -432,30 +424,34 @@ describe('the shell of report.html in a browser', () => {
     expect((await redElements(failServer, 'overview')).length).toBeGreaterThanOrEqual(1);
   });
 
-  it('at 375 the first gating result is on the first screen', async () => {
+  // The header, the tabs and the legend of the shell take about 430 px of a 667 px phone screen, so the first fix starts below it; the
+  // verdict and the two lines that say whether it is slow and whether an AI looked are what the first screen holds.
+  it('at 375 the verdict, the speed line and the AI line are on the first screen, and the first fix follows them', async () => {
     const { page, close } = await open(failServer, 375, { height: PHONE_HEIGHT });
     try {
-      const row = page.locator('#overview table.g tbody tr').first();
-      expect(await row.textContent()).toContain('image-alt');
-      const found = await row.boundingBox();
-      expect(found).not.toBeNull();
-      expect(found!.y).toBeGreaterThanOrEqual(0);
-      expect(found!.y + found!.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+      const verdict = await box(page, '#overview [data-part="verdict"]');
+      const speed = await box(page, '#overview [data-part="speed"]');
+      const ai = await box(page, '#overview [data-part="ai-line"]');
+      expect(ai.y + ai.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+      expect(verdict.y).toBeLessThan(speed.y);
+      expect(speed.y).toBeLessThan(ai.y);
+      // control: the fix list is the next thing under them
+      const fix = await box(page, '#overview [data-fix]');
+      expect(fix.y).toBeGreaterThanOrEqual(ai.y + ai.height);
     } finally {
       await close();
     }
   });
 
   // A Linux runner has none of the faces the page names and draws a wider fallback: the search box, the heading and the
-  // message of the row then wrap onto more lines (CI measured the row ending at 691 of 667). Verdana is about that wide
-  // on a computer that has it; where it is missing too, the fallback itself is the wide face.
-  it('at 375 the first gating result stays on the first screen in a wide fallback face', async () => {
+  // sentences then wrap onto more lines. Verdana is about that wide on a computer that has it; where it is missing too,
+  // the fallback itself is the wide face.
+  it('at 375 the verdict stays on the first screen in a wide fallback face', async () => {
     const { page, close } = await open(failServer, 375, { height: PHONE_HEIGHT, bypassCSP: true });
     try {
       await page.addStyleTag({ content: '*{font-family:Verdana,"DejaVu Sans",sans-serif!important}' });
-      const found = await page.locator('#overview table.g tbody tr').first().boundingBox();
-      expect(found).not.toBeNull();
-      expect(found!.y + found!.height).toBeLessThanOrEqual(PHONE_HEIGHT);
+      const verdict = await box(page, '#overview [data-part="verdict"]');
+      expect(verdict.y + verdict.height).toBeLessThanOrEqual(PHONE_HEIGHT);
       // the search and the width share one line under the tabs, whatever the face
       const search = await box(page, '#q');
       const width = await box(page, '#w');
@@ -466,19 +462,62 @@ describe('the shell of report.html in a browser', () => {
     }
   });
 
-  it('Show them opens Findings', async () => {
+  it('the secret callout counts the secrets in its heading, lists every one on a wide screen and one at 720 px and below', async () => {
+    const base = passReport();
+    const secret = (id: string, route: string, ruleId: string): Finding => ({
+      ...sheetReport().findings[0]!, id, fingerprint: id.padEnd(64, 'a'), groupKey: id.padEnd(64, 'b'), source: 'security', gating: false, severity: 'critical', route, details: { ruleId },
+    });
+    const report: Report = { ...base, findings: [...base.findings, secret('sec000000001', '/a', 'secret-in-page'), secret('sec000000002', '/b', 'secret-in-url')] };
+    const server = await startServer({ dir: await writeReportFixture(await makeTempDir('sj-rep-secrets-'), report) });
+    try {
+      const entries = async (width: number): Promise<number> => {
+        const { page, close } = await open(server, width);
+        try {
+          expect(await page.locator('#overview [data-part="secret-callout"] h2').innerText()).toBe(COPY.overview.secretTitleMany(2));
+          return await page.locator('#overview [data-part="secret-callout"] li').evaluateAll((items) => items.filter((li) => getComputedStyle(li).display !== 'none').length);
+        } finally {
+          await close();
+        }
+      };
+      expect(await entries(WIDE)).toBe(2);
+      expect(await entries(720)).toBe(1);
+      expect(await entries(721)).toBe(2); // control: the rule starts at 720
+      const phone = await open(server, 375);
+      try {
+        const kinds = await phone.page.locator('#overview table.kinds').evaluate((t) => ({ display: getComputedStyle(t).display, overflowX: getComputedStyle(t).overflowX }));
+        expect(kinds).toEqual({ display: 'block', overflowX: 'auto' });
+      } finally {
+        await phone.close();
+      }
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('a fix on the Overview opens Findings at its finding', async () => {
     const { page, close } = await open(failServer, WIDE);
     try {
       expect(await visibleTabs(page)).toEqual(['overview']);
-      await page.locator('#overview a[data-gate="advisory"]').click();
+      const id = await page.locator('#overview [data-fix]').first().getAttribute('data-fix');
+      expect(id).not.toBeNull();
+      await page.locator('#overview [data-fix]').first().locator('a').click();
       // the script reads the address on hashchange, after the click returns
       await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
       expect(await visibleTabs(page)).toEqual(['findings']);
-      // a link to a route does the same
-      await page.goto(`${failServer.url}/report.html`);
-      await page.locator('#overview a[data-route="/shop/route-1"]').click();
+      expect(await page.evaluate(() => location.hash)).toBe(`#finding-${id}`);
+      expect(await page.locator(`#finding-${id}`).isVisible()).toBe(true);
+    } finally {
+      await close();
+    }
+  });
+
+  it('the rest of the fixes link to the Must fix rows of Findings', async () => {
+    const { page, close } = await open(failServer, WIDE);
+    try {
+      await page.locator('#overview [data-part="fix-list"] a[href="#findings?level=must"]').click();
       await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
       expect(await visibleTabs(page)).toEqual(['findings']);
+      expect(await page.evaluate(() => location.hash)).toBe('#findings?level=must');
     } finally {
       await close();
     }
@@ -746,14 +785,19 @@ describe('the shell of report.html in a browser', () => {
       }
     });
 
-    it('Show them on the Overview opens the advisory rows', async () => {
+    it('a kind row on the Overview opens the rows of that kind only', async () => {
+      const all = await open(failServer, WIDE, { hash: '#findings' });
+      const unfiltered = (await shownIds(all.page)).length;
+      await all.close();
       const { page, close } = await open(failServer, WIDE);
       try {
-        await page.locator('#overview a[data-gate="advisory"]').click();
+        await page.locator('#overview [data-category="a11y"] a').click();
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await visibleTabs(page)).toEqual(['findings']);
-        expect(await page.locator('#f-gate').inputValue()).toBe('advisory');
-        expect(await shownIds(page)).toHaveLength(4);
+        expect(await paramOf(page, 'cat')).toBe('a11y');
+        const shown = (await shownIds(page)).length;
+        expect(shown).toBeGreaterThan(0);
+        expect(shown).toBeLessThan(unfiltered); // control: the filter took rows out
       } finally {
         await close();
       }
@@ -762,7 +806,7 @@ describe('the shell of report.html in a browser', () => {
     it('a route on the Overview opens the rows of that route only, and clears the other filters', async () => {
       const { page, close } = await open(failServer, WIDE, { hash: '#overview?sev=high' });
       try {
-        await page.locator('#overview a[data-route="/shop/route-1"]').click();
+        await page.locator('#overview [data-part="by-route"] a[href="#findings?route=%2Fshop%2Froute-1"]').click();
         await page.waitForFunction(() => !(document.getElementById('findings') as HTMLElement).hidden);
         expect(await page.locator('#f-route').inputValue()).toBe('/shop/route-1');
         expect(await page.locator('#f-sev').inputValue()).toBe('');
@@ -982,14 +1026,8 @@ describe('the shell of report.html in a browser', () => {
 
 /** The finish review of the Overview (2026-12-14): the shape of the bands, the quiet rows, the phone layout and the faces. */
 describe('the Overview of report.html after the finish review', () => {
-  const MUTED = rgbOf(THEME.light.muted); // --muted
-  const TRACK = rgbOf(THEME.light.surface); // --track
-  const STRIP = 12;
-  const MARKER = 20;
   const PHONE = 390;
-  const ONE_LINE_ROW = 45;
   const PASS_LINE_MAX = 32;
-  const PHONE_ROUTE_MIN = 100; // px: about 12 characters of the route a line
   let browser: Browser;
   let server: TestServer;
   beforeAll(async () => {
@@ -1038,155 +1076,19 @@ describe('the Overview of report.html after the finish review', () => {
     return { page, close: () => context.close() };
   }
 
-  it('a band is a 12 px strip with a 20 px marker, centred in its cell whatever the height of the row', async () => {
-    const { page, close } = await open(WIDE);
-    try {
-      const cells = await page.locator('#overview .m td.b:not(:empty)').evaluateAll((tds) =>
-        tds.map((td) => {
-          const cell = td.getBoundingClientRect();
-          const fill = td.querySelector('i')!.getBoundingClientRect();
-          const mark = td.querySelector('b')!.getBoundingClientRect();
-          const track = getComputedStyle(td, '::before');
-          return { cell: cell.height, fill: fill.height, mark: mark.height, fillMid: fill.top + fill.height / 2 - (cell.top + cell.height / 2), markMid: mark.top + mark.height / 2 - (cell.top + cell.height / 2), track: track.height, trackFill: track.backgroundColor };
-        }),
-      );
-      expect(cells.length).toBeGreaterThanOrEqual(4); // two routes with an LCP band, one with a transfer band and one with a requests band
-      for (const c of cells) {
-        expect(c.fill).toBe(STRIP);
-        expect(c.mark).toBe(MARKER);
-        expect(Math.abs(c.fillMid)).toBeLessThanOrEqual(1);
-        expect(Math.abs(c.markMid)).toBeLessThanOrEqual(1);
-        expect(c.track).toBe(`${STRIP}px`);
-        expect(c.trackFill).toBe(TRACK);
-      }
-      // control: the rows differ in height, so the strip is not just the height of one row
-      expect(new Set(cells.map((c) => Math.round(c.cell))).size).toBeGreaterThanOrEqual(2);
-    } finally {
-      await close();
-    }
-  });
-
-  it('a cell with no range has no track', async () => {
-    const { page, close } = await open(WIDE);
-    try {
-      const style = (selector: string) =>
-        page.locator(selector).first().evaluate((td) => ({ background: getComputedStyle(td).backgroundColor, before: getComputedStyle(td, '::before').content }));
-      // the Requests of /r4 has a value (12) and no range: no spec budget and no limit, so its cell draws nothing
-      const empty = await style('#overview .m tr:has(a[data-route="/r4"]) td.b:empty');
-      expect(await page.locator('#overview .m tr:has(a[data-route="/r4"]) td.b:empty').first().evaluate((td) => td.nextElementSibling?.textContent)).toBe('12');
-      expect(empty.background).toBe('rgba(0, 0, 0, 0)');
-      expect(empty.before).not.toBe('""');
-      // control: a cell that has a range draws its track
-      const drawn = await style('#overview .m td.b:not(:empty)');
-      expect(drawn.before).toBe('""');
-    } finally {
-      await close();
-    }
-  });
-
-  it('a row with no note of its own is one line high', async () => {
-    const { page, close } = await open(WIDE);
-    try {
-      const heights = async (route: string): Promise<number> => (await box(page, `#overview .m tbody tr:has(a[data-route="${route}"])`)).height;
-      // a short route name keeps the first cell on one line, so the height is the cells' own
-      expect(await heights('/r4')).toBeLessThan(ONE_LINE_ROW);
-      // control: the row whose LCP budget differs from the heading's carries its own range and is taller
-      expect(await heights('/shop/route-1')).toBeGreaterThanOrEqual(ONE_LINE_ROW);
-    } finally {
-      await close();
-    }
-  });
-
   async function box(page: Page, selector: string): Promise<{ x: number; y: number; width: number; height: number }> {
     const found = await page.locator(selector).first().boundingBox();
     if (found === null) throw new Error(`${selector} has no box`);
     return found;
   }
 
-  it('at 390 the metrics table fits its box', async () => {
+  it('under print the phone rules do not apply: there is no arrow on the tab strip', async () => {
     const { page, close } = await open(PHONE, 844);
     try {
-      const sizes = await page.getByRole('region', { name: 'Page metrics table' }).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
-      expect(sizes.scroll).toBeLessThanOrEqual(sizes.client);
-      // control: the table still names every route and every column
-      const text = await page.locator('#overview .m').innerText();
-      expect(text).toContain('/r4');
-      // the headings are drawn in capitals, which is what innerText gives back
-      for (const column of ['LCP', 'TRANSFER', 'REQUESTS']) expect(text).toContain(column);
-    } finally {
-      await close();
-    }
-  });
-
-  /** The three headings of the metrics table and, for each body row, the value cells (`td.n`) in column order. */
-  const metricsGrid = (page: Page) =>
-    page.locator('#overview .m').evaluate((table) => {
-      const heads = [...table.querySelectorAll('thead th[colspan]')].map((th) => ({ text: th.textContent ?? '', ...th.getBoundingClientRect().toJSON() }));
-      const rows = [...table.querySelectorAll('tbody tr')].map((tr) => ({
-        route: tr.querySelector('th')?.textContent ?? '',
-        routeBox: tr.querySelector('th')!.getBoundingClientRect().toJSON(),
-        values: [...tr.querySelectorAll('td.n')].map((td) => {
-          const text = td.firstChild;
-          const range = document.createRange();
-          if (text) range.selectNodeContents(text);
-          return { text: td.firstChild?.textContent ?? '', box: td.getBoundingClientRect().toJSON(), lines: text ? new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size : 0 };
-        }),
-      }));
-      return { heads, rows, table: table.getBoundingClientRect().toJSON() };
-    });
-
-  it.each([
-    ['at 390', PHONE, 844],
-    ['at 1440', WIDE, HEIGHT],
-  ])('%s every heading of the metrics table lies over its own values', async (_label, width, height) => {
-    const { page, close } = await open(width, height);
-    try {
-      const grid = await metricsGrid(page);
-      expect(grid.heads).toHaveLength(3);
-      expect(grid.rows.length).toBeGreaterThanOrEqual(5);
-      for (const row of grid.rows) {
-        expect(row.values, row.route).toHaveLength(3);
-        row.values.forEach((value, i) => {
-          const head = grid.heads[i]!;
-          const centre = value.box.x + value.box.width / 2;
-          expect(centre, `${row.route}: ${head.text}`).toBeGreaterThan(head.x);
-          expect(centre, `${row.route}: ${head.text}`).toBeLessThan(head.x + head.width);
-        });
-      }
-    } finally {
-      await close();
-    }
-  });
-
-  it('at 390 no number wraps and the long route does not crush the value columns', async () => {
-    const { page, close } = await open(PHONE, 844);
-    try {
-      const grid = await metricsGrid(page);
-      const long = grid.rows.find((r) => r.route.includes('/checkout/confirmation'));
-      expect(long?.values.map((v) => v.text)).toEqual(['24 ms', '173 KB', '37']);
-      for (const row of grid.rows) {
-        for (const value of row.values) if (/^\d/.test(value.text)) expect(value.lines, `${row.route}: ${value.text}`).toBe(1);
-      }
-      // the route takes what is left: it wraps in a few lines (not a few letters a line), and leaves the table most of its width to the values
-      expect(long!.routeBox.width).toBeGreaterThanOrEqual(PHONE_ROUTE_MIN);
-      expect(long!.routeBox.width).toBeLessThan(grid.table.width * 0.6);
-    } finally {
-      await close();
-    }
-  });
-
-  it('under print the phone rules do not apply: the bands stay and there is no arrow', async () => {
-    const { page, close } = await open(PHONE, 844);
-    try {
+      // control: on screen at this width the arrow box exists
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content)).not.toBe('none');
       await page.emulateMedia({ media: 'print' });
-      const seen = await page.evaluate(() => {
-        const fill = document.querySelector('#overview .m td.b i')!.getBoundingClientRect();
-        return { fill: { width: fill.width, height: fill.height }, arrow: getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content };
-      });
-      // the band is drawn (a 12 px strip with a width), where the phone rule would give it no box at all
-      expect(seen.fill.height).toBe(STRIP);
-      expect(seen.fill.width).toBeGreaterThan(0);
-      expect(seen.arrow).toBe('none');
+      expect(await page.evaluate(() => getComputedStyle(document.querySelector('nav.tabs ul')!, '::after').content)).toBe('none');
     } finally {
       await close();
     }
@@ -1402,39 +1304,6 @@ describe('the Overview of report.html after the finish review', () => {
       await close();
     }
   });
-
-  it('the spec path of a gating result is small and muted, below the result text', async () => {
-    const { page, close } = await open(WIDE);
-    try {
-      const spec = await page.locator('#overview .g tbody small code').first().evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), colour: getComputedStyle(el).color, text: el.textContent }));
-      expect(spec.text).toContain('smokejumper/specs/');
-      expect(spec.size).toBeGreaterThanOrEqual(12);
-      expect(spec.size).toBeLessThanOrEqual(13);
-      expect(spec.colour).toBe(MUTED);
-      // control: the route of a result stays at 15 px and ink
-      const route = await page.locator('#overview .g tbody th code').first().evaluate((el) => ({ size: parseFloat(getComputedStyle(el).fontSize), colour: getComputedStyle(el).color }));
-      expect(route).toEqual({ size: 15, colour: INK });
-    } finally {
-      await close();
-    }
-  });
-
-  it('at 390 no legend entry breaks across lines', async () => {
-    const { page, close } = await open(PHONE, 844);
-    try {
-      const legend = await page.locator('#overview .legend').evaluate((p) => ({
-        entries: [...p.querySelectorAll(':scope > span')].map((s) => ({ text: s.textContent, lines: new Set([...s.getClientRects()].map((r) => Math.round(r.top))).size })),
-        height: p.getBoundingClientRect().height,
-        line: parseFloat(getComputedStyle(p).lineHeight),
-      }));
-      expect(legend.entries.map((x) => x.text)).toEqual([' reference range', ' value', 'H above range', 'C gating', 'B advisory']);
-      for (const entry of legend.entries) expect(entry.lines, entry.text ?? '').toBe(1);
-      // control: the legend itself wraps at this width, so a split would have been possible
-      expect(legend.height).toBeGreaterThan(legend.line * 1.5);
-    } finally {
-      await close();
-    }
-  });
 });
 
 describe('the report of a real crawl in a browser', () => {
@@ -1461,13 +1330,6 @@ describe('the report of a real crawl in a browser', () => {
     const page = await context.newPage();
     try {
       await page.goto(`${reportServer.url}/report.html`);
-      // the Overview metrics panel shows a size for each route, not the "not recorded" of a page written without the logs
-      const metrics = page.locator('section[aria-labelledby="h-page-metrics"] tbody tr');
-      expect(await metrics.count()).toBe(2);
-      for (const text of await metrics.allTextContents()) {
-        expect(text).toMatch(/\d+(\.\d)? (KB|MB)/);
-        expect(text).not.toContain('not recorded');
-      }
       await page.getByRole('tab', { name: /^Network/ }).click();
       expect(await page.evaluate(() => [...document.querySelectorAll('section.tab')].filter((s) => !(s as HTMLElement).hidden).map((s) => s.id))).toEqual(['network']);
       const rows = page.locator('#network tbody tr');

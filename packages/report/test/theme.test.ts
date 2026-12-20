@@ -35,7 +35,7 @@ describe('THEME', () => {
 
   it.each(['light', 'dark'] as const)('in %s, text and every state colour reach 4.5:1 on the page and on a surface', (scheme) => {
     const t = THEME[scheme];
-    for (const name of ['ink', 'muted', 'must', 'should', 'look', 'ignored', 'pass', 'fail', 'incomplete', 'ai'] as const) {
+    for (const name of ['ink', 'muted', 'must', 'should', 'look', 'ignored', 'pass', 'fail', 'incomplete', 'ai', 'critHigh', 'critLow'] as const) {
       expect(contrast(t[name], t.bg), `${name} on bg`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(t[name], t.surface), `${name} on surface`).toBeGreaterThanOrEqual(4.5);
     }

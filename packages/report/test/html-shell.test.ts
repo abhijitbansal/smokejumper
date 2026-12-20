@@ -129,7 +129,7 @@ describe('the shell of report.html', () => {
       pages: [{ ...base.pages[0]!, lighthouse }],
     });
     const owners: Array<[string, string]> = [
-      ['overview', '>Gating results <span>'],
+      ['overview', '>Fix these first</h2>'],
       ['overview', '>Impact</h2>'],
       ['findings', '<tr id="finding-'],
       ['routes', 'place-order'],
