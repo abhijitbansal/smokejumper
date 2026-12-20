@@ -19,10 +19,10 @@ const BRANCH_CHARS = 200;
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /**
- * `notCompared`: how many files a git filter covers that read modified in the work tree and were not counted, because with every
- * filter off they cannot be compared (D346 (6)); absent when there are none. Only `dirty` null (reason `filters`) or true has it.
+ * What a run read of git. `git.notCompared` is how many git-lfs files read modified in the work tree and were not counted, because
+ * with every filter off they cannot be compared (D346 (6)); it is part of `git`, so the report keeps it too.
  */
-export type GitRead = { git: RunGit; reason?: GitReason; notCompared?: number } | { git: null; reason: GitReason };
+export type GitRead = { git: RunGit; reason?: GitReason } | { git: null; reason: GitReason };
 
 export interface ReadRunGitOptions {
   env: Readonly<Record<string, string | undefined>>;
@@ -169,9 +169,9 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   );
   if (typeof counted === 'string') return unknown(counted);
   const notCompared = counted.notCompared > 0 ? { notCompared: counted.notCompared } : {};
-  // every file that reads modified is one a filter covers: whether the tree is dirty is not known
-  if (counted.changed === 0 && counted.notCompared > 0) return { ...unknown('filters'), ...notCompared };
-  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed }, ...notCompared };
+  // every file that reads modified is a git-lfs file: whether the tree is dirty is not known
+  if (counted.changed === 0 && counted.notCompared > 0) return { git: { commit, branch, dirty: null, changedFiles: null, ...notCompared }, reason: 'filters' };
+  return { git: { commit, branch, dirty: counted.changed > 0, changedFiles: counted.changed, ...notCompared } };
 }
 
 type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
@@ -293,13 +293,14 @@ async function countUncommitted(
 const files = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 /**
- * The line a run prints about its work tree: '3 files are not committed; the report is marked dirty' (and '; 2 files use a git filter
- * (for example git-lfs) and were not compared' when `notCompared` files were left out of the count), or, when every modified file
- * was such a file, '2 files use a git filter ... and were not compared; the report does not say whether the work tree is dirty'.
+ * The line a run prints about its work tree: '3 files are not committed; the report is marked dirty' (and '; 2 files use git-lfs
+ * (filter=lfs) and were not compared' when `git.notCompared` files were left out of the count), or, when every modified file was
+ * such a file, '2 files use git-lfs (filter=lfs) and were not compared; the report does not say whether the work tree is dirty'.
  * Null when there is nothing to say.
  */
-export function dirtyWarning(git: RunGit | null | undefined, notCompared = 0): string | null {
-  const filtered = notCompared > 0 ? `${files(notCompared, 'file uses', 'files use')} a git filter (for example git-lfs) and ${notCompared === 1 ? 'was' : 'were'} not compared` : null;
+export function dirtyWarning(git: RunGit | null | undefined): string | null {
+  const notCompared = git?.notCompared ?? 0;
+  const filtered = notCompared > 0 ? `${files(notCompared, 'file uses', 'files use')} git-lfs (filter=lfs) and ${notCompared === 1 ? 'was' : 'were'} not compared` : null;
   if (git && git.dirty === null && filtered !== null) return `${filtered}; the report does not say whether the work tree is dirty`;
   if (!git || git.dirty !== true || git.changedFiles === null) return null;
   return `${files(git.changedFiles, 'file is', 'files are')} not committed; the report is marked dirty${filtered === null ? '' : `; ${filtered}`}`;

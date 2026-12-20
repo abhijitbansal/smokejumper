@@ -15,6 +15,8 @@ const runGit = z.object({
   branch: z.string().nullable(),
   dirty: z.boolean().nullable(),
   changedFiles: z.number().int().min(0).nullable(),
+  // the git-lfs files that read modified in the work tree and were not compared (D346 (6)); absent when there are none
+  notCompared: z.number().int().min(1).optional(),
 });
 
 const severity = z.enum(['critical', 'high', 'medium', 'low', 'info']);

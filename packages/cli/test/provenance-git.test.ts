@@ -482,8 +482,7 @@ describe('a repository whose config names commands', () => {
     const read = await readRunGit(t.repo, { env });
 
     expect(existsSync(t.marker)).toBe(false);
-    const { changedFiles, ...rest } = counts as { changedFiles: number; notCompared?: number };
-    expect(read).toEqual({ git: { commit: t.head, branch: 'main', dirty: true, changedFiles }, ...rest });
+    expect(read).toEqual({ git: { commit: t.head, branch: 'main', dirty: true, ...counts } });
   });
 
   describe('a post-index-change hook, each guard against it on its own', () => {
@@ -752,7 +751,8 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     return { home, repo, head: gitUnder(homeEnv(home), repo, 'rev-parse', 'HEAD').trim(), readEnv: { PATH: process.env.PATH, HOME: home, XDG_CONFIG_HOME: join(home, 'xdg') } };
   }
 
-  const notCompared = (head: string, count: number): GitRead => ({ git: { commit: head, branch: 'main', dirty: null, changedFiles: null }, reason: 'filters', notCompared: count });
+  // the count is part of `git`, so it reaches report.json (R4-B3)
+  const notCompared = (head: string, count: number): GitRead => ({ git: { commit: head, branch: 'main', dirty: null, changedFiles: null, notCompared: count }, reason: 'filters' });
 
   /** A program named `tr` that leaves `marker` and then runs the real one. */
   const plantedTr = (marker: string): string => `#!/bin/sh\ntouch "${marker}"\nexec /usr/bin/tr "$@"\n`;
@@ -839,7 +839,7 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     const { repo, head, readEnv } = await filteredRepo({ 'b.txt': 'one\n', 'c.dat': 'other\n', '.gitattributes': '*.bin filter=lfs\n*.dat filter=other\n' });
     writeFiles(repo, { 'a.bin': 'edited, and longer\n', 'b.txt': 'edited, and longer\n', 'c.dat': 'edited, and longer\n' });
 
-    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 2 }, notCompared: 1 });
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 2, notCompared: 1 } });
   });
 
   it('control: the same edits with no .gitattributes all count, and nothing is said not compared', async () => {
@@ -880,7 +880,7 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     await touch(join(repo, 'a.bin'));
     await touch(join(repo, 'c.bin'));
 
-    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1 }, notCompared: 2 });
+    expect(await readRunGit(repo, { env: readEnv })).toEqual({ git: { commit: head, branch: 'main', dirty: true, changedFiles: 1, notCompared: 2 } });
   });
 
   it('a staged change of a filtered file and an untracked filtered file are counted: neither needs a filter to compare', async () => {
@@ -910,9 +910,10 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     await rm(join(repo, 'l.bin'));
     await symlink('elsewhere.bin', join(repo, 'l.bin'));
 
-    // a.bin, written in the second of the commit, may be read again by git (racily clean): it is not compared either way
+    // a.bin, written in the second of the commit, may be read again by git (racily clean): it is not compared either way, so
+    // `notCompared` may or may not be there; the link is the one counted change
     const read = await readRunGit(repo, { env: readEnv });
-    expect(read.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+    expect(read.git).toMatchObject({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
   });
 
   it('a submodule the filter pattern matches, checked out at another commit and not staged, is counted: git applies no filter to it', async () => {
@@ -929,9 +930,9 @@ describe.skipIf(process.platform === 'win32')('a filter of any config', () => {
     writeFiles(repo, { 'sub.bin/g.txt': 'two\n' });
     commitAll(join(repo, 'sub.bin'), 'next');
 
-    // as above, a racily clean file is not compared either way; the submodule is the one counted change
+    // as above, a racily clean file is not compared either way (so `notCompared` may be there); the submodule is the one counted change
     const read = await readRunGit(repo, { env: readEnv });
-    expect(read.git).toEqual({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
+    expect(read.git).toMatchObject({ commit: head, branch: 'main', dirty: true, changedFiles: 1 });
   });
 
   it('reads from a subfolder: the paths status gives are compared at the top of the work tree', async () => {
@@ -954,13 +955,13 @@ describe('dirtyWarning', () => {
     expect(dirtyWarning(state)).toBe(expected);
   });
 
+  // the count of the git-lfs files that were not compared is read from `git` itself, where the report keeps it too (R4-B3)
   it.each([
-    [{ commit: 'a'.repeat(40), branch: 'main', dirty: true, changedFiles: 3 }, 2, '3 files are not committed; the report is marked dirty; 2 files use a git filter (for example git-lfs) and were not compared'],
-    [{ commit: 'a'.repeat(40), branch: 'main', dirty: true, changedFiles: 1 }, 1, '1 file is not committed; the report is marked dirty; 1 file uses a git filter (for example git-lfs) and was not compared'],
-    [{ commit: 'a'.repeat(40), branch: 'main', dirty: null, changedFiles: null }, 2, '2 files use a git filter (for example git-lfs) and were not compared; the report does not say whether the work tree is dirty'],
-    [{ commit: 'a'.repeat(40), branch: 'main', dirty: null, changedFiles: null }, 1, '1 file uses a git filter (for example git-lfs) and was not compared; the report does not say whether the work tree is dirty'],
-    [{ commit: 'a'.repeat(40), branch: 'main', dirty: null, changedFiles: null }, 0, null],
-  ])('dirtyWarning(%j, %j files not compared) is %j', (state, count, expected) => {
-    expect(dirtyWarning(state, count)).toBe(expected);
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: true, changedFiles: 3, notCompared: 2 }, '3 files are not committed; the report is marked dirty; 2 files use git-lfs (filter=lfs) and were not compared'],
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: true, changedFiles: 1, notCompared: 1 }, '1 file is not committed; the report is marked dirty; 1 file uses git-lfs (filter=lfs) and was not compared'],
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: null, changedFiles: null, notCompared: 2 }, '2 files use git-lfs (filter=lfs) and were not compared; the report does not say whether the work tree is dirty'],
+    [{ commit: 'a'.repeat(40), branch: 'main', dirty: null, changedFiles: null, notCompared: 1 }, '1 file uses git-lfs (filter=lfs) and was not compared; the report does not say whether the work tree is dirty'],
+  ])('dirtyWarning(%j) is %j', (state, expected) => {
+    expect(dirtyWarning(state)).toBe(expected);
   });
 });
