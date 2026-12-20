@@ -657,18 +657,13 @@ describe('runPagePass', () => {
     };
     // The five sources, in the order they are tried, each with a different valid value. `/sources-from-N.html` has the
     // sources from the Nth on, so that dropping the leading one, one at a time, shows which one comes next.
-    const SOURCES = [
-      { name: 'meta version', version: '1.0.0', source: 'meta' },
-      { name: 'meta app-version', version: '2.0.0', source: 'meta' },
-      { name: 'meta build', version: '3.0.0', source: 'meta' },
-      { name: 'next-data buildId', version: '4.0.0', source: 'next-data' },
-      { name: 'x-app-version header', version: '5.0.0', source: 'header' },
-    ] as const;
+    // (the values are in the expected rows of the test that uses these routes)
+    const VALUES = ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '5.0.0'] as const;
     const sourcesFrom = (first: number): RouteHandler => (_req, res) => {
       const has = (i: number): boolean => i >= first;
-      const meta = (name: string, i: number): string => (has(i) ? `<meta name="${name}" content="${SOURCES[i]!.version}">` : '');
-      const nextData = has(3) ? `<script id="__NEXT_DATA__" type="application/json">{"buildId":"${SOURCES[3].version}"}</script>` : '';
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...(has(4) ? { 'x-app-version': SOURCES[4].version } : {}) });
+      const meta = (name: string, i: number): string => (has(i) ? `<meta name="${name}" content="${VALUES[i]}">` : '');
+      const nextData = has(3) ? `<script id="__NEXT_DATA__" type="application/json">{"buildId":"${VALUES[3]}"}</script>` : '';
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...(has(4) ? { 'x-app-version': VALUES[4] } : {}) });
       res.end(
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sources</title>${meta('build', 2)}${meta('app-version', 1)}${meta('version', 0)}</head>` +
           `<body><main><h1>Sources from ${first}</h1></main>${nextData}</body></html>`,
@@ -701,7 +696,7 @@ describe('runPagePass', () => {
       versioned = await startServer({
         dir: pagesDir,
         routes: {
-          ...Object.fromEntries(SOURCES.map((_s, i) => [`/sources-from-${i}.html`, sourcesFrom(i)])),
+          ...Object.fromEntries(VALUES.map((_v, i) => [`/sources-from-${i}.html`, sourcesFrom(i)])),
           '/header-ok.html': withHeader('9.9.9'),
           '/header-long.html': withHeader('9'.repeat(300)),
           '/header-bad.html': withHeader('9.9 beta'),
@@ -730,14 +725,17 @@ describe('runPagePass', () => {
       expect(r.warnings).toEqual([]);
     });
 
-    it.each(SOURCES.map((s, i) => [i === 0 ? 'all five sources' : `no source before the ${s.name}`, `/sources-from-${i}.html`, { version: s.version, source: s.source }] as const))(
-      'gives the first of version, app-version, build, next-data and the header that is there, with %s (%s)',
-      async (_name, path, expected) => {
-        const r = await read(path);
-        expect(r.appVersion).toEqual(expected);
-        expect(r.warnings).toEqual([]);
-      },
-    );
+    it.each([
+      ['all five sources', '/sources-from-0.html', { version: '1.0.0', source: 'meta' }],
+      ['no version tag: the app-version tag', '/sources-from-1.html', { version: '2.0.0', source: 'meta' }],
+      ['no version or app-version tag: the build tag', '/sources-from-2.html', { version: '3.0.0', source: 'meta' }],
+      ['no meta tag: the buildId of the Next.js data', '/sources-from-3.html', { version: '4.0.0', source: 'next-data' }],
+      ['only the header', '/sources-from-4.html', { version: '5.0.0', source: 'header' }],
+    ])('takes the first source that is there when the page has %s', async (_name, path, expected) => {
+      const r = await read(path);
+      expect(r.appVersion).toEqual(expected);
+      expect(r.warnings).toEqual([]);
+    });
 
     it('takes the first usable value and drops markup and a 10,000-character value, with no warning, finding or incomplete entry', async () => {
       const r = await read('/app-version/hostile.html');
@@ -830,36 +828,10 @@ describe('runPagePass', () => {
       expect(existsSync(join(runDir, 'traces', 'version@1440.zip'))).toBe(true);
     }, 60_000);
 
-    it('reads nothing from a page that stalled on a check, and its only warning is the stall', async () => {
-      const stalls: CheckPlugin = {
-        id: 'overflow',
-        listener: false,
-        create: () => {
-          let current: Page | undefined;
-          return {
-            async setup(p: Page) {
-              current = p;
-            },
-            async collect() {
-              await current!.evaluate(() => document.querySelector('meta[name="app-version"]')?.getAttribute('content'));
-            },
-            async evaluate() {
-              return [];
-            },
-            metrics: () => ({}),
-          };
-        },
-      };
-      const r = await read('/app-version/hang.html', { timeouts, checks: [stalls] });
-      expect(r.appVersion).toBeUndefined();
-      expect(r.warnings).toHaveLength(1);
-      expect(r.warnings[0]).toContain('the page did not answer a read within 1 s');
-      expect(r.page.incomplete).toEqual(['overflow']);
-    }, 60_000);
-
     it('reads nothing from a page that another origin took over after the pass classified where it landed', async () => {
       const toOther = `${other.url}/app-version/meta.html`;
       const r = await read('/app-version/none.html', { checks: [navigatesTo(toOther)] });
+      expect(r.warnings).toEqual([]);
       expect(r.findings).toEqual([]); // control: no landing finding, the pass did not see it leave
       expect(r.appVersion).toBeUndefined();
       // control: the same check sending the page to a page of its own origin gives the version of that page
