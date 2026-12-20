@@ -37,8 +37,9 @@ export interface GitStart {
  * How every git of this package is started (D346 (5a), (11)): by the absolute path of the git on PATH, never by the bare name,
  * because `cwd` is the project, which may be somebody else's clone with a program named git in it; with the guards that keep a
  * repository's config from running a command (a file system monitor, a hook; `before` carries the filter switches, see
- * `filterGuards`); and in an environment without the variables that point git at another repository, whose PATH holds no entry in
- * `cwd`. Null when no absolute entry of PATH outside `cwd` holds a git.
+ * `filterGuards`); and in an environment without the variables that point git at another repository, whose PATH is filtered of
+ * the entries that lead into `cwd`. That filter is a precaution, not a boundary: `PATH` belongs to the caller (D346 (5a), round 5).
+ * Null when no absolute entry of PATH outside `cwd` holds a git.
  */
 export function guardedGit(cwd: string, args: readonly string[], before: readonly string[] = []): GitStart | null {
   const env = gitEnvFor(process.env, cwd);

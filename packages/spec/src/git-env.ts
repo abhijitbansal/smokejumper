@@ -105,7 +105,8 @@ function realOr(path: string, api: typeof posix, platform: NodeJS.Platform): str
 /**
  * The work tree that holds `folder`: the nearest folder at or above it that holds a `.git` (a folder, or the file of a linked work
  * tree or a submodule), read without starting git; `folder` itself when none does. Run from a package of a monorepo, this is the
- * root of the repository, whose `node_modules/.bin` is the project too.
+ * root of the repository, whose `node_modules/.bin` is the project's. This only feeds the PATH filter of `pathOutside`, which is a
+ * precaution and not a boundary (D346 (5a): `PATH` belongs to the caller).
  */
 function workTreeOf(folder: string, api: typeof posix, platform: NodeJS.Platform): string {
   const start = realOr(folder, api, platform);
@@ -119,8 +120,11 @@ function workTreeOf(folder: string, api: typeof posix, platform: NodeJS.Platform
 /**
  * The entries of `path` that are absolute and lie outside the work tree that holds `folder`, in their order and as written. An empty
  * entry, `.` or another relative entry is the working directory of whatever looks a name up, and git, its shell and a filter all
- * start in the project; an absolute entry in the work tree (`node_modules/.bin`, which `npx` and `pnpm exec` put in front) is the
- * project too. Both sides are compared through their links, and on Windows in any case and with the quotes of an entry taken off.
+ * start in the project; an absolute entry in the work tree (`node_modules/.bin`, which `npx` and `pnpm exec` put in front) is
+ * dropped too. Both sides are compared through their links, and on Windows in any case and with the quotes of an entry taken off.
+ * This is a precaution, not a boundary: `PATH` and `GIT_EXEC_PATH` belong to the caller, who is trusted like the caller of any
+ * program, and an entry that leads into the project by another layout (a case-folded path, a link made later) is not covered
+ * (D346 (5a), round 5).
  */
 function pathOutside(path: string, folder: string, platform: NodeJS.Platform): string {
   const windows = platform === 'win32';
@@ -138,8 +142,10 @@ function pathOutside(path: string, folder: string, platform: NodeJS.Platform): s
 
 /**
  * `env` without the variables above; with GIT_TERMINAL_PROMPT=0, GIT_OPTIONAL_LOCKS=0 and GIT_NO_LAZY_FETCH=1; and with a PATH
- * that holds only the absolute entries outside the work tree that holds `folder` (where git starts): a program git or its shell
- * looks up by a bare name is never one the project holds (D346 (5a), (6)). With no entry left PATH is
+ * that holds only the absolute entries outside the work tree that holds `folder` (where git starts), as a precaution so that a
+ * bare name git or its shell looks up is less likely to lead into the project. What D346 (5a) claims is smaller: git itself is
+ * resolved once to an absolute path (`findGit`), never from the current folder or the project folder, and `PATH` belongs to the
+ * caller; the filter is not a boundary. With no entry left PATH is
  * empty, and `findGit` then finds no git, so no git starts with it (git would read an empty PATH as its own folder and the working
  * directory). GIT_CEILING_DIRECTORIES is kept (it can only make git find less), and so is GIT_DISCOVERY_ACROSS_FILESYSTEM: it names
  * where the caller keeps the repository, and never changes what git says about the one it found.

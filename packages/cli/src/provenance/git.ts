@@ -1,6 +1,7 @@
 // What a run records of the git working tree it was started in (D346): the commit, the branch, and how many files are
 // not committed. The folder may be somebody else's repository, so git starts with no command named by any config (no file
-// system monitor, hook or filter), no index write, no pager, no transport, and a PATH with no entry in the project; git is trusted.
+// system monitor, hook or filter), no index write, no pager and no transport. Git is resolved once to an absolute path, never from
+// the current folder or the project folder; `PATH` belongs to the caller, and the filter on it is a precaution, not a boundary (D346 (5a)).
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
