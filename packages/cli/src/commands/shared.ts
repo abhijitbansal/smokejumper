@@ -450,6 +450,8 @@ export async function buildRunReport(
       baseURL: args.baseURL,
       devServer: cli.devServer === true,
       judge: ai?.judge ? 'advisory' : 'off',
+      // what the run sent, read from the config it ran with (SMOKEJUMPER_HEADERS already applied): `review` and `plan` read this, not a later command's environment (D357)
+      ...(hasHttpAccess(config.http) ? { httpAccess: true as const } : {}),
       modelCalls: (ai?.client ?? draftClient)?.calls ?? 0,
       costUsd: (ai?.client ?? draftClient)?.spentUsd ?? 0,
       ...(drafts.length > 0 ? { drafts } : {}),

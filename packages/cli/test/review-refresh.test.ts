@@ -981,6 +981,49 @@ describe('review --ingest of a run that signs in proposes, never writes in place
     expect(await sameText([fx.yamlPath])).toEqual(before);
   });
 
+  // D357 (R1): `run.httpAccess` is the run's own record, so `review` and `review --ingest` read it and not the environment of the later command
+  it('proposes when the run sent a header (run.httpAccess), and neither the pack nor the ingest has the config or the variable', async () => {
+    const base = richReport();
+    const fx = await packed(null, {}, { report: { run: { ...base.run, id: RUN_ID, httpAccess: true } } });
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingestIn(fx, {});
+
+    expect((await packJson(fx)).access, 'the pack records what the run did').toBe(true);
+    expect(r.stderr).toBe(SIGNED_IN_LINE(fx));
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('proposes when only the run record holds the access: pack.json lost its key and the ingest has neither config nor variable', async () => {
+    const base = richReport();
+    const fx = await packed(null, {}, { report: { run: { ...base.run, id: RUN_ID, httpAccess: true } } });
+    const { access, ...rest } = await packJson(fx);
+    await writeFile(join(fx.dir, 'review', 'pack.json'), JSON.stringify(rest));
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingestIn(fx, {});
+
+    expect(access, 'positive control: the pack had recorded the access').toBe(true);
+    expect((await packJson(fx)).access).toBeUndefined();
+    expect(r.stderr).toBe(SIGNED_IN_LINE(fx));
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
+  it('proposes when only the run record holds the access: pack.json lost its key and the run has a safety entry (the ingest reads the run alone)', async () => {
+    const base = richReport();
+    const fx = await packed(null, {}, { report: { run: { ...base.run, id: RUN_ID, safety: { skippedPaths: ['/logout'], more: 0 } } } });
+    const { access, ...rest } = await packJson(fx);
+    await writeFile(join(fx.dir, 'review', 'pack.json'), JSON.stringify(rest));
+    const before = await sameText([fx.yamlPath]);
+
+    const r = await ingestIn(fx, {});
+
+    expect(access, 'positive control: the pack had recorded the access').toBe(true);
+    expect((await packJson(fx)).access).toBeUndefined();
+    expect(r.stderr).toBe(SIGNED_IN_LINE(fx));
+    expect(await sameText([fx.yamlPath])).toEqual(before);
+  });
+
   it('proposes when pack.json lost its access key (a hand edit, a pack of an older tool) and the config sends a header', async () => {
     const fx = await packed('{ headers: { "x-a": "b" } }');
     const { access, ...rest } = await packJson(fx);

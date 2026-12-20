@@ -69,8 +69,14 @@ export interface ReviewPack {
   ingestCommand: string;
 }
 
-/** Whether `report.json` records a sign-in of the run: a signed-in safety entry, or a crawl's `crawlAuth` (D356). */
-export const runSignedIn = (report: Pick<Report, 'run'>): boolean => report.run.safety !== undefined || report.run.crawlAuth !== undefined;
+/**
+ * Whether `report.json` records a sign-in of the run: it sent a header or basic auth (`run.httpAccess`, D357), it skipped a
+ * logout or delete path while signed in (`run.safety`), or it was a crawl with a saved sign-in (`run.crawlAuth`, D356). The
+ * run's own record, so a later command with another environment or config reads the same answer. A report from before
+ * `run.httpAccess` has no such record: its access is then known only from the config and the environment of the command.
+ */
+export const runSignedIn = (report: Pick<Report, 'run'>): boolean =>
+  report.run.httpAccess === true || report.run.safety !== undefined || report.run.crawlAuth !== undefined;
 
 export interface PackOptions {
   maxPages: number;

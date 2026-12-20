@@ -253,6 +253,7 @@ export function buildReport(
         ? { safety: { skippedPaths: skippedPaths.slice(0, MAX_SAFETY_PATHS), more: Math.max(0, skippedPaths.length - MAX_SAFETY_PATHS) } }
         : {}),
       ...(outcome.crawlAuth !== undefined ? { crawlAuth: outcome.crawlAuth } : {}),
+      ...(meta.httpAccess === true ? { httpAccess: true as const } : {}),
       ...(outcome.crawl !== undefined ? { crawl: outcome.crawl } : {}),
     },
     summary: {

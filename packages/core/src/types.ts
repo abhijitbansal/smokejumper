@@ -371,6 +371,8 @@ export interface ReportMeta {
   baseURL: string;
   devServer: boolean;
   judge: 'off' | 'advisory';
+  /** the run sent a header or basic auth to the site (`hasHttpAccess` of the run's `http`); `buildReport` writes it as `run.httpAccess` (D357) */
+  httpAccess?: true;
   changed?: { base: string };
   impact?: ImpactSummary;
   newRoutes?: string[];
@@ -401,6 +403,8 @@ export interface Report {
     safety?: { skippedPaths: string[]; more: number };
     /** The key of the config's `auth` that a crawl requested its pages with (D322). Absent when it used none. */
     crawlAuth?: string;
+    /** `true` when the run sent `http.headers` or `http.credentials` (`SMOKEJUMPER_HEADERS` included) to the site (D357). Absent otherwise, and in a report written before 0.3.0. */
+    httpAccess?: true;
     /** A crawl's page limit and how many more URLs it found than it visited (D309). Absent in a run, and in a report written before 0.3.0. */
     crawl?: { maxPages: number; moreFound: number };
   };

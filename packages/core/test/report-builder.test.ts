@@ -555,6 +555,26 @@ describe('the sign-in a crawl used (D322)', () => {
   });
 });
 
+describe('the http access a run sent (D357)', () => {
+  const build = (over: Partial<ReportMeta>) => buildReport(outcome([], {}), { ...meta, ...over }, { baseline: null, specs: [spec('a', 'approved')] });
+
+  it('writes run.httpAccess true when the run sent a header or basic auth, and the schema keeps it', () => {
+    const report = build({ httpAccess: true });
+    expect(report.run.httpAccess).toBe(true);
+    const parsed = ReportSchema.safeParse(report);
+    expect(parsed.success && parsed.data.run.httpAccess).toBe(true);
+  });
+
+  it('writes no run.httpAccess when the run sent none (positive control)', () => {
+    expect('httpAccess' in build({}).run).toBe(false);
+  });
+
+  it('the schema refuses a run.httpAccess that is not true', () => {
+    const report = build({ httpAccess: true });
+    expect(ReportSchema.safeParse({ ...report, run: { ...report.run, httpAccess: false } }).success).toBe(false);
+  });
+});
+
 describe('the page limit a crawl met (D309)', () => {
   const build = (over: Partial<RunOutcome>) => buildReport(outcome([], over), meta, { baseline: null, specs: [spec('a', 'approved')] });
 
