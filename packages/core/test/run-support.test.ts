@@ -1,4 +1,4 @@
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../src/index';
@@ -138,6 +138,89 @@ describe('createRunDir', () => {
     const second = await createRunDir(runsDir);
     expect(second.runId).not.toBe(runId);
     expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${second.runId}\n`);
+  });
+});
+
+describe('createRunDir and symbolic links (a folder that may be a clone of somebody else\'s)', () => {
+  it('a plain writeFile through a planted latest.txt link changes the marker file (control for the rows below)', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    const marker = join(outside, 'marker.txt');
+    await writeFile(marker, 'precious\n');
+    const runsDir = await makeTempDir('sj-runs-');
+    await symlink(marker, join(runsDir, 'latest.txt'));
+    await writeFile(join(runsDir, 'latest.txt'), 'overwritten\n');
+    expect(await readFile(marker, 'utf8')).toBe('overwritten\n');
+  });
+
+  it('replaces a planted <runsDir>/latest.txt link and leaves the file it pointed at unchanged', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    const marker = join(outside, 'marker.txt');
+    await writeFile(marker, 'precious\n');
+    const runsDir = await makeTempDir('sj-runs-');
+    await symlink(marker, join(runsDir, 'latest.txt'));
+    const run = await createRunDir(runsDir);
+    expect(await readFile(marker, 'utf8')).toBe('precious\n');
+    expect((await lstat(join(runsDir, 'latest.txt'))).isSymbolicLink()).toBe(false);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`${run.runId}\n`);
+    expect((await readdir(runsDir)).sort()).toEqual([run.runId, 'latest.txt'].sort());
+  });
+
+  it('replaces a planted <runsDir>/<name>/latest.txt link and leaves the file it pointed at unchanged', async () => {
+    const outside = await makeTempDir('sj-outside-');
+    const marker = join(outside, 'marker.txt');
+    await writeFile(marker, 'precious\n');
+    const runsDir = await makeTempDir('sj-runs-');
+    await mkdir(join(runsDir, 'pr-42'));
+    await symlink(marker, join(runsDir, 'pr-42', 'latest.txt'));
+    const run = await createRunDir(runsDir, 'pr-42');
+    expect(await readFile(marker, 'utf8')).toBe('precious\n');
+    expect(await readFile(join(runsDir, 'pr-42', 'latest.txt'), 'utf8')).toBe(`${run.runId}\n`);
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`pr-42/${run.runId}\n`);
+  });
+
+  it('leaves no temporary file behind in the runs folder', async () => {
+    const runsDir = await makeTempDir('sj-runs-');
+    const run = await createRunDir(runsDir, 'pr-42');
+    expect((await readdir(runsDir)).sort()).toEqual(['latest.txt', 'pr-42']);
+    expect((await readdir(join(runsDir, 'pr-42'))).sort()).toEqual([run.runId, 'latest.txt'].sort());
+  });
+
+  it('accepts real folders between the root and the runs folder (control)', async () => {
+    const root = await makeTempDir('sj-root-');
+    const runsDir = join(root, '.smokejumper', 'runs');
+    const run = await createRunDir(runsDir, 'pr-42', { root });
+    expect(await readFile(join(runsDir, 'latest.txt'), 'utf8')).toBe(`pr-42/${run.runId}\n`);
+  });
+
+  it.each([
+    ['the runs folder itself', ['.smokejumper', 'runs'], 'runs'],
+    ['a folder between the root and the runs folder', ['.smokejumper', 'runs'], '.smokejumper'],
+  ] as const)('refuses, and writes nothing outside, when %s is a link', async (_label, parts, linked) => {
+    const root = await makeTempDir('sj-root-');
+    const outside = await makeTempDir('sj-outside-');
+    const runsDir = join(root, ...parts);
+    if (linked === '.smokejumper') await symlink(outside, join(root, '.smokejumper'));
+    else {
+      await mkdir(join(root, '.smokejumper'));
+      await symlink(outside, runsDir);
+    }
+    const failure = await createRunDir(runsDir, undefined, { root }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(InfraError);
+    expect((failure as Error).message).toContain(`${linked === 'runs' ? runsDir : join(root, '.smokejumper')} is a symbolic link`);
+    expect((failure as Error).message).toContain('smokejumper does not write through a link');
+    expect(await readdir(outside)).toEqual([]);
+  });
+
+  it('refuses a run group folder that is a link and writes nothing outside', async () => {
+    const root = await makeTempDir('sj-root-');
+    const outside = await makeTempDir('sj-outside-');
+    const runsDir = join(root, '.smokejumper', 'runs');
+    await mkdir(runsDir, { recursive: true });
+    await symlink(outside, join(runsDir, 'pr-42'));
+    const failure = await createRunDir(runsDir, 'pr-42', { root }).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(InfraError);
+    expect((failure as Error).message).toContain(`${join(runsDir, 'pr-42')} is a symbolic link`);
+    expect(await readdir(outside)).toEqual([]);
   });
 });
 

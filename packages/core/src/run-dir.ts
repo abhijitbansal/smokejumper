@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { InfraError } from './errors';
 
 /** The longest computer part of a run id. */
@@ -53,14 +53,56 @@ export interface CreatedRun {
 }
 
 /**
+ * Refuses a folder on the way to the run that is a symbolic link: the runs folder, each folder between `root` and it (when
+ * it is inside `root`), and the run group. A clone of somebody else's repository can commit such a link, and a run folder
+ * written through it would land elsewhere (M-1 of the v0.3 security review). A folder that does not exist yet is fine.
+ */
+async function refuseLinkedFolders(runsDir: string, groupDir: string, root: string | undefined): Promise<void> {
+  const inside = root === undefined ? null : relative(root, runsDir);
+  const between: string[] = [];
+  if (root !== undefined && inside !== null && inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)) {
+    let at = root;
+    for (const part of inside.split(sep)) {
+      at = join(at, part);
+      between.push(at);
+    }
+  } else {
+    between.push(runsDir);
+  }
+  if (groupDir !== runsDir) between.push(groupDir);
+  for (const folder of between) {
+    const found = await lstat(folder).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return null;
+      throw e;
+    });
+    if (found?.isSymbolicLink()) {
+      throw new InfraError(`${folder} is a symbolic link; smokejumper does not write through a link. Replace it with a real folder, or set runsDir in the config.`);
+    }
+  }
+}
+
+/** Writes `text` to `file` by a `wx` temporary file and a rename, so a link at `file` is replaced and never written through. */
+async function replaceFile(file: string, text: string): Promise<void> {
+  const temporary = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    await writeFile(temporary, text, { flag: 'wx' });
+    await rename(temporary, file);
+  } catch (e) {
+    await unlink(temporary).catch(() => undefined);
+    throw e;
+  }
+}
+
+/**
  * A named run goes to `<runsDir>/<name>/<runId>/`, an unnamed one to `<runsDir>/<runId>/`.
  * `<runsDir>/latest.txt` holds the `runRef`; `<runsDir>/<name>/latest.txt` holds the bare run id.
- * A bad name is refused before anything is created.
+ * A bad name is refused before anything is created. So is a runs folder (or a folder between `opts.root` and it, or the group
+ * folder) that is a symbolic link; the two `latest.txt` files are replaced, never written through a link.
  */
 export async function createRunDir(
   runsDir: string,
   name?: string,
-  opts: { host?: string | null | undefined; now?: Date | undefined } = {},
+  opts: { host?: string | null | undefined; now?: Date | undefined; root?: string | undefined } = {},
 ): Promise<CreatedRun> {
   if (name !== undefined) {
     const problem = runNameProblem(name);
@@ -71,8 +113,9 @@ export async function createRunDir(
   const runRef = runName === null ? runId : `${runName}/${runId}`;
   const groupDir = runName === null ? runsDir : join(runsDir, runName);
   const runDir = join(groupDir, runId);
+  await refuseLinkedFolders(runsDir, groupDir, opts.root);
   await mkdir(runDir, { recursive: true });
-  if (runName !== null) await writeFile(join(groupDir, 'latest.txt'), `${runId}\n`);
-  await writeFile(join(runsDir, 'latest.txt'), `${runRef}\n`);
+  if (runName !== null) await replaceFile(join(groupDir, 'latest.txt'), `${runId}\n`);
+  await replaceFile(join(runsDir, 'latest.txt'), `${runRef}\n`);
   return { runId, runName, runRef, runDir };
 }

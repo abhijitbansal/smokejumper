@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { RUN_ID_PATTERN } from '@smokejumper/core';
@@ -76,6 +76,32 @@ describe('--run-id on the commands that make a run', () => {
     const id = ref.trim();
     expect((await readdir(runsOf(cwd))).sort()).toEqual([id, 'latest.txt']);
     expect((await readRun(cwd, id)).run).toMatchObject({ runName: null, command: 'crawl' });
+  });
+
+  // a clone of somebody else's repository can commit these links; a crawl with no config of its own runs no code of that folder (M-1 of the v0.3 security review)
+  it('a crawl with no config does not write through a planted latest.txt link', async () => {
+    const cwd = await tempProject();
+    const outside = await tempProject();
+    const marker = join(outside, 'marker.txt');
+    await writeFile(marker, 'precious\n');
+    await mkdir(runsOf(cwd), { recursive: true });
+    await symlink(marker, join(runsOf(cwd), 'latest.txt'));
+    const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
+    expect(r.code).toBe(0);
+    expect(await readFile(marker, 'utf8')).toBe('precious\n');
+    expect(await top(cwd)).toMatch(new RegExp(`^${ID}\n$`));
+  });
+
+  it('a crawl with no config exits 2 and writes nothing when .smokejumper/runs is a link', async () => {
+    const cwd = await tempProject();
+    const outside = await tempProject();
+    await mkdir(join(cwd, '.smokejumper'));
+    await symlink(outside, runsOf(cwd));
+    const before = await readdir(outside);
+    const r = await runCli(['crawl', `${server.url}/clean`, '--viewports', '1440'], { cwd });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain(`error: ${runsOf(cwd)} is a symbolic link; smokejumper does not write through a link.`);
+    expect(await readdir(outside)).toEqual(before);
   });
 
   it('run reads SMOKEJUMPER_RUN_ID, and --run-id wins over it', async () => {

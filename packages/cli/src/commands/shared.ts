@@ -445,7 +445,7 @@ export async function buildRunReport(
   const dirty = dirtyWarning(gitRead?.git);
   if (dirty !== null && !cli.quiet) io.err(`warning: ${dirty}\n`);
 
-  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName, { host });
+  const { runId, runRef, runDir } = await createRunDir(resolve(config.root, config.runsDir), args.runName, { host, root: config.root });
   if (session) {
     session.log.adopt(runId);
     session.log.event({
