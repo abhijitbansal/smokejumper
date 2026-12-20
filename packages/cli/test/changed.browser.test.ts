@@ -540,6 +540,66 @@ describe('drafts for new routes (PLAN.md: never silently skipped)', () => {
     expect(fake.requests).toHaveLength(0);
   });
 
+  // Owner ruling of 2026-12-20: every flow change is a proposal (D372). The draft a user copies from <run>/drafts/ has no flow; the flows the model
+  // drafted are in spec-proposals.json of the run folder, and apply to the copy once it is in the specs folder.
+  describe('the flows of a model draft are a proposal, never written into <run>/drafts/ (B1, D372)', () => {
+    const FLOW = { id: 'open-home', steps: ['Click Home'], expect: 'shows "home"' };
+    let flowFake: FakeOpenAI;
+    beforeAll(async () => {
+      flowFake = await startFakeOpenAI(() => ({ body: chatCompletion(JSON.stringify({ purpose: 'Model drafted purpose.', flows: [FLOW], invariants: [] }), { prompt_tokens: 300, completion_tokens: 40 }) }));
+    });
+    afterAll(async () => {
+      await flowFake.close();
+    });
+    const modelOf = (f: FakeOpenAI) => `, model: { baseURL: '${f.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`;
+
+    it('writes the draft with no flow, proposes the flows in the run folder, and names the proposal in a warning', async () => {
+      const dir = await make(modelOf(flowFake));
+      await write(dir, 'app/brand-new/page.tsx', page0);
+      const r = await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      expect(r.code).toBe(0);
+      const { report, dir: runDir } = await latestRun(dir);
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'model' }]);
+      const draft = await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8');
+      expect(draft).toContain('Model drafted purpose.');
+      expect(draft).not.toContain('Click Home');
+      expect(parseSpec(draft, join(runDir, 'drafts', 'brand-new.md'), runDir).spec.frontmatter.flows).toEqual([]);
+      const stored = JSON.parse(await readFile(join(runDir, 'spec-proposals.json'), 'utf8')) as { source: string; proposals: Array<Record<string, any>> };
+      expect(stored.source).toBe('plan');
+      expect(stored.proposals.map((p) => [p.specId, p.status, p.why, p.changes])).toEqual([['brand-new', 'draft', 'flows', [{ field: 'flows', before: [], after: [FLOW] }]]]);
+      expect(report.warnings.some((w: string) => w.includes('drafts/brand-new.md') && w.includes('flows') && w.includes('proposal'))).toBe(true);
+    });
+
+    it('once the draft is copied into the specs folder, spec proposals lists the flows as pending and spec accept writes them after the yes', async () => {
+      const dir = await make(modelOf(flowFake));
+      await write(dir, 'app/brand-new/page.tsx', page0);
+      await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      const { dir: runDir } = await latestRun(dir);
+      // before the copy there is no spec to apply it to
+      const before = await runCli(['spec', 'proposals', runDir, '--json'], { cwd: dir });
+      expect((JSON.parse(before.stdout) as { proposals: Array<Record<string, any>> }).proposals[0]).toMatchObject({ specId: 'brand-new', state: 'stale' });
+      await write(dir, 'smokejumper/specs/brand-new.md', await readFile(join(runDir, 'drafts', 'brand-new.md'), 'utf8'));
+      const listed = await runCli(['spec', 'proposals', runDir, '--json'], { cwd: dir });
+      const [item] = (JSON.parse(listed.stdout) as { proposals: Array<Record<string, any>> }).proposals;
+      expect(item).toMatchObject({ specId: 'brand-new', why: 'flows', state: 'pending', changes: [{ field: 'flows', after: [FLOW] }] });
+      const accepted = await runCli(['spec', 'accept', runDir, 'brand-new', '--proposal', item!.digest as string], { cwd: dir });
+      expect(accepted.code).toBe(0);
+      const specText = await readFile(join(dir, 'smokejumper', 'specs', 'brand-new.md'), 'utf8');
+      expect(parseSpec(specText, join(dir, 'smokejumper', 'specs', 'brand-new.md'), join(dir, 'smokejumper', 'specs')).spec.frontmatter.flows).toEqual([FLOW]);
+    });
+
+    it('a model that drafts no flow leaves no spec-proposals.json and no warning about one (control)', async () => {
+      fake.requests.length = 0;
+      const dir = await make(`, model: { baseURL: '${fake.baseURL}', name: 'claude-haiku-4-5', planner: 'claude-haiku-4-5', pricing: { 'claude-haiku-4-5': { inputPerMTok: 1, outputPerMTok: 5 } } }`);
+      await write(dir, 'app/brand-new/page.tsx', page0);
+      await runCli(['run', '--changed', '--base', 'HEAD'], { cwd: dir });
+      const { report, dir: runDir } = await latestRun(dir);
+      expect(report.drafts).toEqual([{ route: '/brand-new', file: 'drafts/brand-new.md', drafted: 'model' }]);
+      expect(existsSync(join(runDir, 'spec-proposals.json'))).toBe(false);
+      expect(report.warnings.filter((w: string) => w.includes('proposal'))).toEqual([]);
+    });
+  });
+
   it('a new page that redirects to another origin gets no draft and no model call, and the report warns why', async () => {
     const elsewhere = await startServer({ routes: { '/landing': (_q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end(page('<h1>Elsewhere</h1><p>Foreign secret</p>')); } } });
     const shop = await startServer({

@@ -414,8 +414,8 @@ Options:
   --run-id <name>       with --pack or --refresh: file the pack run under
                         <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)
   --format <format>     write every draft as a .md file or as an entry of
-                        specs.yaml (default: specs.yaml, and .md for a draft
-                        with flows) (choices: "md", "yaml")
+                        specs.yaml (default: specs.yaml); a draft has no flow,
+                        its flows are a proposal (choices: "md", "yaml")
   -h, --help            display help for command
 ```
 

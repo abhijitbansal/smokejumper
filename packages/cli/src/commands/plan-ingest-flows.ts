@@ -6,7 +6,7 @@ import { shellQuote } from './review-pack';
 import { folderAmong, usageError, writeRunFiles } from './run-files';
 import { MAX_SPEC_UPDATES } from './spec-refresh-answer';
 import type { RefreshItem, RefreshStamp } from './spec-refresh-plan';
-import { PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, type SpecProposalsFile } from './spec-refresh-write';
+import { PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, type SpecProposal, type SpecProposalsFile } from './spec-refresh-write';
 import type { WrittenDraft } from './plan-write';
 
 /**
@@ -52,6 +52,27 @@ export async function flowsTarget(answerFile: string, stamp: RefreshStamp): Prom
 
 const MAX_LEFT_OUT_NAMED = 5;
 
+const bySpecId = (a: SpecProposal, b: SpecProposal): number => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : 0);
+
+/**
+ * What a proposals file can hold: at most `MAX_SPEC_UPDATES`, counting the proposals of an earlier answer that stay. `fresh` (in
+ * the order of spec ids) are taken up to the room that is left; the others are `leftOut`. `all` is the file's list, sorted.
+ */
+export function fitProposals(earlier: readonly SpecProposal[], fresh: readonly SpecProposal[]): { all: SpecProposal[]; taken: SpecProposal[]; leftOut: string[] } {
+  const added = new Set(fresh.map((p) => p.specId));
+  const kept = earlier.filter((p) => !added.has(p.specId));
+  const room = Math.max(0, MAX_SPEC_UPDATES - kept.length);
+  const taken = [...fresh].sort(bySpecId).slice(0, room);
+  return { all: [...kept, ...taken].sort(bySpecId), taken, leftOut: [...fresh].sort(bySpecId).slice(room).map((p) => p.specId) };
+}
+
+/** The sentence about the drafts whose flows did not fit: up to five named. */
+export function leftOutLine(leftOut: readonly string[], left: string): string {
+  const named = leftOut.slice(0, MAX_LEFT_OUT_NAMED).map(plainLine).join(', ');
+  const more = leftOut.length - MAX_LEFT_OUT_NAMED;
+  return `warning: ${PROPOSALS_FILE} holds at most ${MAX_SPEC_UPDATES} proposals; the flows of ${leftOut.length} ${leftOut.length === 1 ? 'draft were' : 'drafts were'} left out (spec ${named}${more > 0 ? `, and ${more} more` : ''}): they are ${left}`;
+}
+
 /**
  * Proposes the flows of the drafts just written: one proposal per draft that had flows, against the spec as `loadSpecs` reads it now
  * (its id, which a taken name may have changed, and its fingerprint are those of the file). The file holds at most
@@ -95,16 +116,11 @@ export async function proposeFlows(input: {
     });
   });
   const fresh = proposalsFileOf('plan', stamp, items);
-  const added = new Set(fresh.proposals.map((p) => p.specId));
-  const earlier = (target.earlier?.proposals ?? []).filter((p) => !added.has(p.specId));
-  const room = Math.max(0, MAX_SPEC_UPDATES - earlier.length);
-  const taken = fresh.proposals.slice(0, room);
-  const leftOut = fresh.proposals.slice(room).map((p) => p.specId);
+  const { all, taken, leftOut } = fitProposals(target.earlier?.proposals ?? [], fresh.proposals);
   const lost = `the drafts were written without their flows, which are ${left}`;
   if (taken.length > 0) {
-    const proposals = [...earlier, ...taken].sort((a, b) => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : 0));
     try {
-      const written = await writeRunFiles(target.runDir, '', [[PROPOSALS_FILE, proposalsText({ ...fresh, proposals })]]);
+      const written = await writeRunFiles(target.runDir, '', [[PROPOSALS_FILE, proposalsText({ ...fresh, proposals: all })]]);
       if (!written.ok) return usageError(io, `${written.message}; ${lost}`);
     } catch (e) {
       return usageError(io, `cannot write ${PROPOSALS_FILE} in ${plainLine(target.runDir)}: ${plainLine(firstLine((e as Error).message))}; ${lost}`);
@@ -115,13 +131,7 @@ export async function proposeFlows(input: {
       `spec ${plainLine(proposal.specId)}: proposal (flows): the flows of a first draft are a proposal and not in the spec: a flow is a step a later run performs, and a change to flows always needs your yes; show it with: smokejumper spec proposals ${shellQuote(target.runDir)}\n`,
     );
   }
-  if (leftOut.length > 0) {
-    const named = leftOut.slice(0, MAX_LEFT_OUT_NAMED).map(plainLine).join(', ');
-    const more = leftOut.length - MAX_LEFT_OUT_NAMED;
-    io.err(
-      `warning: ${PROPOSALS_FILE} holds at most ${MAX_SPEC_UPDATES} proposals; the flows of ${leftOut.length} ${leftOut.length === 1 ? 'draft were' : 'drafts were'} left out (spec ${named}${more > 0 ? `, and ${more} more` : ''}): they are ${left}\n`,
-    );
-  }
+  if (leftOut.length > 0) io.err(`${leftOutLine(leftOut, left)}\n`);
   if (unread.length > 0) {
     return usageError(io, `the draft of ${unread.map(plainLine).join(', ')} was written but could not be read back, so its flows have no proposal; they are ${left}`);
   }

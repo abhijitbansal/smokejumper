@@ -1119,6 +1119,19 @@ describe('the skill defines public, asks before a signed-in crawl and limits wha
     });
   });
 
+  // B1 (D372): the tool's own planner model proposes its flows too, so the skill sends the agent to the same proposals step for `plan`
+  it.each([
+    ['references/qa-change.md', 'smokejumper plan <route>`'],
+    ['references/bootstrap-specs.md', 'smokejumper plan --all`'],
+  ])('%s says that the flows of plan with a model key are a proposal as well (B1)', (file, command) => {
+    const text = read(file);
+    const at = text.indexOf(command);
+    expect(at, 'positive control: the plan line exists').toBeGreaterThan(-1);
+    const line = text.slice(at, text.indexOf('\n', at));
+    expect(line).toContain('Its flows are a proposal as well');
+    expect(line).toContain('proposal (flows)');
+  });
+
   it('SKILL.md stays under 120 lines with the new sections', () => {
     expect(skill.trimEnd().split('\n').length).toBeLessThan(120);
   });

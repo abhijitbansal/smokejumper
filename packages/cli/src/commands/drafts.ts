@@ -1,10 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
 import { DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
-import { matchesExcludeGlobs, resolveSpecUrl, specFileName, type ResolvedConfig } from '@smokejumper/spec';
+import { matchesExcludeGlobs, parseSpec, resolveSpecUrl, specFileName, specFingerprint, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
+import { fitProposals, leftOutLine } from './plan-ingest-flows';
 import { draftText, todayUtc, type DraftWho } from './plan-write';
+import { shellQuote } from './review-pack';
+import { writeRunFiles } from './run-files';
+import type { RefreshItem } from './spec-refresh-plan';
+import { PROPOSALS_FILE, proposalsFileOf, proposalsText } from './spec-refresh-write';
 import {
   DESTRUCTIVE_WITH_ACCESS,
   OFF_ORIGIN_ERROR,
@@ -117,13 +122,43 @@ export async function draftNewRoutes(opts: {
   );
   if (made.length > 0) await mkdir(join(opts.runDir, 'drafts'), { recursive: true });
   const day = todayUtc();
+  const specsDir = resolve(opts.config.root, opts.config.specsDir);
+  const items: RefreshItem[] = [];
   for (const { route, draft } of made) {
     const name = specFileName(route, taken);
     taken.add(name);
-    const text = runDraftText(opts.baseURL, route, draft, day, { model: opts.config.model.planner });
+    // the flows the model drafted are not in the file a user copies: every flow change is a proposal (D372)
+    const text = runDraftText(opts.baseURL, route, { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } }, day, { model: opts.config.model.planner });
     await writeFile(join(opts.runDir, 'drafts', name), text);
     drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
     texts[`drafts/${name}`] = text;
+    const flows = draft.frontmatter.flows;
+    if (flows.length === 0) continue;
+    // against the spec as it will be read once the file is copied into the specs folder under this name
+    const spec = parseSpec(text, join(specsDir, name), specsDir).spec;
+    items.push({
+      specId: spec.id,
+      relFile: `drafts/${name}`,
+      status: 'draft',
+      outcome: 'propose',
+      why: 'flows',
+      base: specFingerprint(spec),
+      changes: [{ field: 'flows', before: [], after: flows }],
+      patch: { flows },
+    });
+  }
+  if (items.length > 0) {
+    const file = proposalsFileOf('plan', { at: day, model: opts.config.model.planner }, items);
+    const { all, taken, leftOut } = fitProposals([], file.proposals);
+    const written = await writeRunFiles(opts.runDir, '', [[PROPOSALS_FILE, proposalsText({ ...file, proposals: all })]]);
+    if (!written.ok) {
+      warnings.push(`the flows the model drafted for the new routes could not be kept: ${written.message}`);
+    } else {
+      for (const proposal of taken) {
+        warnings.push(`${proposal.relFile}: the flows the model drafted are a proposal and not in the draft: copy the draft into the specs folder, then show them with: smokejumper spec proposals ${shellQuote(opts.runDir)}`);
+      }
+      if (leftOut.length > 0) warnings.push(leftOutLine(leftOut, 'not kept').replace(/^warning: /, ''));
+    }
   }
   return { drafts, texts, warnings };
 }

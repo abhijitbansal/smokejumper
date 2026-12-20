@@ -9,6 +9,7 @@ import { firstLine, plainLine, redactTyped } from '../text';
 import type { Crawled } from './page-data';
 import { distinctRequests, parseRouteArg, parseRoutesFile, planSetup, routeCovered, routeOf, specsCoveringRequest, visitPages, type PlanFlags, type RouteRequest } from './plan-pages';
 import { runPlanIngest } from './plan-ingest';
+import { proposeFlows } from './plan-ingest-flows';
 import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
 import { runHost, runNameFrom } from './run-name';
@@ -32,7 +33,7 @@ export interface PlanOptions extends PlanFlags {
   refresh?: boolean;
   /** with --refresh: only the specs that carry one of these tags (repeatable, D334) */
   tag?: string[];
-  /** write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows) */
+  /** write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml; no draft has a flow, the flows are proposals, D372) */
   format?: DraftFormat;
 }
 
@@ -201,11 +202,18 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
       })),
     );
 
+    // The flows the model drafted are not written into a draft: every flow change is a proposal (D372), because a flow is a step a later run
+    // performs and the model read page text that may steer it. They go to spec-proposals.json of the run folder made above.
+    const planned = drafts.map(({ page, draft }) => ({
+      route: routeOf(page),
+      draft: { ...draft, frontmatter: { ...draft.frontmatter, flows: [] } },
+      flows: draft.frontmatter.flows,
+    }));
     const written = await writeDrafts({
       specsDir,
       root: config.root,
       baseURL,
-      drafts: drafts.map(({ page, draft }) => ({ route: routeOf(page), draft })),
+      drafts: planned.map(({ route, draft }) => ({ route, draft })),
       who: { model: config.model.planner }, // a skeleton names nobody; a model draft names the planner model it called
       day: todayUtc(),
       ...(options.format !== undefined ? { format: options.format } : {}),
@@ -217,7 +225,17 @@ export async function runPlan(routes: string[], options: PlanOptions, callerIo: 
     );
     for (const w of written) io.err(`  ${draftLabel(w)}  ${redactText(w.route)}\n`);
     if (client) io.err(`  model calls: ${client.calls}, cost $${client.spentUsd.toFixed(4)}\n`);
-    return 0;
+    if (llmLogDir === '' || !planned.some((p) => p.flows.length > 0)) return 0;
+    return proposeFlows({
+      specsDir,
+      root: config.root,
+      todo: planned,
+      written,
+      stamp: { at: todayUtc(), model: config.model.planner },
+      target: { ok: true, runDir: llmLogDir, earlier: null },
+      left: 'not kept: plan the routes again in smaller groups',
+      io,
+    });
   });
 }
 
@@ -236,7 +254,7 @@ export function register(program: Command, io: Io, setCode: (code: number) => vo
     .option('--tag <tag>', 'with --refresh: only the specs that carry this tag (repeat it for more: any of them)', collectTag)
     .option('--run-id <name>', 'with --pack or --refresh: file the pack run under <runsDir>/<name>/ (also SMOKEJUMPER_RUN_ID)')
     .addOption(
-      new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml, and .md for a draft with flows)').choices([
+      new Option('--format <format>', 'write every draft as a .md file or as an entry of specs.yaml (default: specs.yaml); a draft has no flow, its flows are a proposal').choices([
         'md',
         'yaml',
       ]),
