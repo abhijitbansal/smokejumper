@@ -1,9 +1,10 @@
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadSpecs, readMarks } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import type { PlanPack } from '../src/commands/plan-answer';
+import { proposeFlows } from '../src/commands/plan-ingest-flows';
 import { runCli } from '../src/program';
 import { fakeIo } from './fake-io';
 
@@ -192,6 +193,103 @@ describe('plan --ingest', () => {
       expect(r.stderr).toBe(`error: ${PROPOSALS} of this run already holds proposals of claude-code, 2026-12-18; accept or delete them, then ingest again\n`);
       expect(await readFile(join(runDirOf(p), PROPOSALS), 'utf8')).toBe(before);
       expect(await readFile(join(p.specsDir, 'specs.yaml'), 'utf8')).not.toContain('/pricing');
+    });
+
+    // m10 of the re-review: ProposalsFileSchema holds at most MAX_SPEC_UPDATES (200) proposals. A file over it was written, exit 0,
+    // and then neither `spec proposals` nor the next ingest could read it.
+    // each row writes and reads back 200 draft specs (about 7 s): the limit is the schema's, so the rows cannot be smaller
+    describe('a run that would hold more than 200 proposals', () => {
+      const routesOf = (n: number): string[] => Array.from({ length: n }, (_, i) => `/r${String(i).padStart(3, '0')}`);
+      const withFlow = (routes: string[]) => routes.map((route) => draft(route, { flows: [FLOW] }));
+
+      it('holds exactly 200 and says nothing about a limit (boundary, control)', async () => {
+        const p = await packed({}, routesOf(200));
+        const r = await ingest(p, answerOf(withFlow(routesOf(200))));
+        expect(r.code).toBe(0);
+        expect(r.stderr).not.toContain('left out');
+        expect((await proposalsOf(p)).proposals).toHaveLength(200);
+        const listed = await cli(p, ['spec', 'proposals', runDirOf(p), '--json']);
+        expect(listed.code).toBe(0);
+        expect((JSON.parse(listed.stdout) as { proposals: unknown[] }).proposals).toHaveLength(200);
+      });
+
+      it('keeps 200, leaves the 201st out and names it, so spec proposals can still read the file', async () => {
+        const p = await packed({}, routesOf(201));
+        const r = await ingest(p, answerOf(withFlow(routesOf(201))));
+        expect(r.code).toBe(0);
+        expect(r.stderr).toContain(`warning: ${PROPOSALS} holds at most 200 proposals; the flows of 1 draft were left out (spec r200): they are only in the answer file\n`);
+        const ids = (await proposalsOf(p)).proposals.map((x) => x.specId);
+        expect(ids).toHaveLength(200);
+        expect(ids).not.toContain('r200');
+        expect(ids[0]).toBe('r000');
+        // the 201st draft itself is written, without its flow
+        expect((await loadSpecs(p.specsDir, p.cwd)).specs.find((s) => s.id === 'r200')?.frontmatter.flows).toEqual([]);
+        const listed = await cli(p, ['spec', 'proposals', runDirOf(p), '--json']);
+        expect(listed.code).toBe(0);
+        expect((JSON.parse(listed.stdout) as { proposals: unknown[] }).proposals).toHaveLength(200);
+      });
+
+      it('counts the proposals of an earlier answer: a second answer that does not fit is left out and the file stays readable', async () => {
+        const p = await packed({ packedAt: '2026-12-18T10:00:00Z' }, routesOf(201));
+        expect((await ingest(p, answerOf(withFlow(routesOf(200))))).code).toBe(0);
+        const second = await ingest(p, answerOf(withFlow(['/r200'])));
+        expect(second.code).toBe(0);
+        expect(second.stderr).toContain(`warning: ${PROPOSALS} holds at most 200 proposals; the flows of 1 draft were left out (spec r200)`);
+        expect(second.stderr).not.toContain('spec r200: proposal');
+        expect((await proposalsOf(p)).proposals).toHaveLength(200);
+        expect((await cli(p, ['spec', 'proposals', runDirOf(p), '--json'])).code).toBe(0);
+      });
+    });
+
+    // m11: the lines said "show it with: spec proposals" before the file was written, and named proposals that did not exist
+    describe('the proposal lines are printed after the file is written (m11)', () => {
+      const canChmod = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+      it.skipIf(!canChmod)('prints no proposal line when the file cannot be written, and exits 2', async () => {
+        const p = await packed({}, ['/contact']);
+        const run = runDirOf(p);
+        await chmod(run, 0o555);
+        try {
+          const r = await ingest(p, answerOf([draft('/contact', { flows: [FLOW] })]));
+          expect(r.code).toBe(2);
+          expect(r.stderr).not.toContain('proposal (flows)');
+          expect(r.stderr).toContain(`error: cannot write ${PROPOSALS}`);
+          expect(r.stderr).toContain('the drafts were written without their flows, which are only in the answer file');
+        } finally {
+          await chmod(run, 0o755);
+        }
+        // control: the same answer in a folder that can be written prints the line
+        const q = await packed({}, ['/contact']);
+        const ok = await ingest(q, answerOf([draft('/contact', { flows: [FLOW] })]));
+        expect(ok.code).toBe(0);
+        expect(ok.stderr).toContain('spec contact: proposal (flows)');
+      });
+
+      // the id of a draft that cannot be read back is `ghost`: its flows have no proposal, the readable one still has
+      it('writes the proposals of the drafts it could read, then names the one it could not, exit 2', async () => {
+        const p = await packed({}, ['/contact']);
+        const f = fakeIo(p.cwd);
+        await ingest(p, answerOf([draft('/contact')]));
+        const code = await proposeFlows({
+          specsDir: p.specsDir,
+          root: p.cwd,
+          todo: [{ flows: [FLOW] }, { flows: [FLOW] }],
+          written: [
+            { file: 'smokejumper/specs/specs.yaml', route: '/contact', id: 'contact', format: 'yaml' },
+            { file: 'smokejumper/specs/specs.yaml', route: '/ghost', id: 'ghost', format: 'yaml' },
+          ],
+          stamp: { at: '2026-12-18', harness: 'claude-code' },
+          target: { ok: true, runDir: runDirOf(p), earlier: null },
+          left: 'only in the answer file',
+          io: f.io,
+        });
+        expect(code).toBe(2);
+        expect((await proposalsOf(p)).proposals.map((x) => x.specId)).toEqual(['contact']);
+        const lines = f.stderr().split('\n');
+        expect(lines.findIndex((l) => l.startsWith('spec contact: proposal (flows)'))).toBe(0);
+        expect(f.stderr()).toContain('error: the draft of ghost was written but could not be read back, so its flows have no proposal');
+        expect(f.stderr()).not.toContain('spec ghost: proposal');
+      });
     });
 
     it('refuses an answer with a flow that is not in <run>/plan/, since the proposals need the run folder, and writes nothing', async () => {

@@ -1,9 +1,10 @@
 import { basename, dirname, join } from 'node:path';
 import { loadSpecs, specFingerprint, type Flow } from '@smokejumper/spec';
 import type { Io } from '../io';
-import { plainLine } from '../text';
+import { firstLine, plainLine } from '../text';
 import { shellQuote } from './review-pack';
 import { folderAmong, usageError, writeRunFiles } from './run-files';
+import { MAX_SPEC_UPDATES } from './spec-refresh-answer';
 import type { RefreshItem, RefreshStamp } from './spec-refresh-plan';
 import { PROPOSALS_FILE, proposalsFileOf, proposalsText, readProposals, type SpecProposalsFile } from './spec-refresh-write';
 import type { WrittenDraft } from './plan-write';
@@ -49,11 +50,16 @@ export async function flowsTarget(answerFile: string, stamp: RefreshStamp): Prom
   return { ok: true, runDir, earlier: read };
 }
 
+const MAX_LEFT_OUT_NAMED = 5;
+
 /**
  * Proposes the flows of the drafts just written: one proposal per draft that had flows, against the spec as `loadSpecs` reads it now
- * (its id, which a taken name may have changed, and its fingerprint are those of the file). Prints one line per proposal on stderr,
- * in the words of the refresh ingest, then writes the file. Returns the exit code: 0, or 2 with the drafts already written and
- * their flows only in the answer file.
+ * (its id, which a taken name may have changed, and its fingerprint are those of the file). The file holds at most
+ * `MAX_SPEC_UPDATES` proposals, counting those of an earlier answer: the ones that do not fit are left out and named (the file
+ * would not pass its own schema, and `spec proposals` could not read it). The file is written first; only when that worked is one
+ * line printed per proposal on stderr, in the words of the refresh ingest, then the left-out line. `left` says where the flows
+ * of a draft without a proposal are (`only in the answer file`). Returns the exit code: 0, or 2 with the drafts already written
+ * and the readable proposals in the file (a draft that could not be read back is named), or with no proposal written.
  */
 export async function proposeFlows(input: {
   specsDir: string;
@@ -62,9 +68,10 @@ export async function proposeFlows(input: {
   written: readonly WrittenDraft[];
   stamp: RefreshStamp;
   target: Extract<FlowsTarget, { ok: true }>;
+  left: string;
   io: Io;
 }): Promise<number> {
-  const { io, stamp, target } = input;
+  const { io, stamp, target, left } = input;
   const specs = new Map((await loadSpecs(input.specsDir, input.root)).specs.map((s) => [s.id, s]));
   const items: RefreshItem[] = [];
   const unread: string[] = [];
@@ -87,18 +94,36 @@ export async function proposeFlows(input: {
       patch: { flows },
     });
   });
-  for (const item of items) {
+  const fresh = proposalsFileOf('plan', stamp, items);
+  const added = new Set(fresh.proposals.map((p) => p.specId));
+  const earlier = (target.earlier?.proposals ?? []).filter((p) => !added.has(p.specId));
+  const room = Math.max(0, MAX_SPEC_UPDATES - earlier.length);
+  const taken = fresh.proposals.slice(0, room);
+  const leftOut = fresh.proposals.slice(room).map((p) => p.specId);
+  const lost = `the drafts were written without their flows, which are ${left}`;
+  if (taken.length > 0) {
+    const proposals = [...earlier, ...taken].sort((a, b) => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : 0));
+    try {
+      const written = await writeRunFiles(target.runDir, '', [[PROPOSALS_FILE, proposalsText({ ...fresh, proposals })]]);
+      if (!written.ok) return usageError(io, `${written.message}; ${lost}`);
+    } catch (e) {
+      return usageError(io, `cannot write ${PROPOSALS_FILE} in ${plainLine(target.runDir)}: ${plainLine(firstLine((e as Error).message))}; ${lost}`);
+    }
+  }
+  for (const proposal of taken) {
     io.err(
-      `spec ${plainLine(item.specId)}: proposal (flows): the flows of a first draft are a proposal and not in the spec: a flow is a step a later run performs, and a change to flows always needs your yes; show it with: smokejumper spec proposals ${shellQuote(target.runDir)}\n`,
+      `spec ${plainLine(proposal.specId)}: proposal (flows): the flows of a first draft are a proposal and not in the spec: a flow is a step a later run performs, and a change to flows always needs your yes; show it with: smokejumper spec proposals ${shellQuote(target.runDir)}\n`,
+    );
+  }
+  if (leftOut.length > 0) {
+    const named = leftOut.slice(0, MAX_LEFT_OUT_NAMED).map(plainLine).join(', ');
+    const more = leftOut.length - MAX_LEFT_OUT_NAMED;
+    io.err(
+      `warning: ${PROPOSALS_FILE} holds at most ${MAX_SPEC_UPDATES} proposals; the flows of ${leftOut.length} ${leftOut.length === 1 ? 'draft were' : 'drafts were'} left out (spec ${named}${more > 0 ? `, and ${more} more` : ''}): they are ${left}\n`,
     );
   }
   if (unread.length > 0) {
-    return usageError(io, `the draft of ${unread.map(plainLine).join(', ')} was written but could not be read back, so its flows have no proposal; the flows are in the answer file`);
+    return usageError(io, `the draft of ${unread.map(plainLine).join(', ')} was written but could not be read back, so its flows have no proposal; they are ${left}`);
   }
-  const fresh = proposalsFileOf('plan', stamp, items);
-  const added = new Set(fresh.proposals.map((p) => p.specId));
-  const proposals = [...(target.earlier?.proposals ?? []).filter((p) => !added.has(p.specId)), ...fresh.proposals].sort((a, b) => (a.specId < b.specId ? -1 : a.specId > b.specId ? 1 : 0));
-  const written = await writeRunFiles(target.runDir, '', [[PROPOSALS_FILE, proposalsText({ ...fresh, proposals })]]);
-  if (!written.ok) return usageError(io, `${written.message}; the drafts were written without their flows, which are in the answer file`);
   return 0;
 }
