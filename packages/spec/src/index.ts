@@ -40,6 +40,7 @@ export {
   matchesRequestPattern,
   matchesTextPattern,
   matchesPathGlobs,
+  pathGlobMatcher,
   matchesExcludeGlobs,
   BLANKET_REASON,
   type ParsedRequestPattern,

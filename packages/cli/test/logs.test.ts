@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { register as registerLogs } from '../src/commands/logs';
 import { logLine, type LogEvent } from '../src/log/events';
+import { orderPasses } from '../src/log/read';
 import { runCli } from '../src/program';
 import { fakeIo, programWith } from './fake-io';
 
@@ -544,21 +545,149 @@ describe('smokejumper logs holds its output and its time to the size of the log,
     expect((JSON.parse(r.out) as { warnings: unknown[] }).warnings).toHaveLength(1);
   });
 
-  it('--route does not match a route longer than 2048 characters, and matches one of exactly 2048', async () => {
-    const at2048 = `/${'a'.repeat(2047)}`;
+  it('--route does not match a route longer than 500 characters (the longest the writer writes), and matches one of exactly 500', async () => {
+    const at500 = `/${'a'.repeat(499)}`;
     const { dir } = await logFolder({
-      [SHOW_ID]: [raw(0, START), raw(1, { ...passEnd('/x', 375, 5), route: at2048 }), raw(2, { ...passEnd('/x', 375, 5), route: `${at2048}a` }), raw(3, passEnd('/short', 375, 5))],
+      [SHOW_ID]: [raw(0, START), raw(1, { ...passEnd('/x', 375, 5), route: at500 }), raw(2, { ...passEnd('/x', 375, 5), route: `${at500}a` }), raw(3, passEnd('/short', 375, 5))],
     });
     const routeLengths = async (glob: string): Promise<number[]> => {
       const r = await runLogs(['show', '--json', '--route', glob], dir);
       return (JSON.parse(r.out) as { passes: Array<{ route: string }> }).passes.map((p) => p.route.length);
     };
-    expect(await routeLengths('/**')).toEqual([2048, 6]);
+    expect(await routeLengths('/**')).toEqual([500, 6]);
     // control: without the flag all three passes are there
     const all = await runLogs(['show', '--json'], dir);
     expect((JSON.parse(all.out) as { passes: unknown[] }).passes).toHaveLength(3);
   });
+
+  describe('--route is a glob the matcher can answer in bounded time (exit 2 before any log is read)', () => {
+    const REFUSED = (glob: string): string => `error: --route allows at most 2 runs of * (** is one run) and none of ( ) { } (got "${glob}")\n`;
+    // each shape was measured on a route of a hundred characters or fewer to take seconds to hours: stars that can each give back, groups, alternations
+    it.each([
+      ['three runs of **', '/**a**a**b'],
+      ['one ** and three single *', '/**/a*a*a*b'],
+      ['three single * with ?', '/?*?*?*c'],
+      ['an extglob that repeats', '*(a*)b'],
+      ['a group that repeats', '(a|aa)+b'],
+      ['braces that repeat', '{a,aa}{a,aa}{a,aa}b'],
+    ])('refuses %s: %s', async (_name, glob) => {
+      const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+      const r = await runLogs(['show', '--route', glob], dir);
+      expect(r.code).toBe(2);
+      expect(r.out).toBe('');
+      expect(r.err).toBe(REFUSED(glob));
+    });
+
+    it('refuses a glob over 200 characters', async () => {
+      const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+      const r = await runLogs(['show', '--route', `/${'a'.repeat(200)}`], dir);
+      expect(r.code).toBe(2);
+      expect(r.err).toBe('error: --route must be at most 200 characters (got 201)\n');
+    });
+
+    it('is read before the log folder is looked at, as every flag is', async () => {
+      const root = await makeTempDir('sj-logs-');
+      const r = await runLogs(['show', '--route', '/**a**a**b'], join(root, 'not-there'));
+      expect(r.code).toBe(2);
+      expect(r.err).toBe(REFUSED('/**a**a**b'));
+    });
+
+    it('prints the glob as plain text in the refusal', async () => {
+      const { dir } = await logFolder({ [SHOW_ID]: SHOW_LINES });
+      const r = await runLogs(['show', '--route', '(\u001b[31m\u009b\u202e'], dir);
+      expect(r.code).toBe(2);
+      expect(r.err).not.toMatch(/[\u001b\u007f-\u009f\u202a-\u202e\u2066-\u2069]/);
+    });
+
+    it('still filters with a glob of two runs of * (the control of the refusals), over many long routes', async () => {
+      const long = `/${'a'.repeat(499)}`;
+      const rows = Array.from({ length: 300 }, (_, i) => raw(i + 1, { ...passEnd('/x', 375, 5), route: long }));
+      const { dir } = await logFolder({ [SHOW_ID]: [raw(0, START), ...rows, raw(400, passEnd('/p/1', 375, 5))] });
+      const routes = async (glob: string): Promise<string[]> => {
+        const r = await runLogs(['show', '--json', '--route', glob], dir);
+        expect(r.code).toBe(0);
+        return (JSON.parse(r.out) as { passes: Array<{ route: string }> }).passes.map((p) => p.route);
+      };
+      // two runs, a literal that is in every long route and a letter that is in none: all of the work, no match
+      expect(await routes('/*a*b')).toEqual([]);
+      expect(await routes('**/p/*')).toEqual(['/p/1']);
+      expect(await routes('/**a*')).toHaveLength(300);
+    });
+
+    it('orderPasses itself refuses such a glob, so a caller that skipped the check cannot hang', () => {
+      expect(() => orderPasses([{ event: 'pass-end', route: '/a' }], { route: '/**a**a**b' })).toThrow(/--route allows at most 2 runs/);
+    });
+  });
 });
+
+describe('smokejumper logs writes a table in pieces and keeps the columns of a number a number', () => {
+  const WIDE = 'w'.repeat(300);
+
+  /** runLogs, also recording the length of each piece written to stdout */
+  async function runLogsChunks(args: string[], dir: string) {
+    const f = fakeIo(process.cwd(), { SMOKEJUMPER_LOG_DIR: dir });
+    const pieces: number[] = [];
+    const io = {
+      ...f.io,
+      out: (t: string): void => {
+        pieces.push(t.length);
+        f.io.out(t);
+      },
+    };
+    const code = await programWith(registerLogs, io).run(['logs', ...args]);
+    return { code, out: f.stdout(), err: f.stderr(), pieces };
+  }
+
+  it('a row with a 300-character value in every column, among 20000 empty rows, makes no row wider than the cells and no piece larger than 200 KB', async () => {
+    const wide = `${JSON.stringify({ log: 'smokejumper', v: 1, t: '2026-12-19T22:15:01.000Z', event: 'pass-end', route: `/${WIDE}`, width: WIDE, kind: WIDE, findings: WIDE, ms: 5 })}\n`;
+    const rows = 20_000;
+    const { dir } = await logFolder({ [SHOW_ID]: [wide, '{"event":"pass-end"}\n'.repeat(rows)] });
+    const r = await runLogsChunks(['show'], dir);
+    expect(r.code).toBe(0);
+    expect(r.err).toBe('');
+    // the wide row: the route is cut at 200, the kind at 16, a width and a finding count that are not numbers are `-`
+    expect(r.out).toContain(`22:15:01  /${'w'.repeat(198)}…  -${' '.repeat(4)}  ${'w'.repeat(15)}…  -${' '.repeat(7)}  0.0s\n`);
+    // each of the 20001 rows is 8 + 200 + 5 + 16 + 8 + a duration, joined by five gaps of two: under 260 characters
+    expect(r.out.length).toBeLessThan((rows + 1) * 260);
+    expect(r.pieces.reduce((widest, n) => Math.max(widest, n), 0)).toBeLessThan(200_000);
+    expect(r.pieces.length).toBeGreaterThan(10);
+  });
+
+  it('a width and a finding count that are text print as - and a number prints as it is', async () => {
+    const { dir } = await logFolder({
+      [SHOW_ID]: [
+        raw0(1, { ...passEnd('/a', 375, 5), width: '375', findings: '3' }),
+        raw0(2, passEnd('/b', 1440, 5, { findings: 2 })),
+      ],
+    });
+    const r = await runLogs(['show'], dir);
+    const rows = r.out.split('\n').filter((l) => /^\d\d:\d\d:\d\d /.test(l));
+    expect(rows).toEqual([
+      '22:15:01  /a     -      page  -         0.0s',
+      '22:15:02  /b     1440   page  2         0.0s',
+    ]);
+  });
+
+  it('list and show print the same text when written in pieces (a list of 1200 logs crosses a piece)', async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 1200 }, (_, i) => [`20261219-${String(1000000 + i).slice(1)}-0001`, [raw0(0, { ...START, command: 'run' }), raw0(1, { event: 'end', exitCode: 0, ms: 800, passes: 1 })]]),
+    );
+    const { dir } = await logFolder(files);
+    const r = await runLogsChunks(['list', '--limit', '1000'], dir);
+    expect(r.code).toBe(0);
+    const rows = r.out.split('\n');
+    expect(rows).toHaveLength(1002);
+    expect(rows[0]).toBe('ID                    STARTED           COMMAND  EXIT  TIME  PASSES  TARGET');
+    expect(rows[1]).toBe('20261219-001199-0001  2026-12-19 22:15  run      0     0.8s  1       -');
+    expect(rows[1000]).toBe('20261219-000200-0001  2026-12-19 22:15  run      0     0.8s  1       -');
+    expect(r.pieces.length).toBeGreaterThan(2);
+  });
+});
+
+/** a log line written by hand, as `raw` of the describe above (logLine cuts texts, and a log that was edited is not cut) */
+function raw0(at: number, event: Record<string, unknown>): string {
+  return `${JSON.stringify({ log: 'smokejumper', v: 1, t: new Date(T0 + at * 1000).toISOString(), ...event })}\n`;
+}
 
 describe('smokejumper logs through the program', () => {
   it('an unknown flag exits 2 and lists the accepted options', async () => {

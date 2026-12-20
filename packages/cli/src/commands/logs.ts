@@ -3,7 +3,7 @@ import { RUN_ID_PATTERN } from '@smokejumper/core';
 import type { Command } from 'commander';
 import type { Io } from '../io';
 import { checkLogDir, logDirFor } from '../log/dir';
-import { listLogs, logFileOf, logIds, LogRefused, orderPasses, readLog, type LogRecord, type LogSummary, type PassSort } from '../log/read';
+import { listLogs, logFileOf, logIds, LogRefused, orderPasses, readLog, routeGlobProblem, type LogRecord, type LogSummary, type PassSort } from '../log/read';
 import { jsonText, plainLine } from '../text';
 import { guarded, type GlobalOptions } from './shared';
 
@@ -36,11 +36,18 @@ function parseCount(value: string): number | null {
 /** The most characters a table cell shows. A column is as wide as its widest cell, so a cell that a log makes long would make every row long. */
 const MAX_CELL = 200;
 
-/** A value from a log as one line of plain text, `-` when the log does not hold it, cut to `MAX_CELL` characters ending in `…`. A log is data: nothing in it reaches a terminal as it is. */
-function cell(value: unknown): string {
-  if (typeof value === 'string') return plainLine(value.length > MAX_CELL ? `${value.slice(0, MAX_CELL - 1)}…` : value);
-  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  return '-';
+/** The most characters the KIND column shows (`page` and `flows` are what the writer writes). */
+const MAX_KIND = 16;
+
+/** A text value from a log as one line of plain text, `-` when the log holds no text there, cut to `max` characters ending in `…`. A log is data: nothing in it reaches a terminal as it is. */
+function cell(value: unknown, max = MAX_CELL): string {
+  if (typeof value !== 'string') return '-';
+  return plainLine(value.length > max ? `${value.slice(0, max - 1)}…` : value);
+}
+
+/** A number column from a log: the number, `-` for anything else. A column of numbers is as wide as its longest number, never as its longest string. */
+function num(value: unknown): string {
+  return typeof value === 'number' && Number.isFinite(value) ? String(value) : '-';
 }
 
 /** `0.8s` under a minute, `1m 12s` from a minute on. */
@@ -57,19 +64,31 @@ function clock(iso: unknown, from: number, to: number): string {
   return Number.isFinite(ms) ? new Date(ms).toISOString().slice(from, to) : '-';
 }
 
-function renderTable(head: string[], rows: string[][]): string {
-  const all = [head, ...rows];
-  // a loop: `Math.max(...rows)` passes one argument per row and throws for a few hundred thousand rows
-  const widths = head.map((_, i) => all.reduce((widest, row) => Math.max(widest, row[i]?.length ?? 0), 0));
-  return all.map((row) => row.map((text, i) => (i === row.length - 1 ? text : text.padEnd(widths[i] ?? 0))).join('  ')).join('\n') + '\n';
+/** The rows a table writes in one piece. A table of 800,000 rows is never one string: it would pass the string limit of the runtime. */
+const ROWS_PER_PIECE = 500;
+
+/**
+ * Writes a table of `items` to `io.out`: the head, then the rows in pieces of `ROWS_PER_PIECE`. The cells of a row are made by `cells`
+ * twice (once to find the widths, once to write the row), so no list of rows is held. A loop finds the widths:
+ * `Math.max(...rows)` passes one argument per row and throws for a few hundred thousand rows.
+ */
+function writeTable<T>(io: Io, head: string[], items: readonly T[], cells: (item: T) => string[]): void {
+  const widths = head.map((h) => h.length);
+  for (const item of items) {
+    cells(item).forEach((text, i) => {
+      widths[i] = Math.max(widths[i] ?? 0, text.length);
+    });
+  }
+  const line = (row: string[]): string => row.map((text, i) => (i === row.length - 1 ? text : text.padEnd(widths[i] ?? 0))).join('  ');
+  io.out(`${line(head)}\n`);
+  for (let from = 0; from < items.length; from += ROWS_PER_PIECE) {
+    io.out(`${items.slice(from, from + ROWS_PER_PIECE).map((item) => line(cells(item))).join('\n')}\n`);
+  }
 }
 
-function logTable(logs: readonly LogSummary[]): string {
+function writeLogTable(io: Io, logs: readonly LogSummary[]): void {
   const startedAt = (log: LogSummary): string => (log.startedAt === null ? '-' : `${clock(log.startedAt, 0, 10)} ${clock(log.startedAt, 11, 16)}`);
-  return renderTable(
-    LIST_HEAD,
-    logs.map((l) => [l.id, startedAt(l), cell(l.command), cell(l.exitCode), l.durationMs === null ? '-' : duration(l.durationMs), cell(l.passes), cell(l.baseURL)]),
-  );
+  writeTable(io, LIST_HEAD, logs, (l) => [l.id, startedAt(l), cell(l.command), num(l.exitCode), l.durationMs === null ? '-' : duration(l.durationMs), num(l.passes), cell(l.baseURL)]);
 }
 
 /** The log folder, or null after the exit-2 line was printed. */
@@ -125,7 +144,7 @@ export function runLogsList(options: LogsListOptions, io: Io): Promise<number> {
     }
     if (listed.logs.length === 0) io.err(`no logs found in ${plainLine(dir)}\n`);
     if (options.json) io.out(`${jsonText({ logDir: dir, logs: listed.logs })}\n`);
-    else if (listed.logs.length > 0) io.out(logTable(listed.logs));
+    else if (listed.logs.length > 0) writeLogTable(io, listed.logs);
     return 0;
   });
 }
@@ -145,6 +164,10 @@ function showFlags(options: LogsShowOptions): { sort?: PassSort; slowest?: numbe
     if (!SORTS.includes(options.sort as PassSort)) return `--sort must be one of ${SORTS.join(', ')} (got "${plainLine(options.sort)}")`;
     sort = options.sort as PassSort;
   }
+  if (options.route !== undefined) {
+    const problem = routeGlobProblem(options.route);
+    if (problem !== null) return plainLine(problem);
+  }
   let slowest: number | undefined;
   if (options.slowest !== undefined) {
     const parsed = parseCount(options.slowest);
@@ -155,23 +178,26 @@ function showFlags(options: LogsShowOptions): { sort?: PassSort; slowest?: numbe
   return { ...(sort === undefined ? {} : { sort }), ...(slowest === undefined ? {} : { slowest }) };
 }
 
-function passTable(passes: readonly LogRecord[]): string {
-  return renderTable(
-    SHOW_HEAD,
-    passes.map((p) => [clock(p['t'], 11, 19), cell(p['route']), cell(p['width']), cell(p['kind']), cell(p['findings']), p['outcome'] === 'skipped' ? 'skipped' : duration(p['ms'])]),
-  );
-}
-
-function showText(id: string, file: string, log: ReturnType<typeof readLog>, passes: readonly LogRecord[]): string {
+/** The text of `show` written to `io.out` in pieces: four head lines, the table, and the count of warnings and errors. */
+function writeShowText(io: Io, id: string, file: string, log: ReturnType<typeof readLog>, passes: readonly LogRecord[]): void {
   const end = log.end ?? {};
   const run = log.run ?? {};
   const head = [
-    `log: ${id} (${cell(log.start?.['command'])}, exit ${cell(end['exitCode'])}, ${duration(end['ms'])})`,
+    `log: ${id} (${cell(log.start?.['command'])}, exit ${num(end['exitCode'])}, ${duration(end['ms'])})`,
     `tool: smokejumper ${cell(log.start?.['tool'])}`,
     `run: ${cell(run['runRef'])} (${cell(run['baseURL'])})`,
     `file: ${plainLine(file)}`,
   ];
-  return `${head.join('\n')}\n\n${passTable(passes)}\n${log.warnings.length} warnings, ${log.errors.length} errors (--json lists them)\n`;
+  io.out(`${head.join('\n')}\n\n`);
+  writeTable(io, SHOW_HEAD, passes, (p) => [
+    clock(p['t'], 11, 19),
+    cell(p['route']),
+    num(p['width']),
+    cell(p['kind'], MAX_KIND),
+    num(p['findings']),
+    p['outcome'] === 'skipped' ? 'skipped' : duration(p['ms']),
+  ]);
+  io.out(`\n${log.warnings.length} warnings, ${log.errors.length} errors (--json lists them)\n`);
 }
 
 export function runLogsShow(arg: string | undefined, options: LogsShowOptions, io: Io): Promise<number> {
@@ -209,7 +235,7 @@ export function runLogsShow(arg: string | undefined, options: LogsShowOptions, i
       if (options.json) {
         io.out(`${jsonText({ file, start: log.start, run: log.run, passes, findings: log.findings, warnings: log.warnings, errors: log.errors, result: log.result, end: log.end })}\n`);
       } else {
-        io.out(showText(id, file, log, passes));
+        writeShowText(io, id, file, log, passes);
       }
       return 0;
     } catch (e) {

@@ -1,8 +1,9 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { RUN_ID_PATTERN } from '@smokejumper/core';
-import { matchesPathGlobs } from '@smokejumper/spec';
+import { pathGlobMatcher } from '@smokejumper/spec';
 import { errorCode, isLogFileName } from './dir';
+import { MAX_LOG_TEXT } from './events';
 
 /** `show` refuses a file larger than this. */
 export const MAX_LOG_BYTES = 16 * 1024 * 1024;
@@ -12,8 +13,28 @@ export const LIST_HEAD_BYTES = 16 * 1024;
 export const LIST_TAIL_BYTES = 4 * 1024;
 /** The most levels a line may nest, the record itself being level 1. The writer makes two (`start.os`, `finding.viewports`); one more is room. */
 export const MAX_RECORD_DEPTH = 3;
-/** `--route` is not matched against a route longer than this: a glob with several `**` costs more than the square of the length of what it reads. */
-export const MAX_MATCHED_ROUTE = 2048;
+/** `--route` is not matched against a route longer than this, the longest the writer writes (`MAX_LOG_TEXT`): what matching costs grows with the square of the length. */
+export const MAX_MATCHED_ROUTE = MAX_LOG_TEXT;
+/** A `--route` glob is at most this long. */
+export const MAX_ROUTE_GLOB = 200;
+/** A `--route` glob has at most this many runs of `*` (`**` is one run). */
+export const MAX_ROUTE_STAR_RUNS = 2;
+
+/**
+ * Why a `--route` glob is not accepted, or null. picomatch turns a glob into a backtracking regular expression: each run of `*` can
+ * give characters back, so the cost of one match is about the length of the route to the power of the number of runs (measured:
+ * `/?*?*?*c` took 56 ms on a 500-character route, where `/*a*b` took 0.4 ms), and a group, an extglob or an alternation of braces
+ * can repeat, which costs time that doubles with each added character (measured: `*(a*)b` took 8.6 s on 32 characters). So the glob
+ * has at most two runs of `*`, no `(`, `)`, `{` or `}`, and at most `MAX_ROUTE_GLOB` characters. The text is for a line of stderr.
+ */
+export function routeGlobProblem(glob: string): string | null {
+  if (glob.length > MAX_ROUTE_GLOB) return `--route must be at most ${MAX_ROUTE_GLOB} characters (got ${glob.length})`;
+  const runs = glob.match(/\*+/g)?.length ?? 0;
+  if (runs > MAX_ROUTE_STAR_RUNS || /[(){}]/.test(glob)) {
+    return `--route allows at most ${MAX_ROUTE_STAR_RUNS} runs of * (** is one run) and none of ( ) { } (got "${glob}")`;
+  }
+  return null;
+}
 
 const LOG_SUFFIX = '.jsonl';
 const KNOWN_EVENTS = new Set(['start', 'run', 'round', 'pass-start', 'pass-end', 'finding', 'warning', 'error', 'result', 'truncated', 'end']);
@@ -315,17 +336,26 @@ const routeOf = (record: LogRecord): string => (typeof record['route'] === 'stri
 /**
  * The passes of a log by `route` glob (a pass whose route matches), then in the order of `sort` (`time` keeps the file order,
  * `duration` is longest first, `route` is by route, then width, then time), then cut to `slowest` when given (which is `duration`).
- * The sort is stable, so equal passes keep their file order.
+ * The sort is stable, so equal passes keep their file order. The glob is compiled once, is checked by `routeGlobProblem` (a glob it
+ * refuses throws a `TypeError`, so a caller that skipped the check cannot make the match run for hours) and is matched only against a
+ * route of at most `MAX_MATCHED_ROUTE` characters.
  */
 export function orderPasses(
   passes: readonly LogRecord[],
   options: { sort?: PassSort; route?: string; slowest?: number },
 ): LogRecord[] {
-  const matches = (p: LogRecord): boolean => {
-    const route = routeOf(p);
-    return route.length <= MAX_MATCHED_ROUTE && matchesPathGlobs([options.route as string], route);
-  };
-  const kept = options.route === undefined ? [...passes] : passes.filter(matches);
+  let kept: LogRecord[];
+  if (options.route === undefined) {
+    kept = [...passes];
+  } else {
+    const problem = routeGlobProblem(options.route);
+    if (problem !== null) throw new TypeError(problem);
+    const matches = pathGlobMatcher([options.route]);
+    kept = passes.filter((p) => {
+      const route = routeOf(p);
+      return route.length <= MAX_MATCHED_ROUTE && matches(route);
+    });
+  }
   const sort = options.slowest === undefined ? (options.sort ?? 'time') : 'duration';
   if (sort === 'duration') kept.sort((a, b) => numberOf(b['ms']) - numberOf(a['ms']));
   if (sort === 'route') {
