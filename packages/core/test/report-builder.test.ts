@@ -569,6 +569,12 @@ describe('the git state of the working tree a run read (D346)', () => {
     expect(StrictSchema.safeParse(report).success).toBe(true);
   });
 
+  it('writes the reason index-flags for a commit whose uncommitted state the index hides, and the strict schema keeps it', () => {
+    const report = build({ git: { commit: COMMIT, branch: 'main', dirty: null, changedFiles: null }, gitReason: 'index-flags' });
+    expect(report.run.gitReason).toBe('index-flags');
+    expect(StrictSchema.safeParse(report).success).toBe(true);
+  });
+
   it('writes a dirty count with no reason', () => {
     const report = build({ git: dirtyGit });
     expect(report.run.git).toEqual(dirtyGit);

@@ -400,8 +400,11 @@ export interface RunGit {
   dirty: boolean | null;
   changedFiles: number | null;
 }
-/** Why something about the git state is not known (`ReportMeta.gitReason`). */
-export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error'] as const;
+/**
+ * Why something about the git state is not known (`ReportMeta.gitReason`). `index-flags`: an entry of the index is marked
+ * assume-unchanged or skip-worktree and its file is there, so `status` cannot say whether the file was edited (D346 (3a)).
+ */
+export const GIT_REASONS = ['not-a-repo', 'no-git', 'no-commit', 'timeout', 'error', 'index-flags'] as const;
 export type GitReason = (typeof GIT_REASONS)[number];
 
 export interface ReportMeta {

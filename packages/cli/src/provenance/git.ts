@@ -1,7 +1,8 @@
 // What a run records of the git working tree it was started in (D346): the commit, the branch, and how many files are
 // not committed. The folder may be somebody else's repository, so git starts with no command from its config, no index
 // write, no pager and no transport; git is trusted, and so are the user's own global and system config.
-import { execFile, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { lstatSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { capText, type GitReason, type RunGit } from '@smokejumper/core';
@@ -128,10 +129,11 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   const inside = await call(['rev-parse', '--is-inside-work-tree']);
   if (inside.kind !== 'ok' || inside.stdout.trim() !== 'true') return nothing(reasonOfSilence(inside, 'not-a-repo') ?? 'not-a-repo');
 
-  const [head, branchCall, filters] = await Promise.all([
+  const [head, branchCall, filters, topCall] = await Promise.all([
     call(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']),
     call(['symbolic-ref', '--quiet', '--short', 'HEAD']),
     call(['config', '-z', '--name-only', '--get-regexp', '^filter\\..*\\.(clean|smudge|process|required)$']),
+    call(['rev-parse', '--show-toplevel']),
   ]);
   const noHead = reasonOfSilence(head, 'no-commit');
   if (noHead !== null || head.kind !== 'ok') return nothing(noHead ?? 'error');
@@ -152,37 +154,110 @@ export async function readRunGit(cwd: string, opts: ReadRunGitOptions): Promise<
   }
   const off = filterOffFlags(names);
   if (off === null) return unknown('error');
+  if (topCall.kind !== 'ok' || topCall.stdout.replace(/\n$/, '') === '') return unknown(reasonOfSilence(topCall, 'error') ?? 'error');
+  const top = topCall.stdout.replace(/\n$/, '');
 
   const ignored = (await Promise.all((opts.ignore ?? []).map((entry) => insidePath(cwd, entry)))).filter((p): p is string => p !== null);
-  const counted = await countUncommitted((args) => call(args, statusMs), off, ignored);
+  const counted = await countUncommitted(
+    (args) => call(args, statusMs),
+    () => scanIndexFlags(gitPath, cwd, env, top, statusMs),
+    off,
+    ignored,
+  );
   if (typeof counted !== 'number') return unknown(counted);
   return { git: { commit, branch, dirty: counted > 0, changedFiles: counted } };
+}
+
+type Scan = { kind: 'ok'; hidden: boolean } | { kind: 'timeout' } | { kind: 'no-git' } | { kind: 'failed'; code: unknown };
+
+/** The tag `ls-files -v` gives an entry that is skip-worktree (`S`), or assume-unchanged (the tag in lower case: `h`, `s`, `m`, ...). */
+const isFlaggedTag = (tag: number | undefined): boolean => tag === 0x53 || (tag !== undefined && tag >= 0x61 && tag <= 0x7a);
+
+/**
+ * Whether the index has an entry marked assume-unchanged or skip-worktree whose file is in the work tree: `status` does not look at
+ * such a file, so an edit of it reads as a clean tree (D346 (3a)). `ls-files -v -z` lists the whole index, so it is read as it comes
+ * and each record is looked at once, and not collected: a call may answer with 8 MiB, and an index of 200,000 files is more than that.
+ * A flagged entry whose file is gone is a sparse checkout, not a hidden edit. The path is the bytes git wrote, so a name that is not
+ * UTF-8 is still found. It stops at the first hidden file, and settles at its own timeout like every call.
+ */
+function scanIndexFlags(gitPath: string, cwd: string, env: Record<string, string | undefined>, top: string, timeoutMs: number): Promise<Scan> {
+  return new Promise((done) => {
+    let settled = false;
+    let rest: Buffer = Buffer.alloc(0);
+    const prefix = Buffer.from(`${top}/`);
+    const settle = (scan: Scan): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(scan);
+    };
+    const child = spawn(gitPath, [...GIT_GUARDS, 'ls-files', '-v', '-z', '--full-name', '--', ':/'], { cwd, env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      settle({ kind: 'timeout' });
+    }, timeoutMs);
+    /** `<tag> <path>`: true for a flagged entry whose file is there (any kind of file: a link is a file that is there) */
+    const hides = (record: Buffer): boolean => {
+      if (!isFlaggedTag(record[0]) || record[1] !== 0x20) return false;
+      try {
+        lstatSync(Buffer.concat([prefix, record.subarray(2)]));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (settled) return;
+      const data = rest.length === 0 ? chunk : Buffer.concat([rest, chunk]);
+      let start = 0;
+      for (let end = data.indexOf(0, start); end !== -1; end = data.indexOf(0, start)) {
+        if (hides(data.subarray(start, end))) {
+          child.kill('SIGKILL');
+          settle({ kind: 'ok', hidden: true });
+          return;
+        }
+        start = end + 1;
+      }
+      rest = Buffer.from(data.subarray(start));
+    });
+    child.on('error', (error) => settle((error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'no-git' } : { kind: 'failed', code: (error as NodeJS.ErrnoException).code }));
+    child.on('close', (code) => settle(code === 0 ? { kind: 'ok', hidden: false } : { kind: 'failed', code }));
+  });
 }
 
 /**
  * How many files are not committed, or why that is not known. The run's own files (`ignored`: the runs folder, the cache) are
  * left out, but only their untracked files: the cache is committed by design, and an edited cache entry changes what a run
  * replays. So one `status` counts everything outside the ignored paths, and a second, at the same time, counts the tracked
- * files inside them (`--untracked-files=no`).
+ * files inside them (`--untracked-files=no`). A third read, at the same time, looks for what the index hides from `status`
+ * (`scanIndexFlags`); a file it hides makes the answer `index-flags`, whatever the count is. Submodules are read with
+ * `--ignore-submodules=dirty`: the commit each one is at counts, and no git is started inside it (D346 (3b)).
  */
-async function countUncommitted(call: (args: string[]) => Promise<Call>, off: string[], ignored: string[]): Promise<number | GitReason> {
+async function countUncommitted(
+  call: (args: string[]) => Promise<Call>,
+  scan: () => Promise<Scan>,
+  off: string[],
+  ignored: string[],
+): Promise<number | GitReason> {
   const statusArgs = (untracked: 'normal' | 'no', pathspecs: string[]): string[] => [
     ...off,
     'status',
     '--porcelain=v1',
     '-z',
     `--untracked-files=${untracked}`,
-    '--ignore-submodules=all',
+    '--ignore-submodules=dirty',
     '--no-renames',
     '--',
     ...pathspecs,
   ];
-  const [outside, insideTracked] = await Promise.all([
+  const [outside, insideTracked, flags] = await Promise.all([
     call(statusArgs('normal', [':/', ...ignored.map((p) => `:(exclude,literal)${p}`)])),
     ignored.length === 0 ? Promise.resolve<Call>({ kind: 'ok', stdout: '' }) : call(statusArgs('no', ignored.map((p) => `:(literal)${p}`))),
+    scan(),
   ]);
-  if (outside.kind === 'timeout' || insideTracked.kind === 'timeout') return 'timeout';
-  if (outside.kind !== 'ok' || insideTracked.kind !== 'ok') return 'error';
+  if (outside.kind === 'timeout' || insideTracked.kind === 'timeout' || flags.kind === 'timeout') return 'timeout';
+  if (outside.kind !== 'ok' || insideTracked.kind !== 'ok' || flags.kind !== 'ok') return 'error';
+  if (flags.hidden) return 'index-flags';
   const records = (stdout: string): number => stdout.split('\0').filter((record) => record !== '').length;
   return records(outside.stdout) + records(insideTracked.stdout);
 }
