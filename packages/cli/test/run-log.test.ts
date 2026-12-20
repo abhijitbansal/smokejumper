@@ -594,6 +594,30 @@ describe('openRunLog: bounds', () => {
     expect(lines[fit + 1]).toMatchObject({ event: 'end' });
   });
 
+  it('holds events whose text is exactly MAX_HELD_CHARS and counts the first one past it', async () => {
+    // a text of MAX_HELD_TEXT less the 7 characters of the type name costs exactly 8192, which divides MAX_HELD_CHARS
+    const text = 'y'.repeat(MAX_HELD_TEXT - 'warning'.length);
+    const fit = MAX_HELD_CHARS / MAX_HELD_TEXT;
+    expect(Number.isInteger(fit)).toBe(true);
+    const dir = await privateDir();
+    const h = harness(dir);
+    for (let i = 0; i < fit + 1; i += 1) h.log.event(warning(text));
+    h.log.adopt(RUN_ID);
+    h.log.end(0);
+    const events = linesOf(join(dir, `${RUN_ID}.jsonl`)).map((l) => l['event']);
+    expect(events.filter((name) => name === 'warning')).toHaveLength(fit);
+    expect(events.slice(-2)).toEqual(['truncated', 'end']);
+  });
+
+  it('keeps a lone surrogate of a held text as it is', async () => {
+    const dir = await privateDir();
+    const h = harness(dir);
+    h.log.event(warning('a\ud800b'));
+    h.log.adopt(RUN_ID);
+    h.log.end(0);
+    expect(linesOf(join(dir, `${RUN_ID}.jsonl`))[0]?.['text']).toBe('a\ud800b');
+  });
+
   it('holds a result past the character budget too, so the verdict is not lost', async () => {
     const dir = await privateDir();
     const h = harness(dir);
@@ -811,6 +835,21 @@ describe('RunLog: an event that cannot be read', () => {
     h.log.event(undefined as unknown as LogEvent);
     h.log.adopt(RUN_ID);
     h.log.event('not an event' as unknown as LogEvent);
+    h.log.event(warning('live'));
+    h.log.end(0);
+    const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
+    expect(lines.map((l) => [l['event'], l['text']])).toEqual([['warning', 'held'], ['warning', 'live'], ['end', undefined]]);
+    expect(h.warnings).toEqual([]);
+  });
+
+  it('is dropped alone when reading its fields throws, held or written at once', async () => {
+    const dir = await privateDir();
+    const h = harness(dir);
+    const unreadable = { event: 'warning', get text(): string { throw new Error('no text'); } } as unknown as LogEvent;
+    h.log.event(unreadable);
+    h.log.event(warning('held'));
+    h.log.adopt(RUN_ID);
+    h.log.event(unreadable);
     h.log.event(warning('live'));
     h.log.end(0);
     const lines = linesOf(join(dir, `${RUN_ID}.jsonl`));
