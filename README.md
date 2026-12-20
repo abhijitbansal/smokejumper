@@ -91,7 +91,7 @@ Each run writes `report.json`, `report.html`, `junit.xml`, `summary.md` and evid
 
 ## With a coding agent
 
-- Ask your agent "QA my change" or "review the site like a manual tester". It judges, drafts and may refresh specs; an approved spec changes only on your yes ([how](docs/specs.md#refreshing-specs)).
+- Ask your agent "QA my change" or "review the site like a manual tester". With no API key its model judges invariants, drafts and refreshes specs; approved specs change only on your yes.
 - `skills install` never overwrites a file you edited. This repository is also a Claude Code plugin. Skill paths, answer format, cost: [docs/review.md](docs/review.md).
 
 ## Exit codes
