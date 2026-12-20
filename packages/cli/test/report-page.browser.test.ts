@@ -424,6 +424,17 @@ describe('the shell of report.html in a browser', () => {
     expect((await redElements(failServer, 'overview')).length).toBeGreaterThanOrEqual(1);
   });
 
+  it('at 390 the first fix is on the first screen', async () => {
+    const { page, close } = await open(failServer, 390, { height: 844 });
+    try {
+      const fix = await box(page, '#overview [data-fix]');
+      expect(fix.y).toBeGreaterThanOrEqual(0);
+      expect(fix.y + fix.height).toBeLessThanOrEqual(844);
+    } finally {
+      await close();
+    }
+  });
+
   // The header, the tabs and the legend of the shell take about 430 px of a 667 px phone screen, so the first fix starts below it; the
   // verdict and the two lines that say whether it is slow and whether an AI looked are what the first screen holds.
   it('at 375 the verdict, the speed line and the AI line are on the first screen, and the first fix follows them', async () => {

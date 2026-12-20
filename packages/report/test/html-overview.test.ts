@@ -525,6 +525,14 @@ describe('the fix list', () => {
     expect(html).not.toContain('finding-second');
   });
 
+  it('a group over several routes names the first route and the number of routes, and no URL count of its own', () => {
+    const shared = 'g'.repeat(64);
+    const members = ['/a', '/b', '/c'].map((route, i) => mustFix({ id: `m${i}`, groupKey: shared, route, url: `http://localhost:3100${route}` }));
+    const text = textOf(fixList(ctxOf(report(members))));
+    expect(text).toContain('/a seen on 3 routes');
+    expect(text).not.toMatch(/\d+ URLs?\)/);
+  });
+
   it('says how many URLs a pattern route stands for', () => {
     const urls = Array.from({ length: 8 }, (_, i) => `http://localhost:3100/p/${i}`);
     const html = fixList(ctxOf(report([mustFix({ route: '/[[...path]]', url: urls[0]!, urls })])));

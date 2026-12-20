@@ -40,7 +40,9 @@ function byFixOrder(ctx: PageCtx, a: FindingGroup, b: FindingGroup): number {
   );
 }
 
-const urlCount = (g: FindingGroup): number => new Set(g.members.flatMap((m) => (m.urls !== undefined && m.urls.length > 0 ? m.urls : [m.url]))).size;
+/** The URLs of the group's first route only: another route of the group is said by `seenOn`, never as a URL of this one. */
+const urlCount = (g: FindingGroup): number =>
+  new Set(g.members.filter((m) => m.route === g.first.route).flatMap((m) => (m.urls !== undefined && m.urls.length > 0 ? m.urls : [m.url]))).size;
 
 /** The rule of a finding for its sentence: `details.ruleId`, or the kind of a page finding. */
 function ruleOf(g: FindingGroup): string | undefined {

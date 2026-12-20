@@ -75,8 +75,9 @@ function slowFindings(report: Report): Array<{ band: SlowBand; actual: number | 
 const worstOf = (values: ReadonlyArray<number | null>): number => Math.max(0, ...values.filter((v): v is number => v !== null));
 
 /**
- * The slowest page load a page pass stored, or null. `metrics.loadMs` is the only place a load time is kept; nothing in
- * 0.3 writes it yet, so on a real report the "ok" band waits for the writer (reported with Task 10).
+ * The slowest page load a page pass stored, or null. A page pass would keep it as `metrics.loadMs`, but no check writes that key
+ * yet (`PerfSession.loadMs` in `packages/checks/src/perf.ts` is private and only makes the slow-load finding), so on a real report the
+ * line says "not measured" and the "ok" band waits for a writer. The page duration and the LCP are not a load time and are not read.
  */
 function slowestLoad(report: Report): number | null {
   const loads = report.pages

@@ -216,7 +216,13 @@ h2{margin-top:12px}
 /* the callout lists one entry and a link to the rest; the kinds table scrolls inside its own box, so the page never does */
 #overview [data-part="secret-callout"] li:nth-child(n+2){display:none}
 #overview table.kinds{display:block;max-width:100%;overflow-x:auto}
-#overview [data-part="verdict"] span{font-size:24px}
+#overview [data-part="verdict"] span{font-size:22px}
+/* the first fix has to fit the first screen of a phone: the shell takes about 430 px of it, so the verdict block and the heading of the list are tight, and the list's hint (on the other screen sizes) is left out */
+#overview [data-part="verdict"]{margin-top:10px}
+#overview [data-part="fix-list"] h2{margin-top:8px}
+#overview [data-part="fix-list"] [data-part="hint"]{display:none}
+#overview .signals{margin-top:6px}
+#overview .signals li{padding:5px 0}
 }
 @media print{
 .tab[hidden]{display:block!important}
