@@ -2,6 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { clipLine } from '@smokejumper/ai';
 import { createRunDir, redactText } from '@smokejumper/core';
+import { MAX_SUMMARY_CHARS, MAX_TAGS } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { plainLine } from '../text';
 import type { Crawled } from './page-data';
@@ -75,6 +76,9 @@ const EXAMPLE_ANSWER = `{
     {
       "route": "/pricing",
       "purpose": "Compare the plans and pick one to start a subscription.",
+      "summary": "Lists the three plans with their prices and features. A visitor picks one and goes on to the checkout.",
+      "criticality": "high",
+      "tags": ["billing"],
       "flows": [
         {
           "id": "pick-pro-plan",
@@ -92,6 +96,9 @@ const RULES = [
   '- `purpose`: one sentence, at most 300 characters, saying what the page is for from its user\'s point of view.',
   '- `flows`: at most 5 user journeys worth testing on the page (`[]` when none is clear). Each is an object with `id` (lowercase letters, digits and hyphens, starting with a letter or a digit, unique within the draft, for example `place-order`), `steps` (1 to 12 plain-English steps, in order, each at most 300 characters) and an optional `expect` (one sentence, at most 300 characters, saying what must be true after the last step).',
   '- `invariants`: at most 8 short statements (each at most 300 characters) that should always be true on the page and can be checked from the page alone, for example "The order total equals the sum of the line items plus shipping".',
+  `- \`summary\` (optional): what the page shows and does, in a few sentences, 1 to ${MAX_SUMMARY_CHARS} characters. It is saved in the spec for the next reader; leave it out when the page gives you too little to say.`,
+  '- `criticality` (optional): `high`, `normal` or `low`, how much it matters when this page breaks. Leave it out when you cannot tell; a spec without it reads as `normal`.',
+  `- \`tags\` (optional): at most ${MAX_TAGS} short labels that group the routes of this site, such as \`billing\` or \`account\`. Each is lowercase letters, digits and hyphens, 1 to 32 characters, starting with a letter or a digit, and none is repeated. Leave it out when no label fits.`,
   '- Write each step in one of these forms where you can, with the exact visible text from the page text file: `Click <button or link text>`, `Fill <field label> with <value>`, `Select <option>` or `Select <option> from <field label>`, `Check <checkbox label>`, `Uncheck <checkbox label>`, `Press Enter` (or Escape, Tab, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Space, Backspace) and `Go to /<path>`. Put a name in double quotes when it contains "with", "as", "into", "in" or "from". Write `expect` as `shows "<exact visible text>"` or `URL contains /<path>`, joined with "and" when both apply.',
   '- Only propose flows that are safe to repeat against a test deployment: never delete data, pay real money, contact real people or change account security settings. Leave a flow out rather than guess at one.',
   '- A route you cannot say anything useful about may be left out of the answer: it is reported as `not drafted`. Do not invent a purpose to have something to write.',
@@ -156,7 +163,7 @@ export function renderPlanPackMarkdown(pack: PlanPack): string {
     '',
     '## Answer',
     '',
-    `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`drafter\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid) and \`drafts\`, one object per route with \`route\`, \`purpose\`, \`flows\` and \`invariants\`. Unknown keys are rejected (a key inside a flow is dropped, as for the model of \`plan\`). \`drafter.model\` is up to 200 characters and \`drafter.harness\` up to 100. At most one draft per route; \`route\` is one of the routes below, written as it is there. One draft:`,
+    `Write one JSON file to \`${pack.answerPath}\`. Its shape is the JSON Schema in \`${schema}\`: an object with \`drafter\` (required; an object whose \`model\` and \`harness\` are optional, so \`{}\` is valid) and \`drafts\`, one object per route with \`route\`, \`purpose\`, \`flows\` and \`invariants\`, and, each only when you can say something true about the page, \`summary\`, \`criticality\` and \`tags\`. Unknown keys are rejected (a key inside a flow is dropped, as for the model of \`plan\`). \`drafter.model\` is up to 200 characters and \`drafter.harness\` up to 100. At most one draft per route; \`route\` is one of the routes below, written as it is there. One draft:`,
     '',
     '```json',
     EXAMPLE_ANSWER,

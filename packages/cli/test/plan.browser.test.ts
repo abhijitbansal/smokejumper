@@ -67,8 +67,8 @@ describe('plan command', () => {
     await runCli(['plan', '--all', '--no-model'], { cwd });
     const file = join(cwd, 'smokejumper/specs/specs.yaml');
     const first = await readFile(file, 'utf8');
-    expect(first).toContain('purpose: Contact\n');
-    const edited = first.replace('purpose: Contact\n', 'purpose: Contact form, edited by a person\n');
+    expect(first).toContain('purpose: Contact # from: plan skeleton\n');
+    const edited = first.replace('purpose: Contact # from: plan skeleton\n', 'purpose: Contact form, edited by a person\n');
     await writeFile(file, edited);
     const again = await runCli(['plan', '--all', '--no-model'], { cwd });
     expect(again.code).toBe(0);

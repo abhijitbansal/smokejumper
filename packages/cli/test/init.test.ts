@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadConfig, resolveConfig } from '@smokejumper/spec';
+import { draftFromPlannerOutput } from '@smokejumper/ai';
+import { LEGEND_BEGIN, legendText, loadConfig, loadSpecs, readMarks, resolveConfig } from '@smokejumper/spec';
 import { register, runInit, type InitOptions } from '../src/commands/init';
+import { writeDrafts } from '../src/commands/plan-write';
 import { configTemplate } from '../src/init/templates';
 import { fakeIo, programWith } from './fake-io';
 
@@ -107,6 +109,7 @@ describe('smokejumper init', () => {
       [
         'created smokejumper.config.mts (framework generic: no package.json)',
         'created smokejumper/specs/.gitkeep',
+        'created smokejumper/specs/specs.yaml',
         'created smokejumper/auth.setup.mts',
         'created .gitignore (added **/.smokejumper/runs/, .auth/)',
         'next: start your app, then run npx smokejumper crawl http://localhost:3000',
@@ -117,6 +120,48 @@ describe('smokejumper init', () => {
     );
     expect(await read(dir, 'smokejumper/specs/.gitkeep')).toBe('');
     expect(await read(dir, '.gitignore')).toBe('# smokejumper\n**/.smokejumper/runs/\n.auth/\n');
+  });
+
+  describe('the legend of the specs folder (D351)', () => {
+    it('init creates specs/specs.yaml with the legend, and the project then loads no spec and no error', async () => {
+      const dir = await project();
+      expect((await init(dir)).code).toBe(0);
+      expect(await read(dir, 'smokejumper/specs/specs.yaml')).toBe(`${legendText()}\n`);
+      const loaded = await loadSpecs(join(dir, 'smokejumper', 'specs'), dir);
+      expect([loaded.specs, loaded.errors]).toEqual([[], []]);
+    });
+
+    it('init leaves a specs.yaml that exists as it is and lists it as skipped', async () => {
+      const mine = '# my own specs\nhome:\n  route: /\n  purpose: Home.\n  status: approved\n';
+      const dir = await project({ 'smokejumper/specs/specs.yaml': mine });
+      const r = await init(dir);
+      expect(r.code).toBe(0);
+      expect(r.stdout.split('\n')).toContain('skipped smokejumper/specs/specs.yaml (already exists)');
+      expect(await read(dir, 'smokejumper/specs/specs.yaml')).toBe(mine);
+    });
+
+    it('init leaves a specs.yaml with a mapping that does not parse as it is, and still exits 0', async () => {
+      const broken = 'home: [unclosed\n';
+      const dir = await project({ 'smokejumper/specs/specs.yaml': broken });
+      const r = await init(dir);
+      expect([r.code, r.stderr]).toEqual([0, '']);
+      expect(await read(dir, 'smokejumper/specs/specs.yaml')).toBe(broken);
+    });
+
+    it('plan appends its first draft under the legend init wrote, and the legend is there once', async () => {
+      const dir = await project();
+      await init(dir);
+      const specsDir = join(dir, 'smokejumper', 'specs');
+      const made = draftFromPlannerOutput({ route: '/about', url: 'http://h/about' }, { purpose: 'About us.', flows: [], invariants: [] }, 'A note.');
+      await writeDrafts({ specsDir, root: dir, baseURL: 'http://h', drafts: [{ route: '/about', draft: made }], who: { harness: 'claude-code' }, day: '2026-12-19' });
+
+      const text = await read(dir, 'smokejumper/specs/specs.yaml');
+      expect(text.startsWith(`${legendText()}\n\nabout:\n`)).toBe(true);
+      expect(text.split(LEGEND_BEGIN)).toHaveLength(2);
+      expect(readMarks(text, 'yaml', 'about').purpose).toEqual({ source: 'ai', detail: 'claude-code, 2026-12-19' });
+      const loaded = await loadSpecs(specsDir, dir);
+      expect([loaded.errors, loaded.specs.map((s) => s.id)]).toEqual([[], ['about']]);
+    });
   });
 
   it.each([
@@ -192,6 +237,7 @@ describe('smokejumper init', () => {
         'skipped smokejumper.config.mts (already exists)',
         'framework generic (from smokejumper.config.mts)',
         'skipped smokejumper/specs/.gitkeep (already exists)',
+        'skipped smokejumper/specs/specs.yaml (already exists)',
         'skipped smokejumper/auth.setup.mts (already exists)',
         'skipped .gitignore (already lists **/.smokejumper/runs/ and .auth/)',
         '',

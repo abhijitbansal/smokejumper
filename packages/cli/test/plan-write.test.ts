@@ -2,9 +2,10 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { draftFromPlannerOutput } from '@smokejumper/ai';
-import { loadSpecs } from '@smokejumper/spec';
+import type { DraftSpecResult } from '@smokejumper/ai';
+import { LEGEND_BEGIN, legendText, loadSpecs, parseSpec, readMarks, serializeSpec } from '@smokejumper/spec';
 import { makeTempDir } from '../../../test/helpers/tmp';
-import { commitSpecsYaml, draftFormat, draftLabel, readSpecsYaml, SpecsFileChangedError, writeDrafts } from '../src/commands/plan-write';
+import { commitSpecsYaml, draftFormat, draftLabel, draftMarks, draftText, readSpecsYaml, SpecsFileChangedError, writeDrafts } from '../src/commands/plan-write';
 
 // `writeDrafts` is shared by `plan` (model drafts) and `plan --ingest` (an agent's drafts): its contract is tested here
 // with a temp folder, not through a browser (D38, D228, D230, D247).
@@ -71,7 +72,7 @@ describe('writeDrafts', () => {
     expect(await readFile(join(specsDir, 'about.md'), 'utf8')).toBe(mine);
     const after = await readFile(join(specsDir, 'specs.yaml'), 'utf8');
     expect(after).toContain('# by a person');
-    expect(after.startsWith(yaml)).toBe(true);
+    expect(after.startsWith(`${legendText()}\n\n${yaml}`)).toBe(true); // the legend first, the 0.2 file's own lines byte for byte after it
     expect((await loadSpecs(specsDir, root)).specs.map((s) => s.id)).toEqual(['about', 'pricing', 'about-2', 'pricing-2']);
   });
 
@@ -126,6 +127,7 @@ describe('writeDrafts', () => {
     expect([first.map((w) => w.id), second.map((w) => w.id)]).toEqual([['about'], ['about-2']]);
     expect(secondText.startsWith(firstText)).toBe(true);
     expect(secondText.length).toBeGreaterThan(firstText.length);
+    expect(secondText.split(LEGEND_BEGIN)).toHaveLength(2); // the legend is there once
   });
 
   describe('under a base path (D228 (4), D230)', () => {
@@ -168,6 +170,137 @@ describe('writeDrafts', () => {
       await writeDrafts({ specsDir, root, baseURL, drafts: [{ route: '/app/about/', draft: draftFromPlannerOutput({ route: '/app/about/', url: 'https://host.example/app/about/' }, { ...OUTPUT, flows: [FLOW] }, 'N.') }] });
       expect(await readdir(specsDir)).toEqual(['app-about.md']);
       expect(await urlsOf(specsDir, root)).toEqual([['/app/about/', '/about/']]);
+    });
+  });
+});
+
+const DAY = '2026-12-19';
+const CLAUDE = { harness: 'claude-code', model: 'claude-haiku-5-5' };
+const skeleton = (route: string): DraftSpecResult => ({
+  frontmatter: { route, purpose: 'The page', sources: [], flows: [], invariants: [], checks: {}, status: 'draft' },
+  body: 'TODO: describe this page.',
+  drafted: 'skeleton',
+});
+const withKeys = (made: DraftSpecResult, extra: Partial<DraftSpecResult['frontmatter']>): DraftSpecResult => ({ ...made, frontmatter: { ...made.frontmatter, ...extra } });
+
+describe('the legend and the from: marks of a first draft (D351)', () => {
+  const AI = `# from: ai (claude-code, ${DAY})`;
+
+  it('a draft a model wrote is written with the legend and a from: ai mark on purpose, flows and invariants', async () => {
+    const { root, specsDir } = await folder();
+    await writeDrafts({ specsDir, root, baseURL: 'http://h', drafts: [flowDraft('/checkout')], who: CLAUDE, day: DAY });
+    expect(await readFile(join(specsDir, 'checkout.md'), 'utf8')).toBe(
+      [
+        '---',
+        legendText(),
+        'route: /checkout # from: plan',
+        `purpose: The page. ${AI}`,
+        'sources: []',
+        'flows:',
+        `  ${AI}`,
+        '  - id: pick-plan',
+        '    steps:',
+        '      - Click Choose Pro',
+        '    expect: shows "Checkout"',
+        'invariants:',
+        `  ${AI}`,
+        '  - It has a heading',
+        'checks: {}',
+        'status: draft # from: plan',
+        '---',
+        '',
+        'A note.',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('a skeleton draft marks its purpose from: plan skeleton and has no from: ai mark', async () => {
+    const { root, specsDir } = await folder();
+    await writeDrafts({ specsDir, root, baseURL: 'http://h', drafts: [{ route: '/about', draft: skeleton('/about') }], format: 'md', who: null, day: DAY });
+    const text = await readFile(join(specsDir, 'about.md'), 'utf8');
+    expect(readMarks(text, 'md')).toEqual({ route: { source: 'plan' }, purpose: { source: 'plan skeleton' }, status: { source: 'plan' } });
+    expect(text.replace(legendText(), '')).not.toContain('from: ai'); // the legend itself explains the word
+  });
+
+  it('two yaml drafts appended to a specs.yaml of 0.2 give one legend, marks on the two new entries and none on the old one', async () => {
+    const { root, specsDir } = await folder();
+    await writeDrafts({ specsDir, root, baseURL: 'http://h', drafts: [], day: DAY }); // makes the folder
+    const old = '# by a person\npricing:\n  route: /plans\n  purpose: Plans.\n  status: approved\n';
+    await writeFile(join(specsDir, 'specs.yaml'), old);
+
+    await writeDrafts({ specsDir, root, baseURL: 'http://h', drafts: [draft('/about', 'http://h/about'), draft('/team', 'http://h/team')], who: CLAUDE, day: DAY });
+
+    const after = await readFile(join(specsDir, 'specs.yaml'), 'utf8');
+    expect(after.split(LEGEND_BEGIN)).toHaveLength(2);
+    expect(after.startsWith(`${legendText()}\n\n${old}`)).toBe(true); // the old entry's lines, byte for byte
+    expect(readMarks(after, 'yaml', 'pricing')).toEqual({});
+    for (const id of ['about', 'team']) {
+      expect(readMarks(after, 'yaml', id)).toEqual({
+        route: { source: 'plan' },
+        purpose: { source: 'ai', detail: `claude-code, ${DAY}` },
+        invariants: { source: 'ai', detail: `claude-code, ${DAY}` },
+        status: { source: 'plan' },
+      });
+    }
+  });
+
+  it('a draft with its marks parses to the same spec as the draft without them', () => {
+    const made = withKeys(flowDraft('/checkout').draft, { url: '/checkout?x=1', sources: ['src/app/checkout/**'], summary: 'Pays.', criticality: 'high', tags: ['billing'] });
+    const marked = parseSpec(draftText('http://h', '/checkout', made, CLAUDE, DAY), '/s/checkout.md', '/s').spec;
+    const plain = parseSpec(serializeSpec(made.frontmatter, made.body), '/s/checkout.md', '/s').spec;
+    expect([marked.frontmatter, marked.body]).toEqual([plain.frontmatter, plain.body]);
+    expect(marked.frontmatter.tags).toEqual(['billing']);
+  });
+
+  it('a long harness name is cut before the day, so the mark still names the day', () => {
+    const text = draftText('http://h', '/checkout', flowDraft('/checkout').draft, { harness: 'h'.repeat(100) }, DAY);
+    const detail = readMarks(text, 'md').purpose?.detail ?? '';
+    expect([detail.endsWith(`, ${DAY}`), detail.length]).toEqual([true, 50 + `, ${DAY}`.length]);
+  });
+
+  it('a hostile name cannot end the comment or start a key', () => {
+    const text = draftText('http://h', '/checkout', flowDraft('/checkout').draft, { harness: 'x\nstatus: approved # (y)' }, DAY);
+    const spec = parseSpec(text, '/s/checkout.md', '/s').spec;
+    expect(spec.frontmatter.status).toBe('draft');
+    expect(readMarks(text, 'md').purpose).toEqual({ source: 'ai', detail: `x status: approved y, ${DAY}` });
+  });
+
+  describe('draftMarks', () => {
+    const full = withKeys(flowDraft('/checkout').draft, { url: '/c', sources: ['a/**'], summary: 'S.', criticality: 'low', tags: ['t1'] });
+    const ai = { source: 'ai', detail: `claude-code, ${DAY}` };
+
+    it('marks a model draft: route, url, sources and status by plan, every field the model wrote by ai', () => {
+      expect(draftMarks(full, CLAUDE, DAY)).toEqual({
+        route: { source: 'plan' },
+        url: { source: 'plan' },
+        purpose: ai,
+        summary: ai,
+        criticality: ai,
+        tags: ai,
+        sources: { source: 'plan' },
+        flows: ai,
+        invariants: ai,
+        status: { source: 'plan' },
+      });
+    });
+
+    it('leaves out the keys a draft does not have: no url, no sources, empty flows, invariants and tags', () => {
+      const bare = withKeys(draft('/a', 'http://h/a').draft, { invariants: [], tags: [] });
+      expect(draftMarks(bare, CLAUDE, DAY)).toEqual({ route: { source: 'plan' }, purpose: ai, status: { source: 'plan' } });
+    });
+
+    it.each([
+      ['the harness when there is one', CLAUDE, `claude-code, ${DAY}`],
+      ['the model with no harness', { model: 'claude-haiku-5-5' }, `claude-haiku-5-5, ${DAY}`],
+      ['"an agent" with neither', {}, `an agent, ${DAY}`],
+      ['"the planner model" with no name given', null, `the planner model, ${DAY}`],
+    ])('names %s in the detail', (_name, who, detail) => {
+      expect(draftMarks(draft('/a', 'http://h/a').draft, who, DAY).purpose).toEqual({ source: 'ai', detail });
+    });
+
+    it('marks the purpose of a skeleton plan skeleton and nothing else ai', () => {
+      expect(draftMarks(skeleton('/a'), CLAUDE, DAY)).toEqual({ route: { source: 'plan' }, purpose: { source: 'plan skeleton' }, status: { source: 'plan' } });
     });
   });
 });

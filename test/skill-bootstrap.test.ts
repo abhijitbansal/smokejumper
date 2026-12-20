@@ -24,4 +24,10 @@ describe('skills/smokejumper/references/bootstrap-specs.md', () => {
     expect(text).toContain('status: draft');
     expect(text).toMatch(/[Nn]ever approve/);
   });
+
+  it('says a draft may carry summary, criticality and tags, each optional (D351)', () => {
+    const sentence = text.split('\n').find((line) => line.includes('`summary`') && line.includes('`criticality`') && line.includes('`tags`'));
+    expect(sentence).toMatch(/may (also )?carry/);
+    expect(sentence).toMatch(/leave (them|any of them) out|optional/);
+  });
 });

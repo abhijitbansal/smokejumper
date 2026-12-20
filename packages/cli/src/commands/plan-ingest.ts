@@ -1,16 +1,17 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { draftFromPlannerOutput, PlannerOutputSchema, type DraftSpecResult } from '@smokejumper/ai';
-import { redactText } from '@smokejumper/core';
-import { appendSpecEntries, loadConfig, loadSpecs, parseSpec, parseSpecsYaml, type Spec } from '@smokejumper/spec';
+import { redactDeep, redactText } from '@smokejumper/core';
+import { loadConfig, loadSpecs, parseSpec, parseSpecsYaml, type Spec } from '@smokejumper/spec';
 import type { Io } from '../io';
 import { firstLine, plainLine } from '../text';
-import { parsePlanPack, PlanAnswerSchema, type PlanPack, type PlanPackRoute } from './plan-answer';
+import { parsePlanPack, PlanAnswerSchema, type PlanAnswer, type PlanPack, type PlanPackRoute } from './plan-answer';
 import type { PlanOptions } from './plan';
 import { routeCovered } from './plan-pages';
-import { draftEntry, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, writeDrafts, type DraftFormat } from './plan-write';
+import { appendDraftEntries, draftFormat, draftLabel, draftText, SPECS_YAML_FILE, todayUtc, writeDrafts, type DraftFormat, type DraftWho } from './plan-write';
 import { ingestRefresh } from './plan-refresh-ingest';
 import { notJson, readRunFile } from './run-files';
+import { reviewDay } from './spec-refresh-plan';
 
 const MAX_ERRORS_SHOWN = 50;
 const MAX_ROUTES_LISTED = 20;
@@ -89,20 +90,44 @@ async function projectOf(pack: PlanPack, io: Io, options: PlanOptions): Promise<
   return { specsDir, root: config.root, specs: loaded.specs, baseURL: pack.baseURL };
 }
 
-/** Throws when the spec a draft becomes does not parse: a `.md` file as today, a YAML draft as the entry of a specs file. */
+/**
+ * The draft of an answer's item for a route: the planner's draft, plus the `summary`, `criticality` and `tags` the agent gave
+ * (D351). A draft that has at least one of the three, from a pack that has a valid `packedAt`, is stamped
+ * `reviewed: { at: <the UTC day of the pack>, ...drafter }`: the day the pages were read, not the day of the ingest. An empty
+ * `tags` list is no tag, and `PlannerOutputSchema.parse` would drop the three keys, so they are read from the item.
+ */
+function withFirstReview(draft: DraftSpecResult, item: PlanAnswer['drafts'][number], drafter: DraftWho, packDay: string | null): DraftSpecResult {
+  const given = {
+    ...(item.summary === undefined ? {} : { summary: item.summary }),
+    ...(item.criticality === undefined ? {} : { criticality: item.criticality }),
+    ...(item.tags === undefined || item.tags.length === 0 ? {} : { tags: item.tags }),
+  };
+  if (Object.keys(given).length === 0) return draft;
+  const reviewed =
+    packDay === null
+      ? {}
+      : { reviewed: { at: packDay, ...(drafter.model === undefined ? {} : { model: drafter.model }), ...(drafter.harness === undefined ? {} : { harness: drafter.harness }) } };
+  return { ...draft, frontmatter: { ...draft.frontmatter, ...given, ...reviewed } };
+}
+
+/**
+ * Throws when the spec a draft becomes does not parse: a `.md` file as it will be written, with its legend and marks, a YAML
+ * draft as the entry of a specs file as it will be written. It checks the text that is written, not a look-alike.
+ */
 function checkDraftParses(
   project: { specsDir: string; root: string; baseURL: string },
   route: string,
   draft: DraftSpecResult,
   format: DraftFormat | undefined,
+  mark: { who: DraftWho; day: string },
 ): void {
   const { baseURL, specsDir, root } = project;
   if (draftFormat(draft, format) === 'md') {
-    parseSpec(draftText(baseURL, route, draft), join(specsDir, 'draft.md'), specsDir);
+    parseSpec(draftText(baseURL, route, draft, mark.who, mark.day), join(specsDir, 'draft.md'), specsDir);
     return;
   }
   const file = join(specsDir, SPECS_YAML_FILE);
-  const text = appendSpecEntries('', [{ id: 'draft', entry: draftEntry(baseURL, route, draft) }], file);
+  const text = appendDraftEntries('', [{ id: 'draft', route, draft }], baseURL, mark.who, mark.day, file);
   const [error] = parseSpecsYaml(text, file, root).errors;
   if (error !== undefined) throw error;
 }
@@ -126,7 +151,9 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
   }
   let answer: unknown;
   try {
-    answer = JSON.parse(answerText);
+    // free text that ends in a committed file is redacted before it is checked, so the limits apply to the text as it is
+    // stored (a 1000-character summary with `?key=1` is longer after it) and a secret shape is never written (D351)
+    answer = redactDeep(JSON.parse(answerText));
   } catch (e) {
     return usageError(io, `${plainLine(answerFile)} ${notJson(answerText, e)}`);
   }
@@ -171,7 +198,12 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
   }
   const problems = answerProblems(answer, pack.routes, byRoute);
   const parsed = PlanAnswerSchema.safeParse(answer);
-  const note = noteFor(parsed.success ? parsed.data.drafter : {});
+  const drafter: DraftWho = parsed.success ? parsed.data.drafter : {};
+  const note = noteFor(drafter);
+  // the day of the pages the agent read: the UTC day of the pack (the ingest may run days later); a pack of 0.2 has none, and
+  // its marks then name the day of the ingest
+  const packDay = pack.packedAt === undefined ? null : reviewDay(pack.packedAt);
+  const mark = { who: drafter, day: packDay ?? todayUtc() };
 
   // each draft the answer holds that no spec covers yet, checked as the file it would become
   const todo: Array<{ route: string; draft: ReturnType<typeof draftFromPlannerOutput> }> = [];
@@ -183,9 +215,14 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
         covered.add(packRoute.route);
         continue;
       }
-      const draft = draftFromPlannerOutput({ route: packRoute.route, url: packRoute.url }, PlannerOutputSchema.parse(item), note);
+      const draft = withFirstReview(
+        draftFromPlannerOutput({ route: packRoute.route, url: packRoute.url }, PlannerOutputSchema.parse(item), note),
+        item,
+        drafter,
+        packDay,
+      );
       try {
-        checkDraftParses(project, packRoute.route, draft, options.format);
+        checkDraftParses(project, packRoute.route, draft, options.format, mark);
       } catch (e) {
         problems.push({ index, text: `drafts[${index}]: the spec file would not parse: ${firstLine((e as Error).message)}` });
         continue;
@@ -204,6 +241,8 @@ export async function runPlanIngest(file: string, options: PlanOptions, io: Io):
     root: project.root,
     baseURL: project.baseURL,
     drafts: todo,
+    who: mark.who,
+    day: mark.day,
     ...(options.format !== undefined ? { format: options.format } : {}),
   });
   const labelOf = new Map(written.map((w) => [w.route, draftLabel(w)]));

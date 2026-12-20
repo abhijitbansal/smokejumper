@@ -3,7 +3,20 @@ import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/pro
 import { basename, dirname, join, relative } from 'node:path';
 import type { DraftSpecResult } from '@smokejumper/ai';
 import { redactText } from '@smokejumper/core';
-import { appendSpecEntries, ConfigError, listSpecIds, serializeSpec, specEntry, specIdForRoute, type SpecFrontmatter } from '@smokejumper/spec';
+import {
+  appendSpecEntries,
+  cleanMarkDetail,
+  ConfigError,
+  listSpecIds,
+  serializeSpec,
+  specEntry,
+  specIdForRoute,
+  withLegend,
+  writeMarks,
+  type FieldMark,
+  type SpecFrontmatter,
+  type SpecMarks,
+} from '@smokejumper/spec';
 import { draftSpecUrl } from './drafts';
 
 export type DraftFormat = 'md' | 'yaml';
@@ -17,7 +30,14 @@ export interface WriteDraftsArgs {
   baseURL: string;
   drafts: Array<{ route: string; draft: DraftSpecResult }>;
   format?: DraftFormat;
+  /** Who wrote the drafts, for their marks; `null` or absent: no name is known (a mark then reads "the planner model"). */
+  who?: DraftWho | null;
+  /** The day (`YYYY-MM-DD`) the marks name; absent: today, UTC. Callers that know the day of the evidence pass it. */
+  day?: string;
 }
+
+/** The UTC day of now: the day a mark names when the caller gives none. */
+export const todayUtc = (): string => new Date().toISOString().slice(0, 10);
 
 /** `file` is named from `root`. */
 export interface WrittenDraft {
@@ -103,14 +123,85 @@ export function draftFrontmatter(baseURL: string, route: string, draft: DraftSpe
   return url === undefined || url === own ? draft.frontmatter : { ...draft.frontmatter, url };
 }
 
-/** The text of the `.md` spec file of one draft. */
-export function draftText(baseURL: string, route: string, draft: DraftSpecResult): string {
-  return serializeSpec(draftFrontmatter(baseURL, route, draft), draft.body);
+/** Who wrote a draft, as the drafter of an answer names it (`plan --ingest`) or as the planner model is known (`plan`). */
+export interface DraftWho {
+  model?: string | undefined;
+  harness?: string | undefined;
+}
+
+/** 80 (the length of a mark detail) less `, 2026-12-19` (12), rounded down: the name is cut first, so the day stays in the mark. */
+const MAX_WHO_CHARS = 50;
+/** The name in a mark when the caller knows none (a run's drafts, `plan` without a name to give). */
+const UNNAMED_PLANNER = 'the planner model';
+const UNNAMED_AGENT = 'an agent';
+
+function whoText(who: DraftWho | null): string {
+  if (who === null) return UNNAMED_PLANNER;
+  const name = cleanMarkDetail(who.harness?.trim() || who.model?.trim() || UNNAMED_AGENT);
+  return Array.from(name).slice(0, MAX_WHO_CHARS).join('').trimEnd() || UNNAMED_AGENT;
+}
+
+/**
+ * The marks of a first draft (D351). `route`, `url` (a draft that has one), `sources` (not empty) and `status` come from
+ * `plan`. A draft a model wrote has `purpose`, and `flows`, `invariants`, `summary`, `criticality` and `tags` that it has, marked
+ * `from: ai (<who>, <day>)`; a skeleton's `purpose` is `from: plan skeleton`. A key the text does not carry gets no mark, because
+ * `writeMarks` refuses a mark on a key that is not there.
+ */
+export function draftMarks(draft: DraftSpecResult, who: DraftWho | null, day: string): SpecMarks {
+  const f = draft.frontmatter;
+  const plan: FieldMark = { source: 'plan' };
+  const ai: FieldMark = { source: 'ai', detail: `${whoText(who)}, ${day}` };
+  const modelWrote = draft.drafted === 'model';
+  return {
+    route: plan,
+    ...(f.url === undefined ? {} : { url: plan }),
+    purpose: modelWrote ? ai : { source: 'plan skeleton' },
+    ...(modelWrote && f.summary !== undefined ? { summary: ai } : {}),
+    ...(modelWrote && f.criticality !== undefined ? { criticality: ai } : {}),
+    ...(modelWrote && f.tags !== undefined && f.tags.length > 0 ? { tags: ai } : {}),
+    ...(f.sources.length > 0 ? { sources: plan } : {}),
+    ...(modelWrote && f.flows.length > 0 ? { flows: ai } : {}),
+    ...(modelWrote && f.invariants.length > 0 ? { invariants: ai } : {}),
+    status: plan,
+  };
+}
+
+/** The text of the `.md` spec file of one draft, with the legend and the marks of `draftMarks`. */
+export function draftText(baseURL: string, route: string, draft: DraftSpecResult, who: DraftWho | null, day: string): string {
+  const frontmatter = draftFrontmatter(baseURL, route, draft);
+  const file = 'draft.md'; // named in an error only, and a route may hold a credential
+  const marked = writeMarks(serializeSpec(frontmatter, draft.body), 'md', draftMarks({ ...draft, frontmatter }, who, day), file);
+  return withLegend(marked, 'md', file);
 }
 
 /** The entry of one draft in specs.yaml. */
 export function draftEntry(baseURL: string, route: string, draft: DraftSpecResult): Record<string, unknown> {
   return specEntry(draftFrontmatter(baseURL, route, draft), draft.body);
+}
+
+export interface DraftEntry {
+  id: string;
+  route: string;
+  draft: DraftSpecResult;
+}
+
+/**
+ * The text of a specs.yaml with `entries` appended: each entry carries its marks, and the file has the legend once, first. An
+ * entry of before is not marked (a file of 0.2 has none: its fields read as the user's, D350), and a file that has no legend
+ * gets one here.
+ * @throws SpecError when `existing` is not a specs file or an id is taken; SpecRefreshError when a comment would change the spec.
+ */
+export function appendDraftEntries(existing: string, entries: readonly DraftEntry[], baseURL: string, who: DraftWho | null, day: string, file: string): string {
+  let text = appendSpecEntries(
+    existing,
+    entries.map((e) => ({ id: e.id, entry: draftEntry(baseURL, e.route, e.draft) })),
+    file,
+  );
+  for (const e of entries) {
+    const frontmatter = draftFrontmatter(baseURL, e.route, e.draft);
+    text = writeMarks(text, 'yaml', draftMarks({ ...e.draft, frontmatter }, who, day), file, e.id);
+  }
+  return withLegend(text, 'yaml', file);
 }
 
 /** How a draft is shown: a `.md` draft by its file, a YAML draft by its id in the file. */
@@ -125,9 +216,12 @@ export function draftLabel(written: WrittenDraft): string {
  * `specsDir/specs.yaml`, all of them in one atomic write that is refused when the file changed since it was read; a draft
  * with flows (or every draft with `format: 'md'`) is a new `.md` file. The YAML write comes first, so a refused one writes
  * nothing at all. It never overwrites: a `.md` name that exists (or one made by a parallel run) is skipped for the next free one (D38).
+ * Every file it writes has the legend and the `from:` marks of `draftMarks` (D351).
  */
 export async function writeDrafts(args: WriteDraftsArgs): Promise<WrittenDraft[]> {
   const { specsDir, root, baseURL, drafts, format } = args;
+  const who = args.who ?? null;
+  const day = args.day ?? todayUtc();
   await mkdir(specsDir, { recursive: true });
   const taken = await listSpecIds(specsDir);
   const specsFile = join(specsDir, SPECS_YAML_FILE);
@@ -142,11 +236,7 @@ export async function writeDrafts(args: WriteDraftsArgs): Promise<WrittenDraft[]
   const yamlDrafts = planned.filter((p) => p.format === 'yaml');
   if (yamlDrafts.length > 0) {
     const snapshot = await readSpecsYaml(specsFile);
-    const next = appendSpecEntries(
-      snapshot.text ?? '',
-      yamlDrafts.map((p) => ({ id: p.id, entry: draftEntry(baseURL, p.route, p.draft) })),
-      shownFile,
-    );
+    const next = appendDraftEntries(snapshot.text ?? '', yamlDrafts, baseURL, who, day, shownFile);
     await commitSpecsYaml(snapshot, next);
   }
 
@@ -159,7 +249,7 @@ export async function writeDrafts(args: WriteDraftsArgs): Promise<WrittenDraft[]
     let id = p.id;
     for (;;) {
       try {
-        await writeFile(join(specsDir, `${id}.md`), draftText(baseURL, p.route, p.draft), { flag: 'wx' });
+        await writeFile(join(specsDir, `${id}.md`), draftText(baseURL, p.route, p.draft, who, day), { flag: 'wx' });
         break;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;

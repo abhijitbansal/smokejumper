@@ -1,9 +1,10 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { draftSpec, type ModelClient } from '@smokejumper/ai';
+import { draftSpec, type DraftSpecResult, type ModelClient } from '@smokejumper/ai';
 import { DEFAULT_EXCLUDES, hasHttpAccess, isDestructivePath, type ReportDraft } from '@smokejumper/core';
-import { matchesExcludeGlobs, resolveSpecUrl, serializeSpec, specFileName, type ResolvedConfig } from '@smokejumper/spec';
+import { matchesExcludeGlobs, resolveSpecUrl, specFileName, type ResolvedConfig } from '@smokejumper/spec';
 import type { Browser } from 'playwright';
+import { draftText, todayUtc, type DraftWho } from './plan-write';
 import {
   DESTRUCTIVE_WITH_ACCESS,
   OFF_ORIGIN_ERROR,
@@ -46,6 +47,15 @@ export function draftSpecUrl(baseURL: string, route: string): string | undefined
   const prefix = new URL(baseURL).pathname.replace(/\/+$/, '');
   const rest = route.slice(prefix.length);
   return rest.startsWith('/') ? rest : `/${rest}`; // the base path alone, or with a query, is the root of the app
+}
+
+/**
+ * The text of one file of `<run>/drafts/`. A user copies it into the specs folder, so it is a spec file smokejumper wrote: it
+ * has the legend and the `from:` marks (D351). Pure. `who` names the model of the planner call; without it a mark reads "the
+ * planner model", and a skeleton names nobody.
+ */
+export function runDraftText(baseURL: string, route: string, draft: DraftSpecResult, day: string, who: DraftWho | null = null): string {
+  return draftText(baseURL, route, draft, who, day);
 }
 
 /**
@@ -106,11 +116,11 @@ export async function draftNewRoutes(opts: {
     }),
   );
   if (made.length > 0) await mkdir(join(opts.runDir, 'drafts'), { recursive: true });
+  const day = todayUtc();
   for (const { route, draft } of made) {
     const name = specFileName(route, taken);
     taken.add(name);
-    const url = draftSpecUrl(opts.baseURL, route);
-    const text = serializeSpec(url === undefined ? draft.frontmatter : { ...draft.frontmatter, url }, draft.body);
+    const text = runDraftText(opts.baseURL, route, draft, day, { model: opts.config.model.planner });
     await writeFile(join(opts.runDir, 'drafts', name), text);
     drafts.push({ route, file: `drafts/${name}`, drafted: draft.drafted });
     texts[`drafts/${name}`] = text;

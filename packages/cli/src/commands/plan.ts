@@ -12,7 +12,7 @@ import { runPlanIngest } from './plan-ingest';
 import { runPlanPack } from './plan-pack';
 import { runPlanRefresh } from './plan-refresh-pack';
 import { runNameFrom } from './run-name';
-import { draftLabel, writeDrafts, type DraftFormat } from './plan-write';
+import { draftLabel, todayUtc, writeDrafts, type DraftFormat } from './plan-write';
 import { checkReachable, clientFromConfig, guarded, launchBrowser, modelAvailable, NO_MODEL_RUN_CONSEQUENCE } from './shared';
 
 export interface PlanOptions extends PlanFlags {
@@ -192,6 +192,8 @@ export async function runPlan(routes: string[], options: PlanOptions, io: Io): P
       root: config.root,
       baseURL,
       drafts: drafts.map(({ page, draft }) => ({ route: routeOf(page), draft })),
+      who: { model: config.model.planner }, // a skeleton names nobody; a model draft names the planner model it called
+      day: todayUtc(),
       ...(options.format !== undefined ? { format: options.format } : {}),
     });
     const byModel = drafts.filter((d) => d.draft.drafted === 'model').length;

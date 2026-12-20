@@ -47,9 +47,15 @@ const MAX_ROUTE_CHARACTERS = 500;
 
 /**
  * One draft of an answer: the planner's own output schema (`purpose`, up to 5 `flows`, up to 8 `invariants`, the limits of
- * the model path) plus the `route` it is for, with no key the schema does not name.
+ * the model path) plus the `route` it is for, with no key the schema does not name. A draft may also carry `summary`,
+ * `criticality` and `tags` (D351): the members of an update (`SpecUpdateSchema`), so the limits are the ones a refresh checks.
  */
-const planDraftSchema = PlannerOutputSchema.safeExtend({ route: z.string().min(1).max(MAX_ROUTE_CHARACTERS) }).strict();
+const planDraftSchema = PlannerOutputSchema.safeExtend({
+  route: z.string().min(1).max(MAX_ROUTE_CHARACTERS),
+  summary: SpecUpdateSchema.shape.summary,
+  criticality: SpecUpdateSchema.shape.criticality,
+  tags: SpecUpdateSchema.shape.tags,
+}).strict();
 
 const DrafterSchema = z.object({ model: z.string().max(200).optional(), harness: z.string().max(100).optional() }).strict();
 

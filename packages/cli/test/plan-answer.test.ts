@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { planAnswerJsonSchema, PlanAnswerSchema } from '../src/commands/plan-answer';
+import { planAnswerJsonSchema, PlanAnswerSchema, type PlanPack } from '../src/commands/plan-answer';
+import { renderPlanPackMarkdown } from '../src/commands/plan-pack';
 
 // The answer an agent writes for `plan --ingest` (D237): the zod schema the ingest checks it with and the JSON Schema
 // of `drafts.schema.json` must give the same verdict for every sample, at both sides of every limit (D233).
@@ -99,6 +100,23 @@ const CASES: Array<[string, unknown, boolean]> = [
   ['an invariant of 300 characters', withDraft({ invariants: ['i'.repeat(300)] }), true],
   ['an invariant of 301 characters', withDraft({ invariants: ['i'.repeat(301)] }), false],
   ['an empty invariant', withDraft({ invariants: [''] }), false],
+  // the three optional keys of a first draft (D351); the limits are those of an update (D330)
+  ['a draft with a summary of 1000 characters', withDraft({ summary: 's'.repeat(1000) }), true],
+  ['a draft with a summary of 1001 characters', withDraft({ summary: 's'.repeat(1001) }), false],
+  ['a draft with an empty summary', withDraft({ summary: '' }), false],
+  ['a draft with criticality high', withDraft({ criticality: 'high' }), true],
+  ['a draft with criticality normal', withDraft({ criticality: 'normal' }), true],
+  ['a draft with criticality low', withDraft({ criticality: 'low' }), true],
+  ['a draft with criticality urgent', withDraft({ criticality: 'urgent' }), false],
+  ['a draft with 10 tags', withDraft({ tags: Array.from({ length: 10 }, (_v, i) => `tag-${i}`) }), true],
+  ['a draft with 11 tags', withDraft({ tags: Array.from({ length: 11 }, (_v, i) => `tag-${i}`) }), false],
+  ['a draft with no tags in its list', withDraft({ tags: [] }), true],
+  ['a tag of 32 characters', withDraft({ tags: ['t'.repeat(32)] }), true],
+  ['a tag of 33 characters', withDraft({ tags: ['t'.repeat(33)] }), false],
+  ['a tag with a capital letter', withDraft({ tags: ['Checkout'] }), false],
+  ['a tag that starts with a hyphen', withDraft({ tags: ['-pay'] }), false],
+  ['a tag of digits and hyphens', withDraft({ tags: ['3-d-secure'] }), true],
+  ['tags given as a text', withDraft({ tags: 'checkout' }), false],
   ['a text instead of an answer', 'looks fine', false],
   ['null', null, false],
 ];
@@ -113,6 +131,62 @@ describe('PlanAnswerSchema', () => {
     const parsed = PlanAnswerSchema.safeParse(answer);
     expect(parsed.success).toBe(false);
     expect(parsed.error?.issues.map((i) => i.message)).toEqual(['duplicate flow id "pick-plan"']);
+  });
+
+  it.each([
+    ['summary', 'x'.repeat(1001), 'drafts[0].summary', 'at most 1000 characters'],
+    ['criticality', 'urgent', 'drafts[0].criticality', 'must be one of high, normal, low'],
+    ['tags', ['Checkout'], 'drafts[0].tags[0]', 'a tag is lowercase letters, digits and "-"'],
+    ['tags', ['a', 'a'], 'drafts[0].tags[1]', 'tag "a" is listed twice'],
+  ])('refuses a draft with a bad %s, with its path and the rule', (key, value, path, message) => {
+    const parsed = PlanAnswerSchema.safeParse(withDraft({ [key]: value }));
+    expect(parsed.success).toBe(false);
+    const issue = parsed.error?.issues[0];
+    const shown = (issue?.path ?? []).reduce<string>((out, part) => (typeof part === 'number' ? `${out}[${part}]` : out === '' ? String(part) : `${out}.${String(part)}`), '');
+    expect([parsed.error?.issues.length, shown]).toEqual([1, path]);
+    expect(issue?.message).toContain(message);
+  });
+
+  it('accepts a draft without the three keys, as before (control)', () => {
+    const parsed = PlanAnswerSchema.safeParse(valid);
+    expect(parsed.success).toBe(true);
+    expect(Object.keys(parsed.data?.drafts[0] ?? {}).sort()).toEqual(['flows', 'invariants', 'purpose', 'route']);
+  });
+
+  it('keeps the three keys of a draft that gives them', () => {
+    const parsed = PlanAnswerSchema.safeParse(withDraft({ summary: 'Shows plans.', criticality: 'high', tags: ['billing'] }));
+    expect(parsed.data?.drafts[0]).toMatchObject({ summary: 'Shows plans.', criticality: 'high', tags: ['billing'] });
+  });
+});
+
+describe('pack.md (D351)', () => {
+  const pack: PlanPack = {
+    schemaVersion: 1,
+    runDir: '/run',
+    configPath: '/p/smokejumper.config.mjs',
+    specsDir: '/p/smokejumper/specs',
+    baseURL: 'http://localhost:3100',
+    routes: [{ route: '/pricing', url: 'http://localhost:3100/pricing', title: 'Pricing', links: [], snapshot: 'plan/1.yml' }],
+    answerPath: '/run/plan/answer.json',
+    ingestCommand: "smokejumper plan --ingest '/run/plan/answer.json'",
+  };
+  const text = renderPlanPackMarkdown(pack);
+
+  it('says what summary, criticality and tags are for, their limits, and that each may be left out', () => {
+    const lines = text.split('\n');
+    const rule = (key: string) => lines.find((line) => line.startsWith(`- \`${key}\` (optional)`)) ?? '';
+    expect(rule('summary')).toContain('1 to 1000 characters');
+    expect(rule('criticality')).toContain('`high`, `normal` or `low`');
+    expect(rule('tags')).toContain('at most 10');
+    for (const key of ['summary', 'criticality', 'tags']) expect(rule(key)).toMatch(/[Ll]eave it out/);
+  });
+
+  it('shows an example answer that the ingest accepts, with the three keys in it', () => {
+    const example = /```json\n([\s\S]*?)\n```/.exec(text)?.[1] ?? '';
+    const parsed = PlanAnswerSchema.safeParse(JSON.parse(example));
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.drafts[0]).toMatchObject({ criticality: 'high', tags: ['billing'] });
+    expect(typeof parsed.data?.drafts[0]?.summary).toBe('string');
   });
 });
 
