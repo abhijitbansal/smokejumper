@@ -6,20 +6,10 @@ import { CSS } from './css';
 import { FAVICON_HREF } from './favicon';
 import { fmtCollected, fmtDuration, levelChip, runRef, verdictOf } from './parts';
 import { csp, SCRIPT } from './script';
+import { networkRowCount } from './tab-network';
 import { THEME } from './theme';
 
 type TabCount = { count: number | null; countLabel?: string };
-
-/** The perf rules whose finding is a row of the Network tab: a call over its limit, a slow request, a heavy page. */
-const NETWORK_RULES: ReadonlySet<unknown> = new Set(['slow-api', 'slow-request', 'heavy-page']);
-
-/** Problem rows of the Network tab: the page passes with a failed call, and the groups of the three rules above. `null` when nothing was summarised and no finding is about the network. */
-function networkProblems(ctx: PageCtx): number | null {
-  const summary = ctx.extras.network;
-  const slow = ctx.groups.filter((g) => g.first.source === 'perf' && g.status !== 'suppressed' && NETWORK_RULES.has(g.first.details?.ruleId)).length;
-  if (summary === undefined && slow === 0) return null;
-  return (summary?.pages.filter((p) => p.failedCount > 0).length ?? 0) + slow;
-}
 
 /** The Review tab: suggestions when a review ran, the agent's verdicts when it only judged, the CLI's own verdicts when no review ran, else "not run". */
 function reviewCount(ctx: PageCtx): TabCount {
@@ -51,7 +41,7 @@ export function tabCounts(ctx: PageCtx): Record<TabId, TabCount> {
   const routes = new Set(report.pages.map((p) => p.route)).size;
   // a perf budget finding can gate, so this is not "advisory"
   const tips = groups.filter((g) => g.first.source === 'perf' && g.status !== 'suppressed').length;
-  const problems = networkProblems(ctx);
+  const problems = networkRowCount(ctx);
   return {
     overview: { count: null },
     findings: { count: mustFix, countLabel: tab.findings(mustFix) },

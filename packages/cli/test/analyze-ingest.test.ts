@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Report } from '@smokejumper/core';
 import { ANOMALIES_START, renderMarkdown } from '@smokejumper/report';
+import { textOf } from '../../report/test/helpers';
 import { runCli } from '../src/program';
 import { twoRuns } from './analyze-fixture';
 import { fakeIo } from './fake-io';
@@ -102,10 +103,8 @@ describe('analyze --ingest attaches an answer', () => {
     const r = await ingest(p, GOOD);
     expect(r).toMatchObject({ code: 0, stderr: '', stdout: `${join(p.dir, 'report.html')}\n` });
     const network = networkTab(await read(p.dir, 'report.html'));
-    expect(network).toContain('<tr data-w="1440"><th scope="row"><code>/a</code></th>');
-    // /a calls twice in the newer run (its fixture), /b once: the counts are the logs'
-    expect(network).toMatch(/<code>\/a<\/code><\/th><td>1440<\/td><td class="n">2<\/td>/);
-    expect(network).toMatch(/<code>\/b<\/code><\/th><td>1440<\/td><td class="n">1<\/td>/);
+    // /a calls twice in the newer run (its fixture), /b once: the total is the logs'
+    expect(textOf(network)).toContain('2 checks made 3 requests');
   });
 
   // The trust model of D271 part 15, kept honest: a run reference needs `runsDir`, which the config gives, so every command that
@@ -126,7 +125,7 @@ describe('analyze --ingest attaches an answer', () => {
     const withConfig = await ingest(p, GOOD);
     expect(withConfig.code).toBe(0);
     // the page still has the network summary: only the spec and perf facts are left out
-    expect(networkTab(await read(p.dir, 'report.html'))).toContain('<tr data-w="1440">');
+    expect(textOf(networkTab(await read(p.dir, 'report.html')))).toContain('2 checks made 3 requests');
     // control: the same ingest with no config file prints the same
     await rm(join(p.cwd, 'smokejumper.config.mjs'));
     const without = await ingest(p, GOOD);

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { reviewAnswerJsonSchema, type Finding, type PageResult, type Report } from '@smokejumper/core';
 import { renderMarkdown, REVIEW_END, REVIEW_START } from '@smokejumper/report';
 import { applyEnvHeaders, ConfigError, resolveConfig } from '@smokejumper/spec';
+import { tab, textOf } from '../../report/test/helpers';
 import { runCli } from '../src/program';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { entry } from './analyze-fixture';
@@ -544,13 +545,12 @@ describe('review --ingest', () => {
     const withLog = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
     expect(withLog.code).toBe(0);
     const network = tabOf(await readFile(join(dir, 'report.html'), 'utf8'), 'network');
-    const row = /<tr data-w="375"><th scope="row"><code>\/pricing<\/code><\/th>[\s\S]*?<\/tr>/.exec(network)?.[0];
-    expect(row).toContain('<td class="n">7</td>');
-    // control: the same ingest after the log is gone prints the same and the row is not there
+    expect(textOf(network)).toContain('1 check made 7 requests');
+    // control: the same ingest after the log is gone prints the same and the total is not there
     await rm(join(dir, LOG_PATH));
     const without = await review(cwd, [dir, '--ingest', await writeAnswer(dir, answerOf(GOOD_FINDING))]);
     expect({ stdout: without.stdout, stderr: without.stderr }).toEqual({ stdout: withLog.stdout, stderr: withLog.stderr });
-    expect(tabOf(await readFile(join(dir, 'report.html'), 'utf8'), 'network')).not.toContain('<td class="n">7</td>');
+    expect(textOf(tabOf(await readFile(join(dir, 'report.html'), 'utf8'), 'network'))).not.toContain('made 7 requests');
   });
 
   it('--ingest still writes the page when the request logs are gone', async () => {
@@ -1495,13 +1495,13 @@ describe('review never writes through a symbolic link in the run folder (D270)',
 
     it('a request log that is a link out of the run does not reach the page', async () => {
       const html = await pageWithLeakyLog((log, outside) => symlink(outside, log));
-      expect(html).not.toContain('/api/leak');
+      expect(textOf(tab(html, 'network'))).not.toContain('made 1 request');
       // the page was written again, with the review section and the reason the log was left out
       expect(html).toContain('>AI review (advisory)</h2>');
       expect(html).toContain('request log path outside the run directory');
-      // control: the same log as a regular file of the run reaches the page, so the absence above is the link and not the call being hidden
+      // control: the same log as a regular file of the run reaches the page (its one request is in the totals), so the absence above is the link and not the log being hidden
       const plain = await pageWithLeakyLog((log, outside) => copyFile(outside, log));
-      expect(plain).toContain('GET /api/leak');
+      expect(textOf(tab(plain, 'network'))).toContain('made 1 request');
     });
 
     it('report.html a link to a file: the file is not written and the run gets a regular report.html', async () => {

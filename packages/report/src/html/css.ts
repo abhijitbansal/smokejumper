@@ -90,8 +90,8 @@ dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .review-text{min-width:11rem;overflow-wrap:break-word}
 /* A word in a table is never split by the page's overflow-wrap:anywhere or the break-all of code: a cell takes the width of its longest word and the table scrolls in its box.
    Only the other free-text cells keep breaking anywhere, for their long selectors and URLs. */
-th,.m td,.net td,#performance td:first-child,#routes td:first-child,#review td:first-child{overflow-wrap:normal}
-.m code,.net code,#performance td:first-child code,#routes td:first-child code,#review td:first-child code{word-break:normal;overflow-wrap:normal}
+th,.m td,#performance td:first-child,#routes td:first-child,#review td:first-child{overflow-wrap:normal}
+.m code,#performance td:first-child code,#routes td:first-child code,#review td:first-child code{word-break:normal;overflow-wrap:normal}
 .m{min-width:38rem}
 .m th,.m td{padding:7px 4px}
 .m tbody th{min-width:6.5rem;font-size:15px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
@@ -188,10 +188,18 @@ th,.m td,.net td,#performance td:first-child,#routes td:first-child,#review td:f
 #routes [data-part="journeys"] h2{margin-top:30px}
 .thumb{display:inline-block;line-height:0;vertical-align:top}
 .thumb img{display:block;width:${THEME.layout.thumbWidth}px;height:${Math.round((THEME.layout.thumbWidth * 2) / 3)}px;max-width:100%;object-fit:cover;object-position:top;border:1px solid var(--hair);background:var(--track)}
-/* Network: a line per page pass; the lists of calls sit tight in their cells */
-.net{min-width:62rem}
-.net td ul{margin:0;padding-left:1.3em}
-.net details summary{cursor:pointer}
+/* Network, Review and Anomalies: the hint under a heading, the problem rows, the state block and the coverage lines */
+#network [data-part="hint"],#review [data-part="hint"],#anomalies [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
+#network .netrows{list-style:none;margin:10px 0 0;padding:0}
+#network .netrows>li{margin-top:10px;padding:10px 14px;background:var(--track);border:1px solid var(--hair)}
+#network .netrows p{margin:2px 0}
+#network .nr-kind{font-weight:700}
+#network [data-part="network-clear"],#network [data-part="network-totals"]{margin:10px 0 0}
+#review [data-part="review"] p,#anomalies [data-part="analysis"] p{margin:4px 0}
+#review [data-part="review"]>p:first-child,#anomalies [data-part="analysis"]>p:first-child{font-size:18px;line-height:1.35}
+#review .how,#anomalies .how,#review .cov{margin:8px 0 0;padding-left:1.3em}
+#review .how li,#anomalies .how li,#review .cov li{margin:4px 0;color:var(--muted)}
+#review .cov li{color:inherit}
 /* Performance: the verdict, the slow rows and the measures. A limit that went over is its word and its shape (a box that is filled, or has a fail flag) as well as a colour; the colours are tokens. */
 #performance [data-part="hint"]{margin:0 0 8px;color:var(--muted);font-size:14px}
 #performance .intro{margin:6px 0 0;color:var(--muted)}

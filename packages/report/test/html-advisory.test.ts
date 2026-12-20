@@ -1,83 +1,210 @@
 import type { Report, StoredAnomaly } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
+import { COPY } from '../src/html/copy';
 import { renderHtml } from '../src/index';
-import { finding, report, tab } from './helpers';
+import { dataValues, finding, panelHints, report, tab, textOf } from './helpers';
 
 type Analysis = NonNullable<Report['analysis']>;
 type Review = NonNullable<Report['review']>;
+type Coverage = NonNullable<Review['coverage']>;
 
 const ANOMALY: StoredAnomaly = {
   route: '/pricing', viewport: 1440, kind: 'n-plus-one', severity: 'medium', confidence: 'high', title: 'One request per plan',
   evidence: 'GET /api/plans is called 3 times', suggestion: 'Fetch all plans in one request.', cites: ['F2'],
 };
 const analysis: Analysis = { reviewer: { model: 'm', harness: 'h' }, ingestedAt: '2026-12-13T10:20:00.000Z', compare: null, anomalies: [ANOMALY] };
-const review: Review = {
-  reviewer: { model: 'm' }, ingestedAt: '2026-12-10T09:00:00.000Z',
-  findings: [{ route: '/pricing', category: 'wording', severity: 'low', confidence: 'high', title: 'Typo in the heading', detail: 'The h1 reads Pricng', evidence: 'heading', viewport: 375 }],
-};
+const aiFinding = (over: Partial<Review['findings'][number]> = {}): Review['findings'][number] => ({
+  route: '/pricing', category: 'wording', severity: 'low', confidence: 'high', title: 'Typo in the heading', detail: 'The h1 reads Pricng', evidence: 'heading', viewport: 375, ...over,
+});
+const review = (over: Partial<Review> = {}): Review => ({ reviewer: { model: 'm' }, ingestedAt: '2026-12-10T09:00:00.000Z', findings: [], ...over });
+const notRun = (reason: 'unattended' | 'declined'): NonNullable<Report['reviewStatus']> => ({ state: 'not-run', reason, recordedAt: '2026-12-10T09:00:00.000Z' });
+const stats = (flags: number): NonNullable<Report['analysisStats']> => ({ computedAt: '2026-12-13T10:00:00.000Z', passes: 6, flags });
 const judgment: Report['judgments'][number] = { specId: 'a', route: '/a', invariant: 'Looks right', verdict: 'unsure', reason: 'Hard to tell', evidence: { screenshot: 'judge/a.png' } };
-const draft = (file: string): NonNullable<Report['drafts']>[number] => ({ route: '/p', file, drafted: 'skeleton' });
+const draft = (file: string, drafted: 'model' | 'skeleton' = 'skeleton'): NonNullable<Report['drafts']>[number] => ({ route: '/p', file, drafted });
+
+function coverageOf(over: { offered: string[]; reviewed?: string[]; leftOut?: string[]; leftOutMore?: number; notReviewable?: string[] }): Coverage {
+  return {
+    offered: over.offered.map((route) => ({ route, urls: [route] })), widths: [375, 1440], runWidths: [375, 1440],
+    notReviewable: over.notReviewable ?? [], leftOut: over.leftOut ?? [], leftOutMore: over.leftOutMore ?? 0,
+    ...(over.reviewed === undefined ? {} : { reviewed: over.reviewed.map((route) => ({ route })) }),
+  };
+}
+const reportWithCoverage = (over: Parameters<typeof coverageOf>[0], findings = [aiFinding()]): Report =>
+  report([], { review: review({ kind: 'pages', findings, coverage: coverageOf(over) }) });
+const reviewTab = (r: Report): string => tab(renderHtml(r), 'review');
 
 describe('the Anomalies tab', () => {
-  it('a run with no analysis names the command that makes one', () => {
-    const html = renderHtml(report([]));
-    const body = tab(html, 'anomalies');
-    expect(body).toContain('No analysis is attached to this run.');
-    expect(body).toContain('<code>smokejumper analyze</code>');
-    expect(body).toContain('Advisory only; never gating.');
-    expect(html).not.toContain('Anomalies (advisory)');
+  it.each([
+    [{ analysis }, 'analysed', COPY.analysis.analysed(1)],
+    [{ analysisStats: stats(30) }, 'flagged-not-asked', COPY.analysis.flagged(30)],
+    [{ analysisStats: stats(0) }, 'nothing-odd', COPY.analysis.nothingOdd],
+    [{}, 'not-computed', COPY.analysis.notComputed],
+  ] as const)('the state of case %# is %s', (over, state, sentence) => {
+    const html = tab(renderHtml(report([], over as Partial<Report>)), 'anomalies');
+    expect(html).toContain(`data-part="analysis" data-state="${state}"`);
+    expect(textOf(html)).toContain(sentence);
+    expect(dataValues(html, 'part').filter((p) => p === 'analysis')).toHaveLength(1);
   });
 
-  it('a run with an analysis keeps the section and loses the hint', () => {
-    const body = tab(renderHtml(report([], { analysis })), 'anomalies');
-    expect(body).toContain('>Anomalies (advisory)</h2>');
-    expect(body).toContain('One request per plan');
-    expect(body).not.toContain('No analysis is attached');
+  it('says how many groups of numbers the code compared, when it computed them', () => {
+    expect(textOf(tab(renderHtml(report([], { analysisStats: stats(2) })), 'anomalies'))).toContain(COPY.anomalies.passes(6));
+    expect(textOf(tab(renderHtml(report([])), 'anomalies'))).not.toContain('Compared');
+  });
+
+  it('says who runs it and what it looks at, for a run made without the skill too', () => {
+    const text = textOf(tab(renderHtml(report([])), 'anomalies'));
+    expect(text).toContain(COPY.anomalies.who);
+    expect(text).toContain(COPY.anomalies.looks);
+    expect(text).toContain(COPY.anomalies.difference);
+  });
+
+  it('a run with an analysis lists its anomalies and no level chip', () => {
+    const html = tab(renderHtml(report([], { analysis })), 'anomalies');
+    expect(textOf(html)).toContain('One request per plan');
+    expect(dataValues(html, 'ai-item')).toHaveLength(1);
+    expect(dataValues(html, 'level')).toEqual([]);
+    expect(dataValues(tab(renderHtml(report([], { analysisStats: stats(2) })), 'anomalies'), 'ai-item')).toEqual([]); // control: no analysis, no item
+  });
+
+  it('every panel has a hint', () => {
+    const html = tab(renderHtml(report([], { analysis })), 'anomalies');
+    const { panels, hinted } = panelHints(html);
+    expect(panels).toBeGreaterThanOrEqual(2);
+    expect(hinted).toBe(panels);
   });
 });
 
 describe('the Review tab', () => {
-  it('a run with no review names the command that makes one', () => {
-    const html = renderHtml(report([]));
-    const body = tab(html, 'review');
-    expect(body).toContain('No review is attached to this run.');
-    expect(body).toContain('<code>smokejumper review</code>');
-    expect(body).toContain('Advisory only; never gating.');
-    expect(html).not.toContain('AI review');
+  it.each([
+    [{ review: review({ kind: 'pages', findings: [aiFinding()] }) }, 'ran', undefined],
+    [{ review: review({ kind: 'pages', findings: [] }) }, 'ran-empty', undefined],
+    [{ review: review({ kind: 'judge-only' }), reviewStatus: notRun('declined') }, 'judge-only', 'declined'],
+    [{ review: review({ kind: 'judge-only' }) }, 'judge-only', undefined],
+    [{ reviewStatus: notRun('unattended') }, 'not-run', 'unattended'],
+    [{}, 'not-recorded', undefined],
+  ] as const)('the state of case %# is %s', (over, state, reason) => {
+    const html = tab(renderHtml(report([], over as Partial<Report>)), 'review');
+    expect(html).toContain(`data-part="review" data-state="${state}"`);
+    expect(dataValues(html, 'reason')).toEqual(reason === undefined ? [] : [reason]);
   });
 
-  it('a run with a review keeps its section and loses the hint', () => {
-    const body = tab(renderHtml(report([], { review })), 'review');
-    expect(body).toContain('>AI review (advisory)</h2>');
-    expect(body).toContain('Typo in the heading');
-    expect(body).not.toContain('No review is attached');
+  it.each([
+    [{ review: review({ kind: 'pages', findings: [aiFinding(), aiFinding()] }) }, COPY.review.ran(2)],
+    [{ review: review({ kind: 'pages', findings: [] }) }, COPY.review.ranEmpty],
+    [{ review: review({ kind: 'judge-only' }), reviewStatus: notRun('declined') }, COPY.review.judgeOnly('declined')],
+    [{ review: review({ kind: 'judge-only' }) }, COPY.review.judgeOnly()],
+    [{ reviewStatus: notRun('unattended') }, COPY.review.notRunUnattended],
+    [{ reviewStatus: notRun('declined') }, COPY.review.notRunDeclined],
+    [{}, COPY.ai.notRecorded],
+  ] as const)('the sentence of case %#', (over, sentence) => {
+    expect(textOf(reviewTab(report([], over as Partial<Report>)))).toContain(sentence);
   });
 
-  it('judgments, the review and the drafts are in the Review tab, in that order', () => {
-    const body = tab(renderHtml(report([], { judgments: [judgment], review, drafts: [draft('drafts/p.md')] })), 'review');
-    const at = ['>Judgments</h2>', '>AI review (advisory)</h2>', '>Drafts</h2>'].map((h) => body.indexOf(h));
+  it('a 0.2 review with no kind is a review of pages', () => {
+    expect(reviewTab(report([], { review: review({ findings: [aiFinding()] }) }))).toContain('data-part="review" data-state="ran"');
+  });
+
+  it('says who runs it, what it looks at and how it differs from the anomalies, whatever the state', () => {
+    for (const over of [{}, { reviewStatus: notRun('declined') }, { review: review({ kind: 'pages', findings: [aiFinding()] }) }] as const) {
+      const text = textOf(reviewTab(report([], over as Partial<Report>)));
+      expect(text).toContain(COPY.review.who);
+      expect(text).toContain(COPY.review.looks);
+      expect(text).toContain(COPY.review.difference);
+    }
+  });
+
+  it('names the reviewer model when it is recorded', () => {
+    expect(textOf(reviewTab(report([], { review: review({ kind: 'pages', findings: [aiFinding()], reviewer: { model: 'claude-haiku-5-5' } }) })))).toContain(COPY.review.model('claude-haiku-5-5'));
+  });
+
+  it('coverage keeps the pack and the reviewer apart', () => {
+    const html = reviewTab(reportWithCoverage({ offered: ['/a', '/b'], reviewed: ['/a'], leftOut: ['/c'] }));
+    expect(dataValues(html, 'coverage')).toEqual(['offered', 'reviewed', 'left-out']);
+    expect(textOf(html)).toContain(COPY.ai.reviewed);
+    expect(textOf(html)).toContain(COPY.ai.inPack);
+    expect(textOf(html)).toContain(COPY.review.notReported(['/b'])); // offered but not reported as reviewed, said inside the reviewed line
+  });
+
+  it('without a list from the reviewer the reviewed line is not drawn', () => {
+    const html = reviewTab(reportWithCoverage({ offered: ['/a', '/b'] }));
+    expect(dataValues(html, 'coverage')).toEqual(['offered']);
+    expect(textOf(html)).not.toContain(COPY.ai.reviewed);
+  });
+
+  it('the routes left out count the ones the report names and the ones it only counts', () => {
+    const html = reviewTab(reportWithCoverage({ offered: ['/a'], reviewed: ['/a'], leftOut: ['/c', '/d'], leftOutMore: 3 }));
+    expect(textOf(html)).toContain(COPY.review.leftOut(['/c', '/d'], 3));
+    // control: with nothing left out there is no line
+    expect(dataValues(reviewTab(reportWithCoverage({ offered: ['/a'], reviewed: ['/a'] })), 'coverage')).not.toContain('left-out');
+  });
+
+  it('routes that could not be reviewed are a line of their own, and only when there are some', () => {
+    expect(dataValues(reviewTab(reportWithCoverage({ offered: ['/a'], notReviewable: ['/members'] })), 'coverage')).toEqual(['offered', 'not-reviewable']);
+    expect(dataValues(reviewTab(reportWithCoverage({ offered: ['/a'] })), 'coverage')).not.toContain('not-reviewable');
+  });
+
+  it('a review with no coverage says it was not recorded', () => {
+    const html = reviewTab(report([], { review: review({ kind: 'pages', findings: [aiFinding()] }) }));
+    expect(textOf(html)).toContain(COPY.ai.noCoverage);
+    expect(dataValues(html, 'coverage')).toEqual([]);
+    // control: with coverage the sentence is gone
+    expect(textOf(reviewTab(reportWithCoverage({ offered: ['/a'] })))).not.toContain(COPY.ai.noCoverage);
+  });
+
+  it('a review that judged only the rules has no coverage to say', () => {
+    const html = reviewTab(report([], { review: review({ kind: 'judge-only' }) }));
+    expect(textOf(html)).not.toContain(COPY.ai.noCoverage);
+    expect(dataValues(html, 'part')).not.toContain('coverage');
+  });
+
+  it('AI items carry their words for importance and confidence and no level chip', () => {
+    const html = renderHtml(report([], { review: review({ kind: 'pages', findings: [aiFinding({ severity: 'medium', confidence: 'low' }), aiFinding()] }) }));
+    const items = tab(html, 'review').match(/<tr data-ai-item="[^"]*">[\s\S]*?<\/tr>/g) ?? [];
+    expect(items).toHaveLength(2);
+    expect(textOf(items[0] as string)).toContain('wording · medium · low conf · 375 px');
+    expect(textOf(items[1] as string)).toContain('wording · low · high conf · 375 px');
+    expect(dataValues(tab(html, 'review'), 'level')).toEqual([]);
+    expect(dataValues(tab(html, 'anomalies'), 'level')).toEqual([]);
+  });
+
+  it('a hostile route in the lists of the coverage is text', () => {
+    const hostile = '<img src=x onerror=alert(1)>';
+    const html = reviewTab(reportWithCoverage({ offered: [hostile], reviewed: ['/a'], leftOut: [hostile], notReviewable: [hostile] }));
+    expect(html).not.toContain('<img src=x');
+    expect(html.match(/&lt;img src=x onerror=alert\(1\)&gt;/g)).toHaveLength(3); // control: it is on the page three times, as text
+  });
+
+  it('judgments, the review and the drafts follow the state, in that order', () => {
+    const body = reviewTab(report([], { judgments: [judgment], review: review({ kind: 'pages', findings: [aiFinding()] }), drafts: [draft('drafts/p.md')] }));
+    const at = ['data-part="review"', '>Judgments</h2>', '>AI review (advisory)</h2>', 'data-part="drafts"'].map((h) => body.indexOf(h));
     expect(at[0]).toBeGreaterThan(-1);
-    expect(at[1]).toBeGreaterThan(at[0]!);
-    expect(at[2]).toBeGreaterThan(at[1]!);
+    for (let i = 1; i < at.length; i += 1) expect(at[i]).toBeGreaterThan(at[i - 1] as number);
   });
 
-  it('with judgments and no review the hint follows the Judgments panel', () => {
-    const body = tab(renderHtml(report([], { judgments: [judgment], drafts: [draft('drafts/p.md')] })), 'review');
-    const judgments = body.indexOf('>Judgments</h2>');
-    const drafts = body.indexOf('>Drafts</h2>');
-    const hint = body.indexOf('No review is attached to this run.');
-    expect(judgments).toBeGreaterThan(-1);
-    expect(hint).toBeGreaterThan(judgments);
-    expect(hint).toBeGreaterThan(drafts);
-    expect(body).not.toContain('AI review');
+  it('a review of pages with no findings does not claim a table', () => {
+    expect(reviewTab(report([], { review: review({ kind: 'pages', findings: [] }) }))).not.toContain('<table');
+  });
+
+  it('calls the spec drafts a skeleton, not AI output, and says how each was made', () => {
+    const html = reviewTab(report([], { drafts: [draft('drafts/p.md'), draft('drafts/q.md', 'model')] }));
+    expect(html).toContain('data-part="drafts"');
+    expect(textOf(html)).toContain(COPY.hint.drafts);
+    expect(textOf(html)).toContain('(skeleton)');
+    expect(textOf(html)).toContain('(model)');
   });
 
   it('a draft outside the run is named and not linked', () => {
-    const outside = tab(renderHtml(report([], { drafts: [draft('../p.md')] })), 'review');
-    expect(outside).toContain('../p.md');
-    expect(outside).not.toContain('href="../p.md"');
+    expect(reviewTab(report([], { drafts: [draft('../p.md')] }))).not.toContain('href="../p.md"');
+    expect(textOf(reviewTab(report([], { drafts: [draft('../p.md')] })))).toContain('../p.md');
     // control: a draft inside the run is linked
-    expect(tab(renderHtml(report([], { drafts: [draft('drafts/p.md')] })), 'review')).toContain('<a href="drafts/p.md">drafts/p.md</a>');
+    expect(reviewTab(report([], { drafts: [draft('drafts/p.md')] }))).toContain('<a href="drafts/p.md">drafts/p.md</a>');
+  });
+
+  it('every panel has a hint', () => {
+    const html = reviewTab(report([], { judgments: [judgment], review: review({ kind: 'pages', findings: [aiFinding()], judgments: [{ specId: 'a', route: '/a', invariant: 'i', verdict: 'pass', reason: 'r' }], coverage: coverageOf({ offered: ['/a'] }) }), drafts: [draft('drafts/p.md')] }));
+    const { panels, hinted } = panelHints(html);
+    expect(panels).toBeGreaterThanOrEqual(5);
+    expect(hinted).toBe(panels);
   });
 });
 
@@ -85,7 +212,7 @@ describe('the page after the legacy bridge', () => {
   it('no legacy body is left', () => {
     const html = renderHtml(
       report([finding()], {
-        review, analysis, judgments: [judgment],
+        review: review({ kind: 'pages', findings: [aiFinding()] }), analysis, judgments: [judgment],
         flows: [{ specId: 'checkout', route: '/checkout', flowId: 'place-order', viewport: 1440, status: 'passed', attempts: 1, steps: [{ index: 0, text: 'Click Place order', status: 'passed', resolvedBy: 'rules' }], modelCalls: 0, durationMs: 10 }],
       }),
     );

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { countRun, findSecrets, fixCounts, ReportSchema, type Report } from '@smokejumper/core';
 import { COPY, levelOf, renderHtml, TAG_CONTROL_PATTERN, type Level } from '@smokejumper/report';
 import { TAG_PATTERN } from '@smokejumper/spec';
-import { dataValues, tab, textOf } from '../../report/test/helpers';
+import { dataValues, panelHints, tab, textOf } from '../../report/test/helpers';
 import {
   REFERENCE_APP,
   REFERENCE_DIR,
@@ -42,6 +42,12 @@ describe.each(REFERENCE_NAMES)('reference report %s', (name) => {
     const page = html.replace(ICON_LINK, '');
     expect(html).toMatch(/href="data:/);
     expect(page).not.toMatch(/<script>alert|(href|src)="(javascript|data):|<img[^>]*src="data:/i);
+  });
+  it('every panel has a hint right under its heading', () => {
+    // counted per panel: the verdict block of Performance writes a hint of its own outside any panel, so a count of every hint would be one too many
+    const { panels, hinted } = panelHints(html);
+    expect(panels).toBeGreaterThan(5);
+    expect(hinted).toBe(panels);
   });
   it('is written to SJ_RENDER_DIR when the variable is set', () => {
     const dir = process.env.SJ_RENDER_DIR;

@@ -1,6 +1,6 @@
 import type { Finding, PageResult, Report } from '@smokejumper/core';
 import type { NetworkCall, NetworkPage, ReportExtras, RouteSpecFacts } from '../src/html/extras';
-import { tab } from './helpers';
+import { PERF, tab } from './helpers';
 
 /** What `crawlReport()` holds: a crawl of 300 routes at three widths, the largest report the page must carry in under 10 MiB (D361). */
 export const CRAWL_ROUTES = 300;
@@ -103,7 +103,7 @@ export function crawlExtras(): ReportExtras {
   return {
     network: { pages, notAnalyzed: [] },
     specs: Array.from({ length: CRAWL_ROUTES }, (_, i) => specFact(i)),
-    perf: { heavyPageKb: 3072, gateBudgets: false },
+    perf: PERF,
   };
 }
 

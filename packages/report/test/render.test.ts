@@ -238,7 +238,7 @@ describe('renderHtml', () => {
 
     it('renders no review section for a report without a review', () => {
       const html = renderHtml(report([]));
-      expect(html).not.toContain('AI review');
+      expect(html).not.toContain('>AI review (advisory)</h2>');
     });
 
     it('titles the section, says it is advisory and names the reviewer', () => {
@@ -265,7 +265,7 @@ describe('renderHtml', () => {
       const second: ReviewFinding = { ...typo, route: '/about', category: 'layout', severity: 'low', confidence: 'low', title: 'Cards misaligned' };
       const html = reviewed([typo, second]);
       const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
-      expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>/g)).toHaveLength(2);
+      expect(body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr data-ai-item="finding">/g)).toHaveLength(2);
       expect(body).toContain('<td class="nowrap"><code>/pricing</code></td><td class="nowrap">wording · medium · high conf · 375 px</td>');
       expect(body).toContain('<td class="nowrap"><code>/about</code></td><td class="nowrap">layout · low · low conf · 375 px</td>');
       expect(body).toContain('<thead><tr><th scope="col" class="nowrap">Route</th><th scope="col" class="nowrap">Kind</th><th scope="col">Title</th><th scope="col">Detail</th><th scope="col">Evidence</th></tr></thead>');
@@ -283,10 +283,10 @@ describe('renderHtml', () => {
     it('keeps the route and kind cells and their headers from wrapping, and gives the text cells a minimum width that breaks only at spaces', () => {
       const html = reviewed([typo, { ...typo, route: '/telemetry/', viewport: 1440, severity: 'high', confidence: 'medium' }]);
       const body = html.slice(html.indexOf('>AI review (advisory)</h2>'));
-      const rows = body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr>.*?<\/tr>/g) ?? [];
+      const rows = body.match(/<tbody>.*?<\/tbody>/s)?.[0].match(/<tr data-ai-item="finding">.*?<\/tr>/g) ?? [];
       expect(rows).toHaveLength(2);
       for (const row of rows) {
-        expect(row.startsWith('<tr><td class="nowrap"><code>'), row).toBe(true);
+        expect(row.startsWith('<tr data-ai-item="finding"><td class="nowrap"><code>'), row).toBe(true);
         expect(row.match(/<td class="review-text">/g), row).toHaveLength(3);
       }
       expect(rows[1]).toContain('<td class="nowrap"><code>/telemetry/</code></td><td class="nowrap">wording · high · medium conf · 1440 px</td>');
@@ -332,7 +332,7 @@ describe('renderHtml', () => {
         const review = sectionOf(html, 'AI review (advisory)');
         expect(review).toContain('<table><caption>1 verdict');
         expect(review).toContain(
-          '<tr><td class="nowrap"><code>/checkout</code></td><td class="review-text">Total is &lt;script&gt;alert(1)&lt;/script&gt; the sum</td><td class="nowrap">fail</td><td class="review-text">Shipping &quot;missing&quot;</td><td class="review-text">total 40.00 &amp; no &lt;b&gt;shipping&lt;/b&gt;</td></tr>',
+          '<tr data-ai-item="verdict"><td class="nowrap"><code>/checkout</code></td><td class="review-text">Total is &lt;script&gt;alert(1)&lt;/script&gt; the sum</td><td class="nowrap">fail</td><td class="review-text">Shipping &quot;missing&quot;</td><td class="review-text">total 40.00 &amp; no &lt;b&gt;shipping&lt;/b&gt;</td></tr>',
         );
         expect(review).toContain('<th scope="col" class="nowrap">Route</th><th scope="col">Invariant</th><th scope="col" class="nowrap">Verdict</th><th scope="col">Reason</th><th scope="col">Evidence</th>');
         expect(html).not.toContain('<script>alert(1)');

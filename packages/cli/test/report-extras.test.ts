@@ -111,7 +111,7 @@ describe('buildReportExtras', () => {
     const perf = { ...DEFAULT_PERF, gateBudgets: true, longRequests: [] };
     const given = await buildReportExtras(dir, report, { specs: [spec], perf });
     expect(given.specs).toEqual([{ route: '/a', purpose: 'Show A.', budgets: { lcpMs: 2000 } }]);
-    expect(given.perf).toEqual({ heavyPageKb: 3072, gateBudgets: true });
+    expect(given.perf).toEqual({ heavyPageKb: 3072, gateBudgets: true, slowApiMs: 1000, slowWarnMs: 5000, slowFailMs: 10_000 });
     const none = await buildReportExtras(dir, report);
     expect('specs' in none).toBe(false);
     expect('perf' in none).toBe(false);
@@ -249,9 +249,15 @@ describe('specFacts', () => {
 });
 
 describe('perfFacts', () => {
-  it('reads the page-weight threshold and the gate switch', () => {
-    expect(perfFacts({ ...DEFAULT_PERF, gateBudgets: false, longRequests: [] })).toEqual({ heavyPageKb: 3072, gateBudgets: false });
-    expect(perfFacts({ ...DEFAULT_PERF, heavyPageKb: 500, gateBudgets: true, longRequests: [] })).toEqual({ heavyPageKb: 500, gateBudgets: true });
+  it('reads the page-weight threshold, the three slow limits and the gate switch', () => {
+    expect(perfFacts({ ...DEFAULT_PERF, gateBudgets: false, longRequests: [] })).toEqual({ heavyPageKb: 3072, gateBudgets: false, slowApiMs: 1000, slowWarnMs: 5000, slowFailMs: 10_000 });
+    expect(perfFacts({ ...DEFAULT_PERF, heavyPageKb: 500, gateBudgets: true, longRequests: [] })).toMatchObject({ heavyPageKb: 500, gateBudgets: true });
+  });
+
+  it('carries each slow limit of the config, not the default', () => {
+    // three different values, so a limit read from the wrong key is seen
+    const facts = perfFacts({ ...DEFAULT_PERF, slowApiMs: 1234, slowWarnMs: 2345, slowFailMs: 3456, gateBudgets: false, longRequests: [] });
+    expect(facts).toMatchObject({ slowApiMs: 1234, slowWarnMs: 2345, slowFailMs: 3456 });
   });
 });
 

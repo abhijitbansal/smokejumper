@@ -20,7 +20,7 @@ function speedFindings(report: Report): Finding[] {
 }
 
 /** Whole seconds when it is whole, else one decimal: `12.4 s`, `10 s`, `0.8 s`. */
-const secs = (ms: number): string => `${Number((ms / MS_PER_SECOND).toFixed(1))} s`;
+export const secs = (ms: number): string => `${Number((ms / MS_PER_SECOND).toFixed(1))} s`;
 
 interface SlowRow {
   finding: Finding;
@@ -70,7 +70,7 @@ function pathOf(url: string, fallback: string): string {
 }
 
 /** What the request asked for (`GET /api/feed`): the start of the check's message, which the check writes before ` took ` or ` did not finish`. */
-function whatWasAsked(finding: Finding): string {
+export function whatWasAsked(finding: Finding): string {
   const asked = /^(.+?) (?:took |did not finish within )/.exec(finding.message)?.[1];
   if (asked !== undefined) return asked;
   const url = finding.details?.url;
@@ -106,6 +106,11 @@ function rowText(row: SlowRow): string {
   if (rule === 'slow-load') return COPY.performance.slowLoad(secs(actual), secs(threshold));
   const where = whatWasAsked(finding);
   return finding.details?.pending === true ? COPY.performance.slowPending(where) : COPY.performance.slowRequest(where, secs(actual), secs(threshold));
+}
+
+/** The words of one `slow-request` finding, as the Performance tab says them; the Network tab shows the same sentence. */
+export function slowRequestText(finding: Finding): string {
+  return rowText({ finding, rule: 'slow-request', band: 'warn' });
 }
 
 /** A request row; `lead` is what goes before its text (the page line of a request that stands alone). */

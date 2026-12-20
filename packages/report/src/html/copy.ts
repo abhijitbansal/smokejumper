@@ -281,8 +281,24 @@ export const COPY = {
     suppressed: 'allowed by your config',
     slowApi: (took: string, limit: string) => `took ${took} (the limit for a call is ${limit})`,
     heavy: (transferred: string, limit: string) => `${transferred} transferred (the limit is ${limit})`,
-    totals: (checks: number, requests: string, moved: string) => `${plural(checks, 'check')} made ${requests} requests and moved ${moved}.`,
-    limits: 'Limits used: a call over 1 s is a tip; a request over 5 s warns and over 10 s fails the run.',
+    /** `requests` is the count already written with its thousands separators (`3,707`). */
+    totals: (checks: number, requests: string, moved: string) => `${plural(checks, 'check')} made ${requests} ${requests === '1' ? 'request' : 'requests'} and moved ${moved}.`,
+    /** The totals of a run whose request logs hold no size. */
+    totalsNoSize: (checks: number, requests: string) => `${plural(checks, 'check')} made ${requests} ${requests === '1' ? 'request' : 'requests'}.`,
+    /** The three limits are the run's own (`perf.slowApiMs`, `perf.slowWarnMs`, `perf.slowFailMs`), each as a time such as `1.2 s`. */
+    limits: (slowApi: string, warn: string, fail: string) =>
+      `Limits used: a call over ${slowApi} is a tip; a request over ${warn} warns and over ${fail} fails the run.`,
+    clear: 'No request went wrong.',
+    kind: { failed: 'Failed call', 'slow-api': 'Slow call', 'slow-request': 'Slow request', 'heavy-page': 'Heavy page' },
+    /** A page pass whose failed calls the summary does not list. */
+    failedNone: (n: number) => `${plural(n, 'call')} failed`,
+    failedMore: (n: number) => `and ${n} more in the request log`,
+    log: 'Request log',
+    noSummary: 'No request-log summary is available for this report.',
+    noSummaryWhy: 'The summary is computed from the files in requests/ when the report is written; this report was written without them.',
+    notAnalyzedTitle: 'Not analyzed',
+    /** The words after the route of a page pass with no usable request log. */
+    notAnalyzed: (viewport: number, reason: string) => `at ${viewport} px: ${reason}`,
   },
 
   /** The AI review tab. */
@@ -309,7 +325,12 @@ export const COPY = {
     reviewedCount: (routes: number, urls: number) =>
       `Reviewed (reported by the reviewer): ${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}`,
     notReported: (routes: readonly string[]) => `Offered but not reported as reviewed: ${listOf(routes.length, 'route', routes)}`,
-    leftOut: (routes: readonly string[]) => `Left out of the pack: ${listOf(routes.length, 'route', routes)}`,
+    /** `more` routes beyond the named ones are counted and not named (the report keeps at most 200 names). */
+    leftOut: (routes: readonly string[], more = 0) =>
+      `Left out of the pack: ${plural(routes.length + more, 'route')} (${routes.join(', ')}${more > 0 ? `${routes.length > 0 ? ', ' : ''}and ${more} more` : ''})`,
+    /** The count a coverage line starts with: routes, and the URLs they stand for when that is more. */
+    routes: (routes: number, urls: number) => `${plural(routes, 'route')}${urls > routes ? ` (${plural(urls, 'URL')})` : ''}`,
+    atWidths: (widths: readonly number[]) => `at ${widths.join(', ')} px`,
     notReviewable: (routes: readonly string[]) => `Could not be reviewed: ${listOf(routes.length, 'route', routes)}`,
     itemsTitle: 'Suggestions',
     severity: 'Importance',
@@ -417,6 +438,15 @@ export const COPY = {
     reviewCoverage: 'Which routes the AI was offered and which it says it reviewed.',
     reviewItems: 'What the AI suggested. These have their own scale and never fail the run.',
     analysisItems: 'Numbers an AI judged odd, with the reason.',
+    notAnalyzed: 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
+    judgments: 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
+    drafts: 'Each draft says how it was made. A skeleton is a starting point written by code from the page, not AI output; a model draft was written by your coding agent. Check a draft before you approve it.',
+    impact: 'Which specs this change touches, and why they were picked.',
+    warnings: 'Things the run noticed that did not stop it.',
+    newRoutes: 'Routes the crawl found that no spec covers yet.',
+    audits: 'Advice from the speed audits, one row per audit. They are suggestions and never fail the run.',
+    budgets: 'The limits your specs set for a route, against what was measured.',
+    lighthouse: 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
   },
 } as const;
 

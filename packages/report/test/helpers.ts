@@ -1,4 +1,8 @@
 import type { Finding, Report } from '@smokejumper/core';
+import type { PerfConfigFacts } from '../src/html/extras';
+
+/** The perf settings of a default config, as the CLI writes them into the extras. */
+export const PERF: PerfConfigFacts = { heavyPageKb: 3072, gateBudgets: false, slowApiMs: 1000, slowWarnMs: 5000, slowFailMs: 10_000 };
 
 export function finding(over: Partial<Finding> = {}): Finding {
   return {
@@ -52,6 +56,13 @@ export function textOf(html: string): string {
     .replace(/&amp;/g, '&')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/** How many panels `html` holds, and how many of them have a hint right under their heading. */
+export function panelHints(html: string): { panels: number; hinted: number } {
+  const panels = html.match(/<section aria-labelledby="h-[^"]*">/g)?.length ?? 0;
+  const hinted = html.match(/<section aria-labelledby="h-[^"]*"><h2[^>]*>[^<]*(?:<span>[^<]*<\/span>)?<\/h2><p data-part="hint">/g)?.length ?? 0;
+  return { panels, hinted };
 }
 
 /** The executable scripts of a page, its JSON data blocks by id, and the page without any script element. */

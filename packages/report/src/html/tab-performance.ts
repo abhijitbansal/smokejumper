@@ -7,6 +7,7 @@
 import type { Finding, Report } from '@smokejumper/core';
 import { escapeHtml as e, relativeHref } from '../escape';
 import type { PageCtx } from './context';
+import { COPY } from './copy';
 import type { RouteSpecFacts } from './extras';
 import { flagBox, fmtUnit, isRunPath, panel, scrollTable } from './parts';
 import { perfVerdict, slowPanel } from './perf-slow';
@@ -63,10 +64,10 @@ function auditsPanel(ctx: PageCtx): string {
     byRule.set(rule, [...(byRule.get(rule) ?? []), f]);
   }
   const intro = '<p class="muted">Advice from the perf check. Advisory only; never gating.</p>';
-  if (byRule.size === 0) return panel('Audits (advisory)', `${intro}${AUDIT_NONE}`);
+  if (byRule.size === 0) return panel('Audits (advisory)', `${intro}${AUDIT_NONE}`, { hint: COPY.hint.audits });
   const rows = [...byRule.entries()].map(([rule, findings]) => auditRow(rule, findings)).join('');
   const table = `<table class="m"><caption>${e(plural(byRule.size, 'audit', 'audits'))}, each against its own threshold</caption><thead><tr><th scope="col">Audit</th><th scope="col" class="n">Findings</th><th scope="col" colspan="2">Worst</th><th scope="col">Routes</th></tr></thead><tbody>${rows}</tbody></table>`;
-  return panel('Audits (advisory)', `${intro}${scrollTable('Audits table', table)}`);
+  return panel('Audits (advisory)', `${intro}${scrollTable('Audits table', table)}`, { hint: COPY.hint.audits });
 }
 
 interface BudgetKind {
@@ -168,9 +169,10 @@ function budgetsPanel(ctx: PageCtx): string {
   const { specs } = ctx.extras;
   const rows = specs === undefined ? rowsFromFindings(ctx.report) : rowsFromSpecs(ctx, specs);
   const lead = gateLine(ctx);
-  if (rows.length === 0) return panel('Budgets', `${lead}<p>${specs === undefined ? 'No budget results in this report.' : 'No budgets are set for the routes of this run.'}</p>`);
+  const hint = { hint: COPY.hint.budgets };
+  if (rows.length === 0) return panel('Budgets', `${lead}<p>${specs === undefined ? 'No budget results in this report.' : 'No budgets are set for the routes of this run.'}</p>`, hint);
   const table = `<table class="m"><caption>${e(plural(rows.length, 'budget', 'budgets'))}, each against its limit</caption><thead><tr><th scope="col">Route</th><th scope="col">Budget</th><th scope="col" colspan="3">Value</th><th scope="col" class="n">Limit</th></tr></thead><tbody>${rows.map(budgetRow).join('')}</tbody></table>`;
-  return panel('Budgets', `${lead}${scrollTable('Budgets table', table)}`);
+  return panel('Budgets', `${lead}${scrollTable('Budgets table', table)}`, hint);
 }
 
 const scoreCell = (score: number | null): string => `<td>${score === null ? 'n/a' : e(Math.round(score * 100))}</td>`;
@@ -188,7 +190,7 @@ function lighthousePanel(pages: Report['pages']): string {
     .join('');
   if (rows === '') return '';
   const table = `<table><caption>Lighthouse scores, 0 to 100, one row per route</caption><thead><tr><th scope="col">Route</th><th scope="col">Form factor</th><th scope="col">Performance</th><th scope="col">Accessibility</th><th scope="col">Best practices</th><th scope="col">SEO</th><th scope="col">Opportunities</th><th scope="col">Evidence</th></tr></thead><tbody>${rows}</tbody></table>`;
-  return panel('Lighthouse (advisory)', `<p class="muted">One Lighthouse run per route, not a median: scores vary between runs. Never gating.</p>${scrollTable('Lighthouse table', table)}`);
+  return panel('Lighthouse (advisory)', `<p class="muted">One Lighthouse run per route, not a median: scores vary between runs. Never gating.</p>${scrollTable('Lighthouse table', table)}`, { hint: COPY.hint.lighthouse });
 }
 
 export function renderPerformance(ctx: PageCtx): string {

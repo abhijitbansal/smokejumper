@@ -58,10 +58,16 @@ export interface RouteSpecFacts {
   reviewed?: { at: string; model?: string; harness?: string };
 }
 
-/** The two performance settings of the config that the report shows. */
+/** The performance settings of the config that the report shows: the limits a Network row names are the run's own (Fable F42). */
 export interface PerfConfigFacts {
   heavyPageKb: number;
   gateBudgets: boolean;
+  /** `perf.slowApiMs`: a call over this many ms is a tip */
+  slowApiMs: number;
+  /** `perf.slowWarnMs`: a page load or request over this many ms warns */
+  slowWarnMs: number;
+  /** `perf.slowFailMs`: over this many ms it fails the run */
+  slowFailMs: number;
 }
 
 export interface ReportExtras {

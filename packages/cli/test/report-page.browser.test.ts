@@ -1559,7 +1559,8 @@ describe('the Overview of report.html after the finish review', () => {
       const { page, close } = await open(width, height, `#${tab}`);
       try {
         // a row of the Routes tab is a card with the route as a link (D336); the clean routes of the Routes and Performance tabs are in a fold, which the check opens
-        const rows = tab === 'routes' ? '#routes [data-route-row] a[data-route]' : `#${tab} tbody th`;
+        // a row of the Network tab is a problem (the heavy page), with its route in the Where line
+        const rows = tab === 'routes' ? '#routes [data-route-row] a[data-route]' : tab === 'network' ? '#network [data-net-row] [data-part="where"] code' : `#${tab} tbody th`;
         if (tab === 'routes' || tab === 'performance') await page.evaluate((id) => document.querySelectorAll(`#${id} details`).forEach((fold) => { (fold as HTMLDetailsElement).open = true; }), tab);
         // a positive control: the long route is in the tab's rows, so the check below has something to see
         expect(await page.locator(rows).allInnerTexts()).toContain('/perf/heavy-page');
@@ -1631,15 +1632,11 @@ describe('the report of a real crawl in a browser', () => {
       await page.goto(`${reportServer.url}/report.html`);
       await page.getByRole('tab', { name: /^Network/ }).click();
       expect(await page.evaluate(() => [...document.querySelectorAll('section.tab')].filter((s) => !(s as HTMLElement).hidden).map((s) => s.id))).toEqual(['network']);
-      const rows = page.locator('#network tbody tr');
-      expect(await rows.count()).toBe(2);
-      for (const row of await rows.all()) {
-        const requests = await row.locator('td.n').nth(0).innerText();
-        const transfer = await row.locator('td.n').nth(1).innerText();
-        expect(Number(requests)).toBeGreaterThanOrEqual(1);
-        expect(transfer).not.toBe('not recorded');
-        expect(transfer).toMatch(/^\d+(\.\d)? (KB|MB)$/);
-      }
+      // a clean crawl has no problem to list: the tab says so, and gives the totals of the two page passes it read
+      expect(await page.locator('#network [data-net-row]').count()).toBe(0);
+      expect(await page.locator('#network [data-part="network-clear"]').count()).toBe(1);
+      const totals = await page.locator('#network [data-part="network-totals"]').innerText();
+      expect(totals).toMatch(/^2 checks made \d+ requests and moved \d+(\.\d)? (KB|MB)\.$/);
     } finally {
       await context.close();
     }

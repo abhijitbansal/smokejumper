@@ -6,7 +6,7 @@ import { CSS } from '../src/html/css';
 import { THEME, themeCss } from '../src/html/theme';
 
 import { TAB_IDS } from '../src/html/context';
-import { evidenceLinks, flagBox, fmtBytes, fmtCollected, fmtDuration, fmtMs, isRunPath, panel } from '../src/html/parts';
+import { evidenceLinks, flagBox, fmtBytes, fmtCollected, fmtDuration, fmtMs, isRunPath } from '../src/html/parts';
 import { buildCtx } from '../src/html/context';
 import { COPY } from '../src/html/copy';
 import { FAVICON_HREF, FAVICON_SVG } from '../src/html/favicon';
@@ -146,10 +146,6 @@ describe('the shell of report.html', () => {
     expect(review.indexOf('>Judgments</h2>')).toBeLessThan(review.indexOf('>AI review (advisory)</h2>'));
   });
 
-  it('the network tab of a render with no extras says there is no request-log summary', () => {
-    expect(tab(renderHtml(report()), 'network')).toContain('<p>No request-log summary is available for this report.</p>');
-  });
-
   it('tab reads the last section up to the end of main (helper control)', () => {
     const html = renderHtml(report());
     expect(tab(html, 'review')).not.toContain('</main>');
@@ -160,11 +156,6 @@ describe('the shell of report.html', () => {
 describe('the parts of report.html', () => {
   it('flagBox carries its meaning as text', () => {
     expect(flagBox('C', 'gating')).toBe('<span class="flag flag-c" title="gating"><span aria-hidden="true">C</span><span class="vh">gating</span></span>');
-  });
-
-  it('panel is the old section, with an optional note', () => {
-    expect(panel('Needs attention', '<p>x</p>')).toBe('<section aria-labelledby="h-needs-attention"><h2 id="h-needs-attention">Needs attention</h2><p>x</p></section>');
-    expect(panel('Gating results', '<p>x</p>', '4 critical')).toBe('<section aria-labelledby="h-gating-results"><h2 id="h-gating-results">Gating results <span>4 critical</span></h2><p>x</p></section>');
   });
 
   it.each([

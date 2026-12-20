@@ -83,9 +83,9 @@ export function specFacts(specs: readonly Spec[]): RouteSpecFacts[] {
   return [...facts.values()];
 }
 
-/** The page-weight threshold and the switch that makes budgets gate. Pure. */
+/** The page-weight threshold, the three slow limits and the switch that makes budgets gate. Pure. */
 export function perfFacts(perf: ResolvedConfig['perf']): PerfConfigFacts {
-  return { heavyPageKb: perf.heavyPageKb, gateBudgets: perf.gateBudgets === true };
+  return { heavyPageKb: perf.heavyPageKb, gateBudgets: perf.gateBudgets === true, slowApiMs: perf.slowApiMs, slowWarnMs: perf.slowWarnMs, slowFailMs: perf.slowFailMs };
 }
 
 export interface ExtrasSources {

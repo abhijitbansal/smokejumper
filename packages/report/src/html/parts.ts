@@ -12,15 +12,13 @@ export function flagBox(letter: FlagLetter, meaning: string): string {
 }
 
 /**
- * A titled panel. A plain string is a note, which the heading carries in a `<span>` (the tabs not yet rebuilt write it so);
- * options give the panel its hint, a `<p data-part="hint">` between the heading and the body, and may add the note too.
+ * A titled panel. The hint is required (Fable F31): a `<p data-part="hint">` between the heading and the body that says what the
+ * panel is for. The note, when given, sits in a `<span>` of the heading.
  */
-export function panel(title: string, body: string, opts?: string | { hint: string; note?: string }): string {
+export function panel(title: string, body: string, opts: { hint: string; note?: string }): string {
   const id = `h-${e(title.toLowerCase().replace(/\W+/g, '-'))}`;
-  const note = typeof opts === 'string' ? opts : opts?.note;
-  const heading = note === undefined ? e(title) : `${e(title)} <span>${e(note)}</span>`;
-  const hint = typeof opts === 'object' ? `<p data-part="hint">${e(opts.hint)}</p>` : '';
-  return `<section aria-labelledby="${id}"><h2 id="${id}">${heading}</h2>${hint}${body}</section>`;
+  const heading = opts.note === undefined ? e(title) : `${e(title)} <span>${e(opts.note)}</span>`;
+  return `<section aria-labelledby="${id}"><h2 id="${id}">${heading}</h2><p data-part="hint">${e(opts.hint)}</p>${body}</section>`;
 }
 
 /** The mark of a level: a shape that differs per level, so it reads without colour, and the level's word. */

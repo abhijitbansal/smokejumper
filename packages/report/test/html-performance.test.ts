@@ -4,7 +4,7 @@ import { renderHtml } from '../src/index';
 import { COPY } from '../src/html/copy';
 import type { NetworkPage, ReportExtras } from '../src/html/extras';
 import { flagBox } from '../src/html/parts';
-import { dataValues, finding, report, tab, textOf } from './helpers';
+import { dataValues, finding, PERF, report, tab, textOf } from './helpers';
 import { crawlExtras, crawlReport, tabKb, TAB_BUDGET_KB } from './size-fixture';
 
 const performanceOf = (r: Report, extras?: ReportExtras): string => tab(renderHtml(r, extras), 'performance');
@@ -198,7 +198,7 @@ describe('the Performance tab, the Audits panel', () => {
 
 describe('the Performance tab, the Budgets panel', () => {
   const specs = [{ route: '/products', budgets: { lcpMs: 100 } }];
-  const at = (lcpMs: number, findings: Finding[] = [], extras: ReportExtras = { specs, perf: { heavyPageKb: 3072, gateBudgets: false } }): string =>
+  const at = (lcpMs: number, findings: Finding[] = [], extras: ReportExtras = { specs, perf: PERF }): string =>
     performanceOf(report(findings, { pages: [{ ...report().pages[0]!, metrics: { lcpMs } }] }), extras);
 
   it('a budget row is flagged H when it is over and advisory, C when it gates, and not at the limit', () => {
@@ -284,18 +284,18 @@ describe('the Performance tab, the Budgets panel', () => {
   it('the budget table says whether budgets gate', () => {
     const gating = perfFinding('budget-lcp', 120, 100, 'ms', { gating: true, severity: 'medium' });
     const text = (r: Report, extras?: ReportExtras): string => budgetsOf(r, extras);
-    expect(text(report([]), { perf: { heavyPageKb: 3072, gateBudgets: true } })).toContain(GATE_LINE);
-    expect(text(report([]), { perf: { heavyPageKb: 3072, gateBudgets: false } })).toContain(ADVISORY_LINE);
+    expect(text(report([]), { perf: { ...PERF, gateBudgets: true } })).toContain(GATE_LINE);
+    expect(text(report([]), { perf: PERF })).toContain(ADVISORY_LINE);
     // the config is the answer when it is known: a gating finding does not turn the line round
-    expect(text(report([gating]), { perf: { heavyPageKb: 3072, gateBudgets: false } })).toContain(ADVISORY_LINE);
-    expect(text(report([gating]), { perf: { heavyPageKb: 3072, gateBudgets: false } })).not.toContain(GATE_LINE);
+    expect(text(report([gating]), { perf: PERF })).toContain(ADVISORY_LINE);
+    expect(text(report([gating]), { perf: PERF })).not.toContain(GATE_LINE);
     // unknown: a budget finding that gates says it
     expect(text(report([gating]))).toContain(GATE_LINE);
   });
 
   it('a --dev-server run says that budgets do not gate, whatever the config says', () => {
     const devRun = (): Report => ({ ...report([]), run: { ...report([]).run, devServer: true } });
-    const on = { perf: { heavyPageKb: 3072, gateBudgets: true } };
+    const on = { perf: { ...PERF, gateBudgets: true } };
     expect(budgetsOf(devRun(), on)).toContain(DEV_SERVER_LINE);
     expect(budgetsOf(devRun(), on)).not.toContain(GATE_LINE);
     // control: the same config on a run that is not a dev-server run says that budgets gate
@@ -406,7 +406,7 @@ describe('the Performance tab, the verdict', () => {
 
   it('the tab no longer says that no performance finding fails a run, and says what does', () => {
     const run = report([slow('slow-load', 'fail', { gating: true }), slow('slow-request', 'warn'), advice('large-js')]);
-    const text = textOf(performanceTab(run, { perf: { heavyPageKb: 3072, gateBudgets: true } }));
+    const text = textOf(performanceTab(run, { perf: { ...PERF, gateBudgets: true } }));
     expect(text).not.toMatch(/never (gates|fails)|no .* fails a run/i);
     expect(text).toContain('Over 10 s on your own site fails the run');
     // control: the pattern reads the sentences the old tab had

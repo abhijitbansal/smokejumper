@@ -19,12 +19,6 @@ describe('levelChip', () => {
 });
 
 describe('panel', () => {
-  it('keeps the old note as a span of the heading when given a plain string', () => {
-    const html = panel('Gating results', '<p>body</p>', 'Page 1');
-    expect(html).toContain('<h2 id="h-gating-results">Gating results <span>Page 1</span></h2>');
-    expect(html).not.toContain('data-part="hint"');
-  });
-
   it('writes the hint as a paragraph after the heading, before the body', () => {
     const html = panel('Fix these first', '<p>body</p>', { hint: 'The most urgent things first.' });
     expect(html).toBe(

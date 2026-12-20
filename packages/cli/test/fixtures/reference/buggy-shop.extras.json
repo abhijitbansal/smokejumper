@@ -6057,6 +6057,9 @@
   ],
   "perf": {
     "heavyPageKb": 3072,
-    "gateBudgets": false
+    "gateBudgets": false,
+    "slowApiMs": 1000,
+    "slowWarnMs": 5000,
+    "slowFailMs": 10000
   }
 }

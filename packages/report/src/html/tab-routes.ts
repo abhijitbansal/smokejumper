@@ -142,7 +142,7 @@ function tagFilter(rows: readonly RouteFacts[]): string {
 
 function routesPanel(ctx: PageCtx): string {
   const { counts, widths, rows } = routeFacts(ctx);
-  if (rows.length === 0) return panel(COPY.routes.title, '<p>No page passes in this run.</p>', '0 routes · 0 page passes');
+  if (rows.length === 0) return panel(COPY.routes.title, '<p>No page passes in this run.</p>', { hint: COPY.routes.howTo, note: '0 routes · 0 page passes' });
   const ai = aiCoverage(ctx);
   const html = (list: readonly RouteFacts[]): string => list.map((f) => routeRow(ctx, f, widths, ai)).join('');
   const clean = rows.filter((f) => f.state === 'clean');

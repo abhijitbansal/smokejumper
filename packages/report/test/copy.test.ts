@@ -180,7 +180,15 @@ const STRINGS: Record<string, string> = {
   'network.intro':
     'Only requests that went wrong are listed: a call that failed, a call or request that was slow, or a page that is heavy. Everything else is in the total.',
   'network.suppressed': 'allowed by your config',
-  'network.limits': 'Limits used: a call over 1 s is a tip; a request over 5 s warns and over 10 s fails the run.',
+  'network.clear': 'No request went wrong.',
+  'network.kind.failed': 'Failed call',
+  'network.kind.slow-api': 'Slow call',
+  'network.kind.slow-request': 'Slow request',
+  'network.kind.heavy-page': 'Heavy page',
+  'network.log': 'Request log',
+  'network.noSummary': 'No request-log summary is available for this report.',
+  'network.noSummaryWhy': 'The summary is computed from the files in requests/ when the report is written; this report was written without them.',
+  'network.notAnalyzedTitle': 'Not analyzed',
 
   'review.title': 'AI review of pages',
   'review.notRecorded':
@@ -241,6 +249,16 @@ const STRINGS: Record<string, string> = {
   'hint.reviewCoverage': 'Which routes the AI was offered and which it says it reviewed.',
   'hint.reviewItems': 'What the AI suggested. These have their own scale and never fail the run.',
   'hint.analysisItems': 'Numbers an AI judged odd, with the reason.',
+  'hint.notAnalyzed': 'Page passes whose request log could not be read, so the Network tab cannot say anything about them.',
+  'hint.judgments': 'Verdicts on the rules of your specs, from the judge step of the run. Advisory; they never fail the run.',
+  'hint.drafts':
+    'Each draft says how it was made. A skeleton is a starting point written by code from the page, not AI output; a model draft was written by your coding agent. Check a draft before you approve it.',
+  'hint.impact': 'Which specs this change touches, and why they were picked.',
+  'hint.warnings': 'Things the run noticed that did not stop it.',
+  'hint.newRoutes': 'Routes the crawl found that no spec covers yet.',
+  'hint.audits': 'Advice from the speed audits, one row per audit. They are suggestions and never fail the run.',
+  'hint.budgets': 'The limits your specs set for a route, against what was measured.',
+  'hint.lighthouse': 'One Lighthouse run per route. Scores vary between runs, and they never fail the run.',
 };
 
 /** Every function of COPY: its path, a call with the samples of copy.md, and the sentence it must give. */
@@ -414,6 +432,16 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
   ['network.heavy', () => COPY.network.heavy('3.1 MB', '3.0 MB'), '3.1 MB transferred (the limit is 3.0 MB)'],
   ['network.totals', () => COPY.network.totals(105, '3,707', '33.0 MB'), '105 checks made 3,707 requests and moved 33.0 MB.'],
   ['network.totals', () => COPY.network.totals(1, '38', '0.5 MB'), '1 check made 38 requests and moved 0.5 MB.'],
+  ['network.totals', () => COPY.network.totals(1, '1', '4 KB'), '1 check made 1 request and moved 4 KB.'],
+  ['network.totalsNoSize', () => COPY.network.totalsNoSize(3, '120'), '3 checks made 120 requests.'],
+  ['network.totalsNoSize', () => COPY.network.totalsNoSize(1, '1'), '1 check made 1 request.'],
+  // the three limits are the run's own, so each is a parameter: the same sentence as the fixed one of copy.md for the defaults
+  ['network.limits', () => COPY.network.limits('1 s', '5 s', '10 s'), 'Limits used: a call over 1 s is a tip; a request over 5 s warns and over 10 s fails the run.'],
+  ['network.limits', () => COPY.network.limits('1.2 s', '3 s', '8 s'), 'Limits used: a call over 1.2 s is a tip; a request over 3 s warns and over 8 s fails the run.'],
+  ['network.failedNone', () => COPY.network.failedNone(1), '1 call failed'],
+  ['network.failedNone', () => COPY.network.failedNone(5), '5 calls failed'],
+  ['network.failedMore', () => COPY.network.failedMore(4), 'and 4 more in the request log'],
+  ['network.notAnalyzed', () => COPY.network.notAnalyzed(1440, 'request log not found'), 'at 1440 px: request log not found'],
 
   ['review.ran', () => COPY.review.ran(3), 'An AI reviewed the pages and made 3 suggestions. They are advice and never fail the run.'],
   ['review.ran', () => COPY.review.ran(1), 'An AI reviewed the pages and made 1 suggestion. They are advice and never fail the run.'],
@@ -440,6 +468,12 @@ const CALLS: ReadonlyArray<readonly [path: string, actual: () => string, expecte
       ]),
     'Left out of the pack: 8 routes (/perf/render-blocking, /perf/slow-api, /perf/uncompressed-text, /perf/unused-js, /security, /security/missing-headers, /security/ok, /security/server-disclosure)',
   ],
+  // the routes the report names, and the ones it only counts (it keeps at most 200 names)
+  ['review.leftOut', () => COPY.review.leftOut(['/a', '/b'], 3), 'Left out of the pack: 5 routes (/a, /b, and 3 more)'],
+  ['review.leftOut', () => COPY.review.leftOut([], 2), 'Left out of the pack: 2 routes (and 2 more)'],
+  ['review.routes', () => COPY.review.routes(1, 1), '1 route'],
+  ['review.routes', () => COPY.review.routes(23, 60), '23 routes (60 URLs)'],
+  ['review.atWidths', () => COPY.review.atWidths([375, 1440]), 'at 375, 1440 px'],
   ['review.notReviewable', () => COPY.review.notReviewable(['/members', '/slow']), 'Could not be reviewed: 2 routes (/members, /slow)'],
   ['review.notReviewable', () => COPY.review.notReviewable(['/members']), 'Could not be reviewed: 1 route (/members)'],
 

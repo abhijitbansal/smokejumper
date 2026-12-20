@@ -9,7 +9,7 @@ import { flagBox } from '../src/html/parts';
 import { bandGeometry, fmtMetric, metricCells, referenceFor, refLabel, routesOf, valueAt, valueCells, worstOf, type Reference } from '../src/html/references';
 import { aiStatus, fixList, healthBlock, kindTable, limitsBlock, OVERVIEW_ROUTES, runDetails, secretCallout } from '../src/html/tab-overview';
 import { THEME } from '../src/html/theme';
-import { dataValues, finding, report, tab, textOf } from './helpers';
+import { dataValues, finding, PERF, report, tab, textOf } from './helpers';
 import { crawlExtras, crawlReport, tabKb, TAB_BUDGET_KB } from './size-fixture';
 
 const ctxOf = (r: Report, extras: ReportExtras = {}) => buildCtx(r, extras);
@@ -147,12 +147,12 @@ describe('referenceFor', () => {
   });
 
   it('takes the page weight limit from the config, else from a heavy-page finding', () => {
-    expect(referenceFor(ctxOf(report(), { perf: { heavyPageKb: 3072, gateBudgets: false } }), '/products', 'transferBytes')).toEqual({ max: 3_145_728, source: 'config' });
+    expect(referenceFor(ctxOf(report(), { perf: PERF }), '/products', 'transferBytes')).toEqual({ max: 3_145_728, source: 'config' });
     const heavy = report([perfFinding({ route: '/elsewhere', details: { ruleId: 'heavy-page', threshold: 2_097_152 } })]);
     expect(referenceFor(ctxOf(heavy), '/products', 'transferBytes')).toEqual({ max: 2_097_152, source: 'config' });
     // the config beats a finding, and a route budget beats both
-    expect(referenceFor(ctxOf(heavy, { perf: { heavyPageKb: 3072, gateBudgets: false } }), '/products', 'transferBytes')).toEqual({ max: 3_145_728, source: 'config' });
-    expect(referenceFor(ctxOf(heavy, { ...specs, perf: { heavyPageKb: 3072, gateBudgets: false } }), '/products', 'transferBytes')).toEqual({ max: 512_000, source: 'budget' });
+    expect(referenceFor(ctxOf(heavy, { perf: PERF }), '/products', 'transferBytes')).toEqual({ max: 3_145_728, source: 'config' });
+    expect(referenceFor(ctxOf(heavy, { ...specs, perf: PERF }), '/products', 'transferBytes')).toEqual({ max: 512_000, source: 'budget' });
   });
 
   it('takes the budget of the route it names, not of another', () => {

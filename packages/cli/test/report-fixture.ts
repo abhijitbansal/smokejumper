@@ -1,5 +1,6 @@
 import type { Finding, Report } from '@smokejumper/core';
 import { renderHtml, type ReportExtras } from '@smokejumper/report';
+import { PERF } from '../../report/test/helpers';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
@@ -156,7 +157,7 @@ export function sheetExtras(): ReportExtras {
       notAnalyzed: [{ route: '/shop/route-3', viewport: 375, reason: 'not visited (skipped for the time budget)' }],
     },
     specs: [{ route: '/shop/route-1', purpose: 'Show one product.', budgets: { lcpMs: 2000, requests: 40 } }],
-    perf: { heavyPageKb: 3072, gateBudgets: false },
+    perf: PERF,
   };
 }
 
