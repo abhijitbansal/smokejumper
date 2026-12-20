@@ -627,13 +627,15 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
     }
 
     // The app's version (D347), the last read of the page, so that a page which makes this read hang is not asked for
-    // anything else: it costs the stall guard's time once and nothing is recorded. The read is an array of four values, each
-    // cut in the page and tested again in Node (`firstAppVersion`); the header of the document response needs no page. It
-    // makes no request. A failure, a stall included, gives no result, no warning and no `incomplete` entry.
+    // anything else. The read is an array of four values, each cut in the page and tested again in Node (`firstAppVersion`);
+    // the header of the document response needs no page. It makes no request. It is optional, so it has one read bound and
+    // not the stall guard's patience: a page can make this one read, and no other, wait for ever while it answers every probe
+    // (a `then` method that only an array of four entries has), and `guarded` would wait for a phase. A failure, a stall
+    // included, gives no result, no warning and no `incomplete` entry; a read that did not end closes the page.
     let appVersion: PagePassResult['appVersion'];
     if (input.readAppVersion === true && navigated && landing === null && !stalled && new URL(page.url()).origin === origin) {
       try {
-        const fromPage = await guarded(
+        const fromPage = await bounded(
           page.evaluate((max): Array<string | null> => {
             const found: Array<string | null> = [null, null, null, null];
             const names = ['version', 'app-version', 'build'];
@@ -656,10 +658,13 @@ export async function runPagePass(input: PagePassInput): Promise<PagePassResult>
             }
             return found;
           }, MAX_PAGE_VERSION_CHARS),
+          readMs,
         );
         appVersion = firstAppVersion(fromPage, documentVersionHeader);
-      } catch {
+      } catch (e) {
         appVersion = undefined;
+        // the page is stuck, or answers this read with a promise that never ends: close it, as a stall does, but record nothing
+        if (e instanceof ReadTimeout) await bounded(page.close(), readMs).catch(() => undefined);
       }
     }
 

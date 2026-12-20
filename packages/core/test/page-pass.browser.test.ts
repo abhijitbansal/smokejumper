@@ -655,6 +655,45 @@ describe('runPagePass', () => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'x-app-version': value });
       res.end(noneHtml);
     };
+    // The five sources, in the order they are tried, each with a different valid value. `/sources-from-N.html` has the
+    // sources from the Nth on, so that dropping the leading one, one at a time, shows which one comes next.
+    const SOURCES = [
+      { name: 'meta version', version: '1.0.0', source: 'meta' },
+      { name: 'meta app-version', version: '2.0.0', source: 'meta' },
+      { name: 'meta build', version: '3.0.0', source: 'meta' },
+      { name: 'next-data buildId', version: '4.0.0', source: 'next-data' },
+      { name: 'x-app-version header', version: '5.0.0', source: 'header' },
+    ] as const;
+    const sourcesFrom = (first: number): RouteHandler => (_req, res) => {
+      const has = (i: number): boolean => i >= first;
+      const meta = (name: string, i: number): string => (has(i) ? `<meta name="${name}" content="${SOURCES[i]!.version}">` : '');
+      const nextData = has(3) ? `<script id="__NEXT_DATA__" type="application/json">{"buildId":"${SOURCES[3].version}"}</script>` : '';
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...(has(4) ? { 'x-app-version': SOURCES[4].version } : {}) });
+      res.end(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sources</title>${meta('build', 2)}${meta('app-version', 1)}${meta('version', 0)}</head>` +
+          `<body><main><h1>Sources from ${first}</h1></main>${nextData}</body></html>`,
+      );
+    };
+    // a check that sends its page on to another URL while it collects: after the pass has classified where the page landed
+    const navigatesTo = (target: string): CheckPlugin => ({
+      id: 'overflow',
+      listener: false,
+      create: () => {
+        let current: Page | undefined;
+        return {
+          async setup(p: Page) {
+            current = p;
+          },
+          async collect() {
+            await current!.goto(target);
+          },
+          async evaluate() {
+            return [];
+          },
+          metrics: () => ({}),
+        };
+      },
+    });
     let other: TestServer;
     let versioned: TestServer;
     beforeAll(async () => {
@@ -662,6 +701,7 @@ describe('runPagePass', () => {
       versioned = await startServer({
         dir: pagesDir,
         routes: {
+          ...Object.fromEntries(SOURCES.map((_s, i) => [`/sources-from-${i}.html`, sourcesFrom(i)])),
           '/header-ok.html': withHeader('9.9.9'),
           '/header-long.html': withHeader('9'.repeat(300)),
           '/header-bad.html': withHeader('9.9 beta'),
@@ -689,6 +729,15 @@ describe('runPagePass', () => {
       expect(r.appVersion).toEqual(expected);
       expect(r.warnings).toEqual([]);
     });
+
+    it.each(SOURCES.map((s, i) => [i === 0 ? 'all five sources' : `no source before the ${s.name}`, `/sources-from-${i}.html`, { version: s.version, source: s.source }] as const))(
+      'gives the first of version, app-version, build, next-data and the header that is there, with %s (%s)',
+      async (_name, path, expected) => {
+        const r = await read(path);
+        expect(r.appVersion).toEqual(expected);
+        expect(r.warnings).toEqual([]);
+      },
+    );
 
     it('takes the first usable value and drops markup and a 10,000-character value, with no warning, finding or incomplete entry', async () => {
       const r = await read('/app-version/hostile.html');
@@ -734,15 +783,88 @@ describe('runPagePass', () => {
       expect(direct.appVersion).toEqual({ version: '3.1.0', source: 'meta' });
     });
 
-    it('gives no version, no warning and no incomplete entry when the read of the page hangs', async () => {
-      const timeouts = { networkIdleMs: 1500, settleMs: 50, readMs: 1000, phaseMs: 3000, traceMs: 1000 };
-      const r = await read('/app-version/hang.html', { timeouts });
+    // The read bounds as a default pass has them: a wait of a phase (30 reads) and of the pass (45 reads) is far longer than one read.
+    const READ_MS = 1000;
+    const timeouts = { networkIdleMs: 1500, settleMs: 50, readMs: READ_MS, phaseMs: 30 * READ_MS, passMs: 45 * READ_MS, traceMs: READ_MS };
+    // A pass that gives up on the read after one read bound loads, settles and reads the page, waits one bound for the
+    // version and one to close the page: well under this. One that kept waiting while the page answers would take a phase (30 s).
+    const PASS_BOUND_MS = 10 * READ_MS;
+
+    it.each([
+      ['a loop in the read', '/app-version/hang.html'],
+      ['a then method that only an array of four entries has, so that the page still answers the other reads', '/app-version/then-trap.html'],
+    ])('gives no version, no warning, no incomplete entry and no long wait when the read of the page hangs: %s', async (_name, path) => {
+      const r = await read(path, { timeouts });
       expect(r.appVersion).toBeUndefined();
       expect(r.warnings).toEqual([]);
       expect(r.findings).toEqual([]);
       expect(r.page.incomplete).toBeUndefined();
       // control: the links of the same pass were read before it, so the page answered and only the read of the version was stuck
       expect(r.links).toEqual([`${versioned.url}/app-version/none.html`]);
+      expect(r.page.durationMs).toBeLessThan(PASS_BOUND_MS);
+    }, 60_000);
+
+    it.each([
+      ['/app-version/hang.html?plain'],
+      ['/app-version/then-trap.html?plain'],
+    ])('gives the version of the page without the trap, so that the read was made on %s (control)', async (path) => {
+      const r = await read(path, { timeouts });
+      expect(r.appVersion).toEqual({ version: '3.1.0', source: 'meta' });
+    });
+
+    it('closes the page of a read that hung before the trace is stopped, and still saves the trace of a finding', async () => {
+      const finding: RawFinding = { checkId: 'overflow', severity: 'high', gating: true, message: 'm', target: 'clip:x' };
+      let pagesOpenAtTraceStop = -1;
+      const onContext = async (context: BrowserContext): Promise<void> => {
+        const stop = context.tracing.stop.bind(context.tracing);
+        context.tracing.stop = async (options) => {
+          pagesOpenAtTraceStop = context.pages().length;
+          return stop(options);
+        };
+      };
+      const r = await read('/app-version/then-trap.html', { timeouts, onContext, checks: [stubCheck({ findings: [finding] })] });
+      expect(pagesOpenAtTraceStop).toBe(0);
+      expect(r.warnings).toEqual([]);
+      expect(r.page.trace).toBe('traces/version@1440.zip');
+      expect(r.findings.map((f) => f.evidence.trace)).toEqual(['traces/version@1440.zip']);
+      expect(existsSync(join(runDir, 'traces', 'version@1440.zip'))).toBe(true);
+    }, 60_000);
+
+    it('reads nothing from a page that stalled on a check, and its only warning is the stall', async () => {
+      const stalls: CheckPlugin = {
+        id: 'overflow',
+        listener: false,
+        create: () => {
+          let current: Page | undefined;
+          return {
+            async setup(p: Page) {
+              current = p;
+            },
+            async collect() {
+              await current!.evaluate(() => document.querySelector('meta[name="app-version"]')?.getAttribute('content'));
+            },
+            async evaluate() {
+              return [];
+            },
+            metrics: () => ({}),
+          };
+        },
+      };
+      const r = await read('/app-version/hang.html', { timeouts, checks: [stalls] });
+      expect(r.appVersion).toBeUndefined();
+      expect(r.warnings).toHaveLength(1);
+      expect(r.warnings[0]).toContain('the page did not answer a read within 1 s');
+      expect(r.page.incomplete).toEqual(['overflow']);
+    }, 60_000);
+
+    it('reads nothing from a page that another origin took over after the pass classified where it landed', async () => {
+      const toOther = `${other.url}/app-version/meta.html`;
+      const r = await read('/app-version/none.html', { checks: [navigatesTo(toOther)] });
+      expect(r.findings).toEqual([]); // control: no landing finding, the pass did not see it leave
+      expect(r.appVersion).toBeUndefined();
+      // control: the same check sending the page to a page of its own origin gives the version of that page
+      const same = await read('/app-version/none.html', { checks: [navigatesTo(`${versioned.url}/app-version/meta.html`)] });
+      expect(same.appVersion).toEqual({ version: '3.1.0', source: 'meta' });
     });
 
     it('makes no request: the request log of a pass that reads has as many entries as one that does not', async () => {

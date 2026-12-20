@@ -15,6 +15,7 @@
       // screenshot and the other checks of the pass still answer, so only the read of the version is stuck.
       window.addEventListener('load', () => {
         setTimeout(() => {
+          if (location.search === '?plain') return; // control: without the trap the same page gives its version
           const original = document.querySelector.bind(document);
           document.querySelector = function (selector) {
             if (String(selector).startsWith('meta[name=')) for (;;) {}

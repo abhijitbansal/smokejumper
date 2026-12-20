@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A page that never lets the read of its version end</title>
+    <meta name="app-version" content="3.1.0" />
+  </head>
+  <body>
+    <main>
+      <h1>A then trap aimed at the version read</h1>
+      <a href="/app-version/none.html">none</a>
+    </main>
+    <script>
+      // After the load event, so that navigation succeeds. Playwright waits for a result that has a `then` method; this one
+      // has it only for an array of exactly four entries, the shape of the version read. A read of any other length (the
+      // links, the one-entry probe of the stall guard) answers, so the page never looks stuck, and the version read never
+      // ends. `?plain` leaves the trap out: the same page then gives its version (control).
+      window.addEventListener('load', () => {
+        setTimeout(() => {
+          if (location.search === '?plain') return;
+          Object.defineProperty(Array.prototype, 'then', {
+            configurable: true,
+            get() {
+              return this.length === 4 ? () => {} : undefined;
+            },
+          });
+        }, 0);
+      });
+    </script>
+  </body>
+</html>
