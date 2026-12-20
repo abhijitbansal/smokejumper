@@ -5,14 +5,17 @@ import { blockNonLoopback, connectBrowser } from '../../../test/helpers/browser'
 import { respond, startServer, type TestServer } from '../../../test/helpers/static-server';
 import { makeTempDir } from '../../../test/helpers/tmp';
 import { latestRun, page as cleanPage, runCli, tempProject } from './helpers';
-import type { ReportExtras } from '@smokejumper/report';
+import { THEME, type ReportExtras } from '@smokejumper/report';
 import { passReport, sheetExtras, sheetReport, writeReportFixture } from './report-fixture';
 
-const INK = 'rgb(31, 51, 80)';
-const WHITE = 'rgb(255, 255, 255)';
-const CRITICAL_RED = 'rgb(179, 38, 30)';
-const BAND = 'rgb(227, 241, 238)';
-const BAND_EDGE = 'rgb(143, 191, 180)';
+// The colours are the light tokens of the theme (Task 8): the page holds none of its own. The tabs still use the 0.2 names, which map to
+// tokens: ground to bg, hair to line, track and band to surface, crit to must. Task 9 renames them and rewrites these tests for the new page.
+const rgbOf = (hex: string): string => `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
+const INK = rgbOf(THEME.light.ink);
+const GROUND = rgbOf(THEME.light.bg);
+const CRITICAL_RED = rgbOf(THEME.light.must);
+const BAND = rgbOf(THEME.light.surface);
+const BAND_EDGE = rgbOf(THEME.light.line);
 const WIDE = 1440;
 const HEIGHT = 900;
 const PHONE_HEIGHT = 667;
@@ -116,10 +119,10 @@ describe('the shell of report.html in a browser', () => {
       }
     };
     const fail = await colours(failServer);
-    expect(fail).toEqual({ body: INK, ground: WHITE, verdict: CRITICAL_RED });
+    expect(fail).toEqual({ body: INK, ground: GROUND, verdict: CRITICAL_RED });
     // control: the same page without a gating finding has an outlined ink verdict, so the red above is the verdict and not a default
     const pass = await colours(passServer);
-    expect(pass).toEqual({ body: INK, ground: WHITE, verdict: INK });
+    expect(pass).toEqual({ body: INK, ground: GROUND, verdict: INK });
   });
 
   it('nothing has a rounded corner or a shadow', async () => {
@@ -905,8 +908,8 @@ describe('the shell of report.html in a browser', () => {
 
 /** The finish review of the Overview (2026-12-14): the shape of the bands, the quiet rows, the phone layout and the faces. */
 describe('the Overview of report.html after the finish review', () => {
-  const MUTED = 'rgb(91, 102, 117)'; // --muted
-  const TRACK = 'rgb(243, 245, 247)'; // --track
+  const MUTED = rgbOf(THEME.light.muted); // --muted
+  const TRACK = rgbOf(THEME.light.surface); // --track
   const STRIP = 12;
   const MARKER = 20;
   const PHONE = 390;

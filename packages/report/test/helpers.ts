@@ -30,6 +30,25 @@ export function tab(html: string, id: string): string {
   return html.slice(start, end === -1 ? undefined : end);
 }
 
+/** The values of the attribute `data-<name>`, as written in the page, in page order. */
+export function dataValues(html: string, name: string): string[] {
+  const pattern = new RegExp(`\\sdata-${name.replace(/[^\w-]/g, '')}="([^"]*)"`, 'g');
+  return [...html.matchAll(pattern)].map((m) => m[1]!);
+}
+
+/** What a reader sees of `html`: tags removed, the five entities `escapeHtml` writes decoded (`&amp;` last), runs of space collapsed. */
+export function textOf(html: string): string {
+  return html
+    .replace(/<[^>]*>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** The executable scripts of a page, its JSON data blocks by id, and the page without any script element. */
 export function pageScripts(html: string): { code: string[]; data: Record<string, string>; rest: string } {
   const code: string[] = [];

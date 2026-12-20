@@ -1,8 +1,8 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { countRun, findSecrets, ReportSchema, type Report } from '@smokejumper/core';
-import { renderHtml } from '@smokejumper/report';
+import { countRun, findSecrets, fixCounts, ReportSchema, type Report } from '@smokejumper/core';
+import { levelOf, renderHtml, type Level } from '@smokejumper/report';
 import {
   REFERENCE_APP,
   REFERENCE_DIR,
@@ -184,4 +184,25 @@ describe('the report whose uncommitted changes were not read', () => {
     for (const id of TAB_IDS) expect(html).toContain(`<section id="${id}" class="tab"`);
     expect(html).not.toMatch(PLACEHOLDER);
   });
+});
+
+// the terminal's box (fixCounts of core, p6 Task 11) and the page (levelOf) count alike
+const countOf = (report: Report, level: Level): number => report.findings.filter((f) => levelOf(f) === level).length;
+it.each(REFERENCE_NAMES)('fixCounts and levelOf count the same Must fix and Should fix findings in %s', (name) => {
+  const { report } = referenceReport(name);
+  expect(fixCounts(report)).toEqual({ mustFix: countOf(report, 'must'), shouldFix: countOf(report, 'should') });
+});
+it('the buggy-shop report gives that test something to count (control)', () => {
+  const { report } = referenceReport('buggy-shop');
+  expect(countOf(report, 'must')).toBeGreaterThan(0);
+  expect(countOf(report, 'should')).toBeGreaterThan(0);
+});
+it('a suppressed finding that gates is Ignored on the page and counts in neither number of the box', () => {
+  // no reference report need hold such a finding, so one is made from the first gating finding of buggy-shop
+  const { report } = referenceReport('buggy-shop');
+  const gating = report.findings.find((f) => f.gating && f.status !== 'suppressed')!;
+  const one = { ...report, findings: [gating] };
+  const suppressed = { ...report, findings: [{ ...gating, status: 'suppressed' as const }] };
+  expect([levelOf(one.findings[0]!), fixCounts(one)]).toEqual(['must', { mustFix: 1, shouldFix: 0 }]); // control: the same finding, not suppressed
+  expect([levelOf(suppressed.findings[0]!), fixCounts(suppressed)]).toEqual(['ignored', { mustFix: 0, shouldFix: 0 }]);
 });

@@ -2,6 +2,7 @@ import type { Finding, Report } from '@smokejumper/core';
 import { describe, expect, it } from 'vitest';
 import { renderHtml } from '../src/index';
 import { CSS } from '../src/html/css';
+import { THEME, themeCss } from '../src/html/theme';
 import { TAB_IDS } from '../src/html/context';
 import { evidenceLinks, flagBox, fmtBytes, fmtCollected, fmtDuration, fmtMs, isRunPath, panel } from '../src/html/parts';
 import { finding, report, tab } from './helpers';
@@ -30,8 +31,9 @@ describe('the shell of report.html', () => {
     expect(html).toContain('<dd><code>20261203-120000-abcd</code></dd>');
   });
 
-  it('the stylesheet holds the world tokens and nothing the world forbids', () => {
-    for (const text of ['#1f3350', '#e3f1ee', '#8fbfb4', '#b3261e', '@media print', 'prefers-color-scheme:dark', '.nowrap{white-space:nowrap}', '.review-text{min-width:11rem;overflow-wrap:break-word}']) expect(CSS).toContain(text);
+  it('the stylesheet holds the theme tokens and nothing the world forbids', () => {
+    // the colours themselves are the theme's (theme.test.ts); here the sheet holds all of them, for both schemes
+    for (const text of [themeCss(THEME), '@media print', 'prefers-color-scheme:dark', '.nowrap{white-space:nowrap}', '.review-text{min-width:11rem;overflow-wrap:break-word}']) expect(CSS).toContain(text);
     expect(CSS).not.toMatch(/gradient\(|transition|animation/);
     expect(CSS.match(/border-radius:[^;}]*/g) ?? []).toEqual(CSS.match(/border-radius:0(?=[;}])/g) ?? []);
     expect(CSS.match(/box-shadow:[^;}]*/g) ?? []).toEqual(CSS.match(/box-shadow:none(?=[;}])/g) ?? []);

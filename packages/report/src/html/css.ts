@@ -1,11 +1,14 @@
+import { THEME, themeCss } from './theme';
+
 /**
- * The page's stylesheet: the lab-sheet world of `packages/report/.impeccable/surfaces/src-html-ts.md` (white ground, ink
- * rules, reference band, one critical red). No radius, shadow, gradient or motion; `border-radius:0` and `box-shadow:none`
- * appear only on native controls. The dark scheme swaps the tokens on `:root` and nothing else.
+ * The page's stylesheet. It holds no colour of its own: every colour is a token of `THEME` (`theme.ts`), written once by
+ * `themeCss` as `--sj-<token>` for the light scheme and again for the dark one. The short names below (`--ink`, `--hair`, ...)
+ * are the names the rules were written with; each one is another name for a theme token. No radius, shadow, gradient or
+ * motion; `border-radius:0` and `box-shadow:none` appear only on native controls.
  */
 export const CSS = `
-:root{color-scheme:light dark;--ground:#fff;--ink:#1f3350;--muted:#5b6675;--hair:#dfe6ec;--track:#f3f5f7;--band:#e3f1ee;--band-edge:#8fbfb4;--crit:#b3261e;--on-crit:#fff}
-@media (prefers-color-scheme:dark){:root{--ground:#0e1826;--ink:#dfe8f2;--muted:#a3b2c4;--hair:#2a3a4f;--track:#18263a;--band:#17403a;--band-edge:#5fa797;--crit:#ff9388;--on-crit:#0e1826}}
+${themeCss(THEME)}
+:root{--ground:var(--sj-bg);--ink:var(--sj-ink);--muted:var(--sj-muted);--hair:var(--sj-line);--track:var(--sj-surface);--band:var(--sj-surface);--band-edge:var(--sj-line);--crit:var(--sj-must);--on-crit:var(--sj-bg)}
 *{box-sizing:border-box}
 /* an author rule such as .tools{display:flex} would beat the browser's [hidden]; the print rule below shows the sections again */
 [hidden]{display:none!important}
@@ -14,7 +17,7 @@ export const CSS = `
 body{font:15px/1.4 "Gill Sans","Segoe UI","Helvetica Neue",Candara,sans-serif;font-variant-numeric:tabular-nums;margin:0 auto;padding:0 56px;max-width:1600px;color:var(--ink);background:var(--ground);overflow-wrap:anywhere}
 /* Gill Sans draws a 1 like an I or an l, so figures and check ids (a11y, 1440 px, 1m 16s) use a face with a distinct 1; words and headings keep Gill Sans */
 .fig,.adv b,.m .n,.specimen dd,.verdict span,.tabs a b,.g th small,.totals dd,#findings td:nth-child(3),.r .pass b{font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif}
-:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+:focus-visible{outline:2px solid var(--sj-focus);outline-offset:2px}
 a{color:var(--ink)}
 code{font-family:"SF Mono",ui-monospace,Menlo,monospace;font-size:.9em;word-break:break-all}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0}

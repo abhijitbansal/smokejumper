@@ -120,7 +120,9 @@ describe('renderHtml', () => {
       pages: [{ ...base.pages[0]!, incomplete: ['console', 'a11y'] }],
     });
     expect(html).toContain('incomplete: console, a11y');
-    expect(renderHtml(base)).not.toContain('incomplete:');
+    // the stylesheet holds a `--sj-incomplete:` token, so the control reads the page after it
+    const clean = renderHtml(base);
+    expect(clean.slice(clean.indexOf('</style>'))).not.toContain('incomplete:');
   });
 
   it('prints the model cost with four decimals, never a raw float', () => {
